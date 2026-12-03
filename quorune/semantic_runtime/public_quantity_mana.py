@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from ..public_quantity_mana_abilities import PublicQuantityActivatedManaAbilitySpec, PUBLIC_QUANTITY_MANA_HANDLER_ID
-from ..public_quantity_mana_model import PUBLIC_QUANTITY_MANA_CAPABILITY
+from ..public_quantity_mana_model import (
+    PUBLIC_QUANTITY_MANA_CAPABILITY, TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION,
+)
 from .context import SemanticNodeError
 from .component_registry import exact_fields
 
@@ -26,6 +28,12 @@ class PublicQuantityActivatedManaHandler:
             return PublicQuantityActivatedManaAbilitySpec.from_dict(descriptor['ability'])
         except (TypeError,ValueError,KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+
+    def required_capabilities(self, descriptor):
+        output = self.validate(descriptor).output
+        if output.schema_version == TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION:
+            return output.capability_dependencies
+        return self.capability_dependencies
 
     def lower(self,descriptor,context):
         del context

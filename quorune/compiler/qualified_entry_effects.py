@@ -2,6 +2,7 @@
 
 from . import regex_working_set as re
 from ..creature_subtypes import canonical_creature_subtype, canonical_creature_subtype_surface
+from ..object_predicate import ObjectQuerySpec
 from ..rules.qualified_entry_effects import (
     ENTRY_COUNTER_HASTE_TEMPLATE, ENTRY_COUNTER_HASTE_VARIANT, entry_counter_haste_capabilities,
     entry_counter_haste_effects, other_controlled_nontoken_entry_condition,
@@ -53,6 +54,13 @@ def _named_legendary_occurrence_copy(body, *, card_name):
 def qualified_entry_result_binding(text, *, spec, card_name=None):
     from ..rules.entrant_endure import DEPENDENCIES, TEMPLATE, VARIANT
 
+    if " or another " in text.casefold():
+        from .qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
+
+        binding = qualified_public_zone_event_binding_spec(text, card_name=card_name)
+        if (binding is not None and binding.event == "permanent.enter"
+                and _source_or_subtype_entry_shrink(binding.body, binding.condition) is not None):
+            return binding
     if match := _ENTRANT_ENDURE.fullmatch(text):
         return spec(
             "creature.enter", VARIANT, match["body"], TEMPLATE, "trigger-event-normalized-zone-change",
@@ -101,9 +109,51 @@ def qualified_entry_result_binding(text, *, spec, card_name=None):
     return None
 
 
+_OTHER_SUBTYPE_SHRINK = re.compile(
+    r"(?:Until end of turn, (?P<prefix>all non-.+?)|(?P<suffix>all non-.+?) until end of turn)\.",
+    re.I,
+)
+_NONMATCHING_CREATURE_STATS = re.compile(
+    r"all non-(?P<subtype>[A-Za-z][A-Za-z'’ -]*?) creatures get "
+    r"(?P<power>[-−][1-9][0-9]?)/(?P<toughness>[-−][1-9][0-9]?)",
+    re.I,
+)
+
+
+def _source_or_subtype_entry_shrink(body, event_condition):
+    duration = _OTHER_SUBTYPE_SHRINK.fullmatch(" ".join(body.split()))
+    if duration is None:
+        return None
+    stats = _NONMATCHING_CREATURE_STATS.fullmatch(duration["prefix"] or duration["suffix"])
+    if stats is None:
+        return None
+    subtype = canonical_creature_subtype(stats["subtype"])
+    if subtype is None or event_condition != {"any": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"all": [
+            {"field": "subtypes", "op": "contains_any", "value": [subtype]},
+            {"field": "card", "op": "ne", "value": "$source.ref"},
+        ]},
+    ]}:
+        return None
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), excluded_subtypes=(subtype,))
+    effect = {
+        "op": "modify_all_matching_permanents_until_end_of_turn",
+        "predicate": query.to_dict(),
+        "power": -int(stats["power"][1:]),
+        "toughness": -int(stats["toughness"][1:]),
+    }
+    return ("source-or-subtype-entry-nonmatching-stats-v1", (effect,), None, ("cr-611-continuous-effects",)), True
+
+
 def qualified_entry_result(binding, body, *, card_name=None):
     if body != binding.body:
         return None
+    from .qualified_zone_event_bindings import QUALIFIED_ZONE_VARIANT
+
+    if binding.variant == QUALIFIED_ZONE_VARIANT and binding.event.value == "permanent.enter":
+        if shrink := _source_or_subtype_entry_shrink(body, binding.event_condition):
+            return shrink
     from ..rules.endure_model import ENDURE_MECHANIC
     from ..rules.entrant_endure import TEMPLATE, VARIANT, entrant_endure_instruction
 

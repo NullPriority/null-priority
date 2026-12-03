@@ -92,6 +92,23 @@ def fixed_impulse_access_effect_template(
     return FixedImpulseAccessTemplate(count=count, duration=duration.value)
 
 
+_CONTROLLED_NONCOMBAT_IMPULSE_RESULT = re.compile(
+    r"You may exile (?:that many cards from the top of|the top that many cards of) your library\. "
+    r"(?:(?:If you do, )?you may play (?:those cards|them) this turn|"
+    r"Until (?:the )?end of (?:this )?turn, you may play (?:those cards|them))\.",
+    re.IGNORECASE,
+)
+
+
+def controlled_noncombat_impulse_result(body):
+    if _CONTROLLED_NONCOMBAT_IMPULSE_RESULT.fullmatch(" ".join(body.split())) is None:
+        return None
+    from ..rules.noncombat_damage_impulse import TEMPLATE, optional_effect
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
+
+    return TEMPLATE, (optional_effect(),), None, (IMPULSE_ACCESS_MECHANIC_ID, FIXED_OPTIONAL_EFFECT_MECHANIC)
+
+
 UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE = "upkeep-exile-type-tokens-v1"
 
 
@@ -108,6 +125,22 @@ def upkeep_exile_type_tokens_trigger_result(binding, text):
         return None
     return (UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE, (upkeep_exile_type_tokens_effect(),),
             None, (IMPULSE_ACCESS_MECHANIC_ID,))
+
+
+def shuffled_top_free_play_spell_template(text):
+    if re.fullmatch(
+        r"Shuffle your library(?:, then |\. Then )exile the top card of your library\. "
+        r"Until end of turn, you may play (?:that|the exiled) card without paying its mana cost\.",
+        " ".join(text.split()), re.I,
+    ) is None:
+        return None
+    from ..library_order_model import SHUFFLE_MECHANIC
+    from ..rules.impulse_access_capability_shapes import (
+        SHUFFLED_TOP_FREE_PLAY_SPELL_TEMPLATE, shuffled_top_free_play_effects,
+    )
+
+    return (SHUFFLED_TOP_FREE_PLAY_SPELL_TEMPLATE, shuffled_top_free_play_effects(), None,
+            (SHUFFLE_MECHANIC, IMPULSE_ACCESS_MECHANIC_ID))
 
 
 def shuffled_top_free_play_activation(ability, text, *, public_timing):
@@ -158,3 +191,51 @@ __all__ = [
     "IMPULSE_ACCESS_CAPABILITY_ID",
     "IMPULSE_ACCESS_MECHANIC_ID",
 ]
+
+
+_SOURCE_SUPERSEDING_EXILE = re.compile(
+    r"Exile the top card of your library\. You may play it until you exile another card with (?P<source>[^.]+)\.",
+    re.IGNORECASE,
+)
+
+
+def source_superseding_exile_play_activation(ability, text, *, source_name, public_timing):
+    from ..replacement.immutable import thaw_value
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+    from ..rules.source_superseding_exile_play import INSTRUCTION, MECHANIC, TEMPLATE, activation_price_is_exact
+    from .activated_costs import activated_ability_cost
+
+    if public_timing is not None or ability.mana_ability or ability.sorcery_speed or ability.zones != ("battlefield",):
+        return None
+    matched = _SOURCE_SUPERSEDING_EXILE.fullmatch(" ".join(text.split()))
+    if matched is None or not activation_price_is_exact(activated_ability_cost(ability)):
+        return None
+    source = matched["source"]
+    if source_self_permanent_type(source) is None and not SourceReferenceSpec(source_name).matches(source):
+        return None
+    return TEMPLATE, (thaw_value(INSTRUCTION),), None, (MECHANIC,)
+
+
+def top_library_play_activation(ability, text, *, source_name, public_timing):
+    return (
+        shuffled_top_free_play_activation(ability, text, public_timing=public_timing)
+        or source_superseding_exile_play_activation(
+            ability, text, source_name=source_name, public_timing=public_timing,
+        )
+    )
+
+
+def source_superseding_exile_play_gate(**scope):
+    from ..rules.source_superseding_exile_play import CAPABILITY, MECHANIC, node_capabilities
+    from .dependency_gate import DependencyGate, explicit_capabilities_gate
+
+    if MECHANIC not in scope["mechanics"]:
+        return None
+    owned = node_capabilities(**{
+        key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")
+    })
+    if not owned:
+        return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
+    return explicit_capabilities_gate(
+        owned, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+    )

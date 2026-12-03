@@ -46,11 +46,8 @@ def _hash(value: Any) -> str:
 
 
 def _layer(relative: str, protected_rules_modules: set[str]) -> str:
-    if relative in {
-        "quorune/sealed_journal.py",
-        "quorune/keyword_capability_model.py",
-        "quorune/transaction_snapshot.py",
-    }:
+    if relative in {"quorune/sealed_journal.py", "quorune/keyword_capability_model.py",
+                    "quorune/transaction_snapshot.py"}:
         return "domain"
     if relative == "quorune/shortcut_priority.py":
         return "rules"
@@ -59,6 +56,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative in {
         "quorune/harmonize.py",
         "quorune/recipient_counter_occurrences.py",
+        "quorune/time_travel_model.py",
         "quorune/escalate_mana_model.py",
         "quorune/source_sacrifice_model.py",
         "quorune/declaration_condition_precedence.py",
@@ -472,6 +470,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/counter_bound_attack_model.py",
         "quorune/continuous_conditions.py",
         "quorune/resolution_conditions.py",
+        "quorune/source_transform_result_model.py",
         "quorune/cast_origin_replacement.py",
         "quorune/graveyard_cast_reanimation_copy.py",
         "quorune/paid_sacrifice_conditions.py",
@@ -839,7 +838,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
 def _owner(relative: str, layer: str) -> str:
     if relative == "quorune/shortcut_priority.py":
         return "turn_priority_and_decisions"
-    if relative in {"quorune/sealed_journal.py", "quorune/transaction_snapshot.py"}:
+    if relative in {"quorune/sealed_journal.py","quorune/transaction_snapshot.py"}:
         return "game_record"
     if relative in {"quorune/loyalty_usage.py", "quorune/loyalty_permission_history.py"}:
         return "activated_abilities"
@@ -1396,6 +1395,7 @@ def _owner(relative: str, layer: str) -> str:
         "quorune/counter_placement.py",
         "quorune/counter_placement_events.py",
         "quorune/counter_placement_event_model.py",
+        "quorune/time_travel_model.py",
         "quorune/counter_transition_model.py",
         "quorune/counter_doubling.py",
         "quorune/counter_placement_sets.py",

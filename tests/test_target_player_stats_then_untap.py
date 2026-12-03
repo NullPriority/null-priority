@@ -1,6 +1,7 @@
 """Native evidence for one player target and one shared creature snapshot."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -28,7 +29,23 @@ class TargetPlayerStatsThenUntapTests(InheritedNativeFixture, unittest.TestCase)
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "target-player-stats-then-untap.sqlite3"
+        synthetic = path.with_name("ordered-result-fixture.json")
+        specifications = (
+            ("Stat Relay Fixture", "Artifact", "Whenever you cast a noncreature spell, creatures you control get +2/+0 until end of turn. Then untap them."),
+            ("Charge Relay Fixture", "Artifact", "At the beginning of your end step, put a charge counter on each creature you control. Then untap them."),
+            ("Receiver Fixture", "Creature — Construct", ""),
+            ("Cast Signal Fixture", "Artifact", ""),
+        )
+        synthetic.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [
+            {"oracle_id": f"00000000-0000-4000-9000-00000072380{index}", "name": name,
+             "type_line": kind, "oracle_text": text, "mana_cost": "{1}", "cmc": 1,
+             "power": "1" if kind.startswith("Creature") else None,
+             "toughness": "3" if kind.startswith("Creature") else None,
+             "layout": "normal", "legalities": {"commander": "legal"}}
+            for index, (name, kind, text) in enumerate(specifications)
+        ]}), encoding="utf-8")
         build_fixture_database([
+            synthetic,
             ROOT / "tests/fixtures/target-player-stats-then-untap-cards.json",
             ROOT / "tests/fixtures/changeling-characteristics-cards.json",
             ROOT / "tests/fixtures/scryfall-exact-lists.json",
@@ -51,6 +68,34 @@ class TargetPlayerStatsThenUntapTests(InheritedNativeFixture, unittest.TestCase)
         pending = self.resolve(game)
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
         self.assertIn("reach", self.keywords(game, card))
+
+    def test_synthetic_ordered_outcomes_use_the_native_trigger_and_replay_path(self):
+        for index, name in enumerate(("Stat Relay Fixture", "Charge Relay Fixture")):
+            with self.subTest(source=name):
+                game = self.playing(723801 + index)
+                source = self.add(game.engine, name)
+                own = self.add(game.engine, "Receiver Fixture", ref="own-receiver")
+                foreign = self.add(game.engine, "Receiver Fixture", seat="B", ref="foreign-receiver")
+                signal = self.add(game.engine, "Cast Signal Fixture", zone="hand") if index == 0 else None
+                self.assert_closed(game, source)
+                own.tapped = foreign.tapped = True
+                self.prepare(game, actor="A", active="A", mana={"C": 1})
+                self.checkpoint(game)
+                if signal is not None:
+                    self.cast_for(game, "A", signal)
+                else:
+                    self.until(game, lambda value: self.trigger_count(value, source) == 1)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.resolve_top(game)
+                receiver = game.state.cards[own.object_id]
+                self.assertFalse(receiver.tapped)
+                self.assertTrue(game.state.cards[foreign.object_id].tapped)
+                if index == 0:
+                    self.assertEqual((3, 3), self.stats(game, own))
+                else:
+                    self.assertEqual(1, receiver.counters.get("charge"))
+                    self.assertNotIn("charge", game.state.cards[foreign.object_id].counters)
+                self.replay(game, load=True)
 
     def test_actual_flash_targets_the_player_and_buffs_current_shrouded_creatures_before_untap_triggers(self):
         game = self.playing(61127280)
@@ -210,3 +255,146 @@ class TargetPlayerStatsThenUntapTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertNotEqual("exact", compile_oracle_card(
                     changed, capability_registry=self.registry, capability_profile="commander_review",
                 ).status)
+
+
+
+class OrderedControllerResultTests(unittest.TestCase):
+    def make_host(self):
+        from contextlib import contextmanager
+        from copy import deepcopy
+        from types import SimpleNamespace
+
+        cards = tuple(SimpleNamespace(object_id=key, logical_object_id=f"{key}@1", ref=f"ref-{key}",
+                                      controller="A", zone="battlefield", phased_out=False, tapped=True)
+                      for key in ("zeta", "alpha"))
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards={card.object_id: card for card in cards}, events=[]),
+            affected_permanent_active_seats=lambda: ("A", "B"),
+        )
+
+        @contextmanager
+        def transaction():
+            original = deepcopy(host.state)
+            try:
+                yield
+            except Exception:
+                host.state = original
+                raise
+
+        host.transaction = transaction
+        return host, cards
+
+    def test_new_closed_result_variants_keep_their_original_event_envelopes(self):
+        from raw_semantic_program import raw_semantic_program
+
+        from quorune.compiler.fixed_public_characteristic_sets import (
+            controller_creature_counter_untap_template,
+            controller_subtype_stat_untap_template,
+        )
+        from quorune.rules.additional_end_step import controller_end_step_condition
+        from quorune.rules.target_player_stat_untap import target_player_stat_untap_runtime_dependencies
+
+        modifier = controller_subtype_stat_untap_template(
+            "Creatures you control get +2/+0 until end of turn. Then untap them."
+        )
+        counters = controller_creature_counter_untap_template(
+            "Put a charge counter on each creature you control. Then untap them."
+        )
+        self.assertIsNone(controller_creature_counter_untap_template(
+            "Put a charge counter on each creature you control. Untap them. Draw a card."
+        ))
+        noncreature = {"all": [
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"not": {"field": "types", "op": "contains_any", "value": ["creature"]}},
+        ]}
+        for result, event, condition in (
+            (modifier, "spell.cast", noncreature),
+            (counters, "step.begin", controller_end_step_condition()),
+        ):
+            with self.subTest(event=event):
+                _, effects, schema, _ = result
+                program = raw_semantic_program(
+                    effects=effects, target_schema=schema, active_zone="battlefield",
+                    event=event, event_condition=condition,
+                )
+                self.assertIn("permanent.tap_state.fixed_set", target_player_stat_untap_runtime_dependencies(program))
+                program.event_condition = {"field": "player", "op": "eq", "value": "B"}
+                with self.assertRaisesRegex(ValueError, "original"):
+                    target_player_stat_untap_runtime_dependencies(program)
+
+    def test_typed_outcomes_use_one_captured_set_and_ignore_late_entrants(self):
+        from types import SimpleNamespace
+
+        from quorune.rules.target_player_stat_untap import (
+            ControllerCreatureCounterUntapSpec,
+            ControllerCreatureStatUntapSpec,
+            apply_controller_result_then_untap,
+        )
+
+        for spec in (ControllerCreatureStatUntapSpec(2, 0), ControllerCreatureCounterUntapSpec("charge")):
+            with self.subTest(spec=spec):
+                host, cards = self.make_host()
+                late = SimpleNamespace(object_id="late", tapped=True)
+                effect = {**spec.to_effect(), "player": "A"}
+
+                def first():
+                    host.state.events.append(("first", tuple(card.ref for card in cards)))
+                    host.state.cards[late.object_id] = late
+                    return [card.ref for card in cards]
+
+                def tap(owner, ref, **kwargs):
+                    card = next(row for row in cards if row.ref == ref)
+                    card.tapped = kwargs["tapped"]
+                    owner.state.events.append(("untap", ref))
+                    return ref
+
+                def counters(owner, requests, **_):
+                    self.assertEqual(tuple(card.object_id for card in cards), tuple(row.subject_id for row in requests))
+                    self.assertEqual(("charge", "charge"), tuple(row.counter_name for row in requests))
+                    first()
+
+                with (
+                    patch("quorune.continuous_effect_state.matching_battlefield_objects", return_value=cards) as select,
+                    patch("quorune.counter_placement.place_counters", side_effect=counters),
+                    patch("quorune.public_tap_state_sets.set_permanent_tapped", side_effect=tap),
+                    patch("quorune.public_tap_state_sets.dispatch_tap_state_occurrence"),
+                ):
+                    refs = apply_controller_result_then_untap(
+                        host, effect, actor="A", reason="Synthetic ordered outcome", commit_stats=lambda *_a, **_k: first(),
+                    )
+                self.assertEqual((cards[0].ref, cards[1].ref), tuple(refs))
+                select.assert_called_once_with(host, spec.receivers("A"))
+                self.assertEqual([("first", tuple(refs)), ("untap", refs[0]), ("untap", refs[1])], host.state.events)
+                self.assertTrue(host.state.cards["late"].tapped)
+
+    def test_first_stage_error_or_stale_tap_set_rolls_back_the_whole_outcome(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.target_player_stat_untap import (
+            ControllerCreatureCounterUntapSpec,
+            apply_controller_result_then_untap,
+        )
+
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                host, cards = self.make_host()
+                effect = {**ControllerCreatureCounterUntapSpec("charge").to_effect(), "player": "A"}
+
+                def first(*_args, **_kwargs):
+                    host.state.events.append("first stage")
+                    if not stale:
+                        raise ValueError("synthetic failed counter batch")
+                    cards[0].logical_object_id = "zeta@2"
+
+                with (
+                    patch("quorune.continuous_effect_state.matching_battlefield_objects", return_value=cards),
+                    patch("quorune.counter_placement.place_counters", side_effect=first),
+                    patch("quorune.public_tap_state_sets.set_permanent_tapped") as tap,
+                ):
+                    with self.assertRaisesRegex(GameRuleError, "stale|failed counter"):
+                        apply_controller_result_then_untap(
+                            host, effect, actor="A", reason="Synthetic rollback", commit_stats=None,
+                        )
+                tap.assert_not_called()
+                self.assertEqual([], host.state.events)
+                self.assertEqual("zeta@1", host.state.cards["zeta"].logical_object_id)
+                self.assertTrue(host.state.cards["zeta"].tapped)

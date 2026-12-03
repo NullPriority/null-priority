@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Closed stack predicates for current announced target subjects."""
+"""Closed stack predicates for announced target subjects and committed cast origin."""
 
 from collections.abc import Mapping
 from enum import Enum
@@ -9,6 +9,7 @@ from .replacement.immutable import thaw_value
 
 
 class StackSpellTargetPredicate(str, Enum):
+    NOT_OWNER_HAND = "spell_not_cast_from_owner_hand_v1"
     PLAYER = "spell_targets_player_v1"
     CONTROLLER = "spell_targets_controller_v1"
     CREATURE = "spell_targets_creature_v1"

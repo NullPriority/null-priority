@@ -92,7 +92,8 @@ _FIXED_CREATURE_TOKEN = re.compile(
     r"(?P<tapped>tapped )?"
     r"(?P<power>\d+)/(?P<toughness>\d+) "
     r"(?:(?P<colors>white|blue|black|red|green|colorless)"
-    r"(?: and (?P<second_color>white|blue|black|red|green))? )?"
+    r"(?: and (?P<second_color>white|blue|black|red|green)"
+    r"|, (?P<middle_color>white|blue|black|red|green), and (?P<third_color>white|blue|black|red|green))? )?"
     r"(?P<subtypes>[A-Za-z][A-Za-z' -]*?) "
     r"(?P<card_types>(?:(?:artifact|enchantment|land) )*)creature tokens?"
     r"(?P<all_colors> that['’]s all colors)?"
@@ -230,11 +231,11 @@ def _fixed_keyword_list(value: str | None) -> tuple[str, ...] | None:
     return keywords
 
 
-def _fixed_colors(first: str, second: str | None) -> list[str] | None:
+def _fixed_colors(first: str, second: str | None, third: str | None = None) -> list[str] | None:
     normalized = first.casefold()
     if normalized == "colorless":
-        return [] if second is None else None
-    names = (normalized, *(() if second is None else (second.casefold(),)))
+        return [] if second is None and third is None else None
+    names = tuple(value.casefold() for value in (first, second, third) if value is not None)
     symbols = tuple(_COLOR_SYMBOLS[name] for name in names)
     if len(symbols) != len(set(symbols)):
         return None
@@ -333,7 +334,8 @@ def _single_fixed_token_creation_effect_template(
     colors = (
         list(_COLOR_ORDER)
         if all_colors
-        else _fixed_colors(first_color, creature.group("second_color"))
+        else _fixed_colors(first_color, creature.group("second_color") or creature.group("middle_color"),
+                           creature.group("third_color"))
     )
     keywords = _fixed_keyword_list(creature.group("keywords"))
     card_types = _fixed_creature_token_types(creature.group("card_types"))
@@ -501,7 +503,8 @@ def _fixed_token_batch_creation_effect_template(
 
 def _created_token_haste_template(text):
     match = re.fullmatch(
-        r"(?P<creation>Create .+?)\. (?P<subject>It gains|That token gains|They gain) haste until end of turn\.",
+        r"(?P<creation>Create .+?)\. (?P<subject>It gains|That token gains|They gain|Those tokens gain) "
+        r"haste until end of turn\.",
         " ".join(text.split()), re.I,
     )
     if match is None:
@@ -516,7 +519,7 @@ def _created_token_haste_template(text):
         created_token_haste_closure(effect)
     except (TypeError, ValueError):
         return None
-    singular_subject = match["subject"].casefold() != "they gain"
+    singular_subject = match["subject"].casefold() in {"it gains", "that token gains"}
     if (base.effect["quantity"] == 1) != singular_subject:
         return None
     return FixedTokenCreationTemplate(base.template_id + "-then-haste-v1", effect, base.mechanics)

@@ -1408,13 +1408,13 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         for prefix in (
             {**copy_token, "copy_spec": TokenCopyRecipeSpec("source").to_dict()},
             {**copy_token, "quantity": True},
-            {**copy_token, "quantity": 0},
+            {**copy_token, "quantity": 2},
         ):
             with self.subTest(prefix=prefix):
                 self.assertFalse(capability_dependencies_for_node(
                     effects=(prefix, condition), target_schema=program.target_schema, mechanic_ids=program.coverage,
                 ))
-        with patch("quorune.rules.token_creation_capability_shapes._copy_recipe_capabilities", return_value=()):
+        with patch("quorune.rules.resolution_condition_shapes._plain_target_copy_token", return_value={}):
             omitted, _ = register_card(self.db, self.registry, "Fated Infatuation")
             self.assertFalse(omitted["strict_capability_ready"], omitted)
 

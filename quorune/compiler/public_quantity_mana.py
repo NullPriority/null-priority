@@ -29,6 +29,7 @@ from ..public_quantity_mana_model import (
     CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION, ControlledLandSubtypePairManaAmount,
     CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, ControlledCreatureThresholdManaAmount,
     CONTROLLED_CREATURE_POWER_MANA_VERSION, TAP_DEVOTION_MANA_VERSION,
+    TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION,
     chosen_devotion_mana_count,
     PublicQuantityManaOutput as PublicQuantityManaTemplate,
     chosen_subtype_quantity_mana_count,
@@ -149,7 +150,9 @@ def controlled_creature_power_mana_template(text: str, *, source_name: str) -> P
     )
 
 
-def public_quantity_mana_template(text: str, *, source_name: str) -> PublicQuantityManaTemplate | None:
+def public_quantity_mana_template(
+    text: str, *, source_name: str, allow_source_excluding_maximum: bool = False,
+) -> PublicQuantityManaTemplate | None:
     """Consume one whole mana instruction, with no linked or conditional tail."""
     body = text.strip()
     restriction = None
@@ -170,6 +173,16 @@ def public_quantity_mana_template(text: str, *, source_name: str) -> PublicQuant
     match = fixed or chosen_count or equal or variable
     if match is None:
         return None
+    if (allow_source_excluding_maximum and variable is not None
+            and variable["selection"].casefold() == "of any one color" and restriction is None):
+        from .public_characteristic_aggregates import other_controlled_creature_maximum
+
+        aggregate = other_controlled_creature_maximum(variable["amount"])
+        if aggregate is not None:
+            return PublicQuantityManaTemplate(
+                "choose_one", tuple(sorted("WUBRG")), aggregate,
+                schema_version=TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION,
+            )
     amount = _amount(match["amount"], source_name=source_name, count=fixed is not None or chosen_count is not None)
     if amount is None:
         return None

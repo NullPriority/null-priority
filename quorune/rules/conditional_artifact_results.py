@@ -102,6 +102,18 @@ def uses_artifact_target_branch(effect):
             and effect.get("schema_version") == BRANCH_VERSION)
 
 
+def artifact_resolution_target_is_unavailable(host, item, effect):
+    if not uses_artifact_target_branch(effect):
+        return False
+    from ..selection.target_query import target_identity_matches_snapshot
+
+    target = host._semantic_value(effect["condition_target"], item)
+    snapshot = item.context.get("target_snapshots", {}).get(target, {})
+    return (not isinstance(target, str) or snapshot.get("object_id") is None
+            or snapshot.get("zone_change_counter") is None
+            or not target_identity_matches_snapshot(host, target, snapshot))
+
+
 def ordered_untap_artifact_capabilities(effects, target_schema):
     if (immutable_fingerprint(target_schema) == immutable_fingerprint(_target_schema(_UNTAP))
             and immutable_fingerprint(effects) == immutable_fingerprint(_effects(_UNTAP))):

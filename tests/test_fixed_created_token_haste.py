@@ -1,6 +1,7 @@
 """Native channel legality and temporary haste on the committed token set."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -24,6 +25,10 @@ from test_controller_creature_keyword_absence import register_card
 
 SOKENZAN = "Sokenzan, Crucible of Defiance"
 PROFILE = "commander_review"
+_GROVE_PROCESSION = (
+    "At the beginning of combat on your turn, if you control your commander, "
+    "create three 1/1 green Saproling creature tokens. Those tokens gain haste until end of turn."
+)
 
 
 class FixedCreatedTokenHasteTests(InheritedNativeFixture, unittest.TestCase):
@@ -288,6 +293,75 @@ class FixedCreatedTokenHasteTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 record, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
+
+
+class ExplicitPluralCreatedTokenTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "plural-token-procession.sqlite3"
+        synthetic = path.with_suffix(".json")
+        synthetic.write_text(json.dumps({"schema_version": 1, "cards": [{
+            "oracle_id": "00000000-0000-4000-8000-000000794281", "name": "Synthetic Grove Procession",
+            "mana_cost": "{2}", "cmc": 2, "type_line": "Artifact", "oracle_text": _GROVE_PROCESSION,
+            "colors": [], "color_identity": [], "layout": "normal", "legalities": {"commander": "legal"},
+        }]}), encoding="utf-8")
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", synthetic], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic creature batch", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_explicit_plural_followup_uses_same_closed_count_and_commander_dependencies(self):
+        card = self.db.lookup("Synthetic Grove Procession", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(3, node.effects[0]["quantity"])
+        self.assertEqual(1, node.effects[0][CREATED_TOKEN_HASTE_FIELD])
+        self.assertLessEqual({CREATED_TOKEN_HASTE_CAPABILITY, "state_query.commander.designation"},
+                             set(node.capability_dependencies))
+        variants = {
+            "pronoun": (_GROVE_PROCESSION.replace("Those tokens gain", "They gain"), True),
+            "singular for plural": (_GROVE_PROCESSION.replace("Those tokens gain", "That token gains"), False),
+            "plural for singular": (_GROVE_PROCESSION.replace("three 1/1", "a 1/1").replace("creature tokens", "creature token"), False),
+        }
+        for label, (text, exact) in variants.items():
+            with self.subTest(label=label):
+                result = compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry,
+                                             capability_profile=PROFILE)
+                self.assertEqual(exact, result.status == "exact")
+
+    def test_synthetic_plural_token_haste_tracks_only_the_created_batch_through_replay(self):
+        for commander_present in (False, True):
+            with self.subTest(commander_present=commander_present):
+                game = self.session(794281 + commander_present)
+                source = self.add(game.engine, "Synthetic Grove Procession")
+                bystander = self.add(game.engine, "Generic Bound Body", ref="procession-bystander")
+                commander, = (card for card in game.state.cards.values() if card.is_commander and card.owner == "A")
+                if commander_present:
+                    game.engine.move_card(commander.object_id, "battlefield", controller="A", log=False)
+                self.assert_closed(game, source)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game)
+                self.checkpoint(game)
+                self.until(game, lambda session: session.state.step == "beginning_combat")
+                self.assertEqual(int(commander_present), self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+                self.assertEqual(3 if commander_present else 0, len(tokens))
+                self.assertFalse(has_effective_haste(game.engine, game.state.cards[bystander.object_id]))
+                for token in tokens:
+                    self.assertEqual(("A", "A"), (token.owner, token.controller))
+                    self.assertTrue(has_effective_haste(game.engine, token))
+                game = self.replay(game, load=True)
+                if tokens:
+                    self.attack(game, [(game.state.cards[token.object_id], "B") for token in tokens])
+                    turn = game.state.turn_sequence
+                    self.until(game, lambda session: session.state.turn_sequence > turn)
+                    self.assertTrue(all(not has_effective_haste(game.engine, game.state.cards[token.object_id]) for token in tokens))
+                    self.replay(game, load=True)
 
 
 class CastManaValueCreatedHasteTests(InheritedNativeFixture, unittest.TestCase):

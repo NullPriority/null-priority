@@ -17,7 +17,7 @@ from ..rules.source_references import SourceReferenceSpec
 from ..counter_names import normalized_counter_name
 from ..counter_placement_event_model import COUNTER_PLACEMENT_EVENT, counter_placement_condition_names_kind
 from ..creature_subtypes import canonical_creature_subtype_surface
-from ..public_history_query_model import PublicHistoryQuerySpec, current_own_graveyard_creature_death_query
+from ..public_history_query_model import TOKEN_CREATION_FACT, PublicHistoryQuerySpec, current_own_graveyard_creature_death_query
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .declared_effect_amounts import declared_effect_amount_template, _result_slot
 from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
@@ -74,6 +74,8 @@ def _characteristic(value: str, *, source_name: str, body: str, schema: Any,
         if not direct and not (pronoun and (source_event or source_subject)):return None
         try:return ScalarEffectAmountSpec(ScalarAmountOrigin.SOURCE,counter_name=normalized_counter_name(counter['counter']),schema_version=2)
         except ValueError:return None
+    if event == "creature.dies" and value.casefold() == "the power of the creature that died":
+        return ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_OBJECT, characteristic="power")
     match = re.fullmatch(r"(?P<reference>.+?) (?P<field>power|toughness|mana value)", value, re.I)
     if match is None:
         return None
@@ -336,6 +338,10 @@ def scalar_effect_amount_template(text: str, *, source_name: str, compile_fixed:
                 and body.casefold() == "put x +1/+1 counters on target creature you control"
                 and quantity.casefold().replace("’", "'") == "the number of cards you've drawn this turn minus one"):
             history_fact = CONTROLLER_EXCESS_DRAWS_FACT
+        if (event == "step.begin" and fixed[2] is None and len(fixed[1]) == 1
+                and fixed[1][0].get("op") == "create_token"
+                and " ".join(quantity.casefold().split()) == "the number of tokens you created this turn"):
+            history_fact = TOKEN_CREATION_FACT
         if history_fact:
             producer = ScalarEffectAmountSpec(ScalarAmountOrigin.HISTORY, history_fact=history_fact)
         elif (death_subject := re.fullmatch(r"the number of (.+)", quantity, re.I)) is not None:
@@ -446,6 +452,38 @@ def _opponent_turn_threshold_end_step(text, binding, compile_fixed):
     return "end-step-opponent-draw-and-land-thresholds-v1", tuple(effects), None, tuple(mechanics)
 
 
+def _cast_color_count_source_counter(text, binding, compile_fixed):
+    from ..cast_event_amounts import (
+        CAST_COLOR_COUNT_CONDITION, CAST_COLOR_COUNT_MECHANIC, cast_color_count_amount_dependencies,
+    )
+
+    if (
+        (binding.event.value, binding.variant, binding.active_zone)
+        != ("spell.cast", "source_controller:any_spell", "battlefield")
+        or binding.event_condition != CAST_COLOR_COUNT_CONDITION or text != binding.body
+    ):
+        return None
+    match = re.fullmatch(
+        r"(?P<fixed>Put (?:a|one) [^.]+? counter on [^.]+?) for each of that spell['’]s colors?\.?",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    template, effects, targets, mechanics = compile_fixed(match["fixed"] + ".")
+    if template is None or len(effects) != 1 or targets is not None:
+        return None
+    effect, = effects
+    if type(effect.get("amount")) is not int or effect["amount"] != 1:
+        return None
+    result = ({**effect, "amount": ScalarEffectAmountSpec(ScalarAmountOrigin.CAST_SPELL_COLOR_COUNT).to_dict()},)
+    dependencies = (*mechanics, SCALAR_AMOUNT_MECHANIC, CAST_COLOR_COUNT_MECHANIC)
+    try:
+        cast_color_count_amount_dependencies(result, dependencies)
+    except (TypeError, ValueError):
+        return None
+    return "cast-spell-color-count-source-counter-v1", result, None, dependencies
+
+
 _CAST_MANA_VALUE_HASTE = "committed-cast-mana-value:created-token-haste"
 _CONTROLLER_NONCREATURE_CAST = {"all": [
     {"field": "controller", "op": "eq", "value": "$source.controller"},
@@ -514,6 +552,8 @@ def _cast_mana_value_haste_tokens(text, binding, source_name, compile_fixed):
 
 def trigger_scalar_effect_amount_template(text: str, *, binding, source_name: str, compile_fixed: Callable):
     """Bind the scalar result to the quantities supplied by this subscription."""
+    if colors := _cast_color_count_source_counter(text, binding, compile_fixed):
+        return colors
     if cast_tokens := _cast_mana_value_haste_tokens(text, binding, source_name, compile_fixed):
         return cast_tokens
     if thresholds := _opponent_turn_threshold_end_step(text, binding, compile_fixed):
@@ -739,10 +779,10 @@ def scalar_amount_shape_context(effects, mechanics):
     from ..activation_paid_characteristic_model import ACTIVATION_PAID_STAT_MECHANIC
     from ..multikicker_result_amounts import MULTIKICKER_AMOUNT_MECHANIC
     from ..mana_spent_amounts import MANA_COLOR_AMOUNT_MECHANIC
-    from ..cast_event_amounts import CAST_MANA_VALUE_MECHANIC
+    from ..cast_event_amounts import CAST_COLOR_COUNT_MECHANIC, CAST_MANA_VALUE_MECHANIC
     return fixed, set(mechanics) - {
         SCALAR_AMOUNT_MECHANIC, "declared-effect-amount", TARGET_HAND_COUNT_MECHANIC,
-        MULTIKICKER_AMOUNT_MECHANIC, MANA_COLOR_AMOUNT_MECHANIC, CAST_MANA_VALUE_MECHANIC,
+        MULTIKICKER_AMOUNT_MECHANIC, MANA_COLOR_AMOUNT_MECHANIC, CAST_MANA_VALUE_MECHANIC, CAST_COLOR_COUNT_MECHANIC,
         PAID_SACRIFICE_STAT_MECHANIC, PAID_SACRIFICE_MANA_VALUE_MECHANIC,
         ACTIVATION_PAID_STAT_MECHANIC,
     }

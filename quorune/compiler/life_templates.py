@@ -43,6 +43,23 @@ def static_life_gain_prohibition_handler(text):
          'condition':FixedLifeGainProhibitionSpec(relation).to_dict()},LIFE_GAIN_PROHIBITION_CAPABILITY)
 
 
+def static_zero_life_gain_handler(text: str) -> tuple[str, Mapping[str, Any], str] | None:
+    if re.fullmatch(r"If a player would gain life, that player gains no life instead\.", text, re.I) is None:
+        return None
+
+    from ..semantic_runtime.life_replacements import (
+        ZERO_LIFE_GAIN_MULTIPLIER_CAPABILITY, ZERO_LIFE_GAIN_MULTIPLIER_HANDLER_ID,
+    )
+
+    return (
+        "life-gain-zero-all-players-static-v1",
+        {"handler_id": ZERO_LIFE_GAIN_MULTIPLIER_HANDLER_ID, "schema_version": 1,
+         "event": "life.change", "condition": {"affected_player_relation": "any"},
+         "modification": {"multiplier": 0}},
+        ZERO_LIFE_GAIN_MULTIPLIER_CAPABILITY,
+    )
+
+
 def static_opponent_life_gain_to_loss_handler(text: str) -> tuple[str, Mapping[str, Any], str] | None:
     if re.fullmatch(r"If an opponent would gain life, that player loses that much life instead\.", text, re.I) is None:
         return None

@@ -83,7 +83,10 @@ def _prepare_available_optional_effect(host, item, raw_effect, effect):
             or unavailable_optional_event_library_move(host, raw_effect, effect)
             or unavailable_optional_linked_artifact_return(host, item, effect)):
             return None
-        return prepare_optional_graveyard_aura_entry(host, item, raw_effect, effect)
+        from ..rules.entry_aura_attachment import prepare_optional_entry_aura_attachment
+
+        effect = prepare_optional_entry_aura_attachment(host, item, raw_effect, effect)
+        return None if effect is None else prepare_optional_graveyard_aura_entry(host, item, raw_effect, effect)
     except (TypeError, ValueError) as exc:
         raise SemanticNodeError(str(exc)) from exc
 
@@ -168,7 +171,9 @@ def _bind_event_resolution_results(host, item, raw_effect):
     if DEATH_ENCHANTMENT_RETURN_FIELD in raw_effect:
         verify_enchantment_return_origin(host, item, raw_effect)
     from ..rules.casting.spell_text import scoped_cast_text_instruction
-    from ..rules.event_player_result_shapes import bind_damaged_player_artifact_treasures, bind_event_player_count_effect
+    from ..rules.event_player_result_shapes import (
+        bind_damaged_player_artifact_treasures, bind_entry_controller_token, bind_event_player_count_effect,
+    )
     from ..rules.combat_damaged_player_metrics import bind_combat_damaged_player_metric
     from ..rules.fractional_player_result_shapes import bind_half_library_draw
     from ..rules.other_spell_history_shapes import bind_other_spell_draw
@@ -194,12 +199,28 @@ def _bind_event_resolution_results(host, item, raw_effect):
     from ..rules.loyalty_spell_results import bind_loyalty_removal_impulse
     from ..rules.power_counted_impulse import bind_resolution as bind_power_counted_impulse
     from ..rules.entrant_x_reflexive import bind_paid_entrant_counters
+    from ..rules.attached_creature_counter_amount import bind_attached_creature_counter_amount
 
     from ..rules.combat_receiving_life import bind_combat_receiving_life
     try:
+        from ..rules.targeted_opponent_library_top import validate_bounded_opponent_top_play_resolution
+
+        validate_bounded_opponent_top_play_resolution(host, item, raw_effect)
+        from ..rules.cast_history_token_copy import bind_cast_history_copy
+        from ..rules.first_cast_other_player_damage import bind_first_cast_damage
+
+        raw_effect = bind_first_cast_damage(host, item, raw_effect)
+        if raw_effect is None:
+            return item, None
+        raw_effect = bind_cast_history_copy(host, item, raw_effect)
         if TOKEN_SWEEP_RESULT_FIELD in raw_effect:
             validate_token_sweep_result(host, item, raw_effect)
+        raw_effect = bind_attached_creature_counter_amount(host, item, raw_effect)
+        if raw_effect is None:
+            return item, None
         raw_effect = bind_paid_entrant_counters(host, item, raw_effect)
+        if raw_effect is not None:
+            raw_effect = bind_entry_controller_token(host, item, raw_effect)
         if raw_effect is None:
             return item, None
         raw_effect = bind_emblem_cast_target_control(host.state, item, raw_effect)
@@ -224,6 +245,9 @@ def _bind_event_resolution_results(host, item, raw_effect):
         raw_effect = bind_damaged_player_artifact_treasures(host, scoped_item, raw_effect)
         raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
         raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
+        from ..rules.entry_reclaim_or_unlock import bind_entry_reclaim_choice
+
+        raw_effect = bind_entry_reclaim_choice(host, scoped_item, raw_effect)
         raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
         from ..rules.source_power_firebending import bind_source_power_firebending
 

@@ -583,8 +583,68 @@ def _grouped_opponent_attack_life_binding(match):
     return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
 
 
+def _first_phase_attack_mode(prefix, body):
+    from ..extra_combat_model import ExtraCombatUntap
+
+    printed = " ".join(body.casefold().split())
+    first = " ".join(prefix.casefold().split())
+    suffix = " after this phase, there is an additional combat phase."
+    if not printed.endswith(suffix):
+        return None
+    effect = printed.removesuffix(suffix)
+    if first == "whenever you attack":
+        if effect == "untap all attacking creatures. they gain first strike until end of turn.":
+            return ExtraCombatUntap.FIRST_PHASE_ATTACKERS_FIRST_STRIKE
+        return None
+    if first != "whenever equipped creature attacks":
+        return None
+    if effect == "untap it.":
+        return ExtraCombatUntap.FIRST_PHASE_EQUIPPED_ATTACKER
+    if effect == "untap each attacking creature.":
+        return ExtraCombatUntap.FIRST_PHASE_ALL_ATTACKERS
+    return None
+
+
+def _first_phase_attack_binding(match):
+    if match["condition"].casefold().replace("’", "'") != "it's the first combat phase of the turn":
+        return None
+    mode = _first_phase_attack_mode(match["prefix"], match["body"])
+    if mode is None:
+        return None
+    from ..attack_batch_model import QUALIFIED_ATTACK_BATCH_VARIANT
+    from ..extra_combat_model import ExtraCombatUntap
+    from ..rules.qualified_attacks import (
+        FIRST_PHASE_ATTACK_BINDING_TEMPLATE, first_phase_attack_binding_capabilities, first_phase_attack_condition,
+    )
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
+    from .fixed_public_event_trigger_bindings import _spec
+    from .qualified_zone_event_bindings import public_binding_from_spec
+
+    variant = (QUALIFIED_ATTACK_BATCH_VARIANT if mode is ExtraCombatUntap.FIRST_PHASE_ATTACKERS_FIRST_STRIKE
+               else "equipped_creature_attacks")
+    spec = _spec(
+        "creature.attacks", variant, match["body"], FIRST_PHASE_ATTACK_BINDING_TEMPLATE,
+        "trigger-event-normalized-public-action", condition=first_phase_attack_condition(mode),
+        capabilities=first_phase_attack_binding_capabilities(mode),
+    )
+    return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
+
+def first_phase_attack_result(binding, body):
+    from ..extra_combat_model import extra_combat_effect
+    from ..rules.qualified_attacks import FIRST_PHASE_ATTACK_BINDING_TEMPLATE, FIRST_PHASE_ATTACK_TEMPLATE
+
+    if binding.public_template_id != FIRST_PHASE_ATTACK_BINDING_TEMPLATE or body != binding.body:
+        return None
+    prefix = "Whenever equipped creature attacks" if binding.variant == "equipped_creature_attacks" else "Whenever you attack"
+    mode = _first_phase_attack_mode(prefix, body)
+    if mode is None:
+        return None
+    return FIRST_PHASE_ATTACK_TEMPLATE, (extra_combat_effect(mode),), None, ()
+
+
 def _intervening_attack_binding(match, *, card_name):
-    first_attack = _first_most_life_attack_binding(match, card_name=card_name)
+    first_attack = _first_phase_attack_binding(match) or _first_most_life_attack_binding(match, card_name=card_name)
     return first_attack or _defended_attack_draw_binding(match) or _grouped_opponent_attack_life_binding(match)
 
 
@@ -629,6 +689,61 @@ def _loyalty_absence_binding(match):
     )
 
 
+def entry_controller_fixed_token_result(body):
+    from .token_templates import fixed_token_creation_effect_template
+    from ..rules.event_player_result_shapes import (
+        ENTRY_CONTROLLER_TOKEN_FIELD, entry_controller_token_node_capabilities,
+    )
+
+    match = re.fullmatch(r"That creature['’]s controller creates (?P<definition>.+)", body, re.I)
+    if match is None:
+        return None
+    token = fixed_token_creation_effect_template(f"Create {match['definition']}")
+    if token is None or token.target_schema is not None:
+        return None
+    effect = {**token.effect, "controller": "$context.controller", ENTRY_CONTROLLER_TOKEN_FIELD: 1}
+    if not entry_controller_token_node_capabilities((effect,), None, token.mechanics):
+        return None
+    return "entry-controller-fixed-token-v1", (effect,), None, token.mechanics
+
+
+def entry_controller_fixed_token_spec(material_line):
+    from .fixed_public_event_trigger_bindings import _spec
+    from ..rules.event_player_result_shapes import (
+        ENTRY_CONTROLLER_TOKEN_CAPABILITY, NONTOKEN_CREATURE_ENTRY_CONDITION,
+    )
+
+    match = re.fullmatch(r"Whenever a nontoken creature enters, (?P<body>.+)", material_line, re.I)
+    if match is None or entry_controller_fixed_token_result(match["body"]) is None:
+        return None
+    return _spec(
+        "creature.enter", "committed-entry-controller-token", match["body"],
+        "fixed-counter-public-zone-trigger-v1", "trigger-event-normalized-zone-change",
+        condition=dict(NONTOKEN_CREATURE_ENTRY_CONDITION), capabilities=(ENTRY_CONTROLLER_TOKEN_CAPABILITY,),
+    )
+
+
+def _entry_controller_token_source_state_binding(match, *, card_name, compile_binding):
+    from .fixed_public_event_trigger_bindings import _source_subject
+    from ..rules.event_player_result_shapes import ENTRY_CONTROLLER_TOKEN_CAPABILITY
+    from ..rules.source_references import source_self_permanent_pattern
+    from ..rules.trigger_source_information import untapped_damage_source_condition
+
+    untapped = re.fullmatch(r"(?P<source>.+) is untapped", match["condition"], re.I)
+    if untapped is None or not (
+        _source_subject(untapped["source"], card_name=card_name)
+        or re.fullmatch(source_self_permanent_pattern(), untapped["source"], re.I)
+    ):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or ENTRY_CONTROLLER_TOKEN_CAPABILITY not in base.public_capabilities:
+        return None
+    return replace(
+        base, public_state_condition=untapped_damage_source_condition(),
+        public_capabilities=(*base.public_capabilities, FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY),
+    )
+
+
 def _controller_end_step_hand_refill_binding(match, *, card_name, compile_binding):
     if (match["prefix"].casefold() != "at the beginning of your end step"
             or match["body"].casefold() != "draw cards equal to the difference."):
@@ -658,6 +773,10 @@ def _controller_end_step_hand_refill_binding(match, *, card_name, compile_bindin
 def bind_public_intervening_trigger(match, *, card_name, compile_binding, compile_source_binding):
     if refill := _controller_end_step_hand_refill_binding(match, card_name=card_name, compile_binding=compile_binding):
         return refill
+    if entry_token := _entry_controller_token_source_state_binding(
+        match, card_name=card_name, compile_binding=compile_binding,
+    ):
+        return entry_token
     if loyalty_absence := _loyalty_absence_binding(match):
         return loyalty_absence
     if attack := _intervening_attack_binding(match, card_name=card_name):
@@ -795,6 +914,10 @@ def _bind_public_state_trigger(match, *, card_name, compile_binding, compile_sou
     text = f"{match['prefix']}, {body}"
     base = compile_binding(text, card_name=card_name) or compile_source_binding(text, card_name=card_name)
     if base is None or base.public_state_condition is not None:
+        return None
+    from ..rules.event_player_result_shapes import ENTRY_CONTROLLER_TOKEN_CAPABILITY
+
+    if ENTRY_CONTROLLER_TOKEN_CAPABILITY in base.public_capabilities:
         return None
     if isinstance(condition, FixedPublicStateConditionSpec) and (
         condition.fact in GREATEST_CREATURE_POWER_FACTS and base.active_zone != 'battlefield'

@@ -12,7 +12,9 @@ from ..rules.same_name_creature_modifiers import (
 )
 from ..rules.target_player_stat_untap import (
     CONTROLLER_SUBTYPE_STAT_UNTAP_MECHANICS, TARGET_PLAYER_STAT_UNTAP_MECHANICS,
-    ControllerSubtypeStatUntapSpec, TargetPlayerStatUntapSpec, target_player_stat_untap_schema,
+    CONTROLLER_COUNTER_UNTAP_MECHANICS, ControllerCreatureCounterUntapSpec,
+    ControllerCreatureStatUntapSpec, ControllerSubtypeStatUntapSpec, TargetPlayerStatUntapSpec,
+    target_player_stat_untap_schema,
 )
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 from .continuous_templates import controlled_characteristic_until_end_of_turn_effect
@@ -38,7 +40,12 @@ _TARGET_PLAYER_STAT_UNTAP = re.compile(
     re.IGNORECASE,
 )
 _CONTROLLER_SUBTYPE_STAT_UNTAP = re.compile(
-    r"(?P<subject>.+?) you control get (?P<p>[+-][0-9]+)/(?P<t>[+-][0-9]+) until end of turn\. Untap them\.",
+    r"(?P<subject>.+?) you control get (?P<p>[+-][0-9]+)/(?P<t>[+-][0-9]+) until end of turn\. (?:Then )?untap (?:them|those creatures)\.",
+    re.IGNORECASE,
+)
+_CONTROLLER_CREATURE_COUNTER_UNTAP = re.compile(
+    r"Put a (?P<counter>\+1/\+1|charge) counter on each creature you control\. "
+    r"(?:Then )?untap (?:them|those creatures)\.",
     re.IGNORECASE,
 )
 _SAME_NAME_CREATURE_STATS = re.compile(
@@ -158,6 +165,15 @@ def controller_subtype_stat_untap_template(oracle_line: str):
     if query_result is None:
         return None
     query, targets = query_result
+    if targets is None and query == ObjectQuerySpec(
+        zones=("battlefield",), controller="$controller", types_all=("creature",),
+    ):
+        try:
+            stats = ControllerCreatureStatUntapSpec(int(match["p"]), int(match["t"]))
+        except ValueError:
+            return None
+        return ("controller-creature-stats-then-untap-v1", (stats.to_effect(),), None,
+                CONTROLLER_SUBTYPE_STAT_UNTAP_MECHANICS)
     if targets is not None or query != ObjectQuerySpec(
         zones=("battlefield",), controller="$controller", subtypes_any=query.subtypes_any,
     ):
@@ -170,6 +186,15 @@ def controller_subtype_stat_untap_template(oracle_line: str):
         return None
     return ("controller-subtype-stats-then-untap-v1", (spec.to_effect(),), None,
             CONTROLLER_SUBTYPE_STAT_UNTAP_MECHANICS)
+
+
+def controller_creature_counter_untap_template(oracle_line: str):
+    match = _CONTROLLER_CREATURE_COUNTER_UNTAP.fullmatch(" ".join(oracle_line.split()))
+    if match is None:
+        return None
+    spec = ControllerCreatureCounterUntapSpec(match["counter"].casefold())
+    return ("controller-creature-counter-then-untap-v1", (spec.to_effect(),), None,
+            CONTROLLER_COUNTER_UNTAP_MECHANICS)
 
 
 def fixed_public_characteristic_set_effect_template(

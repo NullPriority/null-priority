@@ -93,6 +93,10 @@ def fixed_mill_node_capabilities(
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if EQUIPPED_WOLF_MILL_MECHANIC in mechanics:
         return _equipped_wolf_mill_node_capabilities(effects, target_schema, mechanics)
+    from .qualified_mill_hand import MECHANIC as QUALIFIED_MILL_HAND_MECHANIC, qualified_mill_node_capabilities
+
+    if QUALIFIED_MILL_HAND_MECHANIC in mechanics and MILL_MECHANIC_ID in mechanics:
+        return qualified_mill_node_capabilities(effects, target_schema)
     if MILL_MECHANIC_ID not in mechanics or len(effects) != 1:
         return ()
     effect = effects[0]

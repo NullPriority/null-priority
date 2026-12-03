@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from ..cycling_abilities import (
     CYCLING_MECHANIC_ID,
+    HYBRID_CYCLING_CAPABILITY,
     VARIABLE_CYCLING_CAPABILITY,
     compile_ordinary_cycling_ability,
     compile_typecycling_ability,
@@ -124,7 +125,7 @@ def ordinary_cycling_keyword_node(
                 "Cycling cost is outside the closed fixed ordinary mana grammar"
             ),
             blockers=(
-                "variable and hybrid Cycling costs",
+                "unrepresented variable or complex Cycling prices",
                 "nonmana Cycling costs",
                 "unsupported Typecycling, modifiers, prohibitions, and "
                 "Cycling triggers",
@@ -149,6 +150,8 @@ def ordinary_cycling_keyword_node(
     direct = ("activation.cycling.hand", "zone.draw.library_to_hand")
     if variable:
         direct = (*direct, VARIABLE_CYCLING_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY)
+    elif spec.has_color_hybrid:
+        direct = (*direct, HYBRID_CYCLING_CAPABILITY, "activation.mana_cost.fixed_complex")
     gate = explicit_capabilities_gate(
         direct,
         capability_registry=capability_registry,
@@ -179,7 +182,7 @@ def ordinary_cycling_keyword_node(
         event="activate",
         lowerable=True,
         exact=not residual_ids,
-        template_id="ordinary-cycling-activation-v2" if variable else "ordinary-cycling-activation-v1",
+        template_id=f"ordinary-cycling-activation-v{spec.schema_version}",
         cost=activated_ability_cost(spec.to_activated_ability()),
         effects=(
             {

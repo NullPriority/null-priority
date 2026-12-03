@@ -8,6 +8,7 @@ from .model import CardInstance, StackItem
 from .paid_discard_model import record_paid_discard_replacement_reveal
 from .replacement.operations import SetField
 from .self_graveyard_exile_model import SELF_GRAVEYARD_SHUFFLE_RESULT, RevealForOwnerLibraryShuffle
+from .zone_object_state import validate_library_face_down_exile_move
 from .zone_transition_model import (
     HIDDEN_ZONES,
     JOURNAL_REASON_FIELD,
@@ -26,6 +27,53 @@ def validate_hidden_search_result_journal(card, destination, *, reveal_to, contr
         or controller != card.owner or putting_player != card.owner
     ):
         raise GameRuleError("Hidden search journals require a selected card in the searcher's own library")
+
+
+def validate_move_journal_visibility(
+    host, journal, card, *, destination, controller, putting_player, is_batch, prepared_replacement, reveal_to,
+    hidden_search_result_viewer, private_library_exile_viewer, private_replacement_journal,
+    unviewed_library_exile, private_library_cast_source,
+):
+    validate_library_face_down_exile_move(
+        card, destination=destination, reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
+        private_library_exile_viewer=private_library_exile_viewer, private_library_cast_source=private_library_cast_source,
+        active_seats=host.active_seats, stack=host.state.stack, private_replacement_journal=private_replacement_journal,
+    )
+    validate_hidden_search_result_journal(
+        card, destination, reveal_to=reveal_to, controller=controller, putting_player=putting_player,
+        hidden_search_result_viewer=hidden_search_result_viewer,
+    )
+    if journal is None:
+        return hidden_search_result_viewer
+    from .rules.targeted_library_exile import TargetedLibraryCreatureEntryJournal
+
+    if (
+        not isinstance(journal, TargetedLibraryCreatureEntryJournal)
+        or not is_batch or prepared_replacement is None or reveal_to is not None
+        or hidden_search_result_viewer is not None or private_library_exile_viewer is not None
+        or private_replacement_journal or unviewed_library_exile or private_library_cast_source is not None
+    ):
+        raise GameRuleError("Targeted creature entry journal cannot share other private routing")
+    return journal.viewer_for_move(host, card, destination=destination, controller=controller)
+
+
+def validate_targeted_library_entry_batch(
+    host, journal, changes, controllers, putting_players, *, private_top_exile, discard_effect_origin,
+):
+    if journal is None:
+        return
+    from .rules.targeted_library_exile import TargetedLibraryCreatureEntryJournal
+
+    if (
+        not isinstance(journal, TargetedLibraryCreatureEntryJournal)
+        or private_top_exile is not None or discard_effect_origin is not None
+    ):
+        raise GameRuleError("Targeted creature entry journal requires its own private route")
+    journal.validate_batch(changes, controllers, putting_players)
+    selected = host.state.cards.get(journal.identity.object_id)
+    if selected is None:
+        raise GameRuleError("Targeted creature entry journal has no live selected object")
+    journal.viewer_for_move(host, selected, destination="battlefield", controller=journal.actor)
 
 
 def prepare_self_graveyard_reveals(host, prepared):
@@ -190,6 +238,28 @@ def _discard_details(
 
 def _named_discard(details: dict, card: CardInstance, **extra) -> dict:
     return {"discard": {**details, "card": _journal_card(card), **extra}} if details else {}
+
+
+def journal_committed_move(
+    owner, plan, departure, life_plans, reveals, *, reveal_to, reason, log, unviewed_library_exile,
+    discard_effect_origin, discard_reveals,
+):
+    from .semantic_runtime.zone_life_followup import commit_zone_life_batches
+    from .rules.cipher import reconcile_cipher_links
+
+    host = owner.host
+    zone_life_records = commit_zone_life_batches(host, life_plans)
+    finish_self_graveyard_shuffles(owner, reveals)
+    reconcile_cipher_links(host)
+    journal_zone_move(
+        host, plan, departure, reveal_to=reveal_to, reason=reason, log=log,
+        unviewed_library_exile=unviewed_library_exile, discard_effect_origin=discard_effect_origin,
+        discard_was_revealed=committed_discard_was_revealed(
+            discard_reveals, object_id=plan.card.object_id, departure=departure,
+            transition_kind=plan.prepared_replacement.transition_kind,
+        ),
+    )
+    return zone_life_records
 
 
 def journal_zone_move(

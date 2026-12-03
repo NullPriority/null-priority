@@ -419,13 +419,17 @@ def _configure_contributor_tooling_parsers(sub: Any) -> None:
         dest="card_cmd",
         required=True,
     )
-    for operation in sorted({*CARD_PROGRAM_OPERATIONS, "pieces"}):
+    for operation in sorted({*CARD_PROGRAM_OPERATIONS, "batch", "pieces"}):
         child = card_program_sub.add_parser(operation)
         if operation == "pieces":
             child.add_argument("card")
             child.add_argument("--root", default=".")
             continue
-        if operation in {
+        if operation == "batch":
+            child.add_argument("cards", nargs="*", help="Exact card names or Oracle IDs")
+            child.add_argument("--cards-file", type=Path, help="UTF-8 file with one exact name or Oracle ID per line")
+            child.add_argument("--summary-only", action="store_true", help="Print counts and retain all details in --output")
+        elif operation in {
             "compile",
             "explain",
             "audit",
@@ -481,6 +485,23 @@ def _run_contributor_tooling_command(args: argparse.Namespace) -> int | None:
     architecture_result = run_architecture_command(args)
     if architecture_result is not None:
         return architecture_result
+    if args.cmd == "card" and args.card_cmd == "batch":
+        from .card_programs.work_batch import inspect_card_batch
+
+        try:
+            selectors = list(args.cards)
+            if args.cards_file is not None:
+                selectors.extend(line for line in args.cards_file.read_text(encoding="utf-8-sig").splitlines()
+                                 if line.strip())
+            value = inspect_card_batch(
+                selectors, db_path=args.db, profile=args.profile, output=args.output,
+                summary_only=args.summary_only,
+            )
+        except (KeyError, OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        # Preserve the JSON on redirected consoles with legacy code pages.
+        print(json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
+        return 0
     if args.cmd not in {"pieces", "card"}:
         return None
     if args.cmd == "card" and args.card_cmd != "pieces":

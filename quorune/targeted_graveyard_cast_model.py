@@ -14,6 +14,8 @@ GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard"
 GRAVEYARD_CAST_MECHANIC = "targeted-resolving-graveyard-cast"
 GRAVEYARD_CAST_FIELDS = frozenset({"op", "player", "card", "owner_relation", "exile_on_graveyard"})
 GRAVEYARD_CAST_MAXIMUM = "mana_value_maximum"
+SELF_ENTRY_INSTANT_CAST_FIELD = "self_entry_instant_cast_version"
+SELF_ENTRY_INSTANT_CAST_TEMPLATE = "self-entry-owned-instant-cast-v1"
 EQUIPPED_PLAYER_COMBAT_DAMAGE = FrozenMap({"all": [
     {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
     {"field": "target_kind", "op": "eq", "value": "player"},
@@ -52,6 +54,9 @@ FIRST_PAID_GRAVEYARD_CAST_FIELD = "first_paid_cast_version"
 FIRST_PAID_GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard_first_paid"
 ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD = "any_type_paid_cast_version"
 ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard_paid_any_type"
+DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_VERSION = 2
+DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_CAPABILITY = "casting.resolution.combat_damage_player_graveyard_paid_any_type"
+DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_TEMPLATE = "source-combat-player-paid-graveyard-cast-v2"
 
 
 def first_paid_graveyard_cast(effect):
@@ -72,7 +77,20 @@ def any_type_paid_graveyard_cast_effect():
             "owner_relation": "any", "exile_on_graveyard": True, ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD: 1}
 
 
+def damaged_player_paid_graveyard_cast(effect):
+    version = effect.get(ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD)
+    return type(version) is int and version == DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_VERSION
+
+
+def damaged_player_paid_graveyard_cast_effect():
+    return {**any_type_paid_graveyard_cast_effect(), "exile_on_graveyard": False,
+            ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD: DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_VERSION}
+
+
 def validate_graveyard_cast_effect(effect, *, resolved=False):
+    if self_entry_instant_cast(effect):
+        _validate_self_entry_instant_cast(effect, resolved=resolved)
+        return
     if is_bounded_graveyard_cast(effect):
         _validate_bounded_graveyard_cast(effect, resolved=resolved)
         return
@@ -97,8 +115,10 @@ def validate_graveyard_cast_effect(effect, *, resolved=False):
             raise ValueError("The first paid graveyard cast requires the exact owned-card permission")
     elif any_type:
         version = effect[ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD]
-        if type(version) is not int or version != 1 or effect["owner_relation"] != "any" or not effect["exile_on_graveyard"]:
-            raise ValueError("Any-type spending requires its exact public graveyard cast and exile rider")
+        exile_on_graveyard = not damaged_player_paid_graveyard_cast(effect)
+        if (type(version) is not int or version not in {1, DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_VERSION}
+                or effect["owner_relation"] != "any" or effect["exile_on_graveyard"] is not exile_on_graveyard):
+            raise ValueError("Any-type spending requires its exact public graveyard cast and versioned destination")
     elif effect["owner_relation"] == "you" and not effect["exile_on_graveyard"]:
         raise ValueError("The free owned graveyard cast requires its exile rider")
     if resolved:
@@ -106,6 +126,28 @@ def validate_graveyard_cast_effect(effect, *, resolved=False):
             raise ValueError("The graveyard cast requires a bound controller and card")
     elif effect["player"] != "$controller" or effect["card"] != "$target.0":
         raise ValueError("The graveyard cast requires the declared target and resolving controller")
+
+
+def self_entry_instant_cast(effect):
+    return isinstance(effect, Mapping) and SELF_ENTRY_INSTANT_CAST_FIELD in effect
+
+
+def self_entry_instant_cast_effect():
+    return {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "card": "$target.0",
+            "owner_relation": "you", "exile_on_graveyard": True, SELF_ENTRY_INSTANT_CAST_FIELD: 1}
+
+
+def _validate_self_entry_instant_cast(effect, *, resolved):
+    expected = self_entry_instant_cast_effect()
+    if resolved:
+        for field in ("player", "card"):
+            value = effect.get(field)
+            if type(value) is not str or not value or value.startswith("$"):
+                raise ValueError("Entry instant casting requires its bound controller and target")
+            expected[field] = value
+    if (effect != expected or type(effect[SELF_ENTRY_INSTANT_CAST_FIELD]) is not int
+            or effect["exile_on_graveyard"] is not True):
+        raise ValueError("Entry instant casting requires its exact free cast and exile rider")
 
 
 def graveyard_cast_options_fingerprint(options):

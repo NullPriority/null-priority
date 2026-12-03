@@ -80,8 +80,10 @@ def current_public_characteristic_aggregate(host,controller:str,spec:PublicChara
                                             *, excluded_source: ContinuousObjectIdentity | None = None):
     if controller not in host.state.players:
         raise ValueError('Public stat aggregate controller is unavailable')
-    if (spec.schema_version == 3) != isinstance(excluded_source, ContinuousObjectIdentity):
-        raise ValueError("Other permanent mana value requires the captured source incarnation")
+    if spec.excludes_source != isinstance(excluded_source, ContinuousObjectIdentity):
+        if spec.schema_version == 3 or not spec.excludes_source:
+            raise ValueError("Other permanent mana value requires the captured source incarnation")
+        raise ValueError("Other creature maximum requires the captured source incarnation")
     graveyard = spec.query.zones == ('graveyard',)
     if graveyard and not public_zone_front_faces_enabled(getattr(host.state, 'characteristic_query_boundary_version', None)):
         raise ValueError('Distinct graveyard mana values require the current public face view')

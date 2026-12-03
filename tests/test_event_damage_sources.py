@@ -1024,6 +1024,141 @@ PROFILE = "commander_review"
 FIXTURES = ROOT / "tests/fixtures"
 
 
+class SourceScopedCombatDamageResultTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        synthetic = folder / "scoped-damage-synthetic.json"
+        synthetic.write_text(json.dumps({
+            "schema_version": 1,
+            "cards": [
+                {
+                    "oracle_id": "00000000-0000-4000-8000-000000ec6621",
+                    "name": "Synthetic Tracing Engine", "type_line": "Artifact Creature — Construct",
+                    "mana_cost": "{2}{G}{G}", "cmc": 4, "colors": ["G"], "color_identity": ["G"],
+                    "power": "7", "toughness": "9", "keywords": ["Vigilance"],
+                    "oracle_text": "Vigilance\nWhenever Synthetic Tracing Engine deals combat damage to an opponent, "
+                                   "Synthetic Tracing Engine deals that much damage to each other opponent.",
+                    "legalities": {"commander": "legal"},
+                },
+                {
+                    "oracle_id": "00000000-0000-4000-8000-000000ec6622",
+                    "name": "Synthetic Gauge Transfer", "type_line": "Instant",
+                    "mana_cost": "{0}", "cmc": 0, "colors": [], "color_identity": [],
+                    "oracle_text": "Gain control of target artifact until end of turn.",
+                    "legalities": {"commander": "legal"},
+                },
+                {
+                    "oracle_id": "00000000-0000-4000-8000-000000ec6623",
+                    "name": "Synthetic Gauge Recall", "type_line": "Instant",
+                    "mana_cost": "{0}", "cmc": 0, "colors": [], "color_identity": [],
+                    "oracle_text": "Return target artifact to its owner's hand.",
+                    "legalities": {"commander": "legal"},
+                },
+            ],
+        }), encoding="utf-8")
+        db = folder / "source-damage.sqlite3"
+        build_fixture_database([FIXTURES / "bound-effect-program-cards.json", synthetic], db)
+        cls.db = CardDatabase(db)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic traced damage", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_source_scoped_result_rejects_other_bindings_and_has_exact_native_closure(self):
+        from quorune.rules.event_damage_sources import (
+            attached_combat_damage_effect, commander_combat_damage_effect, source_combat_damage_effect,
+        )
+
+        record = self.db.lookup("Synthetic Tracing Engine", fuzzy=False)
+        compiled = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = (n for n in compiled.faces[0].nodes if n.event == "damage.dealt.self")
+        self.assertEqual((source_combat_damage_effect(),), node.effects)
+        self.assertIn(EVENT_DAMAGE_SOURCE_CAPABILITY, node.capability_dependencies)
+        report, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = (p for p in semantics.programs_for_oracle(record.oracle_id) if p.event == node.event)
+        for change in (
+            {"effects": (commander_combat_damage_effect(),)},
+            {"effects": (attached_combat_damage_effect(),)},
+            {"effects": ({**source_combat_damage_effect(), "amount": 7},)},
+            {"event_condition": None},
+        ):
+            with self.subTest(change=change):
+                result = bind_semantic_program_runtime(replace(program, **change),
+                    capability_registry=self.registry, profile=PROFILE)
+                self.assertFalse(result["strict"], result)
+        for text in (
+            record.oracle_text.replace("combat damage", "damage", 1),
+            record.oracle_text.replace("each other opponent", "each opponent"),
+            record.oracle_text.replace(", Synthetic Tracing Engine deals", ", another creature deals"),
+        ):
+            with self.subTest(text=text):
+                modified = compile_oracle_card(replace(record, oracle_text=text),
+                    capability_registry=self.registry, capability_profile=PROFILE)
+                self.assertFalse(any(source_combat_damage_effect() in node.effects
+                                     for face in modified.faces for node in face.nodes))
+
+    def test_source_scoped_result_keeps_committed_amount_victim_scope_and_dealer_in_replay(self):
+        from quorune.rules.event_damage_sources import source_combat_damage_effect
+
+        for depart in (False, True):
+            with self.subTest(depart=depart):
+                game = self.session(903_722_030 + int(depart))
+                source = self.add(game.engine, "Synthetic Tracing Engine")
+                source.acquired_control_turn_count = -1
+                transfer = self.add(game.engine, "Synthetic Gauge Transfer", seat="B", zone="hand")
+                recall = self.add(game.engine, "Synthetic Gauge Recall", seat="B", zone="hand")
+                for card in (source, transfer, recall):
+                    self.assert_closed(game, card)
+                self.prepare(game)
+                game.engine.apply_effect({
+                    "op": "create_damage_prevention_shield", "subject": "B",
+                    "mode": "amount", "amount": 3, "duration": "until_end_of_turn",
+                }, actor="B")
+                self.checkpoint(game)
+                original_incarnation = source.logical_object_id
+                self.attack(game, [(source, "B")])
+                self.until(game, lambda current: self.trigger_count(current, source) == 1)
+                pending, = game.state.stack
+                info = EventDamageSourceInformation.from_dict(pending.context[EVENT_DAMAGE_SOURCE_CONTEXT])
+                self.assertEqual((7, 3, 4), tuple(pending.context[key] for key in (
+                    "assigned_amount", "prevented_amount", "amount",
+                )))
+                self.assertEqual(("A", "B", 4, original_incarnation), (
+                    pending.controller, info.damaged_player, info.dealt_amount, info.source_snapshot.logical_object_id,
+                ))
+                for bad_context in ({"combat": False}, {"target": "C"}, {"amount": True}):
+                    forged = replace(pending, context={**pending.context, **bad_context})
+                    with self.assertRaises(ValueError):
+                        bind_event_damage_source(game.engine, source_combat_damage_effect(), forged)
+                with self.assertRaises(ValueError):
+                    bind_event_damage_source(game.engine, source_combat_damage_effect(),
+                        replace(pending, source_object_id="another-observer"))
+
+                self.cast(game, "B", transfer, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("B", game.state.cards[source.object_id].controller)
+                if depart:
+                    self.cast(game, "B", recall, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                    self.assertNotEqual(original_incarnation, game.state.cards[source.object_id].logical_object_id)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((40, 36, 36, 36), tuple(game.state.players[p].life for p in "ABCD"))
+                # The follow-up is one ordered batch. Its source and the resolving controller differ.
+                batch, = [event.details["damage_events"] for event in game.state.events
+                          if event.code == "effect.damage"]
+                self.assertEqual(["C", "D"], [row["target"] for row in batch])
+                self.assertTrue(all(row["amount"] == 4 and row["combat"] is False
+                                    and row["source_logical_object_id"] == original_incarnation
+                                    and row["source_controller"] == "B" for row in batch))
+                self.replay(game, load=True)
+
+
 class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -563,3 +563,78 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual('battlefield', game.state.cards[plate.object_id].zone)
         self.assertIsNone(game.state.cards[plate.object_id].attached_to)
         self.replay(game, load=True)
+
+
+class SyntheticCombatRecipientDestructionNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "synthetic-immediate-recipient.sqlite3"
+        fixture = path.with_suffix(".json")
+        cards = [
+            {"oracle_id": "00000000-0000-4000-8000-000000794286", "name": "Synthetic Crag Watcher",
+             "mana_cost": "{G}", "cmc": 1, "type_line": "Creature — Elk", "power": "1", "toughness": "4",
+             "oracle_text": "When this creature deals combat damage to a creature, destroy that creature.",
+             "colors": ["G"], "color_identity": ["G"]},
+            {"oracle_id": "00000000-0000-4000-8000-000000794287", "name": "Synthetic Marsh Guard",
+             "mana_cost": "{W}", "cmc": 1, "type_line": "Creature — Frog", "power": "2", "toughness": "6",
+             "oracle_text": "Flash", "keywords": ["Flash"], "colors": ["W"], "color_identity": ["W"]},
+            {"oracle_id": "00000000-0000-4000-8000-000000794288", "name": "Synthetic Brief Withdrawal",
+             "mana_cost": "{W}", "cmc": 1, "type_line": "Instant", "colors": ["W"], "color_identity": ["W"],
+             "oracle_text": "Return target creature to its owner's hand. You gain 1 life."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [
+            {**card, "layout": "normal", "legalities": {"commander": "legal"}} for card in cards
+        ]}), encoding="utf-8")
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic committed recipient", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_native_immediate_destruction_keeps_the_sealed_victim_through_replay(self):
+        game = self.session(794286)
+        source = self.add(game.engine, "Synthetic Crag Watcher")
+        blocker = self.add(game.engine, "Synthetic Marsh Guard", seat="C", zone="hand")
+        game.engine.move_card(blocker.object_id, "battlefield", controller="B", log=False)
+        bystander = self.add(game.engine, "Generic Bound Body", seat="B", ref="crag-bystander")
+        response = self.add(game.engine, "Synthetic Brief Withdrawal", seat="B", zone="hand")
+        for card in (source, blocker, response):
+            self.assert_closed(game, card)
+        source.acquired_control_turn_count = -1
+        game.state.config.semantic_policy = "trusted_only"
+        for seat in ("B", "C"):
+            self.add(game.engine, "Generic Bound Plains", seat=seat, ref=f"crag-response-mana-{seat}")
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda session: session.state.pending_decision.kind == "combat.blockers")
+        accepted = game.act("pilot:B", {"action_id": "block", "blocks": {blocker.ref: source.ref}})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.until(game, lambda session: bool(session.state.stack) and session.state.pending_decision.kind == "priority")
+        item, = game.state.stack
+        victim = game.state.cards[blocker.object_id]
+        self.assertEqual(("B", "C"), (victim.controller, victim.owner))
+        self.assertEqual(("A", source.object_id, []), (item.controller, item.source_object_id, item.targets))
+        self.assertEqual({"reference": victim.ref, "logical_object_id": victim.logical_object_id},
+                         item.context["damage_permanent_recipient"])
+        stale = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(blocker.object_id, game.state.players["C"].zones["graveyard"])
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[bystander.object_id].zone)
+        self.replay(game, load=True)
+
+        self.cast(stale, "B", response, [blocker.ref])
+        self.resolve_top(stale)
+        self.assertEqual("hand", stale.state.cards[blocker.object_id].zone)
+        self.cast(stale, "C", stale.state.cards[blocker.object_id])
+        self.resolve_top(stale)
+        new_blocker = stale.state.cards[blocker.object_id]
+        self.assertEqual(victim.ref, new_blocker.ref)
+        self.assertNotEqual(victim.logical_object_id, new_blocker.logical_object_id)
+        self.assertIsNone(self.resolve(stale))
+        self.assertEqual("battlefield", stale.state.cards[blocker.object_id].zone)
+        self.assertEqual("battlefield", stale.state.cards[bystander.object_id].zone)
+        self.replay(stale, load=True)

@@ -257,6 +257,108 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(session, load=True)
 
 
+class NamedTokenModifierTests(InheritedNativeFixture, unittest.TestCase):
+    @staticmethod
+    def source_record():
+        from quorune.carddb import CardRecord
+
+        return CardRecord(
+            oracle_id="9f193111-11ce-4120-8c43-406120000011", name="Synthetic Archive Marker",
+            mana_cost="{3}{U}", mana_value=4, type_line="Sorcery",
+            oracle_text=(
+                'Create a 2/3 blue Turtle artifact creature token with "This token gets +2/+1 for each '
+                'artifact card named Spiral Ledger in your graveyard."'
+            ),
+            power=None, toughness=None, loyalty=None, defense=None, colors=("U",), color_identity=("U",),
+            keywords=(), produced_mana=(), layout="normal", released_at="2026-01-01",
+            legalities={"commander": "legal"}, faces=(), raw={},
+        )
+
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_test_database import _card_payload
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        source = cls.source_record()
+        records = [
+            source,
+            *(
+                replace(source, oracle_id=f"9f193111-11ce-4120-8c43-4061200000{ordinal}",
+                        name=name, type_line="Artifact", mana_cost="{1}", mana_value=1,
+                        oracle_text="", colors=(), color_identity=())
+                for ordinal, name in ((12, "Spiral Ledger"), (13, "Parallel Ledger"))
+            ),
+        ]
+        fixture = directory / "synthetic-named-token-modifier.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1, "cards": [_card_payload(record) for record in records], "rulings": [],
+        }), encoding="utf-8")
+        database = directory / "synthetic-named-token-modifier.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic modifier host", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_intrinsic_named_modifier_is_emitted_and_independently_required(self):
+        from copy import deepcopy
+
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.token_creation_capability_shapes import _fixed_creature_effect_closure
+
+        record = self.source_record()
+        profile = "commander_review"
+        config = {"capability_registry": self.registry, "capability_profile": profile}
+        ir = compile_oracle_card(record, **config)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = [n for face in ir.faces for n in face.nodes
+                 if any(effect.get("op") == "create_token" for effect in n.effects)]
+        self.assertIn(PUBLIC_NAMED_COUNT_CAPABILITY, node.capability_dependencies)
+        effect, = node.effects
+        self.assertEqual(("2", "3"), (effect["characteristics"]["power"], effect["characteristics"]["toughness"]))
+        malformed = deepcopy(effect)
+        malformed["characteristics"]["ability_fragments"][0]["value"]["quantity"]["query"]["zones"] = ["hand"]
+        self.assertIsNone(_fixed_creature_effect_closure(malformed))
+
+        program = compile_card_program(self.db, record, trust_level="trusted", **config)
+        ability, = [a for a in program.abilities if any(effect.get("op") == "create_token" for effect in a.effects)]
+        bound = bind_semantic_program_runtime(ability, capability_registry=self.registry, profile=profile)
+        self.assertTrue(bound["strict"], bound["blockers"])
+        stripped = tuple(dep for dep in ability.capability_dependencies if dep != PUBLIC_NAMED_COUNT_CAPABILITY)
+        mutated = replace(ability, capability_dependencies=stripped,
+                          capability_closure=self.registry.closure(stripped, profile=profile).to_dict())
+        rejected = bind_semantic_program_runtime(mutated, capability_registry=self.registry, profile=profile)
+        self.assertFalse(rejected["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + PUBLIC_NAMED_COUNT_CAPABILITY,
+                      rejected["blockers"])
+
+    def test_synthetic_anchor_token_uses_only_the_matching_owned_graveyard_artifacts_and_replays(self):
+        session = self.session(201_200_071)
+        engine = session.engine
+        source = self.add(engine, self.source_record().name, zone="hand")
+        for i in range(2):
+            self.add(engine, "Spiral Ledger", zone="graveyard", ref=f"synthetic-named-match-{i}")
+        self.add(engine, "Spiral Ledger", zone="graveyard", seat="B", ref="synthetic-other-owner")
+        self.add(engine, "Spiral Ledger", zone="exile", ref="synthetic-other-zone")
+        self.add(engine, "Parallel Ledger", zone="graveyard", ref="synthetic-other-name")
+        self.assert_closed(session, source)
+        self.prepare(session, mana={"C": 3, "U": 1})
+        self.checkpoint(session)
+        self.cast(session, "A", source)
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        token, = [card for card in session.state.cards.values() if card.zone == "battlefield" and card.is_token]
+        self.assertEqual("A", token.controller)
+        self.assertEqual((6, 5), tuple(session.engine._numeric_stat(token.object_id, field)
+                                      for field in ("power", "toughness")))
+        self.replay(session, load=True)
+
+
 class SourceRelativeEffectCountTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

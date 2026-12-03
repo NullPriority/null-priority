@@ -11,16 +11,15 @@ from ..scalar_effect_amount_model import ScalarEffectAmountSpec, SCALAR_AMOUNT_K
 from ..characteristic_fragments import characteristic_quantity_capabilities
 from ..scalar_effect_amount_model import TARGET_HAND_COUNT_MECHANIC, direct_player_amount_target_is_closed
 from .target_hand_count_shapes import target_hand_count_dependencies
+from .committed_charge_mana import (
+    FIRST_MAIN_CONDITION, REQUIREMENTS as COMMITTED_CHARGE_MANA_REQUIREMENTS,
+    charge_mana_source_context, compiled_charge_mana_is_closed,
+)
 
 
 SOURCE_COUNTER_MANA_AMOUNT = "first_main_source_counter_mana_amount"
 SOURCE_COUNTER_MANA_CONTEXT = "first_main_source_counter_observation"
 _SOURCE_COUNTER_MANA_REQUIREMENTS = (PUBLIC_QUANTITY_MANA_CAPABILITY, "trigger.placement.apnap")
-_FIRST_MAIN_CONDITION = FrozenMap({"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "main"},
-    {"field": "phase", "op": "eq", "value": "precombat_main"},
-]})
 
 
 def source_counter_mana_effect(color, counter):
@@ -56,7 +55,7 @@ def source_counter_mana_program_dependencies(program):
     if not _mentions_source_counter_mana((program.effects, program.handlers)):
         return ()
     if ((program.event, program.active_zone) != ("step.begin", "battlefield")
-            or FrozenMap(program.event_condition or {}) != _FIRST_MAIN_CONDITION
+            or FrozenMap(program.event_condition or {}) != FIRST_MAIN_CONDITION
             or program.target_schema is not None or program.cost_schema is not None or program.handlers
             or program.trigger_limit is not None or len(program.effects) != 1
             or not _closed_source_counter_mana(program.effects[0])):
@@ -65,6 +64,8 @@ def source_counter_mana_program_dependencies(program):
 
 
 def source_counter_mana_trigger_context(source, program):
+    if context := charge_mana_source_context(source, program):
+        return context
     if program.event != "step.begin" or not source_counter_mana_program_dependencies(program):
         return {}
     from .event_counter_threshold import initial_source_counter_observation
@@ -108,6 +109,8 @@ def public_quantity_mana_node_capabilities(*, effects, target_schema, mechanic_i
     if len(effects) != 1 or 'public-quantity-mana' not in markers:
         return ()
     effect = effects[0]
+    if target_schema is None and compiled_charge_mana_is_closed(effect):
+        return COMMITTED_CHARGE_MANA_REQUIREMENTS
     if _mentions_source_counter_mana(effect):
         return _SOURCE_COUNTER_MANA_REQUIREMENTS if target_schema is None and _closed_source_counter_mana(effect) else ()
     choice=effect.get('op')=='choose_mana' and effect.get('schema_version')==3

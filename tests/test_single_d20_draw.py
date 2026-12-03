@@ -995,3 +995,198 @@ class CombatD20GraveyardReanimationTests(InheritedNativeFixture, unittest.TestCa
             for malformed in (True, 0, 3, "2"):
                 with self.subTest(malformed=malformed), self.assertRaises(SemanticChoiceError):
                     validate_semantic_intent_identity(kind, {**identity, "multiowner_graveyard_creature_return": malformed})
+
+
+class CombatD20CounterTargetsTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 107.1b, 115, 122.6, 603.12, 608.2b, and 706."""
+
+    NAME = "Cairnwing Pathfinder"
+    ORACLE_ID = "e9285c62-3ffd-4113-a746-229e0bc8fa47"
+    COST = "{3}{B}"
+    BODY = ("Flying\nWhenever this creature deals combat damage to a player, roll a d20. When you do, "
+            "put X +1/+1 counters on each of up to two target creatures, with X equal to the result.")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        scratch = Path(cls.temporary.name)
+        fixture = scratch / "cairnwing-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"}, "mana_cost": "{0}", "cmc": 0}
+        cards = [
+            {"name": cls.NAME, "oracle_id": cls.ORACLE_ID, "mana_cost": cls.COST, "cmc": 4,
+             "type_line": "Creature", "power": "3", "toughness": "4", "oracle_text": cls.BODY,
+             "colors": ["B"], "color_identity": ["B"], "keywords": ["Flying"]},
+            {"name": "Cairn Rat", "oracle_id": "4ca90692-74bc-4509-9d00-996dcf8f0a96",
+             "type_line": "Creature", "power": "2", "toughness": "3"},
+            {"name": "Vaulting Tern", "oracle_id": "891c54a6-5ac3-477a-887f-4dbe68b34d5c",
+             "type_line": "Creature", "power": "1", "toughness": "4", "oracle_text": "Protection from black",
+             "keywords": ["Protection"], "colors": ["W"], "color_identity": ["W"]},
+            {"name": "Cinder Sluice", "oracle_id": "3d5698a8-560d-49ce-9066-f1eeae85ce2a",
+             "type_line": "Instant", "oracle_text": "Cinder Sluice deals 5 damage to any target."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [defaults | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        database = scratch / "cairnwing.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Cairnwing contract", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_source_combat_player_result_consumes_full_text_before_any_child_target(self):
+        from quorune.carddb import CardRecord
+
+        card = CardRecord(oracle_id=self.ORACLE_ID, name=self.NAME, mana_cost=self.COST, mana_value=4,
+                          type_line="Creature", oracle_text=self.BODY, power="3", toughness="4", loyalty=None,
+                          defense=None, colors=("B",), color_identity=("B",), keywords=("Flying",), produced_mana=(),
+                          layout="normal", released_at=None, legalities={"commander": "legal"}, faces=(), raw={})
+        settings = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        result = compile_oracle_card(card, **settings)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        trigger, = [node for node in result.faces[0].nodes if node.event == "damage.dealt.self"]
+        self.assertIsNone(trigger.target_schema)
+        self.assertIn("trigger.reflexive.roll_creature_counter_set", trigger.capability_dependencies)
+        self.assertEqual(self.BODY.splitlines()[1], self.BODY[trigger.span.start:trigger.span.end])
+        self.assertEqual(1, len(trigger.effects))
+        for text in (self.BODY.replace("d20", "d6"), self.BODY.replace("up to two", "up to three"),
+                     self.BODY.replace("combat damage", "damage"), self.BODY + " Rewrite the encounter."):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=text), **settings).status)
+
+    def scene(self, seed_start, *, double=False):
+        seed = next(seed for seed in range(seed_start, seed_start + 1000)
+                    if roll_fixed_die(20, seed=seed, instruction_key="S1|0", seat="A") == 5)
+        game = self.session(seed)
+        source = self.add(game.engine, self.NAME)
+        source.acquired_control_turn_count = -1
+        own = self.add(game.engine, "Cairn Rat", ref="cairn-own")
+        foreign = self.add(game.engine, "Cairn Rat", seat="B", ref="cairn-foreign")
+        third = self.add(game.engine, "Cairn Rat", seat="C", ref="cairn-third")
+        private = self.add(game.engine, "Cairn Rat", seat="C", zone="hand", ref="cairn-private")
+        removal = self.add(game.engine, "Cinder Sluice", seat="B", zone="hand")
+        if double:
+            protected = self.add(game.engine, "Vaulting Tern", seat="D", ref="cairn-protected")
+            self.assert_closed(game, protected)
+            doubler = self.add(game.engine, "Generic Bound Counter Doubler")
+            self.assert_closed(game, doubler)
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.until(game, lambda current: self.trigger_count(current, source) == 1)
+        parent, = game.state.stack
+        self.assertEqual(("S1", "A", "B", []), (parent.ref, parent.controller, parent.context["target"], parent.targets))
+        self.assertFalse(self.roll_events(game))
+        return game, source, parent, own, foreign, third, private, removal
+
+    @staticmethod
+    def roll_events(game):
+        return tuple(event for event in game.state.events if event.code == "die.roll")
+
+    def open_child(self, game, parent):
+        self.resolve_top(game)
+        pending = game.state.pending_decision
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        child, = game.state.stack
+        self.assertNotEqual(parent.ref, child.ref)
+        self.assertEqual((parent.ref, "A"), (child.context["reflexive_parent"], child.controller))
+        roll, = self.roll_events(game)
+        self.assertEqual(("A", 20, 5, parent.ref),
+                         (roll.actor, roll.details["sides"], roll.details["result"], roll.details["stack"]))
+        return child
+
+    def choose_child_targets(self, game, targets):
+        result = game.act("pilot:A", {"action_id": "choose", "targets": [target.ref for target in targets]})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_rolled_value_is_applied_in_full_to_distinct_targets_through_counter_replacement_and_replay(self):
+        game, source, parent, own, foreign, third, private, removal = self.scene(706216300, double=True)
+        self.cast_for(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertFalse(self.roll_events(game))
+        child = self.open_child(game, parent)
+        legal = game.packet("pilot:A", full=True)["decision"]
+        self.assertNotIn("cairn-protected", json.dumps(legal))
+        for seat in "ABD":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        offered, = [row for row in legal["legal_actions"] if row["id"] == "choose"]
+        group, = offered["target_schema"]["groups"]
+        self.assertEqual((0, 2), (group["min"], group["max"]))
+        baseline = authoritative_state_hash(game.state)
+        for seat, refs in (("B", [own.ref]), ("A", [own.ref, own.ref]), ("A", [own.ref, foreign.ref, third.ref]),
+                           ("A", [private.ref]), ("A", [source.ref]), ("A", ["cairn-protected"])):
+            denied = game.act("pilot:" + seat, {"action_id": "choose", "targets": refs})
+            self.assertFalse(denied.ok, denied.summary)
+            self.assertEqual(baseline, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.choose_child_targets(game, [own, foreign])
+        self.assertEqual(child.ref, game.state.stack[-1].ref)
+        self.assertEqual((0, 0), tuple(game.state.cards[target.object_id].counters.get("+1/+1", 0)
+                                       for target in (own, foreign)))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((10, 5, 0), tuple(game.state.cards[target.object_id].counters.get("+1/+1", 0)
+                                           for target in (own, foreign, third)))
+        by_ref = {event.details["object"]: (event.details["requested"], event.details["placed"])
+                  for event in game.state.events if event.code == "counter.add" and "object" in event.details}
+        self.assertEqual({own.ref: (5, 10), foreign.ref: (5, 5)}, by_ref)
+        self.assertEqual(1, len(self.roll_events(game)))
+        self.replay(game, load=True)
+
+    def test_positive_roll_with_zero_targets_and_with_one_lost_target_has_no_second_roll(self):
+        for partial in (False, True):
+            with self.subTest(partial=partial):
+                game, _, parent, own, foreign, third, _, removal = self.scene(706216400 + 1000 * partial)
+                self.open_child(game, parent)
+                self.choose_child_targets(game, [own, foreign] if partial else [])
+                if partial:
+                    self.cast_for(game, "B", removal, [foreign.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((5 if partial else 0, 0, 0),
+                                 tuple(game.state.cards[target.object_id].counters.get("+1/+1", 0)
+                                       for target in (own, foreign, third)))
+                self.assertEqual(1, len(self.roll_events(game)))
+                self.replay(game, load=True)
+
+    def test_signed_results_keep_target_bounds_and_kill_omitted_noop_guard(self):
+        import inspect
+
+        from quorune.rules import rolled_graveyard_reanimation as owner
+        from quorune.target_source import BOUND_TARGETING_SOURCE_VERSION, TARGETING_SOURCE_CONTEXT, TargetingSourceBinding
+        from quorune.targets import target_plan
+
+        source = TargetingSourceBinding("cairn-source", "archived-cairn", "cairn-source@1", "battlefield", "A",
+                                        "Creature", ("B",), schema_version=BOUND_TARGETING_SOURCE_VERSION)
+        resolve = owner.resolved_rolled_creature_counter_effects
+        implementation = inspect.getsource(resolve)
+        guard = 'if effect["amount"] <= 0:'
+        self.assertEqual(1, implementation.count(guard))
+        mutant_scope = dict(vars(owner))
+        exec(compile(implementation.replace(guard, "if False:"), "<allow-zero-counter-placement>", "exec"),
+             mutant_scope)
+        mutant = mutant_scope[resolve.__name__]
+        for result, maximum in ((-1, 1), (0, 2), (24, 2)):
+            with self.subTest(result=result, maximum=maximum):
+                child = owner.rolled_creature_counter_consequence(result, maximum_targets=maximum).to_dict()
+                group, = target_plan(child["target_schema"]).groups
+                self.assertEqual((0, maximum), (group.min_targets, group.max_targets))
+                item = SimpleNamespace(ref="S2", kind="triggered_ability", controller="A",
+                                       source_object_id=source.object_id, targets=["selected-cairn"], context={
+                                           "event": "trigger.reflexive", "reflexive_parent": "S1",
+                                           "source_logical_object_id": source.logical_object_id,
+                                           TARGETING_SOURCE_CONTEXT: source.to_dict(),
+                                           "target_schema_override": child["target_schema"],
+                                       })
+                effects = resolve(item, child["effects"])
+                if result > 0:
+                    placement, = effects
+                    self.assertEqual((result, source.object_ref), (placement["amount"], placement["source"]))
+                else:
+                    self.assertEqual([], effects)
+                    self.assertTrue(mutant(item, child["effects"]))

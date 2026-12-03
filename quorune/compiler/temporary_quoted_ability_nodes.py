@@ -91,9 +91,9 @@ _LAND_MANA_MODE = re.compile(
 )
 
 
-def _targeted_grant_effect(fragment):
+def _targeted_grant_effect(fragment, *, keyword=None):
     return {'op': 'apply_source_characteristics_until_end_of_turn', 'schema_version': 7,
-        'card': '$target.0', 'keywords': [], 'ability_fragments': [dict(fragment)],
+        'card': '$target.0', 'keywords': [keyword] if keyword is not None else [], 'ability_fragments': [dict(fragment)],
         'exclude_source': False, 'printed_only': False}
 
 
@@ -368,15 +368,24 @@ def _temporary_firebending_nodes(*, source_name, **kwargs):
     return paid if paid is not None else _combat_firebending_nodes(**kwargs)
 
 
-def _temporary_quoted_grant_subject(material_line, source_name):
+def _temporary_quoted_grant_subject(material_line, source_name, line, granted_span):
     match = re.fullmatch(
         r'(?:Until end of turn, (?P<prefix>[^".]+?) gains? '
-        r'"(?P<prefix_body>[^"\n]+)"|(?P<suffix>[^".]+?) gains? '
-        r'"(?P<suffix_body>[^"\n]+)" until end of turn)\.?', material_line, re.I)
+        r'(?:(?P<prefix_keyword>[^".]+?) and )?"(?P<prefix_body>[^"\n]+)"|(?P<suffix>[^".]+?) gains? '
+        r'(?:(?P<suffix_keyword>[^".]+?) and )?"(?P<suffix_body>[^"\n]+)" until end of turn)\.?', material_line, re.I)
     if match is None:
         return None
     subject = match['prefix'] or match['suffix']
     quoted = match['prefix_body'] or match['suffix_body']
+    printed_keyword = match['prefix_keyword'] or match['suffix_keyword']
+    keyword = None
+    if printed_keyword is not None:
+        from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
+
+        label = " ".join(printed_keyword.split()).title()
+        if label not in FIXED_CHARACTERISTIC_KEYWORDS:
+            return None
+        keyword = label
     stats = re.fullmatch(r'(?P<subject>.+?) gets? (?P<p>[+-][0-9]+)/(?P<t>[+-][0-9]+) and', subject, re.I)
     if stats is not None:
         subject = stats['subject']
@@ -401,7 +410,12 @@ def _temporary_quoted_grant_subject(material_line, source_name):
             query = replace(query, exclude_ref='$source')
         if query.keywords_none or not fixed_resolution_characteristic_query_is_closed(query, target_schema=None):
             return None
-    return quoted, stats, target, query
+    if keyword is not None:
+        offset = line.find(quoted)
+        if target is None or stats is not None or offset < 0:
+            return None
+        granted_span = SourceSpan(granted_span.start + offset, granted_span.start + offset + len(quoted), granted_span.line)
+    return quoted, stats, target, query, keyword, granted_span
 
 
 def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_line,
@@ -434,10 +448,10 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
         if paid is not None:
             material_line = paid["grant"]
     material_line, granted_span, inner_compiler = _unquoted_temporary_grant(material_line, line, span, compile_inner)
-    parsed = _temporary_quoted_grant_subject(material_line, source_name)
+    parsed = _temporary_quoted_grant_subject(material_line, source_name, line, granted_span)
     if parsed is None:
         return None
-    quoted, stats, target, query = parsed
+    quoted, stats, target, query, keyword, granted_span = parsed
     from .granted_death_role_return import compose_granted_death_role_inner, granted_death_role_base_text
     from .granted_death_treasure import compose_granted_death_treasure, granted_death_treasure_base_text
 
@@ -488,7 +502,7 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
         card_name='Granted creature', keywords=())
     if plan is None or plan.node_kind not in {'granted_activated_ability', 'granted_mana_ability', 'granted_triggered_ability'}:
         return None
-    effect = _targeted_grant_effect(plan.fragment)
+    effect = _targeted_grant_effect(plan.fragment, keyword=keyword)
     if power_bounded is not None:
         effect["keywords"] = ["Trample"]
     if query is not None:
@@ -502,7 +516,7 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
             'ability_fragments': effect['ability_fragments']}
     from ..rules.capabilities import capability_dependencies_for_node
     mechanics = (TEMPORARY_QUOTED_GRANT_MECHANIC, 'cr-611-continuous-effects',
-        *(['cr-115-targets'] if target is not None else []))
+        *(['cr-115-targets'] if target is not None else []), *((keyword.casefold(),) if keyword is not None else ()))
     schema = target.to_target_schema() if target is not None else None
     effects = (effect,)
     cost = None

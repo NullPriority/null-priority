@@ -322,6 +322,10 @@ def _fixed_scalar_fact(
             FixedPublicStateFact.CONTROLLER_GRAVEYARD_HAS_INSTANT_AND_SORCERY,
             1,
         ),
+        "there is an instant card and a sorcery card in your graveyard": (
+            FixedPublicStateFact.CONTROLLER_GRAVEYARD_HAS_INSTANT_AND_SORCERY,
+            1,
+        ),
     }
     parsed = facts.get(normalized.casefold())
     return _condition(parsed[0], amount=parsed[1]) if parsed is not None else None

@@ -18,6 +18,52 @@ ATTACHED_ACTIVATION_COPY_MECHANIC = "copy-equipped-creature-nonmana-activation"
 QUALIFIED_NONMANA_ACTIVATION_CAPABILITY = "trigger.event.artifact_or_creature_nonmana_activation"
 QUALIFIED_NONMANA_SOURCE_TYPES = ("artifact", "creature")
 QUALIFIED_NONMANA_TEMPLATE = "fixed-artifact-or-creature-nonmana-activation-pump-v1"
+OPPONENT_NONMANA_DAMAGE_CAPABILITY = "trigger.result.opponent_qualified_nonmana_activation_damage"
+OPPONENT_NONMANA_DAMAGE_TEMPLATE = "fixed-opponent-qualified-nonmana-activation-damage-v1"
+OPPONENT_NONMANA_DAMAGE_VARIANT = "opponent_qualified_nonmana_activation_damage"
+OPPONENT_NONMANA_SOURCE_TYPES = ("artifact", "creature", "land")
+OPPONENT_NONMANA_ACTIVATION_FIELD = "opponent_qualified_nonmana_activation"
+_OPPONENT_NONMANA_SOURCE_INCARNATION = "opponent_nonmana_activation_source_incarnation"
+
+
+def opponent_nonmana_damage_condition():
+    return {"all": [
+        {"field": "player", "op": "ne", "value": "$source.controller"},
+        {"field": OPPONENT_NONMANA_ACTIVATION_FIELD, "op": "truthy", "value": True},
+    ]}
+
+
+def opponent_nonmana_damage_effect(amount):
+    return {"op": "damage", "source": "$source", "target": "$context.player", "amount": amount}
+
+
+def opponent_nonmana_damage_runtime_dependencies(program):
+    condition = thaw_value(program.event_condition)
+    expected = opponent_nonmana_damage_condition()
+    if condition != expected and OPPONENT_NONMANA_DAMAGE_CAPABILITY not in program.capability_dependencies:
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    effects = thaw_value(program.effects)
+    amount = effects[0].get("amount") if len(effects) == 1 else None
+    if ((program.event, program.active_zone) != (ABILITY_ACTIVATION_COPY_EVENT, "battlefield")
+            or condition != expected or program.target_schema is not None or program.handlers
+            or program.cost_schema is not None or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or type(amount) is not int or not 1 <= amount <= 9
+            or effects != [opponent_nonmana_damage_effect(amount)]):
+        raise ValueError("Opponent activation damage requires its complete qualified activator trigger")
+    return (OPPONENT_NONMANA_DAMAGE_CAPABILITY, "trigger.event.normalized_public_action",
+            "trigger.effect.fixed_event", "trigger.placement.apnap")
+
+
+def observes_opponent_nonmana_damage(host):
+    semantics = getattr(host, "semantics", None)
+    return semantics is not None and any(
+        OPPONENT_NONMANA_DAMAGE_CAPABILITY in program.capability_dependencies
+        and host.semantic_program_is_current_trusted(program)
+        for program in semantics.programs_for_event(ABILITY_ACTIVATION_COPY_EVENT)
+    )
 
 
 def qualified_nonmana_activation_condition():
@@ -135,6 +181,8 @@ def nonmana_activation_copy_node_dependencies(effects, target_schema):
 
 
 def nonmana_activation_copy_runtime_dependencies(program, subscriptions):
+    if opponent_damage := opponent_nonmana_damage_runtime_dependencies(program):
+        return opponent_damage
     nested = subscriptions is not None and subscriptions.subscription_for(ABILITY_ACTIVATION_COPY_EVENT) is not None
     instructions = tuple(nested_effects((program.effects, program.handlers)))
     condition = thaw_value(program.event_condition)
@@ -158,15 +206,27 @@ def nonmana_activation_copy_runtime_dependencies(program, subscriptions):
     return (*required, "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap")
 
 
-def publish_nonmana_activation_copy_occurrence(host, item, *, source_types=()):
+def publish_nonmana_activation_copy_occurrence(host, item, *, source_types=(), opponent_damage_activation=None):
     from .event_subscriptions import event_has_capability_subscriber
 
-    if source_types or any(event_has_capability_subscriber(host, ABILITY_ACTIVATION_COPY_EVENT, capability) for capability in (
+    if opponent_damage_activation is not None or source_types or any(event_has_capability_subscriber(host, ABILITY_ACTIVATION_COPY_EVENT, capability) for capability in (
         ABILITY_ACTIVATION_COPY_CAPABILITY, ATTACHED_ACTIVATION_COPY_CAPABILITY,
     )):
         context = {"event_id": item.stack_id, "player": item.controller, "stack": item.ref}
         if source_types:
             context["source_types"] = list(source_types)
+        if opponent_damage_activation is not None:
+            from .creature_ability_activation import CreatureAbilityActivation
+
+            activation = opponent_damage_activation
+            if (not isinstance(activation, CreatureAbilityActivation) or not activation.observes_opponent_damage
+                    or activation.actor != item.controller
+                    or "copied_from_stack" in item.context
+                    or activation.source_incarnation != item.context.get("source_logical_object_id")
+                    or _committed_activation(host, context) is not item):
+                raise ValueError("Opponent activation damage lost the original committed nonmana activation")
+            context[OPPONENT_NONMANA_ACTIVATION_FIELD] = True
+            context[_OPPONENT_NONMANA_SOURCE_INCARNATION] = activation.source_incarnation
         host._dispatch_semantic_event(
             ABILITY_ACTIVATION_COPY_EVENT, context,
             sources=host._semantic_event_sources(zones={"battlefield"}),
@@ -193,6 +253,15 @@ def capture_activation_copy_source(host, item, *, departed=False, schema_version
 
 
 def retained_nonmana_activation_context(host, program, event, context):
+    if OPPONENT_NONMANA_DAMAGE_CAPABILITY in program.capability_dependencies:
+        if event != ABILITY_ACTIVATION_COPY_EVENT or context.get(OPPONENT_NONMANA_ACTIVATION_FIELD) is not True:
+            raise ValueError("Opponent activation damage lacks the qualified nonmana occurrence")
+        original = _committed_activation(host, context)
+        incarnation = context.get(_OPPONENT_NONMANA_SOURCE_INCARNATION)
+        if ("copied_from_stack" in original.context or not isinstance(incarnation, str) or not incarnation
+                or incarnation != original.context.get("source_logical_object_id")):
+            raise ValueError("Opponent activation damage lost its prepayment source incarnation")
+        return {}
     if not any(marks_activation_copy_payment(effect) or uses_attached_activation_copy(effect)
                for effect in program.effects):
         return {}

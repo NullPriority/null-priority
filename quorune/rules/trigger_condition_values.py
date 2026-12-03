@@ -15,6 +15,40 @@ from .increment_condition import current_increment_condition
 from .opposing_end_step_advantage import OCCURRENCE_FIELDS, event_count_advantage_value
 
 
+EQUIPPED_PLAYER_OR_BATTLE_COMBAT_VARIANT = "equipped_creature_combat_damage_a_player_or_battle"
+_EQUIPPED_PLAYER_OR_BATTLE_COMBAT_FIELD = "equipped_combat_damage_to_player_or_battle"
+
+
+def equipped_player_or_battle_combat_condition():
+    return {"field": _EQUIPPED_PLAYER_OR_BATTLE_COMBAT_FIELD, "op": "eq", "value": True}
+
+
+def _equipped_player_or_battle_combat_holds(host, condition, source, context):
+    from ..attachments import attached_object_identity
+    from ..characteristic_evaluation import type_parts
+
+    if dict(condition) != equipped_player_or_battle_combat_condition() or condition.get("value") is not True:
+        raise GameRuleError("Equipped combat damage requires its closed player-or-battle condition")
+    source_types = context.get("source_types")
+    amount = context.get("amount")
+    if (context.get("combat") is not True or type(amount) is not int or amount <= 0
+            or context.get("source_zone") != "battlefield"
+            or not isinstance(source_types, (tuple, list)) or "creature" not in source_types):
+        return False
+    kind = context.get("target_kind")
+    target_types = context.get("target_types")
+    if kind != "player" and (kind != "permanent" or not isinstance(target_types, (tuple, list))
+                             or "battle" not in target_types):
+        return False
+    dealer = attached_object_identity(host.state.cards, source)
+    if (dealer is None or dealer.object_id != context.get("source_object_id")
+            or dealer.logical_object_id != context.get("source_logical_object_id")
+            or host.state.cards[dealer.object_id].ref != context.get("source")):
+        return False
+    _, subtypes, _ = type_parts(str(host._effective_card_data(source).get("type_line") or ""))
+    return "equipment" in subtypes
+
+
 def _keyword_intervening_condition_actual(
     host,
     field: str,
@@ -45,6 +79,8 @@ def _keyword_intervening_condition_actual(
 
 def _extended_action_condition_actual(host,condition,*,source,context):
     field=condition.get('field')
+    if field == _EQUIPPED_PLAYER_OR_BATTLE_COMBAT_FIELD:
+        return True, _equipped_player_or_battle_combat_holds(host, condition, source, context)
     from .event_damage_sources import GOADED_ATTACK_FIELD, declared_attacker_is_goaded
 
     if field == GOADED_ATTACK_FIELD:
@@ -52,6 +88,10 @@ def _extended_action_condition_actual(host,condition,*,source,context):
             return True, declared_attacker_is_goaded(host, condition, context)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    from .opponent_off_turn_cast import FIELD as OFF_TURN_CAST_FIELD, committed_off_turn_cast_holds
+
+    if field == OFF_TURN_CAST_FIELD:
+        return True, committed_off_turn_cast_holds(host.state, context)
     from ..fixed_counter_movement_model import SOURCE_HAS_COUNTERS
     from ..permanent_designations import INFINITY_SOURCE_FIELD, current_harnessed
 
@@ -88,10 +128,15 @@ def _extended_action_condition_actual(host,condition,*,source,context):
 
         if field == TREASURE_CAST_FIELD:
             return True, cast_condition_holds(condition, context)
-        from .owned_commander_occurrences import ATTACK_FIELD, ENTRY_FIELD, owned_commander_occurrence_holds
+        from .controlled_commander_occurrences import commander_occurrence_condition_actual
 
-        if field in (ATTACK_FIELD, ENTRY_FIELD):
-            return True, owned_commander_occurrence_holds(host, source, condition, context)
+        handled, occurrence = commander_occurrence_condition_actual(host, source, condition, context)
+        if handled:
+            return True, occurrence
+        from .grouped_graveyard_arrivals import FIRST_LAND_ARRIVAL_FIELD, first_owned_land_arrival_holds
+
+        if field == FIRST_LAND_ARRIVAL_FIELD:
+            return True, first_owned_land_arrival_holds(host.state, source.controller, condition, context)
         from .upkeep_other_subtype import FIELD as UPKEEP_SUBTYPE_FIELD, condition_value as upkeep_subtype_value
 
         if field == UPKEEP_SUBTYPE_FIELD:

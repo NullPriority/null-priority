@@ -905,15 +905,9 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         engine.state.players["B"].mana_pool.update({"C": 12, "G": 1})
         self.prepare_main(session)
         self.assertEqual(0, self.option(engine, hand_spell, "normal")["requirements"]["GENERIC"])
-        engine._record_turn_history(
-            "spell_cast", actor="B", object_incarnation="synthetic-artifact-cast@1",
-            types=("artifact",), amount=2, origin="hand", spell_colors=(),
-        )
+        engine._record_turn_history("spell_cast", actor="B", types=("artifact",))
         self.assertEqual(0, self.option(engine, hand_spell, "normal")["requirements"]["GENERIC"])
-        engine._record_turn_history(
-            "spell_cast", actor="B", object_incarnation="synthetic-creature-cast@1",
-            types=("creature",), amount=3, origin="hand", spell_colors=("G",),
-        )
+        engine._record_turn_history("spell_cast", actor="B", types=("creature",))
         self.assertEqual(2, self.option(engine, hand_spell, "normal")["requirements"]["GENERIC"])
         engine.state.active_player = "A"
         program = engine.semantics.get(f"{hand_spell.oracle_id}:spell:front")

@@ -701,6 +701,10 @@ def fixed_damage_node_capabilities(
     # Delegating recognizers may inspect an iterable before declining it.
     # Preserve the same mechanics for every independently owned shape.
     mechanic_ids = tuple(mechanic_ids)
+    from .attack_batches import MONARCH_ATTACK_HAND_DAMAGE_FIELD, monarch_attack_hand_damage_node_dependencies
+
+    if any(MONARCH_ATTACK_HAND_DAMAGE_FIELD in effect for effect in effects):
+        return monarch_attack_hand_damage_node_dependencies(effects, target_schema, mechanic_ids)
     if any(TEMPORARY_DAMAGE_PROHIBITION_FIELD in effect for effect in effects):
         return _turn_damage_prevention_capabilities(effects, target_schema)
     from ..turn_match_outcome_model import TURN_OUTCOME_FIELD
@@ -810,7 +814,10 @@ def fixed_damage_node_capabilities(
         and _positive_int(effect.get("amount"))
     ):
         return ("damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki")
-    return _fixed_direct_damage_capabilities(effect, target_schema, mechanics)
+    from .discarded_card_exile import discard_batch_damage_capabilities
+
+    return (discard_batch_damage_capabilities(effects, target_schema, mechanics)
+            or _fixed_direct_damage_capabilities(effect, target_schema, mechanics))
 
 
 

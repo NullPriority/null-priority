@@ -25,6 +25,7 @@ from unittest.mock import patch
 
 from common import ROOT
 import test_bound_effect_programs as bound_witnesses
+import test_self_public_zone_casting as public_zone_witnesses
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.unlock_frontier import analyze_card_unlocks
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects, create_resolution_continuous_effect, ResolutionEffectSource
@@ -46,6 +47,127 @@ def query_record(text: str) -> CardRecord:
         layout="normal", released_at="2026-01-01", legalities={"commander":"legal"},
         faces=(), raw={},
     )
+
+
+class GraveyardOriginEntryUnionTests(unittest.TestCase):
+    session = bound_witnesses.BoundEffectProgramRuntimeTests.session
+    add = bound_witnesses.BoundEffectProgramRuntimeTests.add
+    checkpoint = bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
+    replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
+    resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
+    observer = "Mire Atlas"
+    rule = "When Mire Atlas or another permanent enters from a graveyard, you gain 2 life."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+
+        def row(index, name, kind, mana_cost, mana_value, rule=""):
+            card = {
+                "oracle_id": f"83a93165-7ce9-4731-8190-b070cfe73{index:03d}",
+                "name": name, "type_line": kind, "mana_cost": mana_cost, "cmc": mana_value,
+                "oracle_text": rule, "layout": "normal", "legalities": {"commander": "legal"},
+            }
+            if "Creature" in kind:
+                card.update(power="2", toughness="3")
+            return card
+
+        cards = [
+            row(1, cls.observer, "Creature — Dwarf", "{1}", 1, cls.rule),
+            row(2, "Basin Skiff", "Artifact", "{2}", 2),
+            row(3, "Reopen the Lock", "Sorcery", "{2}", 2,
+                "Return target artifact or creature card from a graveyard to the battlefield under its owner's control."),
+            row(4, "Harbor Assessor", "Legendary Creature — Dwarf", "{2}", 2),
+            row(5, "Harbor Verge", "Basic Land — Plains", "", 0, "{T}: Add {W}."),
+        ]
+        fixture = folder / "graveyard-origin-union.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = folder / "graveyard-origin-union.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original graveyard arrival", [
+            DeckEntry("Harbor Assessor", 1, "commander"), DeckEntry("Harbor Verge", 30),
+        ], ["Harbor Assessor"])
+
+    def test_graveyard_origin_qualifier_preserves_mutually_exclusive_source_and_other(self):
+        from quorune.compiler.qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
+
+        def parse(rule):
+            return qualified_public_zone_event_binding_spec(rule, card_name=self.observer)
+
+        node = parse(self.rule)
+        self.assertEqual("permanent.enter", node.event)
+        self.assertEqual({"all": [
+            {"any": [{"field": "card", "op": "eq", "value": "$source.ref"},
+                     {"field": "card", "op": "ne", "value": "$source.ref"}]},
+            {"field": "from", "op": "eq", "value": "graveyard"},
+        ]}, node.condition)
+        own = parse(self.rule.replace("from a graveyard", "from your graveyard"))
+        self.assertEqual({"all": [
+            {"all": [node.condition["all"][0], {"field": "owner", "op": "eq", "value": "$source.controller"}]},
+            node.condition["all"][1],
+        ]}, own.condition)
+        for invalid in (
+            self.rule.replace("Mire Atlas or ", ""),
+            self.rule.replace("Mire Atlas", "Foreign Atlas"),
+            self.rule.replace("another permanent", "another artifact"),
+            self.rule.replace("from a graveyard", "from exile"),
+        ):
+            with self.subTest(rule=invalid):
+                self.assertIsNone(parse(invalid))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def prepare_cast(self, game, spell, seat):
+        engine = game.engine
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        engine.state.active_player = seat
+        engine.state.started = True
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
+        engine.state.players[seat].mana_pool["C"] = 2
+        engine._grant_priority(seat)
+        engine.pump()
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next(action["id"] for action in actions if action.get("card") == spell.ref)
+
+    def test_original_graveyard_arrivals_trigger_once_and_replay(self):
+        for index, (arrival, from_graveyard, seat) in enumerate((
+            ("source", True, "A"), ("other", True, "A"), ("other", True, "B"),
+            ("source", False, "A"), ("other", False, "B"),
+        )):
+            with self.subTest(arrival=arrival, from_graveyard=from_graveyard, caster=seat):
+                game = self.session(283710 + index)
+                zone = "graveyard" if from_graveyard else "hand"
+                observer = self.add(game.engine, self.observer, zone=zone if arrival == "source" else "battlefield")
+                entrant = observer if arrival == "source" else self.add(game.engine, "Basin Skiff", seat=seat, zone=zone)
+                spell = self.add(game.engine, "Reopen the Lock", seat=seat, zone="hand") if from_graveyard else entrant
+                program, = game.engine.semantics.programs_for_oracle(observer.oracle_id)
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+                offered = self.prepare_cast(game, spell, seat)
+                self.checkpoint(game)
+                life = game.state.players["A"].life
+                targets = [entrant.ref] if from_graveyard else []
+                result = game.act("pilot:" + seat, {"action_id": offered, "targets": targets, "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                while any(item.kind == "spell" and item.card_object_id == spell.object_id for item in game.state.stack):
+                    passed = game.act(game.pending_principals()[0], {"action_id": "pass"})
+                    self.assertTrue(passed.ok, passed.summary)
+                self.assertEqual("battlefield", game.state.cards[entrant.object_id].zone)
+                self.assertEqual(seat, game.state.cards[entrant.object_id].controller)
+                matching = [item for item in game.state.stack
+                            if item.kind == "triggered_ability" and item.source_object_id == observer.object_id]
+                self.assertEqual(int(from_graveyard), len(matching))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(life + (2 if from_graveyard else 0), game.state.players["A"].life)
+                self.replay(game, load=True)
 
 
 def toughness_change() -> ContinuousOperation:
@@ -204,6 +326,171 @@ class QualifiedZoneEventCompilerTests(unittest.TestCase):
         row = next(r for r in raw["capabilities"] if r["id"] == "trigger.event.qualified_zone_change")
         row.update(status="blocked", blockers=["constructed missing subscription owner"])
         self.assertNotEqual("exact", self.compile(text, registry=CapabilityRegistry(raw)).status)
+
+
+class OwnedEntryUnionTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = bound_witnesses.BoundEffectProgramRuntimeTests.session
+    add = bound_witnesses.BoundEffectProgramRuntimeTests.add
+    prepare = public_zone_witnesses.SelfPublicZoneRuntimeTests.prepare
+    assert_closed = public_zone_witnesses.SelfPublicZoneRuntimeTests.assert_closed
+    cast = public_zone_witnesses.SelfPublicZoneRuntimeTests.cast
+    checkpoint = bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
+    resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
+    replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
+
+    observer_name = "Harbor Census Golem"
+    artifact_creature_name = "Quayside Automaton"
+    vehicle_name = "Saltpan Barge"
+    both_name = "Walking Cargo Sled"
+    ordinary_artifact_name = "Harbor Bell"
+    ordinary_creature_name = "Riverside Watch"
+    token_spell_name = "Assemble a Courier"
+    trigger_text = (
+        "Dock Count — Whenever another nontoken artifact creature or Vehicle enters under your control, "
+        "draw a card."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        directory = Path(cls.temporary.name)
+        cards = []
+        for index, (name, type_line, text) in enumerate((
+            ("Tideway Speaker", "Legendary Creature — Scout", ""),
+            ("Cloudwater Span", "Basic Land — Plains", ""),
+            (cls.observer_name, "Artifact Creature — Construct", cls.trigger_text),
+            (cls.artifact_creature_name, "Artifact Creature — Construct", ""),
+            (cls.vehicle_name, "Artifact — Vehicle", ""),
+            (cls.both_name, "Artifact Creature — Vehicle", ""),
+            (cls.ordinary_artifact_name, "Artifact", ""),
+            (cls.ordinary_creature_name, "Creature — Scout", ""),
+            (cls.token_spell_name, "Instant", "Create a 1/1 colorless Servo artifact creature token."),
+        ), 1):
+            card = {
+                "oracle_id": f"a84dd3db-d4f8-4a59-ac7e-71c776fb{index:04d}",
+                "name": name, "type_line": type_line, "oracle_text": text or None,
+                "mana_cost": "" if "Land" in type_line else "{0}", "cmc": 0,
+                "layout": "normal", "color_identity": [], "colors": [], "keywords": [],
+                "legalities": {"commander": "legal"},
+            }
+            if "Creature" in type_line or "Vehicle" in type_line:
+                card.update(power="2", toughness="2")
+            if "Land" in type_line:
+                card["produced_mana"] = ["W"]
+            cards.append(card)
+        source = directory / "original-owned-entry.json"
+        source.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = directory / "original-owned-entry.sqlite3"
+        build_fixture_database(source, database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Tideway Speaker"
+        cls.deck = DeckDefinition("Original owned entry", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Cloudwater Span", 30),
+        ], [commander])
+
+    def _resolve_entry_spell(self, session):
+        ref = session.state.stack[-1].ref
+        for _ in range(20):
+            if all(item.ref != ref for item in session.state.stack):
+                return
+            principal, = session.pending_principals()
+            outcome = session.act(principal, {"action_id": "pass"})
+            self.assertTrue(outcome.ok, outcome.summary)
+        self.fail("The original entry spell did not resolve")
+
+    def _enter(self, name, *, actor="A", matches=False):
+        session = self.session(143708023)
+        engine = session.engine
+        observer_enters = name == self.observer_name
+        observer = self.add(engine, self.observer_name, zone="hand" if observer_enters else "battlefield",
+                            ref="original-census")
+        piece = observer if observer_enters else self.add(engine, name, seat=actor, zone="hand", ref="original-piece")
+        self.assert_closed(session, observer)
+        session.state.config.semantic_policy = "trusted_only"
+        self.prepare(session, actor=actor, active=actor)
+        self.checkpoint(session)
+
+        draw_counts = {seat: len(session.state.players[seat].draw_history) for seat in "AB"}
+        self.cast(session, actor, piece)
+        self._resolve_entry_spell(session)
+        if name == self.token_spell_name:
+            created, = (card for card in session.state.cards.values() if card.is_token)
+            self.assertEqual(("battlefield", "A"), (created.zone, created.controller))
+            types, _, _ = engine._type_parts(engine._effective_card_data(created)["type_line"])
+            self.assertTrue({"artifact", "creature"} <= set(types))
+        else:
+            self.assertEqual("battlefield", session.state.cards[piece.object_id].zone)
+        triggered = [item for item in session.state.stack if item.source_object_id == observer.object_id]
+        self.assertEqual(int(matches), len(triggered),
+                         "Each qualifying committed object must place exactly one subscription.")
+        if matches:
+            item = triggered[0]
+            self.assertEqual("permanent.enter", item.context["event"])
+            self.assertEqual([], item.targets)
+            self.assertEqual("A", item.controller)
+            self.assertEqual(engine.state.cards[piece.object_id].ref, item.context["card"])
+            session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(draw_counts["A"] + int(matches), len(session.state.players["A"].draw_history))
+        self.assertEqual(draw_counts["B"], len(session.state.players["B"].draw_history))
+        self.replay(session)
+
+    def test_owned_nontoken_entry_union_counts_each_matching_occurrence_once(self):
+        for name in (self.artifact_creature_name, self.vehicle_name, self.both_name):
+            with self.subTest(permanent=name):
+                self._enter(name, matches=True)
+
+    def test_owned_nontoken_entry_union_excludes_other_players_tokens_and_source(self):
+        for name, actor in (
+            (self.artifact_creature_name, "B"),
+            (self.ordinary_artifact_name, "A"),
+            (self.ordinary_creature_name, "A"),
+            (self.token_spell_name, "A"),
+            (self.observer_name, "A"),
+        ):
+            with self.subTest(permanent=name, actor=actor):
+                self._enter(name, actor=actor)
+
+    def test_owned_nontoken_entry_union_keeps_complete_condition_and_existing_authority(self):
+        from quorune.compiler.qualified_zone_event_bindings import (
+            QUALIFIED_ZONE_CAPABILITY, _controlled_nontoken_entry_union_spec,
+        )
+
+        record = self.db.lookup(self.observer_name)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(QUALIFIED_ZONE_CAPABILITY, node.capability_dependencies)
+        self.assertEqual("permanent.enter", node.event)
+        self.assertIsNone(node.target_schema)
+        condition = _controlled_nontoken_entry_union_spec(self.trigger_text.split(" — ", 1)[1]).condition
+        self.assertEqual(condition, node.event_condition)
+        original = self.trigger_text
+        for changed in (original.replace("nontoken ", ""), original.replace("another ", ""),
+                        original.replace("draw a card.", "draw a card and lose 1 life.")):
+            without_label = changed.split(" — ", 1)[1]
+            self.assertIsNone(_controlled_nontoken_entry_union_spec(without_label))
+
+    def test_owned_nontoken_entry_union_artifact_only_mutant_is_killed(self):
+        from quorune.compiler import qualified_zone_event_bindings
+
+        original = qualified_zone_event_bindings._controlled_nontoken_entry_union_spec
+
+        def admit_plain_artifacts(text):
+            parsed = original(text)
+            if parsed is None:
+                return None
+            condition = deepcopy(parsed.condition)
+            condition["all"][-1]["any"][0]["all"].pop()
+            return replace(parsed, condition=condition)
+
+        with patch.object(qualified_zone_event_bindings, "_controlled_nontoken_entry_union_spec", admit_plain_artifacts):
+            with self.assertRaisesRegex(AssertionError, "exactly one subscription"):
+                self._enter(self.ordinary_artifact_name)
 
 
 class QualifiedZoneEventRuntimeTests(unittest.TestCase):

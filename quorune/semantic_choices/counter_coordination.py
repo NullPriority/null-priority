@@ -45,6 +45,7 @@ from ..semantic_runtime import (
     execute_intent_plan,
 )
 from .defaults import default_semantic_choice_registry
+from ..time_travel_model import TimeTravelIntent
 from .intent_replacement import (
     counter_intent_identity,
     semantic_intent_identity,
@@ -387,6 +388,7 @@ def continue_semantic_completion(
                     DiscardedCardCastIntent,
                     PlaceCountersOnSetIntent,
                     *COUNTER_MOVEMENT_INTENT_TYPES,
+                    TimeTravelIntent,
                     LifeChangeIntent,
                     LifeGainCostBatchIntent,
                     PlaceCounterBatchIntent,

@@ -439,6 +439,10 @@ def validate_resolution_condition_instruction(
 ) -> tuple[FixedPublicStateConditionSpec | KickedCastCondition | ManaSpentCondition | DeclaredCastCostCondition | PaidSacrificeCharacteristicCondition | CastOriginCondition, tuple[Mapping[str, Any], ...]]:
     if not isinstance(effect, Mapping):
         raise ValueError("Resolution condition instructions require an object")
+    from .source_transform_result_model import uses_post_surveil_transform, validate_post_surveil_transform
+
+    if uses_post_surveil_transform(effect):
+        return validate_post_surveil_transform(effect)
     from .temporary_all_blocker_model import BLOCKER_PROTECTION_CONDITION_VERSION
 
     if effect.get("schema_version") == BLOCKER_PROTECTION_CONDITION_VERSION:

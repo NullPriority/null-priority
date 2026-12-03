@@ -33,7 +33,6 @@ from ..library_search_model import (
     SIMULTANEOUS_CREATURE_SEARCH_VERSIONS,
     is_up_to_two_forest_search,
     TARGET_NAME_LIBRARY_SEARCH_VERSION, TARGET_NAME_MULTIZONE_EXILE_VERSION,
-    TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION,
     semantic_search_maximum as _semantic_search_maximum,
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
     decode_fixed_tapped_battlefield_search,
@@ -44,24 +43,25 @@ from ..rules.library_search_rules import library_search_constraint, library_sear
 from ..rules.affected_library_search_batch import (
     advance_exile_land_search, is_exile_land_search, verify_exile_land_search,
 )
-from ..rules.library_search_rules import untap_search_result_after_shuffle
 from .search_predicates import search_leaf_matches, validate_search_excluded_types
-from .search_resolution import SemanticSearchCompletionContext, begin_exile_land_search
+from .search_resolution import SemanticSearchCompletionContext, begin_exile_land_search, record_semantic_search_result
 from .controlled_search import resolve_controlled_finds, search_control_payload
 from .search_result_reporting import log_semantic_search_result
 from .search_result_placement import (
     SEARCH_ENTRY_LIFE_CHOICE as _ENTRY_LIFE_CHOICE,
     move_counted_public_search_batch, move_individual_search_results,
-    search_entry_life_choice as _search_entry_life_choice, untap_searched_land,
+    search_entry_life_choice as _search_entry_life_choice,
 )
 from ..rules.targeted_library_exile import (
     TARGET_NAME_MULTIZONE_CAPTURE, is_targeted_library_exile_search,
     bind_resolving_targeted_library_search, continue_departed_target_search, move_targeted_library_exile,
     prepare_target_name_multizone_exile, target_name_multizone_search_view, targeted_library_departed,
-    targeted_library_exile_life_followups, targeted_library_owner, targeted_library_search_options,
+    targeted_library_owner, targeted_library_search_options,
+    is_targeted_library_creature_entry, move_targeted_library_creature_entry,
+    require_targeted_library_creature_entry, targeted_creature_entry_replacement_is_private,
 )
 from ..rules.dragon_graveyard_search_copy import (
-    bind_dragon_graveyard_copy_search, copy_public_dragon_search_result, is_dragon_graveyard_copy_search,
+    bind_dragon_graveyard_copy_search, is_dragon_graveyard_copy_search,
     move_dragon_graveyard_copy_search_card,
 )
 from .different_name_search import validate_search_different_names
@@ -124,6 +124,7 @@ def _battlefield_search_can_resume(effect):
     from ..library_search_model import is_repeat_plains_search
 
     return (is_repeat_plains_search(effect)
+            or is_targeted_library_creature_entry(effect)
             or effect.get("schema_version") in _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS
             or is_up_to_two_forest_search(effect) or is_artifact_or_dragon_battlefield_search(effect))
 
@@ -626,6 +627,8 @@ class HiddenSearchOwnerMixin:
         from ..library_search_model import is_repeat_plains_search
         from ..rules.library_search_rules import require_repeat_plains_search_resolution
 
+        if is_targeted_library_creature_entry(effect):
+            self._validate_counted_search_effect(effect)
         if is_repeat_plains_search(effect):
             try:
                 require_repeat_plains_search_resolution(self, item, effect)
@@ -683,6 +686,8 @@ class HiddenSearchOwnerMixin:
             require_public_search_split_resolution(self, item, effect)
         require_linked_artifact_library_search(self, item, effect, actor=seat)
         if is_targeted_library_exile_search(effect):
+            if is_targeted_library_creature_entry(effect):
+                require_targeted_library_creature_entry(self, item, effect, seat)
             if targeted_library_departed(self, seat, effect):
                 self._continue_resolution(stack_ref=item.ref, effects=list(remaining),
                     destination=destination, note=note, instruction_pointer=instruction_pointer + 1)
@@ -905,6 +910,8 @@ class HiddenSearchOwnerMixin:
 
         if validate_round_choice(self, item, decision, seat, effect) is None:
             semantic_search_actor(item, effect, decision_actor=seat)
+        if is_targeted_library_creature_entry(effect):
+            require_targeted_library_creature_entry(self, item, effect, seat)
         options = {
             option["id"]
             for option in self._semantic_search_options(seat, effect)
@@ -1003,6 +1010,8 @@ class HiddenSearchOwnerMixin:
         response = context.response
         effect = context.effect
         item = context.item
+        if is_targeted_library_creature_entry(effect):
+            return move_targeted_library_creature_entry(self, context, values, replacement_selections)
         if is_targeted_library_exile_search(effect):
             return move_targeted_library_exile(self, context, values, replacement_selections)
         if is_dragon_graveyard_copy_search(effect):
@@ -1159,60 +1168,8 @@ class HiddenSearchOwnerMixin:
         )
 
     def _record_semantic_search_result(self, choice_id, context, *, destination_spec, destination, moved):
-        seat, item, effect = context.seat, context.item, context.effect
-        untap_identity = (
-            (moved[0].object_id, moved[0].logical_object_id)
-            if effect.get("schema_version") == SEARCHED_LAND_UNTAP_VERSION
-            and moved and moved[0].zone == "battlefield"
-            else None
-        )
-        self._log_semantic_search_result(seat, item, effect, destination_spec=destination_spec,
-                                         destination=destination, moved=moved)
-        if is_dragon_graveyard_copy_search(effect):
-            copy_public_dragon_search_result(self, context, moved)
-        exile_life = (
-            effect.get("schema_version") == TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION
-            and is_targeted_library_exile_search(effect)
-        )
-        if not exile_life and bool(effect.get("shuffle_after", True)):
-            owner = targeted_library_owner(self, seat, effect) if is_targeted_library_exile_search(effect) else seat
-            self.shuffle_library(owner, reason=f"{item.label} resolved")
-        if moved and is_colorless_nonland_exile_search(effect):
-            from ..rules.qualified_library_search import grant_colorless_search_exile_casts
-
-            grant_colorless_search_exile_casts(self, item, moved)
-        if untap_identity is not None:
-            untap_searched_land(self, seat, item, untap_identity)
-        else:
-            untap_search_result_after_shuffle(self, context, moved)
-        item.context.setdefault("semantic_continuations", []).append(
-            {
-                **context.frame,
-                "pending_choice_id": choice_id,
-                "choice_result": [card.ref for card in moved],
-                "resumed": True,
-            }
-        )
-        remaining = [dict(value) for value in context.continuation.get("remaining", [])]
-        from ..library_search_model import is_repeat_plains_search
-        from ..rules.library_search_rules import defer_repeat_plains_search_shuffle
-
-        if is_repeat_plains_search(effect):
-            defer_repeat_plains_search_shuffle(context, remaining)
-        if exile_life:
-            remaining = targeted_library_exile_life_followups(self, context, moved) + remaining
-        if is_bargain_search_effect(effect):
-            from .bargain_search import bargain_search_followup
-
-            remaining = bargain_search_followup(context, moved) + remaining
-        self._continue_resolution(
-            stack_ref=context.stack_ref,
-            effects=remaining,
-            destination=context.continuation.get("destination"),
-            note=str(context.continuation.get("note") or ""),
-            instruction_pointer=(
-                int(context.frame.get("instruction_pointer", 0)) + 1
-            ),
+        record_semantic_search_result(
+            self, choice_id, context, destination_spec=destination_spec, destination=destination, moved=moved,
         )
 
     def _semantic_search_resume_context(
@@ -1266,6 +1223,8 @@ class HiddenSearchOwnerMixin:
         seat = semantic_search_actor(item, base_effect)
         if actor != seat:
             raise GameRuleError("Semantic search completion actor changed")
+        if is_targeted_library_creature_entry(base_effect):
+            require_targeted_library_creature_entry(self, item, base_effect, seat)
         options = {
             option["id"]
             for option in self._semantic_search_options(seat, base_effect)
@@ -1410,6 +1369,10 @@ class HiddenSearchOwnerMixin:
             ) or ((is_up_to_two_forest_search(context.effect) or tapped_land_batch)
                   and not forest_entry_replacement_is_private(required, seat=context.seat, selected_refs=values)):
                 raise
+            if is_targeted_library_creature_entry(context.effect) and not targeted_creature_entry_replacement_is_private(
+                required, actor=context.seat, selected=values,
+            ):
+                raise
             from ..replacement_decisions import issue_replacement_order_choice
 
             issue_replacement_order_choice(
@@ -1515,6 +1478,10 @@ class HiddenSearchOwnerMixin:
                     position=position,
                 )
         except ReplacementChoiceRequired as required:
+            if is_targeted_library_creature_entry(context.effect) and not targeted_creature_entry_replacement_is_private(
+                required, actor=context.seat, selected=values,
+            ):
+                raise
             dragon_search = is_dragon_graveyard_copy_search(context.effect)
             if dragon_search and required.pending.choice.chooser != context.seat:
                 raise

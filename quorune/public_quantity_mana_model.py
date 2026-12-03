@@ -14,6 +14,10 @@ from .characteristic_fragments import CharacteristicQuantityScope
 from .query_effect_amount_model import PublicQueryAmountSpec
 from .live_battlefield_quantity_model import LiveBattlefieldQuantitySpec, LIVE_BATTLEFIELD_QUANTITY_KIND
 
+from .public_characteristic_aggregate_model import (
+    OTHER_CREATURE_MAXIMUM_VERSION, PublicCharacteristicAggregateSpec,
+)
+
 PUBLIC_QUANTITY_MANA_KIND = 'public_quantity_mana'
 PUBLIC_QUANTITY_MANA_CAPABILITY = 'mana.production.public_quantity'
 CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION = 2
@@ -23,6 +27,7 @@ PAID_SACRIFICE_QUANTITY_MANA_CAPABILITY = "mana.production.selected_sacrifice_ma
 PAID_ACTIVATION_MANA_VALUE_CONTEXT = "paid_activation_sacrifice_mana_value"
 CHOSEN_DEVOTION_MANA_VERSION = 4
 CHOSEN_DEVOTION_MANA_CAPABILITY = "mana.production.chosen_color_devotion"
+TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION = 9
 TAP_DEVOTION_MANA_VERSION = 8
 TAP_DEVOTION_MANA_CAPABILITY = "mana.production.tap_chosen_color_devotion"
 _CHOSEN_DEVOTION_VERSIONS = {CHOSEN_DEVOTION_MANA_VERSION, TAP_DEVOTION_MANA_VERSION}
@@ -132,6 +137,7 @@ class PublicQuantityManaOutput:
     amount: (
         CharacteristicQuantitySpec | ScalarEffectAmountSpec | LiveBattlefieldQuantitySpec
         | ControlledLandSubtypePairManaAmount | ControlledCreatureThresholdManaAmount
+        | PublicCharacteristicAggregateSpec
     )
     restriction: str | None = None
     schema_version: int = 1
@@ -141,6 +147,7 @@ class PublicQuantityManaOutput:
             1, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
             *_CHOSEN_DEVOTION_VERSIONS, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
             CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, CONTROLLED_CREATURE_POWER_MANA_VERSION,
+            TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION,
         }:
             raise ValueError('Unsupported public quantity mana version')
         if type(self.selection) is not str or self.selection not in {'fixed','choose_one','combination'}:
@@ -155,8 +162,16 @@ class PublicQuantityManaOutput:
         if not isinstance(self.amount, (
             CharacteristicQuantitySpec, ScalarEffectAmountSpec, LiveBattlefieldQuantitySpec,
             ControlledLandSubtypePairManaAmount, ControlledCreatureThresholdManaAmount,
+            PublicCharacteristicAggregateSpec,
         )):
             raise ValueError("Public quantity mana requires a typed producer")
+        maximum_stat = isinstance(self.amount, PublicCharacteristicAggregateSpec)
+        if maximum_stat != (self.schema_version == TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION):
+            raise ValueError("Other creature maximum requires its dedicated mana output version")
+        if maximum_stat and (self.amount.schema_version != OTHER_CREATURE_MAXIMUM_VERSION
+                or self.selection != "choose_one" or colors != tuple(sorted("WUBRG"))
+                or self.restriction is not None):
+            raise ValueError("Other creature maximum mana requires one unrestricted ordinary color")
         paired_subtypes = isinstance(self.amount, ControlledLandSubtypePairManaAmount)
         if paired_subtypes != (self.schema_version == CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION):
             raise ValueError("Land subtype pair mana requires its explicit output version")
@@ -207,6 +222,8 @@ class PublicQuantityManaOutput:
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.schema_version == TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION:
+            return (PUBLIC_QUANTITY_MANA_CAPABILITY, *self.amount.capability_dependencies)
         if self.schema_version == CONTROLLED_CREATURE_POWER_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, CONTROLLED_CREATURE_POWER_MANA_CAPABILITY,
                     *self.amount.capability_dependencies)
@@ -237,12 +254,33 @@ class PublicQuantityManaOutput:
         if not isinstance(value['colors'],(list,tuple)) or not isinstance(value['amount'],Mapping):
             raise ValueError('Public quantity mana colors and amount are malformed')
         raw=value['amount']
-        amount=(ControlledLandSubtypePairManaAmount.from_dict(raw) if raw.get("kind") == _LAND_SUBTYPE_PAIR_MANA_KIND
+        amount=(PublicCharacteristicAggregateSpec.from_dict(raw)
+            if value["schema_version"] == TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION
+            else ControlledLandSubtypePairManaAmount.from_dict(raw) if raw.get("kind") == _LAND_SUBTYPE_PAIR_MANA_KIND
             else ControlledCreatureThresholdManaAmount.from_dict(raw) if raw.get("kind") == _CREATURE_THRESHOLD_MANA_KIND
             else ScalarEffectAmountSpec.from_dict(raw) if raw.get('kind')==SCALAR_AMOUNT_KIND
             else LiveBattlefieldQuantitySpec.from_dict(raw) if raw.get('kind')==LIVE_BATTLEFIELD_QUANTITY_KIND
             else CharacteristicQuantitySpec.from_dict(raw))
         return cls(value['selection'],tuple(value['colors']),amount,value['restriction'],value['schema_version'])
+
+
+def other_creature_maximum_has_plain_tap_cost(ability) -> bool:
+    return (
+        ability.zones == ("battlefield",) and ability.tap_source and not any(ability.mana.values())
+        and not any((
+            ability.untap_source, ability.discard_source, ability.sacrifice_source, ability.exile_source,
+            ability.life_payment, ability.energy_payment, ability.random_discard_payment, ability.waterbend,
+            ability.choices, ability.mana_cost_options, ability.source_counter_removal_cost,
+            ability.source_counter_placement_cost, ability.complex_symbols, ability.uncompiled_costs,
+            ability.mill_library_cost, ability.exile_library_top, ability.source_library_bottom,
+            ability.source_hand_return, ability.granting_attachment_payment,
+            ability.variable_colored_reveal_price, ability.ability_local_mana_reduction,
+            ability.generic_reduction_per_legendary_creature, ability.fixed_mana_result,
+            ability.activation_limit, ability.activation_conditions, ability.sorcery_speed,
+            ability.loyalty_delta is not None, ability.target_schema is not None,
+            ability.announced_x_symbols is not None,
+        ))
+    )
 
 
 def validate_dynamic_mana_output(ability):
@@ -295,4 +333,7 @@ def validate_dynamic_mana_output(ability):
         raise ValueError('Public quantity mana cannot mix competing output descriptors')
     if output.restriction != ability.mana_spend_restriction or ability.loyalty_delta is not None or ability.target_schema is not None:
         raise ValueError('Public quantity mana classification or restriction is inconsistent')
+    if (output.schema_version == TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION
+            and not other_creature_maximum_has_plain_tap_cost(ability)):
+        raise ValueError("Other creature maximum mana requires only the ordinary battlefield source tap")
     object.__setattr__(ability,'dynamic_mana_output',FrozenMap(output.to_dict()))

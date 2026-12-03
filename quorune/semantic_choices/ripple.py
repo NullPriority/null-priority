@@ -5,8 +5,10 @@ from ..replacement.immutable import FrozenMap
 from ..discover_model import discover_options_fingerprint
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..rules.library_selection import LibrarySelectionObjectIdentity
-from ..rules.ripple import decode_revealed_library_cast,decode_ripple_instruction
-from ..rules.revealed_library_cast import ATTACK_POWER_LOOK_COUNT, AttackingPowerLibraryLook, HandCastRevealSnapshot
+from ..rules.ripple import decode_revealed_library_cast
+from ..rules.revealed_library_cast import (
+    ATTACK_POWER_LOOK_COUNT, AttackingPowerLibraryLook, HandCastRevealSnapshot, MatchingTopCastSnapshot,
+)
 from ..rules.ripple_resolution_model import (
     RIPPLE_STATE_FIELD,RippleResolutionState,ResolveRippleCastIntent,RippleBottomIntent,
 )
@@ -70,11 +72,13 @@ def prepare_ripple(effect,context):
             if isinstance(source, (HandCastRevealSnapshot, AttackingPowerLibraryLook)):
                 return _prepare_mandatory_reveal(effect, context, source)
             refs=context.query.library_refs(actor,top_first=True)
-            if spec.count==0 or not refs:
+            count = 1 if isinstance(source, MatchingTopCastSnapshot) else spec.count
+            if count == 0 or not refs:
                 return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
                     auto_continue=AutoContinue(reason='There are no cards for Ripple to reveal.'))
             return SemanticChoicePreparation(request=SemanticChoiceRequest(
-                prompt=f'Reveal the top {min(spec.count,len(refs))} cards of your library for Ripple?',
+                prompt=("Reveal the top card of your library?" if isinstance(source, MatchingTopCastSnapshot)
+                        else f'Reveal the top {min(count,len(refs))} cards of your library for Ripple?'),
                 choice=ScalarChoice('choice',legal_values=('reveal','decline')),
                 public_context=FrozenMap({'stack':context.stack_ref,'operation':'choose_objects'})),
                 continuation_effect=FrozenMap(effect))
@@ -91,7 +95,7 @@ def prepare_ripple(effect,context):
                       else "No revealed same-name spell can currently be cast.")
             return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(reason=reason,
-                    prepend_effects=(FrozenMap(_bottom_state(state,context.query).effect()),)))
+                    prepend_effects=() if state.matching_top else (FrozenMap(_bottom_state(state,context.query).effect()),)))
         prompt = ("Cast one revealed spell without paying its mana cost, or decline?"
                   if state.casts_once else 'Cast a revealed spell with the same name without paying its mana cost, or finish Ripple?')
         return SemanticChoicePreparation(request=SemanticChoiceRequest(
@@ -148,10 +152,23 @@ def complete_ripple(continuation,response,query):
     try:
         if actor not in query.active_seats:raise ValueError('Ripple controller left before completing a choice')
         if RIPPLE_STATE_FIELD not in saved:
-            spec,source=decode_ripple_instruction(saved,actor=actor,allow_symbolic=False)
+            spec,source=decode_revealed_library_cast(saved,actor=actor,allow_symbolic=False)
             if set(response)-{'action','action_id','choice_schema','choice'} or response.get('choice') not in ('reveal','decline'):
                 raise ValueError('Choose whether to reveal for Ripple')
             if response['choice']=='decline':return SemanticChoiceCompletion()
+            if isinstance(source, MatchingTopCastSnapshot):
+                identities = _revealed_prefix(query, actor, 1)
+                if not identities:
+                    return SemanticChoiceCompletion()
+                identity, = identities
+                row = query.object(identity.ref, zones=("library",))
+                if not row.physical_card or row.face_down:
+                    raise ValueError("The original top is not a physical library card")
+                state = RippleResolutionState(None, source, continuation.stack_ref, identities,
+                                              schema_version=2, actor=actor)
+                reveal = RevealLibraryCardsIntent(actor, actor, actor, (identity.ref,),
+                                                  "Reveal the top card", public=True, announce_public_top=True)
+                return SemanticChoiceCompletion(intents=(reveal,), prepend_effects=(FrozenMap(state.effect()),))
             identities = _revealed_prefix(query, actor, spec.count)
             if not identities:return SemanticChoiceCompletion()
             state=RippleResolutionState(spec,source,continuation.stack_ref,identities,actor=actor)
@@ -169,6 +186,11 @@ def complete_ripple(continuation,response,query):
         if _OPTIONS not in saved or discover_options_fingerprint(options)!=saved[_OPTIONS]:
             raise ValueError('Ripple casting choices changed')
         submitted=_cast_response(response)
+        if state.matching_top:
+            if submitted is None:
+                return SemanticChoiceCompletion()
+            return SemanticChoiceCompletion(intents=(ResolveRippleCastIntent(
+                actor, continuation.stack_ref, state, saved[_OPTIONS], submitted),))
         if submitted is None:
             return SemanticChoiceCompletion(prepend_effects=(FrozenMap(_bottom_state(state,query).effect()),))
         intent=ResolveRippleCastIntent(actor,continuation.stack_ref,state,saved[_OPTIONS],submitted)

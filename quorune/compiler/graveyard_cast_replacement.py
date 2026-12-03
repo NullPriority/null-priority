@@ -12,7 +12,7 @@ from ..graveyard_cast_reanimation_copy import (
     is_graveyard_reanimation_copy_target, optional_resolving_source_copy,
 )
 from ..cast_origin_replacement import (
-    CAST_ORIGIN_BY_VERSION, CAST_ORIGIN_REFERENCE,
+    CAST_ORIGIN_BY_VERSION, CAST_ORIGIN_REFERENCE, EXILE_CAST_ADDITIVE_PREVENTION_VERSION,
     EXILE_CAST_REPLACEMENT_VERSION, GRAVEYARD_CAST_COPY_REPLACEMENT_VERSION, GRAVEYARD_CAST_REPLACEMENT_VERSION,
     CastOriginCondition, validate_cast_origin_replacement,
     MAIN_PHASE_CAST_ADDITIVE_VERSION, MAIN_PHASE_CAST_PREPARATION_VERSION, MAIN_PHASE_CAST_REFERENCE,
@@ -20,6 +20,7 @@ from ..cast_origin_replacement import (
     MainPhaseCastCondition,
     validate_main_phase_cast_replacement,
 )
+from ..cast_origin_replacement import HAND_CAST_TOKEN_VERSION
 from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC, RESOLUTION_CONDITION_OPERATION
 
 
@@ -29,7 +30,7 @@ _TEMPLATES = {
     GRAVEYARD_CAST_COPY_REPLACEMENT_VERSION: "fixed-graveyard-cast-stack-copies-v1",
     GRAVEYARD_REANIMATION_COPY_VERSION: "fixed-graveyard-cast-reanimation-optional-copy-v1",
 }
-_ORIGIN_CLAUSE = re.compile(r"If this spell was cast from (?P<origin>a graveyard|exile), ", re.I)
+_ORIGIN_CLAUSE = re.compile(r"If this spell was cast from (?P<origin>a graveyard|exile|your hand), ", re.I)
 _CONDITION = "if this spell was cast from a graveyard, "
 _PRIVATE_SEARCH = (
     "search your library for a card and put that card into your hand. "
@@ -105,6 +106,32 @@ def _graveyard_reanimation_copy_results(normal_text, compile_component):
     return normal, (normal[0], (*normal[1], optional_copy), normal[2], normal[3])
 
 
+def _exile_cast_prevention_addendum(normal_text, tail, compile_component):
+    if not tail:
+        return None
+    normal = compile_component(normal_text)
+    bonus = compile_component(tail[0].upper() + tail[1:])
+    if (
+        normal[0] is None or bonus[0] is None or normal[2] is not None or bonus[2] is not None
+        or len(normal[1]) != 1 or len(bonus[1]) != 1
+        or bonus[1][0].get("op") != "create_damage_prevention_shield"
+    ):
+        return None
+    mechanics = tuple(dict.fromkeys((*normal[3], *bonus[3])))
+    wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION, "schema_version": EXILE_CAST_ADDITIVE_PREVENTION_VERSION,
+        "player": "$controller", "condition": CastOriginCondition("exile").to_dict(),
+        "cast_fact": CAST_ORIGIN_REFERENCE, "prefix_mechanic_ids": [],
+        "effects": deepcopy([*normal[1], *bonus[1]]), "mechanic_ids": list(mechanics),
+        "otherwise_effects": deepcopy(list(normal[1])), "otherwise_mechanic_ids": list(normal[3]),
+    }
+    try:
+        validate_cast_origin_replacement(wrapper)
+    except (TypeError, ValueError, KeyError):
+        return None
+    return "fixed-exile-cast-prevention-addendum-v1", (wrapper,), None, (RESOLUTION_CONDITION_MECHANIC, *mechanics)
+
+
 def cast_origin_replacement_template(text, *, source_name, compile_component):
     text = text.strip()
     marker = _ORIGIN_CLAUSE.search(text)
@@ -117,7 +144,11 @@ def cast_origin_replacement_template(text, *, source_name, compile_component):
         normal_text, body = text[:marker.start()].strip(), text[marker.end():]
         if not normal_text.endswith("."):
             return None
+        if marker["origin"].casefold() == "your hand":
+            return _hand_cast_token_addendum(normal_text, body, compile_component)
         if marker["origin"].casefold() == "exile":
+            if addendum := _exile_cast_prevention_addendum(normal_text, body, compile_component):
+                return addendum
             version = EXILE_CAST_REPLACEMENT_VERSION
             results = _exile_damage_results(normal_text, body, source_name, compile_component)
         elif normal_text.casefold() == _CONTROLLED_COPY and body.casefold() == _DOUBLE_COPY:
@@ -341,3 +372,33 @@ def cast_main_phase_replacement_template(text, *, source_name, compile_component
     if normal[2] != target:
         return None
     return MAIN_PHASE_CAST_TEMPLATE, (wrapper,), deepcopy(target), (RESOLUTION_CONDITION_MECHANIC, *normal[3])
+
+
+
+def _hand_cast_token_addendum(prefix, tail, compile_component):
+    clauses = re.fullmatch(
+        r"(?P<loot>Draw a card, then discard a card[.]) (?P<life>You lose 1 life[.])",
+        " ".join(prefix.split()), re.I,
+    )
+    if clauses is None or not tail:
+        return None
+    loot, life, token = (compile_component(body) for body in (
+        clauses["loot"], clauses["life"], tail[0].upper() + tail[1:],
+    ))
+    if any(item[0] is None or item[2] is not None for item in (loot, life, token)):
+        return None
+    ordinary = (*loot[1], *life[1])
+    normal_mechanics = tuple(dict.fromkeys((*loot[3], *life[3])))
+    mechanics = tuple(dict.fromkeys((*normal_mechanics, *token[3])))
+    wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION, "schema_version": HAND_CAST_TOKEN_VERSION,
+        "player": "$controller", "condition": CastOriginCondition("hand").to_dict(),
+        "cast_fact": CAST_ORIGIN_REFERENCE, "prefix_mechanic_ids": [],
+        "effects": deepcopy([*ordinary, *token[1]]), "mechanic_ids": list(mechanics),
+        "otherwise_effects": deepcopy(list(ordinary)), "otherwise_mechanic_ids": list(normal_mechanics),
+    }
+    try:
+        validate_cast_origin_replacement(wrapper)
+    except (TypeError, ValueError, KeyError):
+        return None
+    return "fixed-hand-cast-token-addendum-v1", (wrapper,), None, (RESOLUTION_CONDITION_MECHANIC, *mechanics)

@@ -251,7 +251,10 @@ def closed_effect_program_runtime_dependencies(program):
     )
 
     from .linked_exile_activations import linked_exile_activation_runtime_dependencies
+    from .attached_creature_counter_amount import attached_creature_counter_runtime_dependencies
 
+    if attached_amount := attached_creature_counter_runtime_dependencies(program):
+        return attached_amount
     if exchange := graveyard_exchange_program_dependencies(program):
         return exchange
     if departure := death_counter_shuffle_dependencies(program):

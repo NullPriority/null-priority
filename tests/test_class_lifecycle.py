@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from common import fixture_card_named
+
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -10,6 +12,15 @@ from unittest import mock
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import StaticComponentSpec
+from dataclasses import replace
+from quorune.attachments import attach_objects
+from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.class_levels import CLASS_REMINDER_TEXT
+from quorune.compiler.class_context_nodes import CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE
+from quorune.projection import StateProjector
+from quorune.rules.evidence import _capability_validation_snapshot
+from quorune.semantics import SemanticRegistry
+from quorune.session import CommanderSession
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.counter_placement import place_counters_on_refs
@@ -22,8 +33,8 @@ from quorune.continuous_effects import (
     Layer,
 )
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.engine import TURN_STEPS
-from quorune.model import CardInstance
+from quorune.engine import CommanderEngine, TURN_STEPS
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import (
     authoritative_state_hash,
@@ -1654,6 +1665,209 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         with mock.patch("quorune.rules.casting.commit.treasure_mana_spent", return_value=None):
             with self.assertRaises((AssertionError, ValueError)):
                 self.test_actual_auto_payment_uses_the_cast_allocation_and_not_fixture_names()
+
+
+EQUIPPED_CLASS_PROFILE = "commander_review"
+EQUIPPED_CLASS_SOURCE = "Furnace League"
+EQUIPPED_CLASS_EQUIPMENT = "Copper Mallet"
+EQUIPPED_CLASS_AURA = "Pilgrim's Favor"
+EQUIPPED_CLASS_WORKER = "Anvil Scholar"
+EQUIPPED_CLASS_ENTRY = "When this Class enters, you gain 2 life."
+EQUIPPED_CLASS_LEVEL_TWO = "{0}: Level 2"
+EQUIPPED_CLASS_SECOND = "You have no maximum hand size."
+EQUIPPED_CLASS_LEVEL_THREE = "{0}: Level 3"
+EQUIPPED_CLASS_GRANT = "During your turn, equipped creatures you control have menace and vigilance."
+EQUIPPED_CLASS_LINES = (CLASS_REMINDER_TEXT, EQUIPPED_CLASS_ENTRY, EQUIPPED_CLASS_LEVEL_TWO, EQUIPPED_CLASS_SECOND, EQUIPPED_CLASS_LEVEL_THREE, EQUIPPED_CLASS_GRANT)
+EQUIPPED_CLASS_BODY = "\n".join(EQUIPPED_CLASS_LINES)
+EQUIPPED_CLASS_KEYWORDS = {"menace", "vigilance"}
+
+
+def _equipped_class_fixture(folder):
+    cards = []
+    data = (
+        (EQUIPPED_CLASS_SOURCE, "Enchantment — Class", "class", EQUIPPED_CLASS_BODY, []),
+        (EQUIPPED_CLASS_EQUIPMENT, "Artifact — Equipment", "normal", "Equip {0}", ["Equip"]),
+        (EQUIPPED_CLASS_AURA, "Enchantment — Aura", "normal", "Enchant creature", ["Enchant"]),
+        (EQUIPPED_CLASS_WORKER, "Creature — Human Artificer", "normal", "", []),
+    )
+    for index, (name, types, layout, body, keywords) in enumerate(data, 1):
+        stats = {"power": "2", "toughness": "3"} if "Creature" in types else {}
+        cards.append({"oracle_id": f"6fb70f00-2e50-433a-9955-3e3384c0{index:04d}", "name": name,
+                      "type_line": types, "layout": layout, "oracle_text": body, "keywords": keywords,
+                      "mana_cost": "{0}", "cmc": 0, "colors": [], "color_identity": [],
+                      "legalities": {"commander": "legal"}, **stats})
+    text = folder / "original-class-_equipped_class_fixture.json"
+    text.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}, ensure_ascii=False), encoding="utf-8")
+    output = folder / "original-class-_equipped_class_fixture.sqlite3"
+    build_fixture_database(text, output)
+    return output
+
+
+def _equipped_class_controls(db, registry):
+    card = fixture_card_named(db, EQUIPPED_CLASS_SOURCE)
+
+    def compile_variant(variant):
+        return compile_oracle_card(variant, capability_registry=registry, capability_profile=EQUIPPED_CLASS_PROFILE)
+
+    ir = compile_variant(card)
+    assert ir.status == "exact", ir.material_residuals
+    nodes = ir.faces[0].nodes
+    grant, = (node for node in nodes if node.template_id == CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE)
+    assert grant.exact and grant.span.line == 6 and grant.handlers[0]["modifier"]["add_abilities"] == ["Menace", "Vigilance"]
+    assert any(node.event == "permanent.enter.self" and node.exact for node in nodes)
+    assert len([node for node in nodes if node.template_id == "class-level-activation-v1"]) == 2
+    old_grant_owners = ("continuous.characteristics.fixed_public_state", "continuous.ability.fixed_query_keyword_grant")
+    assert set(old_grant_owners) <= set(grant.capability_dependencies)
+    levels = (
+        ("level_one", (*EQUIPPED_CLASS_LINES[:2], EQUIPPED_CLASS_GRANT, *EQUIPPED_CLASS_LINES[2:5], "Vigilance")),
+        ("level_two", (*EQUIPPED_CLASS_LINES[:4], EQUIPPED_CLASS_GRANT, EQUIPPED_CLASS_LEVEL_THREE, "Vigilance")),
+        ("malformed_class", (*EQUIPPED_CLASS_LINES[:4], EQUIPPED_CLASS_LEVEL_TWO, EQUIPPED_CLASS_GRANT)),
+    )
+    for name, lines in levels:
+        denied = compile_variant(replace(card, oracle_text="\n".join(lines)))
+        assert denied.status != "exact", name
+        marked, = (node for node in denied.faces[0].nodes if node.template_id == CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE)
+        assert not marked.exact and not marked.handlers, (name, marked)
+    no_context = compile_variant(replace(card, layout="normal", oracle_text=EQUIPPED_CLASS_GRANT))
+    assert no_context.status != "exact", no_context
+    preserved = compile_variant(replace(card, layout="normal", type_line="Enchantment", oracle_text=EQUIPPED_CLASS_GRANT))
+    assert preserved.status == "exact" and all(node.template_id != CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE
+                                               for node in preserved.faces[0].nodes)
+
+
+def _equipped_class_setup(db, registry):
+    semantic = SemanticRegistry(include_builtin_packs=False)
+    register_generated_programs(
+        db, semantic, tuple(fixture_card_named(db, name) for name in (EQUIPPED_CLASS_SOURCE, EQUIPPED_CLASS_EQUIPMENT, EQUIPPED_CLASS_AURA, EQUIPPED_CLASS_WORKER)), capability_registry=registry,
+        capability_profile=EQUIPPED_CLASS_PROFILE, trust_level="provisional", promote_exact_runtime_handlers=True,
+        promote_exact_trigger_programs=True, promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+    )
+    players = {seat: PlayerState(seat, seat) for seat in "ABC"}
+    rows = (
+        ("class", "R1", EQUIPPED_CLASS_SOURCE, "A", "hand"),
+        ("tool", "R2", EQUIPPED_CLASS_EQUIPMENT, "A", "battlefield"),
+        ("equipped", "R3", EQUIPPED_CLASS_WORKER, "A", "battlefield"),
+        ("plain", "R4", EQUIPPED_CLASS_WORKER, "A", "battlefield"),
+        ("aura", "R5", EQUIPPED_CLASS_AURA, "A", "battlefield"),
+        ("aura_only", "R6", EQUIPPED_CLASS_WORKER, "A", "battlefield"),
+        ("foreign_tool", "R7", EQUIPPED_CLASS_EQUIPMENT, "B", "battlefield"),
+        ("foreign", "R8", EQUIPPED_CLASS_WORKER, "B", "battlefield"),
+    )
+    cards = {}
+    for oid, ref, name, seat, zone in rows:
+        record = fixture_card_named(db, name)
+        cards[oid] = CardInstance(oid, ref, record.oracle_id, name, seat, seat, zone)
+        players[seat].zones[zone].append(oid)
+    for subject, target in (("tool", "equipped"), ("aura", "aura_only"), ("foreign_tool", "foreign")):
+        attach_objects(cards, cards[subject], cards[target], source_timestamp=0, players=players)
+    state = GameState(
+        game_id="original-level-three-equipment-live-grant",
+        config=GameConfig(auto_draw=False, auto_pass_empty_priority=False, semantic_policy="trusted_only",
+                          review_profile=EQUIPPED_CLASS_PROFILE),
+        players=players, cards=cards, deck_names={}, commander_oracle_ids={}, turn_order=list(players),
+        current_turn=TurnEntry("original-turn", "A", False), active_player="A", last_normal_turn_player="A",
+        turn_sequence=1, started=True, phase="precombat_main", step="main",
+        phase_index=TURN_STEPS.index(("precombat_main", "main")),
+    )
+    engine = CommanderEngine(db, state, semantic)
+    source_program, = (row for row in semantic.programs_for_oracle(cards["class"].oracle_id)
+                       if row.provenance.get("template_id") == CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE)
+    binding = bind_semantic_program_runtime(source_program, capability_registry=registry, profile=EQUIPPED_CLASS_PROFILE)
+    assert binding["strict"] and engine.semantic_program_is_current_trusted(source_program), binding
+    engine._grant_priority("A")
+    engine.pump()
+    return CommanderSession(db, engine, StateProjector(db, state), initial_checkpoint=checkpoint_envelope(state))
+
+
+def _equipped_class_act(game, seat, command):
+    result = game.act(f"pilot:{seat}", command)
+    assert result.ok, result.summary
+
+
+def _equipped_class_advance(game, reached):
+    for _ in range(56):
+        if reached(game.state):
+            return
+        pending = game.state.pending_decision
+        principal, = game.pending_principals()
+        seat = principal.rsplit(":", 1)[-1]
+        if pending.kind == "combat.attackers":
+            _equipped_class_act(game, seat, {"action_id": "attack", "attackers": {}})
+        else:
+            assert pending.kind == "priority", pending.kind
+            _equipped_class_act(game, seat, {"action_id": "pass"})
+    raise AssertionError("The ordinary pending boundary was not reached")
+
+
+def _equipped_class_offered(game, source, effect_text):
+    card = game.state.cards[source]
+    ability, = (ability for ability in game.engine._activated_abilities(card) if ability.effect_text == effect_text)
+    return f"activate:{card.ref}:{ability.ability_id}"
+
+
+def _equipped_class_matches(game):
+    return {oid for oid in ("equipped", "plain", "aura_only", "foreign")
+            if EQUIPPED_CLASS_KEYWORDS <= {key.casefold() for key in game.engine._effective_card_data(oid)["keywords"]}}
+
+
+def _equipped_class_run_native(db, registry, folder):
+    game = _equipped_class_setup(db, registry)
+    _equipped_class_act(game, "A", {"action_id": "cast:R1", "pay": "auto"})
+    _equipped_class_advance(game, lambda state: not state.stack and not state.pending_trigger_batches)
+    assert game.state.cards["class"].class_level in {None, 1} and game.state.players["A"].life == 42
+    assert _equipped_class_matches(game) == set()
+    _equipped_class_act(game, "A", {"action_id": _equipped_class_offered(game, "class", "Level 2"), "pay": "auto"})
+    _equipped_class_advance(game, lambda state: not state.stack)
+    assert game.state.cards["class"].class_level == 2 and _equipped_class_matches(game) == set()
+    _equipped_class_act(game, "A", {"action_id": _equipped_class_offered(game, "class", "Level 3"), "pay": "auto"})
+    pending = folder / "level-three-pending"
+    before = authoritative_state_hash(game.state)
+    game.save(pending, include_review=False)
+    game = CommanderSession.load(db, pending, verify_rules=True)
+    assert authoritative_state_hash(game.state) == before and _equipped_class_matches(game) == set()
+    _equipped_class_advance(game, lambda state: not state.stack)
+    assert game.state.cards["class"].class_level == 3 and _equipped_class_matches(game) == {"equipped"}
+    for viewer in "ABC":
+        packet = json.dumps(game.packet(f"pilot:{viewer}", full=True), sort_keys=True)
+        assert '"class_level": 3' in packet
+        assert game.state.cards["class"].logical_object_id not in packet
+
+
+    tool = game.state.cards["tool"]
+    ability, = (ability for ability in game.engine._activated_abilities(tool)
+                if ability.effect_text.casefold().startswith("attach "))
+    _equipped_class_act(game, "A", {"action_id": f"activate:{tool.ref}:{ability.ability_id}", "pay": "auto", "targets": ["R4"]})
+    _equipped_class_advance(game, lambda state: not state.stack)
+    assert game.state.cards["tool"].attached_to == "plain" and _equipped_class_matches(game) == {"plain"}
+    _equipped_class_advance(game, lambda state: state.active_player == "B" and state.step == "upkeep")
+    assert game.state.cards["class"].class_level == 3 and _equipped_class_matches(game) == set()
+
+    complete = folder / "match"
+    game.save(complete, include_review=False)
+    replay = replay_record(complete, db, verify=True)
+    assert replay["ok"] and replay["final_state_hash"] == authoritative_state_hash(game.state), replay
+    return {"replay": replay, "recipient_after_equip": "plain", "other_turn_recipients": []}
+
+class EquippedClassLevelThreeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        isolated = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(isolated.cleanup)
+        cls.output = Path(isolated.name)
+        cls.db = CardDatabase(_equipped_class_fixture(cls.output))
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+
+    def test_class_equipped_keyword_grant_is_only_admitted_at_level_three(self):
+        _equipped_class_controls(self.db, self.registry)
+
+    def test_class_equipped_grant_rechecks_turn_attachment_and_controller_and_replays(self):
+        with _capability_validation_snapshot():
+            result = _equipped_class_run_native(self.db, self.registry, self.output)["replay"]
+        self.assertTrue(result["ok"])
+        self.assertEqual(37, result["commands"])
+        self.assertEqual("a06835320dbed37829c073de4629519fc20c056787d65e370256ec2283e89ce7",
+                         result["final_state_hash"])
 
 
 if __name__ == "__main__":

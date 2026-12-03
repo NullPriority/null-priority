@@ -9,7 +9,9 @@ from typing import Any, Mapping
 
 from ..object_predicate import ObjectQuerySpec
 from ..creature_subtypes import canonical_creature_subtype
-from ..hand_entry_queries import decode_hand_entry_queries, historic_hand_entry_query_descriptor
+from ..hand_entry_queries import (
+    decode_hand_entry_queries, historic_hand_entry_query_descriptor, permanent_hand_entry_query,
+)
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..util import stable_json
 from .effect_template_result import EffectTemplate
@@ -38,6 +40,8 @@ _COLORS = {
 def _hand_entry_query(subject: str) -> ObjectQuerySpec | None:
     normalized = " ".join(subject.casefold().split())
     fields: dict[str, Any] = {"zones": ("hand",)}
+    if normalized == "permanent":
+        return permanent_hand_entry_query()
     if normalized == "land":
         fields["types_all"] = ("land",)
     elif normalized == "basic land":

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_sha256": "82ebf769f6c423b96a5fd0963c4df8cfd4725d57e1be89cd484adf865acc6792",
+  "source_sha256": "4cceafb29e7e69b7b20f5fb0248b31366169709bc61923c297eae196cc434549",
   "latency_policy": "Latency is recorded for observation only. CI gates deterministic work counters, semantic assertions, and source freshness.",
   "scenarios": [
     {

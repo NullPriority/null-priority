@@ -1,6 +1,7 @@
 """Four closed resolution and entry rules over independent synthetic witnesses."""
 
 from dataclasses import replace
+from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,16 +10,21 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from quorune.attack_transition_model import AttackTransitionEvent
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
+from quorune.compiler.earthbend_templates import earthbend_target_schema
+from quorune.compiler.program_generation import rulings_source_hash
+from quorune.counter_state import player_counter_snapshot
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_counter_model import EXILED_MANA_VALUE_ENTRY_COUNTER_CAPABILITY
 from quorune.opponent_library_top_model import OPPONENT_HALF_TOP_EXILE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.counter_scaled_annihilator import COUNTER_SCALED_ANNIHILATOR_CAPABILITY
 from quorune.trigger_participation import WardSacrificeScope, WardSpec
+from quorune.semantics import SemanticProgram
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 
@@ -317,3 +323,201 @@ class CountedWardAndAttackValuesTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertNotEqual("exact", compile_card(changed).status)
                 with patch(owner, return_value=None):
                     self.assertNotEqual("exact", compile_card(row).status)
+
+
+class SyntheticControllerAttackCounterCountTests(InheritedNativeFixture, unittest.TestCase):
+    register_fixture_cards_on_add = False
+    capability = "quantity_expression.controller_public_counter_count"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        definitions = (
+            ("Fixture Ledger Captain", "Legendary Creature — Advisor", "{1}"),
+            ("Fixture Ledger Ground", "Basic Land — Plains", ""),
+            ("Fixture Ledger Scout", "Creature — Scout", "{1}"),
+            ("Fixture Ledger Relay", "Artifact", "{1}"),
+            ("Fixture Ledger Reply", "Instant", "{1}"),
+        )
+        cards = [{
+            "oracle_id": f"00000000-0000-4000-9000-25890000000{index}",
+            "name": name, "type_line": kind, "mana_cost": mana, "cmc": int(bool(mana)),
+            "oracle_text": "", "layout": "normal", "colors": [], "color_identity": ["W"],
+            "legalities": {"commander": "legal"},
+            **({"power": "1", "toughness": "2"} if "Creature" in kind else {}),
+        } for index, (name, kind, mana) in enumerate(definitions)]
+        fixture = root / "synthetic-attack-counter-count.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = root / "synthetic-attack-counter-count.sqlite3"
+        build_fixture_database(fixture, path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic ledger deck",
+            [DeckEntry("Fixture Ledger Captain", 1, "commander"), DeckEntry("Fixture Ledger Ground", 30)],
+            ["Fixture Ledger Captain"])
+
+    def _relay_program(self, source):
+        record = self.db.by_oracle_id(source.oracle_id)
+        required = [
+            self.capability, "keyword_action.earthbend", "target.revalidate_resolution",
+            "trigger.effect.fixed_event", "trigger.event.normalized_public_action", "trigger.placement.apnap",
+        ]
+        return SemanticProgram(
+            key=f"{source.oracle_id}:trigger:front:n1",
+            label="Synthetic counter ledger relay",
+            oracle_id=source.oracle_id, ability_id="trigger:front:n1",
+            event="creature.attacks", active_zone="battlefield", trust_level="trusted",
+            event_condition={"field": "controller", "op": "eq", "value": "$source.controller"},
+            target_schema=earthbend_target_schema(),
+            effects=[{
+                "op": "earthbend_land", "target": "$target.0",
+                "amount": {"kind": "controller_public_counter_count", "schema_version": 1,
+                           "counter": "energy", "coefficient": 2},
+            }],
+            coverage=[
+                "earthbend-land", "cr-603-handling-triggered-abilities", "trigger-event-normalized-public-action",
+                "one_or_more_event_batch", "current_ability_fragment_required",
+            ],
+            provenance={
+                "source_oracle_hash": sha256(record.oracle_text.encode("utf-8")).hexdigest(),
+                "source_rulings_hash": rulings_source_hash(self.db, record),
+                "authored_by": "test_fixture", "review_status": "reviewed",
+            },
+            tests=["test_synthetic_attack_uses_resolving_counter_total_and_stale_target_is_unchanged"],
+            capability_dependencies=required,
+            capability_closure=self.registry.closure(required, profile=PROFILE).to_dict(),
+        )
+
+    def test_synthetic_attack_count_compiler_requires_scoped_verified_authority(self):
+        from test_qualified_zone_event_queries import query_record
+
+        text = (
+            "Whenever you attack, earthbend X, "
+            "where X is the number of rad counters you have."
+        )
+        record = query_record(text)
+        for profile in self.registry.profiles:
+            with self.subTest(profile=profile):
+                result = compile_oracle_card(
+                    record, capability_registry=self.registry, capability_profile=profile,
+                )
+                self.assertEqual("exact", result.status, result.material_residuals)
+                node, = (node for face in result.faces for node in face.nodes if node.effects)
+                self.assertIn(self.capability, node.capability_dependencies)
+                self.assertEqual(earthbend_target_schema(), node.target_schema)
+                self.assertEqual(
+                    {"kind": "controller_public_counter_count", "schema_version": 1,
+                     "counter": "rad", "coefficient": 1},
+                    node.effects[0]["amount"],
+                )
+
+        unsupported = compile_oracle_card(
+            replace(record, oracle_text=text.replace("rad counters", "loyalty counters")),
+            capability_registry=self.registry, capability_profile=PROFILE,
+        )
+        self.assertNotEqual("exact", unsupported.status)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != self.capability]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        self.assertTrue(withheld.closure(("keyword_action.earthbend",), profile=PROFILE).trusted)
+        result = compile_oracle_card(record, capability_registry=withheld, capability_profile=PROFILE)
+        self.assertNotEqual("exact", result.status)
+        self.assertIn(
+            "capability:missing:" + self.capability,
+            {blocker for residual in result.material_residuals for blocker in residual.blockers},
+        )
+
+    def test_synthetic_counter_operand_denies_unsupported_carriers(self):
+        game = self.session(25890200)
+        relay = self.add(game.engine, "Fixture Ledger Relay")
+        program = self._relay_program(relay)
+
+        def binding(value):
+            return bind_semantic_program_runtime(value, capability_registry=self.registry, profile=PROFILE)
+
+        valid = binding(program)
+        self.assertTrue(valid["strict"], valid["blockers"])
+        self.assertIn(self.capability, valid["required_registered_capabilities"])
+        invalid_amount = {**program.effects[0]["amount"], "schema_version": True}
+        for invalid in (
+            replace(program, event="permanent.enter.self"),
+            replace(program, target_schema={**program.target_schema, "controller_relation": "opponent"}),
+            replace(program, effects=[{**program.effects[0], "amount": invalid_amount}]),
+        ):
+            self.assertFalse(binding(invalid)["strict"])
+
+    def test_synthetic_attack_uses_resolving_counter_total_and_stale_target_is_unchanged(self):
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                game = self.session(25890201 + stale)
+                relay = self.add(game.engine, "Fixture Ledger Relay")
+                scouts = [self.add(game.engine, "Fixture Ledger Scout", ref=f"ledger-scout-{i}") for i in range(2)]
+                for scout in scouts:
+                    scout.acquired_control_turn_count = -1
+                land = self.add(game.engine, "Fixture Ledger Ground", ref="ledger-controlled-ground")
+                other = self.add(game.engine, "Fixture Ledger Ground", seat="B", ref="ledger-other-ground")
+                reply = self.add(game.engine, "Fixture Ledger Reply", zone="hand")
+                relay_program = self._relay_program(relay)
+                game.engine.semantics.put(relay_program)
+                game.engine.semantics.put(SemanticProgram(
+                    key=f"{reply.oracle_id}:spell:front", label="Synthetic ledger reply",
+                    oracle_id=reply.oracle_id, ability_id="spell:front",
+                    target_schema={"zones": ["battlefield"], "categories": ["permanent"], "count": 1} if stale else None,
+                    effects=[{"op": "bounce", "card": "$target.0"}] if stale else [{
+                        "op": "place_player_counters", "subjects": "controller",
+                        "counter": "energy", "amount": 3, "source": "$source",
+                    }],
+                ))
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(relay_program))
+                game.state.players["A"].energy = 2
+                game.state.players["B"].energy = 17
+                self.prepare(game, mana={"C": 2})
+                self.checkpoint(game)
+                self.attack(game, [(scouts[0], "B"), (scouts[1], "C")])
+                trigger, = [item for item in game.state.stack if item.semantic_key == relay_program.key]
+                declaration = AttackTransitionEvent.from_dict(trigger.context["attack_transition"])
+                self.assertEqual((game.state.turn_sequence, "A"), (declaration.turn_sequence, declaration.active_player))
+                self.assertEqual(declaration.transition_id, trigger.context["event_id"])
+                self.assertEqual({card.object_id for card in scouts},
+                    {assignment.attacker_object_id for assignment in declaration.assignments})
+                self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                controller_view = game.packet("pilot:A", full=True)
+                schema = controller_view["decision"]["ctx"]["target_schema"]
+                self.assertEqual([land.ref], schema["legal_refs"])
+                self.assertIn(reply.ref, {
+                    row["id"] for row in controller_view["state"]["players"]["A"]["hand"]
+                })
+                for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    viewer = game.packet(principal, full=True)
+                    self.assertIsNone(viewer["decision"])
+                    players = viewer["state"]["players"]
+                    self.assertEqual((2, 17), (players["A"]["energy"], players["B"]["energy"]))
+                    self.assertNotIn("hand", players["A"])
+                    self.assertNotIn("known_hand", players["A"])
+                before = authoritative_state_hash(game.state)
+                denied = game.act("pilot:A", {"action_id": "choose", "targets": [other.ref]})
+                self.assertFalse(denied.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                accepted = game.act("pilot:A", {"action_id": "choose", "targets": [land.ref]})
+                self.assertTrue(accepted.ok, accepted.summary)
+
+                self.cast(game, "A", reply, [land.ref] if stale else [])
+                self.resolve_top(game)
+                if stale:
+                    self.assertEqual("hand", game.state.cards[land.object_id].zone)
+                else:
+                    self.assertEqual(5, player_counter_snapshot(game.state.players["A"])["energy"])
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                result = game.state.cards[land.object_id]
+                self.assertEqual(17, player_counter_snapshot(game.state.players["B"])["energy"])
+                self.assertEqual({}, game.state.cards[other.object_id].counters)
+                if stale:
+                    self.assertEqual(("hand", {}), (result.zone, result.counters))
+                else:
+                    self.assertEqual(("battlefield", {"+1/+1": 10}), (result.zone, result.counters))
+                    self.assertIn("creature", game.engine._effective_type_parts(result)[0])
+                self.replay(game, load=True)

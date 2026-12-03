@@ -170,3 +170,57 @@ class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
         for seat in "ABC":
             self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
         self.replay(game, load=True)
+
+
+class ControlledDeathtouchCombatPoisonTests(unittest.TestCase):
+    def test_fixed_poison_compiles_only_for_its_exact_combat_recipient(self):
+        from dataclasses import replace
+
+        from quorune.card_programs import bind_card_program_runtime, compile_card_program
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.rules.event_player_result_shapes import (
+            controlled_deathtouch_combat_condition, controlled_deathtouch_poison_effect,
+        )
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+        from test_granted_skulk import record
+
+        text = ('Whenever a creature with deathtouch you control deals combat damage to a player, '
+                'that player gets three poison counters.')
+        card = replace(record(text), name='Oath of the Reed')
+        registry = load_default_capability_registry()
+        options = {'capability_registry': registry, 'capability_profile': 'commander_review'}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(controlled_deathtouch_combat_condition(), node.event_condition)
+        self.assertEqual((controlled_deathtouch_poison_effect(3),), node.effects)
+        self.assertIsNone(node.target_schema)
+        binding = bind_card_program_runtime(compile_card_program(_NoRulingsDatabase(), card, trust_level='trusted', **options),
+                                            capability_registry=registry, profile='commander_review')
+        self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
+
+    def test_fixed_poison_rejects_malformed_or_unqualified_occurrences(self):
+        from types import SimpleNamespace
+
+        from quorune.rules.event_player_result_shapes import (
+            CONTROLLED_DEATHTOUCH_POISON_FIELD, bind_combat_damage_poison, controlled_deathtouch_poison_effect,
+        )
+
+        state = SimpleNamespace(players={'B': SimpleNamespace(in_game=True)})
+        context = {'event': 'damage.dealt', 'target': 'B', 'player': 'B', 'target_kind': 'player',
+                   'combat': True, 'source_zone': 'battlefield', 'source_types': ['creature'],
+                   'source_keywords': ['deathtouch'], 'source_controller': 'A', 'source_object_id': 'attacker',
+                   'source_identity_key': 'attacker@1|battlefield', 'source_logical_object_id': 'observer@1', 'amount': 1}
+        item = SimpleNamespace(context=context, kind='triggered_ability', controller='A', targets=[])
+        output = bind_combat_damage_poison(state, item, controlled_deathtouch_poison_effect(3))
+        self.assertEqual(3, output['amount'])
+        self.assertNotIn(CONTROLLED_DEATHTOUCH_POISON_FIELD, output)
+        for altered in ({'combat': False}, {'source_keywords': []}, {'target_kind': 'permanent'},
+                        {'amount': 0}, {'source_identity_key': 'observer@1|battlefield'}):
+            item.context = {**context, **altered}
+            with self.subTest(altered=altered), self.assertRaises(ValueError):
+                bind_combat_damage_poison(state, item, controlled_deathtouch_poison_effect(3))
+        item.context = context
+        with self.assertRaises(ValueError):
+            bind_combat_damage_poison(state, item, {**controlled_deathtouch_poison_effect(3), CONTROLLED_DEATHTOUCH_POISON_FIELD: True})

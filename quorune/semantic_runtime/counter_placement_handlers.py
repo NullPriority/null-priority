@@ -368,8 +368,11 @@ class FixedCounterPlacementSetHandler:
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
         from ..counter_placement_sets import (
-            PAIRED_PLANESWALKER_LOYALTY_FIELD, SOURCE_AND_CONTROLLED_SUBTYPE_FIELD,
+            PAIRED_PLANESWALKER_INCLUDE_SOURCE, PAIRED_PLANESWALKER_LOYALTY_FIELD,
+            SOURCE_AND_CONTROLLED_SUBTYPE_FIELD,
             paired_planeswalker_loyalty_dependencies, source_and_controlled_subtype_dependencies,
+            RECIPIENT_TOUGHNESS_AMOUNT, recipient_toughness_payload_dependencies,
+            RECIPIENT_POWER_EXCESS_AMOUNT, recipient_power_excess_payload_dependencies, uses_recipient_power_excess,
         )
 
         from ..rules.attack_batches import (
@@ -420,7 +423,12 @@ class FixedCounterPlacementSetHandler:
             raise SemanticNodeError(
                 "Counter-set placement requires one nonempty counter name"
             )
-        amount = _placement_amount(effect.get("amount"))
+        if uses_recipient_power_excess(effect):
+            amount = RECIPIENT_POWER_EXCESS_AMOUNT
+        elif effect.get("amount") == RECIPIENT_TOUGHNESS_AMOUNT:
+            amount = RECIPIENT_TOUGHNESS_AMOUNT
+        else:
+            amount = _placement_amount(effect.get("amount"))
         source_ref = effect.get("source")
         if type(source_ref) is not str or not source_ref:
             raise SemanticNodeError(
@@ -444,6 +452,21 @@ class FixedCounterPlacementSetHandler:
             paired_loyalty_source = None
             source_and_subtype_identity = None
             declared_attack_members = None
+            toughness_source = None
+            if amount == RECIPIENT_POWER_EXCESS_AMOUNT:
+                instruction = {key: value for key, value in effect.items()
+                               if key not in {_REASON_FIELD, "_replacement_selections"}}
+                recipient_power_excess_payload_dependencies(instruction, source_ref=source_ref)
+                if context.source is None or context.source.card_ref != source_ref:
+                    raise ValueError("Power-excess counters lost the original resolving source")
+            if amount == RECIPIENT_TOUGHNESS_AMOUNT:
+                instruction = {key: value for key, value in effect.items()
+                               if key not in {_REASON_FIELD, "_replacement_selections"}}
+                recipient_toughness_payload_dependencies(instruction, source_ref=source_ref)
+                original = context.source
+                if original is None or original.card_ref != source_ref:
+                    raise ValueError("Toughness counters lost the original resolving source")
+                toughness_source = (original.object_id, original.logical_object_id)
             if DECLARED_ATTACK_COUNTER_FIELD in effect:
                 instruction = {key: value for key, value in effect.items()
                                if key not in {_REASON_FIELD, "_replacement_selections"}}
@@ -473,8 +496,11 @@ class FixedCounterPlacementSetHandler:
                 source_ref=source_ref,
                 replacement_selections=tuple(raw_selections),
                 paired_loyalty_source=paired_loyalty_source,
+                paired_loyalty_include_source=(
+                    effect.get(PAIRED_PLANESWALKER_LOYALTY_FIELD) == PAIRED_PLANESWALKER_INCLUDE_SOURCE
+                ),
                 source_and_subtype_identity=source_and_subtype_identity,
-                declared_attack_members=declared_attack_members,
+                declared_attack_members=declared_attack_members, toughness_source=toughness_source,
             )
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc

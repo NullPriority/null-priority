@@ -24,6 +24,12 @@ _ATTACKING_OPPONENT_GOLD = re.compile(
 )
 
 
+_ATTACKING_OPPONENT_CREATURE = re.compile(
+    r"(?P<creation>create .+? token\.) Each opponent attacking that player does the same\.", re.IGNORECASE,
+)
+ATTACHED_PLAYER_VANILLA_TOKEN_TEMPLATE = "attached-player-attack-token-v2"
+
+
 _OTHER_ATTACK_DRAW = re.compile(
     r"Whenever another player attacks with two or more creatures, "
     r"(?P<draw>they draw a card if none of those creatures attacked you\.)",
@@ -55,6 +61,26 @@ def other_attack_draw_result(binding):
     return "other-declared-attack-draw-v1", (other_attack_draw_effect(),), None, ("cr-121-drawing-a-card",)
 
 
+def monarch_attack_hand_damage_result(binding, body, *, card_name):
+    from ..attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT
+    from ..rules.attack_batches import (
+        MONARCH_ATTACK_HAND_TEMPLATE, monarch_attack_hand_damage_condition, monarch_attack_hand_damage_effect,
+    )
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+
+    if (binding.event.value != DIRECT_PLAYER_ATTACK_EVENT or binding.variant != "opponent_attacks_controller"
+            or binding.event_condition != monarch_attack_hand_damage_condition()):
+        return None
+    match = re.fullmatch(
+        r"(?P<dealer>.+?) deals damage to that player equal to the number of cards "
+        r"in (?:their|that player['’]s) hand[.]?", " ".join(body.split()), re.IGNORECASE,
+    )
+    if match is None or (source_self_permanent_type(match["dealer"]) is None
+                         and not SourceReferenceSpec(card_name).matches(match["dealer"])):
+        return None
+    return MONARCH_ATTACK_HAND_TEMPLATE, (monarch_attack_hand_damage_effect(),), None, ("cr-120-damage",)
+
+
 def attached_player_attack_token_body_is_closed(body):
     return _ATTACKING_OPPONENT_GOLD.fullmatch(body) is not None
 
@@ -62,10 +88,12 @@ def attached_player_attack_token_body_is_closed(body):
 def direct_player_attack_token_result(binding, body):
     from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT, DIRECT_PLAYER_ATTACK_EVENT
 
-    if binding.variant == ATTACHED_PLAYER_ATTACK_VARIANT and attached_player_attack_token_body_is_closed(body):
-        from ..rules.attack_batches import attacking_opponent_token_effects
+    if binding.variant == ATTACHED_PLAYER_ATTACK_VARIANT:
+        if attached_player_attack_token_body_is_closed(body):
+            from ..rules.attack_batches import attacking_opponent_token_effects
 
-        return "attached-player-attack-token-v1", attacking_opponent_token_effects(), None, ("cr-111-tokens",)
+            return "attached-player-attack-token-v1", attacking_opponent_token_effects(), None, ("cr-111-tokens",)
+        return _attached_player_vanilla_token_result(body)
     if binding.event.value != DIRECT_PLAYER_ATTACK_EVENT or binding.variant != "controller_attacks_player":
         return None
     match = re.fullmatch(r"(?P<creation>Create .+ tapped and attacking) that player[.]",
@@ -87,6 +115,33 @@ def direct_player_attack_token_result(binding, body):
     )
 
 
+def _attached_player_vanilla_token_result(body):
+    match = _ATTACKING_OPPONENT_CREATURE.fullmatch(body)
+    if match is None:
+        return None
+    from ..rules.attack_batches import attacking_opponent_vanilla_token_effects
+    from .token_templates import fixed_token_creation_effect_template
+
+    template = fixed_token_creation_effect_template(match["creation"])
+    if template is not None and template.target_schema is None:
+        effects = attacking_opponent_vanilla_token_effects(template.effect)
+        if effects:
+            return ATTACHED_PLAYER_VANILLA_TOKEN_TEMPLATE, effects, None, template.mechanics
+    return None
+
+
+def attached_player_attack_token_body_capability(body):
+    from ..rules.attack_batches import (
+        ATTACKING_OPPONENT_TOKEN_CAPABILITY, ATTACKING_OPPONENT_VANILLA_TOKEN_CAPABILITY,
+    )
+
+    if attached_player_attack_token_body_is_closed(body):
+        return ATTACKING_OPPONENT_TOKEN_CAPABILITY
+    if _attached_player_vanilla_token_result(body) is not None:
+        return ATTACKING_OPPONENT_VANILLA_TOKEN_CAPABILITY
+    return None
+
+
 def _seal_attack_relative_amounts(effect):
     sealed = False
     for field in ("power", "toughness"):
@@ -100,6 +155,10 @@ def _seal_attack_relative_amounts(effect):
 
 
 def qualified_attack_characteristic_result(binding,body,*,effect_template,card_name):
+    from .earthbend_templates import controller_counter_earthbend_result
+    if counted_earthbend := controller_counter_earthbend_result(binding, body):
+        return counted_earthbend, True
+
     from .attacking_token_results import fixed_attacking_token_template
     from ..rules.attacking_token_results import ATTACKER_CONTROLLER_TOKEN_VERSION
     from .token_templates import fixed_token_creation_effect_template

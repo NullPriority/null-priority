@@ -3,11 +3,14 @@ from __future__ import annotations
 """Sealed gameplay occurrences from committed canonical counter placements."""
 
 from collections import OrderedDict
+from dataclasses import dataclass
 from .characteristic_read_frames import characteristic_read_method
 from .replacement.immutable import FrozenMap,thaw_value
 from .zone_trigger_events import sealed_public_characteristic_facts
 from .trigger_processing import enqueue_trigger_batch
-from .counter_placement_event_model import COUNTER_PLACEMENT_EVENT,SINGLE_COUNTER_EVENT,CounterPlacementOccurrence
+from .counter_placement_event_model import (
+    COUNTER_PLACEMENT_EVENT, FIRST_COUNTER_RECEIPT_EVENT, SINGLE_COUNTER_EVENT, CounterPlacementOccurrence,
+)
 from .counter_transition_model import (
     COUNTER_TRANSITION_EVENT, CounterTransitionOccurrence, counter_transitions_enabled, group_counter_transitions,
 )
@@ -15,7 +18,14 @@ from .recipient_counter_occurrences import (
     RECIPIENT_COUNTER_EVENT, RecipientCounterOccurrence, recipient_counter_occurrences,
 )
 
-def capture_counter_placement_occurrences(host,events,*,reason,recipient_totals=False,results=()):
+@dataclass(frozen=True, slots=True)
+class FirstCounterReceiptOccurrence(CounterPlacementOccurrence):
+    """A separate first receipt backed by a committed row."""
+
+
+def capture_counter_placement_occurrences(
+    host, events, *, reason, recipient_totals=False, first_receipts=False, results=(),
+):
     """Capture after all mutations in the containing instruction are committed."""
     grouped=OrderedDict()
     for event in events:
@@ -45,13 +55,22 @@ def capture_counter_placement_occurrences(host,events,*,reason,recipient_totals=
                 **sealed_public_characteristic_facts(host._effective_card_data(card))}
         grouped[key]['amount']+=amount
         grouped[key]['counter_event_ids'].append(event.event_id)
+    receipts = ({(result.first_receipt.placement_event_id, result.first_receipt.recipient_incarnation)
+                 for result in results if result.first_receipt is not None} if first_receipts else set())
     occurrences=[];indices={}
     for context in grouped.values():
         key=(context['card_object_identity'],context['placing_player'])
         indices[key]=indices.get(key,0)+1
         context['counter_kind_index']=indices[key]
         context['event_id']='counter.put:'+':'.join(context['counter_event_ids'])
-        occurrences.append(CounterPlacementOccurrence(FrozenMap(context)))
+        frozen = FrozenMap(context)
+        occurrences.append(CounterPlacementOccurrence(frozen))
+        receipt_id = next((event_id for event_id in context["counter_event_ids"]
+                           if (event_id, context["card_object_identity"]) in receipts), None)
+        if receipt_id is not None:
+            occurrences.append(FirstCounterReceiptOccurrence(FrozenMap({
+                **context, "event_id": f"{FIRST_COUNTER_RECEIPT_EVENT}:{receipt_id}",
+            })))
     if recipient_totals:
         occurrences.extend(recipient_counter_occurrences(host, events, reason=reason))
     return (*occurrences, *group_counter_transitions(results))
@@ -65,6 +84,8 @@ def counter_event_subscribers(host):
     selected={event:[] for event in (COUNTER_PLACEMENT_EVENT,SINGLE_COUNTER_EVENT,RECIPIENT_COUNTER_EVENT)}
     if counter_transitions_enabled(host):
         selected[COUNTER_TRANSITION_EVENT] = []
+    if host.semantics.programs_for_event(FIRST_COUNTER_RECEIPT_EVENT):
+        selected[FIRST_COUNTER_RECEIPT_EVENT] = []
     characteristics = {}
     for event in selected:
         for source in sources:
@@ -88,6 +109,11 @@ def dispatch_counter_placement_occurrences(host,occurrences,*,trigger_batch=None
         return
     for occurrence in occurrences:
         context=thaw_value(occurrence.context)
+        if isinstance(occurrence, FirstCounterReceiptOccurrence):
+            if selected.get(FIRST_COUNTER_RECEIPT_EVENT):
+                host._dispatch_semantic_event(FIRST_COUNTER_RECEIPT_EVENT, context,
+                    sources=selected[FIRST_COUNTER_RECEIPT_EVENT], trigger_batch=batch)
+            continue
         if isinstance(occurrence, CounterTransitionOccurrence):
             if selected.get(COUNTER_TRANSITION_EVENT):
                 host._dispatch_semantic_event(COUNTER_TRANSITION_EVENT, context,
@@ -111,8 +137,11 @@ def dispatch_counter_placement_occurrences(host,occurrences,*,trigger_batch=None
 
 def capture_counter_damage_occurrences(host, events, *, reason, results=()):
     may_have_counters = any(event.payload.get("amount") for event in events)
-    recipient_totals = may_have_counters and bool(counter_event_subscribers(host)[RECIPIENT_COUNTER_EVENT])
-    return capture_counter_placement_occurrences(host, events, reason=reason, recipient_totals=recipient_totals, results=results)
+    selected = counter_event_subscribers(host) if may_have_counters else {}
+    return capture_counter_placement_occurrences(
+        host, events, reason=reason, recipient_totals=bool(selected.get(RECIPIENT_COUNTER_EVENT)),
+        first_receipts=bool(selected.get(FIRST_COUNTER_RECEIPT_EVENT)), results=results,
+    )
 
 
 def _dispatch_counter_leaves(host, events, *, reason, trigger_batch, results=()):
@@ -122,7 +151,8 @@ def _dispatch_counter_leaves(host, events, *, reason, trigger_batch, results=())
     if not any(subscribers.values()):
         return
     occurrences = capture_counter_placement_occurrences(
-        host, events, reason=reason, recipient_totals=bool(subscribers[RECIPIENT_COUNTER_EVENT]), results=results,
+        host, events, reason=reason, recipient_totals=bool(subscribers[RECIPIENT_COUNTER_EVENT]),
+        first_receipts=bool(subscribers.get(FIRST_COUNTER_RECEIPT_EVENT)), results=results,
     )
     dispatch_counter_placement_occurrences(host, occurrences, trigger_batch=trigger_batch, subscribers=subscribers)
 

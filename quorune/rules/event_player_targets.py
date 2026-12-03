@@ -83,7 +83,7 @@ def bound_event_player_controller_schema(schema, context):
 
     if DAMAGE_TARGET_BOUND_FIELD in schema:
         schema = bind_damage_graveyard_target_bound(schema, context)
-    for field in ('controller_seat', 'owner_seat'):
+    for field in ('controller_seat', 'owner_seat', 'exclude_player_seat'):
         reference = schema.get(field)
         if reference not in EVENT_PLAYER_TARGET_REFERENCES:
             continue
@@ -138,7 +138,10 @@ def _opponent_upkeep_creature_tap_dependencies(program, schema):
 
 def event_player_target_runtime_dependencies(program):
     from .control_capability_shapes import damaged_player_artifact_control_runtime_dependencies
+    from .first_cast_other_player_damage import first_cast_damage_program_dependencies
 
+    if first_cast := first_cast_damage_program_dependencies(program):
+        return first_cast
     if control := damaged_player_artifact_control_runtime_dependencies(program):
         return control
     schema = program.target_schema
@@ -152,6 +155,15 @@ def event_player_target_runtime_dependencies(program):
         if DAMAGE_GRAVEYARD_OUTCOME_CAPABILITY not in required:
             raise ValueError('Damage-linked graveyard targets require their complete committed outcome')
         return required
+    from ..targeted_graveyard_cast_model import (
+        DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_CAPABILITY, damaged_player_paid_graveyard_cast,
+    )
+
+    if (DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or any(damaged_player_paid_graveyard_cast(effect) for effect in program.effects)):
+        from .graveyard_card_targets import targeted_graveyard_cast_runtime_dependencies
+
+        return targeted_graveyard_cast_runtime_dependencies(program)
     if (DAMAGED_PLAYER_GRAVEYARD_EXILE_CAPABILITY in getattr(program, "capability_dependencies", ())
             or isinstance(schema, Mapping) and 'owner_seat' in schema):
         if (program.active_zone != 'battlefield'
@@ -168,7 +180,10 @@ def event_player_target_runtime_dependencies(program):
         if isinstance(subtype, Mapping) and subtype.get("scope") == "attacked_player_creature":
             return creature_subtype_set_runtime_dependencies(program)
     if program.event == 'step.begin' and schema['controller_seat'] == '$context.player':
-        return _opponent_upkeep_creature_tap_dependencies(program, schema)
+        from .opponent_upkeep_life_counter import upkeep_counter_runtime_dependencies
+
+        return (upkeep_counter_runtime_dependencies(program)
+                or _opponent_upkeep_creature_tap_dependencies(program, schema))
     from .provoke_shapes import provoke_program_runtime_dependencies
     provoke = provoke_program_runtime_dependencies(program)
     if provoke:

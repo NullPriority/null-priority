@@ -1370,11 +1370,15 @@ def _parse_activated_line(
             flags=re.IGNORECASE,
         ).strip()
     effect_lower = effect_text.casefold()
+    from .fixed_mana_spend_templates import fixed_red_spell_copy_output
     from .next_cast_library_model import printed_next_cast_library_mana
 
+    captures_later_targets = (
+        not prefix and actual_cost == "{T}" and fixed_red_spell_copy_output(effect_text) is not None
+    )
     mana_ability = bool(
         cost.loyalty_delta is None
-        and "target" not in effect_lower
+        and ("target" not in effect_lower or captures_later_targets)
         and (effect_lower.startswith("add ") or "add one mana" in effect_lower
              or not prefix and double_unspent_mana_text(actual_cost, effect_text))
         and (

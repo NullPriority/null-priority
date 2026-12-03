@@ -21,6 +21,11 @@ _REPEATED = re.compile(
     rf"(?:\. You gain (?P<life>{FIXED_COUNT_PATTERN}) life)?\.?",
     re.I,
 )
+_LINKED_BASIC_TYPE = re.compile(
+    r"(?P<action>(?:You )?Earthbend (?:0|[1-9][0-9]*|X, where X is the number of cards in your hand))\. "
+    r"That land becomes (?P<type>a (?:Plains|Swamp|Mountain|Forest)|an Island) "
+    r"in addition to its other types\.", re.I,
+)
 _LINKED_UNTAP = re.compile(r"(?P<action>.+), then untap that land\.?", re.I)
 _TAPPED_BASIC_SEARCH = "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
 _LINKED_BASIC_SEARCH = re.compile(
@@ -59,10 +64,35 @@ def _repeated_earthbend(match):
     return "repeated-earthbend-v1", effects, repeated_earthbend_target_schema(), mechanics
 
 
+def controller_counter_earthbend_result(binding, body):
+    from ..rules.controller_public_counter_amount import (
+        ControllerPublicCounterCount, controller_public_counter_count_attack_condition,
+    )
+
+    if ((binding.event.value, binding.variant, binding.active_zone) != ("creature.attacks", "controller_attack_batch", "battlefield")
+            or binding.event_condition != controller_public_counter_count_attack_condition() or body != binding.body):
+        return None
+    query = _QUERY.fullmatch(" ".join(body.split()))
+    count = re.fullmatch(r"(?P<counter>[a-z]+) counters you have", query["subject"], re.I) if query else None
+    if count is None:
+        return None
+    try:
+        amount = ControllerPublicCounterCount(count["counter"].casefold(), coefficient=2 if query["twice"] else 1)
+    except ValueError:
+        return None
+    effect = {"op": EARTHBEND_OPERATION, "target": "$target.0", "amount": amount.to_dict()}
+    return "earthbend-controller-public-counter-count-v1", (effect,), earthbend_target_schema(), (
+        EARTHBEND_MECHANIC, "cr-115-targets",
+    )
+
+
 def earthbend_effect_template(text: str, *, source_name: str):
     normalized = " ".join(text.split())
     if repeated := _REPEATED.fullmatch(normalized):
         return _repeated_earthbend(repeated)
+    basic_type = _LINKED_BASIC_TYPE.fullmatch(normalized)
+    if basic_type is not None:
+        normalized = basic_type["action"]
     untap = _LINKED_UNTAP.fullmatch(normalized)
     if untap is not None:
         normalized = untap["action"]
@@ -86,6 +116,18 @@ def earthbend_effect_template(text: str, *, source_name: str):
     if untap is not None:
         effects += ({"op": "untap", "card": "$target.0"},)
         mechanics += ("tap-and-untap",)
+    if basic_type is not None:
+        from .target_land_type_templates import fixed_target_land_type_template
+
+        additive = fixed_target_land_type_template(
+            f"Target land you control becomes {basic_type['type']} in addition to its other types."
+        )
+        if additive is None or additive[2] != earthbend_target_schema():
+            return None
+        return (
+            "earthbend-then-add-basic-land-type-v1", (*effects, *additive[1]),
+            earthbend_target_schema(), tuple(dict.fromkeys((*mechanics, *additive[3]))),
+        )
     if search_link is not None:
         compiled_search = earthbend_tapped_basic_search()
         if compiled_search is None:

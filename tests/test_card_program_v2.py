@@ -1042,6 +1042,36 @@ class CardProgramV2Tests(unittest.TestCase):
             self.assertIn("overrides", results[4])
             self.assertEqual(2, results[5]["cards_considered"])
 
+    def test_card_cli_batch_keeps_one_exact_row_and_full_audit(self):
+        record = self.db.lookup("Mishra, Eminent One", fuzzy=False)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "batch.json"
+            selectors = Path(temporary) / "cards.txt"
+            selectors.write_text(record.oracle_id + "\n\n", encoding="utf-8-sig")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = cli_main([
+                    "card", "batch", record.name, "--cards-file", str(selectors),
+                    "--db", str(DB_PATH), "--output", str(path),
+                ])
+            self.assertEqual(0, status)
+            self.assertTrue(output.getvalue().isascii())
+            packet = json.loads(output.getvalue())
+            self.assertEqual([record.oracle_id], [row["oracle_id"] for row in packet["cards"]])
+            self.assertEqual(str(path), packet["full_reports"])
+            reports = json.loads(path.read_text(encoding="utf-8"))["reports"][record.oracle_id]
+            self.assertEqual(record.oracle_id, reports["explain"]["oracle_id"])
+            self.assertEqual(packet["cards"][0]["program_fingerprint"], reports["compile"]["fingerprint"])
+            self.assertEqual(packet["cards"][0]["strict_capability_ready"], reports["audit"]["strict_capability_ready"])
+            self.assertTrue(reports["audit"]["deterministic_roundtrip"])
+            before = path.read_bytes()
+            with self.assertRaises(SystemExit):
+                cli_main(["card", "batch", record.name, "No such card in the pinned catalog",
+                          "--db", str(DB_PATH), "--output", str(path)])
+            self.assertEqual(before, path.read_bytes())
+            with self.assertRaisesRegex(SystemExit, "--summary-only requires --output"):
+                cli_main(["card", "batch", record.name, "--db", str(DB_PATH), "--summary-only"])
+
     def test_explain_and_audit_identify_registered_typed_handlers(self):
         program = next(
             card_program

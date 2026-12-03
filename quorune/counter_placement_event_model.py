@@ -10,6 +10,23 @@ COUNTER_PLACEMENT_EVENT='counter.put'
 SINGLE_COUNTER_EVENT='counter.single_put'
 COUNTER_EVENT_CAPABILITY='trigger.event.normalized_counter_placement'
 COUNTER_EVENT_MECHANIC='trigger-event-normalized-counter-placement'
+FIRST_COUNTER_RECEIPT_EVENT = "counter.first_receipt"
+FIRST_COUNTER_RECEIPT_CAPABILITY = "trigger.event.first_counter_receipt_this_turn"
+FIRST_COUNTER_RECEIPT_VARIANT = "first_counter_receipt_this_turn"
+
+
+@dataclass(frozen=True, slots=True)
+class FirstCounterReceipt:
+    placement_event_id: str
+    recipient_incarnation: str
+
+
+def first_counter_receipt_condition():
+    return {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+        {"field": "amount", "op": "gte", "value": 1},
+    ]}
 
 
 PROLIFERATE_ORDER_VERSION_FIELD = "proliferate_order_version"
@@ -36,19 +53,6 @@ def counter_placement_condition_names_kind(condition):
                 and type(condition["value"]) is str and bool(condition["value"]))
     clauses = condition.get("all")
     return isinstance(clauses, (list, tuple)) and any(map(counter_placement_condition_names_kind, clauses))
-
-
-def counter_placement_event_dependencies(program, subscriptions):
-    events = (program.event, *(child.event for child in subscriptions.subscriptions)) if subscriptions else (program.event,)
-    normalized = {event.removesuffix(".self") for event in events}
-    if not normalized.intersection({COUNTER_PLACEMENT_EVENT, SINGLE_COUNTER_EVENT}):
-        return ()
-    if normalized != {COUNTER_PLACEMENT_EVENT} or not counter_placement_condition_names_kind(program.event_condition):
-        from .scalar_effect_amount_model import ScalarAmountOrigin, scalar_amount_specs
-
-        if any(spec.origin is ScalarAmountOrigin.EVENT_AMOUNT for spec in scalar_amount_specs(program.effects)):
-            raise ValueError("Counter amounts require a grouped placement event with a named counter kind")
-    return (COUNTER_EVENT_CAPABILITY,)
 
 
 def counter_quantity_provenance_version(value: int | None) -> int | None:

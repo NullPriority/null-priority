@@ -295,6 +295,27 @@ def _optional_destroyed_creature_toughness(text, *, compile_literal):
     ).compiled()
 
 
+def _destroyed_creature_controller_loss_template(text, *, compile_literal):
+    match = re.fullmatch(
+        r"(?P<destroy>Destroy all creatures[.]) Each player loses life equal to the number of creatures "
+        r"(?:they controlled that were destroyed this way|destroyed this way that they controlled)[.]?",
+        " ".join(text.split()), re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    template, effects, target_schema, mechanics = compile_literal(match["destroy"])
+    if (template is None or target_schema is not None or len(effects) != 1
+            or effects[0].get("op") != "destroy_all"):
+        return None
+    followup = DestructionFollowup.destroyed_creature_controller_loss()
+    try:
+        followup.validate_destruction_set(AffectedPermanentSetSpec.from_dict(effects[0]["set"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return ("fixed-destruction-per-controller-life-loss-v8", ({**effects[0], "followup": followup.to_dict()},),
+            None, (*mechanics, DESTRUCTION_RESULT_MECHANIC))
+
+
 def destruction_followup_template(text, *, compile_literal):
     normalized = text.strip()
     if toughness := _optional_destroyed_creature_toughness(normalized, compile_literal=compile_literal):
@@ -313,6 +334,8 @@ def destruction_followup_template(text, *, compile_literal):
         return target_player_death_token_template(normalized, compile_literal=compile_literal)
     if "destroyed this way" not in normalized.casefold():
         return None
+    if controller_loss := _destroyed_creature_controller_loss_template(normalized, compile_literal=compile_literal):
+        return controller_loss
     if sized := destruction_sized_token_template(normalized, compile_literal=compile_literal):
         return sized
     if treasure := target_artifact_destruction_treasure_template(normalized, compile_literal=compile_literal):

@@ -40,6 +40,7 @@ from ..rules.temporary_target_interactions import (
     chosen_card_type_protection_target_result, land_count_signed_target_result,
 )
 from ..rules.permanent_resolution_choices import (
+    POWER_THRESHOLD_DESTRUCTION_FIELD, PowerThresholdDestructionChoice,
     TYPE_DESTRUCTION_FIELD, TYPE_DESTRUCTION_TYPES, permanent_type_destruction_result,
 )
 from .model import (
@@ -551,6 +552,45 @@ def _complete_temporary_creature_type(continuation, response, query):
     return SemanticChoiceCompletion(intents=(chosen,), prepend_effects=(FrozenMap(result),))
 
 
+def _complete_zone_result_choice(continuation, response, query):
+    if is_each_graveyard_return(continuation.effect):
+        from .graveyard_return import complete_each_graveyard_return
+
+        return complete_each_graveyard_return(continuation, response, query)
+    if is_paired_graveyard_return(continuation.effect):
+        from .graveyard_return import complete_paired_graveyard_return
+
+        return complete_paired_graveyard_return(continuation, response, query)
+    from ..rules.entry_reclaim_or_unlock import FIELD as ENTRY_RECLAIM, complete_entry_reclaim_choice
+
+    if ENTRY_RECLAIM in continuation.effect:
+        try:
+            return complete_entry_reclaim_choice(continuation, response, query)
+        except (ValueError, TypeError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+    if is_opponent_graveyard_return(continuation.effect):
+        from .opponent_graveyard_trigger_return import complete_opponent_graveyard_return
+
+        return complete_opponent_graveyard_return(continuation, response, query)
+    if is_committed_mill_hand_subset_choice(continuation.effect):
+        from .milled_creature_land_to_hand import complete_milled_hand_choice
+
+        return complete_milled_hand_choice(continuation, response, query)
+    if "apnap_own_creature_return_version" in continuation.effect:
+        from .apnap_type_return import complete_apnap_own_creature_return
+
+        return complete_apnap_own_creature_return(continuation, response, query)
+    if MILL_HAND_CHOICE_FIELD in continuation.effect:
+        from .mill_paid_hand_return import complete_mill_hand_choice
+
+        return complete_mill_hand_choice(continuation, response, query)
+    if MILL_PERMANENT_CHOICE in continuation.effect:
+        from .milled_permanent_battlefield import complete_milled_permanent_battlefield
+
+        return complete_milled_permanent_battlefield(continuation, response, query)
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class ChooseOptionHandler:
     operation: str = "choose_option"
@@ -561,6 +601,8 @@ class ChooseOptionHandler:
     continuation_fields: tuple[str, ...] = (
         "options",
         "then_by_choice",
+        "attached_stat_choice",
+        "_attached_stat_recipient",
         "_legal_values",
         "_choice_actor",
         "cast_trigger_life_payment",
@@ -570,6 +612,8 @@ class ChooseOptionHandler:
         "payer_index",
         "any_paid",
         EACH_GRAVEYARD_RETURN_FIELD,
+        "apnap_own_creature_return_version",
+        "_apnap_own_creature_return",
         "_each_graveyard_rows",
         OPPONENT_GRAVEYARD_RETURN_FIELD,
         OPPONENT_GRAVEYARD_RETURN_SNAPSHOT,
@@ -579,8 +623,11 @@ class ChooseOptionHandler:
         "creature_exchange_energy_version",
         "creature_exchange_energy_quote",
         "_energy_price",
+        "entry_reclaim_or_unlock",
+        "_entry_reclaim_options",
         "source",
         "target",
+        POWER_THRESHOLD_DESTRUCTION_FIELD,
         CHOSEN_CARD_TYPE_PROTECTION_FIELD,
     )
     private_data: tuple[str, ...] = ()
@@ -630,11 +677,19 @@ class ChooseOptionHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        if POWER_THRESHOLD_DESTRUCTION_FIELD in effect:
+            return _prepare_power_threshold_choice(effect, context)
         from ..rules.creature_exchange_payment import FIELD as CREATURE_EXCHANGE, QUOTE as CREATURE_EXCHANGE_QUOTE
         if CREATURE_EXCHANGE in effect or CREATURE_EXCHANGE_QUOTE in effect:
             from .creature_exchange_payment import prepare_creature_exchange, prepare_creature_exchange_payment
             prepare = prepare_creature_exchange if CREATURE_EXCHANGE in effect else prepare_creature_exchange_payment
             return prepare(effect, context)
+        from ..rules.activation.paid_characteristic_results import uses_source_inheritance
+
+        if uses_source_inheritance(effect):
+            from .source_counter_distribution import prepare_source_inheritance
+
+            return prepare_source_inheritance(effect, context)
         if uses_paired_token_creators(effect):
             from .paired_token_creators import prepare_paired_token_choice
 
@@ -655,6 +710,13 @@ class ChooseOptionHandler:
             from .graveyard_return import prepare_paired_graveyard_return
 
             return prepare_paired_graveyard_return(effect, context)
+        from ..rules.entry_reclaim_or_unlock import FIELD as ENTRY_RECLAIM, prepare_entry_reclaim_choice
+
+        if ENTRY_RECLAIM in effect:
+            try:
+                return prepare_entry_reclaim_choice(effect, context)
+            except (ValueError, TypeError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
         if is_opponent_graveyard_return(effect):
             from .opponent_graveyard_trigger_return import prepare_opponent_graveyard_return
 
@@ -663,6 +725,10 @@ class ChooseOptionHandler:
             from .milled_creature_land_to_hand import prepare_milled_hand_choice
 
             return prepare_milled_hand_choice(effect, context)
+        if "apnap_own_creature_return_version" in effect:
+            from .apnap_type_return import prepare_apnap_own_creature_return
+
+            return prepare_apnap_own_creature_return(effect, context)
         if MILL_HAND_CHOICE_FIELD in effect:
             from .mill_paid_hand_return import prepare_mill_hand_choice
 
@@ -704,6 +770,13 @@ class ChooseOptionHandler:
                     request=None, continuation_effect=FrozenMap(effect),
                     auto_continue=AutoContinue("the prospective drawer cannot legally draw two cards"),
                 )
+        from ..rules.attached_stat_choice import FIELD, prepare_attached_stat_choice
+
+        if FIELD in effect:
+            try:
+                return prepare_attached_stat_choice(effect, context)
+            except (TypeError, ValueError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
         options = self._options(effect)
         legal_values = tuple(option["id"] for option in options)
         return SemanticChoicePreparation(
@@ -736,11 +809,19 @@ class ChooseOptionHandler:
         response: Mapping[str, Any],
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
+        if POWER_THRESHOLD_DESTRUCTION_FIELD in continuation.effect:
+            return _complete_power_threshold_choice(continuation, response, query)
         from ..rules.creature_exchange_payment import QUOTE as CREATURE_EXCHANGE_QUOTE
         if CREATURE_EXCHANGE_QUOTE in continuation.effect:
             from .creature_exchange_payment import complete_creature_exchange_payment
 
             return complete_creature_exchange_payment(continuation, response, query)
+        from ..rules.activation.paid_characteristic_results import uses_source_inheritance
+
+        if uses_source_inheritance(continuation.effect):
+            from .source_counter_distribution import complete_source_inheritance
+
+            return complete_source_inheritance(continuation, response, query)
         if uses_paired_token_creators(continuation.effect):
             from .paired_token_creators import complete_paired_token_choice
 
@@ -753,34 +834,20 @@ class ChooseOptionHandler:
             from .cast_trigger_life_payment import complete_cast_trigger_life_payment
 
             return complete_cast_trigger_life_payment(continuation, response, query)
-        if is_each_graveyard_return(continuation.effect):
-            from .graveyard_return import complete_each_graveyard_return
-
-            return complete_each_graveyard_return(continuation, response, query)
-        if is_paired_graveyard_return(continuation.effect):
-            from .graveyard_return import complete_paired_graveyard_return
-
-            return complete_paired_graveyard_return(continuation, response, query)
-        if is_opponent_graveyard_return(continuation.effect):
-            from .opponent_graveyard_trigger_return import complete_opponent_graveyard_return
-
-            return complete_opponent_graveyard_return(continuation, response, query)
-        if is_committed_mill_hand_subset_choice(continuation.effect):
-            from .milled_creature_land_to_hand import complete_milled_hand_choice
-
-            return complete_milled_hand_choice(continuation, response, query)
-        if MILL_HAND_CHOICE_FIELD in continuation.effect:
-            from .mill_paid_hand_return import complete_mill_hand_choice
-
-            return complete_mill_hand_choice(continuation, response, query)
-        if MILL_PERMANENT_CHOICE in continuation.effect:
-            from .milled_permanent_battlefield import complete_milled_permanent_battlefield
-
-            return complete_milled_permanent_battlefield(continuation, response, query)
+        zone_result = _complete_zone_result_choice(continuation, response, query)
+        if zone_result is not None:
+            return zone_result
         if "venture" in continuation.effect:
             from .venture import complete_venture_choice
 
             return complete_venture_choice(continuation, response, query)
+        from ..rules.attached_stat_choice import FIELD, complete_attached_stat_choice
+
+        if FIELD in continuation.effect:
+            try:
+                return complete_attached_stat_choice(continuation, response, query)
+            except (TypeError, ValueError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
         choice = str(
             response.get("choice") or response.get("option") or ""
         )
@@ -891,6 +958,56 @@ class ChooseOptionHandler:
             ),
             prepend_effects=tuple(FrozenMap(value) for value in selected_effects),
         )
+
+
+def _power_threshold_scalar(spec):
+    return ScalarChoice("number", value_type="integer", minimum=spec.minimum, maximum=spec.maximum)
+
+
+def _prepare_power_threshold_choice(effect, context):
+    if context.actor != context.stack_controller or not context.stack_ref:
+        raise SemanticChoiceError("Only the original resolving controller may choose a power threshold")
+    try:
+        spec = PowerThresholdDestructionChoice.from_effect(effect, player=context.actor)
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt="Choose the minimum power for destruction.",
+            choice=_power_threshold_scalar(spec),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_option"}),
+        ),
+        continuation_effect=FrozenMap(effect),
+    )
+
+
+def _complete_power_threshold_choice(continuation, response, query):
+    actor = continuation.semantic_frame.controller
+    stack = query.stack_object(continuation.stack_ref)
+    if actor not in query.active_seats or stack is None or stack.controller != actor:
+        raise SemanticChoiceError("The power choice lost its original resolving controller")
+    if set(response) - {"action", "number", "choice_schema"} or response.get("action", "choose") != "choose":
+        raise SemanticChoiceError("The power threshold response has invalid fields")
+    try:
+        spec = PowerThresholdDestructionChoice.from_effect(continuation.effect, player=actor)
+        number = response.get("number")
+        destruction = spec.destruction(number)
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    if "choice_schema" in response:
+        supplied = response["choice_schema"]
+        if (not isinstance(supplied, Mapping)
+                or FrozenMap(supplied) != FrozenMap(_power_threshold_scalar(spec).choice_schema())
+                or any(type(supplied[key]) is not int for key in ("minimum", "maximum", "default"))):
+            raise SemanticChoiceError("The response changed the issued power range")
+    return SemanticChoiceCompletion(
+        intents=(RecordChoiceIntent(
+            actor=actor, event_code="semantic.option.chosen",
+            message=f"{actor} chose {number} as the minimum power.",
+            details=FrozenMap({"stack": continuation.stack_ref, "number": number}),
+        ),),
+        prepend_effects=(FrozenMap(destruction),),
+    )
 
 
 SCALAR_CHOICE_HANDLERS = (

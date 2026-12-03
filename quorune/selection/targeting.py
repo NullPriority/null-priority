@@ -475,7 +475,10 @@ class TargetSelectionOwnerMixin:
                 return False
         elif not self._relation_matches(str(row.get("owner")), controller, group.owner_relation):
             return False
-        return row["category"] != "player" or self._relation_matches(str(row["ref"]), controller, group.player_relation)
+        return row["category"] != "player" or (
+            row["ref"] != group.exclude_player_seat
+            and self._relation_matches(str(row["ref"]), controller, group.player_relation)
+        )
 
     def _target_row_matches(
         self,
@@ -1361,6 +1364,10 @@ class TargetSelectionOwnerMixin:
         item.context["target_groups_current"] = current_groups
         item.context["targets_revalidated"] = True
         if selected_count and valid_count == 0:
+            from ..rules.entry_creature_exchange_fallback import accepts_all_illegal_targets
+
+            if accepts_all_illegal_targets(self, item, program):
+                return True
             from ..rules.mutate_resolution import mutating_spell_spec
             if mutating_spell_spec(item) is not None:
                 self._log(item.controller,'mutate.target.illegal',

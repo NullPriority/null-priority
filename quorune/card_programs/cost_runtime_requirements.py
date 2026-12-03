@@ -23,6 +23,7 @@ def _cost_metric_runtime_requirements(program):
     )
 
     from ..rules.announced_subtype_sacrifice import announced_subtype_activation_runtime_dependencies
+    from ..rules.staged_cast_lifecycles import plot_staging_cost_runtime_dependencies
     for resolver, label in (
         (activated_catalog_runtime_dependencies, "runtime_ability_local_mana_reduction"),
         (announced_subtype_activation_runtime_dependencies, "runtime_announced_subtype_sacrifice"),
@@ -35,6 +36,7 @@ def _cost_metric_runtime_requirements(program):
         (gift_fish_runtime_dependencies, "runtime_gift_fish"),
         (gift_counter_runtime_dependencies, "runtime_gift_counter"),
         (gift_graveyard_runtime_dependencies, "runtime_gift_graveyard"),
+        (plot_staging_cost_runtime_dependencies, "runtime_plot_staging_cost"),
     ):
         try:
             required.update(resolver(program))

@@ -6,23 +6,13 @@ from ..gift_card_model import (
     GIFT_CARD_CAPABILITY, GIFT_CARD_COST_FIELD, GIFT_CARD_PRICE, GIFT_CARD_PROMISE_FIELD,
     GIFT_CARD_TEMPLATE, GIFT_EXTRA_TURN_COST_FIELD, GiftCardPromise, bind_gift_promise_target_schema,
 )
-from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
-from .all_player_turn_rules import controller_turn_hexproof_instruction
+from .all_player_turn_rules import controller_and_permanents_hexproof_effects
 from .gift_counter_spells import gift_counter_effect, gift_counter_runtime_dependencies, gift_counter_target_schema
 
 
 def gift_protection_effects():
-    return (
-        controller_turn_hexproof_instruction(),
-        {
-            "op": "modify_all_matching_permanents_until_end_of_turn",
-            "predicate": ObjectQuerySpec(zones=("battlefield",), controller="$controller").to_dict(),
-            "power": 0,
-            "toughness": 0,
-            "keywords": ["Hexproof"],
-        },
-    )
+    return controller_and_permanents_hexproof_effects()
 
 
 def gift_card_runtime_dependencies(program):

@@ -103,7 +103,15 @@ def _composed_target_schema(schemas: Sequence[Mapping[str, Any]], *, distinct: b
         return None
     if len(schemas) == 1:
         return dict(schemas[0])
-    if len(schemas) > 4 or any(not (_fixed_public_single_target_schema(schema) or _bounded_public_target_set_schema(schema)) for schema in schemas):
+    from ..rules.stack_controller_payment_shapes import optional_spell_quantity_payment_schema_is_closed
+
+    if len(schemas) > 4 or any(
+        not (
+            _fixed_public_single_target_schema(schema) or _bounded_public_target_set_schema(schema)
+            or optional_spell_quantity_payment_schema_is_closed(schema)
+        )
+        for schema in schemas
+    ):
         return None
     from ..targets import target_plan
     bounds=[target_plan(schema).groups[0] for schema in schemas]
@@ -136,8 +144,37 @@ def generated_node_groups(
     return tuple(tuple(group) for group in groups)
 
 
+def _fixed_counter_component_is_closed(component):
+    from ..rules.node_capability_shapes import fixed_counter_placement_node_capabilities
+
+    required = fixed_counter_placement_node_capabilities(
+        effects=component.effects, target_schema=component.target_schema, mechanic_ids=component.coverage,
+    )
+    return bool(required) and set(required) <= set(component.capability_dependencies)
+
+
 def _component_program_is_closed(component,recognizers):
+    from ..query_effect_amount_model import CAST_X_AMOUNT_KIND, CastXAmountSpec
+    from ..rules.capabilities import capability_dependencies_for_node
+    from .declared_effect_amounts import is_closed_declared_amount_program
     from .nonleaf_effect_closure import nonleaf_effect_program_is_closed
+
+    if len(component.effects) == 1:
+        effect, = component.effects
+        amount = effect.get("amount")
+        if (effect.get("op") == "place_counters" and isinstance(amount, Mapping)
+                and amount.get("kind") == CAST_X_AMOUNT_KIND):
+            try:
+                if CastXAmountSpec.from_dict(amount) != CastXAmountSpec():
+                    return False
+            except (TypeError, ValueError):
+                return False
+            required = capability_dependencies_for_node(
+                effects=component.effects, target_schema=component.target_schema, mechanic_ids=component.coverage,
+            )
+            return is_closed_declared_amount_program(
+                component, required_dependencies=required, is_fixed_program=_fixed_counter_component_is_closed,
+            )
     return nonleaf_effect_program_is_closed(component) or any(recognizer(component) for recognizer in recognizers)
 
 
@@ -414,7 +451,15 @@ def _source_admission_context(nodes, ir):
         set(node.mechanics).intersection((ENCHANTED_DEPARTURE_RETURN_MECHANIC, REATTACHMENT_MECHANIC))
         for node in nodes
     )
+    from ..cast_event_amounts import CAST_LOCKED_TEMPLATE, cast_locked_node_dependencies
+
+    cast_locked_requires_complete_source = any(
+        node.template_id == CAST_LOCKED_TEMPLATE and cast_locked_node_dependencies(
+            effects=node.effects, target_schema=node.target_schema, mechanic_ids=node.mechanics,
+        ) for node in nodes
+    )
     requires_declared_source = (face_up_requires_complete_source or copy_requires_complete_source
+                                or cast_locked_requires_complete_source
                                 or discard_exile_requires_complete_source
                                 or attached_departure_requires_complete_source
                                 or cast_replacement_requires_complete_source
@@ -423,7 +468,10 @@ def _source_admission_context(nodes, ir):
                                 or text_variant_requires_complete_source or preparation_requires_complete_source
                                 or graveyard_entry_requires_complete_source or paid_alternative_requires_complete_source
                                 or paid_white_requires_complete_source)
-    return fuse_source, requires_declared_source
+    from ..rules.impulse_access_capability_shapes import SHUFFLED_TOP_FREE_PLAY_SPELL_TEMPLATE
+
+    shuffled_spell = any(node.template_id == SHUFFLED_TOP_FREE_PLAY_SPELL_TEMPLATE for node in nodes)
+    return fuse_source, requires_declared_source or shuffled_spell
 
 
 def _node_group_provenance(
@@ -537,6 +585,28 @@ def _node_group_provenance(
     }
 
 
+def _unavailable_controlled_count_setting(node, face, capability_registry):
+    if (capability_registry is None or node.exact or node.kind != "static_ability"
+            or node.template_id != "static-controlled-count-base-stats-v1"
+            or len(node.handlers) != 1):
+        return False
+    from ..semantic_runtime.controlled_count_base_stats import CAPABILITY, HANDLER, ControlledCountBaseStatsHandler
+
+    handler, = node.handlers
+    if (handler.get("handler_id") != HANDLER or node.capability_dependencies != (CAPABILITY,)
+            or capability_registry.capability(CAPABILITY) is not None):
+        return False
+    missing = "capability:missing:" + CAPABILITY
+    if not any(
+        residual.residual_id in node.residual_ids and residual.material
+        and residual.kind == "dependency_contract" and residual.blockers == (missing,)
+        for residual in face.residuals
+    ):
+        return False
+    ControlledCountBaseStatsHandler().validate(handler)
+    return True
+
+
 def program_from_generated_node_group(
     *,
     record: CardRecord,
@@ -566,6 +636,9 @@ def program_from_generated_node_group(
     if identity is None:
         return None
     first, composed_spell, ability_id = identity
+    if trust_level == "provisional" and not composed_spell and _unavailable_controlled_count_setting(first, face, capability_registry):
+        # The structured dependency residual stays in IR; do not materialize an absent handler.
+        return None
 
     dependencies = (
         _ordered_unique(

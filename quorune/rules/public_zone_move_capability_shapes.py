@@ -805,13 +805,17 @@ def fixed_public_zone_move_set_node_capabilities(
             return own_graveyard_type_return_dependencies(effect)
         except (TypeError, ValueError):
             return ()
-    from .public_exile_result_model import ATTACKING_EXILE_SEARCH_MECHANIC, PUBLIC_EXILE_RESULT_MECHANIC, PublicExileFollowup
+    from ..incubate_model import INCUBATE_MECHANIC
+    from .public_exile_result_model import (
+        ATTACKING_EXILE_SEARCH_MECHANIC, CREATURE_EXILE_INCUBATE_VERSION, PUBLIC_EXILE_RESULT_MECHANIC,
+        PublicExileFollowup,
+    )
 
     from .affected_library_search_batch import EXILE_LAND_SEARCH_MECHANIC
 
     has_followup = "followup" in effect
     supplied_followup = {PUBLIC_EXILE_RESULT_MECHANIC, ATTACKING_EXILE_SEARCH_MECHANIC, EXILE_LAND_SEARCH_MECHANIC} & mechanics
-    if len(supplied_followup) != int(has_followup):
+    if len(supplied_followup) > int(has_followup):
         return ()
     expected = {"op", "source", "set"} | ({"followup"} if has_followup else set())
     if (
@@ -831,6 +835,9 @@ def fixed_public_zone_move_set_node_capabilities(
                     return ()
             elif followup.schema_version == 3:
                 if supplied_followup != {EXILE_LAND_SEARCH_MECHANIC} or target_schema is not None:
+                    return ()
+            elif followup.schema_version == CREATURE_EXILE_INCUBATE_VERSION:
+                if supplied_followup or INCUBATE_MECHANIC not in mechanics or target_schema is not None:
                     return ()
             elif supplied_followup != {PUBLIC_EXILE_RESULT_MECHANIC}:
                 return ()
@@ -884,7 +891,10 @@ def fixed_private_hand_entry_node_capabilities(
         HAND_ENTRY_DRAW_REPEAT_DEPENDENCIES, HAND_ENTRY_FOLLOWUP_CAPABILITY, HAND_ENTRY_SUBTYPE_LIFE_CAPABILITIES,
         VERSIONED_HAND_ENTRY_FIELDS, HandEntryDrawRepeat, HandEntrySubtypeLife, decode_hand_entry_followup,
     )
-    from .attacking_card_entry import ATTACKING_CARD_ENTRY_CAPABILITY, decode_hand_attacking_entry
+    from .attacking_card_entry import (
+        ATTACKING_CARD_ENTRY_CAPABILITY, ATTACKING_HAND_ENTRY_RETURN_DEPENDENCIES,
+        ATTACKING_HAND_ENTRY_RETURN_VERSION, decode_hand_attacking_entry,
+    )
     from .reanimation_followup import battlefield_entry_followup_capabilities
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
@@ -913,6 +923,8 @@ def fixed_private_hand_entry_node_capabilities(
         return ()
     base = ("zone.move.fixed_private_hand_choice", "zone.change.destination_replacement", *hand_entry_query_capabilities(effect["query"]))
     if attacking:
+        if effect["schema_version"] == ATTACKING_HAND_ENTRY_RETURN_VERSION:
+            return (*base, ATTACKING_CARD_ENTRY_CAPABILITY, *ATTACKING_HAND_ENTRY_RETURN_DEPENDENCIES)
         return (*base, ATTACKING_CARD_ENTRY_CAPABILITY)
     if followup is None:
         return base

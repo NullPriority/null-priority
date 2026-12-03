@@ -317,6 +317,7 @@ def effect_node_capabilities(
     target_schema: Mapping[str, Any] | None,
     mechanics: set[str],
 ) -> set[str]:
+    from ..cast_event_amounts import cast_locked_node_dependencies
     from .reanimation_counter_allocation import node_capabilities as counter_allocation_capabilities
 
     from .creature_control_draw_wipe import node_capabilities as creature_draw_wipe_capabilities
@@ -335,7 +336,7 @@ def effect_node_capabilities(
     resolvers = (*_effect_node_resolvers(), counter_allocation_capabilities, creature_draw_wipe_capabilities,
                  attack_token_damage_capabilities, upkeep_subtype_capabilities, artifact_animation_capabilities,
                  vehicle_dwarf_equipment_capabilities, paid_equipment_search_capabilities,
-                 replacing_linked_exile_capabilities, linked_characteristic_exile_capabilities)
+                 replacing_linked_exile_capabilities, linked_characteristic_exile_capabilities, cast_locked_node_dependencies)
     try:
         dependencies: set[str] = set(attachment_information_capabilities(effects))
     except AttachmentReferenceError:

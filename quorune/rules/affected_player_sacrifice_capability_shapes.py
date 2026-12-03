@@ -7,7 +7,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from ..apnap_object_payment import (
     DECLINED_LIFE_LOSS, ORDER_GRAVEYARD_ARRIVALS, OTHER_PLAYER_SACRIFICE_CAPABILITY,
     OTHER_PLAYER_SACRIFICE_SCOPE,
-    apnap_object_payment_dependencies, validate_other_player_sacrifice,
+    COUNTED_DECLINE_CAPABILITY, apnap_object_payment_dependencies, uses_counted_decline_loss, validate_other_player_sacrifice,
 )
 from ..compiler.affected_player_sacrifice_templates import (
     FIXED_AFFECTED_PLAYER_SACRIFICE_CAPABILITY,
@@ -206,9 +206,40 @@ def _ordered_creature_sacrifice_runtime_dependencies(program):
     return required
 
 
+
+def counted_decline_runtime_dependencies(program):
+    from .event_optional_draw_shapes import controller_end_step_condition
+
+    effects = tuple(effect for effect in nested_effects((program.effects, program.handlers))
+                    if uses_counted_decline_loss(effect))
+    if not effects and COUNTED_DECLINE_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (len(effects) != 1 or effects != tuple(program.effects) or program.target_schema is not None
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or (program.event, program.active_zone) != ("step.begin", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(controller_end_step_condition())):
+        raise ValueError("Counted APNAP loss requires its original untargeted controller end-step trigger")
+    return apnap_object_payment_dependencies(effects[0])
+
+
+def require_counted_decline_program(host, item):
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
+            or item.controller not in host.active_seats or item.context.get("currently_resolving") is not True
+            or (item.context.get("event"), item.context.get("step")) != ("step.begin", "end_step")):
+        raise ValueError("Counted APNAP loss lost its resolving end-step trigger")
+    program = host.semantics.get(item.semantic_key)
+    if program is None or not host.semantic_program_is_current_trusted(program):
+        raise ValueError("Counted APNAP loss lost its current trusted program")
+    required = counted_decline_runtime_dependencies(program)
+    if not required or not set(required) <= set(program.capability_dependencies):
+        raise ValueError("Counted APNAP loss lost its original required operands")
+    return program
+
+
 def greatest_power_sacrifice_runtime_dependencies(program):
     if required := (
-        _ordered_creature_sacrifice_runtime_dependencies(program)
+        counted_decline_runtime_dependencies(program)
+        or _ordered_creature_sacrifice_runtime_dependencies(program)
         or _controller_sacrifice_life_runtime_dependencies(program)
         or _entry_sacrifice_power_draw_runtime_dependencies(program)
         or _attack_sacrifice_stat_runtime_dependencies(program)

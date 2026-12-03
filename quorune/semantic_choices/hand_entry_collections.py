@@ -5,10 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..object_query import object_matches_query
 from ..private_hand_entry_model import (
-    PRIVATE_HAND_COLLECTION_CAPABILITY, PRIVATE_HAND_COLLECTION_OPERATION,
-    SELECTED_HAND_ENTRY_OPERATION, decode_private_hand_collection,
+    AnnouncedLandEntryCollection, PRIVATE_HAND_COLLECTION_CAPABILITY, PRIVATE_HAND_COLLECTION_OPERATION,
+    SELECTED_HAND_ENTRY_OPERATION, decode_private_hand_collection, entry_collection_matches,
 )
 from ..replacement.immutable import FrozenMap
 from .context import SemanticChoiceContext, SemanticChoiceQuery
@@ -34,27 +33,29 @@ class PrivateHandCollectionHandler:
 
     def prepare(self, effect: Mapping[str, Any], context: SemanticChoiceContext) -> SemanticChoicePreparation:
         try:
-            spec = decode_private_hand_collection(effect, actor=context.actor)
+            spec = decode_private_hand_collection(effect, actor=context.actor, allow_announced=True)
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         rows = tuple(sorted(
-            (row for row in context.query.objects(zones=("hand",), owner=context.actor)
-             if object_matches_query(row, spec.query)), key=lambda row: row.ref,
+            (row for row in context.query.objects(zones=spec.query.zones, owner=context.actor)
+             if entry_collection_matches(row, spec)), key=lambda row: row.ref,
         ))
-        if not rows:
+        if not rows or isinstance(spec, AnnouncedLandEntryCollection) and spec.maximum == 0:
             return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(reason="no matching hand cards"))
         maximum = len(rows) if spec.maximum is None else min(spec.maximum, len(rows))
         limits = spec.card_type_limits(rows)
-        prompt = (
-            "Choose up to one creature card and up to one land card from your hand to put onto the battlefield together."
-            if limits else "Choose cards from your hand to put onto the battlefield together."
-        )
+        if isinstance(spec, AnnouncedLandEntryCollection):
+            prompt = "Choose land cards from your hand and graveyard to put onto the battlefield tapped together."
+        elif limits:
+            prompt = "Choose up to one creature card and up to one land card from your hand to put onto the battlefield together."
+        else:
+            prompt = "Choose cards from your hand to put onto the battlefield together."
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
                 prompt=prompt,
                 choice=ObjectChoice(field_name="cards", legal_refs=tuple(row.ref for row in rows),
-                    zones=("hand",), minimum=0, maximum=maximum, optional=True,
+                    zones=spec.query.zones, minimum=0, maximum=maximum, optional=True,
                     visibility="actor_private", owner_relation="actor", predicates=FrozenMap(spec.query.canonical_dict()),
                     schema_extras=FrozenMap({"subset_maxima": limits} if limits else {})),
                 public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
@@ -72,7 +73,7 @@ class PrivateHandCollectionHandler:
             raise SemanticChoiceError("Private hand collection actor is missing")
         try:
             spec = decode_private_hand_collection(
-                {key: effect[key] for key in ("op", "player", "selection")}, actor=actor)
+                {key: effect[key] for key in ("op", "player", "selection")}, actor=actor, allow_announced=True)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         selected = response.get("cards", ())
@@ -88,9 +89,9 @@ class PrivateHandCollectionHandler:
             raise SemanticChoiceError("Selected hand collection is outside its authoritative choices")
         selected_rows = []
         for ref in selected:
-            row = query.object(ref, zones=("hand",))
+            row = query.object(ref, zones=spec.query.zones)
             if (row is None or row.owner != actor or row.logical_object_id != identities[ref]
-                    or not object_matches_query(row, spec.query)):
+                    or not entry_collection_matches(row, spec)):
                 raise SemanticChoiceError("Selected hand card changed its incarnation or predicate")
             selected_rows.append(row)
         if any(len(group["refs"]) > group["maximum"] for group in spec.card_type_limits(selected_rows)):

@@ -53,6 +53,36 @@ class CounterDoublingCompilerTests(unittest.TestCase):
             with self.subTest(amount=amount),self.assertRaises(CounterDoublingError):
                 snapshot_named_counter_doubling((permanent(1,{'+1/+1':amount}),),actor='A',counter_name='+1/+1')
 
+    def test_ordinal_counter_branches_carry_one_target_and_named_count(self):
+        from quorune.ability_resolution_ordinal import validate_target_counter_ordinal
+        from quorune.rules.ability_resolution_ordinal_shapes import target_counter_ordinal_node_capabilities
+
+        record = replace(query_record(
+            "Whenever a land you control enters, put two charge counters on target creature you control. "
+            "If this is the second time this ability has resolved this turn, "
+            "double the number of charge counters on that creature instead."
+        ), name="Tideglass Assembly", type_line="Enchantment")
+        ir = compile_oracle_card(record, capability_registry=load_default_capability_registry(),
+                                 capability_profile="commander_review")
+        self.assertEqual("exact", ir.status)
+        node, = ir.faces[0].nodes
+        effect, = node.effects
+        doubled, = validate_target_counter_ordinal(effect)
+        fallback, = effect["otherwise_effects"]
+        self.assertEqual((2, "charge", "$target.0"), (fallback["amount"], doubled["counter"], doubled["card"]))
+        self.assertIn("target.revalidate_resolution", node.capability_dependencies)
+        self.assertIn("condition.history.fixed_public_query", node.capability_dependencies)
+        for invalid_change in ({"card": "$target.1"}, {"counter": "growth"}, {"source": "$target.0"}, {"amount": 2}):
+            with self.subTest(invalid=invalid_change):
+                bad = {**effect, "effects": [{**doubled, **invalid_change}]}
+                self.assertFalse(target_counter_ordinal_node_capabilities(
+                    effects=(bad,), target_schema=node.target_schema, mechanic_ids=node.mechanics,
+                ))
+        self.assertFalse(target_counter_ordinal_node_capabilities(
+            effects=node.effects, target_schema={**node.target_schema, "controller_relation": "opponent"},
+            mechanic_ids=node.mechanics,
+        ))
+
     def test_named_doubling_grammar_and_amount_shape_stay_closed(self):
         registry=load_default_capability_registry()
         for text in ('Double the number of +1/+1 counters on target creature.',

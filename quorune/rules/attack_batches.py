@@ -33,6 +33,7 @@ DECLARED_ATTACK_COUNTER_REFERENCE = "$event.declared_attack_counter_members"
 DECLARED_ATTACK_COUNTER_CAPABILITY = "counter.producer.declared_attack_group"
 ATTACKING_OPPONENT_TOKEN_FIELD = "attacking_opponent_token_version"
 ATTACKING_OPPONENT_TOKEN_CAPABILITY = "token.creation.attacked_player_attacking_opponent"
+ATTACKING_OPPONENT_VANILLA_TOKEN_CAPABILITY = "token.creation.attacked_player_attacking_opponent_vanilla_creature"
 OTHER_ATTACK_DRAW_VARIANT = "other_player_declared_attack_draw"
 OTHER_ATTACK_DRAW_FIELD = "other_attack_draw_version"
 OTHER_ATTACK_DRAW_CAPABILITY = "trigger.effect.other_declared_attack_draw"
@@ -40,6 +41,107 @@ OTHER_ATTACK_DRAW_DEPENDENCIES = (
     OTHER_ATTACK_DRAW_CAPABILITY, "trigger.event.normalized_public_action",
     "trigger.placement.apnap", "zone.draw.library_to_hand",
 )
+
+
+MONARCH_ATTACK_HAND_DAMAGE_FIELD = "monarch_attack_hand_damage"
+MONARCH_ATTACK_OCCURRENCE_FIELD = "monarch_direct_attack_occurrence"
+MONARCH_ATTACK_CONDITION_FIELD = "direct_defender_is_monarch"
+MONARCH_ATTACK_HAND_TEMPLATE = "monarch-direct-attacker-hand-damage-v1"
+
+
+def monarch_attack_hand_damage_condition():
+    return {"all": [
+        direct_player_attack_condition("opponent_attacks_controller"),
+        {"field": MONARCH_ATTACK_CONDITION_FIELD, "op": "eq", "value": True},
+    ]}
+
+
+def monarch_attack_hand_damage_effect():
+    return {"op": "damage", "source": "$source", "target": "$context.player", MONARCH_ATTACK_HAND_DAMAGE_FIELD: 1}
+
+
+def monarch_attack_hand_damage_node_dependencies(effects, schema, mechanics):
+    if (schema is not None or len(effects) != 1 or "cr-120-damage" not in mechanics
+            or type(effects[0].get(MONARCH_ATTACK_HAND_DAMAGE_FIELD)) is not int
+            or thaw_value(effects[0]) != monarch_attack_hand_damage_effect()):
+        return ()
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
+
+    return (DIRECT_PLAYER_ATTACK_CAPABILITY, "variant.monarch.designate", SCALAR_AMOUNT_CAPABILITY,
+            "damage.amount.positive", "damage.source.stack_current_or_lki", "damage.result.player_life",
+            "trigger.effect.fixed_event", "trigger.placement.apnap")
+
+
+def _monarch_attack_hand_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    needed = monarch_attack_hand_damage_node_dependencies(program.effects, program.target_schema, program.coverage)
+    if (not needed or (program.event, program.active_zone) != (DIRECT_PLAYER_ATTACK_EVENT, "battlefield")
+            or thaw_value(program.event_condition) != monarch_attack_hand_damage_condition()
+            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage or "intervening_condition" in program.coverage):
+        raise ValueError("Hand-count damage requires one original direct attack on the monarch controller")
+    return needed
+
+
+def _direct_attack_participants(context):
+    attacker, defender, count = (context.get(field) for field in ("player", "defender", "attacker_count"))
+    if (type(attacker) is not str or not attacker or type(defender) is not str or not defender
+            or attacker == defender or type(count) is not int or count <= 0):
+        raise ValueError("A direct attack requires its opposing players and nonempty declaration")
+    return attacker, defender, count
+
+
+def _monarch_direct_attack_holds(host, condition, source, context):
+    expected = monarch_attack_hand_damage_condition()["all"][1]
+    if dict(condition) != expected or condition.get("value") is not True:
+        raise ValueError("The monarch trigger requires its closed declaration-time predicate")
+    attacker, defender, _count = _direct_attack_participants(context)
+    return (defender == source.controller == host.state.monarch and attacker == host.state.active_player
+            and attacker in host.active_seats and defender in host.active_seats)
+
+
+def monarch_attack_hand_damage_context(host, program, event, context):
+    if not any(MONARCH_ATTACK_HAND_DAMAGE_FIELD in effect for effect in program.effects):
+        return {}
+    _monarch_attack_hand_program_dependencies(program)
+    attacker, defender, count = _direct_attack_participants(context)
+    if event != DIRECT_PLAYER_ATTACK_EVENT or host.state.monarch != defender or host.state.active_player != attacker:
+        raise ValueError("Hand-count damage lost its committed monarch attack occurrence")
+    return {MONARCH_ATTACK_OCCURRENCE_FIELD: {
+        "schema_version": 1, "attacker": attacker, "defender": defender, "attacker_count": count,
+    }}
+
+
+def bind_monarch_attack_hand_damage(host, item, effect):
+    from .stack_damage_sources import bound_stack_damage_source
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    context = item.context
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not _monarch_attack_hand_program_dependencies(program) or effect not in program.effects
+            or item.targets or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or context.get("event") != DIRECT_PLAYER_ATTACK_EVENT or context.get("currently_resolving") is not True):
+        raise ValueError("Hand-count damage requires its original trusted resolving trigger")
+    attacker, defender, count = _direct_attack_participants(context)
+    retained = context.get(MONARCH_ATTACK_OCCURRENCE_FIELD)
+    expected = {"schema_version": 1, "attacker": attacker, "defender": defender, "attacker_count": count}
+    if (not isinstance(retained, Mapping) or retained != expected or type(retained["schema_version"]) is not int
+            or type(retained["attacker_count"]) is not int
+            or item.kind == "triggered_ability" and defender != item.controller):
+        raise ValueError("The attacking player or monarch-at-declaration receipt changed")
+    player = host.state.players.get(attacker)
+    if player is None:
+        raise ValueError("Hand-count damage lost its original attacker")
+    hand = player.zones.get("hand")
+    if not isinstance(hand, list):
+        raise ValueError("The attacker has no public hand-size information")
+    if not player.in_game or not hand:
+        return None
+    damage_source = bound_stack_damage_source(host, effect, item)
+    if not damage_source:
+        raise ValueError("Hand-count damage lost its original damage source")
+    return {"op": "damage", **damage_source, "target": attacker, "amount": len(hand)}
 
 
 def other_attack_draw_condition():
@@ -110,6 +212,50 @@ def attacking_opponent_token_effects_are_closed(effects):
             and tuple(thaw_value(effect) for effect in effects) == attacking_opponent_token_effects())
 
 
+def attacking_opponent_vanilla_token_effects(token):
+    from .token_creation_capability_shapes import attached_player_vanilla_token_is_closed
+
+    if not attached_player_vanilla_token_is_closed(token):
+        return ()
+    return token, {**token, ATTACKING_OPPONENT_TOKEN_FIELD: 2}
+
+
+def attacking_opponent_token_pair_capability(effects):
+    if attacking_opponent_token_effects_are_closed(effects):
+        return ATTACKING_OPPONENT_TOKEN_CAPABILITY
+    if len(effects) != 2 or not all(isinstance(effect, Mapping) for effect in effects):
+        return None
+    first, second = (thaw_value(effect) for effect in effects)
+    version = second.get(ATTACKING_OPPONENT_TOKEN_FIELD)
+    if type(version) is int and version == 2:
+        expected = attacking_opponent_vanilla_token_effects(first)
+        if expected and (first, second) == expected:
+            return ATTACKING_OPPONENT_VANILLA_TOKEN_CAPABILITY
+    return None
+
+
+def _attacking_opponent_token_definition(effect):
+    version = effect[ATTACKING_OPPONENT_TOKEN_FIELD]
+    if type(version) is int and version == 2:
+        plain = {key: value for key, value in thaw_value(effect).items() if key != ATTACKING_OPPONENT_TOKEN_FIELD}
+        if attacking_opponent_vanilla_token_effects(plain):
+            return plain
+    elif attacking_opponent_token_effects_are_closed((gold_token_effect(), effect)):
+        return gold_token_effect()
+    return None
+
+
+def _require_current_attacking_opponent_vanilla_program(host, item, effect):
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or attacking_opponent_token_pair_capability(program.effects) != ATTACKING_OPPONENT_VANILLA_TOKEN_CAPABILITY
+            or thaw_value(program.effects[1]) != thaw_value(effect)):
+        raise ValueError("Attacking-opponent creation lacks its original trusted token program")
+    required = {*qualified_attack_batch_runtime_dependencies(program), "token.creation.fixed_definition"}
+    if not required.issubset(program.capability_dependencies):
+        raise ValueError("Attacking-opponent creation lacks its original trusted token dependencies")
+
+
 def bind_attacking_opponent_token(host, item, effect):
     if ATTACKING_OPPONENT_TOKEN_FIELD not in effect:
         return effect
@@ -117,16 +263,19 @@ def bind_attacking_opponent_token(host, item, effect):
 
     context = item.context
     attacker, defender = context.get("player"), context.get("defender")
+    token = _attacking_opponent_token_definition(effect)
     if (item.kind != "triggered_ability" or context.get("event") != DIRECT_PLAYER_ATTACK_EVENT
             or context.get("currently_resolving") is not True
             or attacker not in host.seats or defender not in host.seats or attacker == defender
-            or not attacking_opponent_token_effects_are_closed((gold_token_effect(), effect))):
+            or token is None):
         raise ValueError("Attacking-opponent creation needs its original direct-player attack")
+    if effect[ATTACKING_OPPONENT_TOKEN_FIELD] == 2:
+        _require_current_attacking_opponent_vanilla_program(host, item, effect)
     if (attacker == item.controller or attacker != host.state.active_player
             or attacker not in host.active_seats or defender not in host.active_seats
             or not current_creature_attacking_controller(host, defender)):
         return None
-    return {**gold_token_effect(), "controller": attacker}
+    return {**token, "controller": attacker}
 
 
 def declared_attack_counter_set():
@@ -383,9 +532,12 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         attacked_player_life_holds,
         source_attacks_player_with_most_life,
     )
-    from .qualified_attacks import FIRST_SOURCE_ATTACK_FIELD, first_source_declared_attack_holds
+    from .qualified_attacks import (FIRST_PHASE_ATTACK_FIELD, FIRST_SOURCE_ATTACK_FIELD,
+                                    first_phase_attack_holds, first_source_declared_attack_holds)
 
     field = condition.get("field")
+    if field == MONARCH_ATTACK_CONDITION_FIELD:
+        return True, _monarch_direct_attack_holds(host, condition, source, context)
     if field == ATTACKED_PLAYER_LIFE_FIELD:
         return True, attacked_player_life_holds(
             host, context, source_object_id=source.object_id, controller=source.controller,
@@ -394,6 +546,8 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         return True, source_attacks_player_with_most_life(
             host, context, source_object_id=source.object_id,
         )
+    if field == FIRST_PHASE_ATTACK_FIELD:
+        return True, first_phase_attack_holds(host, condition, context)
     if field == FIRST_SOURCE_ATTACK_FIELD:
         return True, first_source_declared_attack_holds(host, condition, context, source)
     if field == ATTACK_FACT_EQUAL_POWER_TOUGHNESS:
@@ -514,14 +668,20 @@ def qualified_attack_batch_runtime_dependencies(program):
     target = getattr(program, "target_schema", None)
     cost = getattr(program, "cost_schema", None)
     handlers = getattr(program, "handlers", ())
+    if (thaw_value(condition) == monarch_attack_hand_damage_condition()
+            or contains_nested_key((effects, target, cost, handlers), MONARCH_ATTACK_HAND_DAMAGE_FIELD)):
+        return _monarch_attack_hand_program_dependencies(program)
     attached_player = direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT)
-    if (condition == attached_player or contains_nested_key((effects, target, cost, handlers), ATTACKING_OPPONENT_TOKEN_FIELD)
-            or ATTACKING_OPPONENT_TOKEN_CAPABILITY in getattr(program, "capability_dependencies", ())):
+    pair_capabilities = {ATTACKING_OPPONENT_TOKEN_CAPABILITY, ATTACKING_OPPONENT_VANILLA_TOKEN_CAPABILITY}
+    declared_pair = pair_capabilities.intersection(getattr(program, "capability_dependencies", ()))
+    if (condition == attached_player or declared_pair
+            or contains_nested_key((effects, target, cost, handlers), ATTACKING_OPPONENT_TOKEN_FIELD)):
+        pair_capability = attacking_opponent_token_pair_capability(effects)
         if ((program.event, program.active_zone, condition) != (DIRECT_PLAYER_ATTACK_EVENT, "battlefield", attached_player)
                 or target is not None or cost is not None or handlers
-                or not attacking_opponent_token_effects_are_closed(effects)):
+                or pair_capability is None or declared_pair - {pair_capability}):
             raise ValueError("Attached-player attack creation requires the original two untargeted instructions")
-        return (DIRECT_PLAYER_ATTACK_CAPABILITY, ATTACKING_OPPONENT_TOKEN_CAPABILITY)
+        return (DIRECT_PLAYER_ATTACK_CAPABILITY, pair_capability)
     if isinstance(condition, Mapping) and EVENT_SUBSCRIPTIONS_FIELD in condition:
         subscriptions = FixedEventSubscriptionSet.from_condition(condition)
         if subscriptions is not None and any(

@@ -111,6 +111,32 @@ class IndependentTargetClauseCompilerTests(unittest.TestCase):
         for component in provenance['components']:component['coverage']=[v for v in component['coverage'] if v!=DISTINCT_CLAUSE_TARGET_COVERAGE]
         self.assertFalse(closed(replace(program,provenance=provenance)))
 
+    def test_independent_sentences_keep_spans_and_cannot_infer_a_followup(self):
+        from unittest.mock import patch
+        from quorune.compiler.program_generation import _closed_effect_recognizers
+        from quorune.compiler.program_composition import is_closed_composed_spell_effect_program
+
+        text = "Target player draws two cards. Put a +1/+1 counter on up to one target creature you control."
+        ir, program = self.program(text)
+        self.assertEqual(2, len(ir.faces[0].nodes))
+        self.assertEqual([node.text for node in ir.faces[0].nodes],
+                         [text[node.span.start:node.span.end] for node in ir.faces[0].nodes])
+        self.assertTrue(is_closed_composed_spell_effect_program(
+            program, component_recognizers=_closed_effect_recognizers(),
+        ))
+        self.assertEqual([(1, 1), (0, 1)],
+                         [(group["min"], group["max"]) for group in program.target_schema["groups"]])
+        registry = load_default_capability_registry()
+        with patch("quorune.compiler.independent_target_rows._independent_sentence_partition", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(record(text, "Instant"), capability_registry=registry).status)
+        for near in (
+            "Target player draws two cards. If they do, put a +1/+1 counter on up to one target creature you control.",
+            "Draw two cards. The previous player draws another card.",
+            "Draw two cards. Untap target creature. Rewrite history.",
+        ):
+            with self.subTest(text=near):
+                self.assertNotEqual("exact", compile_oracle_card(record(near, "Instant"), capability_registry=registry).status)
+
     def test_another_role_marker_omission_mutation_is_killed(self):
         from unittest.mock import patch
         import quorune.compiler.independent_target_rows as owner
@@ -176,6 +202,78 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
                 self.assertEqual((3,6) if same else (0,3),self.stats(s,first))
                 if not same:self.assertEqual((0,6),self.stats(s,second))
                 self.replay(s,load=True)
+
+    def test_combat_tutorial_keeps_optional_creature_and_private_player_roles_separate(self):
+        for choose_creature in (False, True):
+            with self.subTest(choose_creature=choose_creature):
+                game = self.session(115_857_071 + choose_creature)
+                spell = self.add(game.engine, "Combat Tutorial", zone="hand")
+                ally = self.add(game.engine, "Phyrexian Walker", ref="tutorial-ally")
+                enemy = self.add(game.engine, "Phyrexian Walker", seat="B", ref="tutorial-enemy")
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 2, "U": 1})
+                self.checkpoint(game)
+
+                action = self.action(game, "A", spell)
+                groups = action["target_schema"]["groups"]
+                self.assertEqual(["clause_0", "clause_1"], [group["id"] for group in groups])
+                self.assertEqual([(1, 1), (0, 1)], [(group["min"], group["max"]) for group in groups])
+                player_target = {"group": "clause_0", "ref": "B"}
+                invalid = {"action_id": action["id"],
+                           "targets": [player_target, {"group": "clause_1", "ref": enemy.ref}], "pay": "auto"}
+                self.reject(game, "A", invalid)
+                targets = [player_target]
+                if choose_creature:
+                    targets.append({"group": "clause_1", "ref": ally.ref})
+                self.reject(game, "C", {**invalid, "targets": targets})
+                before = len(game.state.players["B"].zones["hand"])
+                self.cast(game, "A", spell, targets)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before + 2, len(game.state.players["B"].zones["hand"]))
+                self.assertEqual(int(choose_creature), game.state.cards[ally.object_id].counters.get("+1/+1", 0))
+                self.assertEqual(0, game.state.cards[enemy.object_id].counters.get("+1/+1", 0))
+                for viewer in "ACD":
+                    self.assertNotIn("hand", game.packet(f"pilot:{viewer}", full=True)["state"]["players"]["B"])
+                self.replay(game, load=True)
+
+    def test_calamitous_tide_resolves_empty_or_partial_targets_and_fizzles_if_all_are_illegal(self):
+        for route in ("empty", "partial", "all_illegal"):
+            with self.subTest(route=route):
+                game = self.session(115_857_080 + len(route))
+                spell = self.add(game.engine, "Calamitous Tide", zone="hand")
+                first = self.add(game.engine, "Phyrexian Walker", seat="B", ref="tide-first")
+                second = self.add(game.engine, "Phyrexian Walker", seat="D", ref="tide-second")
+                blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+                self.add(game.engine, "Plains", seat="B")
+                self.assert_closed(game, spell)
+                self.assert_closed(game, blink)
+                self.prepare(game, mana={"C": 4, "U": 2})
+                self.checkpoint(game)
+                targets = {"empty": [], "partial": [first.ref, second.ref], "all_illegal": [first.ref]}[route]
+                self.cast(game, "A", spell, targets)
+                before = len(game.state.players["A"].zones["hand"])
+                if route != "empty":
+                    self.cast(game, "B", blink, (first.ref,))
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                decision = self.resolve(game)
+                self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
+                self.assertEqual("hand" if route == "partial" else "battlefield",
+                                 game.state.cards[second.object_id].zone)
+                if route == "all_illegal":
+                    self.assertIsNone(decision)
+                    self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
+                else:
+                    self.assertEqual(("choice.apnap", ["A"]), (decision.kind, decision.actors))
+                    self.assertEqual(before + 2, len(game.state.players["A"].zones["hand"]))
+                    hand_card = game.state.cards[game.state.players["A"].zones["hand"][-1]]
+                    choice = {"action_id": "choose", "cards": [hand_card.ref]}
+                    self.reject(game, "B", choice)
+                    outcome = game.act("pilot:A", choice)
+                    self.assertTrue(outcome.ok, outcome.summary)
+                    self.assertEqual(before + 1, len(game.state.players["A"].zones["hand"]))
+                self.replay(game, load=True)
 
     def test_actual_copy_rebinds_separate_roles_and_preserves_original_per_group_counts(self):
         s=self.session(115360140);spell=self.add(s.engine,'Martial Glory',zone='hand')
@@ -305,3 +403,181 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
                 self.assertEqual('graveyard' if creature_leaves else 'exile',
                                  session.state.cards[spell.object_id].zone)
                 self.replay(session, load=True)
+
+
+class AnnouncedPlacementCounterTaxTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 107.3, 115, 608.2b–c, 608.2h, 701.6a, and 122."""
+
+    NAME = "Tidemark Revision"
+    ORACLE_ID = "74bce1b4-41ee-4c50-a56f-2e12755bfb1c"
+    COST = "{X}{1}{U}"
+    BODY = ("Put X +1/+1 counters on target creature you control. Then counter zero or one target spell "
+            "unless its controller pays an amount of mana equal to the greatest power among creatures you control.")
+    PROFILE = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        scratch = Path(cls.temporary.name)
+        fixture = scratch / "tidemark-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"}, "mana_cost": "{0}", "cmc": 0}
+        cards = [
+            {"name": cls.NAME, "oracle_id": cls.ORACLE_ID, "type_line": "Instant", "oracle_text": cls.BODY,
+             "mana_cost": cls.COST, "cmc": 2, "colors": ["U"], "color_identity": ["U"]},
+            {"name": "Tidemark Cartographer", "oracle_id": "737b1c73-77a2-4e0e-b888-3c3c126ac40e",
+             "type_line": "Creature", "power": "2", "toughness": "3"},
+            {"name": "Reef Harvester", "oracle_id": "add37863-ea7f-4fca-af6d-92a16315ff0c",
+             "type_line": "Creature", "power": "4", "toughness": "4"},
+            {"name": "Jetty Leviathan", "oracle_id": "24dfabdd-ae48-4eec-939b-938554963ad3",
+             "type_line": "Creature", "power": "9", "toughness": "9"},
+            {"name": "Dune Survey", "oracle_id": "76e68854-d24f-46af-bc57-108d3c827c1a",
+             "type_line": "Instant", "oracle_text": "You gain 7 life."},
+            {"name": "Estuary Diversion", "oracle_id": "9bc5e40c-3102-4686-93d8-25d14d5d964b",
+             "type_line": "Instant", "oracle_text": "Gain control of target noncreature spell. You may choose new targets for it"},
+            {"name": "Margin Objection", "oracle_id": "646374f4-be05-4bf9-8b70-71d8a74652ef",
+             "type_line": "Instant", "oracle_text": "Counter target spell."},
+            {"name": "Harbor Flare", "oracle_id": "94f57ec5-ec77-4a0e-af69-28881b1d8038",
+             "type_line": "Instant", "oracle_text": "Harbor Flare deals 5 damage to any target."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [defaults | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        database = scratch / "tidemark.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Tidemark contract", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_announced_placement_and_optional_tax_keep_independent_roles_and_source_spans(self):
+        from dataclasses import replace
+
+        from quorune.carddb import CardRecord
+        from quorune.query_effect_amount_model import CastXAmountSpec
+        from quorune.rules.stack_controller_payment_cost import STACK_CONTROLLER_QUANTITY_PAYMENT_VERSION
+        from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+        record = CardRecord(oracle_id=self.ORACLE_ID, name=self.NAME, mana_cost=self.COST, mana_value=2,
+                            type_line="Instant", oracle_text=self.BODY, power=None, toughness=None, loyalty=None,
+                            defense=None, colors=("U",), color_identity=("U",), keywords=(), produced_mana=(),
+                            layout="normal", released_at=None, legalities={"commander": "legal"}, faces=(), raw={})
+        settings = {"capability_registry": self.registry, "capability_profile": self.PROFILE}
+        ir = compile_oracle_card(record, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        for node in ir.faces[0].nodes:
+            self.assertEqual(node.text, self.BODY[node.span.start:node.span.end])
+        program, = generated_programs(SimpleNamespace(rulings=lambda _: ()), record, **settings)
+        first, second = program.target_schema["groups"]
+        self.assertEqual(("clause_0", 1, 1, ("battlefield",), "you"),
+                         (first["id"], first["min"], first["max"], tuple(first["zones"]), first["controller_relation"]))
+        self.assertEqual(("clause_1", 0, 1, ("stack",), ("spell",)),
+                         (second["id"], second["min"], second["max"], tuple(second["zones"]), tuple(second["categories"])))
+        placement, tax = program.effects
+        self.assertEqual(("place_counters", "$target_group.clause_0.0", CastXAmountSpec().to_dict()),
+                         (placement["op"], placement["card"], placement["amount"]))
+        self.assertEqual(("counter_unless_pay", "$target_group.clause_1.0", "$target_group.clause_1.current_controller.0",
+                          STACK_CONTROLLER_QUANTITY_PAYMENT_VERSION),
+                         (tax["op"], tax["stack"], tax["player"], tax["schema_version"]))
+        operand = ScalarEffectAmountSpec.from_dict(tax["cost"]["GENERIC"])
+        self.assertEqual(ScalarAmountOrigin.PUBLIC_AGGREGATE, operand.origin)
+        self.assertEqual(("power", "maximum", "source_controller"),
+                         (operand.aggregate.characteristic, operand.aggregate.reduction, operand.aggregate.controller_relation))
+        for body in (self.BODY + " Rewrite the stacks.", self.BODY.replace("zero or one", "up to two")):
+            with self.subTest(body=body):
+                self.assertNotEqual("exact", compile_oracle_card(replace(record, oracle_text=body), **settings).status)
+
+    def prepare_test(self, game, revision, *, x):
+        self.assert_closed(game, revision)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"U": 1, "C": 1 + x})
+        game.state.players["B"].mana_pool["C"] = 7
+        game.state.players["C"].mana_pool["C"] = 7
+        self.checkpoint(game)
+
+    def cast_revision(self, game, revision, creature, *, x, stack=None):
+        self.priority(game, "A")
+        offer = self.action(game, "A", revision)
+        targets = [{"group": "clause_0", "ref": creature.ref}]
+        if stack is not None:
+            targets.append({"group": "clause_1", "ref": stack})
+        command = {"action_id": offer["id"], "x": x, "targets": targets, "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "targets": targets[1:]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(x, game.state.stack[-1].x_value)
+        return game.state.stack[-1].ref
+
+    def test_committed_counters_set_the_live_tax_for_the_current_stack_controller(self):
+        game = self.session(611229601)
+        revision = self.add(game.engine, self.NAME, zone="hand")
+        subject = self.add(game.engine, "Tidemark Cartographer")
+        self.add(game.engine, "Reef Harvester")
+        self.add(game.engine, "Jetty Leviathan", seat="D")
+        victim = self.add(game.engine, "Dune Survey", seat="B", zone="hand")
+        diversion = self.add(game.engine, "Estuary Diversion", seat="C", zone="hand")
+        private = self.add(game.engine, "Dune Survey", seat="C", zone="hand", ref="private-dune-survey")
+        self.prepare_test(game, revision, x=3)
+        self.cast_for(game, "B", victim)
+        target = game.state.stack[-1].ref
+        self.cast_revision(game, revision, subject, x=3, stack=target)
+        self.cast_for(game, "C", diversion, [target])
+        self.resolve_top(game)
+        self.assertEqual("C", next(item.controller for item in game.state.stack if item.ref == target))
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
+        self.assertEqual(3, game.state.cards[subject.object_id].counters["+1/+1"])
+        self.assertEqual(5, game.packet("pilot:C", full=True)["decision"]["ctx"]["cost"]["GENERIC"])
+        for viewer in "ABD":
+            self.assertIsNone(game.packet("pilot:" + viewer, full=True)["decision"])
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + viewer, full=True)))
+        before = authoritative_state_hash(game.state)
+        for actor, payment in (("B", True), ("C", "true")):
+            self.assertFalse(game.act("pilot:" + actor, {"action_id": "choose", "pay": payment}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:C", {"action_id": "choose", "pay": True, "plan": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((40, 47), tuple(game.state.players[seat].life for seat in "BC"))
+        self.assertEqual((7, 2), tuple(game.state.players[seat].mana_pool["C"] for seat in "BC"))
+        self.assertEqual(3, game.state.cards[subject.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
+    def test_missing_and_illegal_targets_leave_only_the_surviving_instruction(self):
+        for mode, x in (("omitted", 0), ("spell lost", 2), ("creature lost", 2), ("all lost", 2)):
+            with self.subTest(mode=mode):
+                game = self.session(611229611 + len(mode))
+                revision = self.add(game.engine, self.NAME, zone="hand")
+                subject = self.add(game.engine, "Tidemark Cartographer")
+                self.add(game.engine, "Reef Harvester")
+                victim = self.add(game.engine, "Dune Survey", seat="B", zone="hand")
+                deny = self.add(game.engine, "Margin Objection", seat="B", zone="hand")
+                removal = self.add(game.engine, "Harbor Flare", seat="B", zone="hand")
+                self.prepare_test(game, revision, x=x)
+                self.cast_for(game, "B", victim)
+                target = game.state.stack[-1].ref
+                self.cast_revision(game, revision, subject, x=x, stack=None if mode == "omitted" else target)
+                if mode in {"spell lost", "all lost"}:
+                    self.cast_for(game, "B", deny, [target])
+                    self.resolve_top(game)
+                if mode in {"creature lost", "all lost"}:
+                    self.cast_for(game, "B", removal, [subject.ref])
+                    self.resolve_top(game)
+                pending = self.resolve(game)
+                if mode == "creature lost":
+                    self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
+                    self.assertEqual(4, game.packet("pilot:B", full=True)["decision"]["ctx"]["cost"]["GENERIC"])
+                    result = game.act("pilot:B", {"action_id": "choose", "pay": False})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertIsNone(pending)
+                current = game.state.cards[subject.object_id]
+                self.assertEqual(2 if mode == "spell lost" else 0, current.counters.get("+1/+1", 0))
+                self.assertEqual("graveyard" if mode in {"creature lost", "all lost"} else "battlefield", current.zone)
+                self.assertEqual(47 if mode == "omitted" else 40, game.state.players["B"].life)
+                self.assertEqual("graveyard", game.state.cards[revision.object_id].zone)
+                self.replay(game, load=True)

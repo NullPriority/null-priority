@@ -420,3 +420,156 @@ class SelfExileReturnSpellTests(unittest.TestCase):
         for owner,mutation,method in cases:
             with patch(owner,mutation):
                 with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+
+
+class OrderedPunctuatedSelfExileTests(unittest.TestCase):
+    name = "Hearth Reckoning?"
+    body = "Discard your hand, then draw two cards. Hearth Reckoning? deals 3 damage to each opponent. Exile Hearth Reckoning?"
+    register_fixture_cards_on_add = True
+    session = SelfExileReturnSpellTests.session
+    add = SelfExileReturnSpellTests.add
+    prepare = SelfExileReturnSpellTests.prepare
+    checkpoint = SelfExileReturnSpellTests.checkpoint
+    resolve = SelfExileReturnSpellTests.resolve
+    replay = SelfExileReturnSpellTests.replay
+    binding = SelfExileReturnSpellTests.binding
+    cast = SelfExileReturnSpellTests.cast
+    priority = SelfExileReturnSpellTests.priority
+    actions = SelfExileReturnSpellTests.actions
+    advance = SelfExileReturnSpellTests.advance
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        root = Path(cls.temp.name)
+        originals = [
+            (cls.name, "Sorcery", "{1}{R}", cls.body, {}),
+            ("Ember Curator", "Legendary Creature — Dwarf", "{R}", "", {"power": "1", "toughness": "4"}),
+            ("Ember Mountain", "Basic Land — Mountain", "", "", {"produced_mana": ["R"]}),
+            ("Sealed Postscript", "Artifact", "{2}", "", {}),
+            ("Unopened Ledger", "Artifact", "{3}", "", {}),
+            ("Obscure the Draft", "Instant", "{U}", "Counter target spell.", {}),
+        ]
+        fixture = root / "ordered-hearth.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [
+            {
+                "oracle_id": f"8c4dbd71-c1a3-4cfb-a908-84521a62{i:04d}",
+                "name": name, "type_line": type_line, "mana_cost": cost, "oracle_text": text,
+                "cmc": {"": 0, "{1}{R}": 2, "{R}": 1, "{2}": 2, "{3}": 3, "{U}": 1}[cost],
+                "colors": [cost[-2]] if cost in {"{1}{R}", "{R}", "{U}"} else [],
+                "color_identity": ["R"], "layout": "normal", "legalities": {"commander": "legal"},
+                **fields,
+            } for i, (name, type_line, cost, text, fields) in enumerate(originals, start=1)
+        ]}), encoding="utf-8")
+        path = root / "ordered-hearth.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Ember field notes", [
+            DeckEntry("Ember Curator", 1, "commander"), DeckEntry("Ember Mountain", 30),
+        ], ["Ember Curator"])
+
+    def test_punctuated_source_guard_requires_the_full_name_and_closed_body(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        card = self.db.lookup(self.name)
+        expected = ("discard_whole_hands", "draw", "damage_each_opponent")
+
+        def compile_body(body):
+            return compile_oracle_card(replace(card, oracle_text=body), capability_registry=self.registry,
+                                       capability_profile="commander_review")
+
+        exact = compile_body(self.body)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        node, = exact.faces[0].nodes
+        self.assertEqual(self.body, node.text)
+        self.assertEqual(expected, tuple(effect["op"] for effect in node.effects))
+        self.assertEqual("terminal-spell-self-exile-v1+closed-effect-program-v1", node.template_id)
+        self.assertIsNone(node.target_schema)
+        for variant in (
+            self.body.replace("Exile Hearth Reckoning?", "Exile Hearth Reckoning"),
+            self.body.replace("Exile Hearth Reckoning?", "Exile Other Reckoning?"),
+            self.body.replace("Exile Hearth Reckoning?", "Exile it?"),
+            self.body.replace("each opponent", "target opponent"),
+            self.body.replace("Exile Hearth Reckoning?", "If your hand is empty, exile Hearth Reckoning?"),
+        ):
+            with self.subTest(variant=variant):
+                ir = compile_body(variant)
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+
+    def test_original_native_order_private_draw_terminal_exile_and_replay(self):
+        game = self.session(30202501)
+        source = self.add(game.engine, self.name, zone="hand")
+        counter = self.add(game.engine, "Obscure the Draft", seat="B", zone="hand")
+        private = self.add(game.engine, "Sealed Postscript", seat="D", zone="hand", ref="private-ember-note")
+        draw = self.add(game.engine, "Unopened Ledger", zone="library", ref="ember-private-draw")
+        draw.known_to = []
+        draw.revealed_to = []
+        library = game.state.players["A"].zones["library"]
+        self.assertEqual(draw.object_id, library[-1])
+        prior_hand = set(game.state.players["A"].zones["hand"]) - {source.object_id}
+        self.assertTrue(prior_hand)
+        for card in (source, counter):
+            self.assertTrue(self.binding(game, card)["strict_capability_ready"])
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool["U"] = 1
+        self.prepare(game, mana={"R": 1, "C": 1})
+        self.checkpoint(game)
+        action = {"action_id": "cast:" + source.ref, "pay": "manual", "payment": {"R": 1, "C": 1}}
+
+        before = authoritative_state_hash(game.state)
+        journal = len(game.commands)
+        self.assertFalse(game.act("pilot:D", action).ok)
+        self.assertFalse(game.act("pilot:A", {**action, "targets": ["B"]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual(journal, len(game.commands))
+        accepted = game.act("pilot:A", action)
+        self.assertTrue(accepted.ok, accepted.summary)
+        spell = game.state.cards[source.object_id]
+        source_ref, incarnation = spell.ref, spell.logical_object_id
+        stack_ref = game.state.stack[-1].ref
+        start = len(game.state.events)
+        life = {seat: game.state.players[seat].life for seat in "ABCD"}
+
+        stopped = self.replay(game, load=True)
+        self.cast(stopped, "B", counter, [stopped.state.stack[-1].ref], {"U": 1})
+        self.assertIsNone(self.resolve(stopped))
+        self.assertEqual("graveyard", stopped.state.cards[source.object_id].zone)
+        self.assertEqual(prior_hand, set(stopped.state.players["A"].zones["hand"]))
+        self.assertEqual(life, {seat: stopped.state.players[seat].life for seat in "ABCD"})
+        self.replay(stopped, load=True)
+
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertTrue(all(game.state.cards[oid].zone == "graveyard" for oid in prior_hand))
+        self.assertEqual(2, len(game.state.players["A"].zones["hand"]))
+        self.assertIn(draw.object_id, game.state.players["A"].zones["hand"])
+        self.assertEqual(life["A"], game.state.players["A"].life)
+        self.assertEqual([life[seat] - 3 for seat in "BCD"], [game.state.players[seat].life for seat in "BCD"])
+        events = game.state.events[start:]
+        discarded = [event.event_id for event in events if event.code in {"card.discard", "zone.move"}
+                     and prior_hand.intersection(event.changed_objects)]
+        drawn = [event.event_id for event in events if event.code == "card.draw.private" and event.actor == "A"]
+        damage, = [event for event in events if event.code == "effect.damage"]
+        moved, = [event for event in events if event.code == "stack.resolve"
+                  and event.details.get("stack") == stack_ref and event.details.get("destination") == "exile"]
+        self.assertEqual(len(prior_hand), len(discarded))
+        self.assertEqual(2, len(drawn))
+        self.assertLess(max(discarded), min(drawn))
+        self.assertLess(max(drawn), damage.event_id)
+        self.assertLess(damage.event_id, moved.event_id)
+        expected_damage = [(source_ref, incarnation, "stack", seat, 3) for seat in "BCD"]
+        self.assertEqual(expected_damage, [
+            (item["source"], item["source_logical_object_id"], item["source_zone"], item["target"], item["amount"])
+            for item in damage.details["damage_events"]
+        ])
+        for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = json.dumps(game.packet(viewer, full=True))
+            self.assertNotIn(draw.ref, packet)
+            self.assertNotIn(draw.printed_name, packet)
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.replay(game, load=True)

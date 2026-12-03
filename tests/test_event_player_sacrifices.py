@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 import test_job_select as actions
 import test_ring_native_actions as traversal
 from test_qualified_zone_event_queries import query_record
@@ -228,3 +229,191 @@ class EventPlayerSacrificeActionTests(unittest.TestCase):
         witness.test_source_subject_matrix_preserves_player_meaning_and_rejects_ambiguous_reads()
         with patch.object(compiler, '_event_player', return_value='$controller'), self.assertRaises(AssertionError):
             witness.test_source_subject_matrix_preserves_player_meaning_and_rejects_ambiguous_reads()
+
+
+class OpposingUpkeepSacrificeDamageTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Saltline Relay"
+    source_text = (
+        "At the beginning of each opponent's upkeep, that player may sacrifice one creature. "
+        "If they do not, Saltline Relay deals 3 damage to them."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+
+        def fixture_card(identifier, name, type_line, *, rules="", stats=None, mana="{1}", basic=False):
+            return {
+                "oracle_id": f"8fa7a600-61b2-4852-8f4e-{identifier:012d}",
+                "name": name, "type_line": type_line, "oracle_text": rules, "mana_cost": mana,
+                "cmc": int(bool(mana)), "power": stats[0] if stats else None, "toughness": stats[1] if stats else None,
+                "colors": [], "color_identity": ["W"] if basic else [], "keywords": [], "layout": "normal",
+                "produced_mana": ["W"] if basic else [], "released_at": "2026-01-01",
+                "legalities": {"commander": "legal"},
+            }
+
+        values = [
+            fixture_card(1, "Tidelane Caretaker", "Legendary Creature — Nomad", stats=("1", "8")),
+            fixture_card(2, "Windworn Terrace", "Basic Land — Plains", rules="({T}: Add {W}.)",
+                         mana="", basic=True),
+            fixture_card(3, cls.source_name, "Enchantment", rules=cls.source_text),
+            fixture_card(4, "Brine Sentinel", "Creature — Scout", stats=("1", "8")),
+            fixture_card(5, "Tamarisk Mask", "Artifact"),
+            fixture_card(6, "Dewline Withdrawal", "Instant",
+                         rules="Return target enchantment you control to its owner's hand."),
+        ]
+        fixture = folder / "original-saltline-objects.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "source": "Original saltline test objects",
+                                      "fixture_kind": "public_exact-list_card_data", "cards": values, "rulings": []},
+                                      ensure_ascii=False), encoding="utf-8")
+        database = folder / "saltline.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original saltline test deck", [
+            DeckEntry("Tidelane Caretaker", 1, "commander"), DeckEntry("Windworn Terrace", 30),
+        ], ["Tidelane Caretaker"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def stage(self, seed, *, has_creature=True):
+        game = self.session(seed)
+        source = self.add(game.engine, self.source_name, ref="original-saltline-source")
+        can_pay = self.add(game.engine, "Brine Sentinel", seat="B", ref="payable-creature") if has_creature else None
+        wrong = self.add(game.engine, "Tamarisk Mask", seat="B", ref="same-seat-noncreature")
+        foreign = self.add(game.engine, "Brine Sentinel", seat="C", ref="foreign-creature")
+        initial_hand = game.state.players["A"].zones["hand"]
+        game.engine.move_card(initial_hand[0], "outside", log=False, semantic_events=False)
+        bounce = self.add(game.engine, "Dewline Withdrawal", zone="hand", ref="original-source-response")
+        self.add(game.engine, "Windworn Terrace", ref="source-response-resource")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        return game, source, can_pay, wrong, foreign, bounce
+
+    def reach_opposing_upkeep(self, game, source):
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep" and bool(s.state.stack))
+        item = game.state.stack[-1]
+        self.assertEqual(("A", "B", source.object_id, []),
+                         (item.controller, item.context["player"], item.source_object_id, item.targets))
+        return item
+
+    def pay(self, game, seat, cards):
+        return game.act(f"pilot:{seat}", {"action_id": "choose", "cards": [card.ref for card in cards]})
+
+    def assert_only_damage_to_opponent(self, game):
+        self.assertEqual((40, 37, 40, 40), tuple(game.state.players[seat].life for seat in "ABCD"))
+
+    def test_only_original_upkeep_can_bind_the_paid_and_unpaid_sides(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.opponent_upkeep_sacrifice_damage import CAPABILITY, instruction, upkeep_condition
+
+        row = self.db.lookup(self.source_name)
+        game, source, *_ = self.stage(2269101)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertEqual([instruction(3)], thaw_value(program.effects))
+        self.assertEqual(upkeep_condition(), thaw_value(program.event_condition))
+        self.assertIsNone(program.target_schema)
+        remainder = tuple(value for value in program.capability_dependencies if value != CAPABILITY)
+        altered = replace(program, capability_dependencies=remainder,
+                          capability_closure=self.registry.closure(remainder, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(altered, capability_registry=self.registry,
+                                                       profile="commander_review")["strict"])
+        for changed in (
+            self.source_text.replace("each opponent's", "each player's"),
+            self.source_text.replace("one creature.", "two creatures."),
+            self.source_text.replace("damage to them.", "damage to target player."),
+        ):
+            result = compile_oracle_card(replace(row, oracle_text=changed), capability_registry=self.registry,
+                                         capability_profile="commander_review")
+            self.assertNotIn(CAPABILITY, {dep for face in result.faces for node in face.nodes
+                                          for dep in node.capability_dependencies})
+
+    def test_payer_only_choice_and_replaced_sacrifice_suppress_damage_and_replay(self):
+        from quorune.replacement import ReplacementClass, ReplacementEffect, SetField
+        from quorune.semantic_runtime import zone_replacements
+
+        game, source, chosen, wrong, foreign, _ = self.stage(2269102)
+        self.reach_opposing_upkeep(game, source)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
+        self.assertIsNone(game.packet("pilot:C", full=True)["decision"])
+        state = authoritative_state_hash(game.state)
+        for actor, values in (("A", [chosen]), ("C", [chosen]), ("B", [foreign]), ("B", [wrong])):
+            self.assertFalse(self.pay(game, actor, values).ok)
+            self.assertEqual(state, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.assertEqual(state, authoritative_state_hash(game.state))
+        redirected = ReplacementEffect(
+            "fixture:replace-payment-destination", "fixture:replace-payment-destination", "zone.change",
+            ReplacementClass.OTHER,
+            {"origin": {"eq": "battlefield"}, "destination": {"eq": "graveyard"}, "object_ref": {"eq": chosen.ref}},
+            (SetField("destination", "exile"),),
+        )
+        base_collector = zone_replacements.collect_zone_change_replacement_effects
+
+        def collect(host, **kwargs):
+            return (*base_collector(host, **kwargs), redirected)
+
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", new=collect):
+            result = self.pay(game, "B", [chosen])
+            self.assertTrue(result.ok, result.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("exile", game.state.cards[chosen.object_id].zone)
+            self.assertEqual("battlefield", game.state.cards[foreign.object_id].zone)
+            self.assertTrue(all(game.state.players[seat].life == 40 for seat in "ABCD"))
+            self.replay(game, load=True)
+
+    def test_declining_after_source_departure_uses_original_lki_and_replays(self):
+        game, source, _, _, _, bounce = self.stage(2269103)
+        self.assert_closed(game, bounce)
+        item = self.reach_opposing_upkeep(game, source)
+        old_identity = item.context["source_logical_object_id"]
+        self.cast_for(game, "A", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertNotEqual(old_identity, game.state.cards[source.object_id].logical_object_id)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
+        game = self.replay(game, load=True)
+        declined = self.pay(game, "B", [])
+        self.assertTrue(declined.ok, declined.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assert_only_damage_to_opponent(game)
+        damage, = [event.details for event in game.state.events
+                   if event.code == "effect.damage" and event.details.get("source") == source.ref]
+        self.assertEqual(("B", 3), (damage["target"], damage["amount"]))
+        self.assertEqual((source.object_id, old_identity, "battlefield"), tuple(
+            damage["damage_event"][key] for key in ("source_object_id", "source_logical_object_id", "source_zone")
+        ))
+        self.replay(game, load=True)
+
+    def test_no_eligible_creature_auto_declines_despite_foreign_candidates(self):
+        game, source, _, _, foreign, _ = self.stage(2269104, has_creature=False)
+        self.reach_opposing_upkeep(game, source)
+        self.assertIsNone(self.resolve(game))
+        self.assert_only_damage_to_opponent(game)
+        self.assertEqual("battlefield", game.state.cards[foreign.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_omitting_the_existing_damage_result_from_auto_decline_is_detected(self):
+        from quorune.semantic_choices import fixed_effect_payment as payment
+        from quorune.semantic_choices.model import AutoContinue
+
+        original = payment.prepare_upkeep_sacrifice_damage
+
+        def omit_damage(effect, context):
+            result = original(effect, context)
+            if result.auto_continue is not None:
+                return replace(result, auto_continue=AutoContinue("Synthetic missing unpaid branch"))
+            return result
+
+        with patch.object(payment, "prepare_upkeep_sacrifice_damage", side_effect=omit_damage):
+            with self.assertRaises(AssertionError):
+                self.test_no_eligible_creature_auto_declines_despite_foreign_candidates()

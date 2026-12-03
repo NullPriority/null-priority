@@ -65,7 +65,7 @@ from .resolving_library_exile import resolved_library_exile_trigger_batch
 from .trigger_processing import enqueue_trigger_batch, pin_zone_departure_trigger_facts
 from .zone_object_state import (
     apply_library_exile_visibility, mark_card_manifested, reset_card_after_zone_change,
-    stack_entry_cast_facts, validate_face_down_library_entry, validate_library_face_down_exile_move,
+    stack_entry_cast_facts, validate_face_down_library_entry,
 )
 from .multikicker_result_amounts import needs_multikicker_entry_fact
 from .discard_effect_origin import DiscardEffectOrigin
@@ -106,8 +106,9 @@ from .zone_transition_journal import (
     finish_self_graveyard_shuffles,
     journal_prevented_nonpermanent_move,
     journal_prevented_token_move,
+    journal_committed_move,
     journal_zone_move,
-    prepare_zone_side_effects, validate_hidden_search_result_journal,
+    prepare_zone_side_effects, validate_move_journal_visibility, validate_targeted_library_entry_batch,
 )
 
 
@@ -390,6 +391,7 @@ class ZoneTransitionOwner:
         _counter_results: list[Any] | None = None,
         _journal_discard_origin: DiscardEffectOrigin | None = None,
         _journal_discard_reveals=(),
+        _targeted_library_entry_journal=None,
     ) -> CardInstance:
         if type(defer_control_sync) is not bool:
             raise GameRuleError("Zone-move control synchronization policy must be boolean")
@@ -401,13 +403,13 @@ class ZoneTransitionOwner:
         )
         if sacrifice_transition_is_prohibited(self.state, card, transition_kind):
             return card
-        validate_library_face_down_exile_move(
-            card, destination=destination, reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
-            private_library_exile_viewer=private_library_exile_viewer, private_library_cast_source=private_library_cast_source,
-            active_seats=self.host.active_seats, stack=self.state.stack, private_replacement_journal=private_replacement_journal,
+        hidden_search_result_viewer = validate_move_journal_visibility(
+            self.host, _targeted_library_entry_journal, card, destination=destination, controller=controller, putting_player=putting_player,
+            is_batch=_devour_batch, prepared_replacement=prepared_replacement, reveal_to=reveal_to,
+            hidden_search_result_viewer=hidden_search_result_viewer, private_library_exile_viewer=private_library_exile_viewer,
+            private_replacement_journal=private_replacement_journal, unviewed_library_exile=unviewed_library_exile,
+            private_library_cast_source=private_library_cast_source,
         )
-        validate_hidden_search_result_journal(card, destination, reveal_to=reveal_to, controller=controller,
-                                              putting_player=putting_player, hidden_search_result_viewer=hidden_search_result_viewer)
         putting_player = entry_putting_player(self.host, card, destination, putting_player)
         if discard_effect_origin is not None:
             normalized_transition_kind_map(
@@ -478,8 +480,8 @@ class ZoneTransitionOwner:
             unviewed_library_exile=unviewed_library_exile,
             private_library_cast_source=private_library_cast_source,
         )
-        zone_life_records = self._journal_committed_move(
-            plan, departure, life_plans, reveals,
+        zone_life_records = journal_committed_move(
+            self, plan, departure, life_plans, reveals,
             reveal_to=tuple(reveal_to or ()), reason=reason, log=log,
             unviewed_library_exile=unviewed_library_exile and plan.destination == "exile",
             discard_effect_origin=discard_effect_origin or _journal_discard_origin,
@@ -492,8 +494,9 @@ class ZoneTransitionOwner:
             log=log,
             semantic_events=semantic_events,
             transition_kind=transition_kind,
-            defer_control_sync=defer_control_sync, discard_effect_origin=discard_effect_origin,
-            counter_results=_counter_results, zone_life_records=zone_life_records, committed_reveals=reveals,
+            defer_control_sync=defer_control_sync, discard_effect_origin=discard_effect_origin or _journal_discard_origin,
+            counter_results=_counter_results, zone_life_records=zone_life_records,
+            committed_reveals=_journal_discard_reveals or reveals,
             replacement_journal_viewer=(
                 private_library_exile_viewer if private_replacement_journal else hidden_search_result_viewer
             ),
@@ -882,26 +885,6 @@ class ZoneTransitionOwner:
         card.known_to = sorted(known)
         card.revealed_to = sorted(set(reveal_to))
 
-    def _journal_committed_move(
-        self, plan, departure, life_plans, reveals, *, reveal_to, reason, log, unviewed_library_exile,
-        discard_effect_origin, discard_reveals,
-    ):
-        from .semantic_runtime.zone_life_followup import commit_zone_life_batches
-        from .rules.cipher import reconcile_cipher_links
-
-        zone_life_records = commit_zone_life_batches(self.host, life_plans)
-        finish_self_graveyard_shuffles(self, reveals)
-        reconcile_cipher_links(self.host)
-        self._journal_move(
-            plan, departure, reveal_to=reveal_to, reason=reason, log=log,
-            unviewed_library_exile=unviewed_library_exile, discard_effect_origin=discard_effect_origin,
-            discard_was_revealed=committed_discard_was_revealed(
-                discard_reveals, object_id=plan.card.object_id, departure=departure,
-                transition_kind=plan.prepared_replacement.transition_kind,
-            ),
-        )
-        return zone_life_records
-
     def _journal_move(
         self,
         plan: ZoneMovePlan,
@@ -945,16 +928,17 @@ class ZoneTransitionOwner:
             from .beheld_exile_state import commit_beheld_exile_entry
 
             commit_beheld_exile_entry(self.host, card, departure)
-        journal_visibility = None
-        if replacement_journal_viewer is not None and (card.face_down or card.zone not in PUBLIC_ZONES):
-            journal_visibility = (replacement_journal_viewer, "analyst")
         log_applied_zone_replacements(
             self.host,
             plan.prepared_replacement,
             card,
             requested_destination=plan.requested_destination,
-            visibility=journal_visibility,
+            hidden_journal_viewer=replacement_journal_viewer,
             error_type=StateInvariantError,
+            discard_effect_origin=discard_effect_origin,
+            discard_was_revealed=(discard_effect_origin is not None and committed_discard_was_revealed(
+                committed_reveals, object_id=card.object_id, departure=departure, transition_kind=transition_kind,
+            )),
         )
         committed_counters = entry_results.commit_prepared_entry_results(
             self.host,
@@ -1138,7 +1122,12 @@ class ZoneTransitionOwner:
         private_top_exile=None,
         simultaneous_life=None,
         battle_protectors: Mapping[str, str] | None = None,
+        targeted_library_entry_journal=None,
     ) -> list[CardInstance]:
+        validate_targeted_library_entry_batch(
+            self.host, targeted_library_entry_journal, changes, destination_controllers, putting_players,
+            private_top_exile=private_top_exile, discard_effect_origin=discard_effect_origin,
+        )
         if simultaneous_life is not None:
             from .life_change import validate_life_change_batch
 
@@ -1213,7 +1202,8 @@ class ZoneTransitionOwner:
         snapshots,reveals=self._commit_simultaneous_zone_batch(changes,prepared,kinds,controllers,aura_targets,faces,
             source_snapshot,reason=reason,log=log,entry_players=entry_players,private_top_exile=private_top_exile,
             battle_protectors=battle_protectors, counter_results=committed_counters,
-            discard_effect_origin=discard_effect_origin)
+            discard_effect_origin=discard_effect_origin,
+            targeted_library_entry_journal=targeted_library_entry_journal)
         if library_order is not None:
             commit_ordered_library_arrivals(
                 self.state.players[library_owner].zones["library"], library_order,
@@ -1228,7 +1218,7 @@ class ZoneTransitionOwner:
             publish_events=publish_events,attacking_entries=attacking_entries, discard_effect_origin=discard_effect_origin,
             simultaneous_life=simultaneous_life, counter_results=committed_counters, committed_reveals=reveals)
 
-    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None):
+    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None,targeted_library_entry_journal=None):
         """Commit an already validated group without publishing partial facts."""
         reveals = prepare_zone_side_effects(self.host, prepared.values())
         snapshots = tuple(
@@ -1269,6 +1259,10 @@ class ZoneTransitionOwner:
                     _devour_batch=True, _counter_results=counter_results,
                     _journal_discard_origin=discard_effect_origin,
                     _journal_discard_reveals=reveals,
+                    _targeted_library_entry_journal=(
+                        targeted_library_entry_journal if targeted_library_entry_journal is not None
+                        and targeted_library_entry_journal.identity.object_id == object_id else None
+                    ),
                     **({"unviewed_library_exile": True} if private_top_exile is not None else {}),
                 )
         record_simultaneous_protection_attachments(self.host, snapshots)

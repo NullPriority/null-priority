@@ -13,6 +13,7 @@ from .rules.turn_cast_grant_model import (
 EMBLEM_PROGRAM_CAPABILITY = 'object.emblem.compiled_abilities'
 EMBLEM_THEN_LAND_SEARCH_CAPABILITY = "activation.loyalty.emblem_then_land_search"
 EMBLEM_THEN_LAND_SEARCH_MECHANIC = "emblem-then-tapped-land-type-search"
+EMBLEM_RECOVERY_HAND_SIZE_CAPABILITY = "object.emblem.recovery_and_no_maximum_hand_size"
 EMBLEM_CHILD_COVERAGE = 'compiled-emblem-child'
 EMBLEM_PROGRAM_ANNOTATION = 'compiled_emblem_v1'
 EMBLEM_LAND_MANA_CAPABILITY = "object.emblem.controlled_land_subtype_mana"
@@ -140,6 +141,102 @@ def _emblem_land_mana_dependencies(program):
     return (EMBLEM_LAND_MANA_CAPABILITY, "continuous.ability.fixed_query_grant")
 
 
+def has_recovery_hand_size_emblem_reference(value):
+    abilities = value.get("abilities") if isinstance(value, Mapping) else None
+    return isinstance(abilities, (list, tuple)) and any(
+        isinstance(ability, Mapping) and isinstance(ability.get("capabilities"), (list, tuple))
+        and EMBLEM_RECOVERY_HAND_SIZE_CAPABILITY in ability["capabilities"]
+        for ability in abilities
+    )
+
+
+def is_recovery_hand_size_emblem_creation(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == "create_compiled_emblem"
+            and has_recovery_hand_size_emblem_reference(effect.get("emblem")))
+
+
+def is_exact_permanent_recovery_for_emblem(effect):
+    from .external_entry_state_model import PERMANENT_CARD_TYPES
+    from .object_predicate import ObjectQuerySpec
+    from .public_zone_moves import (
+        PublicZoneDestination, PublicZoneMoveSetSpec, PublicZoneOrigin, PublicZoneRelationAxis,
+        PublicZoneSeatRelation,
+    )
+    from .replacement.immutable import FrozenMap
+
+    if (not isinstance(effect, Mapping) or set(effect) != {"op", "source", "set"}
+            or effect.get("op") != "move_public_zone_set" or effect["source"] != "$source"):
+        return False
+    expected = PublicZoneMoveSetSpec(
+        query=ObjectQuerySpec(zones=("graveyard",), types_any=tuple(sorted(PERMANENT_CARD_TYPES)), token=False),
+        origin=PublicZoneOrigin.GRAVEYARD, destination=PublicZoneDestination.OWNER_HAND,
+        relation_axis=PublicZoneRelationAxis.OWNER, seat_relation=PublicZoneSeatRelation.ACTOR,
+        schema_version=2,
+    )
+    try:
+        return PublicZoneMoveSetSpec.from_dict(effect["set"]) == expected and FrozenMap(effect["set"]) == FrozenMap(expected.to_dict())
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def recovery_hand_size_emblem_node_capabilities(effects, target_schema, mechanic_ids):
+    from .maximum_hand_size import NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID
+    from .rules.fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY
+    from .rules.public_zone_move_capability_shapes import fixed_public_zone_move_set_node_capabilities
+
+    if (target_schema is not None or len(effects) != 2 or not is_exact_permanent_recovery_for_emblem(effects[0])
+            or not is_recovery_hand_size_emblem_creation(effects[1])):
+        return ()
+    spec = CompiledEmblemSpec.from_dict(effects[1]["emblem"])
+    if (len(spec.abilities) != 1 or spec.abilities[0].kind != "static" or spec.abilities[0].event != "characteristics.evaluate"
+            or NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID not in spec.abilities[0].capabilities):
+        return ()
+    recovery = fixed_public_zone_move_set_node_capabilities(
+        effects=effects[:1], target_schema=None, mechanic_ids=mechanic_ids,
+    )
+    creation = compiled_emblem_effect_dependencies(effects[1])
+    if not recovery or EMBLEM_RECOVERY_HAND_SIZE_CAPABILITY not in creation:
+        return ()
+    return tuple(sorted({*recovery, *creation, FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY}))
+
+
+def command_no_maximum_emblem_dependencies(program):
+    from .maximum_hand_size import NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID, no_maximum_hand_size_handler_descriptor
+    from .replacement.immutable import FrozenMap
+
+    if EMBLEM_RECOVERY_HAND_SIZE_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (program.active_zone != "command" or program.event != "characteristics.evaluate"
+            or program.provenance.get("granted_only") is not True or EMBLEM_CHILD_COVERAGE not in program.coverage
+            or program.effects or program.cost_schema is not None or program.target_schema is not None
+            or program.event_condition is not None or program.trigger_limit is not None or len(program.handlers) != 1):
+        raise ValueError("Command hand-size authority requires its original standalone static emblem child")
+    handler, = program.handlers
+    if (FrozenMap(handler) != FrozenMap(no_maximum_hand_size_handler_descriptor())
+            or type(handler.get("schema_version")) is not int or type(handler["spec"].get("schema_version")) is not int):
+        raise ValueError("Command hand-size authority applies only to its exact controller no-maximum component")
+    return (EMBLEM_RECOVERY_HAND_SIZE_CAPABILITY, NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID, EMBLEM_PROGRAM_CAPABILITY)
+
+
+def _recovery_hand_size_emblem_parent_dependencies(program):
+    from .rules.loyalty_spell_results import loyalty_result_cost_is_closed
+    from .semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    required = recovery_hand_size_emblem_node_capabilities(program.effects, program.target_schema, program.coverage)
+    cost = (program.cost_schema or {}).get("loyalty_delta")
+    if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
+            or type(cost) is not int or cost >= 0 or not loyalty_result_cost_is_closed(program.cost_schema, cost)
+            or len(program.handlers) != 1 or program.event_condition is not None
+            or program.trigger_limit is not None or program.provenance.get("granted_only") is True
+            or CompiledEmblemSpec.from_dict(program.effects[1]["emblem"]).oracle_id != program.oracle_id):
+        raise ValueError("Recovery and a hand-size emblem require the original negative-loyalty activation")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    if (ability.mana_ability or ability.builtin_semantic_key != program.key
+            or ability.loyalty_delta != cost or ability.zones != ("battlefield",)):
+        raise ValueError("Recovery and a hand-size emblem lost their paid loyalty source")
+    return required
+
+
 def compiled_emblem_runtime_dependencies(program):
     from .delayed_object_model import (
         ARTIFACT_GRAVEYARD_RETURN_DEPENDENCIES, ARTIFACT_GRAVEYARD_RETURN_EVENT,
@@ -148,6 +245,7 @@ def compiled_emblem_runtime_dependencies(program):
     )
 
     from .rules.emblem_cast_target_control import emblem_cast_target_control_dependencies
+    from .rules.effect_shape_walkers import nested_effects
     from .semantic_runtime.command_step_emblems import command_step_program_dependencies
 
     required = {
@@ -172,6 +270,10 @@ def compiled_emblem_runtime_dependencies(program):
             for child in value:
                 visit(child)
     visit(program.effects)
+    if any(is_recovery_hand_size_emblem_creation(effect) for effect in nested_effects(program.effects)):
+        required.update(_recovery_hand_size_emblem_parent_dependencies(program))
+    elif EMBLEM_RECOVERY_HAND_SIZE_CAPABILITY in program.capability_dependencies:
+        required.update(command_no_maximum_emblem_dependencies(program))
     if EMBLEM_THEN_LAND_SEARCH_MECHANIC in program.coverage or EMBLEM_THEN_LAND_SEARCH_CAPABILITY in program.capability_dependencies:
         cost = (program.cost_schema or {}).get("loyalty_delta")
         continuation = compiled_emblem_node_capabilities(
@@ -215,6 +317,8 @@ def compiled_emblem_node_capabilities(*, effects, target_schema, mechanic_ids):
     if target_schema is not None or not effects:
         return ()
     try:
+        if any(is_recovery_hand_size_emblem_creation(effect) for effect in effects):
+            return recovery_hand_size_emblem_node_capabilities(effects, target_schema, mechanic_ids)
         emblem = compiled_emblem_effect_dependencies(effects[0])
         if len(effects) == 1:
             return emblem
@@ -231,4 +335,9 @@ def is_closed_compiled_emblem_program(program):
         target_schema=program.target_schema, mechanic_ids=program.coverage)
     if not required or not set(required) <= set(program.capability_dependencies):
         return False
+    if EMBLEM_RECOVERY_HAND_SIZE_CAPABILITY in required:
+        try:
+            return bool(_recovery_hand_size_emblem_parent_dependencies(program))
+        except (TypeError, ValueError, KeyError):
+            return False
     return CompiledEmblemSpec.from_dict(program.effects[0]['emblem']).oracle_id == program.oracle_id

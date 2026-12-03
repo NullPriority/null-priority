@@ -433,12 +433,16 @@ class TurnHistory:
     land_play_history_version: int | None = None
     permanent_counter_receipt_history_version: int | None = None
     permanent_entry_token_history_version: int | None = None
+    combat_phases_started: int | None = None
 
     def _validate_envelope(self) -> None:
         if self.schema_version != 1 or type(self.schema_version) is not int:
             raise ValueError("Unsupported turn-history schema version")
         if type(self.turn_sequence) is not int or self.turn_sequence < 0:
             raise ValueError("Turn-history sequence must be nonnegative")
+        count = self.combat_phases_started
+        if count is not None and (type(count) is not int or count < 0):
+            raise ValueError("Combat phase history requires a nonnegative count")
         if self.crew_history_version is not None and (
                 type(self.crew_history_version) is not int or self.crew_history_version != 1):
             raise ValueError("Unsupported Crew history version")
@@ -630,6 +634,7 @@ class TurnHistory:
             **({"crew_history_version": 1} if self.crew_history_version is not None else {}),
             **({"venture_history_version": 1} if self.venture_history_version is not None else {}),
             **({"land_play_history_version": 1} if self.land_play_history_version is not None else {}),
+            **({"combat_phases_started": self.combat_phases_started} if self.combat_phases_started is not None else {}),
             **({"draw_identity_history_version": 1} if self.draw_identity_history_version is not None else {}),
             **({"exert_occurrence_history_version": 1} if self.exert_occurrence_history_version is not None else {}),
             **({"equip_activation_history_version": 1} if self.equip_activation_history_version is not None else {}),
@@ -656,6 +661,8 @@ class TurnHistory:
     def from_dict(cls, data: dict[str, Any]) -> "TurnHistory":
         previous = data.get("previous_turn")
         _validate_serialized_spell_cast_values(data)
+        if "combat_phases_started" in data and data["combat_phases_started"] is None:
+            raise ValueError("Combat phase history requires its recorded count")
         if "crew_history_version" in data and data["crew_history_version"] is None:
             raise ValueError("Unsupported Crew history version")
         if "land_play_history_version" in data and data["land_play_history_version"] is None:
@@ -719,6 +726,7 @@ class TurnHistory:
             crew_history_version=data.get("crew_history_version"),
             venture_history_version=data.get("venture_history_version"),
             land_play_history_version=data.get("land_play_history_version"),
+            combat_phases_started=data.get("combat_phases_started"),
             draw_identity_history_version=data.get("draw_identity_history_version"),
             exert_occurrence_history_version=data.get("exert_occurrence_history_version"),
             equip_activation_history_version=data.get("equip_activation_history_version"),

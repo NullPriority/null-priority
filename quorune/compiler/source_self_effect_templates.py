@@ -64,6 +64,10 @@ def _battlefield_departure_entry_phase_out(body):
 def _entry_target_effect(body, *, card_name):
     from .fixed_control_templates import creature_exchange_energy_entry_template
 
+    from .entry_creature_exchange_fallback import entry_creature_exchange_fallback_template
+
+    if exchange := entry_creature_exchange_fallback_template(body, card_name=card_name):
+        return (*exchange, None)
     if exchange := creature_exchange_energy_entry_template(body, card_name=card_name):
         return (*exchange, None)
     from ..creature_subtypes import canonical_creature_subtype
@@ -193,6 +197,25 @@ def _unconditional_entry_mill_or_discard(body):
     return None
 
 
+def _unconditional_source_entry_library_result(body):
+    from ..rules.black_devotion_library_search import black_devotion_search_result
+    from .library_search_templates import (
+        optional_literal_name_any_number_search_template, optional_subtype_graveyard_search_template,
+        recruiting_library_search_template,
+    )
+    from .qualified_library_search_templates import creature_stat_library_search_template
+    from .variable_library_selection_templates import devotion_library_win_template
+
+    return (
+        black_devotion_search_result(body)
+        or devotion_library_win_template(body)
+        or creature_stat_library_search_template(body)
+        or optional_literal_name_any_number_search_template(body)
+        or optional_subtype_graveyard_search_template(body)
+        or recruiting_library_search_template(body)
+    )
+
+
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
     if event_phrase == "enters" and body.strip().casefold() == "recruit.":
         from ..rules.recruit import COMPILED_EFFECT, MECHANIC, TEMPLATE
@@ -250,10 +273,12 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
     if event_phrase == "enters":
         from .searched_pair_templates import searched_pair_entry_template
         from .discover_templates import each_nonland_exile_cast_entry_template
-        from .targeted_graveyard_cast_templates import source_entry_paid_graveyard_cast_template
+        from .targeted_graveyard_cast_templates import (
+            self_entry_instant_cast_template, source_entry_paid_graveyard_cast_template,
+        )
 
-        if paid_cast := source_entry_paid_graveyard_cast_template(body):
-            return (*paid_cast, None)
+        if graveyard_cast := (self_entry_instant_cast_template(body) or source_entry_paid_graveyard_cast_template(body)):
+            return (*graveyard_cast, None)
         if pair := (searched_pair_entry_template(body, card_name=card_name)
                     or each_nonland_exile_cast_entry_template(body)):
             return (*pair, None)
@@ -285,29 +310,9 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         from .collective_source_damage_templates import collective_source_damage_entry_template
         from .optional_source_damage_templates import optional_milled_mana_damage_entry_template
         from .protected_attack_payment_templates import next_turn_attack_payment_template
-        from .library_search_templates import (
-            optional_literal_name_any_number_search_template, optional_subtype_graveyard_search_template,
-            recruiting_library_search_template,
-        )
-        from .variable_library_selection_templates import devotion_library_win_template
-
-        from .qualified_library_search_templates import creature_stat_library_search_template
-
         if condition is None:
-            from ..rules.black_devotion_library_search import black_devotion_search_result
-
-            if devotion_search := black_devotion_search_result(body):
-                return (*devotion_search, None)
-            if devotion_win := devotion_library_win_template(body):
-                return (*devotion_win, None)
-            library_search = (
-                creature_stat_library_search_template(body)
-                or optional_literal_name_any_number_search_template(body)
-                or optional_subtype_graveyard_search_template(body)
-                or recruiting_library_search_template(body)
-            )
-            if library_search is not None:
-                return (*library_search, None)
+            if library_result := _unconditional_source_entry_library_result(body):
+                return (*library_result, None)
             entry_result = (target_opponent_counter_choice_result(body) or keep_three_land_entry_template(body)
                             or collective_source_damage_entry_template(body, card_name=card_name)
                             or optional_milled_mana_damage_entry_template(body, card_name=card_name)
@@ -439,6 +444,12 @@ def source_self_contextual_effect_template(
 
         return ("source-entry-sacrifice-unless-escaped-v1", (sacrifice_unless_escaped_effect(),), None,
                 (SOURCE_SACRIFICE_MECHANIC, "sacrifice"))
+    if event_phrase == "enters":
+        from .public_query_effect_amounts import source_entry_union_counter_amount_template
+
+        counted = source_entry_union_counter_amount_template(text, source_name=card_name)
+        if counted is not None:
+            return counted
     from .fixed_damage_life_sequences import fixed_damage_life_sequence_template
     if compile_effect is not None:
         sequence=fixed_damage_life_sequence_template(text,compile_clause=lambda clause:

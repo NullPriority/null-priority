@@ -52,6 +52,19 @@
       ]
     },
     {
+      "id": "source-superseding-exile-play",
+      "patterns": [
+        "quorune/rules/source_superseding_exile_play.py",
+        "quorune/impulse_access.py",
+        "quorune/impulse_access_model.py",
+        "quorune/compiler/impulse_access_templates.py",
+        "tests/test_fixed_impulse_access.py"
+      ],
+      "test_modules": [
+        "test_fixed_impulse_access"
+      ]
+    },
+    {
       "id": "announced-energy-graveyard-reanimation",
       "patterns": [
         "quorune/rules/announced_energy_reanimation.py",
@@ -91,6 +104,21 @@
         "test_delayed_public_exile_return_sets",
         "test_card_program_trust",
         "test_opponent_library_exile_codec"
+      ]
+    },
+    {
+      "id": "fixed-time-travel",
+      "patterns": [
+        "quorune/time_travel_model.py",
+        "quorune/rules/time_travel.py",
+        "quorune/semantic_choices/time_travel.py",
+        "quorune/suspend.py",
+        "tests/test_cast_spell_suspend.py"
+      ],
+      "test_modules": [
+        "test_cast_spell_suspend",
+        "test_fixed_one_counter_movement",
+        "test_rule_generated_counter_removals"
       ]
     },
     {
@@ -1324,7 +1352,6 @@
       "patterns": [
         "platform/rules-subsystems.json",
         "quorune/work_selection_evidence.py",
-        "quorune/work_selection_history_metrics.py",
         "scripts/harvest_outcome_history.py",
         "scripts/pr_evidence.py",
         "scripts/validate_pr_body.py"
@@ -21395,7 +21422,6 @@
       "patterns": [
         "quorune/work_selection_common.py",
         "quorune/work_selection_evidence.py",
-        "quorune/work_selection_history_metrics.py",
         "scripts/harvest_outcome_history.py",
         "scripts/update_work_selection_cohort_measurements.py",
         "platform/rules-subsystems.json"

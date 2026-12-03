@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from typing import Any, Mapping
 
+from ..creature_subtypes import CREATURE_SUBTYPES
 from ..entry_designations import (
     BASIC_LAND_ENTRY_HANDLER_ID, ENTRY_CARD_NAME_FIELD, ENTRY_CARD_NAME_HANDLER_ID, EntryCardNameChoice,
     COUNTED_CREATURE_TYPE_ENTRY_CAPABILITY,
@@ -33,7 +34,8 @@ from ..keyword_counters import keyword_counter_mechanic
 from ..linked_card_type import (
     CAPABILITY as LINKED_CARD_TYPE_CAPABILITY, ENTRY_FIELD as LINKED_CARD_TYPE_ENTRY_FIELD,
     ENTRY_HANDLER as LINKED_CARD_TYPE_ENTRY_HANDLER, OPTIONS as LINKED_CARD_TYPE_OPTIONS,
-    PROTECTION_CAPABILITY, PROTECTION_ENTRY_HANDLER, LinkedCardTypeChoice, validate_listed_spell_types,
+    PROTECTION_CAPABILITY, PROTECTION_ENTRY_HANDLER, SUBTYPE_DAMAGE_CAPABILITIES, SUBTYPE_ENTRY_HANDLER,
+    LinkedCardTypeChoice, validate_listed_spell_types,
 )
 from ..replacement.counted_entry_counters import CreateCountedEntryCounters
 from ..replacement_effects import ReplacementClass, ReplacementEffect, SetField
@@ -141,7 +143,7 @@ class LinkedCardTypeEntryHandler(EntryDesignationHandler):
 
     def validate(self, descriptor):
         fields = {"handler_id", "schema_version", "event"}
-        if not self.all_types and "card_types" in descriptor:
+        if self.handler_id != SUBTYPE_ENTRY_HANDLER and not self.all_types and "card_types" in descriptor:
             fields.add("card_types")
         exact_fields(descriptor, fields, field="linked card-type entry")
         if (descriptor["handler_id"], type(descriptor["schema_version"]),
@@ -158,9 +160,13 @@ class LinkedCardTypeEntryHandler(EntryDesignationHandler):
             raise SemanticNodeError("Linked card-type entry requires a destination controller")
         from ..type_subtype_vocabulary import CARD_TYPES
 
-        options = CARD_TYPES if self.all_types else card_types or LINKED_CARD_TYPE_OPTIONS
-        choices = (LinkedCardTypeChoice(card_type, component_id, subject.logical_object_id, self.all_types, card_types)
-                   for card_type in options)
+        creature_subtype = self.handler_id == SUBTYPE_ENTRY_HANDLER
+        options = tuple(sorted(CREATURE_SUBTYPES)) if creature_subtype else (
+            CARD_TYPES if self.all_types else card_types or LINKED_CARD_TYPE_OPTIONS
+        )
+        category = "creature type" if creature_subtype else "card type"
+        choices = (LinkedCardTypeChoice(card_type, component_id, subject.logical_object_id, self.all_types, card_types,
+                                        creature_subtype=creature_subtype) for card_type in options)
         return tuple(ReplacementEffect(
             effect_id=choice.effect_id(subject.object_ref),
             source_id=subject.object_ref,
@@ -172,8 +178,16 @@ class LinkedCardTypeEntryHandler(EntryDesignationHandler):
                 LINKED_CARD_TYPE_ENTRY_FIELD: {"eq": None},
             },
             operations=(SetField(LINKED_CARD_TYPE_ENTRY_FIELD, choice.to_dict()),),
-            label=f"{subject.object_ref}: choose card type {choice.card_type}",
+            label=f"{subject.object_ref}: choose {category} {choice.card_type}",
         ) for choice in choices)
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedCreatureSubtypeDamageEntryHandler(LinkedCardTypeEntryHandler):
+    handler_id: str = SUBTYPE_ENTRY_HANDLER
+    family: str = "replacement.zone.linked_creature_subtype"
+    rule_references: tuple[str, ...] = ("205.3m", "400.7", "607.2d", "614.12", "616.1", "707.6")
+    capability_dependencies: tuple[str, ...] = SUBTYPE_DAMAGE_CAPABILITIES
 
 
 @dataclass(frozen=True, slots=True)

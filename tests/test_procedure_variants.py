@@ -218,3 +218,127 @@ class ProcedureVariantNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.farsight(True)
         with patch.object(DeclaredCastCostCondition, 'matches', return_value=False):
             with self.assertRaisesRegex(AssertionError, 'bargain-procedure-look-count'):self.farsight(True)
+
+
+class PrivateLookTakeOverrideTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Night Archive"
+    compound = (
+        "Look at the top four cards of your library. "
+        "Put two of them into your hand and the rest on the bottom of your library in any order. "
+        "If there is an instant card and a sorcery card in your graveyard, instead put one of those cards "
+        "into your hand and the rest on the bottom of your library in any order."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        import tempfile
+        from uuid import NAMESPACE_URL, uuid5
+
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        def card(name, type_line, text="", **fields):
+            return {
+                "oracle_id": str(uuid5(NAMESPACE_URL, f"test:quorune:private-archive:{name}")),
+                "name": name, "type_line": type_line, "oracle_text": text,
+                "layout": "normal", "legalities": {"commander": "legal"}, "colors": [],
+                "color_identity": [], "mana_cost": "", "cmc": 0, **fields,
+            }
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        source = directory / "library-archive-witnesses.json"
+        source.write_text(json.dumps({"schema_version": 1, "cards": [
+            card("Archive Guide", "Legendary Creature - Construct", power="1", toughness="5"),
+            card("Archive Stone", "Basic Land - Wastes", produced_mana=["C"]),
+            card(cls.source_name, "Sorcery", cls.compound, mana_cost="{0}"),
+            card("Quiet Signal", "Instant"),
+            card("Patient Draft", "Sorcery"),
+        ]}), encoding="utf-8")
+        database = directory / "library-archive-witnesses.sqlite3"
+        build_fixture_database([source], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Archive witness", [DeckEntry("Archive Guide", 1, "commander"), DeckEntry("Archive Stone", 30)],
+            ["Archive Guide"],
+        )
+
+    def test_private_take_count_override_uses_existing_branches_and_rejects_changed_remainders(self):
+        self.assertIsNone(literal_procedure_variant(self.compound))
+        record = compiler_controls.card_record(self.compound)
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((0, len(self.compound)), (node.span.start, node.span.end))
+        effect, = node.effects
+        self.assertEqual(3, effect["schema_version"])
+        alternate, = effect["effects"]
+        default, = effect["otherwise_effects"]
+        self.assertEqual((1, 2), (alternate["minimum"], default["minimum"]))
+        self.assertEqual((1, 2), (alternate["maximum"], default["maximum"]))
+        self.assertEqual({k: v for k, v in alternate.items() if k not in {"minimum", "maximum"}},
+                         {k: v for k, v in default.items() if k not in {"minimum", "maximum"}})
+        self.assertFalse(alternate["public_reveal"])
+        self.assertEqual("chosen", alternate["remainder_order"])
+        self.assertIn("library.select.fixed_controller", node.capability_dependencies)
+        self.assertIn("resolution.effect.fixed_public_self_replacement", node.capability_dependencies)
+        invalid = (
+            self.compound.removesuffix("any order.") + "a random order.",
+            self.compound.replace("instead put one", "instead put five"),
+            self.compound.replace("in your graveyard", "in all graveyards"),
+            self.compound + " An unsupported procedure follows.",
+        )
+        for text in invalid:
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(
+                    replace(record, oracle_text=text), capability_registry=self.registry).status)
+
+    def test_private_take_count_override_freezes_native_choice_and_bottom_order_in_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        for qualifies in (False, True):
+            with self.subTest(qualifies=qualifies):
+                game = self.session(131672001 + int(qualifies))
+                spell = self.add(game.engine, self.source_name, zone="hand")
+                self.assert_closed(game, spell)
+                self.add(game.engine, "Quiet Signal", zone="graveyard", ref="archive-own-signal")
+                self.add(game.engine, "Quiet Signal", zone="graveyard", ref="archive-other-signal")
+                self.add(game.engine, "Patient Draft", zone="graveyard", seat="B", ref="archive-foreign-draft")
+                if qualifies:
+                    self.add(game.engine, "Patient Draft", zone="graveyard", ref="archive-own-draft")
+                self.prepare(game, mana={})
+                self.checkpoint(game)
+                self.cast(game, "A", spell)
+                self.assertIsNotNone(self.resolve(game))
+                packet = game.packet("pilot:A", full=True)["decision"]
+                refs = [row["id"] for row in packet["ctx"]["objects"]]
+                self.assertEqual(4, len(refs))
+                self.assertEqual(set(refs), {game.state.cards[key].ref
+                                            for key in game.state.players["A"].zones["library"][-4:]})
+                count = 1 if qualifies else 2
+                hand = refs[-count:]
+                bottom = list(reversed(refs[:-count]))
+                command = {"action_id": "choose", "cards": {"hand": hand, "bottom": bottom}}
+                wrong_scope = {"action_id": "choose", "cards": {"hand": [*hand, bottom[0]], "bottom": bottom[1:]}}
+                for principal, rejected in (("pilot:B", command), ("pilot:A", wrong_scope)):
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act(principal, rejected).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                for seat in "BCD":
+                    foreign = json.dumps(game.packet(f"pilot:{seat}", full=True))
+                    self.assertTrue(all(ref not in foreign for ref in refs))
+                game = self.replay(game, load=True)
+                success = game.act("pilot:A", command)
+                self.assertTrue(success.ok, success.summary)
+                self.assertIsNone(self.resolve(game))
+                by_ref = {card.ref: card for card in game.state.cards.values()}
+                self.assertTrue(all(by_ref[ref].zone == "hand" for ref in hand))
+                library = game.state.players["A"].zones["library"]
+                self.assertEqual(bottom, [game.state.cards[key].ref for key in library[:len(bottom)]])
+                for seat in "BCD":
+                    foreign = json.dumps(game.packet(f"pilot:{seat}", full=True))
+                    self.assertTrue(all(ref not in foreign for ref in refs))
+                self.replay(game, load=True)

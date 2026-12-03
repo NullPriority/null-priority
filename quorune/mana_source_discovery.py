@@ -79,7 +79,7 @@ def _mana_plan_cost_is_supported(host, seat, card, ability: ActivatedAbility) ->
     """Admit an existing closed priced mode or a currently free source."""
     from .rules.forage import has_forage_cost
 
-    if has_forage_cost(ability):
+    if ability.energy_payment or has_forage_cost(ability):
         return False
     if has_ordinary_mana_mode_price(ability):
         return True

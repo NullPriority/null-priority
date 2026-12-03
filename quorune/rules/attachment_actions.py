@@ -285,6 +285,11 @@ def entry_equipment_attachment_capabilities(effect, target_schema):
 
 
 def entry_equipment_attachment_runtime_dependencies(program):
+    from .entry_aura_attachment import entry_aura_attachment_runtime_dependencies
+
+    if aura := entry_aura_attachment_runtime_dependencies(program):
+        return aura
+
     def uses_entry_attachment(value):
         if isinstance(value, Mapping):
             return (ENTRY_ATTACHMENT_VERSION in value

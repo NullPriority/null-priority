@@ -185,3 +185,106 @@ class CutADealTests(InheritedNativeFixture, unittest.TestCase):
             result = game.act("pilot:B", {"action_id": "choose", "choice": "draw"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual(["A", "B", "D", "D", "C", "C"], self._draw_order(game, start))
+
+
+class SettledDrawGraveyardThresholdNativeTests(InheritedNativeFixture, unittest.TestCase):
+    trigger_text = (
+        "Whenever this creature deals combat damage to a player, draw a card. "
+        "Then discard a card unless there are seven or more cards in your graveyard."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from uuid import NAMESPACE_URL, uuid5
+
+        def card(name, line, text="", **fields):
+            return {
+                "oracle_id": str(uuid5(NAMESPACE_URL, f"test:quorune:ridge-scout:{name}")),
+                "name": name, "type_line": line, "oracle_text": text,
+                "layout": "normal", "legalities": {"commander": "legal"},
+                "mana_cost": "", "cmc": 0, "colors": [], "color_identity": [], **fields,
+            }
+
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        source = directory / "ridge-scout-cards.json"
+        source.write_text(json.dumps({"schema_version": 1, "cards": [
+            card("Ridge Guide", "Legendary Creature - Construct", power="1", toughness="5"),
+            card("Ridge Stone", "Basic Land - Wastes", produced_mana=["C"]),
+            card("Ridge Scout", "Creature - Scout", cls.trigger_text, power="2", toughness="4"),
+            card("Mud Beacon", "Creature - Ooze", "Dredge 2",
+                 power="1", toughness="4", keywords=["Dredge"]),
+        ]}), encoding="utf-8")
+        path = directory / "ridge-scout.sqlite3"
+        build_fixture_database([source], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Ridge scout", [
+            DeckEntry("Ridge Guide", 1, "commander"), DeckEntry("Ridge Stone", 30),
+        ], ["Ridge Guide"])
+
+    def test_settled_draw_threshold_keeps_order_and_rejects_changed_scope(self):
+        record = self.db.lookup("Ridge Scout")
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("damage.dealt.self", node.event)
+        self.assertEqual(["draw", "apply_if_public_condition"], [e["op"] for e in node.effects])
+        alternate = node.effects[1]
+        self.assertEqual(6, alternate["condition"]["amount"])
+        for text in (self.trigger_text.replace("your graveyard", "an opponent's graveyard"),
+                     self.trigger_text.replace("discard a card", "discard two cards")):
+            invalid = compile_oracle_card(replace(record, oracle_text=text), capability_registry=self.registry)
+            self.assertNotEqual("exact", invalid.status)
+
+    def test_settled_draw_threshold_crosses_after_native_replacement_and_replays(self):
+        for replace_draw in (False, True):
+            with self.subTest(replace_draw=replace_draw):
+                game = self.session(38237701+int(replace_draw))
+                attacker = self.add(game.engine, "Ridge Scout")
+                dredger = self.add(game.engine, "Mud Beacon", zone="graveyard")
+                for index in range(5):
+                    self.add(game.engine, "Ridge Stone", zone="graveyard", ref=f"ridge-grave-{index}")
+                self.add(game.engine, "Ridge Stone", seat="C", zone="graveyard", ref="ridge-foreign-grave")
+                spare = self.add(game.engine, "Ridge Stone", zone="hand", ref="ridge-private-spare")
+                self.assert_closed(game, attacker)
+                self.assert_closed(game, dredger)
+                self.prepare(game, mana={})
+                self.checkpoint(game)
+                top_before = game.state.players["A"].zones["library"][-2:]
+                self.attack(game, [(attacker, "B")])
+                self.until(game, lambda s: bool(s.state.stack))
+                initial = self.resolve(game)
+                self.assertEqual(("draw.replacement", ["A"]), (initial.kind, initial.actors))
+                self.assertEqual(6, len(game.state.players["A"].zones["graveyard"]))
+                command = {"action_id": "choose", "choice": dredger.ref if replace_draw else "draw"}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:C", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                if replace_draw:
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("hand", game.state.cards[dredger.object_id].zone)
+                    self.assertTrue(all(game.state.cards[key].zone == "graveyard" for key in top_before))
+                    self.assertEqual("hand", game.state.cards[spare.object_id].zone)
+                else:
+                    pending = self.resolve(game)
+                    self.assertIsNotNone(pending)
+                    self.assertEqual(["A"], pending.actors)
+                    self.assertEqual("hand", game.state.cards[top_before[-1]].zone)
+                    self.assertEqual("graveyard", game.state.cards[dredger.object_id].zone)
+                    for player in "BCD":
+                        self.assertNotIn(spare.ref, json.dumps(game.packet(f"pilot:{player}", full=True)))
+                    command = {"action_id": "choose", "cards": [spare.ref]}
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": []}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                    accepted = game.act("pilot:A", command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[spare.object_id].zone)
+                self.assertEqual(7, len(game.state.players["A"].zones["graveyard"]))
+                self.replay(game, load=True)

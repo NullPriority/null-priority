@@ -9,7 +9,10 @@ from .combat_damage_library_exile import (
 )
 from .defending_player_library_exile import DEFENDING_PLAYER_EXILE_COUNT, DEFENDING_PLAYER_EXILE_VERSION
 from .fractional_quantity_model import HalfQuantitySpec
-from .opponent_library_top_model import OPPONENT_HALF_TOP_EXILE_VERSION, OPPONENT_TOP_EXILE_VERSION
+from .opponent_library_top_model import (
+    BOUNDED_OPPONENT_TOP_PLAY_COUNT, BOUNDED_OPPONENT_TOP_PLAY_VERSION, OPPONENT_HALF_TOP_EXILE_VERSION,
+    OPPONENT_TOP_EXILE_VERSION,
+)
 from .land_entry_library_exile_model import LAND_ENTRY_TOP_EXILE_COUNT, LAND_ENTRY_TOP_EXILE_VERSION
 
 
@@ -20,9 +23,15 @@ SPAWN_SETTLEMENT_IMPULSE_VERSION = 13
 POWER_COUNTED_IMPULSE_VERSION = 14
 UPKEEP_EXILE_TYPE_TOKENS_VERSION = 15
 LOYALTY_REMOVAL_IMPULSE_VERSION = 16
+CONTROLLED_NONCOMBAT_IMPULSE_VERSION = 17
+SOURCE_SUPERSEDING_TOP_EXILE_VERSION = 19
+SOURCE_SUPERSEDING_PLAY_FIELD = "source_superseding_play"
+SOURCE_SUPERSEDING_PLAY_OPERATION = "grant_source_superseding_exile_play"
+SOURCE_SUPERSEDING_PLAY_CAPABILITY = "casting.permission.source_superseding_exile_play"
 REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS = frozenset({
-    UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION,
+    UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION, CONTROLLED_NONCOMBAT_IMPULSE_VERSION,
 })
+CONTROLLED_NONCOMBAT_EXILE_INCARNATION = "controlled_noncombat_impulse_incarnation"
 LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD = "loyalty_removed_impulse_exile_incarnation"
 POWER_COUNTED_IMPULSE_INCARNATION_FIELD = "power_counted_impulse_exile_incarnation"
 SPAWN_IMPULSE_INCARNATION_FIELD = "spawn_impulse_exile_incarnation"
@@ -30,11 +39,19 @@ IMPULSE_ACCESS_DECLARED_COUNT_CAPABILITY = "zone.impulse_access.declared_count"
 IMPULSE_ACCESS_NEXT_END_STEP_CAPABILITY = "zone.impulse_access.next_end_step"
 
 
+def impulse_access_replacement_selections_are_legal(version) -> bool:
+    return type(version) is int and (
+        version == BOUNDED_OPPONENT_TOP_PLAY_VERSION or version in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
+    )
+
+
 def impulse_access_count_is_legal(count, version) -> bool:
     if type(count) is not int or type(version) is not int:
         return False
     if version in {IMPULSE_ACCESS_DECLARED_COUNT_VERSION, OPPONENT_HALF_TOP_EXILE_VERSION, POWER_COUNTED_IMPULSE_VERSION}:
         return count >= 0
+    if version == BOUNDED_OPPONENT_TOP_PLAY_VERSION:
+        return count == BOUNDED_OPPONENT_TOP_PLAY_COUNT
     if version == OPPONENT_TOP_EXILE_VERSION:
         return count == 1
     if version == DEFENDING_PLAYER_EXILE_VERSION:
@@ -51,8 +68,10 @@ def impulse_access_count_is_legal(count, version) -> bool:
         return count == 3
     if version == UPKEEP_EXILE_TYPE_TOKENS_VERSION:
         return count == 2
-    if version == LOYALTY_REMOVAL_IMPULSE_VERSION:
+    if version in {LOYALTY_REMOVAL_IMPULSE_VERSION, CONTROLLED_NONCOMBAT_IMPULSE_VERSION}:
         return count > 0
+    if version == SOURCE_SUPERSEDING_TOP_EXILE_VERSION:
+        return count == 1
     return version == 1 and 1 <= count <= 10
 
 
@@ -153,8 +172,13 @@ def impulse_access_play_policy_is_legal(actor, supplier, duration, version):
     if version == POWER_COUNTED_IMPULSE_VERSION:
         return actor == supplier and duration is ImpulseAccessDuration.NEXT_END_STEP
     if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
-                   SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION}:
+                   SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION,
+                   CONTROLLED_NONCOMBAT_IMPULSE_VERSION}:
         return actor == supplier and duration is ImpulseAccessDuration.END_OF_TURN
+    if version == BOUNDED_OPPONENT_TOP_PLAY_VERSION:
+        return actor != supplier and duration is ImpulseAccessDuration.END_OF_NEXT_TURN
+    if type(version) is int and version == SOURCE_SUPERSEDING_TOP_EXILE_VERSION:
+        return actor == supplier and duration is None
     if version == OPPONENT_TOP_EXILE_VERSION:
         return actor != supplier and (duration is None or duration is ImpulseAccessDuration.END_OF_TURN)
     if version in {DEFENDING_PLAYER_EXILE_VERSION, OPPONENT_HALF_TOP_EXILE_VERSION, LAND_ENTRY_TOP_EXILE_VERSION}:

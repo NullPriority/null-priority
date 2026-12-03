@@ -107,16 +107,8 @@ def apply_opponent_library_exile_play(host, effect, *, actor, operation, reason)
         if card.owner != occurrence.library_owner:
             raise GameRuleError("Opponent-library permission lost its original library owner")
         exiled.append(card)
-    player = host.state.players[actor]
     for card in exiled:
-        card.annotations[PLAY_PERMISSIONS_FIELD] = {
-            **_existing_permissions(card),
-            actor: {
-                "schema_version": 1,
-                "logical_object_id": card.logical_object_id,
-                "expires_at_turns_begun": player.turns_begun + 1,
-            },
-        }
+        grant_bounded_opponent_play(host, card, actor)
     public = tuple(card for card in exiled if not card.face_down)
     if public:
         host._log(
@@ -128,9 +120,13 @@ def apply_opponent_library_exile_play(host, effect, *, actor, operation, reason)
 
 
 def grant_chosen_bounded_opponent_play(host, card, actor):
+    grant_bounded_opponent_play(host, card, actor, color_only=True)
+
+
+def grant_bounded_opponent_play(host, card, actor, *, color_only=False):
     card.annotations[PLAY_PERMISSIONS_FIELD] = {
         **_existing_permissions(card),
-        actor: {"schema_version": 2, "logical_object_id": card.logical_object_id,
+        actor: {"schema_version": 2 if color_only else 1, "logical_object_id": card.logical_object_id,
                 "expires_at_turns_begun": host.state.players[actor].turns_begun + 1},
     }
 

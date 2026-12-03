@@ -108,6 +108,12 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
         )
         return (SCHEDULED_PLAYER_CAPABILITY, *required) if required else ()
+    from . import opponent_upkeep_sacrifice_damage
+
+    if any(opponent_upkeep_sacrifice_damage.uses_instruction(effect) for effect in effects):
+        return opponent_upkeep_sacrifice_damage.node_dependencies(
+            effects[0], target_schema, mechanic_ids,
+        ) if len(effects) == 1 else ()
     from .scheduled_life_return import is_scheduled_life_return, scheduled_life_return_node_dependencies
     if any(is_scheduled_life_return(effect) for effect in effects):
         return scheduled_life_return_node_dependencies(effects[0], target_schema, mechanic_ids) if len(effects) == 1 else ()
@@ -265,6 +271,15 @@ def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
         return required
     from .upkeep_hand_differences import upkeep_hand_difference_program_dependencies
     if required:=upkeep_hand_difference_program_dependencies(program):return required
+    from . import opponent_upkeep_sacrifice_damage
+
+    upkeep = next((effect for effect in program.effects if opponent_upkeep_sacrifice_damage.uses_instruction(effect)), None)
+    if upkeep is not None:
+        return opponent_upkeep_sacrifice_damage.program_dependencies(program, upkeep)
+    from .opponent_upkeep_life_counter import upkeep_counter_runtime_dependencies
+
+    if required := upkeep_counter_runtime_dependencies(program):
+        return required
     if SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage:
         return ()
     if scheduled_player_result_step(program) is None or not is_closed_scheduled_player_program(program):

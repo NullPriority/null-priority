@@ -8,6 +8,7 @@ from ..errors import GameRuleError
 from ..model import StackItem
 from ..reflexive_trigger_model import (
     BOUND_REFLEXIVE_PROGRAM_VERSIONS, REFLEXIVE_PAID_CREATURE_CONTEXT, ReflexiveTriggerProgram,
+    uses_bound_rolled_creature_counters,
 )
 from ..replacement.immutable import FrozenMap
 from ..trigger_processing import enqueue_trigger_batch
@@ -81,7 +82,10 @@ def resolving_reflexive_source(host, parent, consequence):
     """Use the resolving spell entity or the original battlefield source's locked facts."""
     from ..target_source import BOUND_TARGETING_SOURCE_VERSION, TARGETING_SOURCE_CONTEXT, capture_targeting_source
 
-    if parent.kind in {'triggered_ability', 'activated_ability'}:
+    rolled_copy = parent.kind == "triggered_ability_copy" and any(
+        uses_bound_rolled_creature_counters(effect) for effect in consequence.effects
+    )
+    if parent.kind in {'triggered_ability', 'activated_ability'} or rolled_copy:
         source_id = parent.source_object_id
         return source_id, _bound_reflexive_context(parent, consequence, source_id)
     source = host.state.cards.get(parent.card_object_id)
@@ -132,6 +136,13 @@ def dynamic_reflexive_effects(host, item):
     from .quest_counter_reflexive import CONTEXT, quest_reflexive_resolution_allowed
 
     effects = list(item.context.get("dynamic_effects") or [])
+    if any(uses_bound_rolled_creature_counters(effect) for effect in effects):
+        from .rolled_graveyard_reanimation import resolved_rolled_creature_counter_effects
+
+        try:
+            return resolved_rolled_creature_counter_effects(item, effects)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     if "reflexive_other_permanent_color" in item.context and not _controls_other_permanent_of_color(
         host, item.controller, item.context.get("source_logical_object_id"),
         item.context["reflexive_other_permanent_color"],

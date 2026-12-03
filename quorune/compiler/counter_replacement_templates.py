@@ -28,6 +28,7 @@ class CounterReplacementTarget:
     target_controller_relation: str
     target_types_all: tuple[str, ...] = ()
     target_types_any: tuple[str, ...] = ()
+    exclude_source: bool = False
 
 
 _TARGETS = {
@@ -120,6 +121,7 @@ def _descriptor(
             ),
             "target_types_all": list(target.target_types_all),
             "target_types_any": list(target.target_types_any),
+            **({"exclude_source": True} if target.exclude_source else {}),
         },
         "modification": {
             "multiplier": multiplier,
@@ -208,7 +210,14 @@ def static_counter_quantity_replacement_handler(
         if capability_profile not in _SINGLE_SEAT_TEAM_PROFILES or normalized != _TEAM_COUNTER_INCREMENT:
             return None
         target_text = "a permanent you control"
-    target = _TARGETS.get(target_text)
+    if target_text == "another creature you control":
+        if (match["counters"].casefold(), match["quantity"].casefold()) != ("+1/+1 counters", "that many plus one"):
+            return None
+        target = CounterReplacementTarget(
+            ("permanent",), "source_controller", ("creature",), exclude_source=True,
+        )
+    else:
+        target = _TARGETS.get(target_text)
     if target is None:
         return None
     descriptor = _descriptor(

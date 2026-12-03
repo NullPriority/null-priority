@@ -1,9 +1,158 @@
 from __future__ import annotations
 
+from dataclasses import replace
+import json
+from pathlib import Path
+import tempfile
 import unittest
+
+from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.carddb import CardDatabase
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
+from scripts.build_test_database import build_fixture_database
 from test_public_query_effect_amounts import query_amount_record
+
+
+_THRESHOLD_DRAW_OBSERVER = "Cliffchart Ledger"
+_THRESHOLD_DRAW_TEXT = "Whenever a source you control deals five or more damage to a player, draw one card."
+_THRESHOLD_DAMAGE_SPELL = "Silt Flare"
+_THRESHOLD_DAMAGE_SOURCE = "Copper Fumer"
+_THRESHOLD_DAMAGE_BOUNCE = "Unmoor the Bracket"
+_THRESHOLD_DAMAGE_SHIELD = "Fold the Wind"
+
+
+class CommittedDamageThresholdDrawTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_test_database import _card_payload
+        from test_bound_effect_programs import record
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "committed-damage-threshold.json"
+        data = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        pick = {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}
+        cards = [row for row in data["cards"] if row["name"] in pick]
+        for i, (name, rules, type_line) in enumerate((
+            (_THRESHOLD_DRAW_OBSERVER, _THRESHOLD_DRAW_TEXT, "Enchantment"),
+            (_THRESHOLD_DAMAGE_SPELL, "Silt Flare deals 5 damage to any target.", "Instant"),
+            (_THRESHOLD_DAMAGE_SOURCE, "{T}: This artifact deals 5 damage to any target.", "Artifact"),
+            (_THRESHOLD_DAMAGE_BOUNCE, "Return target artifact to its owner's hand.", "Instant"),
+            (_THRESHOLD_DAMAGE_SHIELD, "Prevent the next 2 damage that would be dealt to any target this turn.", "Instant"),
+        )):
+            cards.append(_card_payload(replace(
+                record(rules, type_line), name=name, oracle_id=f"00000000-0000-4000-8000-{299810 + i:012}",
+                mana_cost="{0}", mana_value=0,
+            )))
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        database = folder / "committed-damage-threshold.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Committed damage threshold", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_exact_player_threshold_keeps_old_combat_token_scope_and_no_grouping(self):
+        card = self.db.lookup(_THRESHOLD_DRAW_OBSERVER)
+        def compile_text(text):
+            return compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry,
+                                       capability_profile="commander_review")
+        ir = compile_text(_THRESHOLD_DRAW_TEXT)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("damage.dealt", node.event)
+        self.assertEqual({"all": [
+            {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+            {"field": "target_kind", "op": "eq", "value": "player"},
+            {"field": "amount", "op": "gte", "value": 5},
+        ]}, node.event_condition)
+        self.assertEqual(({"op": "draw", "player": "$controller", "count": 1, "private": True},), node.effects)
+        self.assertNotIn("one_or_more_event_batch", node.runtime_coverage)
+        self.assertIn("current_ability_fragment_required", node.runtime_coverage)
+        old = compile_text("Whenever a creature token you control deals combat damage to a player, draw a card.")
+        self.assertEqual("exact", old.status, old.material_residuals)
+        previous, = old.faces[0].nodes
+        fields = {condition["field"]: condition["value"] for condition in previous.event_condition["all"]}
+        self.assertIs(fields["combat"], True)
+        self.assertTrue(any("token" in key for key in fields))
+        self.assertNotIn("amount", fields)
+        for before, after in (("five", "four"), ("a player", "an opponent"), ("you control", "an opponent controls")):
+            with self.subTest(after=after):
+                self.assertNotEqual("exact", compile_text(_THRESHOLD_DRAW_TEXT.replace(before, after)).status)
+
+    def test_departed_noncombat_source_retains_its_original_controller_and_replays(self):
+        game = self.session(299820)
+        observer = self.add(game.engine, _THRESHOLD_DRAW_OBSERVER)
+        source = self.add(game.engine, _THRESHOLD_DAMAGE_SOURCE)
+        source.owner = "B"
+        bounce = self.add(game.engine, _THRESHOLD_DAMAGE_BOUNCE, zone="hand", seat="B")
+        for card in (observer, source, bounce):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        starting = source.logical_object_id
+        old_hand = len(game.state.players["A"].zones["hand"])
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
+        result = game.act("pilot:A", {"action_id": activation["id"], "targets": ["C"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        current = game.state.cards[source.object_id]
+        self.assertEqual(("hand", "B"), (current.zone, current.controller))
+        self.assertNotEqual(starting, current.logical_object_id)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        observed, = [item for item in game.state.stack if item.source_object_id == observer.object_id]
+        self.assertEqual(("A", "C", "player", 5, 5, False),
+                         (observed.context["source_controller"], observed.context["player"],
+                          observed.context["target_kind"], observed.context["amount"],
+                          observed.context["assigned_amount"], observed.context["combat"]))
+        self.assertEqual(35, game.state.players["C"].life)
+        self.assertEqual(old_hand, len(game.state.players["A"].zones["hand"]))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(old_hand + 1, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_actual_amount_foreign_source_permanent_and_own_player_scope(self):
+        for index, (mode, caster, target) in enumerate((
+            ("prevented", "A", "B"), ("foreign", "B", "C"),
+            ("permanent", "A", None), ("self_player", "A", "A"),
+        )):
+            with self.subTest(mode=mode):
+                game = self.session(299830 + index)
+                observer = self.add(game.engine, _THRESHOLD_DRAW_OBSERVER)
+                spell = self.add(game.engine, _THRESHOLD_DAMAGE_SPELL, zone="hand", seat=caster)
+                shield = self.add(game.engine, _THRESHOLD_DAMAGE_SHIELD, zone="hand")
+                body = self.add(game.engine, "Generic Bound Body", seat="B")
+                self.assert_closed(game, observer)
+                self.assert_closed(game, spell)
+                self.assert_closed(game, shield)
+                self.prepare(game)
+                self.checkpoint(game)
+                if mode == "prevented":
+                    self.cast_for(game, "A", shield, ["B"])
+                    self.assertIsNone(self.resolve(game))
+                self.cast_for(game, caster, spell, [target or body.ref])
+                before = len(game.state.players["A"].zones["hand"])
+                self.resolve_top(game)
+                self.assertEqual(int(mode == "self_player"), self.trigger_count(game, observer))
+                if mode == "prevented":
+                    self.assertEqual(37, game.state.players["B"].life)
+                if mode == "foreign":
+                    self.assertEqual(35, game.state.players["C"].life)
+                if mode == "permanent":
+                    self.assertEqual(5, game.state.cards[body.object_id].marked_damage)
+                if mode == "self_player":
+                    self.assertEqual(35, game.state.players["A"].life)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before + int(mode == "self_player"), len(game.state.players["A"].zones["hand"]))
+                self.replay(game, load=True)
 
 
 class SourceDamageDeathCompilerTests(unittest.TestCase):

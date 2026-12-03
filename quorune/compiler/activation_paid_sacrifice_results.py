@@ -34,6 +34,12 @@ from .controller_top_exile_activation import controller_top_exile_activation, co
 from .loyalty_spell_results import fixed_loyalty_spell_result, fixed_loyalty_spell_result_gate
 
 
+_SCOPED_PAID_CREATURE_DRAW = re.compile(
+    r"Draw X cards, where X is that creature['’]s (?P<stat>power|toughness)\.",
+    re.IGNORECASE,
+)
+
+
 def fixed_loyalty_discard_round_result(ability, text, *, public_timing):
     from ..rules.repeated_apnap_payment import (
         FIXED_DISCARD_MECHANIC, fixed_discard_round_effect, is_plain_loyalty_removal,
@@ -247,11 +253,11 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
         effect, schema = commander_lifelink_instruction()
         return ("paid-commander-lifelink-v1", (effect,), schema,
                 (TEMPORARY_QUOTED_GRANT_MECHANIC, "lifelink", "cr-115-targets", "cr-611-continuous-effects"))
-    from .impulse_access_templates import shuffled_top_free_play_activation
+    from .impulse_access_templates import top_library_play_activation
     from .opponent_library_exile_templates import draw_then_opponent_top_exile_template
 
-    if shuffled_play := shuffled_top_free_play_activation(ability, text, public_timing=public_timing):
-        return shuffled_play
+    if top_play := top_library_play_activation(ability, text, source_name=source_name, public_timing=public_timing):
+        return top_play
 
     from ..rules.noted_mana import is_noted_mana_charge_ability, noted_mana_charge_effect
 
@@ -349,14 +355,17 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
     from .bounded_hand_cast_templates import counter_artifact_hand_cast_template
     from .depleted_pilot_tokens import depleted_pilot_token_result
     from ..rules.linked_entry_vehicle_copy import compile_result as compile_linked_entry_vehicle_copy
+    from .captured_counter_keyword_mode import captured_creature_set_activation_result
 
     return (reviewed_target_artifact_animation(text) or depleted_pilot_token_result(text)
         or compile_linked_entry_vehicle_copy(ability, text, public_timing=public_timing)
+        or captured_creature_set_activation_result(ability, text, public_timing=public_timing)
         or counter_artifact_hand_cast_template(text, source_name=source_name)
         or once_discard_graveyard_creature_template(ability, text)
         or _copy_activation_result(ability, source_name=source_name, text=text, public_timing=public_timing)
         or chosen_temporary_keyword_removal_template(ability, text=text, source_name=source_name)
         or source_sacrifice_power_life_result(ability, text, public_timing=public_timing)
+        or source_inheritance_result(ability, text, source_name=source_name, public_timing=public_timing, compile_fixed=compile_fixed)
         or sacrificed_source_counter_token_result(ability, text, source_name=source_name, public_timing=public_timing)
         or activation_paid_sacrifice_result(ability, source_name=source_name,
                 text=text, compile_fixed=compile_fixed)
@@ -453,6 +462,18 @@ def activation_result_dependency_gate(**scope):
     from .target_artifact_animation import target_artifact_animation_gate
     from .bounded_hand_cast_templates import counter_artifact_hand_cast_activation_gate
     from .depleted_pilot_tokens import depleted_pilot_token_gate
+    from ..rules.qualified_mill_hand import CAPABILITY as QUALIFIED_MILL_HAND_CAPABILITY
+    from ..rules.qualified_mill_hand import MECHANIC as QUALIFIED_MILL_HAND_MECHANIC
+    from ..rules.qualified_mill_hand import qualified_mill_node_capabilities, supported_activation_price
+
+    if QUALIFIED_MILL_HAND_MECHANIC in scope["mechanics"]:
+        required = qualified_mill_node_capabilities(scope["effects"], scope["target_schema"])
+        if (not required or scope["active_zone"] != "battlefield" or
+                not supported_activation_price(scope["cost_schema"])):
+            return DependencyGate(blockers=(f"capability:{QUALIFIED_MILL_HAND_CAPABILITY}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
+    from .captured_counter_keyword_mode import captured_creature_set_activation_gate
     from ..rules.linked_entry_vehicle_copy import CAPABILITY as LINKED_VEHICLE_COPY, node_capabilities as vehicle_copy_capabilities, uses_instruction
 
     if any(uses_instruction(effect) for effect in scope["effects"]):
@@ -474,9 +495,12 @@ def activation_result_dependency_gate(**scope):
         return explicit_capabilities_gate(
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
-    for gate in (_additional_loyalty_use_gate, _equipment_unattach_protection_gate,
+    from .impulse_access_templates import source_superseding_exile_play_gate
+
+    for gate in (source_superseding_exile_play_gate, _additional_loyalty_use_gate, _equipment_unattach_protection_gate,
                  selected_untap_win_gate, target_artifact_animation_gate,
                  counter_artifact_hand_cast_activation_gate, depleted_pilot_token_gate,
+                 captured_creature_set_activation_gate,
                  _combat_damaged_controller_destruction_gate):
         if result := gate(**scope):
             return result
@@ -631,6 +655,7 @@ def _remaining_activation_dependency_gate(scope, explicit_capabilities_gate):
             or draw_source_owner_top_activation_gate(**scope) or linked_loyalty_activation_gate(**scope)
             or finite_damage_redirection_gate(**scope) or either_commander_return_gate(**scope)
             or source_sacrifice_power_life_gate(**scope)
+            or source_inheritance_gate(**scope)
             or sacrificed_source_counter_token_gate(**scope)
             or paid_damage_mana_value_gate(**scope)
             or target_death_return_activation_gate(**scope) or controlled_arrival_proliferate_activation_gate(**scope)
@@ -876,6 +901,47 @@ def paid_damage_mana_value_gate(*, capability_registry, capability_profile, **sc
     )
 
 
+def source_inheritance_result(ability, text, *, source_name, public_timing, compile_fixed):
+    from ..rules.activation.paid_characteristic_results import (
+        SOURCE_INHERITANCE_MECHANIC, SOURCE_INHERITANCE_TEMPLATE, source_inheritance_capabilities,
+        source_inheritance_instruction,
+    )
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+
+    found = re.fullmatch(
+        r"(?P<prefix>Target creature you control gains indestructible until end of turn[.]) "
+        r"Put (?P<counted>[^.]+?)['’]s counters on that creature and attach an Equipment that was attached to "
+        r"(?P<equipped>[^.]+?) to that creature[.]",
+        " ".join(text.split()), re.I,
+    )
+    if (found is None or ability.mana_ability or ability.sorcery_speed or ability.activation_conditions
+            or ability.zones != ("battlefield",)):
+        return None
+    if not all(source_self_permanent_type(found[key]) == "creature" or SourceReferenceSpec(source_name).matches(found[key])
+               for key in ("counted", "equipped")):
+        return None
+    _, prefix, target, mechanics = compile_fixed(found["prefix"])
+    effects = (*prefix, source_inheritance_instruction())
+    mechanics = (*mechanics, SOURCE_INHERITANCE_MECHANIC, "cr-122-counters", "cr-701-3-attach")
+    if not source_inheritance_capabilities(
+        effects=effects, target_schema=target, mechanics=mechanics, active_zone="battlefield",
+        cost_schema=activated_ability_cost(ability, public_timing=public_timing),
+    ):
+        return None
+    return SOURCE_INHERITANCE_TEMPLATE, effects, target, mechanics
+
+
+def source_inheritance_gate(*, capability_registry, capability_profile, **scope):
+    from ..rules.activation.paid_characteristic_results import SOURCE_INHERITANCE_MECHANIC, source_inheritance_capabilities
+
+    if SOURCE_INHERITANCE_MECHANIC not in scope["mechanics"]:
+        return None
+    required = source_inheritance_capabilities(**scope)
+    if not required:
+        return DependencyGate(blockers=(f"mechanic:{SOURCE_INHERITANCE_MECHANIC}",))
+    return explicit_capabilities_gate(required, capability_registry=capability_registry, capability_profile=capability_profile)
+
+
 def sacrificed_source_counter_token_result(ability, text, *, source_name, public_timing):
     body = re.fullmatch(
         r"Create a 2/2 green Spider creature token with reach for each counter on (?P<source>.+?)[.]",
@@ -1007,6 +1073,9 @@ def activation_paid_sacrifice_result(ability, *, source_name, text, compile_fixe
         text, cost_schema=cost, compile_fixed=compile_fixed, activation=True, source_name=source_name,
     ):
         return conditioned
+    if draw := _SCOPED_PAID_CREATURE_DRAW.fullmatch(text.strip()):
+        # The selected sacrifice above supplies the singular referent for this result.
+        text = f"Draw X cards, where X is the sacrificed creature's {draw['stat']}."
     compiled = _paid_sacrifice_stat_template(text, source_name=source_name, compile_fixed=compile_fixed)
     if compiled is None:
         return None

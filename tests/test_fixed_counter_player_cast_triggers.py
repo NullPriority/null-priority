@@ -3901,5 +3901,133 @@ class QualifiedSacrificeRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(session, load=True)
 
 
+class CreatureCastMembershipRecoveryTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Kiln Ledger"
+    source_text = "Whenever you cast a creature spell with mana value 1, 3, or 8, draw a card."
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from tempfile import TemporaryDirectory
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+
+        def card(number, name, type_line, mana_cost, mana_value, text=""):
+            row = {
+                "oracle_id": f"d6dd0d18-f2fc-4616-918b-1fd12c851{number:03d}",
+                "name": name, "type_line": type_line, "mana_cost": mana_cost, "cmc": mana_value,
+                "oracle_text": text, "layout": "normal", "legalities": {"commander": "legal"},
+            }
+            if "Creature" in type_line:
+                row.update(power="2", toughness="2")
+            return row
+
+        records = [
+            card(1, cls.source_name, "Artifact", "{2}", 2, cls.source_text),
+            card(2, "Slate Surveyor", "Legendary Creature — Dwarf", "{2}", 2),
+            card(3, "Studio Plains", "Basic Land — Plains", "", 0, "{T}: Add {W}."),
+            card(4, "Pocket Diver", "Creature — Dwarf", "{1}", 1),
+            card(5, "Trestle Diver", "Creature — Dwarf", "{2}", 2),
+            card(6, "Gauge Diver", "Creature — Dwarf", "{X}{1}", 1),
+            card(7, "Transit Chime", "Artifact", "{3}", 3),
+            card(8, "Ridge Diver", "Creature — Dwarf", "{8}", 8),
+        ]
+        fixture = folder / "kiln-membership.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": records, "rulings": []}), encoding="utf-8")
+        db_path = folder / "kiln-membership.sqlite3"
+        build_fixture_database([fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original membership", [
+            DeckEntry("Slate Surveyor", 1, "commander"), DeckEntry("Studio Plains", 30),
+        ], ["Slate Surveyor"])
+
+    def test_original_fixed_membership_compiles_and_rejects_unsealed_cast_predicates(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.spell_cast_predicates import fixed_spell_cast_binding_spec
+        from quorune.rules.spell_cast_events import spell_cast_mana_value_choices
+
+        record = self.db.lookup(self.source_name, fuzzy=False)
+        compiled = compile_oracle_card(record, capability_registry=self.registry)
+        self.assertEqual("exact", compiled.status)
+        self.assertFalse(compiled.material_residuals)
+        spec = fixed_spell_cast_binding_spec(self.source_text)
+        condition = spec.subject.event_condition
+        self.assertEqual({"field": "mana_value", "op": "in", "value": [1, 3, 8]}, condition["all"][-1])
+        for values in ((1, 1, 8), (8, 3, 1), (True, 3, 8), (1, 3, 100)):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                spell_cast_mana_value_choices(values)
+
+        game = self.session(231900)
+        source = self.add(game.engine, self.source_name)
+        self.assert_closed(game, source)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        for bad_condition in (
+            {"all": [*condition["all"][:2], {"field": "mana_value", "op": "in", "value": [1, 1, 8]}]},
+            {"all": [condition["all"][0], {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                     condition["all"][2]]},
+            {"all": [*condition["all"], {"field": "player", "op": "eq", "value": "A"}]},
+        ):
+            with self.subTest(condition=bad_condition):
+                changed = replace(program, event_condition=bad_condition)
+                binding = bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                        profile="commander_review")
+                self.assertFalse(binding["strict"], binding)
+
+    def test_original_missing_membership_compiler_branch_is_killed(self):
+        record = self.db.lookup(self.source_name, fuzzy=False)
+
+        def check():
+            compiled = compile_oracle_card(record, capability_registry=self.registry)
+            self.assertEqual("exact", compiled.status)
+
+        check()
+        with patch("quorune.compiler.spell_cast_predicates._creature_spell_mana_value_choices_binding",
+                   return_value=None), self.assertRaises(AssertionError):
+            check()
+
+    def test_original_cast_membership_draws_privately_and_replays(self):
+        import json
+
+        def scene(name, seat, mana, seed):
+            game = self.session(seed)
+            source = self.add(game.engine, self.source_name)
+            spell = self.add(game.engine, name, seat=seat, zone="hand")
+            secret = self.add(game.engine, "Studio Plains", zone="library", ref="sealed-membership-draw")
+            game.state.players["A"].zones["library"].remove(secret.object_id)
+            game.state.players["A"].zones["library"].append(secret.object_id)
+            self.assert_closed(game, source)
+            self.prepare(game, actor=seat, active=seat, mana={"C": mana})
+            self.checkpoint(game)
+            return game, source, spell, secret
+
+        examples = (
+            ("Pocket Diver", "A", 1, None, True),
+            ("Gauge Diver", "A", 3, 2, True),
+            ("Ridge Diver", "A", 8, None, True),
+            ("Trestle Diver", "A", 2, None, False),
+            ("Transit Chime", "A", 3, None, False),
+            ("Pocket Diver", "B", 1, None, False),
+        )
+        for index, (name, seat, mana, x, expected) in enumerate(examples):
+            with self.subTest(name=name, seat=seat):
+                game, source, spell, secret = scene(name, seat, mana, 231910 + index)
+                if x is None:
+                    self.cast_for(game, seat, spell)
+                else:
+                    result = game.act("pilot:" + seat, {"action_id": "cast:" + spell.ref, "x": x, "pay": "auto"})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual(x, game.state.stack[0].x_value)
+                self.assertEqual(int(expected), self.trigger_count(game, source))
+                if expected:
+                    game = self.replay(game, load=True)
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[secret.object_id].zone)
+                    for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        self.assertNotIn(secret.ref, json.dumps(game.packet(viewer, full=True)))
+                    self.replay(game, load=True)
+
+
 if __name__ == "__main__":
     unittest.main()

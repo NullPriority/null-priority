@@ -256,7 +256,7 @@ class ComponentResolutionTests(unittest.TestCase):
             rules.mkdir(parents=True)
             module = package / "witness.py"
             module.write_text("class First: pass\nclass Second: pass\n", encoding="utf-8")
-            absent = package.resolve() / "witness"
+            absent = package / "witness"
             checked_directories = []
             checked_files = []
             original_is_dir, original_is_file = Path.is_dir, Path.is_file

@@ -19,17 +19,19 @@ class AttachmentSourceReturnSpec:
     timing: str
     transformed: bool = False
     schema_version: int = 1
+    destination: str = 'battlefield'
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version != 1:
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2):
             raise ValueError('Unsupported attachment-source return version')
         if (type(self.graveyard_scope) is not str or type(self.timing) is not str
-                or type(self.transformed) is not bool) or (
-            self.graveyard_scope, self.timing, self.transformed
+                or type(self.destination) is not str or type(self.transformed) is not bool) or (
+            self.schema_version, self.graveyard_scope, self.timing, self.transformed, self.destination
         ) not in {
-            ('controller', 'immediate', False),
-            ('any', 'next_end_step', False),
-            ('any', 'immediate', True),
+            (1, 'controller', 'immediate', False, 'battlefield'),
+            (1, 'any', 'next_end_step', False, 'battlefield'),
+            (1, 'any', 'immediate', True, 'battlefield'),
+            (2, 'any', 'immediate', False, 'hand'),
         }:
             raise ValueError('Unrepresented attachment-source return instruction')
 
@@ -39,13 +41,15 @@ class AttachmentSourceReturnSpec:
             'graveyard_scope': self.graveyard_scope,
             'timing': self.timing,
             'transformed': self.transformed,
+            **({'destination': self.destination} if self.schema_version == 2 else {}),
         }
 
     @classmethod
     def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {
-            'schema_version', 'graveyard_scope', 'timing', 'transformed'
-        }:
+        required = {'schema_version', 'graveyard_scope', 'timing', 'transformed'}
+        if isinstance(value, Mapping) and value.get('schema_version') == 2:
+            required.add('destination')
+        if not isinstance(value, Mapping) or set(value) != required:
             raise ValueError('Attachment-source returns have a closed schema')
         return cls(**value)
 
@@ -60,8 +64,10 @@ class AttachmentSourceReturnSpec:
 
     @property
     def capabilities(self):
-        return tuple(sorted({CAPABILITY, 'attachment.reference.current_or_lki',
-            'zone.change.destination_replacement',
+        shared = {CAPABILITY, 'attachment.reference.current_or_lki', 'zone.change.destination_replacement'}
+        if self.destination == 'hand':
+            return tuple(sorted(shared))
+        return tuple(sorted({*shared,
             *({'permanent.transform.face_change'} if self.transformed else {'attachment.aura.simple_object'}),
             *({'trigger.delayed.fixed_object_action'} if self.timing == 'next_end_step' else set())}))
 
@@ -123,7 +129,7 @@ def validate_attachment_source_return(effect, *, compiled=False):
             raise ValueError('Compiled attachment-source return requires the original death occurrence')
     else:
         AttachmentDepartureSource.from_dict(effect['source'])
-        if '_aura_target_ref' in effect and (spec.transformed or
+        if '_aura_target_ref' in effect and (spec.transformed or spec.destination != 'battlefield' or
                 type(effect['_aura_target_ref']) is not str or not effect['_aura_target_ref']):
             raise ValueError('Aura entry choice is invalid for this return')
         selections = effect.get('_replacement_selections', ())
@@ -142,4 +148,6 @@ def compile_attachment_source_return_body(text):
         return AttachmentSourceReturnSpec('any', 'next_end_step')
     if body == 'return this card to the battlefield transformed under your control.':
         return AttachmentSourceReturnSpec('any', 'immediate', transformed=True)
+    if body.replace('’', "'") == "return this card to its owner's hand.":
+        return AttachmentSourceReturnSpec('any', 'immediate', schema_version=2, destination='hand')
     return None

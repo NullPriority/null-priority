@@ -11,7 +11,7 @@ from ..token_copy_recipient_model import (
 )
 from ..token_copy_recipes import (
     TOKEN_COPY_BATCH_CAPABILITY, TOKEN_COPY_BATCH_FIELD, TOKEN_COPY_BATCH_MECHANIC,
-    TokenCopyBatchSpec, TokenCopyRecipeError, TokenCopyRecipeSpec,
+    TokenCopyBatchKind, TokenCopyBatchSpec, TokenCopyRecipeError, TokenCopyRecipeSpec,
 )
 
 from ..ability_fragment_primitives import CrewPowerBonusSpec
@@ -102,9 +102,15 @@ def query_defined_token_stat_dependencies(
     )
     if any(sum(getattr(definition, f"define_{field}") for definition in definitions) != 1 for field in fields):
         raise FixedTokenProductionError("Star-valued token stats require one intrinsic definition per stat")
+    from ..characteristic_fragments import DEFINING_LIFE_SCOPES
+
+    life_dependency = ("quantity_expression.current_player_value",) if any(
+        definition.quantity.scope in DEFINING_LIFE_SCOPES for definition in definitions
+    ) else ()
     return (
         TYPED_TOKEN_ABILITY_CAPABILITY_ID,
         "continuous.characteristics.query_power_toughness_definition",
+        *life_dependency,
     )
 
 
@@ -134,14 +140,23 @@ def created_token_haste_closure(effect):
     from ..replacement.immutable import FrozenMap
     from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, CREATED_TOKEN_COMBAT_ATTACK_FIELD
 
-    if not isinstance(effect, Mapping) or type(effect.get(CREATED_TOKEN_HASTE_FIELD)) is not int:
-        raise ValueError("Created-token haste requires its explicit instruction version")
-    keywords = created_token_keyword_grant(effect[CREATED_TOKEN_HASTE_FIELD])
+    if not isinstance(effect, Mapping):
+        raise ValueError("Created-token followup requires a complete instruction")
+    haste = effect.get(CREATED_TOKEN_HASTE_FIELD)
     combat_attack = CREATED_TOKEN_COMBAT_ATTACK_FIELD in effect
-    if combat_attack and (type(effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD]) is not int
-                          or effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD] != 1
-                          or effect[CREATED_TOKEN_HASTE_FIELD] != 1 or effect.get("quantity") != 1):
-        raise ValueError("A current combat attack requires one fixed token and its haste grant")
+    if combat_attack and (
+        type(effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD]) is not int or effect.get("quantity") != 1
+        or (effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD] == 1 and (type(haste) is not int or haste != 1))
+        or (effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD] == 2 and CREATED_TOKEN_HASTE_FIELD in effect)
+        or effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD] not in {1, 2}
+    ):
+        raise ValueError("A current combat attack requires one fixed token and its exact independent haste form")
+    if type(haste) is int:
+        keywords = created_token_keyword_grant(haste)
+    elif not combat_attack or CREATED_TOKEN_HASTE_FIELD in effect:
+        raise ValueError("Created-token haste requires its explicit instruction version")
+    else:
+        keywords = ()
     base = {key: value for key, value in effect.items()
             if key not in {CREATED_TOKEN_HASTE_FIELD, CREATED_TOKEN_COMBAT_ATTACK_FIELD}}
     if not fixed_token_effect_shape_is_closed(base) or (
@@ -156,7 +171,8 @@ def created_token_haste_closure(effect):
     combat_requirements = (
         (CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, "combat.declaration.typed_components") if combat_attack else ()
     )
-    return (*required, capability, "continuous.resolution.fixed_keyword_zone_object", *combat_requirements), mechanics
+    haste_requirements = (capability, "continuous.resolution.fixed_keyword_zone_object") if keywords else ()
+    return (*required, *haste_requirements, *combat_requirements), mechanics
 
 
 FIXED_VEHICLE_TOKEN_MECHANIC = "fixed-vehicle-token"
@@ -225,7 +241,9 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
 
         return linked_exile_owner_token_payload_dependencies(value)
 
-    if isinstance(value, Mapping) and CREATED_TOKEN_HASTE_FIELD in value:
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
+
+    if isinstance(value, Mapping) and {CREATED_TOKEN_HASTE_FIELD, CREATED_TOKEN_COMBAT_ATTACK_FIELD} & value.keys():
         if "token_cleanup" in value:
             from .created_token_cleanup_shapes import created_token_cleanup_closure
 
@@ -624,8 +642,11 @@ def _fixed_creature_effect_closure(
             mechanics.update(fragment.mechanics)
             typed_ability_fragment = True
         elif isinstance(fragment, QueryCharacteristicModifierSpec):
+            from ..characteristic_fragments import characteristic_quantity_capabilities
+
             typed_ability_definition = True
             capabilities.add("continuous.characteristics.query_count_modifier")
+            capabilities.update(characteristic_quantity_capabilities(fragment.quantity.to_dict()))
             typed_ability_fragment = True
         elif isinstance(fragment, CrewPowerBonusSpec):
             typed_ability_definition = True
@@ -701,6 +722,17 @@ def _fixed_token_effect_closure(
     from .fixed_basic_land_token import fixed_basic_land_token_closure
 
     return fixed_basic_land_token_closure(effect) or _fixed_creature_effect_closure(effect)
+
+
+def attached_player_vanilla_token_is_closed(effect: Mapping[str, Any]) -> bool:
+    if not fixed_token_effect_shape_is_closed(effect) or effect["quantity"] != 1 or "tapped" in effect:
+        return False
+    characteristics = effect["characteristics"]
+    if (set(characteristics) != {"type_line", "colors", "power", "toughness", TOKEN_LITERAL_NAME_VERSION_FIELD}
+            or any(not str(characteristics[field]).isdigit() for field in ("power", "toughness"))
+            or not str(characteristics["type_line"]).startswith("Token Creature ")):
+        return False
+    return _fixed_creature_effect_closure(effect) == (("token.creation.fixed_definition",), {_TOKEN_MECHANIC})
 
 
 def _fixed_copy_token_capabilities(
@@ -1019,8 +1051,9 @@ def _fixed_token_definition_node_capabilities(
     """Validate one ordinary token definition and any selected creator."""
     from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD
     from ..reflexive_trigger_model import TOKEN_CREATION_REFLEXIVE_FIELD
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
 
-    if CREATED_TOKEN_HASTE_FIELD in effect:
+    if {CREATED_TOKEN_HASTE_FIELD, CREATED_TOKEN_COMBAT_ATTACK_FIELD} & effect.keys():
         if target_schema is not None:
             return ()
         try:
@@ -1100,6 +1133,105 @@ def _copy_batch_capabilities(effect, target_schema, mechanics):
     if not required <= mechanics or spec.target_schema != thaw_value(target_schema):
         return ()
     return spec.capability_dependencies
+
+
+def uses_controller_creature_token_copy(effect):
+    descriptor = effect.get(TOKEN_COPY_BATCH_FIELD)
+    return (
+        isinstance(descriptor, Mapping)
+        and descriptor.get("kind") == TokenCopyBatchKind.CONTROLLER_CREATURE_TOKENS.value
+    )
+
+
+def controller_creature_token_copy_activation_has_closed_catalog(ability):
+    return (
+        ability.zones == ("battlefield",)
+        and ability.target_schema is None
+        and not ability.mana_ability
+        and not any((ability.activation_conditions, ability.sorcery_speed, ability.activation_grantor,
+                     ability.generic_reduction_per_legendary_creature, ability.forecast, ability.reconfigure))
+    )
+
+
+def controller_creature_token_copy_activation_has_closed_price(cost):
+    from ..activation_mana_cost import ActivationManaCostOption
+    from ..compiler.activated_costs import plain_tap_activation_price_is_closed
+    from ..replacement.immutable import thaw_value
+    from ..util import mana_cost_to_vector
+
+    if not isinstance(cost, Mapping):
+        return False
+    if type(cost.get("text")) is not str or not cost["text"].strip():
+        return False
+    normalized = dict(thaw_value(cost))
+    free_mana, _ = mana_cost_to_vector(None)
+    mana = normalized.pop("mana", None)
+    options = normalized.pop("mana_cost_options", None)
+    if (not isinstance(mana, Mapping) or set(mana) != set(free_mana)
+            or any(type(value) is not int or value < 0 for value in mana.values())):
+        return False
+    if not plain_tap_activation_price_is_closed({**normalized, "mana": free_mana, "text": "{T}"}):
+        return False
+    if options is None:
+        return "mana_cost_options" not in cost and sum(mana.values()) > 0
+    if not isinstance(options, (list, tuple)) or len(options) < 2:
+        return False
+    try:
+        prices = tuple(ActivationManaCostOption.from_dict(option) for option in options)
+    except (TypeError, ValueError):
+        return False
+    return (
+        len({sum(price.requirements.values()) for price in prices}) == 1
+        and len({price.requirements for price in prices}) == len(prices)
+        and all(
+            price.option_id == f"complex-{index}"
+            and not price.life_payment and not price.snow_payment
+            and price.requirements["GENERIC"] == mana["GENERIC"]
+            and price.requirements["C"] == mana["C"]
+            and sum(price.requirements.values()) > sum(mana.values())
+            and all(price.requirements[key] >= count for key, count in mana.items())
+            for index, price in enumerate(prices, start=1)
+        )
+    )
+
+
+def controller_creature_token_copy_activation_node_capabilities(
+    effects, *, target_schema, active_zone, cost_schema, mechanics,
+):
+    if (active_zone != "battlefield" or target_schema is not None or len(effects) != 1
+            or not uses_controller_creature_token_copy(effects[0])
+            or not controller_creature_token_copy_activation_has_closed_price(cost_schema)):
+        raise TokenCopyRecipeError("Creature-token copy batch requires one ordinary paid battlefield activation")
+    required = _copy_batch_capabilities(effects[0], target_schema, set(mechanics))
+    if not required:
+        raise TokenCopyRecipeError("Creature-token copy batch requires its complete unmodified model query")
+    return required
+
+
+def controller_creature_token_copy_activation_dependencies(program):
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..replacement.immutable import thaw_value
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+    from .effect_shape_walkers import nested_effects
+
+    if not any(uses_controller_creature_token_copy(effect) for effect in nested_effects(
+        (program.effects, program.handlers),
+    )):
+        return ()
+    if (program.event != "activate" or program.event_condition is not None or len(program.handlers) != 1
+            or program.provenance.get("granted_only") is True or program.destination is not None
+            or program.trigger_limit is not None or program.requires_arbiter):
+        raise TokenCopyRecipeError("Creature-token copy batch requires its original paid activation catalog")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    price = activated_ability_cost(ability)
+    if (not controller_creature_token_copy_activation_has_closed_catalog(ability)
+            or ability.builtin_semantic_key != program.key
+            or price != thaw_value(program.cost_schema)):
+        raise TokenCopyRecipeError("Creature-token copy batch price differs from its original activation catalog")
+    return controller_creature_token_copy_activation_node_capabilities(
+        program.effects, target_schema=program.target_schema, active_zone=program.active_zone,
+        cost_schema=price, mechanics=program.coverage,
+    )
 
 
 def chosen_entry_token_copy_program_dependencies(program):
@@ -1183,16 +1315,19 @@ def fixed_token_creation_node_capabilities(
     attacking = attacking_token_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if attacking:
         return attacking
-    from .attack_batches import attacking_opponent_token_effects_are_closed, ATTACKING_OPPONENT_TOKEN_CAPABILITY
-    if target_schema is None and attacking_opponent_token_effects_are_closed(effects):
+    from .attack_batches import attacking_opponent_token_pair_capability
+    if target_schema is None and (pair_capability := attacking_opponent_token_pair_capability(effects)):
         required = _fixed_token_definition_node_capabilities(effects[0], None, set(mechanic_ids))
-        return (*required, ATTACKING_OPPONENT_TOKEN_CAPABILITY) if required else ()
+        return (*required, pair_capability) if required else ()
     if len(effects) != 1:
         return ()
     effect = effects[0]
     mechanics = set(mechanic_ids)
     from .owner_departure_tokens import OWNER_DEPARTURE_TOKEN_FIELD, owner_departure_token_node_capabilities
+    from .event_player_result_shapes import ENTRY_CONTROLLER_TOKEN_FIELD, entry_controller_token_node_capabilities
 
+    if ENTRY_CONTROLLER_TOKEN_FIELD in effect:
+        return entry_controller_token_node_capabilities(effects, target_schema, mechanics)
     if OWNER_DEPARTURE_TOKEN_FIELD in effect:
         return owner_departure_token_node_capabilities(effects, target_schema)
     if TOKEN_COPY_BATCH_FIELD in effect:
@@ -1228,6 +1363,10 @@ def fixed_token_creation_node_capabilities(
             return ()
         return _fixed_delayed_token_capabilities(effect, mechanics)
     if effect.get("copy_spec") is not None:
+        from .cast_history_token_copy import FIELD as CAST_HISTORY_COPY_FIELD, copy_history_capabilities
+
+        if CAST_HISTORY_COPY_FIELD in effect:
+            return copy_history_capabilities(effect, target_schema)
         return _copy_recipe_capabilities(effect, target_schema, mechanics)
     if effect.get("copy_of") is not None:
         capabilities = _fixed_copy_token_capabilities(
@@ -1421,16 +1560,19 @@ def token_creation_component_mechanics(effects, parent_mechanics):
         return parent_mechanics
     if "target" in effect and "cr-115-targets" in parent_mechanics:
         mechanics.add("cr-115-targets")
-    if (effect.get('op') == 'create_token'
-            and isinstance(characteristics, Mapping) and characteristics.get('ability_fragments')):
+    has_ability_fragments = isinstance(characteristics, Mapping) and characteristics.get('ability_fragments')
+    named_declared = "fixed-named-token" in parent_mechanics
+    if effect.get('op') == 'create_token' and (has_ability_fragments or named_declared):
         closure = _fixed_token_effect_closure(effect)
-        if closure is not None:
+        if closure is not None and has_ability_fragments:
             # A validated definition supplies canonical names for numeric keywords.
             mechanics = set(closure[1]) - {TYPED_TOKEN_ABILITY_MECHANIC_ID}
             if "target" in effect and "cr-115-targets" in parent_mechanics:
                 mechanics.add("cr-115-targets")
             if TYPED_TOKEN_ABILITY_MECHANIC_ID in parent_mechanics and TYPED_TOKEN_ABILITY_CAPABILITY_ID in closure[0]:
                 mechanics.add(TYPED_TOKEN_ABILITY_MECHANIC_ID)
+        elif closure is not None and "fixed-named-token" in closure[1]:
+            mechanics.add("fixed-named-token")
     try:
         if effect.get('op') == 'choose_fixed_attacking_token_destinations':
             from .attacking_token_results import attacking_token_result_closure, ATTACKING_TOKEN_MECHANIC

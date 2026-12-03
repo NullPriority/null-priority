@@ -10,6 +10,39 @@ from test_granted_skulk import record
 
 
 class DealtDamageRecipientTests(unittest.TestCase):
+    def test_immediate_destruction_requires_the_same_owned_combat_recipient(self):
+        from quorune.damage_recipient_model import DAMAGE_PERMANENT_CAPABILITY, DAMAGE_PERMANENT_OBJECT
+        from quorune.rules.damage_permanent_recipients import (
+            DAMAGED_CREATURE_DESTROY_TEMPLATE, damage_permanent_runtime_dependencies,
+        )
+
+        text = "When this creature deals combat damage to a creature, destroy that creature."
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(record(text, "Creature — Elk"), capability_registry=registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(({"op": "destroy", "card": DAMAGE_PERMANENT_OBJECT},), node.effects)
+        self.assertIsNone(node.target_schema)
+        required = {DAMAGE_PERMANENT_CAPABILITY, "trigger.event.normalized_damage", "permanent.destroy.effect"}
+        self.assertLessEqual(required, set(node.capability_dependencies))
+        program = dict(event=node.event, active_zone=node.active_zone, target_schema=None,
+                       effects=node.effects, coverage=node.mechanics, event_condition=node.event_condition,
+                       cost_schema=None, handlers=())
+        self.assertLessEqual(required, set(damage_permanent_runtime_dependencies(SimpleNamespace(**program))))
+        without_combat = {"all": [term for term in node.event_condition["all"] if term.get("field") != "combat"]}
+        for change in ({"event_condition": without_combat}, {"event": "damage.received"},
+                       {"target_schema": {"count": 1}}, {"cost_schema": {}}, {"handlers": ({},)},
+                       {"effects": ({**node.effects[0], "regeneration_prohibited": True},)}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                damage_permanent_runtime_dependencies(SimpleNamespace(**{**program, **change}))
+        for changed in (text.replace("combat damage", "damage"),
+                        text.replace("this creature", "a creature you control"),
+                        text.replace("destroy that creature", "destroy target creature")):
+            with self.subTest(changed=changed):
+                other = compile_oracle_card(record(changed, "Creature — Elk"), capability_registry=registry)
+                self.assertFalse(any(node.template_id == DAMAGED_CREATURE_DESTROY_TEMPLATE
+                                     for face in other.faces for node in face.nodes))
+
     def test_self_damage_head_does_not_follow_a_returned_source_with_the_same_reference(self):
         from quorune.trigger_discovery import semantic_event_condition_matches
         registry=load_default_capability_registry()

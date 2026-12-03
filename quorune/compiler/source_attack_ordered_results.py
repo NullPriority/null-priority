@@ -10,10 +10,13 @@ _TOKEN_THEN_DAMAGE = re.compile(
 
 
 def source_attack_declaration_results(binding, body, *, card_name):
+    from .attacking_card_entry_templates import attacking_hand_entry_return_result
     from .fixed_public_action_event_bindings import player_attack_threshold_result
     from .fixed_resolution_mana import player_attack_combat_mana_result, source_attack_turn_retained_mana_result
     from .tap_attack_result_templates import tap_attack_result_template
 
+    if attacking_entry_return := attacking_hand_entry_return_result(binding, body):
+        return attacking_entry_return, True
     if attack_payment := tap_attack_result_template(binding, body, card_name=card_name):
         return attack_payment, True
     if threshold := player_attack_threshold_result(binding, body, card_name=card_name):

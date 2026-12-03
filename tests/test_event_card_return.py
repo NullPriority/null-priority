@@ -962,3 +962,142 @@ class OpponentSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         ):
             self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
                                                          profile="commander_review")["strict"])
+
+
+class CounteredDepartureRecoveryTests(InheritedNativeFixture, unittest.TestCase):
+    watcher_name = "Hollow Observatory"
+    departing_name = "Cairn Pathfinder"
+    removal_name = "Break the Span"
+    watcher_rules = (
+        "Whenever a creature you don't control with a -1/-1 counter dies, "
+        "you may return it to the battlefield under your control."
+    )
+
+    start = OpponentSacrificeReturnTests.start
+    submit = OpponentSacrificeReturnTests.submit
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        home = Path(cls.temporary.name)
+        cards = []
+        for sequence, (name, kind, rules) in enumerate((
+            ("Eastern Compass", "Legendary Creature", ""),
+            ("Cloudlit Clearing", "Basic Land — Plains", ""),
+            (cls.watcher_name, "Enchantment", cls.watcher_rules),
+            (cls.departing_name, "Creature — Scout", ""),
+            (cls.removal_name, "Instant", "Destroy target creature."),
+        ), 1):
+            row = {
+                "oracle_id": f"14bb5ac8-7788-4d78-a275-fd6bc3aaa{sequence:03d}",
+                "name": name, "type_line": kind, "oracle_text": rules,
+                "cmc": 0, "mana_cost": "" if "Land" in kind else "{0}",
+                "layout": "normal", "legalities": {"commander": "legal"},
+                "colors": [], "color_identity": [], "keywords": [],
+            }
+            if "Creature" in kind:
+                row.update(power="3", toughness="4")
+            if "Land" in kind:
+                row["produced_mana"] = ["W"]
+            cards.append(row)
+        fixture_path = home / "original-countered-departure.json"
+        fixture_path.write_text(
+            json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8",
+        )
+        database = home / "original-countered-departure.sqlite3"
+        build_fixture_database(fixture_path, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = DeckEntry("Eastern Compass", 1, "commander")
+        cls.deck = DeckDefinition(
+            "Original countered departure", [commander, DeckEntry("Cloudlit Clearing", 30)], [commander.name],
+        )
+
+    def _departure(self, *, controller="B", counter="-1/-1", token=False):
+        from quorune.rules.sacrifice_battlefield_return import COUNTERED_DEATH_FIELD, GRAVEYARD_ARRIVALS
+
+        game = self.session(99570219)
+        engine = game.engine
+        watcher = self.add(engine, self.watcher_name, ref="watcher")
+        self.assert_closed(game, watcher)
+        if token:
+            token_ref, = engine.create_token(controller, name="Pier Watch Token", characteristics={
+                "type_line": "Token Creature — Scout", "power": "3", "toughness": "4", "colors": [],
+            })
+            body, = (card for card in game.state.cards.values() if card.ref == token_ref)
+        else:
+            body = self.add(engine, self.departing_name, seat="C", ref="pathfinder")
+            engine.change_control(body.object_id, controller, reason="Prepare original custody witness")
+        if counter is not None:
+            body.counters[counter] = 1
+        removal = self.add(engine, self.removal_name, seat="B", zone="hand", ref="break-span")
+        self.assert_closed(game, removal)
+        self.start(game, actor="B", active="B")
+        self.cast_for(game, "B", removal, [body.ref])
+        self.resolve_top(game)
+        triggers = [item for item in game.state.stack if item.source_object_id == watcher.object_id]
+        qualifies = controller != "A" and counter == "-1/-1"
+        self.assertEqual(int(qualifies), len(triggers), "The departure must use the locked controller and counter.")
+        if qualifies:
+            context = triggers[0].context
+            self.assertEqual(controller, context["previous_controller"])
+            self.assertIs(True, context[COUNTERED_DEATH_FIELD])
+            expected = [] if token else [body.object_id]
+            self.assertEqual(expected, [row["object_id"] for row in context[GRAVEYARD_ARRIVALS]])
+        return game, body.object_id
+
+    def test_countered_departure_uses_previous_controller_and_original_graveyard_card(self):
+        for choice in ("apply", "decline"):
+            with self.subTest(choice=choice):
+                game, body = self._departure()
+                self.assertIn(body, game.state.players["C"].zones["graveyard"])
+                decision = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                payload = {"action_id": "choose", "choice": choice}
+                self.submit(game, "B", payload, accepted=False)
+                restored = self.replay(game, load=True)
+                self.submit(restored, "A", payload)
+                self.assertIsNone(self.resolve(restored))
+                returned = restored.state.cards[body]
+                expected = ("battlefield", "C", "A") if choice == "apply" else ("graveyard", "C", "C")
+                self.assertEqual(expected, (returned.zone, returned.owner, returned.controller))
+                self.assertFalse(returned.counters)
+                self.replay(restored)
+
+    def test_countered_departure_rejects_own_or_wrong_counter_and_tokens_supply_no_option(self):
+        for controller, counter, token in (("A", "-1/-1", False), ("B", None, False),
+                                           ("B", "+1/+1", False), ("B", "-1/-1", True)):
+            with self.subTest(controller=controller, counter=counter, token=token):
+                game, _ = self._departure(controller=controller, counter=counter, token=token)
+                self.assertIsNone(self.resolve(game))
+                self.replay(game)
+
+    def test_countered_departure_fails_closed_without_authenticated_condition(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.sacrifice_battlefield_return import COUNTERED_DEATH_CAPABILITY
+
+        game = self.session(99570220)
+        source = self.add(game.engine, self.watcher_name, ref="strict-watcher")
+        program, = (row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if COUNTERED_DEATH_CAPABILITY in row.capability_dependencies)
+        changed = replace(program, event_condition=program.event_condition["all"][0])
+        self.assertFalse(bind_semantic_program_runtime(
+            changed, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+
+    def test_countered_departure_capture_mutant_is_killed(self):
+        from quorune.rules import sacrifice_battlefield_return
+
+        capture = sacrifice_battlefield_return.capture_countered_death_arrival
+
+        def drop_counter(host, context, occurrence, parts):
+            captured = capture(host, context, occurrence, parts)
+            return {**captured, sacrifice_battlefield_return.COUNTERED_DEATH_FIELD: False}
+
+        with mock.patch.object(sacrifice_battlefield_return, "capture_countered_death_arrival", drop_counter):
+            with self.assertRaisesRegex(AssertionError, "locked controller and counter"):
+                self._departure()

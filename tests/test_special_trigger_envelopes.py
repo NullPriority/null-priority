@@ -2,9 +2,9 @@
 from copy import deepcopy
 from dataclasses import replace
 import json,unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from common import ROOT
-from raw_semantic_program import raw_semantic_program
 from test_qualified_zone_event_queries import query_record
 import special_trigger_fixture as fixtures
 from quorune.oracle_ir import compile_oracle_card
@@ -21,7 +21,7 @@ class SpecialTriggerCompilerTests(unittest.TestCase):
             self.assertTrue({'trigger.effect.fixed_event','trigger.placement.apnap',owner}<=set(ir.faces[0].nodes[0].capability_dependencies))
         effect={'op':'manifest_card','player':'$controller','mode':'top'};mechanics=('manifest','cr-701-manifest','fixed-typed-event-effect-trigger','cr-603-handling-triggered-abilities','trigger-event-normalized-zone-change')
         for change in ({'mode':'unknown'},{'player':'B'},{'extra':1}):self.assertEqual((),capability_dependencies_for_node(effects=({**effect,**change},),target_schema=None,mechanic_ids=mechanics))
-        program = raw_semantic_program(
+        program = SimpleNamespace(
             event='resolve',
             event_condition=None,
             effects=(effect,),

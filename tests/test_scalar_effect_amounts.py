@@ -9,6 +9,7 @@ Negative ordinary effect amounts become zero before the result's printed sign.
 Unavailable rules information remains unsupported, rather than guessed zero.
 """
 
+import json
 import unittest
 from types import SimpleNamespace
 from copy import deepcopy
@@ -27,6 +28,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import register_generated_programs
 from scripts.build_test_database import build_fixture_database
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 import test_linked_exile_return as action_helpers
 import test_bound_effect_programs as bound_actions
 import test_resolution_public_conditions as combat_actions
@@ -1656,3 +1658,133 @@ class GraveyardTargetManaValueCompilerTests(unittest.TestCase):
         spec=GraveyardTargetManaValueSpecTests().spec()
         effect={'op':'draw','player':'$controller','count':spec.to_dict()}
         self.assertIsNone(scalar_amount_shape_context((effect,),{SCALAR_AMOUNT_MECHANIC}))
+
+
+class CommittedCastSpellColorCounterTests(InheritedNativeFixture, unittest.TestCase):
+    TEXT = "Whenever you cast a spell, put one charge counter on this creature for each of that spell's colors."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        definitions = (
+            ("Brine Steward", "Legendary Creature — Scout", "", []),
+            ("Silt Haven", "Basic Land — Plains", "", []),
+            ("Strata Collector", "Creature — Scout", cls.TEXT, []),
+            ("Prismatic Echo", "Instant", "You gain 2 life.", ["U", "R", "G"]),
+            ("Glass Note", "Instant", "You gain 1 life.", []),
+            ("Shelter the Stack", "Instant", "Counter target spell.", []),
+        )
+        cards = []
+        for index, (name, type_line, text, colors) in enumerate(definitions, 1):
+            row = {
+                "oracle_id": f"00000000-0000-4000-8000-0000003506{index:02}",
+                "name": name, "type_line": type_line, "oracle_text": text, "keywords": [],
+                "mana_cost": "{0}", "cmc": 0, "colors": colors, "legalities": {"commander": "legal"},
+            }
+            if "Creature" in type_line:
+                row.update(power="2", toughness="4")
+            cards.append(row)
+        fixture = directory / "cast-colors.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        database = directory / "cast-colors.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Strata probes", [DeckEntry("Brine Steward", 1, "commander"), DeckEntry("Silt Haven", 30)],
+            ["Brine Steward"],
+        )
+
+    def test_committed_cast_color_counter_rejects_wrong_occurrence_and_dependency(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.cast_event_amounts import (
+            CAST_COLOR_COUNT_CAPABILITY, cast_color_count_runtime_dependencies, committed_cast_spell_color_count,
+        )
+
+        game = self.session(350601)
+        observer = self.add(game.engine, "Strata Collector")
+        self.assert_closed(game, observer)
+        program, = game.engine.semantics.programs_for_oracle(observer.oracle_id)
+        self.assertIn(CAST_COLOR_COUNT_CAPABILITY, cast_color_count_runtime_dependencies(program))
+        remaining = tuple(cap for cap in program.capability_dependencies if cap != CAST_COLOR_COUNT_CAPABILITY)
+        changed = replace(program, capability_dependencies=remaining,
+                          capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
+        reports = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+        self.assertIn(f"capability:undeclared_runtime_dependency:{CAST_COLOR_COUNT_CAPABILITY}", reports["blockers"])
+        with self.assertRaises(ValueError):
+            cast_color_count_runtime_dependencies(replace(program, event_condition=None))
+        original = {
+            "event": "spell.cast", "schema_version": 7, "card": "Q", "object_id": "q", "logical_object_id": "q@2",
+            "stack": "S1", "player": "A", "controller": "A", "to": "stack", "colors": ["U", "G"],
+        }
+        sample = SimpleNamespace(kind="triggered_ability", controller="A", context=original)
+        self.assertEqual(2, committed_cast_spell_color_count(sample))
+        with self.assertRaises(PublicQueryAmountError):
+            committed_cast_spell_color_count(SimpleNamespace(
+                kind="triggered_ability", controller="B", context=original,
+            ))
+        self.assertEqual(2, committed_cast_spell_color_count(SimpleNamespace(
+            kind="triggered_ability", controller="B", context={**original, "copied_from_stack": "S2"},
+        )))
+        for change in ({"event": "spell.copy"}, {"schema_version": 1}, {"colors": None},
+                       {"colors": ["G", "G"]}, {"colors": ["G", "U"]}, {"logical_object_id": ""}):
+            with self.subTest(change=change), self.assertRaises(PublicQueryAmountError):
+                committed_cast_spell_color_count(SimpleNamespace(
+                    kind="triggered_ability", controller="A", context={**original, **change},
+                ))
+
+    def _arranged_scene(self, seed):
+        session = self.session(seed)
+        observer = self.add(session.engine, "Strata Collector")
+        multicolor = self.add(session.engine, "Prismatic Echo", zone="hand", ref="private-owned-cast")
+        foreign = self.add(session.engine, "Prismatic Echo", seat="B", zone="hand")
+        colorless = self.add(session.engine, "Glass Note", zone="hand")
+        response = self.add(session.engine, "Shelter the Stack", seat="B", zone="hand")
+        self.assert_closed(session, observer)
+        self.prepare(session)
+        self.checkpoint(session)
+        return session, observer, multicolor, foreign, colorless, response
+
+    def test_committed_cast_color_counter_uses_sealed_effective_not_paid_colors_in_replay(self):
+        from quorune.semantic_runtime.intents import CopyStackItemIntent
+        from quorune.semantic_runtime.stack_execution import execute_stack_copy
+
+        game, observer, spell, foreign, colorless, response = self._arranged_scene(350602)
+        self.cast(game, "B", foreign)
+        self.assertEqual(0, self.trigger_count(game, observer))
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "A", colorless)
+        self.assertEqual(1, self.trigger_count(game, observer))
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[observer.object_id].counters)
+        self.cast(game, "A", spell)
+        original, = (item for item in game.state.stack if item.card_object_id == spell.object_id)
+        trigger, = (item for item in game.state.stack if item.kind == "triggered_ability")
+        self.assertEqual(("U", "R", "G"), tuple(trigger.context["colors"]))
+        self.assertEqual(0, trigger.context["mana_spent_total"])
+        from quorune.cast_event_amounts import committed_cast_spell_color_count
+        self.assertEqual(3, committed_cast_spell_color_count(trigger))
+        self.assertEqual(original.ref, trigger.context["stack"])
+        game = self.replay(game, load=True)
+        copied_ref = execute_stack_copy(game.engine, CopyStackItemIntent(
+            actor="A", controller="A", target_stack_ref=original.ref,
+            targets=(), target_groups={}, reason="Prepared copy-only occurrence",
+        ))
+        self.assertIsNotNone(copied_ref)
+        self.assertEqual(1, self.trigger_count(game, observer))
+        self.checkpoint(game)
+        self.cast(game, "B", response, [original.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual({"charge": 3}, game.state.cards[observer.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_committed_cast_color_counter_fixed_and_paid_mana_substitution_mutant_is_killed(self):
+        game, observer, spell, _, _, _ = self._arranged_scene(350603)
+        self.cast(game, "A", spell)
+        with mock.patch("quorune.cast_event_amounts.committed_cast_spell_color_count", return_value=0):
+            self.assertIsNone(self.resolve(game))
+        self.assertNotEqual({"charge": 3}, game.state.cards[observer.object_id].counters)
+        self.assertFalse(game.state.cards[observer.object_id].counters)

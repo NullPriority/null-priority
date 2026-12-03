@@ -26,6 +26,10 @@ def fixed_payment_result_capabilities(*,effects:Sequence[Mapping[str,Any]],targe
     from .fixed_controller_effect_shapes import fixed_controller_effect_sequence_node_capabilities,fixed_counter_controller_effect_sequence_node_capabilities
     mechanics=set(mechanic_ids)-{FIXED_EFFECT_PAYMENT_MECHANIC}
     if len(effects)==1:
+        from .paid_entrant_subtype_counters import entrant_subtype_counter_capabilities, uses_paid_entrant_subtype_counters
+
+        if uses_paid_entrant_subtype_counters(effects[0]):
+            return entrant_subtype_counter_capabilities(effects[0], target_schema, mechanics)
         from ..fixed_top_exile import CHOSEN_IMPULSE_SCOPE, FIXED_TOP_EXILE_OPERATION
 
         if (effects[0].get("op"), effects[0].get("scope")) == (FIXED_TOP_EXILE_OPERATION, CHOSEN_IMPULSE_SCOPE):
@@ -180,7 +184,13 @@ def fixed_payment_event_player_runtime_dependencies(program):
     required.update(life_gain_life_draw_program_dependencies(program))
     equipped = equipped_death_life_draw_program_dependencies(program)
     required.update(equipped)
-    required.update(spell_caster_sacrifice_payment_program_dependencies(program))
+    from . import opponent_upkeep_sacrifice_damage
+
+    upkeep = next((effect for effect in program.effects if opponent_upkeep_sacrifice_damage.uses_instruction(effect)), None)
+    if upkeep is not None:
+        required.update(opponent_upkeep_sacrifice_damage.program_dependencies(program, upkeep))
+    else:
+        required.update(spell_caster_sacrifice_payment_program_dependencies(program))
     from .optional_sacrifice_stats import optional_sacrifice_stat_program_dependencies
     required.update(optional_sacrifice_stat_program_dependencies(program))
     from .fractional_life_payment import fractional_life_payment_program_dependencies
@@ -208,6 +218,9 @@ def fixed_payment_event_player_runtime_dependencies(program):
             if uses_entry_discard_exile(value):
                 required.update(entry_discard_exile_program_dependencies(program, value))
                 return
+            if opponent_upkeep_sacrifice_damage.uses_instruction(value):
+                required.update(opponent_upkeep_sacrifice_damage.program_dependencies(program, value))
+                return
             if uses_entry_player_counter_payment(value):
                 required.update(entry_player_counter_payment_dependencies(program, value))
                 return
@@ -220,6 +233,11 @@ def fixed_payment_event_player_runtime_dependencies(program):
             if value.get('op')==OPTIONAL_MANA_PAYMENT_OPERATION and value.get('schema_version')==2:
                 payment=value.get('payment')
                 if not isinstance(payment,Mapping):raise ValueError('Fixed payment descriptor is unavailable')
+                from .paid_entrant_subtype_counters import (
+                    paid_entrant_subtype_counter_child, validate_paid_entrant_subtype_counter_program,
+                )
+                if paid_entrant_subtype_counter_child(value) is not None:
+                    validate_paid_entrant_subtype_counter_program(program, value)
                 refs=references(value.get('effects',())) | references(value.get('declined_effects',()))
                 if (refs or is_targeted_life_decline_effect(value)
                         or payment.get('kind') in ('source_sacrifice', HYBRID_RESOLUTION_PAYMENT_KIND, RETURN_PAYMENT_KIND)):
@@ -299,6 +317,10 @@ def fixed_effect_payment_node_capabilities(*,effects:Sequence[Mapping[str,Any]],
         is_entry_player_counter_payment, uses_entry_player_counter_payment,
     )
 
+    from . import opponent_upkeep_sacrifice_damage
+
+    if opponent_upkeep_sacrifice_damage.uses_instruction(wrapper):
+        return opponent_upkeep_sacrifice_damage.node_dependencies(wrapper, target_schema, mechanics)
     if uses_entry_player_counter_payment(wrapper):
         if (target_schema is not None or ENTRY_PLAYER_COUNTER_PAYMENT_MECHANIC not in mechanics
                 or not is_entry_player_counter_payment(wrapper)):

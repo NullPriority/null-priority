@@ -423,7 +423,10 @@ def event_outcome_runtime_dependencies(program):
     if dependencies := library_reveal_round_program_dependencies(program):
         return dependencies
     from .airbend import airbend_creature_set_program_dependencies
-    if dependencies := airbend_creature_set_program_dependencies(program):
+    from .targeted_exile_token_results import owner_cast_exile_program_dependencies
+
+    if dependencies := (airbend_creature_set_program_dependencies(program)
+                        or owner_cast_exile_program_dependencies(program)):
         return dependencies
     from .attack_trigger_copy import program_dependencies as attack_copy_dependencies
 

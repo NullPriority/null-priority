@@ -157,6 +157,48 @@ class PublicQuantityBoundaryTests(unittest.TestCase):
                 with self.assertRaises(PublicQueryAmountError):
                     PublicQueryAmountSpec.from_dict(self.descriptor(negative=True, zone=zone))
 
+    def test_end_step_token_result_reads_only_committed_controller_creations(self):
+        from quorune.model import TurnHistory
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY, TOKEN_CREATION_FACT
+        from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+        from quorune.scalar_effect_amounts import resolve_scalar_effect_amount
+
+        material = (
+            "At the beginning of each end step, create X 0/2 blue Crab creature tokens, "
+            "where X is the number of tokens you created this turn."
+        )
+        registry = load_default_capability_registry()
+
+        def compile_material(text):
+            card = query_amount_record(text, suffix=687000021, type_line="Enchantment")
+            return compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+
+        result = compile_material(material)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        effect, = node.effects
+        self.assertEqual(("step.begin", "create_token", None), (node.event, effect["op"], node.target_schema))
+        self.assertIn(PUBLIC_HISTORY_QUERY_CAPABILITY, node.capability_dependencies)
+        amount = effect["quantity"]
+        self.assertEqual(
+            ScalarEffectAmountSpec(ScalarAmountOrigin.HISTORY, history_fact=TOKEN_CREATION_FACT).producer_identity,
+            ScalarEffectAmountSpec.from_dict(amount).producer_identity,
+        )
+        stats = {"tokens_created_by_turn": {"2": 8, "3": 2}}
+        state = SimpleNamespace(turn_sequence=3, turn_history=TurnHistory(turn_sequence=3), players={
+            "A": SimpleNamespace(stats=stats),
+            "B": SimpleNamespace(stats={"tokens_created_by_turn": {"3": 19}}),
+        })
+        host = SimpleNamespace(state=state)
+        item = SimpleNamespace(controller="A", ref="synthetic-stack", context={})
+        self.assertEqual(2, resolve_scalar_effect_amount(host, amount, item))
+        item.context.clear()
+        stats["tokens_created_by_turn"]["3"] = True
+        with self.assertRaises(PublicQueryAmountError):
+            resolve_scalar_effect_amount(host, amount, item)
+        self.assertNotEqual("exact", compile_material(material.replace("you created", "your opponents created")).status)
+
     def test_resolver_rejects_negative_keyword_even_for_known_empty_zone(self):
         host = SimpleNamespace(state=SimpleNamespace(
             players={"A": SimpleNamespace(zones={"battlefield": [], "graveyard": []})},
@@ -174,6 +216,45 @@ class PublicQuantityBoundaryTests(unittest.TestCase):
             with self.subTest(zone=zone):
                 value = self.descriptor(negative=False, zone=zone)
                 self.assertEqual(value, PublicQueryAmountSpec.from_dict(value).to_dict())
+
+
+class PublicEntryUnionAmountTests(unittest.TestCase):
+    def test_self_entry_counts_a_public_subtype_union_once_and_excludes_its_source(self):
+        from quorune.live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
+        from quorune.object_query_union import RECEIVER_UNION_CAPABILITY
+        from quorune.oracle_ir import compile_oracle_card
+
+        material = (
+            "When this creature enters, put two +1/+1 counters on it for each "
+            "other Rogue and/or Treasure you control."
+        )
+        registry = load_default_capability_registry()
+
+        def compile_material(text):
+            card = query_amount_record(text, suffix=687000019, type_line="Artifact Creature — Rogue Treasure")
+            return compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+
+        result = compile_material(material)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        effect, = node.effects
+        self.assertEqual(("permanent.enter.self", "place_counters", "$source.zone_object"),
+                         (node.event, effect["op"], effect["card"]))
+        self.assertIn(RECEIVER_UNION_CAPABILITY, node.capability_dependencies)
+        amount = PublicQueryAmountSpec.from_dict(effect["amount"])
+        self.assertEqual(2, amount.coefficient)
+        self.assertIsInstance(amount.quantity, LiveBattlefieldQuantitySpec)
+        self.assertTrue(amount.quantity.exclude_source)
+        self.assertEqual("source_controller", amount.quantity.controller_relation)
+        self.assertEqual((("rogue",), ("treasure",)), tuple(leaf.subtypes_all for leaf in amount.quantity.query.any_of))
+        self.assertEqual(("artifact",), amount.quantity.query.any_of[1].types_all)
+        for invalid in (
+            material.replace("Treasure", "cards in your hand"),
+            material.replace("on it", "on target creature"),
+            material.replace("enters", "attacks"),
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertNotEqual("exact", compile_material(invalid).status)
 
 
 class PublicQueryEffectAmountCompilerTests(unittest.TestCase):

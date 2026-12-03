@@ -50,7 +50,7 @@ def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechan
     )
 
 
-def fixed_typed_or_controlled_spell_counter_trigger_node(*, material_line, binding, **kwargs):
+def fixed_typed_or_controlled_spell_counter_trigger_node(*, material_line, binding, printed_source_is_aura=False, **kwargs):
     from .increment_nodes import paid_cast_power_counter_node
 
     match = _TRIGGER.fullmatch(material_line) if binding is None else None
@@ -62,4 +62,6 @@ def fixed_typed_or_controlled_spell_counter_trigger_node(*, material_line, bindi
         paid_transform = paid_noncreature_counter_transform_node(material_line=material_line, **kwargs)
         if paid_transform is not None:
             return paid_transform
-    return fixed_typed_event_effect_trigger_node(material_line=material_line, binding=binding, **kwargs)
+    return fixed_typed_event_effect_trigger_node(
+        material_line=material_line, binding=binding, printed_source_is_aura=printed_source_is_aura, **kwargs,
+    )

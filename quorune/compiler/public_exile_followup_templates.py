@@ -1,4 +1,4 @@
-"""Bind a following instruction to a committed public graveyard exile."""
+"""Bind a following instruction to a committed public exile."""
 from __future__ import annotations
 
 from . import regex_working_set as re
@@ -107,7 +107,41 @@ def _exile_land_search_compensation(text):
             ("fixed-public-zone-move", "fixed-public-zone-move-set", EXILE_LAND_SEARCH_MECHANIC))
 
 
+_INCUBATE_EXILED = re.compile(
+    r"(?P<move>Exile [^.]+\.) (?:Then )?incubate X, "
+    r"(?:where X is the number of|with X equal to the number of) creatures exiled this way\.",
+    re.IGNORECASE,
+)
+
+
+def _exile_incubate_template(text, *, compile_literal):
+    from ..incubate_model import INCUBATE_MECHANIC
+
+    match = _INCUBATE_EXILED.fullmatch(" ".join(text.split()))
+    if match is None:
+        return None
+    _, effects, target_schema, mechanics = compile_literal(match["move"])
+    if (
+        len(effects) != 1 or target_schema is not None
+        or effects[0].get("op") != "move_public_zone_set" or "followup" in effects[0]
+    ):
+        return None
+    followup = PublicExileFollowup.creature_exile_incubate()
+    try:
+        followup.validate_move(PublicZoneMoveSetSpec.from_dict(effects[0]["set"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (
+        "committed-creature-exile-incubate-v1",
+        ({**effects[0], "followup": followup.to_dict()},),
+        None,
+        (*mechanics, INCUBATE_MECHANIC, "cr-111-tokens"),
+    )
+
+
 def public_exile_followup_template(text: str, *, compile_literal):
+    if incubate := _exile_incubate_template(text, compile_literal=compile_literal):
+        return incubate
     if compensation := _exile_land_search_compensation(text):
         return compensation
     if attacking_search := attacking_creature_exile_search_template(text):

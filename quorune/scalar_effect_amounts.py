@@ -289,6 +289,8 @@ def _history_amount(host, item, fact):
     from .damage_turn_history import committed_damage_to_player_this_turn
     from .scalar_effect_amount_model import CONTROLLER_DAMAGE_RECEIVED_FACT, CONTROLLER_EXCESS_DRAWS_FACT
     from .other_spell_history_model import OTHER_CAST_MANA_VALUE_FACT
+    from .public_history_query_model import TOKEN_CREATION_FACT
+    from .turn_history import committed_token_count
 
     if fact == OTHER_CAST_MANA_VALUE_FACT:
         return _other_cast_spell_mana_value(host, item)
@@ -300,6 +302,11 @@ def _history_amount(host, item, fact):
     history = host.state.turn_history
     if history is None or history.schema_version != 1 or history.turn_sequence != host.state.turn_sequence:
         raise PublicQueryAmountError("Scalar turn history is unavailable")
+    if fact == TOKEN_CREATION_FACT:
+        amount = committed_token_count(host.state, item.controller)
+        if amount is None:
+            raise PublicQueryAmountError("Committed token creation count is unavailable")
+        return amount
     if fact == "cards_drawn":
         return drawn_this_turn(host, item.controller)
     if fact == CONTROLLER_EXCESS_DRAWS_FACT:
@@ -457,6 +464,9 @@ def resolve_scalar_effect_amount(host: ScalarAmountHost, value: Mapping[str, Any
         amount = _reflexive_paid_creature_power(item, spec)
     elif spec.origin is ScalarAmountOrigin.CAST_SPELL_MANA_VALUE:
         amount=cast_facts['mana_value']
+    elif spec.origin is ScalarAmountOrigin.CAST_SPELL_COLOR_COUNT:
+        from .cast_event_amounts import committed_cast_spell_color_count
+        amount = committed_cast_spell_color_count(item)
     elif spec.origin is ScalarAmountOrigin.CAST_MANA_COLOR_COUNT:
         from .mana_spent_amounts import resolve_spent_mana_color_amount
         amount = resolve_spent_mana_color_amount(item)

@@ -287,3 +287,148 @@ class DestroyOriginalControllerTokenTests(InheritedNativeFixture, unittest.TestC
             candidate = replace(original, faces=faces, oracle_text=original.oracle_text.replace(old, new))
             lowered = compile_oracle_card(candidate, capability_registry=self.registry, capability_profile=PROFILE)
             self.assertNotEqual("exact", lowered.status)
+
+
+class CommittedCreatureControllerLossTests(unittest.TestCase):
+    def test_compiles_only_the_complete_ordinary_destruction(self):
+        from dataclasses import replace
+
+        from quorune.card_programs import bind_card_program_runtime, compile_card_program
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.rules.destruction_result_model import DestructionFollowup
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+        from test_granted_skulk import record
+
+        text = ('Destroy all creatures. Each player loses life equal to the number of creatures '
+                'destroyed this way that they controlled.')
+        card = replace(record(text, 'Sorcery'), name='Ashen Reckoning')
+        registry = load_default_capability_registry()
+        options = {'capability_registry': registry, 'capability_profile': 'commander_review'}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIsNone(node.target_schema)
+        effect, = node.effects
+        followup = DestructionFollowup.from_destruction_effect(effect)
+        self.assertEqual(8, followup.schema_version)
+        self.assertEqual(('creature',), followup.scope.query.types_all)
+        binding = bind_card_program_runtime(compile_card_program(_NoRulingsDatabase(), card, trust_level='trusted', **options),
+                                            capability_registry=registry, profile='commander_review')
+        self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
+        with self.assertRaises(ValueError):
+            DestructionFollowup.from_destruction_effect({**effect, 'regeneration_prohibited': True})
+
+    def test_committed_controller_counts_form_one_batch_and_old_versions_roundtrip(self):
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.destruction_result_model import DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD, DestructionFollowup
+
+        followup = DestructionFollowup.destroyed_creature_controller_loss()
+        effect, = followup.from_committed_controllers(iter(('A', 'C', 'A')), actor='A', source_ref='source').effects
+        self.assertEqual(1, effect[DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD])
+        self.assertEqual([{'player': 'A', 'amount': 2}, {'player': 'C', 'amount': 1}], thaw_value(effect['shares']))
+        self.assertEqual((), followup.from_committed_controllers((), actor='A').effects)
+        for prior in (DestructionFollowup.affected_artifact_life(), DestructionFollowup.owned_creature_return()):
+            with self.subTest(version=prior.schema_version):
+                self.assertEqual(prior.to_dict(), DestructionFollowup.from_dict(prior.to_dict()).to_dict())
+
+    def test_native_exile_counts_prior_controllers_in_one_replayed_batch(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from quorune.carddb import CardDatabase
+        from quorune.engine import CommanderEngine, TURN_STEPS
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.projection import StateProjector
+        from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.semantics import SemanticRegistry
+        from quorune.session import CommanderSession
+        from quorune.turn_history_model import TurnHistory
+        from scripts.build_test_database import build_fixture_database
+
+        seats = ['A', 'B', 'C']
+        definitions = (
+            ('Ashen Reckoning', 'Sorcery', 'Destroy all creatures. Each player loses life equal to the number of '
+             'creatures destroyed this way that they controlled.', {}),
+            ('Grove Traveler', 'Creature — Scout', '', {'power': '1', 'toughness': '2'}),
+            ('Stone Courier', 'Creature — Soldier', 'Indestructible',
+             {'power': '1', 'toughness': '3', 'keywords': ['Indestructible']}),
+            ('Stillness Vault', 'Enchantment',
+             'If a card or token would be put into a graveyard from anywhere, exile it instead.', {}),
+        )
+        cards = [dict(oracle_id=f'00000000-aaaa-4000-8000-{10000 + index:012d}', name=name,
+                      type_line=kind, oracle_text=body, mana_cost='{0}', cmc=0, layout='normal',
+                      released_at='2026-01-01', legalities={'commander': 'legal'}, **extra)
+                 for index, (name, kind, body, extra) in enumerate(definitions)]
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = root / 'controller-loss.json'
+            fixture.write_text(json.dumps({'schema_version': 1, 'fixture_kind': 'public_exact-list_card_data',
+                                           'source': 'Original prior-controller destruction witness',
+                                           'cards': cards, 'rulings': []}), encoding='utf-8')
+            database = root / 'controller-loss.sqlite3'
+            build_fixture_database(fixture, database)
+            with CardDatabase(database) as db:
+                semantics = SemanticRegistry(include_builtin_packs=False)
+                registry = load_default_capability_registry()
+                register_generated_programs(db, semantics, tuple(db.iter_cards()), trust_level='provisional',
+                    promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+                    promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+                    capability_registry=registry, capability_profile='commander_review')
+                state = GameState(game_id='synthetic-destruction-loss-exile',
+                    config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+                    players={seat: PlayerState(seat, seat) for seat in seats}, cards={}, deck_names={},
+                    commander_oracle_ids={}, turn_order=seats, current_turn=TurnEntry('sweep-turn', 'A', False),
+                    last_normal_turn_player='A', turn_sequence=1, turn_history=TurnHistory(turn_sequence=1),
+                    started=True, active_player='A', phase='precombat_main', step='main',
+                    phase_index=TURN_STEPS.index(('precombat_main', 'main')))
+                host = CommanderEngine(db, state, semantics)
+
+                fixture_cards = {record.name: record for record in db.iter_cards()}
+
+                def add(name, ref, seat, zone='battlefield'):
+                    row = fixture_cards[name]
+                    card = CardInstance(object_id=ref + '-physical', ref=ref, oracle_id=row.oracle_id,
+                        printed_name=row.name, owner=seat, controller=seat, zone=zone,
+                        zone_timestamp=host._next_zone_timestamp(),
+                        known_to=seats[:] if zone == 'battlefield' else [seat])
+                    state.cards[card.object_id] = card
+                    state.players[seat].zones[zone].append(card.object_id)
+                    return card
+
+                source = add('Ashen Reckoning', 'sweep', 'A', 'hand')
+                shield = add('Grove Traveler', 'shield', 'B')
+                shield.counters['shield'] = 1
+                survivor = add('Stone Courier', 'unbreakable', 'B')
+                doomed = [add('Grove Traveler', f'doomed-{seat}', seat) for seat in seats]
+                host.change_control(doomed[1].object_id, 'A', reason='Original earlier change of controller')
+                self.assertEqual(('B', 'A'), (doomed[1].owner, doomed[1].controller))
+                add('Stillness Vault', 'vault', 'C')
+                host._grant_priority('A')
+                host.pump()
+                game = CommanderSession(db, host, StateProjector(db, state), initial_checkpoint=checkpoint_envelope(state))
+                life = {seat: game.state.players[seat].life for seat in seats}
+                cast = game.act('pilot:A', {'action_id': 'cast:' + source.ref, 'pay': 'auto'})
+                self.assertTrue(cast.ok, cast.summary)
+                for _ in range(3):
+                    pending = game.state.pending_decision
+                    self.assertEqual('priority', pending.kind)
+                    passed = game.act('pilot:' + pending.actors[0], {'action_id': 'pass'})
+                    self.assertTrue(passed.ok, passed.summary)
+                self.assertFalse(game.state.stack)
+                self.assertEqual({'A': -2, 'B': 0, 'C': -1},
+                                 {seat: game.state.players[seat].life - life[seat] for seat in seats})
+                self.assertEqual(['exile'] * 3, [game.state.cards[card.object_id].zone for card in doomed])
+                self.assertEqual(['battlefield'] * 2, [game.state.cards[card.object_id].zone for card in (shield, survivor)])
+                self.assertFalse(game.state.cards[shield.object_id].counters.get('shield'))
+                batch, = (entry.details['requested_deltas'] for entry in game.state.events
+                          if entry.code == 'effect.life' and 'requested_deltas' in entry.details)
+                self.assertEqual({'A': -2, 'C': -1}, batch)
+                result_path = root / 'exile-replay'
+                game.save(result_path)
+                replay = replay_record(result_path, db, verify=True)
+                self.assertTrue(replay['ok'], replay)
+                self.assertEqual(authoritative_state_hash(game.state), replay['final_state_hash'])

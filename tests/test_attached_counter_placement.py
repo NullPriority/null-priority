@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, load_assets, make_session
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachment_references import (
     AttachmentReferenceError,
     AttachmentReferenceKind,
@@ -31,7 +32,7 @@ from quorune.compiler.counter_placement_templates import (
     FixedCounterPlacementTemplate,
     fixed_counter_placement_effect_template,
 )
-from quorune.deck import DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
@@ -868,6 +869,257 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertGreater(target.counters["+1/+1"], 1)
         self.assert_replays(session)
+
+
+class AttachedSubtypeCounterResolutionTests(InheritedNativeFixture, unittest.TestCase):
+    register_fixture_cards_on_add = False
+    profile = "commander_review"
+    capability = "counter.producer.attached_creature_subtype_amount"
+    equipment = "Copperfield Bearing Gauge"
+    captain = "Copperfield Steward"
+    land = "Copperfield Track"
+    bearer = "Copperfield Mechanic"
+    destroy = "Copperfield Unmaking"
+    transfer = "Copperfield Fastener"
+    sculpt = "Copperfield Recasting"
+    bounce = "Copperfield Recall"
+    replacement = "Copperfield Counter Loom"
+    rules = (
+        "Whenever a creature dies, put one +1/+1 counter on equipped creature. "
+        "If it is a Scout, put two +1/+1 counters on that creature instead.\nEquip {3}"
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        definitions = (
+            (cls.captain, "Legendary Creature — Advisor", "", "2", "4"),
+            (cls.land, "Basic Land — Plains", "", None, None),
+            (cls.equipment, "Artifact — Equipment", cls.rules, None, None),
+            (cls.bearer, "Creature — Artificer", "Flash", "2", "4"),
+            (cls.destroy, "Instant", "", None, None),
+            (cls.transfer, "Instant", "Attach target Equipment you control to target creature.", None, None),
+            (cls.sculpt, "Instant",
+             "Until end of turn, target creature loses all abilities and becomes a red Scout "
+             "with base power and toughness 4/2.", None, None),
+            (cls.bounce, "Instant", "", None, None),
+            (cls.replacement, "Enchantment",
+             "If one or more +1/+1 counters would be put on a creature you control, "
+             "twice that many +1/+1 counters are put on it instead.", None, None),
+        )
+        cards = [{
+            "oracle_id": f"b96f1ac2-1ef8-403d-968f-b5601d82e10{index}",
+            "name": name, "type_line": kind, "mana_cost": "" if name == cls.land else "{1}",
+            "cmc": 0 if name == cls.land else 1, "oracle_text": text, "layout": "normal",
+            "colors": [], "color_identity": ["W"], "legalities": {"commander": "legal"},
+            **({"power": power, "toughness": toughness} if power is not None else {}),
+            **({"keywords": ["Flash"]} if name == cls.bearer else {}),
+        } for index, (name, kind, text, power, toughness) in enumerate(definitions)]
+        fixture = folder / "copperfield-attachment.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        database = folder / "copperfield-attachment.sqlite3"
+        build_fixture_database(fixture, database)
+        cls.db = CardDatabase(database)
+        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        if not any(row["id"] == cls.capability for row in raw["capabilities"]):
+            donor = next(row for row in raw["capabilities"] if row["id"] == "counter.producer.fixed_effect")
+            raw["capabilities"].append({**donor, "id": cls.capability})
+        cls.registry = CapabilityRegistry(raw)
+        cls.registry.mark_evidence_verified("0" * 64)
+        cls.deck = DeckDefinition("Synthetic Copperfield", [
+            DeckEntry(cls.captain, 1, "commander"), DeckEntry(cls.land, 30),
+        ], [cls.captain])
+
+    def _strict_trigger(self, game=None):
+        from test_controller_creature_keyword_absence import register_card
+
+        bound, semantics = register_card(self.db, self.registry, self.equipment)
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        record = self.db.lookup(self.equipment, fuzzy=False)
+        trigger, = semantics.programs_for_oracle(record.oracle_id, event="creature.dies")
+        self.assertIn(self.capability, trigger.capability_dependencies)
+        if game is not None:
+            game.engine.semantics.put(trigger)
+            self.assertTrue(game.engine.semantic_program_is_current_trusted(trigger))
+        return trigger
+
+    def _ordinary_spells(self, game):
+        from quorune.semantics import SemanticProgram
+
+        for name, op in ((self.destroy, "destroy"), (self.bounce, "bounce")):
+            record = self.db.lookup(name, fuzzy=False)
+            game.engine.semantics.put(SemanticProgram(
+                key=f"{record.oracle_id}:spell:front", label=f"Synthetic {op}",
+                oracle_id=record.oracle_id, ability_id="spell:front",
+                target_schema={"zones": ["battlefield"], "categories": ["permanent"], "count": 1},
+                effects=[{"op": op, "card": "$target.0"}],
+            ))
+
+    def _scene(self, seed):
+        game = self.session(seed)
+        engine = game.engine
+        gear = self.add(engine, self.equipment)
+        old = self.add(engine, self.bearer, ref="copperfield-old")
+        new = self.add(engine, self.bearer, seat="C", ref="copperfield-foreign")
+        doomed = self.add(engine, self.bearer, seat="B", ref="copperfield-doomed")
+        destroy = self.add(engine, self.destroy, zone="hand")
+        attach_objects(game.state.cards, gear, old, source_timestamp=engine._next_zone_timestamp())
+        self._ordinary_spells(game)
+        program = self._strict_trigger(game)
+        return game, program, gear, old, new, doomed, destroy
+
+    def _current(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def _queued(self, game, program):
+        ability, = [item for item in game.state.stack if item.semantic_key == program.key]
+        return ability
+
+    def _occurrence(self, game, program, spell, doomed, old):
+        self.cast(game, "A", spell, [doomed.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self._current(game, doomed).zone)
+        trigger = self._queued(game, program)
+        self.assertEqual(("A", "creature.dies"), (trigger.controller, trigger.context["event"]))
+        self.assertFalse(trigger.targets)
+        snapshot = SourceAttachmentSnapshot.from_dict(trigger.context["source_attachment_snapshot"])
+        self.assertEqual(old.logical_object_id, snapshot.attached_object.logical_object_id)
+        return trigger
+
+    def _move_equipment(self, game, transfer, gear, target):
+        self.priority(game, "A")
+        command = {
+            "action_id": "cast:" + transfer.ref, "pay": "auto",
+            "targets": {"target_0": [gear.ref], "target_1": [target.ref]},
+        }
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertEqual(target.object_id, self._current(game, gear).attached_to)
+
+    def _placements_after(self, game, sequence):
+        return [(event.details["object"], event.details["requested"], event.details["placed"])
+                for event in game.state.events
+                if event.event_id > sequence and event.code == "counter.add" and event.details["counter"] == "+1/+1"]
+
+    def _assert_private_unrelated(self, game, hidden):
+        for seat in "ABC":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertTrue(hidden.ref not in packet, "unrelated hand card appears in another seat's packet")
+
+
+    def _assert_live_subtype_mutation(self, game, item, program, target):
+        from quorune.rules.attached_creature_counter_amount import bind_attached_creature_counter_amount
+
+        effect, = program.effects
+        current = game.engine._public_object_query_result
+
+        def printed_subtype_only(card, **options):
+            facts = current(card, **options)
+            return replace(facts, subtypes=("artificer",)) if card.object_id == target.object_id else facts
+
+        before = authoritative_state_hash(game.state)
+        correct = bind_attached_creature_counter_amount(game.engine, item, effect)
+        self.assertEqual((target.ref, 2), (correct["card"], correct["amount"]))
+        with patch.object(game.engine, "_public_object_query_result", side_effect=printed_subtype_only):
+            mutant = bind_attached_creature_counter_amount(game.engine, item, effect)
+        self.assertEqual((target.ref, 1), (mutant["card"], mutant["amount"]))
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_resolution_reads_live_foreign_bearer_and_changed_subtype_once(self):
+        game, program, gear, old, new, doomed, destroy = self._scene(20122601)
+        transfer = self.add(game.engine, self.transfer, zone="hand")
+        sculpt = self.add(game.engine, self.sculpt, seat="B", zone="hand")
+        replacement = self.add(game.engine, self.replacement, seat="C")
+        hidden = self.add(game.engine, self.bearer, seat="D", zone="hand", ref="copperfield-private")
+        for existing in (transfer, sculpt, replacement):
+            self.assert_closed(game, existing)
+        self.prepare(game, mana={"C": 3})
+        game.state.players["B"].mana_pool["C"] = 1
+        self.checkpoint(game)
+        original = self._occurrence(game, program, destroy, doomed, old)
+
+        self._move_equipment(game, transfer, gear, new)
+        self.assertNotIn("scout", game.engine._effective_type_parts(self._current(game, new))[1])
+        self.cast(game, "B", sculpt, [new.ref])
+        self.resolve_top(game)
+        self.assertIn("scout", game.engine._effective_type_parts(self._current(game, new))[1])
+        self.assertEqual("C", self._current(game, new).controller)
+        self.assertEqual(original.ref, self._queued(game, program).ref)
+        self._assert_live_subtype_mutation(game, self._queued(game, program), program, new)
+        self._assert_private_unrelated(game, hidden)
+        game = self.replay(game, load=True)
+
+        sequence = game.state.event_sequence
+        self.resolve_top(game)
+        self.assertEqual([(new.ref, 2, 4)], self._placements_after(game, sequence))
+        self.assertEqual(4, self._current(game, new).counters["+1/+1"])
+        self.assertEqual({}, self._current(game, old).counters)
+        self._assert_private_unrelated(game, hidden)
+        self.replay(game, load=True)
+
+    def test_departure_preserves_one_ordinary_placement_but_reentry_is_stale(self):
+        for returns in (False, True):
+            with self.subTest(returns=returns):
+                game, program, gear, old, new, doomed, destroy = self._scene(20122602 + returns)
+                transfer = self.add(game.engine, self.transfer, zone="hand")
+                destroy_gear = self.add(game.engine, self.destroy, seat="B", zone="hand", ref="copperfield-break")
+                recall = self.add(game.engine, self.bounce, seat="B", zone="hand")
+                self.assert_closed(game, transfer)
+                self.prepare(game, mana={"C": 3})
+                game.state.players["B"].mana_pool["C"] = 2
+                game.state.players["C"].mana_pool["C"] = 1
+                self.checkpoint(game)
+                self._occurrence(game, program, destroy, doomed, old)
+
+                self._move_equipment(game, transfer, gear, new)
+                self.cast(game, "B", destroy_gear, [gear.ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", self._current(game, gear).zone)
+                last = SourceAttachmentSnapshot.from_dict(self._queued(game, program).context["source_attachment_snapshot"])
+                original_bearer = self._current(game, new).logical_object_id
+                self.assertEqual(original_bearer, last.attached_object.logical_object_id)
+                if returns:
+                    self.cast(game, "B", recall, [new.ref])
+                    self.resolve_top(game)
+                    self.cast(game, "C", new)
+                    self.resolve_top(game)
+                    self.assertNotEqual(original_bearer, self._current(game, new).logical_object_id)
+                game = self.replay(game, load=True)
+
+                sequence = game.state.event_sequence
+                self.resolve_top(game)
+                expected = [] if returns else [(new.ref, 1, 1)]
+                self.assertEqual(expected, self._placements_after(game, sequence))
+                self.assertEqual(0 if returns else 1, self._current(game, new).counters.get("+1/+1", 0))
+                self.assertEqual({}, self._current(game, old).counters)
+                self.replay(game, load=True)
+
+    def test_scoped_amount_rejects_changed_carrier_and_closed_fields(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.attached_creature_counter_amount import attached_creature_subtype_counter_effect
+
+        program = self._strict_trigger()
+        expected = attached_creature_subtype_counter_effect("scout")
+        actual, = thaw_value(program.effects)
+        self.assertEqual(expected, actual)
+        self.assertIsNone(program.target_schema)
+        variants = (
+            replace(program, event="permanent.enter"),
+            replace(program, event_condition={"field": "token", "op": "in", "value": [0, 1]}),
+            replace(program, target_schema={"zones": ["battlefield"], "categories": ["permanent"], "count": 1}),
+            replace(program, effects=[{**actual, "amount": {**actual["amount"], "schema_version": True}}]),
+            replace(program, effects=[{**actual, "amount": {**actual["amount"], "matching_amount": 3}}]),
+            replace(program, effects=[actual, actual]),
+        )
+        for altered in variants:
+            with self.subTest(event=altered.event, effects=altered.effects):
+                bound = bind_semantic_program_runtime(
+                    altered, capability_registry=self.registry, profile=self.profile,
+                )
+                self.assertFalse(bound["strict"])
 
 
 if __name__ == "__main__":

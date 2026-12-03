@@ -57,7 +57,12 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
         article = "another" if group["other"] else "a"
         material = f"{group['head']} {article} {subject}{group['turn'] or ''}, {group['result']}"
     if graveyard_group is not None:
-        material = f"Whenever a creature card is put into your graveyard from anywhere, {graveyard_group['result']}"
+        from .venture_templates import fixed_venture_effect_template
+
+        if fixed_venture_effect_template(graveyard_group["result"]) is None:
+            graveyard_group = None
+        else:
+            material = f"Whenever a creature card is put into your graveyard from anywhere, {graveyard_group['result']}"
     hand_return_group = _NONCREATURE_HAND_RETURN_GROUP.fullmatch(material) if resolution_match is None else None
     if hand_return_group is not None:
         material = f"Whenever a noncreature permanent is returned to hand, {hand_return_group['body']}"

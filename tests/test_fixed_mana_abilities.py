@@ -334,6 +334,33 @@ class FixedManaModelTests(unittest.TestCase):
 
 
 class FixedManaCompilerTests(unittest.TestCase):
+    def test_energy_tap_color_choice_keeps_the_existing_price_in_a_distinct_handler(self):
+        from quorune.fixed_mana_abilities import ENERGY_TAP_MANA_HANDLER_ID, FIXED_MANA_HANDLER_ID
+
+        text = "Pay {E}{E}, {T}: Add one mana of any one color."
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(record(text), capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        descriptor, = node.handlers
+        self.assertEqual((ENERGY_TAP_MANA_HANDLER_ID, 10), (descriptor["handler_id"], descriptor["schema_version"]))
+        spec, = fixed_mana_specs_from_descriptors(node.handlers)
+        self.assertEqual((2, True), (spec.energy_payment, spec.tap_source))
+        self.assertEqual(2, spec.to_activated_ability().energy_payment)
+        self.assertIn("activation.energy.fixed_payment", node.capability_dependencies)
+        for changed in ({"energy_payment": 1}, {"energy_payment": True}, {"tap_source": False}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                fixed_mana_specs_from_descriptors(({**descriptor, "ability": {**descriptor["ability"], **changed}},))
+        with self.assertRaises(ValueError):
+            fixed_mana_specs_from_descriptors(({**descriptor, "handler_id": FIXED_MANA_HANDLER_ID, "schema_version": 1},))
+        removed = {name: value for name, value in descriptor["ability"].items() if name != "energy_payment"}
+        with self.assertRaises(ValueError):
+            fixed_mana_specs_from_descriptors(({**descriptor, "ability": removed},))
+        for unsupported in (text.replace(", {T}", ""), text.replace("Add one", "Add two"),
+                            text.replace("Pay {E}{E}", "{1}, Pay {E}{E}")):
+            with self.subTest(unsupported=unsupported):
+                self.assertNotEqual("exact", compile_oracle_card(record(unsupported), capability_registry=registry).status)
+
     def test_legacy_restriction_prefix_requires_complete_suffix(self):
         chosen_type = "{T}: Add {G}. Spend this mana only to cast a creature spell of the chosen type."
         chosen_ability = parse_activated_abilities(card_name="Complete Restriction Fixture", oracle_text=chosen_type)[0]
@@ -759,9 +786,17 @@ class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         database = Path(cls.temporary.name) / "specified-color-mana.sqlite3"
         fixture_root = ROOT / "tests/fixtures"
+        synthetic = database.with_suffix(".json")
+        synthetic.write_text(json.dumps({"schema_version": 1, "cards": [{
+            "oracle_id": "00000000-0000-4000-8000-000000794244", "name": "Synthetic Spectrum Tap",
+            "mana_cost": "{2}", "cmc": 2, "type_line": "Artifact",
+            "oracle_text": "Pay {E}{E}, {T}: Add one mana of any one color.",
+            "colors": [], "color_identity": [], "layout": "normal", "legalities": {"commander": "legal"},
+        }]}), encoding="utf-8")
         build_fixture_database([
             fixture_root / "bound-effect-program-cards.json",
             fixture_root / "fixed-specified-color-mana-cards.json",
+            synthetic,
         ], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
@@ -781,6 +816,39 @@ class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
             frozenset(option["value"].items())
             for option in action["choice_schema"]["mana_output"]["options"]
         }
+
+    def test_synthetic_energy_color_activation_charges_exactly_once_and_stays_out_of_plans(self):
+        game = self.session(794244)
+        source = self.add(game.engine, "Synthetic Spectrum Tap")
+        self.assert_closed(game, source)
+        game.state.players["A"].energy = 1
+        self.prepare(game)
+        command = {"action_id": f"activate:{source.ref}:ab1", "mana_output": {"U": 1}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game.state.players["A"].energy = 3
+        self.prepare(game)
+        self.checkpoint(game)
+        self.assertNotIn(source.ref, {value.ref for value in game.engine.available_mana_sources("A")})
+        offer = self.activation_offer(game, source)
+        self.assertEqual({frozenset({color: 1}.items()) for color in "WUBRG"}, self.output_options(offer))
+        before = authoritative_state_hash(game.state)
+        for actor, output in (("B", {"U": 1}), ("A", {"C": 1}), ("A", {"U": 2})):
+            with self.subTest(actor=actor, output=output):
+                self.assertFalse(game.act(f"pilot:{actor}", {**command, "mana_output": output}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        player = game.state.players["A"]
+        self.assertEqual(1, player.energy)
+        self.assertEqual({"U": 1}, {color: amount for color, amount in player.mana_pool.items() if amount})
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(game.state.stack)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
 
     def test_relic_offers_six_exact_allocations_and_activates_immediately(self):
         game = self.session(605851)

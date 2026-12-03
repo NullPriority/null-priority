@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from ..counter_names import normalized_counter_name
-from ..counter_placement_event_model import COUNTER_EVENT_CAPABILITY,COUNTER_EVENT_MECHANIC
+from ..counter_placement_event_model import (
+    COUNTER_EVENT_CAPABILITY, COUNTER_EVENT_MECHANIC, FIRST_COUNTER_RECEIPT_EVENT,
+    FIRST_COUNTER_RECEIPT_CAPABILITY, FIRST_COUNTER_RECEIPT_VARIANT,
+    first_counter_receipt_condition,
+)
+from ..rules.counter_placement_capability_shapes import first_counter_receipt_leaf_capabilities
 from ..rules.source_references import SourceReferenceSpec
 from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
 from .qualified_zone_event_bindings import _subject_query,_subject_condition
@@ -12,7 +17,8 @@ from .qualified_zone_event_bindings import _subject_query,_subject_condition
 from ..recipient_counter_occurrences import RECIPIENT_COUNTER_EVENT
 from ..rules.recipient_counter_damage import RECIPIENT_COUNTER_VARIANT, recipient_counter_damage_condition
 
-COUNTER_EVENT_VARIANTS=frozenset({'counter_placement_one_or_more','counter_placement_each_counter',RECIPIENT_COUNTER_VARIANT})
+COUNTER_EVENT_VARIANTS=frozenset({'counter_placement_one_or_more','counter_placement_each_counter',
+    RECIPIENT_COUNTER_VARIANT,FIRST_COUNTER_RECEIPT_VARIANT})
 
 
 def _recipient_counter_binding(material_line):
@@ -40,6 +46,27 @@ def counter_placement_event_binding_spec(material_line,*,card_name=None):
     if match['actor'] and bool(match['active_plural']) == singular:
         return None
     kind=match['active_kind'] or match['passive_kind']
+    first = re.fullmatch(r"(?P<source>.+) for the first time each turn", subject, re.I)
+    if first is not None:
+        source = first["source"]
+        if (match["actor"] or singular or kind is not None or not (
+                re.fullmatch(r"this (?:creature|artifact|enchantment|land|permanent)", source, re.I)
+                or (card_name is not None and SourceReferenceSpec(card_name).matches(source)))):
+            return None
+        from .draw_templates import fixed_draw_effect_template
+        from .life_templates import fixed_life_effect_template
+
+        body = match["body"]
+        compiled = fixed_draw_effect_template(body)
+        if compiled is None:
+            life = fixed_life_effect_template(body, source_name=card_name)
+            compiled = life.compiled() if life is not None else None
+        if compiled is None or not first_counter_receipt_leaf_capabilities(*compiled[1:]):
+            return None
+        return FixedPublicEventBindingSpec(event=FIRST_COUNTER_RECEIPT_EVENT,
+            variant=FIRST_COUNTER_RECEIPT_VARIANT, body=body,
+            template_id="fixed-counter-placement-occurrence-trigger-v1", mechanic=COUNTER_EVENT_MECHANIC,
+            condition=first_counter_receipt_condition(), capabilities=(COUNTER_EVENT_CAPABILITY, FIRST_COUNTER_RECEIPT_CAPABILITY))
     if re.search(r'\b(?:first|each turn|one or more|while|tenth)\b',subject,re.I):
         return None
     if kind is not None:

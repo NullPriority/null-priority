@@ -61,6 +61,10 @@ def _controller_top_exile_designation(state, card):
 
 def controller_private_top_exile_play_permission(host, seat, card):
     from ..characteristic_evaluation import type_parts
+    from .loyalty_private_top_cast import creature_cast_permission
+
+    if (loyalty_permission := creature_cast_permission(host, seat, card)) is not None:
+        return loyalty_permission
 
     designation = _controller_top_exile_designation(host.state, card)
     if designation is None or designation[0] != seat:
@@ -75,6 +79,10 @@ def controller_private_top_exile_play_permission(host, seat, card):
 
 
 def private_top_exile_viewer(state, card):
+    from .loyalty_private_top_cast import committed_exile_viewer
+
+    if (loyalty_viewer := committed_exile_viewer(state, card)) is not None:
+        return loyalty_viewer
     designation = _controller_top_exile_designation(state, card)
     if designation is not None:
         return designation[0]

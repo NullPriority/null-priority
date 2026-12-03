@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from test_granted_skulk import record
 import test_hand_entry_followup as hand
 
@@ -26,6 +27,182 @@ from scripts.build_test_database import build_fixture_database
 
 HAND = "You may put a Soldier creature card from your hand onto the battlefield tapped and attacking."
 GRAVEYARD = "Return target creature card from your graveyard to the battlefield tapped and attacking."
+
+
+
+
+_RETURN_CLAUSE = (
+    "Whenever this creature attacks, you may put a Scout creature card from your hand onto the battlefield "
+    "tapped and attacking. At the beginning of the next end step, return that creature to its owner's hand."
+)
+
+
+class AttackingEntryReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "attacking-entry-return-synthetic.json"
+        definitions = (
+            ("Rainstep Courier", "Creature — Bird", _RETURN_CLAUSE),
+            ("Clockwork Surveyor", "Artifact Creature — Scout", ""),
+            ("Shift the Route", "Instant", "Return target creature to its owner's hand."),
+            ("Borrow the Instrument", "Instant", "Gain control of target artifact until end of turn."),
+            ("Quiet Map", "Artifact", ""),
+        )
+        cards = []
+        for index, (name, type_line, oracle_text) in enumerate(definitions, 1):
+            row = {"name": name, "type_line": type_line, "oracle_text": oracle_text,
+                   "oracle_id": f"00000000-0000-4000-8000-0000002040{index:02}",
+                   "mana_cost": "{0}", "cmc": 0, "legalities": {"commander": "legal"}}
+            if "Creature" in type_line:
+                row.update(power="1", toughness="3")
+            cards.append(row)
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        db_path = folder / "attacking-entry-return.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic attacking entry return", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_attacking_entry_return_only_closes_the_original_self_attack(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.attacking_card_entry import (
+            ATTACKING_HAND_ENTRY_RETURN_CAPABILITY, decode_hand_attacking_entry,
+        )
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Rainstep Courier", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        effect, = node.effects
+        self.assertEqual(6, effect["schema_version"])
+        self.assertEqual(["scout"], effect["query"]["subtypes_all"])
+        self.assertIn(ATTACKING_HAND_ENTRY_RETURN_CAPABILITY, node.capability_dependencies)
+        for changes in ({"schema_version": 3}, {"followup": {"kind": "gain_haste"}},
+                        {"query": {**effect["query"], "colors_any": ["R"]}}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                decode_hand_attacking_entry({**effect, **changes})
+        for changed in (
+            _RETURN_CLAUSE.replace("this creature attacks", "you attack"),
+            _RETURN_CLAUSE.replace("the next end step", "your next end step"),
+            _RETURN_CLAUSE.replace("return that creature", "return this creature"),
+        ):
+            with self.subTest(changed=changed):
+                self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=changed),
+                    capability_registry=self.registry, capability_profile="commander_review").status)
+
+        report, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        capability = ATTACKING_HAND_ENTRY_RETURN_CAPABILITY
+        remaining = tuple(dependency for dependency in program.capability_dependencies if dependency != capability)
+        stripped = replace(program, capability_dependencies=remaining,
+            capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
+        checked = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(checked["strict"], checked)
+        self.assertIn("capability:undeclared_runtime_dependency:" + capability, checked["blockers"])
+
+    def setup_entry(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, "Rainstep Courier", ref="rainstep-source")
+        source.acquired_control_turn_count = -1
+        selected = self.add(game.engine, "Clockwork Surveyor", zone="hand", ref="survey-entrant")
+        hidden = self.add(game.engine, "Quiet Map", zone="hand", ref="private-map")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        return game, source, selected, hidden
+
+    def select_hand_entry(self, game, selected, hidden):
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
+        self.assertEqual([selected.ref], [row["id"] for row in options])
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:D", full=True)))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:D", {"action_id": "choose", "card": selected.ref}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": "choose", "card": selected.ref})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_attacking_entry_delayed_return_survives_source_departure_and_control_change(self):
+        game, source, selected, hidden = self.setup_entry(2040_724)
+        cut = self.add(game.engine, "Shift the Route", seat="B", zone="hand", ref="cut-source")
+        borrow = self.add(game.engine, "Borrow the Instrument", seat="B", zone="hand", ref="borrow-instrument")
+        for spell in (cut, borrow):
+            self.assert_closed(game, spell)
+        self.checkpoint(game)
+
+        original_source = source.logical_object_id
+        self.attack(game, [(source, "B")])
+        self.cast(game, "B", cut, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.select_hand_entry(game, selected, hidden)
+        game = self.replay(game, load=True)
+        self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "C"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        entrant = game.state.cards[selected.object_id]
+        self.assertEqual(("battlefield", True, "C"), (entrant.zone, entrant.tapped, entrant.attacking))
+        self.assertNotIn("haste", game.engine._combat_keywords(entrant))
+        self.assertEqual(1, len(game.state.delayed_triggers), "Exactly one delayed return must be created")
+        delayed, = game.state.delayed_triggers
+        self.assertEqual((source.object_id, original_source), (delayed.source_object_id, delayed.source_logical_object_id))
+        action, = delayed.stack_template["context"]["dynamic_effects"]
+        self.assertEqual("bounce", action["action"])
+        self.assertEqual({"object_id": entrant.object_id, "ref": entrant.ref,
+                          "zone_change_counter": entrant.zone_change_counter}, action["object"])
+
+        self.cast(game, "B", borrow, [entrant.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[entrant.object_id].controller)
+        game = self.replay(game, load=True)
+        self.until(game, lambda current: any(
+            item.context.get("dynamic_effects") == [action] for item in current.state.stack
+        ))
+        self.assertEqual(("ending", "end_step"), (game.state.phase, game.state.step))
+        self.resolve_top(game)
+        returned = game.state.cards[entrant.object_id]
+        self.assertEqual(("hand", "A"), (returned.zone, returned.owner))
+        self.replay(game, load=True)
+
+    def test_attacking_entry_redirect_without_arrival_does_not_create_return(self):
+        from quorune.replacement import ReplacementClass, ReplacementEffect, SetField
+
+        game, source, selected, hidden = self.setup_entry(2040_725)
+        self.checkpoint(game)
+        redirect = ReplacementEffect(
+            effect_id="synthetic-entry-redirect", source_id="synthetic-entry-redirect",
+            event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+            conditions={"object_ref": {"eq": selected.ref}, "destination": {"eq": "battlefield"}},
+            operations=(SetField("destination", "graveyard"),),
+        )
+        from quorune.semantic_runtime import zone_replacements
+
+        collect = zone_replacements.collect_zone_change_replacement_effects
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects",
+                          side_effect=lambda *args, **kwargs: (*collect(*args, **kwargs), redirect)):
+            self.attack(game, [(source, "B")])
+            self.select_hand_entry(game, selected, hidden)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("graveyard", game.state.cards[selected.object_id].zone)
+            self.assertNotIn(selected.object_id, game.state.combat.attackers)
+            self.assertFalse(game.state.delayed_triggers)
+            self.replay(game, load=True)
+
+    def test_attacking_entry_return_scheduler_omission_is_killed(self):
+        with patch("quorune.rules.reanimation_followup.commit_battlefield_entry_followup", return_value=None):
+            result = unittest.TestResult()
+            self.__class__(
+                "test_attacking_entry_delayed_return_survives_source_departure_and_control_change"
+            ).run(result)
+        self.assertFalse(result.errors, result.errors)
+        self.assertEqual(1, len(result.failures))
+        self.assertIn("Exactly one delayed return must be created", result.failures[0][1])
 
 
 class AttackingCardEntryCompilerTests(unittest.TestCase):

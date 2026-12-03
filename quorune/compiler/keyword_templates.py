@@ -74,6 +74,8 @@ def keyword_mechanics(
         if pairing_kind in TAGGED_PARTNER_KINDS:
             return (pairing_kind.value,)
     material = text.rstrip(".").strip()
+    if material.casefold() == "time travel":
+        return None  # This keyword action is a resolving instruction.
     if 'recover' in known:
         from .fractional_life_payment_templates import recover_half_life_price_from_line
         if recover_half_life_price_from_line(text.strip()) is not None:return ('recover',)

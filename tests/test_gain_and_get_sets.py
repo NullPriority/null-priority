@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
@@ -404,3 +405,144 @@ class GainAndGetSetTests(unittest.TestCase):
         self.assertNotIn('trample',session.engine._combat_keywords(session.state.cards[foreign.object_id]))
         self.assertIn('defender',session.engine._combat_keywords(session.state.cards[body.object_id]))
         self.private_replay(session,private)
+
+
+class SourceOrSubtypeStatSetTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 603.6a, 608.2c, 611.2c, and 704.5f."""
+
+    SOURCE = "Fenwire Observer"
+    ORACLE_ID = "5924786d-4735-4e24-b975-a15c64c7c8ec"
+    COST = "{3}{B}"
+    BODY = "Whenever this creature or another Bird enters, until end of turn, all non-Bird creatures get -2/-1."
+    PROFILE = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "fenwire-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"}, "mana_cost": "{0}", "cmc": 0}
+        cards = [
+            {"name": cls.SOURCE, "oracle_id": cls.ORACLE_ID, "type_line": "Creature — Construct",
+             "oracle_text": cls.BODY, "power": "6", "toughness": "6", "mana_cost": cls.COST, "cmc": 4,
+             "colors": ["B"], "color_identity": ["B"]},
+            {"name": "Vernal Elk", "oracle_id": "e0cef3ae-3ec8-431c-b391-c9cd8ec77d77",
+             "type_line": "Creature — Elk", "power": "5", "toughness": "4"},
+            {"name": "Cattail Tracker", "oracle_id": "7d4fee95-8709-47d1-8f60-2fa18b84e70f",
+             "type_line": "Creature — Elk", "power": "4", "toughness": "4", "oracle_text": "Flash", "keywords": ["Flash"]},
+            {"name": "Vernal Finch", "oracle_id": "0de3f53e-c4bf-4dfc-9947-faf8c3146d40",
+             "type_line": "Creature — Bird", "power": "3", "toughness": "3"},
+            {"name": "Cloud Ledger", "oracle_id": "0c4ef649-09ab-476a-923f-18480548ba97",
+             "type_line": "Kindred Artifact — Bird", "oracle_text": "Flash", "keywords": ["Flash"]},
+            {"name": "Needle Beetle", "oracle_id": "d3d2465d-379d-44ca-8dbb-8eb53727c71a",
+             "type_line": "Creature — Insect", "power": "1", "toughness": "1"},
+            {"name": "Ditchfire", "oracle_id": "6d9d0508-dbdc-45cb-b4ed-d3967b13fef2",
+             "type_line": "Instant", "oracle_text": "Ditchfire deals 7 damage to any target."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [defaults | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        path = folder / "fenwire.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Fenwire contract", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_global_source_or_subtype_entry_lowers_only_matching_signed_stat_set(self):
+        from quorune.carddb import CardRecord
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.oracle_ir import compile_oracle_card
+
+        record = CardRecord(oracle_id=self.ORACLE_ID, name=self.SOURCE, mana_cost=self.COST, mana_value=4,
+                            type_line="Creature — Construct", oracle_text=self.BODY, power="6", toughness="6",
+                            loyalty=None, defense=None, colors=("B",), color_identity=("B",), keywords=(),
+                            produced_mana=(), layout="normal", released_at=None,
+                            legalities={"commander": "legal"}, faces=(), raw={})
+        settings = {"capability_registry": self.registry, "capability_profile": self.PROFILE}
+        result = compile_oracle_card(record, **settings)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        self.assertEqual(self.BODY, self.BODY[node.span.start:node.span.end])
+        self.assertEqual("permanent.enter", node.event)
+        self.assertIsNone(node.target_schema)
+        effect, = node.effects
+        self.assertEqual(("modify_all_matching_permanents_until_end_of_turn", -2, -1),
+                         (effect["op"], effect["power"], effect["toughness"]))
+        self.assertEqual(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), excluded_subtypes=("bird",)),
+                         ObjectQuerySpec.from_dict(effect["predicate"]))
+        for body in (self.BODY.replace("non-Bird", "non-Drake"), self.BODY.replace("-2/-1", "+2/-1"),
+                     self.BODY + " Rewrite the battlefield."):
+            with self.subTest(body=body):
+                altered = compile_oracle_card(replace(record, oracle_text=body), **settings)
+                self.assertNotEqual("exact", altered.status)
+
+    @staticmethod
+    def stats(game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+
+    @staticmethod
+    def locked_stat_sets(game):
+        from quorune.continuous_effect_model import ContinuousEffect, ContinuousEffectDuration
+
+        return [set(identity.object_id for identity in effect.locked_objects)
+                for effect in game.state.continuous_effects
+                if isinstance(effect, ContinuousEffect) and effect.duration is ContinuousEffectDuration.UNTIL_END_OF_TURN]
+
+    def test_self_and_opposing_kindred_entries_lock_each_resolution_roster_and_expire(self):
+        game = self.session(611350401)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        own = self.add(game.engine, "Vernal Elk")
+        bird = self.add(game.engine, "Vernal Finch", seat="D")
+        fragile = self.add(game.engine, "Needle Beetle", seat="B")
+        early = self.add(game.engine, "Cattail Tracker", seat="B", zone="hand", ref="fenwire-early")
+        late = self.add(game.engine, "Cattail Tracker", seat="D", zone="hand", ref="fenwire-late")
+        kindred = self.add(game.engine, "Cloud Ledger", seat="C", zone="hand")
+        removal = self.add(game.engine, "Ditchfire", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 3, "B": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        parent, = game.state.stack
+        self.assertEqual("triggered_ability", parent.kind)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual((6, 6), self.stats(game, source))
+        self.assertEqual([], self.locked_stat_sets(game))
+        self.cast_for(game, "B", early)
+        self.resolve_top(game)
+        self.assertEqual([parent.ref], [item.ref for item in game.state.stack])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        first = {card.object_id for card in (source, own, early, fragile)}
+        self.assertEqual([first], self.locked_stat_sets(game))
+        self.assertEqual(((4, 5), (3, 3), (2, 3), (3, 3)),
+                         tuple(self.stats(game, card) for card in (source, own, early, bird)))
+        self.assertEqual("graveyard", game.state.cards[fragile.object_id].zone)
+        self.cast_for(game, "D", late)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 4), self.stats(game, late))
+
+        self.cast_for(game, "C", kindred)
+        self.resolve_top(game)
+        second, = game.state.stack
+        self.assertEqual("triggered_ability", second.kind)
+        self.assertEqual("A", second.controller)
+        self.assertEqual("battlefield", game.state.cards[kindred.object_id].zone)
+        self.cast_for(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual((3, 3), self.stats(game, own))
+        self.assertEqual([second.ref], [item.ref for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([first, {card.object_id for card in (own, early, late)}], self.locked_stat_sets(game))
+        self.assertEqual(((1, 2), (0, 2), (2, 3), (3, 3)),
+                         tuple(self.stats(game, card) for card in (own, early, late, bird)))
+        self.replay(game, load=True)
+        self.until(game, lambda current: current.state.active_player == "B")
+        self.assertEqual([], self.locked_stat_sets(game))
+        self.assertEqual(((5, 4), (4, 4), (4, 4), (3, 3)),
+                         tuple(self.stats(game, card) for card in (own, early, late, bird)))
+        self.replay(game, load=True)

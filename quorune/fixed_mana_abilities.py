@@ -26,8 +26,9 @@ from .activation_condition_model import (
 from .rules.activation_counter_cost import SourceCounterRemovalCost
 from .mana_restrictions import legacy_mana_spend_restriction_for_tail
 from .mana_restriction_model import canonical_mana_spend_restriction, valid_mana_ability_spend_restriction
-from .mana_spend_rules import decode_mana_spend_rule
+from .mana_spend_rules import ManaSpendRuleKind, decode_mana_spend_rule
 from .fixed_mana_spend_templates import fixed_mana_spend_rule_template
+from .mana_spend_rules import DRAGON_CAST_LIFE_SPEND_RULE
 from .replacement.immutable import FrozenMap, thaw_value
 from .util import normalize_mana_bundle
 from .fixed_mana_results import (
@@ -50,6 +51,8 @@ MANA_COST_KEYS = ("GENERIC", *MANA_KEYS)
 PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY = "mana.activated.paid_distinct_planeswalker_colors"
 PLANESWALKER_CAST_MANA_RESTRICTION = canonical_mana_spend_restriction((("spell", "types_any", ("planeswalker",)),))
 FIXED_MANA_HANDLER_ID = "ability.activated.mana.fixed-output.v1"
+ENERGY_TAP_MANA_HANDLER_ID = "ability.activated.mana.energy-tap.v10"
+ENERGY_TAP_MANA_CAPABILITY = "activation.energy.fixed_payment"
 FIXED_MANA_RESULT_HANDLER_ID = 'ability.activated.mana.fixed-result.v2'
 HAND_EXILE_MANA_HANDLER_ID = "ability.activated.mana.hand-exile-source.v6"
 HAND_EXILE_MANA_CAPABILITY = "mana.activated.hand_exile_source"
@@ -206,6 +209,18 @@ def supports_hybrid_filter_price(ability, options, modes) -> bool:
             and _fixed_hybrid_filter_modes(options, modes))
 
 
+def _tap_energy_payment(cost_text: str) -> int | None:
+    from .abilities import _fixed_activation_energy_payment
+
+    clauses = tuple(part.strip() for part in cost_text.split(","))
+    if len(clauses) != 2:
+        return None
+    first, second = clauses
+    if second == "{T}":
+        first, second = second, first
+    return _fixed_activation_energy_payment(second) if first == "{T}" else None
+
+
 @dataclass(frozen=True, slots=True)
 class FixedActivatedManaAbilitySpec:
     ability_id: str
@@ -227,6 +242,25 @@ class FixedActivatedManaAbilitySpec:
     mana_cost_options: tuple[ActivationManaCostOption, ...] = ()
     luck_counter_color_choice: bool = False
     exile_source_from_hand: bool = False
+    energy_payment: int = 0
+
+    def _validate_energy_tap_payment(self):
+        if type(self.energy_payment) is not int or self.energy_payment < 0:
+            raise FixedManaAbilityError("Fixed mana energy payment must be a nonnegative integer")
+        if not self.energy_payment:
+            if "{e}" in self.cost_text.casefold() and _tap_energy_payment(self.cost_text):
+                raise FixedManaAbilityError("Fixed mana lost its printed tap and energy payment")
+            return
+        if (not self.tap_source or _tap_energy_payment(self.cost_text) != self.energy_payment
+                or self.oracle_line.partition(":")[0].strip() != self.cost_text.strip()
+                or self.modes != fixed_mana_modes_from_effect("Add one mana of any color.")
+                or self.modes != fixed_mana_modes_from_effect(self.effect_text)
+                or any(self.mana_cost.values())
+                or any((self.sacrifice_source, self.life_payment, self.choices, self.activation_limit,
+                        self.activation_conditions, self.spend_restriction, self.result,
+                        self.source_counter_removal_cost, self.mana_cost_options,
+                        self.luck_counter_color_choice, self.exile_source_from_hand))):
+            raise FixedManaAbilityError("Energy mana requires only its exact tap, fixed energy, and one color choice")
 
     def _validate_choices(self):
         if not isinstance(self.choices,tuple):raise FixedManaAbilityError('Fixed mana choices must be immutable')
@@ -259,6 +293,20 @@ class FixedActivatedManaAbilitySpec:
                         self.activation_conditions, self.spend_restriction, self.source_counter_removal_cost,
                         self.mana_cost_options, sum(self.mana_cost.values())))):
             raise FixedManaAbilityError(f"A mana {placed} counter requires its exact unmodified tap ability")
+
+    def _validate_dragon_cast_life(self):
+        if self.spend_restriction != DRAGON_CAST_LIFE_SPEND_RULE:
+            return
+        printed = fixed_mana_spend_rule_template(" ".join(self.effect_text.split()))
+        if (self.cost_text != "{T}" or not self.tap_source
+                or printed != ("Add {G}.", DRAGON_CAST_LIFE_SPEND_RULE)
+                or self.modes != fixed_mana_modes_from_effect("Add {G}.")
+                or any(self.mana_cost.values()) or any((
+                    self.sacrifice_source, self.life_payment, self.result, self.choices, self.activation_limit,
+                    self.activation_conditions, self.mana_cost_options, self.source_counter_removal_cost,
+                    self.luck_counter_color_choice, self.exile_source_from_hand,
+                ))):
+            raise FixedManaAbilityError("Dragon-cast life requires its exact ordinary tap ability and one green mana")
 
     def _validate_exert_price(self):
         if self.result is None or self.result.kind != EXERT_MANA_SOURCE:
@@ -373,6 +421,7 @@ class FixedActivatedManaAbilitySpec:
             )
         self._validate_source_counter_result()
         self._validate_exert_price()
+        self._validate_dragon_cast_life()
         self._validate_whole_hand_mana_price()
         self._validate_mana_doubling()
         self._validate_next_cast_library_mana()
@@ -399,6 +448,15 @@ class FixedActivatedManaAbilitySpec:
         spend_rule = decode_mana_spend_rule(self.spend_restriction)
         if spend_rule is not None and spend_rule.requires_choice and self.sacrifice_source:
             raise FixedManaAbilityError("Source-bound mana spending requires an available designation source")
+        if spend_rule is not None and spend_rule.kind is ManaSpendRuleKind.RED_SPELL_COPY and (
+            self.cost_text != "{T}" or not self.tap_source
+            or self.modes != (FixedManaMode(red=1),) or any(mana.values())
+            or any((self.sacrifice_source, self.life_payment, self.choices, self.activation_limit,
+                    self.activation_conditions, self.source_counter_removal_cost, self.result,
+                    self.mana_cost_options, self.luck_counter_color_choice, self.exile_source_from_hand,
+                    self.energy_payment))
+        ):
+            raise FixedManaAbilityError("Copy-triggering mana requires only a source tap and one red output")
         if self.activation_limit is not None and not isinstance(
             self.activation_limit, ActivationLimit
         ):
@@ -447,6 +505,7 @@ class FixedActivatedManaAbilitySpec:
                     self.luck_counter_color_choice))
         ):
             raise FixedManaAbilityError("Hand exile mana requires only its source and one fixed mana")
+        self._validate_energy_tap_payment()
 
     def to_dict(self) -> dict[str, Any]:
         value = {
@@ -465,6 +524,8 @@ class FixedActivatedManaAbilitySpec:
             value['luck_counter_color_choice'] = True
         if self.exile_source_from_hand:
             value["exile_source_from_hand"] = True
+        if self.energy_payment:
+            value["energy_payment"] = self.energy_payment
         if self.result is not None:
             value['result']=self.result.to_dict()
         if self.choices:value['choices']=[choice.to_dict() for choice in self.choices]
@@ -524,6 +585,10 @@ class FixedActivatedManaAbilitySpec:
             if value["exile_source_from_hand"] is not True:
                 raise FixedManaAbilityError("An absent hand mana exile cost must be omitted")
             expected.add("exile_source_from_hand")
+        if "energy_payment" in value:
+            if type(value["energy_payment"]) is not int or value["energy_payment"] <= 0:
+                raise FixedManaAbilityError("An absent fixed mana energy payment must be omitted")
+            expected.add("energy_payment")
         _exact_fields(value, expected, field="fixed mana ability")
         mana_cost = value["mana_cost"]
         modes = value["modes"]
@@ -586,6 +651,7 @@ class FixedActivatedManaAbilitySpec:
             result=FixedManaResultSpec.from_dict(value['result']) if 'result' in value else None,
             luck_counter_color_choice=value.get("luck_counter_color_choice", False),
             exile_source_from_hand=value.get("exile_source_from_hand", False),
+            energy_payment=value.get("energy_payment", 0),
             choices=tuple(CostChoice.from_dict(choice) for choice in raw_choices),
             mana_cost_options=tuple(ActivationManaCostOption.from_dict(option) for option in value.get("mana_cost_options", ())),
         )
@@ -605,6 +671,7 @@ class FixedActivatedManaAbilitySpec:
             sacrifice_source=self.sacrifice_source,
             exile_source=self.exile_source_from_hand,
             life_payment=self.life_payment,
+            energy_payment=self.energy_payment,
             mana_ability=True,
             fixed_mana_outputs=self.modes,
             dynamic_mana_output=LUCK_COUNTER_MANA_OUTPUT if self.luck_counter_color_choice else None,
@@ -939,19 +1006,35 @@ def _compile_whole_hand_mana_ability(ability):
     )
 
 
+def _compile_energy_tap_mana(ability, *, source_name):
+    if _tap_energy_payment(ability.cost_text) != ability.energy_payment:
+        return None
+    base = compile_fixed_activated_mana_ability(
+        replace(ability, cost_text="{T}", energy_payment=0), source_name=source_name,
+    )
+    if base is None:
+        return None
+    try:
+        return replace(base, cost_text=ability.cost_text, energy_payment=ability.energy_payment)
+    except FixedManaAbilityError:
+        return None
+
+
 def compile_fixed_activated_mana_ability(
     ability: Any,
     *, source_name: str = '',
 ) -> FixedActivatedManaAbilitySpec | None:
     """Lower one parsed ability when this family's entire contract closes."""
 
+    if ability.energy_payment:
+        return _compile_energy_tap_mana(ability, source_name=source_name)
     from .fixed_mana_results import DOUBLE_UNSPENT_MANA, double_unspent_mana_text
 
     if double_unspent_mana_text(ability.cost_text, ability.effect_text):
         if (not ability.mana_ability or not ability.compiled_cost or ability.zones != ("battlefield",)
                 or ability.sorcery_speed or ability.target_schema is not None
                 or ability.complex_symbols or ability.untap_source or ability.discard_source or ability.exile_source
-                or ability.energy_payment or ability.loyalty_delta is not None or ability.random_discard_payment
+                or ability.loyalty_delta is not None or ability.random_discard_payment
                 or ability.builtin_semantic_key is not None or ability.generic_reduction_per_legendary_creature):
             return None
         return FixedActivatedManaAbilitySpec(
@@ -988,6 +1071,9 @@ def compile_fixed_activated_mana_ability(
     else:
         base_effect, restriction = typed_spend
     if base_effect is None:
+        return None
+    if restriction == DRAGON_CAST_LIFE_SPEND_RULE and (ability.cost_text != "{T}"
+            or not ability.tap_source or effect_text != " ".join(ability.effect_text.split())):
         return None
     result = None
     luck_counter_color_choice = _luck_counter_color_output(ability, base_effect, source_name)
@@ -1038,7 +1124,6 @@ def compile_fixed_activated_mana_ability(
         or ability.untap_source
         or ability.discard_source
         or ability.exile_source != hand_exile
-        or ability.energy_payment
         or ability.random_discard_payment
         or ability.loyalty_delta is not None
         or (ability.choices and (len(ability.choices)!=1 or not _selected_mana_choice_is_closed(ability.choices[0])))
@@ -1084,7 +1169,9 @@ def compile_fixed_activated_mana_ability(
 def fixed_mana_handler_descriptor(
     spec: FixedActivatedManaAbilitySpec,
 ) -> dict[str, Any]:
-    if has_forage_mana_choice(spec):
+    if spec.energy_payment:
+        handler_id, version = ENERGY_TAP_MANA_HANDLER_ID, 10
+    elif has_forage_mana_choice(spec):
         handler_id, version = FORAGE_MANA_HANDLER_ID, 8
     elif spec.result is not None and spec.result.kind == EXERT_MANA_SOURCE:
         handler_id, version = EXERT_MANA_HANDLER_ID, 7

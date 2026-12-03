@@ -52,6 +52,7 @@ class CounterTarget(str, Enum):
     OTHER_CONTROLLER_ABILITY = "activated or triggered ability you don't control"
     SPELL_OR_ABILITY = "spell, activated ability, or triggered ability"
     TRIGGERED_ABILITY_OR_COLORLESS_SPELL = "triggered ability or colorless spell"
+    INSTANT_SORCERY_OR_TRIGGERED_ABILITY = "instant spell, sorcery spell, or triggered ability"
     ABILITY_OR_NONCREATURE_SPELL = "activated ability, triggered ability, or noncreature spell"
     ABILITY_OR_LEGENDARY_SPELL = "activated ability, triggered ability, or legendary spell"
     BLUE_INSTANT_SPELL = "blue instant spell"
@@ -89,6 +90,7 @@ _COLOR_DOMAINS: dict[CounterTarget, tuple[str, ...]] = {
 }
 _MIXED_STACK_PREDICATES = {
     CounterTarget.TRIGGERED_ABILITY_OR_COLORLESS_SPELL: 'triggered_ability_or_colorless_spell',
+    CounterTarget.INSTANT_SORCERY_OR_TRIGGERED_ABILITY: 'instant_sorcery_or_triggered_ability',
     CounterTarget.ABILITY_OR_NONCREATURE_SPELL: 'ability_or_noncreature_spell',
     CounterTarget.ABILITY_OR_LEGENDARY_SPELL: 'ability_or_legendary_spell',
     CounterTarget.BLUE_INSTANT_SPELL: 'blue_instant_spell',
@@ -185,6 +187,7 @@ class TargetedCounterEffectTemplate(DirectTargetEffectTemplate):
             ["spell", "ability"]
             if self.target is CounterTarget.SPELL_OR_ABILITY or self.target in {
                 CounterTarget.TRIGGERED_ABILITY_OR_COLORLESS_SPELL,
+                CounterTarget.INSTANT_SORCERY_OR_TRIGGERED_ABILITY,
                 CounterTarget.ABILITY_OR_NONCREATURE_SPELL,
                 CounterTarget.ABILITY_OR_LEGENDARY_SPELL,
             }
@@ -291,6 +294,7 @@ def targeted_counter_effect_template(
         r"activated or triggered ability|"
         r"spell, activated ability, or triggered ability|"
         r"triggered ability or colorless spell|"
+        r"instant spell, sorcery spell, or triggered ability|"
         r"activated ability, triggered ability, or noncreature spell|"
         r"activated ability, triggered ability, or legendary spell|"
         r"blue instant spell|activated ability from an artifact source|"
@@ -341,6 +345,9 @@ class SpellTargetingCounterTemplate:
 
 
 def spell_targeting_counter_effect_template(text: str) -> SpellTargetingCounterTemplate | None:
+    if re.fullmatch(r"Counter target spell that wasn['’]t cast from its owner['’]s hand[.]?",
+                    text.strip(), re.I):
+        return SpellTargetingCounterTemplate(StackSpellTargetPredicate.NOT_OWNER_HAND)
     match = re.fullmatch(
         r"Counter target (?P<kind>spell|spell or ability|instant or Aura spell) that targets (?P<subject>[^.\n]+)\.?",
         text.strip(), re.I,
@@ -375,6 +382,7 @@ def is_intrinsically_uncounterable_spell(text: str) -> bool:
 class TargetedControllerPaymentTemplate:
     counter: TargetedCounterEffectTemplate
     payment: StackControllerPaymentCost
+    optional_spell: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.counter, TargetedCounterEffectTemplate) or not isinstance(self.payment, StackControllerPaymentCost):
@@ -385,13 +393,20 @@ class TargetedControllerPaymentTemplate:
     def compiled(self):
         destination = self.counter.counter_destination
         version = STACK_CONTROLLER_DESTINATION_PAYMENT_VERSION if destination is not None else self.payment.schema_version
+        counter_kind = self.counter.template_id.removeprefix("counter-target-").removesuffix("-v2")
+        target_schema = self.counter.target_schema
+        if self.optional_spell:
+            from ..rules.stack_controller_payment_shapes import optional_spell_quantity_payment_schema
+
+            counter_kind = "optional-spell"
+            target_schema = optional_spell_quantity_payment_schema()
         return (
-            f"counter-controller-payment-{self.counter.template_id.removeprefix('counter-target-').removesuffix('-v2')}-v{version}",
+            f"counter-controller-payment-{counter_kind}-v{version}",
             ({"op": "counter_unless_pay", "schema_version": version,
               "stack": "$target.0", "player": "$target.current_controller.0",
               "cost": self.payment.to_dict(),
               **({COUNTER_DESTINATION_FIELD: destination} if destination is not None else {})},),
-            self.counter.target_schema,
+            target_schema,
             (*self.counter.mechanics, STACK_CONTROLLER_PAYMENT_MECHANIC),
         )
 
@@ -427,11 +442,9 @@ def _controller_payment_operand(text, *, source_name):
     if value.casefold() == "its mana value":
         return TARGET_SPELL_TAX_MANA_VALUE
     if value.casefold() == "the greatest power among creatures you control":
-        from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY, PublicCharacteristicAggregateSpec
-        from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+        from ..rules.stack_controller_payment_shapes import controlled_creature_power_payment_operand
 
-        aggregate = PublicCharacteristicAggregateSpec("power", "maximum", "source_controller", CONTROLLED_CREATURES_POWER_QUERY)
-        return ScalarEffectAmountSpec(ScalarAmountOrigin.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate).to_dict()
+        return controlled_creature_power_payment_operand()
     quantity = query_characteristic_value(value, source_name=source_name)
     return PublicQueryAmountSpec(quantity).to_dict() if quantity is not None else None
 
@@ -458,11 +471,32 @@ def _quantity_controller_payment_template(text, *, source_name):
         return None
 
 
+_OPTIONAL_CONTROLLED_CREATURE_POWER_PAYMENT = re.compile(
+    r"Counter (?:up to one|zero or one) target spell unless its controller pays "
+    r"(?:an amount of )?mana equal to the greatest power among creatures you control\.?",
+    re.IGNORECASE,
+)
+
+
+def _optional_controlled_creature_power_payment(text):
+    if _OPTIONAL_CONTROLLED_CREATURE_POWER_PAYMENT.fullmatch(text.strip()) is None:
+        return None
+    from ..rules.stack_controller_payment_shapes import controlled_creature_power_payment_operand
+
+    requirements = dict.fromkeys(MANA_PAYMENT_KEYS, 0)
+    requirements["GENERIC"] = controlled_creature_power_payment_operand()
+    counter = targeted_counter_effect_template("Counter target spell.")
+    payment = StackControllerPaymentCost(requirements, STACK_CONTROLLER_QUANTITY_PAYMENT_VERSION)
+    return TargetedControllerPaymentTemplate(counter, payment, optional_spell=True)
+
+
 def targeted_controller_payment_template(
     text: str, *, cast_x_available: bool = False, source_name: str = "",
 ) -> TargetedControllerPaymentTemplate | None:
     if type(cast_x_available) is not bool:
         raise ValueError("Announced-X availability must be a strict Boolean")
+    if optional := _optional_controlled_creature_power_payment(text):
+        return optional
     normalized, destination = _counter_destination_clause(text)
     match = re.fullmatch(
         r"(?P<body>Counter target .+?) unless its controller pays "

@@ -958,6 +958,130 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(session, load=True)
 
 
+class LifeHistoryEndStepSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
+    TEXT = (
+        "At the beginning of your end step, if you gained one or more life this turn, "
+        "each opponent sacrifices one creature of their choice and return up to one "
+        "target creature card from your graveyard to your hand."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixture = root / "end-step-history-probe.json"
+        rows = (
+            ("Salt Basin", "Basic Land — Plains", ""),
+            ("Lantern Warden", "Legendary Creature — Scout", ""),
+            ("Silt Steward", "Creature — Advisor", cls.TEXT),
+            ("Glaze Sentinel", "Creature — Scout", ""),
+            ("Evening Draught", "Instant", "You gain 2 life."),
+            ("A Bitter Tally", "Instant", "You lose 3 life."),
+        )
+        records = []
+        for index, (name, type_line, text) in enumerate(rows, 1):
+            card = {
+                "oracle_id": f"00000000-0000-4000-8000-0000002062{index:02}",
+                "name": name, "type_line": type_line, "oracle_text": text,
+                "keywords": [], "mana_cost": "{0}", "cmc": 0, "legalities": {"commander": "legal"},
+            }
+            if "Creature" in type_line:
+                card.update(power="2", toughness="3")
+            records.append(card)
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": records}), encoding="utf-8")
+        database = root / "end-step-history-probe.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Lantern delegates", [DeckEntry("Lantern Warden", 1, "commander"), DeckEntry("Salt Basin", 30)],
+            ["Lantern Warden"],
+        )
+
+    def _scene(self, seed, *, source_zone="battlefield"):
+        session = self.session(seed)
+        source = self.add(session.engine, "Silt Steward", zone=source_zone)
+        target = self.add(session.engine, "Glaze Sentinel", zone="graveyard", ref="graveyard-return")
+        gain = self.add(session.engine, "Evening Draught", zone="hand")
+        loss = self.add(session.engine, "A Bitter Tally", zone="hand")
+        victims = {
+            seat: self.add(session.engine, "Glaze Sentinel", seat=seat, ref=f"entrant-{seat}")
+            for seat in "BCD"
+        }
+        self.assert_closed(session, source)
+        self.prepare(session)
+        for player in session.state.players.values():
+            player.max_hand_size = 20
+        self.checkpoint(session)
+        return session, source, target, gain, loss, victims
+
+    def _cast_and_resolve(self, session, card):
+        self.cast(session, "A", card)
+        self.assertIsNone(self.resolve(session))
+
+    def _choose_sacrifices(self, session, victims, target, *, returned):
+        decision = self.resolve(session)
+        self.assertEqual("choice.apnap", decision.kind)
+        for seat, victim in victims.items():
+            self.assertEqual([f"pilot:{seat}"], list(session.pending_principals()))
+            self.assertEqual({"battlefield"}, {session.state.cards[card.object_id].zone for card in victims.values()})
+            self.assertEqual("graveyard", session.state.cards[target.object_id].zone)
+            command = {"action_id": "choose", "cards": [victim.ref]}
+            before = authoritative_state_hash(session.state)
+            self.assertFalse(session.act("pilot:A", command).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            session = self.replay(session, load=True)
+            result = session.act(f"pilot:{seat}", command)
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual({"graveyard"}, {session.state.cards[card.object_id].zone for card in victims.values()})
+        self.assertEqual("hand" if returned else "graveyard", session.state.cards[target.object_id].zone)
+        self.replay(session, load=True)
+
+    def test_life_history_end_step_return_resumes_apnap_after_departed_source(self):
+        session, source, target, gain, loss, victims = self._scene(206201)
+        self._cast_and_resolve(session, gain)
+        self._cast_and_resolve(session, loss)
+        self.assertEqual(39, session.state.players["A"].life)
+        self.target(session, "A", [target.ref])
+        session = self.replay(session, load=True)
+        session.engine.move_card(source.object_id, "hand", reason="Prepare departed source")
+        self.checkpoint(session)
+        self._choose_sacrifices(session, victims, target, returned=True)
+
+    def test_life_history_end_step_return_keeps_optional_target_and_illegal_target_distinct(self):
+        for selection in ("zero", "stale"):
+            with self.subTest(selection=selection):
+                session, source, target, gain, _, victims = self._scene(206203 + (selection == "stale"))
+                self._cast_and_resolve(session, gain)
+                self.target(session, "A", [target.ref] if selection == "stale" else [])
+                if selection == "zero":
+                    self._choose_sacrifices(session, victims, target, returned=False)
+                    continue
+                session.engine.move_card(target.object_id, "exile", reason="Prepare illegal target")
+                self.checkpoint(session)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual({"battlefield"}, {session.state.cards[card.object_id].zone for card in victims.values()})
+                self.assertEqual("exile", session.state.cards[target.object_id].zone)
+                self.replay(session, load=True)
+
+    def test_life_history_end_step_return_requires_this_turn_positive_life(self):
+        session, source, _, gain, loss, victims = self._scene(206206, source_zone="hand")
+        self._cast_and_resolve(session, gain)
+        for _ in "BCDA":
+            turn = session.state.turn_sequence
+            self.until(session, lambda active: active.state.turn_sequence > turn)
+        self.assertEqual("A", session.state.active_player)
+        self.until(session, lambda active: active.state.step == "main"
+                   and active.state.pending_decision.kind == "priority")
+        self._cast_and_resolve(session, source)
+        self._cast_and_resolve(session, loss)
+        self.until(session, lambda active: active.state.step == "end_step")
+        self.assertFalse(any(item.source_object_id == source.object_id for item in session.state.stack))
+        self.assertEqual({"battlefield"}, {session.state.cards[card.object_id].zone for card in victims.values()})
+        self.replay(session, load=True)
+
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1073,3 +1197,215 @@ class GroupedSacrificePermanentReturnNativeTests(InheritedNativeFixture, unittes
             changed = compile_oracle_card(card, **options)
         self.assertNotEqual("exact", changed.status)
         self.assertTrue(changed.material_residuals)
+
+
+class CountedDeclinedSacrificeTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 101.4, 118.11–12, 608.2c/e, and 701.21."""
+
+    SOURCE = "Murk Ledger"
+    ORACLE_ID = "c81a6281-0410-4409-bf91-6750776142c2"
+    OPENING = "At the beginning of your end step, each opponent may sacrifice a nontoken creature of their choice."
+    BODY = (f"{OPENING} Each opponent who did not sacrifice a creature loses 3 life "
+            "for each instant or sorcery card in your graveyard.")
+    FOLDS = ("Estuary Clearance // Brackish Sentry", "Floodplain Clearance // Saltmarsh Sentry")
+    PROFILE = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        scratch = Path(cls.temporary.name)
+        fixture = scratch / "murk-ledger-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"}, "mana_cost": "{0}", "cmc": 0}
+        cards = [
+            {"name": cls.SOURCE, "oracle_id": cls.ORACLE_ID, "type_line": "Creature",
+             "mana_cost": "{2}{B}", "cmc": 3, "oracle_text": cls.BODY, "power": "2", "toughness": "4",
+             "colors": ["B"], "color_identity": ["B"]},
+            {"name": "Ledger Survey", "oracle_id": "eae1b534-ba18-48cd-935e-0997bbe8c3db",
+             "type_line": "Sorcery", "oracle_text": "Draw three cards."},
+            {"name": "Slate Otter", "oracle_id": "8bcbdf1c-e7ff-4735-83f0-76aa3ce6297c",
+             "type_line": "Creature", "power": "2", "toughness": "3"},
+        ]
+        for name, identity, redirect in zip(cls.FOLDS, (
+                "7ab40af3-1bd7-4c55-a845-2bb948a2d33c", "4dd5e89b-cc30-4265-bafd-65ec5d248156"),
+                (False, True), strict=True):
+            front, back = name.split(" // ")
+            replacement = (f"If {back} would be put into a graveyard from anywhere, exile it instead.\n"
+                           f"If {back} would be put into a graveyard from anywhere, reveal {back} and shuffle it "
+                           "into its owner's library instead.")
+            cards.append({"name": name, "oracle_id": identity, "layout": "modal_dfc",
+                          "type_line": "Sorcery // Creature", "mana_cost": "", "cmc": 2,
+                          "color_identity": ["U", "G"], "card_faces": [
+                              {"name": front, "type_line": "Sorcery", "mana_cost": "{1}{U}",
+                               "oracle_text": "Draw a card.", "colors": ["U"]},
+                              {"name": back, "type_line": "Creature", "mana_cost": "{1}{G}",
+                               "oracle_text": replacement if redirect else "", "colors": ["G"],
+                               "power": "1", "toughness": "3"},
+                          ]})
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [defaults | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        database = scratch / "murk-ledger.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Murk Ledger contract", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_counted_declines_require_the_full_end_step_trigger_and_preserve_fixed_payment_wire(self):
+        from dataclasses import replace
+
+        current = replace(synthetic_record(self.BODY, name=self.SOURCE, type_line="Creature",
+                                           oracle_id_suffix=701_216_301), oracle_id=self.ORACLE_ID,
+                          mana_cost="{2}{B}", mana_value=3, toughness="4")
+        settings = {"capability_registry": self.registry, "capability_profile": self.PROFILE}
+        result = compile_oracle_card(current, **settings)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        trigger, = result.faces[0].nodes
+        self.assertEqual(self.BODY, self.BODY[trigger.span.start:trigger.span.end])
+        self.assertEqual("step.begin", trigger.event)
+        self.assertIsNone(trigger.target_schema)
+        self.assertIn("choice.apnap.nontoken_sacrifice_or_graveyard_life_loss", trigger.capability_dependencies)
+        payment, = trigger.effects
+        self.assertEqual(("choose_cards_apnap", "opponents", "battlefield", 1, "sacrifice"),
+                         tuple(payment[key] for key in ("op", "players", "zone", "count", "then")))
+        self.assertIs(payment["predicate"]["token"], False)
+        legacy = compile_oracle_card(replace(current, oracle_text=(
+            "At the beginning of your end step, each opponent loses 3 life unless they sacrifice a nontoken "
+            "creature of their choice."
+        )), **settings)
+        self.assertEqual("exact", legacy.status, legacy.material_residuals)
+        fixed, = legacy.faces[0].nodes[0].effects
+        self.assertEqual(3, fixed["declined_life_loss"])
+        self.assertNotEqual(fixed, payment)
+        for body in (self.BODY.replace("your end step", "each end step"),
+                     self.BODY.replace("instant or sorcery", "instant or creature"),
+                     self.BODY + " Rewrite all payments."):
+            with self.subTest(body=body):
+                self.assertNotEqual("exact", compile_oracle_card(replace(current, oracle_text=body), **settings).status)
+
+    def scene(self, seed, *, mode):
+        from quorune.turn_step_owner import TURN_STEPS
+
+        game = self.session(seed)
+        source = self.add(game.engine, self.SOURCE)
+        self.assert_closed(game, source)
+        name = self.FOLDS[mode == "redirected"]
+        borrowed = self.add(game.engine, name, ref="murk-borrowed")
+        borrowed.active_face = name.split(" // ")[1]
+        game.engine.change_control(borrowed.object_id, "B", reason="Fixture lends the permanent face")
+        candidate = self.add(game.engine, "Slate Otter", seat="C", ref="murk-candidate")
+        self.add(game.engine, "Slate Otter", seat="D", ref="murk-decliner")
+        private = self.add(game.engine, "Slate Otter", seat="C", zone="hand", ref="murk-private")
+        token, = game.engine.create_token("B", name="Murk decoy", characteristics={
+            "type_line": "Token Creature", "power": "1", "toughness": "1",
+        })
+        self.add(game.engine, "Ledger Survey", seat="C", zone="graveyard", ref="murk-other-grave")
+        self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="murk-own-nonspell")
+        if mode != "zero":
+            self.add(game.engine, "Ledger Survey", zone="graveyard", ref="murk-own-sorcery")
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        game.state.phase_index = TURN_STEPS.index(("postcombat_main", "main"))
+        game.engine._enter_step()
+        game.engine.pump()
+        self.checkpoint(game)
+        self.until(game, lambda current: current.state.pending_decision.kind == "choice.apnap")
+        self.assertEqual(["pilot:B"], game.pending_principals())
+        return game, borrowed, candidate, private, token
+
+    def select(self, game, seat, *cards):
+        self.assertEqual(["pilot:" + seat], game.pending_principals())
+        result = game.act("pilot:" + seat, {"action_id": "choose", "cards": list(cards)})
+        self.assertTrue(result.ok, result.summary)
+
+    @staticmethod
+    def losses(game):
+        return [event for event in game.state.events if event.code == "effect.life"]
+
+    def test_lawful_payment_and_concurrent_decliner_loss_depend_on_post_movement_graveyard(self):
+        for mode, expected in (("ordinary", (40, 40, 34, 34)), ("redirected", (40, 40, 40, 37))):
+            with self.subTest(mode=mode):
+                game, borrowed, candidate, private, token = self.scene(701216440 + len(mode), mode=mode)
+                scope = game.packet("pilot:B", full=True)["decision"]["ctx"]
+                self.assertEqual([borrowed.ref], scope["options"])
+                for viewer in "ABD":
+                    self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + viewer, full=True)))
+                initial = authoritative_state_hash(game.state)
+                for seat, refs in (("C", [borrowed.ref]), ("B", [candidate.ref]),
+                                   ("B", [private.ref]), ("B", [token]), ("B", [borrowed.ref, borrowed.ref])):
+                    rejected = game.act("pilot:" + seat, {"action_id": "choose", "cards": refs})
+                    self.assertFalse(rejected.ok, rejected.summary)
+                    self.assertEqual(initial, authoritative_state_hash(game.state))
+                self.select(game, "B", borrowed.ref)
+                game = self.replay(game, load=True)
+                self.select(game, "C", *([candidate.ref] if mode == "redirected" else []))
+                self.assertEqual(["battlefield", "battlefield"], [game.state.cards[card.object_id].zone
+                                                                        for card in (borrowed, candidate)])
+                self.assertFalse(self.losses(game))
+                self.select(game, "D")
+                if mode == "redirected":
+                    pending = game.state.pending_decision
+                    self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
+                    self.assertEqual(["battlefield", "battlefield"], [game.state.cards[card.object_id].zone
+                                                                    for card in (borrowed, candidate)])
+                    self.assertFalse(self.losses(game))
+                    choice, = [row["id"] for row in game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+                               if "exile instead" in row["label"]]
+                    command = {"action_id": "choose", "replacement": choice}
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", command).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                    accepted = game.act("pilot:B", command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                current = game.state.cards[borrowed.object_id]
+                self.assertEqual("exile" if mode == "redirected" else "graveyard", current.zone)
+                self.assertEqual("A", current.owner)
+                self.assertEqual(expected, tuple(game.state.players[seat].life for seat in "ABCD"))
+                sacrifice, = (event for event in game.state.events if event.code == "choice.sacrifice")
+                self.assertEqual((borrowed.ref, candidate.ref) if mode == "redirected" else (borrowed.ref,),
+                                 tuple(sacrifice.details["objects"]))
+                if mode == "redirected":
+                    paid_second = game.state.cards[candidate.object_id]
+                    self.assertEqual("graveyard", paid_second.zone)
+                    self.assertEqual(current.zone_timestamp, paid_second.zone_timestamp)
+                loss, = self.losses(game)
+                self.assertEqual(("D",) if mode == "redirected" else ("C", "D"), tuple(loss.details["players"]))
+                self.assertLess(sacrifice.event_id, loss.event_id)
+                self.replay(game, load=True)
+
+    def test_zero_post_movement_count_collects_declines_without_a_life_event(self):
+        game, borrowed, candidate, _, _ = self.scene(701216470, mode="zero")
+        for seat in "BCD":
+            self.select(game, seat)
+        self.assertEqual(["battlefield", "battlefield"], [game.state.cards[card.object_id].zone
+                                                                for card in (borrowed, candidate)])
+        self.assertEqual((40, 40, 40, 40), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.assertFalse(self.losses(game))
+        self.replay(game, load=True)
+
+    def test_zero_count_kills_an_omitted_life_batch_guard(self):
+        import inspect
+        from types import SimpleNamespace
+
+        from quorune.apnap_object_payment import counted_decline_loss
+        from quorune.semantic_choices import life_intent_commit as owner
+        from quorune.semantic_runtime.life_batch_intent import LifeLossBatchIntent
+
+        host = SimpleNamespace(active_seats=("A", "B", "C", "D"))
+        intent = LifeLossBatchIntent("A", ("C", "D"), counted_decline_loss(3, stack_ref="S1"),
+                                     "Synthetic counted decline", "murk-ledger")
+        apply_loss = owner.apply_life_loss_batch_intent
+        implementation = inspect.getsource(apply_loss)
+        guard = "if amount == 0:"
+        self.assertEqual(1, implementation.count(guard))
+        with patch.object(owner, "resolve_counted_decline_amount", return_value=0), patch(
+            "quorune.effect_runtime.life_effects._commit", side_effect=AssertionError("Zero reached life mutation"),
+        ) as commit:
+            self.assertEqual(0, apply_loss(host, intent))
+            commit.assert_not_called()
+            mutant_scope = dict(vars(owner))
+            exec(compile(implementation.replace(guard, "if False:"), "<mutate-zero-life-batch>", "exec"), mutant_scope)
+            with self.assertRaisesRegex(AssertionError, "Zero reached life mutation"):
+                mutant_scope[apply_loss.__name__](host, intent)

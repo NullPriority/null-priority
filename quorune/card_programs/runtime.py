@@ -835,10 +835,12 @@ def _component_public_state_snapshot(
     if (handler_id in {EQUIPPED_COMBAT_STRIKE_HANDLER, COMMANDER_COMPLEMENT_PROTECTION_HANDLER}
             and maximum_layer is not None and maximum_layer < Layer.ABILITY):
         return True, None
+    from ..semantic_runtime.controlled_count_base_stats import HANDLER as CONTROLLED_COUNT_BASE_STATS
     from ..semantic_runtime.quantified_anthems import QUANTIFIED_ANTHEM_HANDLER
     from ..semantic_runtime.shared_type_anthems import SHARED_NAME_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER
-    if handler_id in {QUANTIFIED_ANTHEM_HANDLER,SHARED_TYPE_ANTHEM_HANDLER,SHARED_NAME_ANTHEM_HANDLER} and maximum_layer is not None and maximum_layer<Layer.POWER_TOUGHNESS:
-        return True,None
+    if (handler_id in {CONTROLLED_COUNT_BASE_STATS, QUANTIFIED_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER, SHARED_NAME_ANTHEM_HANDLER}
+            and maximum_layer is not None and maximum_layer < Layer.POWER_TOUGHNESS):
+        return True, None
     if handler_id == 'continuous.characteristics.conditional-creature-type-removal.v1':
         from ..semantic_runtime.fixed_characteristic_settings import ConditionalCreatureTypeRemovalHandler
         ConditionalCreatureTypeRemovalHandler().validate(descriptor)
@@ -892,16 +894,23 @@ def _component_public_state_snapshot(
 
 def _descriptor_characteristic_quantity(source,descriptor,*,quantity_resolver,maximum_layer):
     """Project supported continuous quantities once through the layer-safe owner."""
+    from ..semantic_runtime.controlled_count_base_stats import HANDLER as CONTROLLED_COUNT_BASE_STATS
     from ..semantic_runtime.quantified_anthems import QUANTIFIED_ANTHEM_HANDLER
     from ..semantic_runtime.qualified_attached_settings import HANDLER as QUALIFIED_ATTACHMENT_HANDLER
     from ..rules.granted_land_animation import HANDLER as LAND_COUNT_HANDLER, GrantedLandCountBaseHandler
 
-    if descriptor.get("handler_id") == LAND_COUNT_HANDLER:
+    handler_id = descriptor.get("handler_id")
+    if handler_id in {CONTROLLED_COUNT_BASE_STATS, LAND_COUNT_HANDLER}:
         if maximum_layer is not None and maximum_layer < Layer.POWER_TOUGHNESS:
             return None
         if quantity_resolver is None:
             raise SemanticNodeError("A live land count requires the type-layer quantity owner")
-        quantity = GrantedLandCountBaseHandler().validate(descriptor)
+        if handler_id == CONTROLLED_COUNT_BASE_STATS:
+            from ..semantic_runtime.controlled_count_base_stats import ControlledCountBaseStatsHandler
+
+            _, quantity = ControlledCountBaseStatsHandler().validate(descriptor)
+        else:
+            quantity = GrantedLandCountBaseHandler().validate(descriptor)
         return quantity_resolver(source, quantity, _maximum_layer=Layer.TYPE)
     modifier=descriptor.get('modifier')
     raw=modifier.get('quantity') if isinstance(modifier,Mapping) else None

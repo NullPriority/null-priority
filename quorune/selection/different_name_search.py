@@ -9,7 +9,10 @@ from ..library_search_model import DIFFERENT_NAME_SEARCH_FIELD
 
 def validate_search_different_names(host, effect, cards):
     if effect.get(DIFFERENT_NAME_SEARCH_FIELD) is True:
-        require_distinct_search_card_names(host, cards, description="creature cards")
+        # The registered search decoder seals the disjunctive battlefield wire.
+        tapped_land_union = effect.get("schema_version") == 3 and effect.get("destination") == "battlefield"
+        description = "land cards" if tapped_land_union else "creature cards"
+        require_distinct_search_card_names(host, cards, description=description)
 
 
 def require_distinct_search_card_names(host, cards, *, description="cards"):

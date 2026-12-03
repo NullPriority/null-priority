@@ -143,6 +143,65 @@ def _spell_cast_count_life_result(binding, body):
     return None
 
 
+def _attacking_death_branch_effect(body, *, card_name):
+    from ..rules.death_controller_opponents import attacking_death_branch_effect
+    from .public_event_binding_spec import public_event_source_subject
+    from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+
+    if not card_name:
+        return None
+    draw = rf"draw (?P<draw>a|{FIXED_COUNT_PATTERN}) (?P<cards>cards?)"
+    damage = r"(?P<source>.+?) deals (?P<damage>[1-5]) damage to each opponent[.]"
+    match = re.fullmatch(draw + r" if (?:it|that creature) was attacking[.] Otherwise, " + damage, body, re.I)
+    if match is None or not public_event_source_subject(match["source"], card_name=card_name):
+        return None
+    count = 1 if match["draw"].casefold() == "a" else fixed_number(match["draw"])
+    if not 1 <= count <= 5 or (match["cards"].casefold() == "card") != (count == 1):
+        return None
+    return attacking_death_branch_effect(count, int(match["damage"]))
+
+
+def attacking_death_branch_binding_parts(material_line, *, card_name):
+    """Claim the qualified death subscription only with both exact branches."""
+    match = re.fullmatch(r"Whenever another creature you control dies, (?P<body>.+)", material_line, re.I)
+    if match is not None and _attacking_death_branch_effect(match["body"], card_name=card_name):
+        return match["body"]
+    return None
+
+
+def qualified_entry_or_attacking_death_binding(material_line, *, spec, card_name):
+    from .qualified_entry_effects import qualified_entry_result_binding
+
+    entry = qualified_entry_result_binding(material_line, spec=spec, card_name=card_name)
+    if entry is not None:
+        return entry
+    body = attacking_death_branch_binding_parts(material_line, card_name=card_name)
+    if body is None:
+        return None
+    from ..permanent_event_state_model import STATE_QUALIFIED_ZONE_CAPABILITY
+    from ..rules.death_controller_opponents import attacking_death_condition
+    from .qualified_zone_event_bindings import QUALIFIED_ZONE_CAPABILITY, QUALIFIED_ZONE_VARIANT
+
+    return spec("creature.dies", QUALIFIED_ZONE_VARIANT, body,
+                "fixed-counter-public-zone-trigger-v1", "trigger-event-normalized-zone-change",
+                condition=attacking_death_condition(),
+                capabilities=(QUALIFIED_ZONE_CAPABILITY, STATE_QUALIFIED_ZONE_CAPABILITY))
+
+
+def _bound_attacking_death_result(binding, body, *, card_name):
+    from ..rules.death_controller_opponents import ATTACKING_DEATH_BRANCH_TEMPLATE, attacking_death_condition
+    from .qualified_zone_event_bindings import QUALIFIED_ZONE_VARIANT
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("creature.dies", QUALIFIED_ZONE_VARIANT, "battlefield")
+            or binding.event_condition != attacking_death_condition() or body != binding.body):
+        return None
+    effect = _attacking_death_branch_effect(body, card_name=card_name)
+    if effect is None:
+        return None
+    return (ATTACKING_DEATH_BRANCH_TEMPLATE, (effect,), None, (EVENT_PLAYER_RESULT_MECHANIC,)), False
+
+
 def _death_controller_opponents_result(binding, body):
     from ..rules.death_controller_opponents import death_opponent_effects, death_opponents_condition_is_closed
     from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
@@ -183,6 +242,9 @@ def optional_opponent_creature_entry_loss_result(binding, body):
 
 
 def fixed_event_player_result(binding,body,*,effect_template,card_name):
+    if batch := discard_batch_damage_result(binding, body):
+        return batch, False
+
     from .artifact_mana_tap_control import artifact_mana_tap_control_result
 
     if entry_loss := optional_opponent_creature_entry_loss_result(binding, body):
@@ -206,12 +268,22 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
         control = recipient_control_effect(card="$source.zone_object", controller=damage_dealer_controller_reference())
         return ("damage-dealer-controls-source-land-v1", (control,), None,
                 (RECIPIENT_CONTROL_MECHANIC, "cr-611-continuous-effects")), False
-    death_opponents = _death_controller_opponents_result(binding, body)
+    death_opponents = (_death_controller_opponents_result(binding, body)
+                       or _bound_attacking_death_result(binding, body, card_name=card_name))
     if death_opponents is not None:
         return death_opponents
     spell_count = _spell_cast_count_life_result(binding, body)
     if spell_count is not None:
         return spell_count
+    from ..rules.event_player_result_shapes import controlled_deathtouch_combat_condition, controlled_deathtouch_poison_effect
+    from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+
+    if binding.event.value == "damage.dealt" and binding.event_condition == controlled_deathtouch_combat_condition():
+        match = re.fullmatch(rf"That player gets (?P<amount>{FIXED_COUNT_PATTERN}|[1-9][0-9]*) poison counters?[.]?",
+                             body.strip(), re.IGNORECASE)
+        if match is not None and (amount := fixed_number(match["amount"])) > 0:
+            return ("controlled-deathtouch-combat-fixed-poison-v1", (controlled_deathtouch_poison_effect(amount),),
+                    None, ("cr-122-counters",)), False
     from ..unblocked_attacker_model import (
         UNBLOCKED_ATTACKER_EVENT, UNBLOCKED_ATTACKER_VARIANT, UNBLOCKED_DEFENDER_POISON_MECHANIC,
         unblocked_defender_poison_effect,
@@ -410,3 +482,52 @@ def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
                 'damage', 'amount', effect.get('amount'), committed_damage=received) is None):return None
     return ('fixed-event-player-damage-v1',({**effect,'target':player},),None,
         tuple(dict.fromkeys((*compiled[3],EVENT_PLAYER_RESULT_MECHANIC,EVENT_PLAYER_DAMAGE_MECHANIC)))),False
+
+
+def is_discard_batch_damage_body(body):
+    return " ".join(body.casefold().split()) == "this creature deals that much damage to each opponent."
+
+
+def discard_batch_damage_result(binding, body):
+    from ..discard_effect_origin import DISCARD_BATCH_EVENT
+    from ..rules.discarded_card_exile import controller_discard_condition, discard_batch_damage_effect
+
+    if (binding.event.value != DISCARD_BATCH_EVENT
+            or binding.event_condition != controller_discard_condition()
+            or not is_discard_batch_damage_body(body)):
+        return None
+    return ("controller-discard-batch-opponent-damage-v1", (discard_batch_damage_effect(),),
+            None, ("cr-120-damage",))
+
+
+def _event_player_damage_result(binding, body, *, card_name, effect_template):
+    from ..rules.event_player_targets import is_source_combat_damage_player_binding
+
+    fixed = fixed_event_player_damage_result(binding, body, effect_template=effect_template, card_name=card_name)
+    if fixed is not None:
+        return fixed
+    if (is_source_combat_damage_player_binding(binding.event.value, binding.event_condition)
+            and re.fullmatch(r"It deals that much damage to each creature that player controls\.", body.strip(), re.I)):
+        from ..rules.combat_player_creature_damage import combat_player_creature_damage_effect
+
+        return (
+            "damage-combat-player-creature-set-v1", (combat_player_creature_damage_effect(),),
+            None, ("cr-120-damage",),
+        ), False
+    return None
+
+
+def bound_event_player_result(binding, body, *, card_name, effect_template):
+    player_result=fixed_event_player_result(binding,body,effect_template=effect_template,card_name=card_name)
+    if player_result is not None:return player_result
+    player_damage = _event_player_damage_result(binding, body, effect_template=effect_template, card_name=card_name)
+    if player_damage is not None:
+        return player_damage
+    from .scheduled_turn_skip_templates import damage_player_turn_skip_result
+    skip = damage_player_turn_skip_result(binding, body)
+    if skip is not None:
+        return skip
+    from .event_player_choice_templates import fixed_event_player_choice_result
+    player_choice = fixed_event_player_choice_result(binding, body)
+    if player_choice is not None:return player_choice
+    return None

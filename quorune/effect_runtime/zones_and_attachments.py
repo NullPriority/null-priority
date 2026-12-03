@@ -41,6 +41,7 @@ from ..public_zone_moves import (
 from ..rules.reanimation_followup import REANIMATION_FOLLOWUP_VERSIONS, wrap_gift_reanimation
 from ..util import unique_preserving_order
 from ..zone_trigger_events import ZoneTransitionKind
+from .graveyard_exchange import apply_artifact_zone_exchange
 from .linked_zone_movement import (
     apply_move_if_in_zone, apply_shuffle_into_library, commit_resolved_zone_movement,
     graveyard_bottom_orders,
@@ -140,6 +141,10 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     else:
         card = host._resolve_object(actor,str(effect["card"]),zones=implicit_zones.get(op))
     if op == "destroy":
+        from ..rules.revolt_target_destruction import FIELD as REVOLT_DESTRUCTION_FIELD
+
+        if REVOLT_DESTRUCTION_FIELD in effect:
+            raise GameRuleError("Revolt destruction requires its trusted resolving spell")
         result = destroy_permanent_refs(
             host,
             (card.ref,),
@@ -459,8 +464,21 @@ def _apply_attach_instruction(host, effect, *, actor, operation, reason):
 
     from ..rules.vehicle_dwarf_equipment import COMMIT_FIELD as DWARF_EQUIPMENT_RESULT, apply_equipment_result
 
+    from ..rules.entry_aura_attachment import ENTRY_AURA_ATTACHMENT_VERSION, revalidate_entry_aura_attachment
+
+    if ENTRY_AURA_ATTACHMENT_VERSION in effect:
+        try:
+            effect = revalidate_entry_aura_attachment(host, effect, actor=actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if effect is None:
+            return None
     if DWARF_EQUIPMENT_RESULT in effect:
         return apply_equipment_result(host, effect, actor=actor, reason=reason)
+    from ..rules.activation.paid_characteristic_results import SOURCE_EQUIPMENT_COMMIT, apply_inherited_equipment
+
+    if SOURCE_EQUIPMENT_COMMIT in effect:
+        return apply_inherited_equipment(host, effect, actor=actor, reason=reason)
     if COMMIT_FIELD in effect:
         from .controlled_attachment_batch import apply_attachment_set
 
@@ -683,91 +701,6 @@ def _apply_create_attached_token(
 
 
 
-def _apply_exchange_artifact_zones(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    del operation
-    typed = "schema_version" in effect
-    if typed and (
-        type(effect["schema_version"]) is not int or effect["schema_version"] != 1
-        or set(effect) - {"op", "schema_version", "battlefield_card", "graveyard_card",
-                          "_replacement_selections", "reason", "_runtime_source"}
-        or not {"battlefield_card", "graveyard_card"} <= set(effect)
-        or any(effect[key] is not None and (type(effect[key]) is not str or not effect[key])
-               for key in ("battlefield_card", "graveyard_card"))
-    ):
-        raise GameRuleError("Artifact sacrifice and return requires both authorized target slots")
-    battlefield_ref = effect.get("battlefield_card")
-    graveyard_ref = effect.get("graveyard_card")
-    if not battlefield_ref or not graveyard_ref:
-        return None
-    try:
-        battlefield_card = host._resolve_object(
-            actor,
-            str(battlefield_ref),
-            zones={"battlefield"},
-        )
-        graveyard_card = host._resolve_object(
-            actor,
-            str(graveyard_ref),
-            zones={"graveyard"},
-        )
-    except GameRuleError:
-        return None
-    battlefield_types, _, _ = host._type_parts(
-        str(
-            host._effective_card_data(battlefield_card).get(
-                "type_line"
-            )
-            or ""
-        )
-    )
-    graveyard_types, _, _ = host._type_parts(
-        str(
-            host._effective_card_data(graveyard_card).get(
-                "type_line"
-            )
-            or ""
-        )
-    )
-    if (
-        "artifact" not in battlefield_types
-        or "artifact" not in graveyard_types
-        or battlefield_card.controller != graveyard_card.owner
-        or typed and (battlefield_card.phased_out or not graveyard_card.is_card_object
-                      or battlefield_card.controller not in host.active_seats)
-    ):
-        return None
-    movement = {}
-    if typed:
-        controller = battlefield_card.controller
-        selections = effect.get("_replacement_selections", ())
-        if not isinstance(selections, (list, tuple)):
-            raise GameRuleError("Artifact sacrifice and return replacement choices are malformed")
-        movement = {
-            "transition_kinds": {battlefield_card.object_id: ZoneTransitionKind.SACRIFICE},
-            "destination_controllers": {graveyard_card.object_id: controller},
-            "putting_players": {graveyard_card.object_id: controller},
-            "replacement_selections": tuple(selections),
-        }
-    host._move_cards_simultaneously(
-        [
-            (battlefield_card.object_id, "graveyard"),
-            (graveyard_card.object_id, "battlefield"),
-        ],
-        reason=reason,
-        log=True,
-        **movement,
-    )
-    return [battlefield_card.ref, graveyard_card.ref]
-
-
-
 def _apply_mill(
     host: Any,
     effect: Mapping[str, Any],
@@ -958,7 +891,10 @@ def _apply_exile_all(
     reason: str,
 ) -> Any:
     from ..rules.airbend import apply_airbend_creature_set, uses_airbend_creature_set
+    from ..rules.targeted_exile_token_results import OWNER_CAST_EXILE_FIELD, apply_owner_cast_exile
 
+    if OWNER_CAST_EXILE_FIELD in effect:
+        return apply_owner_cast_exile(host, effect, actor=actor, reason=reason)
     if uses_airbend_creature_set(effect):
         return apply_airbend_creature_set(host, effect, actor=actor, reason=reason)
     specification = dict(effect.get("filter") or {})
@@ -1129,6 +1065,18 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
             return apply_entry_death_shrink(host, effect, actor=actor, commit_stats=_commit_temporary_stat_set)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    from ..rules.draw_ordinal_stat_set import FIELD as DRAW_ORDINAL_STAT_FIELD, resolve_draw_ordinal_stat_set
+
+    if DRAW_ORDINAL_STAT_FIELD in effect:
+        try:
+            affected, amount = resolve_draw_ordinal_stat_set(host, effect, actor=actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if not affected or not amount:
+            return []
+        return _commit_temporary_stat_set(
+            host, effect, affected, actor=actor, power_delta=amount, toughness_delta=amount,
+        )
     from ..rules.chosen_creature_departure import CHOSEN_CREATURE_DEBUFF
     from ..rules.combat_keyword_share import VERSION as COMBAT_KEYWORD_SHARE_VERSION
     from ..rules.attack_food_bonus import ATTACK_FOOD_STATS_VERSION_FIELD
@@ -1251,24 +1199,11 @@ def _apply_attack_food_stats(host, effect, *, actor, reason):
 
 
 def _apply_target_player_stats_then_untap(host, effect, *, actor, reason):
-    from ..public_tap_state_sets import commit_public_tap_state_snapshot, snapshot_public_tap_state
-    from ..rules.target_player_stat_untap import ControllerSubtypeStatUntapSpec, decode_target_player_stat_untap
+    from ..rules.target_player_stat_untap import apply_controller_result_then_untap
 
-    try:
-        spec, player = decode_target_player_stat_untap(effect, resolved=True)
-        if isinstance(spec, ControllerSubtypeStatUntapSpec) and player != actor:
-            raise ValueError("Controller subtype stats and untap require the resolving controller")
-        if player not in host.affected_permanent_active_seats():
-            return []
-        affected = matching_battlefield_objects(host, spec.receivers(player))
-        snapshot = snapshot_public_tap_state(affected)
-        changed = _commit_temporary_stat_set(
-            host, effect, affected, actor=actor, power_delta=spec.power, toughness_delta=spec.toughness,
-        )
-        commit_public_tap_state_snapshot(host, snapshot, actor=actor, tapped=False, reason=reason)
-    except (TypeError, ValueError) as exc:
-        raise GameRuleError(str(exc)) from exc
-    return changed
+    return apply_controller_result_then_untap(
+        host, effect, actor=actor, reason=reason, commit_stats=_commit_temporary_stat_set,
+    )
 
 
 def _commit_temporary_stat_set(host, effect, affected, *, actor, power_delta, toughness_delta,
@@ -1544,6 +1479,13 @@ def _apply_reveal_top_permanent(
     return card.ref
 
 
+from ..rules.entry_creature_exchange_fallback import (
+    OPERATION as ENTRY_CREATURE_EXCHANGE_FALLBACK, apply_result as apply_entry_creature_exchange_fallback,
+)
+from ..rules.target_random_hand_observation import OPERATION as PRIVATE_RANDOM_HAND_OBSERVATION
+from .hand_inspection import apply_random_hand_observation
+
+
 HANDLERS = {
     'recover_source_result': apply_recover_source_result,
     'linked_exile_return': resolve_linked_exile_return,
@@ -1577,7 +1519,9 @@ HANDLERS = {
     'shuffle_graveyard_bottom_random': _apply_shuffle_graveyard_bottom_random,
     'shuffle_into_library': apply_shuffle_into_library,
     'modify_all_matching_permanents_until_end_of_turn': _apply_modify_all_matching_permanents_until_end_of_turn,
-    'exchange_artifact_zones': _apply_exchange_artifact_zones,
+    'exchange_artifact_zones': apply_artifact_zone_exchange,
+    ENTRY_CREATURE_EXCHANGE_FALLBACK: apply_entry_creature_exchange_fallback,
+    PRIVATE_RANDOM_HAND_OBSERVATION: apply_random_hand_observation,
 }
 
 

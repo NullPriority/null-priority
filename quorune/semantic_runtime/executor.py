@@ -37,6 +37,7 @@ from ..rules.linked_exile_copy_cast import CommitLinkedCopySet, execute_linked_c
 from .life_batch_intent import LifeLossBatchIntent
 from .life_gain_cost_intent import LifeGainCostBatchIntent
 from .counter_movement_intent import COUNTER_MOVEMENT_INTENT_TYPES
+from ..time_travel_model import TimeTravelIntent
 from .exploit_intent import ExploitSacrificeIntent
 from .life_execution import LIFE_INTENT_TYPES,execute_life_intent
 from .control_intents import (
@@ -1333,6 +1334,12 @@ def _execute_mana_or_designation_intent(sink, intent):
 
 def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[str, object]:
     """Dispatch one intent and retain its result key for the enclosing plan."""
+    from ..rules.entry_reclaim_or_unlock import EntryRoomUnlockIntent
+
+    if isinstance(intent, EntryRoomUnlockIntent):
+        from ..rules.room_unlock import commit_entry_room_unlock
+
+        return intent.actor, commit_entry_room_unlock(sink, intent)
     if isinstance(intent,CREATION_INTENT_TYPES):
         return execute_creation_intent(sink,intent)
     if isinstance(intent,AscendIntent):
@@ -1408,6 +1415,10 @@ def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[st
         return (_COUNTER_RESULT_KEY, sink.remove_counter_batch_intent(intent))
     if isinstance(intent, LoyaltyRemovalForImpulseIntent):
         return (_COUNTER_RESULT_KEY, sink.remove_loyalty_for_impulse_intent(intent))
+    if isinstance(intent, TimeTravelIntent):
+        from ..rules.time_travel import execute_time_travel
+
+        return (_COUNTER_RESULT_KEY, execute_time_travel(sink, intent))
     if isinstance(intent, COUNTER_MOVEMENT_INTENT_TYPES):
         from ..rules.counter_movement import execute_counter_movement
         return (_COUNTER_RESULT_KEY, execute_counter_movement(sink, intent))

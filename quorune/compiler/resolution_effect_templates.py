@@ -134,11 +134,12 @@ def _attachment_or_zone_result(
     from .attached_destruction import attached_destruction_template
     from .exile_templates import attached_exile_effect_template
     from .fixed_resolution_characteristics import (
-        fixed_attached_keyword_effect_template, fixed_attached_stat_effect_template,
+        attached_stat_choice_template, fixed_attached_keyword_effect_template, fixed_attached_stat_effect_template,
     )
     attached_characteristic = (
         fixed_attached_stat_effect_template(text, source_attachment_relation=source_attachment_relation)
         or fixed_attached_keyword_effect_template(text, source_attachment_relation=source_attachment_relation)
+        or attached_stat_choice_template(text, source_attachment_relation=source_attachment_relation)
     )
     if attached_characteristic is not None:
         return attached_characteristic
@@ -330,6 +331,10 @@ def _source_context_resolution_template(
         return stack_change
     turn_damage = _turn_damage_resolution_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
     if turn_damage is not None:return turn_damage
+    from .opponent_top_exile_templates import bounded_opponent_top_play_template
+
+    if bounded_top := bounded_opponent_top_play_template(text):
+        return bounded_top
     from .source_sacrifice_templates import fixed_source_sacrifice_template
     sacrifice = fixed_source_sacrifice_template(text, source_name=card_name,
         source_is_permanent=source_is_permanent)
@@ -427,7 +432,7 @@ def _source_context_resolution_template(
     return linked_exile_return_effect_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
 
 
-def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate | None:
+def _source_independent_resolution_template(text: str, *, card_name: str = "") -> CompiledEffectTemplate | None:
     from .crew_nodes import targeted_vehicle_animation_template
 
     if vehicle_animation := targeted_vehicle_animation_template(text):
@@ -447,12 +452,13 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
         return extra_combat
     from .apnap_library_reveals import apnap_library_reveal_round_template
     from .airbend_templates import airbend_and_cast_restriction_template
-    from .library_search_templates import private_search_random_discard_effect_template
+    from .library_search_templates import private_search_random_discard_effect_template, search_shuffle_discard_damage_template
     from .player_life_exchange import player_life_exchange_template
     from .post_exchange_token import post_exchange_token_spell_template
     from .created_token_fights import created_token_fight_template
 
-    if closed := (private_search_random_discard_effect_template(text)
+    if closed := (search_shuffle_discard_damage_template(text, card_name=card_name)
+                  or private_search_random_discard_effect_template(text)
                   or apnap_library_reveal_round_template(text)
                   or airbend_and_cast_restriction_template(text)
                   or creature_subtype_set_template(text)
@@ -789,7 +795,7 @@ def typed_resolution_effect_template(
     phase_out = _fixed_phase_out_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
     if phase_out is not None:
         return phase_out
-    independent = _source_independent_resolution_template(text)
+    independent = _source_independent_resolution_template(text, card_name=card_name)
     if independent is not None:
         return independent
 

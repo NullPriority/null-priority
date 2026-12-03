@@ -1361,14 +1361,29 @@ def commit_cast(
     commit_cast_with_conditional_returns(host,proposal,response)
 
 
-def _prepare_cast_announcement(host, proposal, card, record, program, selected_option, details, response):
+def _committed_spell_x(program, selected_option, response):
+    from ...rad_counter_model import uses_announced_rad_sweep
+
+    announced_x = selected_option.get(
+        "announced_target_x", selected_option.get("announced_additional_x", response.get("x")),
+    )
+    if program is None or not uses_announced_rad_sweep(program.effects):
+        return announced_x
+    if announced_x is None and selected_option.get("x_value_policy") == "zero":
+        return 0
+    if type(announced_x) is not int or announced_x < 0:
+        raise CastProposalError("Cast X must be a nonnegative integer", reason="invalid_cast_x")
+    return announced_x
+
+
+def _prepare_cast_announcement(host, proposal, card, record, program, selected_option, details, announced_x):
     """Place the initial spell and attach pre-payment characteristics before observers run."""
     from ...cast_source_placement_model import cast_source_placement_version
     prepared_item=None
     if cast_source_placement_version(getattr(host.state,'cast_source_placement_version',None))==1:
         prepared_item=_create_spell_item(host,proposal,card,record,program,selected_option,details,{},
             _AdditionalCostCommit([],[],{},{},[],[]),preparing=True)
-        prepared_item.x_value=selected_option.get('announced_target_x',selected_option.get('announced_additional_x',response.get('x')))
+        prepared_item.x_value = announced_x
         from ...semantic_runtime.battlefield_cascade_grants import CASCADE_GRANT_EVENT, CAST_ANNOUNCEMENT_MARKER
         if host.semantics.programs_for_event(CASCADE_GRANT_EVENT):
             prepared_item.context[CAST_ANNOUNCEMENT_MARKER] = True
@@ -1460,6 +1475,7 @@ def _commit_cast_costs_and_stack(
     """Commit one revalidated cast proposal through authoritative owners."""
 
     card, record, program, details, selected_option = _revalidate_cast_announcement(host, proposal, response)
+    announced_x = _committed_spell_x(program, selected_option, response)
     requirements = dict(thaw_json(proposal.requirements))
     tap_cards = [
         host._resolve_object(
@@ -1487,7 +1503,7 @@ def _commit_cast_costs_and_stack(
     )
     graveyard_departure = capture_graveyard_cast_departure(host, card)
     prepared_item, grants = _prepare_cast_announcement(
-        host, proposal, card, record, program, selected_option, details, response,
+        host, proposal, card, record, program, selected_option, details, announced_x,
     )
     spend_context = spell_payment_colors(host, proposal.seat, card, spend_context)
     from .splice_costs import announce_splice_sources
@@ -1524,8 +1540,7 @@ def _commit_cast_costs_and_stack(
         prepared_item.mana_spent_counts=item.mana_spent_counts
         prepared_item.context=item.context
         item=prepared_item
-    item.x_value = selected_option.get("announced_target_x",
-        selected_option.get("announced_additional_x", response.get("x")))
+    item.x_value = announced_x
     commit_reveal_additional_costs(host,proposal,card,item,selected_option)
     if costs.beheld_linked_exile is not None:
         from ...beheld_exile_state import bind_paid_beheld_exile
@@ -1567,6 +1582,9 @@ def _commit_cast_costs_and_stack(
 
     commit_turn_cast_grant_use(host,selected_option,spell=card,caster=proposal.seat)
     commit_loyalty_graveyard_cast_use(selected_option, card, proposal)
+    from .spell_context import capture_cast_locked_amount
+
+    capture_cast_locked_amount(host, program, item, card)
     _finish_cast_event_dispatch(
         host, proposal, card, item, program, costs, prior_spell_count=prior_spell_count,
         prior_controller_spell_count=prior_controller_spell_count,

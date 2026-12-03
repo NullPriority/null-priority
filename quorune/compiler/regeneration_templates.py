@@ -11,6 +11,7 @@ from ..attachment_references import (
     AttachmentReferenceKind,
     AttachmentReferenceSpec,
 )
+from ..rules.source_references import SourceReferenceError, SourceReferenceSpec
 from .direct_target import (
     DirectPermanentTargetSpec,
     direct_permanent_target_spec,
@@ -179,21 +180,25 @@ def fixed_regeneration_effect_template(
             ).to_dict(),
         )
 
-    if (
-        source_is_permanent is True
-        and card_name
-        and re.fullmatch(
-            rf"regenerate {re.escape(card_name)}\.",
-            normalized,
-            re.IGNORECASE,
-        )
-        is not None
-    ):
-        return FixedRegenerationEffectTemplate(
-            template_id="regenerate-named-source-v1",
-            _card_reference=SOURCE_ZONE_OBJECT,
-        )
-    return None
+    if source_is_permanent is not True or not card_name:
+        return None
+    named = re.fullmatch(r"regenerate (?P<source>.+)\.", normalized, re.IGNORECASE)
+    if named is None:
+        return None
+    reference = named["source"]
+    if re.fullmatch(re.escape(card_name), reference, re.IGNORECASE) is None:
+        try:
+            shortened_name = SourceReferenceSpec(card_name).shortened_name
+        except SourceReferenceError:
+            return None
+        if shortened_name is None or re.fullmatch(
+            re.escape(shortened_name), reference, re.IGNORECASE
+        ) is None:
+            return None
+    return FixedRegenerationEffectTemplate(
+        template_id="regenerate-named-source-v1",
+        _card_reference=SOURCE_ZONE_OBJECT,
+    )
 
 
 __all__ = [

@@ -174,9 +174,11 @@ __all__ = [
 def collect_fixed_permanent_target_runtime_requirements(program, required, blockers):
     """Validate the fixed creature qualification and target predicate owners."""
     from .destruction_regeneration_capability_shapes import owned_target_destruction_runtime_dependencies
+    from .revolt_target_destruction import revolt_destruction_runtime_dependencies
 
     for resolver, label in (
         (owned_target_destruction_runtime_dependencies, "owned_target_destruction"),
+        (revolt_destruction_runtime_dependencies, "revolt_target_destruction"),
         (controller_island_target_runtime_dependencies, "controller_island_target"),
         (activated_tap_cost_target_runtime_dependencies, "activated_tap_cost_target"),
         (nonartifact_nonblack_target_runtime_dependencies, "qualified_creature_target"),

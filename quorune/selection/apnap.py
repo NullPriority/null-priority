@@ -50,7 +50,7 @@ from .opponent_blight import (
 from .apnap_contract import (
     bind_most_lands_sacrifice_players, sacrifice_life_commit_fields, greatest_power_sacrifice_players, is_typed_hand_exile,
     sacrifice_can_decline, revalidate_sacrifice_incarnations, revalidate_ordered_hand_choices,
-    caster_discard_player_for_choice, validate_apnap_choice_effect,
+    caster_discard_player_for_choice, original_caster_discard_player_for_choice, validate_apnap_choice_effect,
 )
 from ..rules.shared_type_sacrifice import SHARED_TYPE_SACRIFICE
 from .shared_type_sacrifice import shared_sacrifice_followup
@@ -234,6 +234,8 @@ class ApnapChoiceOwnerMixin:
             raise GameRuleError(str(exc)) from exc
 
     def _issue_apnap_choice(self, *, effect: Mapping[str, Any], continuation: Mapping[str, Any]) -> None:
+        from ..rules.original_caster_discard import uses_original_caster_discard
+
         from ..rules.fixed_opponent_land_search import uses_opponent_land_search
         from ..rules.colored_permanent_sacrifice import uses_all_colored_sacrifice
         from ..rules.created_token_fights import uses_created_token_fights
@@ -274,7 +276,10 @@ class ApnapChoiceOwnerMixin:
         effect = bind_most_lands_sacrifice_players(self, effect, continuation)
         players_spec = effect.get("players", "all")
         greatest_players = greatest_power_sacrifice_players(self, effect, continuation)
-        if uses_caster_discard_payment(effect):
+        if uses_original_caster_discard(effect):
+            caster = original_caster_discard_player_for_choice(self, effect, continuation)
+            queue = [caster] if caster in self.active_seats else []
+        elif uses_caster_discard_payment(effect):
             caster = caster_discard_player_for_choice(self, effect, continuation)
             queue = [caster] if caster in self.active_seats else []
         elif greatest_players is not None:
@@ -305,7 +310,8 @@ class ApnapChoiceOwnerMixin:
                 for seat in self.apnap_order()
                 if seat in selected_players
             ]
-        validate_apnap_choice_effect(self, effect, continuation)
+        if not uses_original_caster_discard(effect):
+            validate_apnap_choice_effect(self, effect, continuation)
         choice_state = {
             "queue": queue,
             "player_order": list(queue),
@@ -464,6 +470,12 @@ class ApnapChoiceOwnerMixin:
         if not queue or queue[0] != seat:
             raise GameRuleError("APNAP choice queue actor changed")
         resume = dict(state.get("resume") or {})
+        from ..rules.original_caster_discard import uses_original_caster_discard
+
+        if uses_original_caster_discard(effect):
+            caster = original_caster_discard_player_for_choice(self, effect, resume)
+            if seat != caster or caster not in self.active_seats:
+                raise GameRuleError("Original caster discard authority no longer belongs to this chooser")
         hand_top = is_affected_hand_top_choice(effect)
         blight = validate_opponent_blight_choice(self, effect, resume) is not None
         seal_sacrifice = effect.get("players") == OTHER_PLAYER_SACRIFICE_SCOPE or any(key in effect for key in (
@@ -517,6 +529,9 @@ class ApnapChoiceOwnerMixin:
         count_error = f"{seat} must choose {'up to' if up_to_two else 'exactly'} {required} option(s)"
         if not alternative_discard_count(effect.get('count')) and not count_is_allowed(len(values)):
             raise GameRuleError(count_error)
+        from ..apnap_object_payment import uses_counted_decline_loss
+
+        counted_decline = uses_counted_decline_loss(effect)
         refs: list[str] = []
         selected_incarnations = {}
         for value in values:
@@ -529,6 +544,7 @@ class ApnapChoiceOwnerMixin:
                 raise GameRuleError("Invalid or duplicate APNAP choice")
             refs.append(card.ref)
             if (hand_top
+                    or counted_decline
                     or seal_sacrifice
                     or COUNTER_TRUCE in effect
                     or blight):
@@ -538,7 +554,7 @@ class ApnapChoiceOwnerMixin:
             raise GameRuleError(count_error)
         selected = dict(state["selected"])
         selected[seat] = refs
-        if hand_top or seal_sacrifice or COUNTER_TRUCE in effect:
+        if hand_top or seal_sacrifice or counted_decline or COUNTER_TRUCE in effect:
             identity_field = ("hand_top_incarnations" if hand_top else
                               COUNTER_TRUCE_INCARNATIONS if COUNTER_TRUCE in effect else GREATEST_POWER_SACRIFICE_INCARNATIONS)
             state[identity_field] = {**state.get(identity_field, {}), **selected_incarnations}
@@ -550,7 +566,12 @@ class ApnapChoiceOwnerMixin:
         self._issue_next_apnap_choice(state)
 
     def _declined_object_payments(self, state, player_order, actor):
+        from ..apnap_object_payment import uses_counted_decline_loss
+
         effect = state['effect']
+        counted_decline = uses_counted_decline_loss(effect)
+        incarnations = state.get(GREATEST_POWER_SACRIFICE_INCARNATIONS, {})
+        selected_counted_refs = set()
         if uses_caster_discard_payment(effect):
             caster = caster_discard_player_for_choice(self, effect, state["resume"])
             expected = [caster] if caster in self.active_seats else []
@@ -569,6 +590,14 @@ class ApnapChoiceOwnerMixin:
             eligible = self._choice_options(seat, effect)
             if any(ref not in eligible for ref in refs):
                 raise GameRuleError('An APNAP payment object is no longer eligible')
+            if counted_decline:
+                for ref in refs:
+                    card = self._resolve_object(seat, ref, zones={"battlefield"}, controlled_only=True)
+                    if not isinstance(incarnations, Mapping) or card.logical_object_id != incarnations.get(ref):
+                        raise GameRuleError("A counted APNAP payment changed its chosen incarnation")
+                    selected_counted_refs.add(ref)
+        if counted_decline and (not isinstance(incarnations, Mapping) or selected_counted_refs != set(incarnations)):
+            raise GameRuleError("Counted APNAP payment has inconsistent authenticated selections")
         return declining
 
     def _sacrifice_discard_followup(self, state, player_order, actor):
@@ -612,6 +641,43 @@ class ApnapChoiceOwnerMixin:
             )]
         return counter_keep, cohort, kept_refs, selected_refs
 
+    def _current_apnap_selections(self, state, effect, hand_top):
+        selected_refs: list[str] = []
+        player_order = list(
+            state.get("player_order") or state["selected"].keys()
+        )
+        from ..rules.original_caster_discard import uses_original_caster_discard
+
+        skip_caster_discard = False
+        if uses_original_caster_discard(effect):
+            caster = original_caster_discard_player_for_choice(self, effect, state["resume"])
+            if any(seat != caster for seat in (*player_order, *state["selected"])):
+                raise GameRuleError("Original caster discard cannot use another hand")
+            if caster not in self.active_seats:
+                player_order = []
+                skip_caster_discard = True
+            else:
+                choices = state["selected"].get(caster)
+                options = self._choice_options(caster, effect)
+                if (player_order != [caster] or set(state["selected"]) != {caster}
+                        or not isinstance(choices, (list, tuple))
+                        or len(choices) != apnap_required_count(state, caster, options)
+                        or any(ref not in options for ref in choices)):
+                    raise GameRuleError("Original caster discard lost its mandatory current hand selection")
+                if not choices:
+                    skip_caster_discard = True
+        if hand_top:
+            revalidate_ordered_hand_choices(self, state, player_order)
+        revalidate_sacrifice_incarnations(self, state, player_order)
+        for seat in player_order:
+            refs = state["selected"].get(seat, ())
+            # The zone owner appends arrivals. Reverse each owner's top-first choice.
+            for ref in reversed(refs) if hand_top else refs:
+                if ref in selected_refs:
+                    raise GameRuleError("APNAP choices contain a duplicate object")
+                selected_refs.append(ref)
+        return player_order, selected_refs, skip_caster_discard
+
     def _apply_apnap_choices(self, state: dict[str, Any]) -> None:
         if "scheduled_draw_result" in state["resume"]:
             from ..drawing.scheduled_draw_coordination import complete_scheduled_apnap_result
@@ -636,20 +702,7 @@ class ApnapChoiceOwnerMixin:
             return
         then = str(effect.get("then") or "sacrifice")
         hand_top = is_affected_hand_top_choice(effect)
-        selected_refs: list[str] = []
-        player_order = list(
-            state.get("player_order") or state["selected"].keys()
-        )
-        if hand_top:
-            revalidate_ordered_hand_choices(self, state, player_order)
-        revalidate_sacrifice_incarnations(self, state, player_order)
-        for seat in player_order:
-            refs = state["selected"].get(seat, ())
-            # The zone owner appends arrivals. Reverse each owner's top-first choice.
-            for ref in reversed(refs) if hand_top else refs:
-                if ref in selected_refs:
-                    raise GameRuleError("APNAP choices contain a duplicate object")
-                selected_refs.append(ref)
+        player_order, selected_refs, skip_caster_discard = self._current_apnap_selections(state, effect, hand_top)
         counter_keep, cohort, kept_refs, selected_refs = self._resolve_apnap_retention(
             state, effect, player_order, selected_refs,
         )
@@ -690,7 +743,7 @@ class ApnapChoiceOwnerMixin:
         )
         full_count_required = effect.get("require_full_count") is True
         full_count_paid = not full_count_required or len(selected_refs) == int(effect.get("count", 1))
-        if uses_caster_discard_payment(effect) and not player_order:
+        if skip_caster_discard or uses_caster_discard_payment(effect) and not player_order:
             commit_effects = []
         elif LINKED_FADING_HAND_BINDING in effect:
             validate_apnap_choice_effect(self, effect, resume)

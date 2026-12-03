@@ -10,15 +10,17 @@ from ..combat_damage_library_exile import (
 from ..compiler.impulse_access_templates import IMPULSE_ACCESS_CAPABILITY_ID
 from ..defending_player_library_exile import DEFENDING_PLAYER_EXILE_VERSION, validate_defending_player_exile
 from ..impulse_access_model import (
+    CONTROLLED_NONCOMBAT_IMPULSE_VERSION,
     IMPULSE_ACCESS_DECLARED_COUNT_VERSION, SHUFFLED_TOP_FREE_PLAY_VERSION, ImpulseAccessDuration,
     TOP_FREE_INSTANT_SORCERY_VERSION, impulse_access_count_is_legal,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, validate_spawn_settlement_impulse, POWER_COUNTED_IMPULSE_VERSION,
     validate_shuffled_top_free_play, validate_top_free_instant_sorcery,
     UPKEEP_EXILE_TYPE_TOKENS_VERSION, validate_upkeep_exile_type_tokens,
-    LOYALTY_REMOVAL_IMPULSE_VERSION, REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS, validate_loyalty_removal_impulse,
+    LOYALTY_REMOVAL_IMPULSE_VERSION, impulse_access_replacement_selections_are_legal, validate_loyalty_removal_impulse,
 )
 from ..opponent_library_top_model import (
     OPPONENT_HALF_TOP_EXILE_VERSION, OPPONENT_TOP_EXILE_VERSION, OpponentLibraryTopSpec,
+    BOUNDED_OPPONENT_TOP_PLAY_VERSION, validate_bounded_opponent_top_play,
     validate_opponent_half_top_exile,
 )
 from ..land_entry_library_exile_model import LAND_ENTRY_TOP_EXILE_VERSION, validate_land_entry_top_exile
@@ -49,7 +51,7 @@ class FixedImpulseAccessHandler:
     ) -> IntentPlan:
         version = effect.get("schema_version", 1)
         allowed = {"op", "player", "count", "duration", "reason", "schema_version"}
-        if version in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS:
+        if impulse_access_replacement_selections_are_legal(version):
             allowed.add("_replacement_selections")
         if set(effect) - allowed or not {
             "op",
@@ -65,7 +67,16 @@ class FixedImpulseAccessHandler:
                 "Fixed impulse-access operation is unsupported"
             )
         count = effect.get("count")
-        if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
+        if version == CONTROLLED_NONCOMBAT_IMPULSE_VERSION:
+            from ..rules.noncombat_damage_impulse import validate_leaf
+
+            try:
+                validate_leaf({key: value for key, value in effect.items()
+                               if key not in {"reason", "_replacement_selections"}}, actor=context.actor)
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            duration = ImpulseAccessDuration.END_OF_TURN
+        elif version in {SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
                        SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION}:
             validate = {TOP_FREE_INSTANT_SORCERY_VERSION: validate_top_free_instant_sorcery,
                         SHUFFLED_TOP_FREE_PLAY_VERSION: validate_shuffled_top_free_play,
@@ -123,6 +134,13 @@ class FixedImpulseAccessHandler:
             except (TypeError, ValueError, KeyError) as exc:
                 raise SemanticNodeError(str(exc)) from exc
             duration = None
+        elif version == BOUNDED_OPPONENT_TOP_PLAY_VERSION:
+            try:
+                validate_bounded_opponent_top_play({key: value for key, value in effect.items()
+                    if key not in {"reason", "_replacement_selections"}}, actor=context.actor)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            duration = ImpulseAccessDuration.END_OF_NEXT_TURN
         elif version == OPPONENT_TOP_EXILE_VERSION:
             try:
                 spec = OpponentLibraryTopSpec.from_effect(

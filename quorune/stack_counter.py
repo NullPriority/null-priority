@@ -346,13 +346,25 @@ def _countered_by_restricted_spell(host, item):
     return spell_source_is_prohibited_by_color(stack_targeting_source(host, source), colors)
 
 
+def _turn_creature_cast_is_protected(host: StackCounterHost, item: StackItem) -> bool:
+    from .rules.next_cast_counter_protection import TURN_CREATURE_CAST_PROTECTION_WINDOW, has_turn_creature_cast_protection
+
+    if item.kind != "spell" or not any(TURN_CREATURE_CAST_PROTECTION_WINDOW in player.stats for player in host.state.players.values()):
+        return False
+    cast = _current_creature_spell_cast(host, item)
+    if cast is None:
+        return False
+    return has_turn_creature_cast_protection(host.state.players[cast.actor].stats, host.state.turn_sequence)
+
+
 def stack_item_can_be_countered(
     host: StackCounterHost,
     item: StackItem,
 ) -> bool:
     if item.context.get("cant_be_countered") or announced_cast_is_protected(item) or paid_mana_protects_cast(item):
         return False
-    if static_stack_item_uncounterable(host, item) or _countered_by_restricted_spell(host, item):
+    if (_turn_creature_cast_is_protected(host, item)
+            or static_stack_item_uncounterable(host, item) or _countered_by_restricted_spell(host, item)):
         return False
     if item.kind in {"spell", "spell_copy"} and host.state.players[
         item.controller
@@ -393,8 +405,15 @@ def _creature_cast_before_counter(
 ) -> TurnHistoryEvent | None:
     history = getattr(host.state, "turn_history", None)
     if (getattr(history, "creature_spell_counter_history_version", None) != 1
-            or item.kind != "spell" or source_controller not in host.state.players):
+            or source_controller not in host.state.players):
         return None
+    return _current_creature_spell_cast(host, item)
+
+
+def _current_creature_spell_cast(host: StackCounterHost, item: StackItem) -> TurnHistoryEvent | None:
+    if item.kind != "spell":
+        return None
+    history = getattr(host.state, "turn_history", None)
     card = host.state.cards.get(item.card_object_id or "")
     if card is None or card.zone != "stack":
         return None

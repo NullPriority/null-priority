@@ -167,6 +167,13 @@ def activated_mana_spending_rule(ability: ActivatedAbility, source: Any, control
         return CommanderScryMana(controller, source.object_id, source.logical_object_id).encode()
     if spec is not None and spec.commander_entry_counters:
         return CommanderEntryCounterMana(controller, source.object_id, source.logical_object_id).encode()
+    from .mana_spend_rules import DragonCastLifeMana, ManaSpendRuleKind, RedSpellCopyMana, decode_mana_spend_rule
+
+    rule = decode_mana_spend_rule(ability.mana_spend_restriction)
+    if rule is not None and rule.kind is ManaSpendRuleKind.RED_SPELL_COPY:
+        return RedSpellCopyMana(controller, source.object_id, source.logical_object_id).encode()
+    if rule is not None and rule.kind is ManaSpendRuleKind.DRAGON_CREATURE_LIFE_TRIGGER:
+        return DragonCastLifeMana(controller, source.object_id, source.logical_object_id).encode()
     return bind_mana_spend_rule(ability.mana_spend_restriction, source)
 
 

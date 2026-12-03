@@ -382,6 +382,35 @@ class CardUnlockFrontierTests(unittest.TestCase):
         self.assertEqual(self.report, report)
         validate_card_unlock_frontier(report)
 
+    def test_offline_bundle_shares_one_compilation_across_all_five_reports(self):
+        from itertools import islice
+
+        from quorune.compiler import unlock_frontier
+        from scripts import update_compiler_corpus_coverage as census
+
+        records = tuple(islice(self.db.iter_cards(commander_legal_only=True), 4))
+        self.assertEqual(4, len(records))
+
+        class FixtureSlice(CardDatabase):
+            def iter_cards(self, *, commander_legal_only=False, limit=None):
+                yield from records[:limit]
+
+        with patch.object(census, "CardDatabase", FixtureSlice):
+            expected_coverage = census._generate(DB_PATH)
+            with (
+                patch.object(census, "compile_oracle_card", wraps=census.compile_oracle_card) as compiler,
+                patch.object(unlock_frontier, "compile_oracle_card", side_effect=AssertionError("duplicated compile")),
+            ):
+                actual = census._generate(DB_PATH, include_frontier=True)
+                self.assertEqual(4, compiler.call_count)
+        with FixtureSlice(DB_PATH) as database:
+            expected_frontier = build_card_unlock_frontier(
+                database, registry=SemanticRegistry(), capabilities=self.capabilities,
+                mechanic_contracts=_contracts(),
+            )
+        self.assertEqual(expected_frontier, actual.pop("frontier"))
+        self.assertEqual(expected_coverage, actual)
+
     def test_frontier_snapshot_excludes_environment_specific_database_provenance(self):
         metadata = {
             **self.db.metadata(),

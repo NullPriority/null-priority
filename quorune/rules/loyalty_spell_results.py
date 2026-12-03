@@ -28,6 +28,12 @@ from .captured_counter_keyword_grant import (
 from .conditional_artifact_results import UNTAP_MECHANICS, ordered_untap_artifact_capabilities
 from .effect_shape_walkers import nested_effects
 from .upkeep_game_win import PLAYER_WIN_CAPABILITY
+from .next_cast_counter_protection import (
+    TURN_CREATURE_CAST_PROTECTION_CAPABILITY as TURN_CREATURE_CAST_CAPABILITY,
+    TURN_CREATURE_CAST_PROTECTION_TEMPLATE as TURN_CREATURE_CAST_TEMPLATE,
+    turn_creature_cast_protection_result_capabilities,
+    uses_turn_creature_cast_protection,
+)
 
 CAPABILITY = "activation.loyalty.fixed_spell_results"
 MECHANIC = "fixed-loyalty-spell-results"
@@ -155,7 +161,8 @@ def uses_loyalty_spell_result(effect):
 
     from .reanimation_entry_subtype import uses_colored_entry_reanimation
 
-    if is_loyalty_impulse_choice(effect) or is_loyalty_removal_impulse(effect) or uses_colored_entry_reanimation(effect):
+    if (uses_turn_creature_cast_protection(effect) or is_loyalty_impulse_choice(effect)
+            or is_loyalty_removal_impulse(effect) or uses_colored_entry_reanimation(effect)):
         return True
     from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION, PRIVATE_HAND_SEVEN_PERMANENTS_VERSION
 
@@ -208,6 +215,10 @@ def bind_loyalty_hand_count_counters(item, effect, *, amount):
 def loyalty_spell_result_capabilities(*, effects, target_schema, active_zone, cost_schema, mechanics):
     if active_zone != "battlefield" or MECHANIC not in mechanics:
         return ()
+    if any(uses_turn_creature_cast_protection(effect) for effect in effects):
+        if not loyalty_result_cost_is_closed(cost_schema, 1):
+            return ()
+        return turn_creature_cast_protection_result_capabilities(effects, target_schema)
     actual = tuple(immutable_fingerprint(effect) for effect in effects)
     if len(effects) == 1 and uses_loyalty_colored_exile(effects[0]):
         from .linked_loyalty_exile_shapes import _linked_loyalty_cost_is_closed
@@ -281,7 +292,9 @@ def loyalty_spell_result_capabilities(*, effects, target_schema, active_zone, co
 
 
 def loyalty_spell_result_runtime_dependencies(program):
-    if (not {CAPABILITY, CAPTURED_COUNTER_FLYING_CAPABILITY,
+    protection_template = program.provenance.get("template_id") == TURN_CREATURE_CAST_TEMPLATE
+    if (not protection_template
+            and not {CAPABILITY, CAPTURED_COUNTER_FLYING_CAPABILITY, TURN_CREATURE_CAST_CAPABILITY,
              LOYALTY_IMPULSE_CHOICE_CAPABILITY, HAND_COUNT_COUNTERS_CAPABILITY}.intersection(program.capability_dependencies)
             and MECHANIC not in program.coverage
             and not any(uses_loyalty_spell_result(effect) for effect in nested_effects((program.effects, program.handlers)))):
@@ -293,6 +306,11 @@ def loyalty_spell_result_runtime_dependencies(program):
         effects=program.effects, target_schema=program.target_schema, active_zone=program.active_zone,
         cost_schema=program.cost_schema, mechanics=program.coverage,
     )
+    protection_required = TURN_CREATURE_CAST_CAPABILITY in required
+    if protection_required != protection_template or protection_required != (
+        TURN_CREATURE_CAST_CAPABILITY in program.capability_dependencies
+    ):
+        raise ValueError("Turn creature cast protection requires its exact complete program")
     abilities = activated_abilities_from_descriptors(program.handlers)
     if (not required or program.event != "activate" or program.event_condition is not None
             or program.trigger_limit is not None or program.provenance.get("granted_only")

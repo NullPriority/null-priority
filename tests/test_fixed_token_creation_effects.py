@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from common import fixture_card_named
+
 from collections import Counter
 import copy
 from dataclasses import replace
@@ -268,6 +270,66 @@ class AdditionalPredefinedTokenCompilerTests(unittest.TestCase):
                 self.assertEqual('Token Artifact — '+name, effect['characteristics']['type_line'])
                 self.assertEqual(profile, effect['characteristics']['activated_ability_profile'])
                 self.assertIn('token.ability.fixed_'+name.lower(), ir.faces[0].nodes[0].capability_dependencies)
+
+
+class AnnouncedTokenOfferTests(unittest.TestCase):
+    def test_token_only_offer_keeps_one_closed_announced_amount(self):
+        from quorune.rules.paired_token_creators import paired_token_node_capabilities
+
+        text = (
+            "Create X 0/2 blue Crab creature tokens with flying. "
+            "Then each opponent may create that many of those tokens. "
+            "For each opponent who does, you create that many of those tokens."
+        )
+        base = token_record("Reef Assembly Witness", text, 860002, type_line="Sorcery")
+        record = replace(base, mana_cost="{X}")
+        compiled = compile_oracle_card(record, capability_registry=load_default_capability_registry())
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        initial, offer = node.effects
+        self.assertEqual(initial["quantity"], offer["x"])
+        self.assertEqual(1, offer["token"]["quantity"])
+        self.assertIn("combat.block.flying", node.capability_dependencies)
+        self.assertTrue(all("draw" not in value for value in node.capability_dependencies))
+        for effects in ((offer,), ({**initial, "quantity": 1}, offer),
+                        (initial, {**offer, "beneficiary": "B"}), (offer, initial)):
+            with self.subTest(effects=effects):
+                self.assertFalse(paired_token_node_capabilities(effects, None, None))
+        registry = load_default_capability_registry()
+        self.assertNotEqual("exact", compile_oracle_card(base, capability_registry=registry).status)
+        repeated = text.replace("that many of those tokens", "X 0/2 blue Crab creature tokens with flying")
+        self.assertEqual("exact", compile_oracle_card(replace(record, oracle_text=repeated), capability_registry=registry).status)
+        changed = repeated.replace("may create X 0/2", "may create X 1/2")
+        self.assertNotEqual("exact", compile_oracle_card(replace(record, oracle_text=changed), capability_registry=registry).status)
+
+    def test_offer_uses_no_draw_permission_and_preserves_zero_choice(self):
+        from types import SimpleNamespace
+
+        from quorune.rules.paired_token_creators import (
+            TOKEN_OFFER_ANSWERS, TOKEN_OFFER_ORDER, announced_token_offer_effects, announced_token_offer_results,
+        )
+        from quorune.compiler.token_templates import fixed_token_creation_effect_template
+        from quorune.semantic_choices.model import SemanticChoiceError
+        from quorune.semantic_choices.paired_token_creators import prepare_paired_token_choice, complete_paired_token_choice
+
+        token = fixed_token_creation_effect_template("Create one 1/2 green Spider creature token.").effect
+        _, symbolic = announced_token_offer_effects(token)
+        effect = {**symbolic, "beneficiary": "A", "token": {**token, "controller": "A"}, "x": 0}
+        query = SimpleNamespace(seats=("A", "B", "C"), active_seats=("A", "B", "C"), apnap_order=("A", "B", "C"))
+        context = SimpleNamespace(actor="A", stack_controller="A", stack_ref="S1", query=query)
+        first, = prepare_paired_token_choice(effect, context).auto_continue.prepend_effects
+        self.assertEqual("B", first["player"])
+        context.actor = "B"
+        pending = prepare_paired_token_choice(first, context)
+        self.assertEqual(("accept", "decline"), pending.request.choice.legal_values)
+        continuation = SimpleNamespace(effect=first, semantic_frame=SimpleNamespace(controller="A"))
+        with self.assertRaises(SemanticChoiceError):
+            complete_paired_token_choice(continuation, {"choice": "accept", "x": 9}, query)
+        second, = complete_paired_token_choice(continuation, {"choice": "accept"}, query).prepend_effects
+        self.assertEqual(("C", ("accept",)), (second["player"], second[TOKEN_OFFER_ANSWERS]))
+        with self.assertRaises(SemanticChoiceError):
+            prepare_paired_token_choice({**first, TOKEN_OFFER_ORDER: ["C", "B"]}, context)
+        self.assertEqual((), announced_token_offer_results(effect, ("B",), query.active_seats))
 
 
 class FixedTokenCreationCompilerTests(unittest.TestCase):
@@ -2854,12 +2916,8 @@ class TokenCopyRecipeModelTests(unittest.TestCase):
                     "event_context":{"card":"OBJECT", "card_object_identity":"object:1"}}
                 item = SimpleNamespace(ref="stack:copy-reference", source_object_id="object", card_object_id=None,
                                        targets=["OBJECT"], context=context, semantic_key="recipe")
-                program = SimpleNamespace(
-                    effects=({"op": "create_token", "copy_spec": recipe.to_dict()},),
-                    capability_dependencies=(),
-                )
                 host = SimpleNamespace(state=SimpleNamespace(cards={"object":card}, stack=[item], pending_trigger_batches=[]),
-                    semantics=SimpleNamespace(get=lambda key: program))
+                    semantics=SimpleNamespace(get=lambda key:SimpleNamespace(effects=({"op":"create_token", "copy_spec":recipe.to_dict()},))))
                 def snapshot(h, c):
                     return {"object_id":c.object_id, "logical_object_id":c.logical_object_id, "ref":c.ref,
                         "zone":c.zone, "snapshot":{"power":"7"}}
@@ -4918,11 +4976,8 @@ class EventReferentCopyNativeTests(EventReferentCopyNativeFixture,unittest.TestC
         original = runtime.copy_reference_snapshot
         seen = []
 
-        def substitute(host, item, recipe, *, target_index=None, use_phased_lki=False, paid_attachment=False):
-            bound = original(
-                host, item, recipe, target_index=target_index,
-                use_phased_lki=use_phased_lki, paid_attachment=paid_attachment,
-            )
+        def substitute(host, item, recipe, *, target_index=None, use_phased_lki=False):
+            bound = original(host, item, recipe, target_index=target_index, use_phased_lki=use_phased_lki)
             if recipe.origin != "event_object":
                 return bound
             current = host.state.cards[bound["object_id"]]
@@ -4975,3 +5030,460 @@ class EventReferentCopyWithdrawalTests(EventReferentCopyNativeFixture, unittest.
                 registry = registry_with_verified_index(updated)
                 self.assertFalse(binding(card, registry)["strict_capability_ready"])
                 self.assertTrue(binding(self.db.lookup("Grizzly Bears"), registry)["strict_capability_ready"])
+
+class ControllerCreatureTokenCopyBatchTests(unittest.TestCase):
+    capability = "token.creation.current_creature_token_copy_batch"
+    source_name = "Ridgeline Pattern Loom"
+    body = "Create a token that's a copy of each creature token you control."
+    ordinary_price = "{2}{B}{G}, {T}"
+    profile = "commander_review"
+
+    def open_fixture(self, *, oracle_text=None):
+        from quorune.carddb import CardDatabase
+        from scripts.build_test_database import build_fixture_database
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        fixture_path = root / "original-copy-batch.json"
+        fixture_path.write_text(json.dumps({
+            "schema_version": 1,
+            "cards": [{
+                "oracle_id": "7f463a2b-dead-4492-9e44-8095f503e162",
+                "name": self.source_name,
+                "type_line": "Artifact",
+                "oracle_text": oracle_text if oracle_text is not None else f"{self.ordinary_price}: {self.body}",
+                "mana_cost": "{2}",
+                "cmc": 2,
+                "layout": "normal",
+                "legalities": {"commander": "legal"},
+            }],
+            "rulings": [],
+        }), encoding="utf-8")
+        path = root / "original-copy-batch.sqlite3"
+        build_fixture_database(fixture_path, path)
+        db = CardDatabase(path)
+        self.addCleanup(db.close)
+        return root, db, db.lookup(self.source_name, fuzzy=False)
+
+    def test_original_paid_copy_batch_intersects_creature_tokens_and_replays(self):
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.compiler.program_generation import register_generated_programs
+        from quorune.engine import CommanderEngine
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.session import CommanderSession, _state_projector
+
+        root, db, record = self.open_fixture()
+        registry = load_default_capability_registry()
+        compiled = compile_card_program(db, record, capability_registry=registry,
+                                       capability_profile=self.profile, trust_level="trusted")
+        bound = bind_card_program_runtime(compiled, capability_registry=registry, profile=self.profile)
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        ability, = compiled.abilities
+        self.assertIn(self.capability, ability.capability_dependencies)
+        self.assertEqual(2, ability.cost_schema["mana"]["GENERIC"])
+        self.assertEqual(1, ability.cost_schema["mana"]["B"])
+        self.assertEqual(1, ability.cost_schema["mana"]["G"])
+
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(
+            db, semantics, (record,), trust_level="provisional",
+            capability_registry=registry, capability_profile=self.profile,
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+        )
+        players = ["A", "B"]
+        state = GameState(
+            game_id="ridgeline-copy-batch",
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in players},
+            cards={}, deck_names={}, commander_oracle_ids={}, turn_order=players,
+            turn_sequence=5, last_normal_turn_player="A", active_player="A",
+            current_turn=TurnEntry("ridgeline-five", "A", False), started=True,
+            phase="precombat_main", step="main",
+        )
+        engine = CommanderEngine(db, state, semantics)
+        source = CardInstance(
+            object_id="ridgeline-source", ref="ridgeline-source", oracle_id=record.oracle_id,
+            printed_name=record.name, owner="A", controller="A", zone="battlefield",
+            zone_timestamp=engine._next_zone_timestamp(), acquired_control_turn_count=-1,
+            known_to=players, revealed_to=players,
+        )
+        state.cards[source.object_id] = source
+        state.players["A"].zones["battlefield"].append(source.object_id)
+
+        def seed_copy_piece(player, name, type_line):
+            values = {"type_line": type_line, "literal_token_name_version": 1, "colors": []}
+            if "Creature" in type_line:
+                values.update(power="3", toughness="2")
+            ref, = engine.create_token(player, name=name, characteristics=values,
+                                       reason="Original copy-batch checkpoint fixture")
+            return next(card for card in state.cards.values() if card.ref == ref)
+
+        first = seed_copy_piece("A", "Terrace Surveyor", "Token Creature — Scout")
+        second = seed_copy_piece("B", "River Gauge", "Token Artifact Creature — Construct")
+        engine.change_control(second.object_id, "A", reason="Original controller scope")
+        loaned = seed_copy_piece("A", "Field Border Guide", "Token Creature — Scout")
+        engine.change_control(loaned.object_id, "B", reason="Original foreign controller scope")
+        seed_copy_piece("A", "Etched Parcel", "Token Artifact")
+        seed_copy_piece("B", "Harbor Counter Clerk", "Token Creature — Citizen")
+
+        state.players["A"].mana_pool.update({"C": 2, "B": 1, "G": 1})
+        engine._grant_priority("A")
+        engine.pump()
+        session = CommanderSession(db, engine, _state_projector(db, engine),
+                                   initial_checkpoint=checkpoint_envelope(engine.state))
+        original_ids = set(state.cards)
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row["id"] for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
+        original_hash = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:B", {"action_id": offer, "pay": "auto"}).ok)
+        self.assertEqual(original_hash, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", {"action_id": offer, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(session.state.cards[source.object_id].tapped)
+        self.assertFalse(any(session.state.players["A"].mana_pool.values()))
+        for _ in range(12):
+            if not session.state.stack:
+                break
+            principal, = session.pending_principals()
+            result = session.act(principal, {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        self.assertFalse(session.state.stack)
+        copies = [card for oid, card in session.state.cards.items() if oid not in original_ids]
+        self.assertEqual(2, len(copies))
+        self.assertTrue(all((card.is_token, card.owner, card.controller) == (True, "A", "A") for card in copies))
+        self.assertEqual({first.object_id, second.object_id}, {card.annotations["copied_from"] for card in copies})
+        copy_batch = [event for event in session.state.events
+                      if event.code == "token.create" and {card.ref for card in copies} == set(event.details["objects"])]
+        self.assertEqual(1, len(copy_batch))
+        checkpoint = root / "ridgeline-copy-record"
+        session.save(checkpoint, include_review=False)
+        replay = replay_record(checkpoint, db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def test_original_current_creature_referent_preserves_paid_copy_batch(self):
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.token_copy_recipes import TokenCopyBatchKind, TokenCopyBatchSpec
+
+        price = "{2}{U/R}{U/R}, {T}"
+        loop = "For each creature token you control, create a token that's a copy of "
+        _root, db, record = self.open_fixture(oracle_text=f"{price}: {loop}that creature.")
+        registry = load_default_capability_registry()
+
+        def compile_ir(printed):
+            return compile_oracle_card(printed, capability_registry=registry, capability_profile=self.profile)
+
+        compiled = compile_ir(record)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertIn(self.capability, node.capability_dependencies)
+        self.assertIsNone(node.target_schema)
+        self.assertTrue(node.cost["tap_source"])
+        self.assertEqual(2, node.cost["mana"]["GENERIC"])
+        self.assertEqual(3, len(node.cost["mana_cost_options"]))
+        self.assertEqual({(2, 0, 2), (2, 1, 1), (2, 2, 0)}, {
+            (option["requirements"]["GENERIC"], option["requirements"]["U"], option["requirements"]["R"])
+            for option in node.cost["mana_cost_options"]
+        })
+        result, = node.effects
+        self.assertIs(TokenCopyBatchKind.CONTROLLER_CREATURE_TOKENS, TokenCopyBatchSpec.from_effect(result).kind)
+        for old_form in (loop + "it.", loop + "that token.", self.body):
+            parity = compile_ir(replace(record, oracle_text=f"{price}: {old_form}"))
+            with self.subTest(old_form=old_form):
+                self.assertEqual("exact", parity.status, parity.material_residuals)
+                sibling, = parity.faces[0].nodes
+                self.assertEqual((node.cost, node.effects, node.target_schema, node.capability_dependencies),
+                                 (sibling.cost, sibling.effects, sibling.target_schema, sibling.capability_dependencies))
+        for other in ("that permanent", "that source", "another creature"):
+            with self.subTest(referent=other):
+                denied = compile_ir(replace(record, oracle_text=f"{price}: {loop}{other}."))
+                self.assertTrue(denied.material_residuals)
+                self.assertFalse(any(self.capability in row.capability_dependencies
+                                     for face in denied.faces for row in face.nodes))
+
+        program = compile_card_program(db, record, capability_registry=registry,
+                                       capability_profile=self.profile, trust_level="trusted")
+        bound = bind_card_program_runtime(program, capability_registry=registry, profile=self.profile)
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+
+    def test_original_copy_batch_denies_ineligible_models_and_unowned_scope(self):
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.rules.token_creation_capability_shapes import controller_creature_token_copy_activation_dependencies
+        from quorune.token_copy_recipes import TokenCopyBatchKind, TokenCopyBatchSpec
+
+        _root, db, record = self.open_fixture()
+        registry = load_default_capability_registry()
+        hybrid_record = replace(record, oracle_text=f"{{1}}{{G/W}}{{G/W}}, {{T}}: {self.body}")
+        hybrid = compile_oracle_card(hybrid_record, capability_registry=registry, capability_profile=self.profile)
+        self.assertEqual("exact", hybrid.status)
+        node, = hybrid.faces[0].nodes
+        self.assertEqual(1, node.cost["mana"]["GENERIC"])
+        self.assertEqual(3, len(node.cost["mana_cost_options"]))
+        compiled = compile_card_program(db, record, capability_registry=registry,
+                                       capability_profile=self.profile, trust_level="trusted")
+        ability, = compiled.abilities
+        self.assertIn(self.capability, controller_creature_token_copy_activation_dependencies(ability))
+        for invalid in (
+            replace(ability, event="step.begin", handlers=()), replace(ability, active_zone="hand"),
+            replace(ability, handlers=()), replace(ability, cost_schema={**ability.cost_schema, "tap_source": False}),
+            replace(ability, cost_schema={key: value for key, value in ability.cost_schema.items() if key != "mana"}),
+            replace(ability, effects=[{**ability.effects[0], "reason": "foreign"}]),
+        ):
+            with self.subTest(event=invalid.event, zone=invalid.active_zone, effects=invalid.effects):
+                with self.assertRaises(ValueError):
+                    controller_creature_token_copy_activation_dependencies(invalid)
+
+        for source in (
+            f"{{T}}: {self.body}", f"{{1}}{{G/P}}, {{T}}: {self.body}",
+            f"{{1}}{{G}}, {{T}}, Sacrifice a creature: {self.body}",
+            f"At the beginning of your upkeep, {self.body[:1].lower()}{self.body[1:]}",
+        ):
+            with self.subTest(source=source):
+                rejected = compile_oracle_card(replace(record, oracle_text=source), capability_registry=registry,
+                                                capability_profile=self.profile)
+                self.assertTrue(rejected.material_residuals)
+        base = TokenCopyBatchSpec(TokenCopyBatchKind.CONTROLLER_TOKENS).model_query("A")
+        restricted = TokenCopyBatchSpec(TokenCopyBatchKind.CONTROLLER_CREATURE_TOKENS).model_query("A")
+        self.assertEqual((), base.types_all)
+        self.assertEqual(("creature",), restricted.types_all)
+        self.assertEqual((True, "A", ("battlefield",)), (restricted.token, restricted.controller, restricted.zones))
+        raw = json.loads(CAPABILITY_REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != self.capability]
+        unowned = CapabilityRegistry(raw)
+        denied = bind_card_program_runtime(compiled, capability_registry=unowned, profile=self.profile)
+        self.assertFalse(denied["strict_capability_ready"], denied["blockers"])
+
+
+_HISTORY_COPY_PROFILE = "commander_review"
+_HISTORY_COPY_SEATS = ["A","B","C"]
+_HISTORY_COPY_SOURCE = "Glassharbor Echo Captain"
+_HISTORY_COPY_MODEL = "Siltway Lantern Guard"
+_HISTORY_COPY_FOREIGN = "Farshore Sentinel"
+_HISTORY_COPY_FIRST = "Orchard Murmur"
+_HISTORY_COPY_ECHO = "Glasswake Refrain"
+_HISTORY_COPY_RESPONSE = "Calm the Water"
+_HISTORY_COPY_RESPONSE_MANA = "Crosswind Marker"
+_HISTORY_COPY_OTHER = "Shoreside Welcome"
+_HISTORY_COPY_BODY = (
+ "At the beginning of combat on your turn, create X tokens as copies of another target creature you control, "
+ "where X equals one plus the number of instant or sorcery spells you have cast this turn. "
+ "Those tokens gain haste. Exile those tokens at the beginning of the next end step."
+)
+
+def _history_copy_fixture_db(folder):
+    from quorune.carddb import CardDatabase
+    from scripts.build_test_database import build_fixture_database
+
+    specs=(
+      (_HISTORY_COPY_SOURCE,"Creature — Pilot","{3}",3,_HISTORY_COPY_BODY,{"power":"2","toughness":"2"}),
+      (_HISTORY_COPY_MODEL,"Creature — Human","{2}",2,"Vigilance",{"power":"3","toughness":"4","keywords":["Vigilance"]}),
+      (_HISTORY_COPY_FOREIGN,"Creature — Merfolk","{1}",1,"",{"power":"1","toughness":"1"}),
+      (_HISTORY_COPY_FIRST,"Instant","{W}",1,"You gain 1 life.",{}),
+      (_HISTORY_COPY_ECHO,"Instant","{U}",1,"Copy target instant or sorcery spell. You may choose new targets for the copy.",{}),
+      (_HISTORY_COPY_RESPONSE,"Instant","{W}",1,"You gain 2 life.",{}),
+      (_HISTORY_COPY_OTHER,"Instant","{W}",1,"You gain 3 life.",{}),
+      (_HISTORY_COPY_RESPONSE_MANA,"Artifact","{1}",1,"{T}: Add {W}.",{}),
+    )
+    phy=folder/"original-echo-cards.json"
+    phy.write_text(json.dumps({"schema_version":1,"rulings":[],"cards":[
+      {"oracle_id":f"96555924-841d-4bba-a686-f355e935ca{n:02}","name":name,"type_line":kind,
+       "oracle_text":oracle,"mana_cost":mana,"cmc":value,"layout":"normal","legalities":{"commander":"legal"},**extras}
+      for n,(name,kind,mana,value,oracle,extras) in enumerate(specs,1)]}),encoding="utf-8")
+    db=folder/"original-echo-cards.sqlite3"
+    build_fixture_database(phy,db)
+    return CardDatabase(db)
+
+
+def _history_copy_session(db,registry,case):
+    from quorune.card_programs.adapters import compile_card_program
+    from quorune.card_programs.binding import bind_card_program_runtime
+    from quorune.compiler.program_generation import register_generated_programs
+    from quorune.engine import CommanderEngine, TURN_STEPS
+    from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+    from quorune.session import CommanderSession, _state_projector
+    from quorune.turn_history import reset_turn_history
+
+    root=fixture_card_named(db, _HISTORY_COPY_SOURCE)
+    ir=compile_oracle_card(root,capability_registry=registry,capability_profile=_HISTORY_COPY_PROFILE)
+    assert ir.status=="exact",[(r.kind,r.reason,r.blockers) for r in ir.material_residuals]
+    compiled=compile_card_program(db,root,capability_registry=registry,capability_profile=_HISTORY_COPY_PROFILE,trust_level="trusted")
+    strict=bind_card_program_runtime(compiled,capability_registry=registry,profile=_HISTORY_COPY_PROFILE)
+    assert strict["strict_capability_ready"],strict["blockers"]
+    semantics=SemanticRegistry(include_builtin_packs=False)
+    register_generated_programs(db,semantics,tuple(db.iter_cards()),trust_level="provisional",capability_registry=registry,
+        capability_profile=_HISTORY_COPY_PROFILE,promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
+    game=GameState(game_id="glassharbor-"+case,config=GameConfig(auto_draw=False,auto_pass_empty_priority=False),
+        players={seat:PlayerState(seat,seat) for seat in _HISTORY_COPY_SEATS},cards={},deck_names={},commander_oracle_ids={},
+        turn_order=_HISTORY_COPY_SEATS,turn_sequence=6,last_normal_turn_player="A",active_player="A",current_turn=TurnEntry("glassharbor-six","A",False),
+        started=True,phase="precombat_main",step="main",phase_index=TURN_STEPS.index(("precombat_main","main")))
+    game.turn_history=reset_turn_history(game.turn_history,game.turn_sequence)
+    engine=CommanderEngine(db,game,semantics)
+
+    fixture_cards = {record.name: record for record in db.iter_cards()}
+
+    def seed(name,ref,owner,zone):
+        card=fixture_cards[name]
+        obj=CardInstance(object_id=ref+":physical",ref=ref,oracle_id=card.oracle_id,printed_name=card.name,owner=owner,
+            controller=owner,zone=zone,zone_timestamp=engine._next_zone_timestamp(),acquired_control_turn_count=-1,
+            known_to=_HISTORY_COPY_SEATS if zone=="battlefield" else [owner],revealed_to=_HISTORY_COPY_SEATS if zone=="battlefield" else [])
+        game.cards[obj.object_id]=obj
+        game.players[owner].zones[zone].append(obj.object_id)
+        return obj
+
+    objs={}
+    for name,owner,zone in ((_HISTORY_COPY_SOURCE,"A","battlefield"),(_HISTORY_COPY_MODEL,"A","battlefield"),(_HISTORY_COPY_FOREIGN,"B","battlefield"),
+           (_HISTORY_COPY_FIRST,"A","hand"),(_HISTORY_COPY_ECHO,"A","hand"),(_HISTORY_COPY_RESPONSE,"A","hand"),(_HISTORY_COPY_OTHER,"B","hand"),(_HISTORY_COPY_RESPONSE_MANA,"A","battlefield")):
+        objs[name]=seed(name,"glassharbor-"+str(len(objs)),owner,zone)
+    game.players["A"].mana_pool.update({"W":2,"U":1})
+    game.players["B"].mana_pool.update({"W":1})
+    engine._grant_priority("A")
+    engine.pump()
+    return CommanderSession(db,engine,_state_projector(db,engine),initial_checkpoint=checkpoint_envelope(game)),objs
+
+
+def _history_copy_submit(session,seat,payload):
+    result=session.act("pilot:"+seat,payload)
+    assert result.ok,(seat,payload,result.summary)
+
+
+def _history_copy_reject(session,seat,payload):
+    before=authoritative_state_hash(session.state)
+    assert not session.act("pilot:"+seat,payload).ok
+    assert before==authoritative_state_hash(session.state)
+
+
+def _history_copy_advance(session,stop,cap=40):
+    for _ in range(cap):
+        if stop():return
+        d=session.state.pending_decision
+        principal,=session.pending_principals()
+        if d.kind=="priority": cmd={"action_id":"pass"}
+        elif d.kind=="combat.attackers": cmd={"action_id":"attack","attackers":{}}
+        elif d.kind=="combat.blockers": cmd={"action_id":"block","blocks":{}}
+        else: raise AssertionError(("unexpected",d.kind,d.actors))
+        _history_copy_submit(session,principal.removeprefix("pilot:"),cmd)
+    raise AssertionError("Original scenario did not reach its required state")
+
+
+def _history_copy_priority(session,seat):
+    return session.state.pending_decision.kind=="priority" and session.pending_principals()==["pilot:"+seat]
+
+
+def _history_copy_cast(session,seat,card,targets=None):
+    _history_copy_advance(session,lambda:_history_copy_priority(session,seat),cap=5)
+    actions=session.packet("pilot:"+seat,full=True)["decision"]["ctx"]["legal"]["actions"]
+    offers=[row["id"] for row in actions if row.get("card")==card.ref]
+    assert len(offers)==1,(card.ref,session.state.step,session.state.players[seat].mana_pool,offers)
+    command={"action_id":offers[0],"pay":"auto"}
+    if targets is not None:command["targets"]=targets
+    _history_copy_submit(session,seat,command)
+
+
+def _history_copy_count(session,seat):
+    from quorune.public_history_query_model import PublicHistoryQuerySpec, public_history_query_value
+
+    query=PublicHistoryQuerySpec("spell_cast",types_any=("instant","sorcery"))
+    return public_history_query_value(session.state,seat,query)
+
+
+def _history_copy_exercise(folder,db,registry,prior):
+    from quorune.rules.cast_history_token_copy import bind_cast_history_copy
+
+    session,objects=_history_copy_session(db,registry,"mixed-casts" if prior else "zero-count")
+    initial={obj.object_id for obj in objects.values()}
+    seen_copy=False
+    if prior:
+        _history_copy_cast(session,"A",objects[_HISTORY_COPY_FIRST])
+        original,=(item for item in session.state.stack if item.card_object_id==objects[_HISTORY_COPY_FIRST].object_id)
+        _history_copy_cast(session,"A",objects[_HISTORY_COPY_ECHO],[original.ref])
+        _history_copy_cast(session,"B",objects[_HISTORY_COPY_OTHER])
+        _history_copy_advance(session,lambda:any(item.kind=="spell_copy" for item in session.state.stack))
+        seen_copy=True
+        assert _history_copy_count(session,"A")==2 and _history_copy_count(session,"B")==1
+        _history_copy_advance(session,lambda:not session.state.stack)
+    assert _history_copy_count(session,"A")==(2 if prior else 0)
+    _history_copy_advance(session,lambda:session.state.pending_decision.kind=="semantic.target")
+    assert session.state.step=="beginning_combat"
+    assert session.state.pending_decision.actors==["A"]
+    for seat in ("B","C"):
+        assert session.packet("pilot:"+seat,full=True)["decision"] is None
+        _history_copy_reject(session,seat,{"action_id":"choose","targets":[objects[_HISTORY_COPY_MODEL].ref]})
+    for invalid in (_HISTORY_COPY_SOURCE,_HISTORY_COPY_FOREIGN):
+        _history_copy_reject(session,"A",{"action_id":"choose","targets":[objects[invalid].ref]})
+    _history_copy_submit(session,"A",{"action_id":"choose","targets":[objects[_HISTORY_COPY_MODEL].ref]})
+    trigger,=(item for item in session.state.stack if item.kind=="triggered_ability")
+    assert trigger.controller=="A" and trigger.source_object_id==objects[_HISTORY_COPY_SOURCE].object_id
+    raw=session.engine.semantics.get(trigger.semantic_key).effects[0]
+    try:
+        bind_cast_history_copy(session.engine,replace(trigger,context={**trigger.context,"player":"B"}),raw)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Forged combat principal reached history owner")
+    if prior:
+        _history_copy_advance(session,lambda:_history_copy_priority(session,"A"),cap=5)
+        candidate=objects[_HISTORY_COPY_RESPONSE_MANA]
+        actions=session.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
+        paid_mana,=(row["id"] for row in actions if row.get("card")==candidate.ref or candidate.ref in row["id"])
+        _history_copy_submit(session,"A",{"action_id":paid_mana,"pay":"auto"})
+        _history_copy_cast(session,"A",objects[_HISTORY_COPY_RESPONSE])
+        assert _history_copy_count(session,"A")==3
+    _history_copy_advance(session,lambda:not session.state.stack)
+    copies=[card for oid,card in session.state.cards.items() if oid not in initial and card.is_token and card.zone=="battlefield"]
+    expected=4 if prior else 1
+    assert len(copies)==expected,(len(copies),expected)
+    assert all(card.controller=="A" and card.annotations.get("copied_from")==objects[_HISTORY_COPY_MODEL].object_id for card in copies)
+    for card in copies:
+        current=session.engine._effective_card_data(card)
+        assert "haste" in {word.casefold() for word in current.get("keywords",())}
+    tracked={card.object_id for card in copies}
+    _history_copy_advance(session,lambda:session.state.step=="end_step" and not any(
+        oid in session.state.cards and session.state.cards[oid].zone=="battlefield" for oid in tracked),cap=85)
+    assert session.state.cards[objects[_HISTORY_COPY_MODEL].object_id].zone=="battlefield"
+    tape=folder/("record-mixed" if prior else "record-zero")
+    session.save(tape,include_review=False)
+    replay=replay_record(tape,db,verify=True)
+    assert replay["ok"] and replay["final_state_hash"]==authoritative_state_hash(session.state),replay
+    return {"copies":len(copies),"saw_synthetic_spell_copy":seen_copy,"final_history":3 if prior else 0,
+           "foreign_history":1 if prior else 0,"haste_and_cleanup":True,"replay":replay}
+
+
+class OriginalControllerCastHistoryCopyTests(unittest.TestCase):
+    def test_original_paid_cast_history_counts_response_but_excludes_copy_and_foreign_casts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with _history_copy_fixture_db(folder) as db:
+                result = _history_copy_exercise(folder, db, load_default_capability_registry(), True)
+        self.assertEqual(4, result["copies"])
+        self.assertEqual(3, result["final_history"])
+        self.assertTrue(result["saw_synthetic_spell_copy"])
+        self.assertTrue(result["haste_and_cleanup"])
+        self.assertTrue(result["replay"]["ok"])
+
+    def test_original_zero_history_makes_one_copy_and_malformed_route_fails_closed(self):
+        from quorune.rules.cast_history_token_copy import (
+            CAPABILITY, FIELD, copy_history_capabilities, history_copy_effect, target_schema,
+        )
+
+        typed = history_copy_effect()
+        typed[FIELD]["schema_version"] = True
+        self.assertEqual((), copy_history_capabilities(typed, target_schema()))
+        registry = load_default_capability_registry()
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with _history_copy_fixture_db(folder) as db:
+                original = fixture_card_named(db, _HISTORY_COPY_SOURCE)
+                wrong_turn = replace(original, oracle_text=_HISTORY_COPY_BODY.replace("on your turn", "on another player's turn"))
+                invalid = compile_oracle_card(wrong_turn, capability_registry=registry, capability_profile=_HISTORY_COPY_PROFILE)
+                self.assertFalse(any(CAPABILITY in node.capability_dependencies for face in invalid.faces for node in face.nodes))
+                result = _history_copy_exercise(folder, db, registry, False)
+        self.assertEqual(1, result["copies"])
+        self.assertEqual(0, result["final_history"])
+        self.assertTrue(result["haste_and_cleanup"])
+        self.assertTrue(result["replay"]["ok"])

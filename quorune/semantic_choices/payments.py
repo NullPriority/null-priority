@@ -11,6 +11,7 @@ from ..compiler.optional_payment_templates import (
 from ..echo import DISCARD_ECHO_VERSION, validate_discard_echo_effect
 from ..replacement.immutable import FrozenMap, freeze_value
 from ..rules.entry_player_counter_payment import ENTRY_PLAYER_COUNTER_PAYMENT_FIELD
+from ..rules.opponent_upkeep_sacrifice_damage import FIELD as OPPONENT_UPKEEP_SACRIFICE_DAMAGE_FIELD
 from ..rules.stack_controller_payment_cost import (
     COUNTER_PAYMENT_FOLLOWUP_FIELD, STACK_CONTROLLER_DESTINATION_PAYMENT_VERSION,
     STACK_CONTROLLER_FOLLOWUP_PAYMENT_VERSION, bound_counter_payment_followup_effects,
@@ -1433,6 +1434,7 @@ PAYMENT_CHOICE_HANDLERS = (
             "upkeep_graveyard_library_cost", "graveyard_cost_state",
             "reflexive_program",
             ENTRY_PLAYER_COUNTER_PAYMENT_FIELD,
+            OPPONENT_UPKEEP_SACRIFICE_DAMAGE_FIELD,
             OPPONENT_EVENT_MANA_PAYMENT_FIELD, "beneficiary",
             "_parent_stack_ref",
             "_legal_objects",

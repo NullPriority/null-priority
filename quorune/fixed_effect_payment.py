@@ -512,6 +512,10 @@ def fixed_payment_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, .
     from .rules.entry_player_counter_payment import (
         entry_player_counter_payment_capabilities, is_entry_player_counter_payment, uses_entry_player_counter_payment,
     )
+    from .rules.opponent_upkeep_sacrifice_damage import payload_dependencies as upkeep_sacrifice_payload, uses_instruction
+
+    if uses_instruction(value):
+        return upkeep_sacrifice_payload(value)
     if uses_entry_player_counter_payment(value):
         if not is_entry_player_counter_payment(value):
             raise ValueError("Land entry counter payment requires its fixed scoped descriptor")

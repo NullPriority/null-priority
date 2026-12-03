@@ -8,7 +8,9 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, advance_fixture_turn, keep_all, make_session, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.cast_lifecycles import (
     FIXED_CAST_LIFECYCLE_CONTEXT_FIELD,
     FIXED_CAST_LIFECYCLE_STACK_ANNOTATION,
@@ -38,6 +40,11 @@ from quorune.trigger_processing import (
     enqueue_trigger_batch,
 )
 from quorune.rules.staged_cast_lifecycles import (
+    PLOT_STAGING_COST_CAPABILITY,
+    PLOT_STAGING_COST_EVENT,
+    PLOT_STAGING_COST_HANDLER,
+    PlotStagingCostReductionHandler,
+    _zone_replacement_selections,
     build_staged_cast_offer,
     commit_staged_cast_lifecycle,
 )
@@ -45,6 +52,302 @@ from scripts.build_test_database import build_fixture_database
 
 
 LIFECYCLE_FIXTURE = ROOT / "tests" / "fixtures" / "fixed-zone-cast-lifecycles.json"
+
+_PLOT_TEST_PROVIDER = "Copper Cartographer"
+_PLOT_TEST_CARD = "Paper Observatory"
+_PLOT_TEST_FORETELL = "Visible Index"
+_PLOT_TEST_SOURCE = "Tide Cabinet"
+_PLOT_TEST_DOUBLER = "Garden of Echoes"
+_PLOT_TEST_ADDER = "Ivory Hospice"
+_PLOT_TEST_BLANK = "Erase the Outline"
+_PLOT_TEST_COMMANDER = "Pumice Pathfinder"
+_PLOT_TEST_REDUCTION = "Plotting cards from your hand costs {2} less."
+
+
+class PlotStagingCostReductionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        raw = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        raw["cards"] = [row for row in raw["cards"] if row["name"] == "Generic Bound Plains"]
+        raw["rulings"] = []
+        for name, types, rules, cost, keywords, extra in (
+            (_PLOT_TEST_PROVIDER, "Enchantment Creature — Scout",
+             f"Artifact spells you cast cost {{1}} less to cast.\n{_PLOT_TEST_REDUCTION}",
+             "{2}{G}", [], {"power": "2", "toughness": "3"}),
+            (_PLOT_TEST_CARD, "Sorcery", "Draw two cards.\nPlot {3}{U}", "{5}{U}", ["Plot"], {}),
+            (_PLOT_TEST_FORETELL, "Sorcery", "Draw a card.\nForetell {1}", "{4}{U}", ["Foretell"], {}),
+            (_PLOT_TEST_SOURCE, "Land", "{T}: Add {U}. You gain 3 life.", "", [], {}),
+            (_PLOT_TEST_DOUBLER, "Enchantment", "If you would gain life, you gain twice that much life instead.",
+             "{4}{W}", [], {}),
+            (_PLOT_TEST_ADDER, "Artifact", "If you would gain life, you gain that much life plus 2 instead.",
+             "{6}", [], {}),
+            (_PLOT_TEST_BLANK, "Instant",
+             "Until end of turn, target creature loses all abilities and has base power and toughness 2/4.",
+             "{0}", [], {}),
+            (_PLOT_TEST_COMMANDER, "Legendary Creature — Dwarf Scout", "", "{4}",
+             [], {"power": "4", "toughness": "2"}),
+        ):
+            identifier = name.lower().replace(" ", "-")
+            raw["cards"].append({
+                "id": f"plot-lane-print-{identifier}", "oracle_id": f"plot-lane-{identifier}",
+                "name": name, "type_line": types, "oracle_text": rules, "mana_cost": cost,
+                "cmc": 0, "keywords": keywords, "layout": "normal", "color_identity": [], **extra,
+            })
+        fixture = folder / "plot-staging-reduction.json"
+        fixture.write_text(json.dumps(raw), encoding="utf-8")
+        database = folder / "plot-staging-reduction.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Plot staging", [
+            DeckEntry(_PLOT_TEST_COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [_PLOT_TEST_COMMANDER])
+
+    def stage_offer(self, session, card):
+        self.assertEqual(["pilot:A"], session.pending_principals())
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((row for row in actions
+                     if row["action"] == "stage_cast_lifecycle" and row["card"] == card.ref), None)
+
+    def act_stage(self, session, offer, *, actor="A"):
+        return session.act(f"pilot:{actor}", {"action_id": offer["id"], "pay": "auto"})
+
+    def next_plot_cast_window(self, session):
+        first_turn = session.state.turn_sequence
+
+        def reached(current):
+            decision = current.state.pending_decision
+            return (current.state.active_player == "A" and current.state.turn_sequence > first_turn
+                    and current.state.phase == "precombat_main" and decision is not None
+                    and decision.kind == "priority")
+
+        while not reached(session):
+            turn = session.state.turn_sequence
+            self.until(session, lambda current: reached(current) or current.state.turn_sequence != turn
+                       or (current.state.pending_decision is not None
+                           and current.state.pending_decision.kind == "cleanup.discard"))
+            decision = session.state.pending_decision
+            if decision is not None and decision.kind == "cleanup.discard":
+                principal, = session.pending_principals()
+                context = session.packet(principal, full=True)["decision"]["ctx"]
+                result = session.act(principal, {"action_id": "discard",
+                                     "cards": [row["id"] for row in context["hand"][:context["count"]]]})
+                self.assertTrue(result.ok, result.summary)
+
+    def test_plot_reduction_has_closed_static_scope(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        game = self.session(70217040)
+        provider = self.add(game.engine, _PLOT_TEST_PROVIDER)
+        self.assert_closed(game, provider)
+        card = self.db.lookup(_PLOT_TEST_PROVIDER)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        plot, = game.engine.semantics.programs_for_event(PLOT_STAGING_COST_EVENT)
+        self.assertEqual((PLOT_STAGING_COST_CAPABILITY,), tuple(plot.capability_dependencies))
+        self.assertEqual({"amount": 2, "event": PLOT_STAGING_COST_EVENT,
+                          "handler_id": PLOT_STAGING_COST_HANDLER, "schema_version": 1}, plot.handlers[0])
+        self.assertGreater(len(game.engine.semantics.programs_for_oracle(provider.oracle_id)), 1)
+        changed = replace(plot, capability_dependencies=(), capability_closure=None)
+        admission = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(admission["strict"])
+        self.assertIn(f"capability:undeclared_runtime_dependency:{PLOT_STAGING_COST_CAPABILITY}", admission["blockers"])
+        for invalid in ("{U}", "{X}", "{0}", "{21}", "{2}{U}"):
+            with self.subTest(invalid=invalid):
+                changed = replace(card, oracle_text=card.oracle_text.replace("{2} less", f"{invalid} less"))
+                rejected = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", rejected.status)
+        for descriptor in ({**plot.handlers[0], "amount": True}, {**plot.handlers[0], "zone": "hand"},
+                           {**plot.handlers[0], "schema_version": True}):
+            with self.subTest(descriptor=descriptor), self.assertRaises(ValueError):
+                PlotStagingCostReductionHandler().validate(descriptor)
+
+    def test_plot_reduction_floors_generic_and_preserves_colored_privacy_and_later_cast(self):
+        game = self.session(70217041)
+        card = self.add(game.engine, _PLOT_TEST_CARD, zone="hand")
+        foretell = self.add(game.engine, _PLOT_TEST_FORETELL, zone="hand")
+        self.add(game.engine, _PLOT_TEST_PROVIDER, ref="plot-west")
+        self.add(game.engine, _PLOT_TEST_PROVIDER, ref="plot-east")
+        self.prepare(game, mana={"C": 2})
+        self.assertIsNone(self.stage_offer(game, card))
+        self.prepare(game, mana={"C": 2, "U": 1})
+        stage = self.stage_offer(game, card)
+        self.assertIsNotNone(stage)
+        self.assertEqual((0, 1), (stage["requirements"]["GENERIC"], stage["requirements"]["U"]))
+        self.assertEqual(2, self.stage_offer(game, foretell)["requirements"]["GENERIC"])
+        self.assertNotIn(card.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.checkpoint(game)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(self.act_stage(game, stage, actor="B").ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = self.act_stage(game, stage)
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.cards[card.object_id].face_down)
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self.assertEqual((2, 0), tuple(game.state.players["A"].mana_pool[color] for color in ("C", "U")))
+        self.assertFalse(any(row.get("card") == card.ref and row["action"] == "cast"
+                             for row in game.engine._priority_action_hints("A")["actions"]))
+        result = self.act_stage(game, self.stage_offer(game, foretell))
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.assertTrue(game.state.cards[foretell.object_id].face_down)
+        self.assertNotIn(_PLOT_TEST_FORETELL, json.dumps(game.packet("pilot:B", full=True)))
+        self.next_plot_cast_window(game)
+        self.priority(game, "A")
+        offer = next(row for row in game.engine._priority_action_hints("A")["actions"]
+                     if row.get("card") == card.ref and row["action"] == "cast")
+        option, = (row for row in offer["cost_options"] if row["id"] == "plot")
+        self.assertFalse(any(option["requirements"].values()))
+        result = game.act("pilot:A", {"action_id": offer["id"], "cost_option": "plot", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_plot_rebuild_rejects_the_old_quote_after_current_abilities_change(self):
+        game = self.session(70217042)
+        card = self.add(game.engine, _PLOT_TEST_CARD, zone="hand")
+        provider = self.add(game.engine, _PLOT_TEST_PROVIDER, ref="plot-current")
+        self.add(game.engine, _PLOT_TEST_PROVIDER, seat="B", ref="plot-foreign")
+        phased = self.add(game.engine, _PLOT_TEST_PROVIDER, ref="plot-phased")
+        phased.phased_out = True
+        blank = self.add(game.engine, _PLOT_TEST_BLANK, zone="hand", seat="B")
+        self.assert_closed(game, blank)
+        self.prepare(game, mana={"C": 5, "U": 1})
+        quote = build_staged_cast_offer(game.engine, "A", card)
+        self.assertEqual(1, quote.to_dict()["requirements"]["GENERIC"])
+        self.checkpoint(game)
+        self.cast(game, "B", blank, [provider.ref])
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        card = game.state.cards[card.object_id]
+        self.assertEqual("battlefield", game.state.cards[provider.object_id].zone)
+        current = build_staged_cast_offer(game.engine, "A", card)
+        self.assertEqual(3, current.to_dict()["requirements"]["GENERIC"])
+        stale = replace(quote, expiry_revision=current.expiry_revision).to_dict()
+        before = authoritative_state_hash(game.state)
+        with self.assertRaisesRegex(GameRuleError, "stale"), game.engine.transaction():
+            commit_staged_cast_lifecycle(game.engine, seat="A", response=stale)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = self.act_stage(game, self.stage_offer(game, card))
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(2, game.state.players["A"].mana_pool["C"])
+        self.replay(game, load=True)
+
+    def stage_with_mana_replacements(self, seed):
+        game = self.session(seed)
+        card = self.add(game.engine, _PLOT_TEST_CARD, zone="hand")
+        self.add(game.engine, _PLOT_TEST_PROVIDER)
+        source = self.add(game.engine, _PLOT_TEST_SOURCE)
+        doubling = self.add(game.engine, _PLOT_TEST_DOUBLER)
+        addition = self.add(game.engine, _PLOT_TEST_ADDER)
+        for provider in (source, doubling, addition):
+            self.assert_closed(game, provider)
+        self.prepare(game, mana={"C": 1})
+        self.checkpoint(game)
+        stage = self.stage_offer(game, card)
+        self.assertIsNotNone(stage)
+        self.assertEqual((1, 1), (stage["requirements"]["GENERIC"], stage["requirements"]["U"]))
+        return game, card, source, stage
+
+    def test_plot_continues_from_authenticated_mana_replacement_and_replays(self):
+        game, card, source, stage = self.stage_with_mana_replacements(70217043)
+        started = self.act_stage(game, stage)
+        self.assertTrue(started.ok, started.summary)
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertEqual("hand", game.state.cards[card.object_id].zone)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.assertEqual((1, 0), tuple(game.state.players["A"].mana_pool[color] for color in ("C", "U")))
+        self.assertEqual(40, game.state.players["A"].life)
+        game = self.replay(game, load=True)
+        context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        command = {"action_id": "choose", "replacement": context["options"][0]["id"]}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual((0, 0), tuple(game.state.players["A"].mana_pool[color] for color in ("C", "U")))
+        self.assertIn(game.state.players["A"].life, {48, 50})
+        self.replay(game, load=True)
+
+    def test_plot_replays_mana_and_exact_selected_card_zone_replacements_in_order(self):
+        from quorune.replacement_effects import ReplacementClass, ReplacementEffect
+        from quorune.semantic_runtime import zone_replacements
+
+        game, card, source, stage = self.stage_with_mana_replacements(70217045)
+        effects = tuple(ReplacementEffect(
+            f"plot-test:{destination}", f"plot-test-source:{destination}", "zone.change", ReplacementClass.OTHER,
+            conditions={"object_ref": {"eq": card.ref}, "origin": {"eq": "hand"},
+                        "destination": {"eq": "exile"}},
+            operations=({"op": "set", "field": "destination", "value": destination},),
+        ) for destination in ("graveyard", "library"))
+        collect = zone_replacements.collect_zone_change_replacement_effects
+
+        def collect_with_staging_replacements(host, **kwargs):
+            return (*collect(host, **kwargs), *effects)
+
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects",
+                          side_effect=collect_with_staging_replacements):
+            result = self.act_stage(game, stage)
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual("replacement.order", game.state.pending_decision.kind)
+            context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+            result = game.act("pilot:A", {"action_id": "choose", "replacement": context["options"][0]["id"]})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual("replacement.order", game.state.pending_decision.kind)
+            self.assertEqual("hand", game.state.cards[card.object_id].zone)
+            self.assertFalse(game.state.cards[source.object_id].tapped)
+            self.assertEqual(40, game.state.players["A"].life)
+            game = self.replay(game, load=True)
+            context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+            self.assertEqual({"plot-test:graveyard", "plot-test:library"}, {row["id"] for row in context["options"]})
+            result = game.act("pilot:A", {"action_id": "choose", "replacement": "plot-test:graveyard"})
+            self.assertTrue(result.ok, result.summary)
+            current = game.state.cards[card.object_id]
+            self.assertEqual("graveyard", current.zone)
+            self.assertNotIn(FIXED_ZONE_CAST_DESIGNATION_FIELD, current.annotations)
+            self.assertTrue(game.state.cards[source.object_id].tapped)
+            self.assertIn(game.state.players["A"].life, {48, 50})
+            self.replay(game, load=True)
+
+    def test_plot_payment_journal_keeps_one_owned_zone_event_and_rejects_unrelated_keys(self):
+        payment_id = "plot-payment-1"
+        card_ref = "plot-hand-card"
+        owned_mana = f"life.mana:{payment_id}:source-ref:0:0"
+        owned_move = f"zone.change:14:26:{card_ref}"
+        zone_choice = ("move-replacement",)
+        journal = {owned_mana: ["mana-replacement"], owned_move: zone_choice}
+        response = {"_mana_payment_id": payment_id, "_mana_replacement_selections": journal}
+        self.assertEqual(zone_choice, _zone_replacement_selections(
+            response, card_ref=card_ref, allow_plot_mana_results=True))
+        with self.assertRaisesRegex(GameRuleError, "ambiguous"):
+            _zone_replacement_selections(response, card_ref=card_ref)
+        for extra in (
+            {"life.mana:stale-payment:source-ref:0:0": ["replacement"]},
+            {"zone.change:14:26:foreign-card": ["replacement"]},
+            {f"zone.change:14:27:{card_ref}": ["replacement"]},
+            {owned_mana: "invalid-array"},
+            {owned_mana + ":extra": ["replacement"]},
+        ):
+            with self.subTest(extra=extra), self.assertRaisesRegex(GameRuleError, "ambiguous"):
+                _zone_replacement_selections(
+                    {**response, "_mana_replacement_selections": {**journal, **extra}},
+                    card_ref=card_ref, allow_plot_mana_results=True,
+                )
+
+    def test_plot_reduction_omission_is_killed(self):
+        game = self.session(70217044)
+        card = self.add(game.engine, _PLOT_TEST_CARD, zone="hand")
+        self.add(game.engine, _PLOT_TEST_PROVIDER)
+        self.prepare(game, mana={"C": 1, "U": 1})
+        self.assertIsNotNone(build_staged_cast_offer(game.engine, "A", card))
+        with patch("quorune.rules.staged_cast_lifecycles._current_plot_generic_reduction", return_value=0):
+            self.assertIsNone(build_staged_cast_offer(game.engine, "A", card))
+
 
 
 class FixedZoneCastLifecycleCompilerTests(unittest.TestCase):
@@ -1040,3 +1343,69 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CastLockedPublicAmountTests(unittest.TestCase):
+    def test_exact_reusable_cast_snapshot_and_independent_foretell(self):
+        from dataclasses import replace
+
+        from quorune.card_programs import bind_card_program_runtime, compile_card_program
+        from quorune.cast_event_amounts import CAST_LOCKED_RESULT_FIELD, CAST_LOCKED_TEMPLATE
+        from quorune.oracle_ir import compile_oracle_card
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+        from test_granted_skulk import record
+
+        card = replace(record(
+            'Draw X cards, where X is the highest power among creatures you controlled as this spell was cast. '
+            'If this spell was cast from exile, you gain 3 times X life.\nForetell {1}', 'Instant',
+        ), name='Gentle Hearth', keywords=('Foretell',))
+        registry = load_default_capability_registry()
+        options = {'capability_registry': registry, 'capability_profile': 'commander_review'}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        spell, lifecycle = ir.faces[0].nodes
+        self.assertEqual(CAST_LOCKED_TEMPLATE, spell.template_id)
+        self.assertEqual(3, spell.effects[1][CAST_LOCKED_RESULT_FIELD]['multiplier'])
+        self.assertIn('casting.lifecycle.fixed_zone_cast', lifecycle.capability_dependencies)
+        program = compile_card_program(_NoRulingsDatabase(), card, trust_level='trusted', **options)
+        binding = bind_card_program_runtime(program, capability_registry=registry, profile='commander_review')
+        self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
+        unsupported = replace(card, oracle_text=card.oracle_text.replace('you controlled', 'an opponent controlled'))
+        self.assertNotEqual('exact', compile_oracle_card(unsupported, **options).status)
+
+    def test_committed_amount_denies_forgery_and_preserves_verified_copy_lineage(self):
+        from types import SimpleNamespace
+
+        from quorune.cast_event_amounts import (
+            CAST_LOCKED_AMOUNT_FIELD, CAST_LOCKED_COPY_FIELD, CastLockedAmount,
+        )
+        from quorune.declared_cast_cost_model import declared_cost_copy_fields
+        from quorune.rules.casting.spell_context import _read_cast_locked_amount
+
+        fact = CastLockedAmount('S1', 'physical@1', 'trusted-spell', 'A', 'exile', 4)
+        receipt = fact.to_dict()
+        context = {CAST_LOCKED_AMOUNT_FIELD: receipt, 'cast_origin': 'exile'}
+        original = SimpleNamespace(card_object_id='physical', ref='S1', semantic_key='trusted-spell',
+                                   controller='A', kind='spell', context=context)
+        copied = SimpleNamespace(card_object_id='copy', ref='S2', semantic_key='trusted-spell',
+                                 controller='B', kind='spell_copy', context=declared_cost_copy_fields(context))
+        host = SimpleNamespace(state=SimpleNamespace(stack=[original, copied], cards={
+            'physical': SimpleNamespace(zone='stack', logical_object_id='physical@1', is_spell_copy=False),
+            'copy': SimpleNamespace(zone='stack', is_spell_copy=True),
+        }))
+        self.assertEqual(fact, _read_cast_locked_amount(host, original))
+        self.assertEqual(fact, _read_cast_locked_amount(host, copied))
+        self.assertEqual(context[CAST_LOCKED_AMOUNT_FIELD], copied.context[CAST_LOCKED_AMOUNT_FIELD])
+        wrong = (
+            {}, {CAST_LOCKED_AMOUNT_FIELD: {**receipt, 'amount': True}},
+            {CAST_LOCKED_AMOUNT_FIELD: {**receipt, 'program': 'other'}},
+            {CAST_LOCKED_AMOUNT_FIELD: {**receipt, 'original_object': 'other@1'}},
+        )
+        for payload in wrong:
+            original.context = {'cast_origin': 'exile', **payload}
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                _read_cast_locked_amount(host, original)
+        for marker in ({}, {CAST_LOCKED_COPY_FIELD: 'S9'}):
+            copied.context = {CAST_LOCKED_AMOUNT_FIELD: receipt, **marker}
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                _read_cast_locked_amount(host, copied)

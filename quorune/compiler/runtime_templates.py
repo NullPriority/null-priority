@@ -37,6 +37,7 @@ from .continuous_templates import (
     fixed_query_characteristic_grant_handler,
     fixed_query_keyword_grant_handler,
     fixed_power_toughness_anthem_handler,
+    fixed_public_state_characteristics_handler,
 )
 from .otherwise_characteristic_templates import composed_public_state_characteristics_handler
 from .declaration_nodes import fixed_static_declaration_grant_handler
@@ -248,6 +249,50 @@ def _step_participation_runtime_template(
     )
 
 
+def _static_cast_cost_or_rule_template(text, *, source_name):
+    static_cast_rule = static_cast_rule_handler(
+        text,
+        source_name=source_name or "",
+    )
+    from ..cast_cost_modifiers import SPELL_MANA_FLOOR_TEMPLATE
+    from .chosen_type_cast_costs import CHOSEN_TYPE_CAST_COST_TEMPLATE, chosen_type_spell_cost_handler
+    from .targeted_spell_costs import targeted_spell_cost_template
+    spell_cost_reduction = (targeted_spell_cost_template(text,source_name=source_name or 'source')
+        or chosen_type_spell_cost_handler(text)
+        or static_fixed_spell_cost_reduction_handler(text, source_name=source_name or 'source'))
+    if spell_cost_reduction is not None:
+        template_id = spell_cost_reduction[0]
+        return StaticRuntimeTemplate(
+            compiled=spell_cost_reduction,
+            kind="static_ability",
+            event="cast.cost.modify",
+            dependency_reason=(
+                "fixed spell-cost modifiers require their closed typed "
+                "runtime capability"
+            ),
+            runtime_coverage=(
+                "static_ability",
+                *(
+                    (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
+                    if template_id in {"public-fixed-spell-cost-modifier-v1", "public-conditional-spell-cost-modifier-v1", "targeted-fixed-spell-cost-v1", "optional-life-colored-reduction-v1", CHOSEN_TYPE_CAST_COST_TEMPLATE, SPELL_MANA_FLOOR_TEMPLATE}
+                    else ()
+                ),
+            ),
+        )
+    if static_cast_rule is not None:
+        return StaticRuntimeTemplate(
+            compiled=static_cast_rule,
+            kind="static_ability",
+            event="cast.static.rule",
+            dependency_reason=(
+                "fixed public casting rules require their typed legality "
+                "capability"
+            ),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
+    return None
+
+
 def _source_permanent_participation_template(
     text: str,
     *,
@@ -297,46 +342,8 @@ def _source_permanent_participation_template(
                 "typed runtime capability"
             ),
         )
-    static_cast_rule = static_cast_rule_handler(
-        text,
-        source_name=source_name or "",
-    )
-    from ..cast_cost_modifiers import SPELL_MANA_FLOOR_TEMPLATE
-    from .chosen_type_cast_costs import CHOSEN_TYPE_CAST_COST_TEMPLATE, chosen_type_spell_cost_handler
-    from .targeted_spell_costs import targeted_spell_cost_template
-    spell_cost_reduction = (targeted_spell_cost_template(text,source_name=source_name or 'source')
-        or chosen_type_spell_cost_handler(text)
-        or static_fixed_spell_cost_reduction_handler(text, source_name=source_name or 'source'))
-    if spell_cost_reduction is not None:
-        template_id = spell_cost_reduction[0]
-        return StaticRuntimeTemplate(
-            compiled=spell_cost_reduction,
-            kind="static_ability",
-            event="cast.cost.modify",
-            dependency_reason=(
-                "fixed spell-cost modifiers require their closed typed "
-                "runtime capability"
-            ),
-            runtime_coverage=(
-                "static_ability",
-                *(
-                    (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
-                    if template_id in {"public-fixed-spell-cost-modifier-v1", "public-conditional-spell-cost-modifier-v1", "targeted-fixed-spell-cost-v1", "optional-life-colored-reduction-v1", CHOSEN_TYPE_CAST_COST_TEMPLATE, SPELL_MANA_FLOOR_TEMPLATE}
-                    else ()
-                ),
-            ),
-        )
-    if static_cast_rule is not None:
-        return StaticRuntimeTemplate(
-            compiled=static_cast_rule,
-            kind="static_ability",
-            event="cast.static.rule",
-            dependency_reason=(
-                "fixed public casting rules require their typed legality "
-                "capability"
-            ),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        )
+    if cast_rule := _static_cast_cost_or_rule_template(text, source_name=source_name):
+        return cast_rule
     activation_rule = (static_activation_restriction_handler(text)
         or activation_cost_modifier_handler(text, source_name=source_name or ''))
     if activation_rule is not None:
@@ -348,6 +355,19 @@ def _source_permanent_participation_template(
                 "generic activation rule requires its closed typed "
                 "runtime capability"
             ),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
+    from ..rules.staged_cast_lifecycles import (
+        PLOT_STAGING_COST_CAPABILITY, PLOT_STAGING_COST_EVENT, plot_staging_cost_descriptor,
+    )
+    if plot_reduction := re.fullmatch(
+        r"Plotting cards from your hand costs \{(?P<amount>[1-9]|1[0-9]|20)\} less\.?", text.strip(), re.I,
+    ):
+        return StaticRuntimeTemplate(
+            compiled=("plot-staging-generic-reduction-v1", plot_staging_cost_descriptor(int(plot_reduction["amount"])),
+                      PLOT_STAGING_COST_CAPABILITY),
+            kind="static_ability", event=PLOT_STAGING_COST_EVENT,
+            dependency_reason="Plot staging reductions require their current static and special-action owners",
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         )
     action_permission = (opening_hand_reveal_permission_handler(text,source_name=source_name)
@@ -576,7 +596,7 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
         compiled = (
             controller_creature_color_keyword_handler(text)
             or fixed_query_keywords_and_color_protection_handler(text)
-            or fixed_query_keyword_grant_handler(text, allow_disjoint_negative=True)
+            or fixed_query_keyword_grant_handler(text, allow_disjoint_negative=True, allow_subtype_toxic=True)
         )
     if compiled is None:
         return None
@@ -671,14 +691,17 @@ def _continuous_static_runtime_template(
                     "characteristic capability"
                 ),
             )
-        fixed_public_state = (
-            None
-            if source_is_class
-            else composed_public_state_characteristics_handler(
-                text,
-                source_name=source_name,
-            )
-        )
+        if not source_is_class:
+            fixed_public_state = composed_public_state_characteristics_handler(text, source_name=source_name)
+        else:
+            fixed_public_state = None
+            if re.fullmatch(r"During your turn, equipped creatures you control have [^.]+\.?", text, re.I):
+                from .class_context_nodes import CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE
+
+                grant = fixed_public_state_characteristics_handler(text, source_name=source_name)
+                if grant is not None:
+                    _, handler, dependencies = grant
+                    fixed_public_state = (CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE, handler, dependencies)
         if fixed_public_state is not None:
             return StaticRuntimeTemplate(
                 compiled=fixed_public_state,

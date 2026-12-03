@@ -6,12 +6,226 @@ from pathlib import Path
 import tempfile
 import unittest
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_classic_flash_casts as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from dataclasses import replace
+import json
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.compiler.external_entry_counters import external_entry_counter_handler
+from quorune.external_entry_counter_model import (
+    EXTERNAL_FIXED_BARE_SUBTYPE_ENTRY_COUNTER_CAPABILITY,
+    ExternalEntryCounterSourceSnapshot,
+    FIXED_BARE_SUBTYPE_ENTRY_COUNTER_SPEC_VERSION,
+)
+from quorune.replacement.applicability import condition_matches
+from quorune.replacement.model import AffectedObject, ReplaceableEvent
+from quorune.semantic_runtime.external_entry_counters import (
+    ExternalChosenSubtypeEntryCounterHandler,
+    ExternalEntryCounterHandler,
+    ExternalFixedBareSubtypeEntryCounterHandler,
+    ExternalNontokenEntryCounterHandler,
+)
+from test_controller_creature_keyword_absence import register_card
+
+
+_CLAUSE = "Each Raccoon you control enters with one additional +1/+1 counter."
+_PROVIDER = "Copper Fable Loom"
+_CAPABILITY = EXTERNAL_FIXED_BARE_SUBTYPE_ENTRY_COUNTER_CAPABILITY
+
+
+class FixedBareSubtypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
+    def finish_entry(self, session):
+        return ExternalEntryCounterTests.finish_entry(self, session)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "bare-subtype-synthetic.json"
+        spells = (
+            (_PROVIDER, "Artifact Creature — Construct", _CLAUSE, []),
+            ("Marsh Courier", "Creature — Raccoon Scout", "", []),
+            ("Barkweave Tapestry", "Kindred Enchantment — Raccoon", "", []),
+            ("Glass Mask", "Creature — Shapeshifter", "Changeling", ["Changeling"]),
+            ("Tarnished Gull", "Creature — Bird", "", []),
+            ("Forgotten Caravan", "Sorcery", "Return all creature cards from your graveyard to the battlefield.", []),
+        )
+        records = []
+        for index, (name, type_line, oracle_text, keywords) in enumerate(spells, 1):
+            row = {"name": name, "type_line": type_line, "oracle_text": oracle_text, "keywords": keywords,
+                   "oracle_id": f"00000000-0000-4000-8000-0000002197{index:02}",
+                   "mana_cost": "{0}", "cmc": 0, "legalities": {"commander": "legal"}}
+            if "Creature" in type_line:
+                row.update(power="1", toughness="3")
+            records.append(row)
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": records}), encoding="utf-8")
+        db = folder / "bare-subtype.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db)
+        cls.db = CardDatabase(db)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic fixed bare subtype",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"])
+
+    def test_fixed_bare_subtype_entry_has_closed_schema_and_subtype_only_predicate(self):
+        template, descriptor, capabilities = external_entry_counter_handler(_CLAUSE, source_name=_PROVIDER)
+        self.assertEqual("external-fixed-bare-subtype-entry-v5", template)
+        self.assertIn(_CAPABILITY, capabilities)
+        handler = ExternalFixedBareSubtypeEntryCounterHandler()
+        spec = handler.validate(descriptor)
+        self.assertEqual(("raccoon", "fixed_one", FIXED_BARE_SUBTYPE_ENTRY_COUNTER_SPEC_VERSION),
+                         (spec.required_subtype, spec.amount_source, spec.schema_version))
+        for text in (
+            _CLAUSE.replace("Raccoon", "Raccoon creature"),
+            _CLAUSE.replace("Raccoon", "Raccoon or Fox"),
+            _CLAUSE.replace("Raccoon", "MysteryType"),
+            _CLAUSE.replace("Each Raccoon", "Each other Raccoon"),
+            _CLAUSE.replace("one additional", "two additional"),
+            _CLAUSE.replace("you control", "an opponent controls"),
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(external_entry_counter_handler(text, source_name=_PROVIDER))
+        for changed in ({"schema_version": 1}, {"schema_version": True}, {"required_subtype": None},
+                        {"excluded_subtype": "fox"}, {"amount_source": "source_power"}, {"add_mutant": True}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                handler.validate({**descriptor, "entry_counter": {**descriptor["entry_counter"], **changed}})
+        for old in (ExternalEntryCounterHandler(), ExternalChosenSubtypeEntryCounterHandler(),
+                    ExternalNontokenEntryCounterHandler()):
+            with self.subTest(old=old.handler_id), self.assertRaises(ValueError):
+                old.validate({**descriptor, "handler_id": old.handler_id, "schema_version": old.schema_version})
+
+        source = ExternalEntryCounterSourceSnapshot("maker-id", "maker-id:0", "A", 1)
+        effect = handler.source_replacement_effect(descriptor, source_ref="maker", source_controller="A",
+            component_id="component", source_context=source)
+        self.assertEqual(1, effect.operations[0].amount)
+        for types, controller, ref, matches in (
+            (["kindred", "enchantment", "raccoon"], "A", "entrant", True),
+            (["creature", "raccoon"], "A", "entrant", True),
+            (["creature", "fox"], "A", "entrant", False),
+            (["creature", "raccoon"], "B", "entrant", False),
+            (["creature", "raccoon"], "A", "maker", False),
+        ):
+            event = ReplaceableEvent(event_id="entry", kind="zone.change", affected_player=None,
+                affected_object=AffectedObject("incoming-id", controller, controller),
+                payload={"destination": "battlefield", "destination_controller": controller,
+                         "object_ref": ref, "object_types": types})
+            self.assertEqual(matches, condition_matches(effect.conditions, event))
+        with self.assertRaises(ValueError):
+            handler.source_replacement_effect(descriptor, source_ref="maker", source_controller="B",
+                component_id="component", source_context=source)
+
+    def test_fixed_bare_subtype_entry_needs_exact_dedicated_runtime_authority(self):
+        report, semantics = register_card(self.db, self.registry, _PROVIDER)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        card = self.db.lookup(_PROVIDER)
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        self.assertIn(_CAPABILITY, program.capability_dependencies)
+        kept = tuple(dependency for dependency in program.capability_dependencies if dependency != _CAPABILITY)
+        stripped = replace(program, capability_dependencies=kept,
+            capability_closure=self.registry.closure(kept, profile="commander_review").to_dict())
+        admission = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(admission["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + _CAPABILITY, admission["blockers"])
+
+    def test_fixed_bare_subtype_entry_existing_provider_allows_kindred_and_not_its_first_batch(self):
+        game = self.session(801_219_701)
+        provider = self.add(game.engine, _PROVIDER, zone="graveyard", ref="loom")
+        coarrival = self.add(game.engine, "Marsh Courier", zone="graveyard", ref="coarrival")
+        return_set = self.add(game.engine, "Forgotten Caravan", zone="hand", ref="return-set")
+        kindred = self.add(game.engine, "Barkweave Tapestry", zone="hand", ref="tapestry")
+        changer = self.add(game.engine, "Glass Mask", zone="hand", ref="mask")
+        outside = self.add(game.engine, "Tarnished Gull", zone="hand", ref="gull")
+        hidden = self.add(game.engine, "Tarnished Gull", seat="C", zone="hand", ref="private-gull")
+        for card in (provider, return_set, kindred, changer):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+
+        self.cast(game, "A", return_set)
+        game = self.finish_entry(game)
+        for card in (provider, coarrival):
+            self.assertEqual(("battlefield", 0), self.entry(game, card))
+        for card, count in ((kindred, 1), (changer, 1), (outside, 0)):
+            self.cast(game, "A", card)
+            game = self.finish_entry(game)
+            self.assertEqual(("battlefield", count), self.entry(game, card))
+        for seat in "ABD":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def entry(self, game, card):
+        current = game.state.cards[card.object_id]
+        return current.zone, current.counters.get("+1/+1", 0)
+
+    def test_fixed_bare_subtype_entry_creature_only_mutation_is_killed(self):
+        with patch.object(ExternalFixedBareSubtypeEntryCounterHandler, "source_replacement_effect",
+                          ExternalEntryCounterHandler.source_replacement_effect):
+            result = unittest.TestResult()
+            self.__class__(
+                "test_fixed_bare_subtype_entry_existing_provider_allows_kindred_and_not_its_first_batch"
+            ).run(result)
+        self.assertFalse(result.errors, result.errors)
+        self.assertEqual(1, len(result.failures))
+
+
+class EntryCounterVersionCoexistenceTests(unittest.TestCase):
+    def test_fixed_and_counted_subtype_entry_contributions_settle_in_either_order(self):
+        from quorune.replacement import apply_replacement, replacement_choice
+        from quorune.semantic_runtime.external_entry_counters import ExternalSubtypeCountEntryCounterHandler
+
+        fixed_text = "Each Otter you control enters with one additional +1/+1 counter."
+        counted_text = ("Each other Otter you control enters with one additional +1/+1 counter "
+                        "for each Otter you already control.")
+        fixed = external_entry_counter_handler(fixed_text, source_name="Brass Canal")[1]
+        counted = external_entry_counter_handler(counted_text, source_name="Paper Lock")[1]
+        fixed_handler = ExternalFixedBareSubtypeEntryCounterHandler()
+        counted_handler = ExternalSubtypeCountEntryCounterHandler()
+        self.assertEqual(3, fixed_handler.validate(fixed).schema_version)
+        self.assertEqual(2, counted_handler.validate(counted).schema_version)
+        for handler, original, other in ((fixed_handler, fixed, counted), (counted_handler, counted, fixed)):
+            with self.subTest(handler=handler.handler_id), self.assertRaises(ValueError):
+                handler.validate({**original, "entry_counter": other["entry_counter"]})
+
+        fixed_effect = fixed_handler.source_replacement_effect(
+            fixed, source_ref="canal", source_controller="A", component_id="fixed",
+            source_context=ExternalEntryCounterSourceSnapshot("canal", "canal:0", "A", 1),
+        )
+        counted_effect = counted_handler.source_replacement_effect(
+            counted, source_ref="lock", source_controller="A", component_id="counted",
+            source_context=ExternalEntryCounterSourceSnapshot(
+                "lock", "lock:0", "A", 2, counted_creature_type="otter",
+            ),
+        )
+        effects = fixed_effect, counted_effect
+        self.assertEqual((1, 2), tuple(effect.operations[0].amount for effect in effects))
+        self.assertEqual(2, len({effect.effect_id for effect in effects}))
+        event = ReplaceableEvent(
+            event_id="canal-arrival", kind="zone.change", affected_player=None,
+            affected_object=AffectedObject("arriving", "A", "A"),
+            payload={"destination": "battlefield", "destination_controller": "A",
+                     "object_ref": "arriving", "object_types": ["enchantment", "kindred", "otter"]},
+        )
+        for first, second in (effects, effects[::-1]):
+            with self.subTest(first=first.source_id):
+                offer = replacement_choice(event, effects)
+                self.assertEqual({fixed_effect.effect_id, counted_effect.effect_id}, set(offer.options))
+                partial = apply_replacement(offer, effects, first.effect_id)
+                remaining = replacement_choice(partial, effects)
+                self.assertEqual((second.effect_id,), tuple(remaining.options))
+                settled = apply_replacement(remaining, effects, second.effect_id)
+                self.assertIsNone(replacement_choice(settled, effects))
+                counter, = settled.children
+                self.assertEqual(("counter.place", "+1/+1", 3),
+                                 (counter.kind, counter.payload["counter_name"], counter.payload["amount"]))
 
 
 class ExternalEntryCounterTests(unittest.TestCase):
@@ -496,3 +710,163 @@ class ExternalEntryCounterTests(unittest.TestCase):
         before=bad.to_dict()
         with self.assertRaises(ValueError):apply(bad,'bad-extra',AddAffectedObjectCounter('+1/+1',1,'A','giver'))
         self.assertEqual(before,bad.to_dict())
+
+
+class CountedSubtypeExternalEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
+    finish_entry = ExternalEntryCounterTests.finish_entry
+
+    CLAUSE = ("Each other Badger you control enters with one additional +1/+1 counter "
+              "for each Badger you already control.")
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+
+        cls.temp = tempfile.TemporaryDirectory()
+        directory = Path(cls.temp.name)
+        fixture = directory / "controlled-subtype-entry-synthetic.json"
+        definitions = (
+            ("Mossbank Keeper", "Creature — Badger Druid", cls.CLAUSE, []),
+            ("Pebble Scout", "Creature — Badger Scout", "", []),
+            ("Bramble Memory", "Kindred Enchantment — Badger", "", []),
+            ("Hollow Shifter", "Creature — Shapeshifter", "Changeling", ["Changeling"]),
+            ("Pebble Archivist", "Creature — Otter", "", []),
+            ("Gather the Burrow", "Sorcery", "Return all creature cards from your graveyard to the battlefield.", []),
+        )
+        cards = []
+        for index, (name, type_line, oracle_text, keywords) in enumerate(definitions, 1):
+            card = {"name": name, "type_line": type_line, "oracle_text": oracle_text, "keywords": keywords,
+                    "oracle_id": f"00000000-0000-4000-8000-0000002094{index:02}", "mana_cost": "{0}", "cmc": 0,
+                    "legalities": {"commander": "legal"}}
+            if type_line.startswith("Creature"):
+                card.update(power="2", toughness="3")
+            cards.append(card)
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        db_path = directory / "controlled-subtype-entry-synthetic.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic subtype entry counters",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temp.cleanup()
+
+    def test_counted_subtype_external_entry_descriptor_rejects_mismatched_and_legacy_shapes(self):
+        from dataclasses import replace
+        from quorune.compiler.external_entry_counters import external_entry_counter_handler
+        from quorune.external_entry_counter_model import (
+            EXTERNAL_ENTRY_COUNTER_HANDLER, EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY,
+            ExternalEntryCounterSourceSnapshot,
+        )
+        from quorune.rules.external_entry_counters import snapshot_external_entry_counter_source
+        from quorune.semantic_runtime.external_entry_counters import (
+            ExternalEntryCounterHandler, ExternalSubtypeCountEntryCounterHandler,
+        )
+
+        accepted = external_entry_counter_handler(self.CLAUSE, source_name="Mossbank Keeper")
+        self.assertIn(EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY, accepted[2])
+        handler = ExternalSubtypeCountEntryCounterHandler()
+        descriptor = accepted[1]
+        self.assertEqual("badger", handler.validate(descriptor).required_subtype)
+        elf = self.CLAUSE.replace("Badger", "Elf")
+        self.assertEqual("elf", handler.validate(
+            external_entry_counter_handler(elf, source_name="Mossbank Keeper")[1]).required_subtype)
+        for bad_text in (
+            self.CLAUSE.replace("for each Badger", "for each Otter"),
+            self.CLAUSE.replace("Badger you already", "Badger creature you already"),
+            elf.replace("each Elf", "each Elves"),
+            self.CLAUSE.replace("you already", "an opponent"),
+            self.CLAUSE.replace("one additional", "two additional"),
+        ):
+            with self.subTest(text=bad_text):
+                self.assertIsNone(external_entry_counter_handler(bad_text, source_name="Mossbank Keeper"))
+        for changes in ({"schema_version": 1}, {"schema_version": True}, {"required_subtype": None},
+                        {"excluded_subtype": "cat"}, {"add_mutant": True}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                handler.validate({**descriptor, "entry_counter": {**descriptor["entry_counter"], **changes}})
+        with self.assertRaises(ValueError):
+            ExternalEntryCounterHandler().validate({
+                **descriptor, "handler_id": EXTERNAL_ENTRY_COUNTER_HANDLER, "schema_version": 1,
+            })
+        snapshot = ExternalEntryCounterSourceSnapshot("source", "source:0", "A", 2, counted_creature_type="cat")
+        with self.assertRaises(ValueError):
+            handler.source_replacement_effect(descriptor, source_ref="source", source_controller="A",
+                component_id="component", source_context=snapshot)
+        game = self.session(902_094_711)
+        source = self.add(game.engine, "Mossbank Keeper")
+        for previous in (replace(source, zone_change_counter=source.zone_change_counter + 1),
+                         replace(source, controller="C")):
+            with self.assertRaises(ValueError):
+                snapshot_external_entry_counter_source(game.engine, previous, descriptor)
+
+    def test_counted_subtype_external_entry_requires_dedicated_capability_at_binding(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.external_entry_counter_model import EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        report, semantics = register_card(self.db, self.registry, "Mossbank Keeper")
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        row = self.db.lookup("Mossbank Keeper")
+        program, = semantics.programs_for_oracle(row.oracle_id)
+        self.assertIn(EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY, program.capability_dependencies)
+        dependencies = tuple(
+            value for value in program.capability_dependencies if value != EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY
+        )
+        changed = replace(program, capability_dependencies=dependencies,
+            capability_closure=self.registry.closure(dependencies, profile="commander_review").to_dict())
+        result = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(result["strict"], result)
+        self.assertIn("capability:undeclared_runtime_dependency:" + EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY,
+                      result["blockers"])
+
+    def test_counted_subtype_external_entry_keeps_prospective_members_and_simultaneous_count(self):
+        import json
+
+        game = self.session(902_094_712)
+        giver = self.add(game.engine, "Mossbank Keeper", ref="counted-entry-giver")
+        self.add(game.engine, "Bramble Memory", ref="counted-entry-kindred-live")
+        phased = self.add(game.engine, "Pebble Scout", ref="counted-entry-phased")
+        phased.phased_out = True
+        self.add(game.engine, "Pebble Scout", seat="B", ref="counted-entry-foreign")
+        secret = self.add(game.engine, "Pebble Archivist", seat="C", zone="hand", ref="counted-entry-secret")
+        other = self.add(game.engine, "Pebble Archivist", zone="hand", ref="counted-entry-nonmember")
+        kindred = self.add(game.engine, "Bramble Memory", zone="hand", ref="counted-entry-kindred")
+        first = self.add(game.engine, "Pebble Scout", zone="graveyard", ref="counted-entry-batch-one")
+        second = self.add(game.engine, "Hollow Shifter", zone="graveyard", ref="counted-entry-batch-two")
+        return_set = self.add(game.engine, "Gather the Burrow", zone="hand", ref="counted-entry-return")
+        for card in (giver, kindred, second, return_set):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+
+        self.cast(game, "A", other)
+        game = self.finish_entry(game)
+        self.assertEqual(0, game.state.cards[other.object_id].counters.get("+1/+1", 0))
+        self.cast(game, "A", kindred)
+        game = self.finish_entry(game)
+        self.assertEqual(2, game.state.cards[kindred.object_id].counters.get("+1/+1", 0))
+        self.cast(game, "A", return_set)
+        game = self.finish_entry(game)
+        for card in (first, second):
+            self.assertEqual(("battlefield", 3), (game.state.cards[card.object_id].zone,
+                game.state.cards[card.object_id].counters.get("+1/+1", 0)))
+        self.assertEqual(0, game.state.cards[giver.object_id].counters.get("+1/+1", 0))
+        for viewer in ("A", "B", "D"):
+            self.assertNotIn(secret.ref, json.dumps(game.packet("pilot:" + viewer, full=True)))
+        self.replay(game, load=True)
+
+    def test_counted_subtype_external_entry_measurement_omission_is_killed(self):
+        from unittest.mock import patch
+
+        with patch("quorune.dynamic_characteristics.query_characteristic_count", return_value=1):
+            result = unittest.TestResult()
+            self.__class__(
+                "test_counted_subtype_external_entry_keeps_prospective_members_and_simultaneous_count"
+            ).run(result)
+        self.assertFalse(result.errors, result.errors)
+        self.assertEqual(1, len(result.failures))

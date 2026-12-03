@@ -672,6 +672,8 @@ class CardProgramTrustTests(unittest.TestCase):
         )
         self.assertEqual(
             {
+                "action.plot.staging_cost",
+                "action.room.unlock_cost",
                 "activation.cost.modifier.fixed_generic",
                 "random.die.pay_life_adjust_one",
                 "zone.draw.replacement.controller_library_choice",
@@ -702,6 +704,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.self_zone_move",
                 "ability.activated.unearth",
                 "continuous.ability.battlefield_creature_activation_grant",
+                "continuous.ability.fixed_subtype_toxic_grant",
                 "continuous.ability.graveyard_creature_activation_grant",
                 "continuous.ability.opponent_creature_activation_grant",
                 "continuous.ability.graveyard_unearth_grant",
@@ -869,6 +872,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "continuous.ability.fixed_subtype_composite_grant",
                 "continuous.ability.graveyard_conditional_grant",
                 "continuous.characteristics.fixed_public_setting",
+                "continuous.characteristics.controlled_count_base_stats",
                 "continuous.characteristics.controlled_enchantment_animation",
                 "continuous.characteristics.fixed_nonowner_creature_modifier",
                 "continuous.characteristics.fixed_opponent_base_toughness",
@@ -961,6 +965,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "replacement.zone.entry_state",
                 "replacement.zone.external_entry_counter",
                 "replacement.zone.entry_designation",
+                "replacement.zone.linked_creature_subtype",
                 "zone.entry.linked_basic_land_type",
                 "replacement.zone.entry_card_name",
                 "replacement.zone.entry_control_opponent",
@@ -990,6 +995,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "replacement.zone.self-entry-counter",
                 "replacement.zone.sunburst",
                 "rule.cast.static",
+                "rule.target.opponent_creature_permission",
                 "rule.zone.battlefield-entry-prohibition",
                 "rule.player.static_match_outcome_restriction",
                 "rule.stack.split_second",

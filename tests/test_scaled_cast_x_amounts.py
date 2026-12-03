@@ -198,3 +198,211 @@ class ScaledCastXNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertTrue(current.tapped)
                 self.assertEqual(2*x, current.counters.get('stun', 0))
                 self.replay(s, load=True)
+
+
+class AnnouncedCreatureShrinkAndRadTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 107.3, 601.2b, 608.2c, 611.2c, 704.4, 704.5f, and 728."""
+
+    NAME = "Calibration Cascade"
+    ORACLE_ID = "00000000-0000-4000-8000-000000442581"
+    COST = "{X}{1}{B}"
+    SHRINK = "Each creature gets three times -X/-X until end of turn."
+    RAD = "Each player gets X rad counters."
+    TEXT = f"{SHRINK} {RAD}"
+    PROFILE = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        folder = Path(cls.temporary.name)
+        fixture = folder / "cascade-cards.json"
+        common = {"layout": "normal", "legalities": {"commander": "legal"}}
+        cards = [
+            {"name": cls.NAME, "oracle_id": cls.ORACLE_ID, "type_line": "Sorcery",
+             "oracle_text": cls.TEXT, "mana_cost": cls.COST, "cmc": 2,
+             "colors": ["B"], "color_identity": ["B"]},
+            {"name": "Copper Marker", "oracle_id": "00000000-0000-4000-8000-000000442582",
+             "type_line": "Creature - Construct", "power": "5", "toughness": "5",
+             "mana_cost": "{1}", "cmc": 1},
+            {"name": "Marble Marker", "oracle_id": "00000000-0000-4000-8000-000000442583",
+             "type_line": "Creature - Construct", "power": "8", "toughness": "8",
+             "mana_cost": "{1}", "cmc": 1},
+            {"name": "Evening Marker", "oracle_id": "00000000-0000-4000-8000-000000442584",
+             "type_line": "Creature - Construct", "power": "8", "toughness": "8",
+             "mana_cost": "{1}", "cmc": 1, "oracle_text": "Flash", "keywords": ["Flash"]},
+            {"name": "Brass Calibration Relay", "oracle_id": "00000000-0000-4000-8000-000000442585",
+             "type_line": "Artifact Creature - Construct", "power": "1", "toughness": "1",
+             "mana_cost": "{3}", "cmc": 3, "oracle_text": "Cascade", "keywords": ["Cascade"]},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [common | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        path = folder / "cascade.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Cascade witnesses", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def compile_text(self, text, *, cost=COST):
+        from dataclasses import replace
+
+        card = replace(generic_spell(text, mana_cost=cost), name=self.NAME, oracle_id=self.ORACLE_ID,
+                       colors=("B",), color_identity=("B",), mana_value=2.0)
+        return compile_oracle_card(card, capability_registry=self.registry, capability_profile=self.PROFILE)
+
+    def test_both_results_share_announced_x_with_distinct_signed_coefficients(self):
+        from quorune.rad_counter_model import RAD_CAPABILITY, RAD_PRODUCER_FIELD, RAD_TRIGGER_VERSION
+
+        ir = self.compile_text(self.TEXT)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(self.TEXT, self.TEXT[node.span.start:node.span.end])
+        self.assertIsNone(node.target_schema)
+        shrink, rad = node.effects
+        self.assertEqual("modify_all_matching_permanents_until_end_of_turn", shrink["op"])
+        penalty = CastXAmountSpec(coefficient=-3, schema_version=2).to_dict()
+        self.assertEqual((penalty, penalty), (shrink["power"], shrink["toughness"]))
+        self.assertEqual(("place_player_counters", "each-player", "rad"),
+                         (rad["op"], rad["subjects"], rad["counter"]))
+        self.assertEqual(CastXAmountSpec().to_dict(), rad["amount"])
+        self.assertEqual(RAD_TRIGGER_VERSION, rad[RAD_PRODUCER_FIELD])
+        self.assertIn(RAD_CAPABILITY, node.capability_dependencies)
+
+    def test_unpaid_amount_and_unowned_trailing_clause_stay_material(self):
+        for text, cost in (
+            (self.TEXT, "{2}{B}"),
+            (self.TEXT + " Each player trades their turn.", self.COST),
+        ):
+            with self.subTest(text=text, cost=cost):
+                self.assertNotEqual("exact", self.compile_text(text, cost=cost).status)
+
+    def test_announced_rad_preflight_rejects_unsealed_values_and_noncanonical_pairs(self):
+        from quorune.rad_counter_model import RAD_PRODUCER_FIELD, prepare_announced_rad_sweep
+
+        ir = self.compile_text(self.TEXT)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        shrink, rad = ir.faces[0].nodes[0].effects
+        effects = [shrink, rad]
+        for amount in (None, True, False, -1, 2.0):
+            with self.subTest(amount=amount), self.assertRaises(ValueError):
+                prepare_announced_rad_sweep(SimpleNamespace(kind="spell", x_value=amount), effects)
+        item = SimpleNamespace(kind="spell", x_value=0)
+        self.assertEqual([], list(prepare_announced_rad_sweep(item, effects)))
+        item = SimpleNamespace(kind="spell_copy", x_value=2)
+        self.assertEqual(effects, list(prepare_announced_rad_sweep(item, effects)))
+        for malformed in (
+            [rad],
+            [rad, shrink],
+            [shrink, rad, {"op": "draw", "count": 1, "player": "$controller"}],
+            [shrink, {**rad, "subjects": "each-opponent"}],
+            [shrink, {**rad, RAD_PRODUCER_FIELD: True}],
+        ):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                prepare_announced_rad_sweep(item, malformed)
+        with self.assertRaises(ValueError):
+            prepare_announced_rad_sweep(SimpleNamespace(kind="activated_ability", x_value=2), effects)
+
+    def test_positive_x_uses_resolution_creatures_and_adds_rad_before_lethal_sba(self):
+        game = self.session(728258101)
+        spell = self.add(game.engine, self.NAME, zone="hand")
+        copper = self.add(game.engine, "Copper Marker", seat="B")
+        marble = self.add(game.engine, "Marble Marker", seat="C")
+        evening = self.add(game.engine, "Evening Marker", seat="D", zone="hand")
+        land = self.add(game.engine, "Generic Bound Plains", seat="D", ref="cascade-control-land")
+        self.assert_closed(game, spell)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"B": 1, "C": 3})
+        game.state.players["D"].mana_pool["C"] = 1
+        self.checkpoint(game)
+        action_id = f"cast:{spell.ref}"
+        rejected_baseline = authoritative_state_hash(game.state)
+        for fields in ({}, {"x": True}, {"x": -1}, {"x": 3}):
+            with self.subTest(rejected=fields):
+                rejected = game.act("pilot:A", {"action_id": action_id, "pay": "auto", **fields})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(rejected_baseline, authoritative_state_hash(game.state))
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertIn(action_id, {action["id"] for action in offered})
+        result = game.act("pilot:A", {"action_id": action_id, "x": 2, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(2, game.state.stack[-1].x_value)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.cast(game, "D", evening, [])
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[evening.object_id].zone)
+        self.assertEqual((0, 0, 0, 0), self.rad_counts(game))
+        self.assertIsNone(self.resolve(game))
+
+        self.assertEqual((2, 2, 2, 2), self.rad_counts(game))
+        self.assertEqual("graveyard", game.state.cards[copper.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+        for survivor in (marble, evening):
+            self.assertEqual("battlefield", game.state.cards[survivor.object_id].zone)
+            self.assertEqual((2, 2), self.stats(game, survivor))
+        events = game.state.events
+        placements = [event for event in events if event.code == "counter.add" and event.details.get("counter") == "rad"]
+        self.assertEqual(set("ABCD"), {event.details["player"] for event in placements})
+        self.assertEqual([2, 2, 2, 2], [event.details["placed"] for event in placements])
+        death, = (event for event in events
+                  if event.code == "state.creatures_died" and copper.object_id in event.changed_objects)
+        self.assertIn(copper.ref, death.details["put_in_graveyard"])
+        self.assertLess(max(event.event_id for event in placements), death.event_id)
+        self.replay(game, load=True)
+
+    def test_zero_x_consumes_only_fixed_cost_and_emits_no_rad_placement(self):
+        game = self.session(728258102)
+        spell = self.add(game.engine, self.NAME, zone="hand")
+        copper = self.add(game.engine, "Copper Marker", seat="B")
+        self.assert_closed(game, spell)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"B": 1, "C": 1})
+        self.checkpoint(game)
+        result = game.act("pilot:A", {"action_id": f"cast:{spell.ref}", "x": 0, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual((5, 5), self.stats(game, copper))
+        self.assertEqual((0, 0, 0, 0), self.rad_counts(game))
+        self.assertFalse(any(event.code == "counter.add" and event.details.get("counter") == "rad"
+                             for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_cascade_alternate_price_forces_zero_without_a_declared_amount(self):
+        game = self.session(728258103)
+        relay = self.add(game.engine, "Brass Calibration Relay", zone="hand")
+        spell = self.add(game.engine, self.NAME, zone="library")
+        copper = self.add(game.engine, "Copper Marker", seat="B")
+        game.engine.move_card(spell.object_id, "library", position="top", log=False)
+        self.assert_closed(game, spell)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", relay)
+        pending = self.resolve(game)
+        self.assertEqual(("selection.exile_cast", ["A"]), (pending.kind, pending.actors))
+        result = game.act("pilot:A", {"action_id": "cast"})
+        self.assertTrue(result.ok, result.summary)
+        cast = game.state.stack[-1]
+        self.assertEqual((spell.object_id, "without_mana_cost"),
+                         (cast.card_object_id, cast.context["cost_option"]))
+        self.assertEqual(1, game.state.players["A"].mana_pool["C"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual((5, 5), self.stats(game, copper))
+        self.assertEqual((0, 0, 0, 0), self.rad_counts(game))
+        self.assertFalse(any(event.code == "counter.add" and event.details.get("counter") == "rad"
+                             for event in game.state.events))
+        self.replay(game, load=True)
+
+    @staticmethod
+    def rad_counts(game):
+        return tuple(game.state.players[seat].counters.get("rad", 0) for seat in "ABCD")
+
+    @staticmethod
+    def stats(game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))

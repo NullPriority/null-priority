@@ -7,6 +7,7 @@ from ..creature_subtypes import canonical_creature_subtype_surface
 from ..object_predicate import ObjectQuerySpec
 from ..object_query_union import historic_creature_receiver_query
 from ..type_subtype_vocabulary import MOUNT_VEHICLE_SUBTYPES
+from .noncreature_quantity_subtypes import noncreature_quantity_subtype_fields
 
 
 _COLORS = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
@@ -120,9 +121,8 @@ def characteristic_quantity_union(text: str, *, zone: str) -> ObjectQuerySpec | 
     for part in parts:
         if part in card_types:
             leaf = ObjectQuerySpec(zones=(zone,), types_all=(card_types[part],))
-        elif part in {'equipment', 'vehicle', 'vehicles'}:
-            leaf = ObjectQuerySpec(zones=(zone,), types_all=('artifact',),
-                subtypes_all=('vehicle' if part == 'vehicles' else part,))
+        elif fields := noncreature_quantity_subtype_fields(part, zone=zone, definition_extensions=False):
+            leaf = ObjectQuerySpec(zones=(zone,), **fields)
         else:
             leaf = _leaf(part)
         if leaf is None:

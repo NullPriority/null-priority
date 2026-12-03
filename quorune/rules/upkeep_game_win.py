@@ -4,7 +4,10 @@ from collections import Counter
 from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+from ..characteristic_fragments import (
+    DISTINCT_PUBLIC_NAMES_CAPABILITY, CharacteristicQuantityReduction, CharacteristicQuantityScope,
+    CharacteristicQuantitySpec, distinct_battlefield_subtype_names_query,
+)
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
     FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
@@ -149,11 +152,34 @@ def treasure_count_win_condition() -> FixedPublicStateConditionSpec:
     )
 
 
+def distinct_subtype_names_win_condition(subtype: str, amount: int) -> FixedPublicStateConditionSpec:
+    if type(amount) is not int or not 2 <= amount <= 10:
+        raise ValueError("A distinct subtype upkeep count requires a bounded fixed threshold")
+    return FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, amount=amount, schema_version=2,
+        quantity=CharacteristicQuantitySpec(
+            CharacteristicQuantityScope.CONTROLLER_ZONE,
+            query=distinct_battlefield_subtype_names_query(subtype), schema_version=2,
+            reduction=CharacteristicQuantityReduction.DISTINCT_PUBLIC_NAMES,
+        ),
+    )
+
+
+def _is_distinct_subtype_names_win_condition(condition: FixedPublicStateConditionSpec) -> bool:
+    quantity = condition.quantity
+    if (quantity is None or quantity.reduction is not CharacteristicQuantityReduction.DISTINCT_PUBLIC_NAMES
+            or quantity.query is None or len(quantity.query.subtypes_all) != 1 or not 2 <= condition.amount <= 10):
+        return False
+    return condition == distinct_subtype_names_win_condition(quantity.query.subtypes_all[0], condition.amount)
+
+
 def upkeep_game_win_capabilities(condition: FixedPublicStateConditionSpec) -> tuple[str, ...]:
     if condition.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST:
         return (*UPKEEP_GAME_WIN_CAPABILITIES, SOURCE_COUNTER_UPKEEP_WIN_CAPABILITY)
     if condition == treasure_count_win_condition():
         return (*UPKEEP_GAME_WIN_CAPABILITIES, UPKEEP_TREASURE_THRESHOLD_CAPABILITY)
+    if _is_distinct_subtype_names_win_condition(condition):
+        return (*UPKEEP_GAME_WIN_CAPABILITIES, DISTINCT_PUBLIC_NAMES_CAPABILITY)
     return UPKEEP_GAME_WIN_CAPABILITIES
 
 
@@ -185,7 +211,7 @@ def _admitted_win_condition(condition: FixedPublicStateConditionSpec) -> bool:
         return False
     if (condition.kind in {FixedPublicStateConditionKind.CONTROLLER_LIFE_AT_LEAST,
                            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST}
-            or condition == treasure_count_win_condition()):
+            or condition == treasure_count_win_condition() or _is_distinct_subtype_names_win_condition(condition)):
         return True
     return condition.kind is FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST and condition in (
         creature_count_win_condition("battlefield", condition.amount),

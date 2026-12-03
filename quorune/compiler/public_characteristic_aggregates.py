@@ -57,6 +57,30 @@ def public_creature_power_threshold(text: str):
     )
 
 
+_STAT_AGGREGATE = re.compile(
+    r"(?:the )?(?P<reduction>total|greatest|highest) (?P<field>power|toughness) (?:among|of) (?P<objects>.+)",
+    re.I,
+)
+
+
+def other_controlled_creature_maximum(value: str) -> PublicCharacteristicAggregateSpec | None:
+    from ..public_characteristic_aggregate_model import (
+        CONTROLLED_CREATURES_POWER_QUERY, OTHER_CREATURE_MAXIMUM_VERSION,
+    )
+    from .public_state_queries import fixed_characteristic_battlefield_query_subject
+
+    match = _STAT_AGGREGATE.fullmatch(value.strip().rstrip("."))
+    if match is None or match["reduction"].casefold() not in {"greatest", "highest"}:
+        return None
+    subject = fixed_characteristic_battlefield_query_subject(match["objects"])
+    if subject != ("source_controller", CONTROLLED_CREATURES_POWER_QUERY, True):
+        return None
+    return PublicCharacteristicAggregateSpec(
+        match["field"].casefold(), "maximum", "source_controller", subject[1],
+        schema_version=OTHER_CREATURE_MAXIMUM_VERSION,
+    )
+
+
 def public_characteristic_aggregate(value:str):
     distinct = re.fullmatch(r'(?:the number of )?different (?P<field>power|mana value) among (?P<objects>.+)',
                             value.strip().rstrip('.'), re.I)
@@ -68,7 +92,7 @@ def public_characteristic_aggregate(value:str):
         aggregate = PublicCharacteristicAggregateSpec(field.replace(' ', '_'), 'distinct_count',
                                                      'source_controller', query, schema_version=2)
         return ScalarEffectAmountSpec(ScalarAmountOrigin.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate)
-    match=re.fullmatch(r'(?:the )?(?P<reduction>total|greatest|highest) (?P<field>power|toughness) (?:among|of) (?P<objects>.+)',value.strip().rstrip('.'),re.I)
+    match = _STAT_AGGREGATE.fullmatch(value.strip().rstrip("."))
     if match is None:return None
     from .public_state_queries import fixed_characteristic_battlefield_query_subject
     parsed=fixed_characteristic_battlefield_query_subject(match['objects'])

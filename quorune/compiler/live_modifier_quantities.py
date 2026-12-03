@@ -44,7 +44,37 @@ def _explicit_source_attachment_quantity(text: str, *, source_name: str | None) 
     return replace(quantity, scope=Scope.ATTACHED_TO_SOURCE) if quantity is not None else None
 
 
+def _controlled_count_base_stats(text):
+    from .public_state_queries import fixed_characteristic_battlefield_query_subject
+    from ..semantic_runtime.controlled_count_base_stats import ControlledCountBaseStatsHandler
+
+    match = re.fullmatch(
+        r"(?P<subject>.+?) have base power and toughness each equal to the number of (?P<counted>.+?)\.",
+        text.strip(), re.I,
+    )
+    if match is None:
+        return None
+    parsed = tuple(fixed_characteristic_battlefield_query_subject(match[name]) for name in ("subject", "counted"))
+    if any(cohort is None or cohort[0] != "source_controller" or cohort[2] for cohort in parsed):
+        return None
+    predicate, counted = (cohort[1] for cohort in parsed)
+    handler = ControlledCountBaseStatsHandler()
+    descriptor = {
+        "handler_id": handler.handler_id, "schema_version": handler.schema_version, "event": handler.event,
+        "predicate": predicate.to_dict(),
+        "quantity": CharacteristicQuantitySpec(Scope.CONTROLLER_ZONE, query=counted).to_dict(),
+    }
+    try:
+        handler.validate(descriptor)
+    except (TypeError, ValueError):
+        return None
+    return "static-controlled-count-base-stats-v1", descriptor, handler.capability_dependencies
+
+
 def quantified_public_modifier_handler(text, *, source_name: str | None = None):
+    base_stats = _controlled_count_base_stats(text)
+    if base_stats is not None:
+        return base_stats
     from .public_state_queries import fixed_characteristic_battlefield_query_subject
     from .query_characteristic_templates import query_characteristic_quantity,query_characteristic_value
     from .continuous_templates import fixed_query_keyword_grant_handler

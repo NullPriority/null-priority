@@ -78,6 +78,13 @@ def semantic_search_actor(
 
 def validate_semantic_search_response(effect: Mapping[str, Any], response: Mapping[str, Any]) -> None:
     from ..rules.searched_library_pairs import is_searched_pair_search
+    from ..rules.targeted_library_exile import is_targeted_library_creature_entry
+
+    if is_targeted_library_creature_entry(effect) and (
+        set(response) - {"action", "action_id", "choice_schema", "search_cards"}
+        or not isinstance(response.get("search_cards", ()), (list, tuple))
+    ):
+        raise GameRuleError("Choose only the offered creature or an empty selection")
 
     if effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION and (
         set(response) - {"action", "action_id", "choice_schema", "search_cards"}
@@ -256,7 +263,11 @@ def _validate_linked_and_paid_search(effect):
 def materialize_semantic_search_bound(host, item, effect, instruction_pointer, *, saved_options=False, moving=False):
     # Check the stack-owned bound before issuing or applying recorded candidates.
     from ..rules.searched_library_pairs import is_searched_pair_search, require_resolving_searched_pair
+    from ..rules.targeted_library_exile import is_targeted_library_creature_entry
 
+    if is_targeted_library_creature_entry(effect):
+        _validate_bound_target_library(effect)
+        return effect
     if is_searched_pair_search(effect):
         require_resolving_searched_pair(host, item, effect)
         return effect
@@ -379,6 +390,11 @@ def _validate_bound_target_library(effect):
 
 def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
     from ..library_search_model import is_repeat_plains_search, validate_repeat_plains_search_leaf
+    from ..rules.targeted_library_exile import is_targeted_library_creature_entry
+
+    if is_targeted_library_creature_entry(effect):
+        _validate_bound_target_library(effect)
+        return
 
     if is_repeat_plains_search(effect):
         try:
@@ -619,7 +635,10 @@ def semantic_search_choice_schema(
         choice_schema["order"] = "graveyard_top_to_bottom"
     from ..semantic_runtime.life_prohibitions import life_payment_prohibited
 
+    from ..rules.targeted_library_exile import is_targeted_library_creature_entry
+
     if (entry_choice and not is_up_to_two_forest_search(effect)
+            and not is_targeted_library_creature_entry(effect)
             and effect.get("schema_version") != ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
             and (str(effect.get("destination")) == "battlefield" or effect.get('schema_version')==4)
             and not life_payment_prohibited(host, seat)):

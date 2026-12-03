@@ -30,6 +30,51 @@ PAST_IN_FLAMES = "Past in Flames"
 PROFILE = "commander_review"
 
 
+class GraveyardFlashbackSetSourceScopeTests(unittest.TestCase):
+    def test_set_grant_requires_its_untargeted_declared_self_attack(self):
+        from raw_semantic_program import raw_semantic_program
+        from quorune.rules.target_graveyard_flashback import (
+            GRAVEYARD_FLASHBACK_SET_DEPENDENCIES, GRAVEYARD_FLASHBACK_SET_INSTRUCTION,
+            GRAVEYARD_FLASHBACK_SET_MECHANIC, graveyard_flashback_set_runtime_dependencies,
+            is_closed_graveyard_flashback_set_program,
+        )
+
+        instruction = GRAVEYARD_FLASHBACK_SET_INSTRUCTION
+        condition = {"field": "card", "op": "eq", "value": "$source.ref"}
+        event_authority = (
+            "trigger.effect.fixed_event", "trigger.event.normalized_self_attack", "trigger.placement.apnap",
+        )
+        fields = {
+            "key": "synthetic:trigger:set-grant", "ability_id": "trigger:set-grant",
+            "effects": (instruction,), "event": "creature.attacks",
+            "active_zone": "battlefield", "event_condition": condition,
+            "target_schema": None, "coverage": (GRAVEYARD_FLASHBACK_SET_MECHANIC,),
+            "capability_dependencies": (*GRAVEYARD_FLASHBACK_SET_DEPENDENCIES, *event_authority),
+        }
+        program = raw_semantic_program(**fields)
+        self.assertEqual(
+            {*GRAVEYARD_FLASHBACK_SET_DEPENDENCIES, *event_authority},
+            set(graveyard_flashback_set_runtime_dependencies(program)),
+        )
+        self.assertTrue(is_closed_graveyard_flashback_set_program(program))
+        incomplete = raw_semantic_program(**{**fields, "capability_dependencies": GRAVEYARD_FLASHBACK_SET_DEPENDENCIES})
+        self.assertFalse(is_closed_graveyard_flashback_set_program(incomplete))
+        spell = raw_semantic_program(**{**fields, "event": "resolve", "active_zone": "stack",
+                                        "ability_id": "spell:synthetic", "event_condition": None})
+        self.assertEqual(GRAVEYARD_FLASHBACK_SET_DEPENDENCIES, graveyard_flashback_set_runtime_dependencies(spell))
+        for invalid in (
+            {"event": "creature.blocks"},
+            {"event_condition": None},
+            {"event_condition": {**condition, "value": "$context.card"}},
+            {"target_schema": dict(TARGET_SCHEMA)},
+            {"active_zone": "graveyard"},
+            {"trigger_limit": {"scope": "once_per_turn"}},
+            {"effects": ({**instruction, "schema_version": True},)},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                graveyard_flashback_set_runtime_dependencies(raw_semantic_program(**{**fields, **invalid}))
+
+
 class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase):
     finish_turn = OptionalResultFollowupFixture.finish_turn
 

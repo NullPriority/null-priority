@@ -13,14 +13,24 @@ from .library_search_model import FixedCountedLibrarySearchTemplate
 from .replacement.immutable import FrozenMap, thaw_value
 
 
+HAND_CAST_TOKEN_VERSION = 66
+HAND_CAST_TOKEN_PREFIX_MECHANICS = (
+    "fixed-controller-effect-sequence", "cr-121-drawing-a-card", "fixed-affected-player-discard",
+    "cr-402-hand", "fixed-controller-card-discard",
+)
 GRAVEYARD_CAST_REPLACEMENT_VERSION = 23
 EXILE_CAST_REPLACEMENT_VERSION = 24
+EXILE_CAST_ADDITIVE_PREVENTION_VERSION = 65
+EXILE_CAST_ADDITIVE_PREFIX_MECHANICS = ("cr-611-continuous-effects", "indestructible")
+EXILE_CAST_ADDITIVE_SHIELD_MECHANICS = ("cr-615-prevention-effects",)
 GRAVEYARD_CAST_COPY_REPLACEMENT_VERSION = 25
 CAST_ORIGIN_BY_VERSION = {
     GRAVEYARD_CAST_REPLACEMENT_VERSION: "graveyard",
     EXILE_CAST_REPLACEMENT_VERSION: "exile",
+    EXILE_CAST_ADDITIVE_PREVENTION_VERSION: "exile",
     GRAVEYARD_CAST_COPY_REPLACEMENT_VERSION: "graveyard",
     GRAVEYARD_REANIMATION_COPY_VERSION: "graveyard",
+    HAND_CAST_TOKEN_VERSION: "hand",
 }
 CAST_ORIGIN_REPLACEMENT_VERSIONS = frozenset(CAST_ORIGIN_BY_VERSION)
 CAST_ORIGIN_REFERENCE = "$context.cast_origin"
@@ -183,6 +193,45 @@ def _validate_cast_stack_copies(normal, copied, *, bound):
         raise ValueError("The two copies require exactly the same original stack target and retarget policy")
 
 
+def _validate_exile_cast_prevention_addendum(effect, *, actor, bound):
+    ordinary, qualified = effect["otherwise_effects"], effect["effects"]
+    if (
+        not isinstance(ordinary, (list, tuple)) or len(ordinary) != 1
+        or not isinstance(qualified, (list, tuple)) or len(qualified) != 2
+        or any(not isinstance(child, Mapping) for child in (*ordinary, *qualified))
+        or FrozenMap(ordinary[0]) != FrozenMap(qualified[0])
+    ):
+        raise ValueError("The exile cast addendum must retain its mandatory instruction before the bonus")
+    for field, expected in (
+        ("otherwise_mechanic_ids", EXILE_CAST_ADDITIVE_PREFIX_MECHANICS),
+        ("mechanic_ids", (*EXILE_CAST_ADDITIVE_PREFIX_MECHANICS, *EXILE_CAST_ADDITIVE_SHIELD_MECHANICS)),
+    ):
+        value = effect[field]
+        if not isinstance(value, (list, tuple)) or tuple(value) != expected:
+            raise ValueError("The exile cast addendum needs both independently closed rules owners")
+    usual, shield = (thaw_value(FrozenMap(child)) for child in qualified)
+    predicate = ObjectQuerySpec.from_dict(usual.get("predicate"))
+    if (
+        predicate.types_all not in ((), ("creature",))
+        or predicate != ObjectQuerySpec(zones=("battlefield",), controller=actor, types_all=predicate.types_all)
+        or usual != {
+            "op": "modify_all_matching_permanents_until_end_of_turn", "predicate": predicate.canonical_dict(),
+            "power": 0, "toughness": 0, "keywords": ["Indestructible"],
+        }
+        or type(usual["power"]) is not int or type(usual["toughness"]) is not int
+    ):
+        raise ValueError("The mandatory protection requires its original controller and end-of-turn grant")
+    source = shield.get("source")
+    if (
+        not _resolution_reference(source, "$source", bound=bound)
+        or shield != {
+            "op": "create_damage_prevention_shield", "source": source, "subject": actor,
+            "mode": "all", "duration": "until_end_of_turn",
+        }
+    ):
+        raise ValueError("The exile cast shield must protect only its controller for the current turn")
+
+
 def validate_cast_origin_replacement(effect, *, bound=False):
     fields = {
         "op", "schema_version", "player", "condition", "cast_fact", "effects",
@@ -205,7 +254,13 @@ def validate_cast_origin_replacement(effect, *, bound=False):
             raise ValueError("Graveyard cast replacement requires a bound controller and casting fact")
     elif actor != "$controller" or fact != CAST_ORIGIN_REFERENCE:
         raise ValueError("Graveyard cast replacement must read the resolving spell's origin")
+    if effect["schema_version"] == HAND_CAST_TOKEN_VERSION:
+        _validate_hand_cast_token_result(effect, actor=actor)
+        return condition, tuple(effect["effects"])
     version = effect["schema_version"]
+    if version == EXILE_CAST_ADDITIVE_PREVENTION_VERSION:
+        _validate_exile_cast_prevention_addendum(effect, actor=actor, bound=bound)
+        return condition, tuple(effect["effects"])
     two_cast_results = version in (GRAVEYARD_CAST_COPY_REPLACEMENT_VERSION, GRAVEYARD_REANIMATION_COPY_VERSION)
     for key, count in (("effects", 2 if two_cast_results else 1), ("otherwise_effects", 1)):
         children = effect[key]
@@ -488,3 +543,51 @@ def available_main_phase_optional_exile_effects(alternate):
     if alternate[1]["effects"][0]["card"] is None:
         return tuple(alternate[:1])
     return tuple(alternate)
+
+
+
+def _validate_hand_cast_token_result(effect, *, actor):
+    from .fixed_token_production import fixed_token_effect_shape_is_closed
+
+    ordinary, qualifying = effect["otherwise_effects"], effect["effects"]
+    if (
+        not isinstance(ordinary, (tuple, list)) or len(ordinary) != 3
+        or not isinstance(qualifying, (tuple, list)) or len(qualifying) != 4
+        or any(not isinstance(value, Mapping) for value in (*ordinary, *qualifying))
+        or FrozenMap({"steps": ordinary}) != FrozenMap({"steps": qualifying[:3]})
+    ):
+        raise ValueError("Hand-cast token creation must preserve every original ordered prefix step")
+    prefix = (*HAND_CAST_TOKEN_PREFIX_MECHANICS, "cr-119-life")
+    mechanics, otherwise = effect["mechanic_ids"], effect["otherwise_mechanic_ids"]
+    if (
+        not isinstance(otherwise, (list, tuple)) or tuple(otherwise) != prefix
+        or not isinstance(mechanics, (list, tuple)) or tuple(mechanics[:len(prefix)]) != prefix
+        or "cr-111-tokens" not in mechanics[len(prefix):]
+        or any(type(value) is not str or not value for value in mechanics)
+        or len(set(mechanics)) != len(mechanics)
+    ):
+        raise ValueError("Hand-cast token creation needs all independently closed component owners")
+    draw, discard, life, token = (thaw_value(FrozenMap(value)) for value in qualifying)
+    hand = ObjectQuerySpec(zones=("hand",)).canonical_dict()
+    if (
+        draw != {"op": "draw", "player": actor, "count": 1, "private": True}
+        or type(draw.get("count")) is not int or draw.get("private") is not True
+        or discard != {
+            "op": "choose_cards_apnap", "actor": actor, "players": [actor],
+            "zone": "hand", "predicate": hand, "count": 1, "then": "discard",
+            "hidden": True, "prompt": discard.get("prompt"),
+        }
+        or type(discard.get("prompt")) is not str or not discard["prompt"].strip()
+        or type(discard.get("count")) is not int or discard.get("hidden") is not True
+        or life != {"op": "lose_life", "player": actor, "amount": 1} or type(life.get("amount")) is not int
+    ):
+        raise ValueError("The mandatory prefix must draw, privately discard, and lose life for its controller")
+    if (
+        set(token) != {"op", "controller", "quantity", "name", "characteristics"}
+        or token["op"] != "create_token" or token["controller"] != actor
+        or type(token["quantity"]) is not int or token["quantity"] != 1
+        or not isinstance(token["characteristics"], Mapping)
+        or not str(token["characteristics"].get("type_line") or "").startswith("Token Creature")
+        or not fixed_token_effect_shape_is_closed({**token, "controller": "$controller"})
+    ):
+        raise ValueError("Only one closed creature token may be created for the original hand cast")

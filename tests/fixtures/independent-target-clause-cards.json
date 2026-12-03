@@ -1,6 +1,8 @@
 {
   "cards": [
-    {"fixture_card": "Cloudshift"},
+    {
+      "fixture_card": "Cloudshift"
+    },
     {
       "cmc": 3.0,
       "color_identity": [
@@ -50,8 +52,12 @@
       "toughness": null,
       "type_line": "Instant"
     },
-    {"fixture_card": "Counterspell"},
-    {"fixture_card": "Isamaru, Hound of Konda"},
+    {
+      "fixture_card": "Counterspell"
+    },
+    {
+      "fixture_card": "Isamaru, Hound of Konda"
+    },
     {
       "cmc": 2.0,
       "color_identity": [
@@ -99,10 +105,18 @@
       "toughness": null,
       "type_line": "Instant"
     },
-    {"fixture_card": "Martial Glory"},
-    {"fixture_card": "Phyrexian Walker"},
-    {"fixture_card": "Plains"},
-    {"fixture_card": "Reverberate"},
+    {
+      "fixture_card": "Martial Glory"
+    },
+    {
+      "fixture_card": "Phyrexian Walker"
+    },
+    {
+      "fixture_card": "Plains"
+    },
+    {
+      "fixture_card": "Reverberate"
+    },
     {
       "oracle_id": "dd3d4d96-1e88-49e1-8276-7f62c22ad91a",
       "name": "Seeds of Strength",
@@ -295,15 +309,117 @@
         "vintage": "legal"
       }
     },
-    {"fixture_card": "Dryad Arbor"},
-    {"fixture_card": "Forest"},
-    {"fixture_card": "Island"},
-    {"fixture_card": "Boomerang"}
+    {
+      "fixture_card": "Dryad Arbor"
+    },
+    {
+      "fixture_card": "Forest"
+    },
+    {
+      "fixture_card": "Island"
+    },
+    {
+      "fixture_card": "Boomerang"
+    },
+    {
+      "cmc": 6.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{4}{U}{U}",
+      "name": "Calamitous Tide",
+      "oracle_id": "d605d9d1-c01a-4ef6-89f9-06fae8cd57e6",
+      "oracle_text": "Return up to two target creatures to their owners' hands. Draw two cards, then discard a card.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2024-08-02",
+      "toughness": null,
+      "type_line": "Sorcery"
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{U}",
+      "name": "Combat Tutorial",
+      "oracle_id": "2a483d95-ff99-40b4-9071-6e78585090d5",
+      "oracle_text": "Target player draws two cards. Put a +1/+1 counter on up to one target creature you control.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-06-13",
+      "toughness": null,
+      "type_line": "Sorcery"
+    }
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [
     {
-      "comment": "If only one of the targeted creatures is still a legal target when Leeching Bite tries to resolve, that creature will still be affected, but the illegal target won\u2019t be.",
+      "comment": "If only one of the targeted creatures is still a legal target when Leeching Bite tries to resolve, that creature will still be affected, but the illegal target won’t be.",
       "oracle_id": "42e4a55b-12c8-4ad0-a27d-28bbdbb06940",
       "published_at": "2011-06-01",
       "source": "wotc"
@@ -351,7 +467,7 @@
       "source": "wotc"
     },
     {
-      "comment": "If the spell Reverberate copies is modal (that is, it says \"Choose one \u2014\" or the like), the copy will have the same mode. You can't choose a different one.",
+      "comment": "If the spell Reverberate copies is modal (that is, it says \"Choose one —\" or the like), the copy will have the same mode. You can't choose a different one.",
       "oracle_id": "a1f55890-31c5-4ed4-a2cd-7a4a9f05f8ca",
       "published_at": "2010-08-15",
       "source": "wotc"
@@ -381,7 +497,7 @@
       "source": "wotc"
     },
     {
-      "comment": "You may choose the same creature as a target multiple times since the card says \u201ctarget creature\u201d multiple times. You may give three different creatures +1/+1 each, one creature +2/+2 and another creature +1/+1, or a single creature +3/+3.",
+      "comment": "You may choose the same creature as a target multiple times since the card says “target creature” multiple times. You may give three different creatures +1/+1 each, one creature +2/+2 and another creature +1/+1, or a single creature +3/+3.",
       "oracle_id": "dd3d4d96-1e88-49e1-8276-7f62c22ad91a",
       "published_at": "2005-10-01",
       "source": "wotc"
@@ -445,6 +561,12 @@
       "published_at": "2026-03-20",
       "source": "wotc",
       "comment": "You must still follow any timing restrictions and permissions, including those based on the card's type. For instance, you can cast a sorcery using flashback only when you could normally cast a sorcery."
+    },
+    {
+      "comment": "If all of the targets are illegal as Calamitous Tide tries to resolve, it won’t resolve and none of its effects will happen. You won’t draw or discard any cards.",
+      "oracle_id": "d605d9d1-c01a-4ef6-89f9-06fae8cd57e6",
+      "published_at": "2024-07-26",
+      "source": "wotc"
     }
   ],
   "schema_version": 1,

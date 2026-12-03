@@ -6,7 +6,10 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
 from .reanimation_followup import BattlefieldEntryFollowup
-from .attacking_card_entry import ATTACKING_CARD_ENTRY_CAPABILITY, decode_hand_attacking_entry
+from .attacking_card_entry import (
+    ATTACKING_CARD_ENTRY_CAPABILITY, ATTACKING_HAND_ENTRY_RETURN_CAPABILITY, ATTACKING_HAND_ENTRY_RETURN_VERSION,
+    attacking_hand_entry_return_program_matches, decode_hand_attacking_entry,
+)
 
 
 HAND_ENTRY_FOLLOWUP_CAPABILITY = "zone.move.fixed_private_hand_haste_and_sacrifice"
@@ -216,11 +219,18 @@ def departure_draw_land_bounded_hand_runtime_dependencies(program):
 
 def hand_entry_followup_runtime_dependencies(program):
     """Recover the minimum runtime authority from nested effect payloads."""
+    from .effect_shape_walkers import nested_effects
     from .public_zone_move_capability_shapes import fixed_private_hand_entry_node_capabilities
 
     if (HAND_ENTRY_DRAW_REPEAT_CAPABILITY in getattr(program, "capability_dependencies", ())
             and not _hand_land_entry_draw_repeat_program_matches(program)):
         raise ValueError("The repeat requires its exact original self-entry effect")
+    if (ATTACKING_HAND_ENTRY_RETURN_CAPABILITY in getattr(program, "capability_dependencies", ())
+            and not attacking_hand_entry_return_program_matches(program)):
+        raise ValueError("Attacking entry return requires its complete original attack trigger")
+    if any(effect.get("op") == "put_card_from_hand" and effect.get("schema_version") == ATTACKING_HAND_ENTRY_RETURN_VERSION
+           for effect in nested_effects(getattr(program, "handlers", ()))):
+        raise ValueError("Attacking entry return belongs only to its original resolving effect")
 
     required = set(departure_draw_land_bounded_hand_runtime_dependencies(program))
 
@@ -237,6 +247,9 @@ def hand_entry_followup_runtime_dependencies(program):
                     )
                 elif isinstance(followup, HandEntrySubtypeLife):
                     valid = set(HAND_ENTRY_SUBTYPE_LIFE_CAPABILITIES) <= set(owned)
+                elif value.get("schema_version") == ATTACKING_HAND_ENTRY_RETURN_VERSION:
+                    valid = (ATTACKING_HAND_ENTRY_RETURN_CAPABILITY in owned
+                             and attacking_hand_entry_return_program_matches(program))
                 else:
                     valid = bool({HAND_ENTRY_FOLLOWUP_CAPABILITY, ATTACKING_CARD_ENTRY_CAPABILITY}.intersection(owned))
                 if not valid:

@@ -22,8 +22,30 @@ def _bind_opponent_draw_result(host, item, raw_effect):
 
 
 def _prepare_source_bound_effect(host, item, raw_effect):
+    from ..event_counter_reference import has_unavailable_scalar_entry_counter_recipient
     from ..rules.attack_batches import OTHER_ATTACK_DRAW_FIELD, bind_other_attack_draw
     from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_FIELD, bind_declared_defender_token
+    from ..rules.color_qualified_cast_draw import COLOR_QUALIFIED_CAST_DRAW_FIELD, bind_color_qualified_cast_draw
+
+    from ..rules.committed_charge_mana import OPERATION as CHARGE_MANA, bind_charge_mana
+
+    if raw_effect.get("op") == CHARGE_MANA:
+        try:
+            return True, bind_charge_mana(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    if COLOR_QUALIFIED_CAST_DRAW_FIELD in raw_effect:
+        try:
+            return True, bind_color_qualified_cast_draw(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    try:
+        if has_unavailable_scalar_entry_counter_recipient(host, item, raw_effect):
+            return True, None
+    except ValueError as exc:
+        raise SemanticNodeError(str(exc)) from exc
 
     if DECLARED_DEFENDER_TOKEN_FIELD in raw_effect:
         try:
@@ -36,6 +58,14 @@ def _prepare_source_bound_effect(host, item, raw_effect):
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
 
+    from ..rules.attack_batches import MONARCH_ATTACK_HAND_DAMAGE_FIELD, bind_monarch_attack_hand_damage
+
+    if MONARCH_ATTACK_HAND_DAMAGE_FIELD in raw_effect:
+        try:
+            return True, bind_monarch_attack_hand_damage(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
     from ..rules.qualified_destruction import (
         bind_combat_damaged_controller_destruction, is_combat_damaged_controller_destruction_set,
     )
@@ -45,8 +75,31 @@ def _prepare_source_bound_effect(host, item, raw_effect):
             return True, bind_combat_damaged_controller_destruction(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.revolt_target_destruction import FIELD as REVOLT_DESTRUCTION_FIELD, bind_revolt_destruction
+
+    if REVOLT_DESTRUCTION_FIELD in raw_effect:
+        try:
+            return True, bind_revolt_destruction(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if regeneration.is_controlled_creature_regeneration(raw_effect):
         return True, regeneration.bind_controlled_creature_regeneration(host, item, raw_effect)
+
+    from ..rules.event_damage_sources import COMBAT_DEALER_TOUGHNESS_FIELD, bind_combat_dealer_toughness_life
+
+    if COMBAT_DEALER_TOUGHNESS_FIELD in raw_effect:
+        try:
+            return True, bind_combat_dealer_toughness_life(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    from ..rules.enchanted_player_arrivals_mill import FIELD as ATTACHED_MILL_FIELD, bind_attached_player_mill
+
+    if ATTACHED_MILL_FIELD in raw_effect:
+        try:
+            return True, bind_attached_player_mill(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     return False, None
 
 
@@ -55,8 +108,12 @@ def _prepare_cast_and_discard_instruction(host, item, raw_effect):
     from ..rules.cast_hand_refill import FIELD as CAST_HAND_REFILL, bind_refill
     from ..rules.matching_discard_counter import FIELD as MATCHING_DISCARD_COUNTER, bind_counter
     from ..rules.controller_end_step_hand_refill import FIELD as END_STEP_REFILL, bind_refill as bind_end_step_refill
+    from ..cast_event_amounts import CAST_LOCKED_RESULT_FIELD
+    from ..rules.casting.spell_context import bind_cast_locked_result
 
     try:
+        if CAST_LOCKED_RESULT_FIELD in raw_effect:
+            return True, bind_cast_locked_result(host, item, raw_effect)
         if CAST_HAND_REFILL in raw_effect:
             return True, bind_refill(host, item, raw_effect)
         if END_STEP_REFILL in raw_effect:
@@ -109,8 +166,16 @@ def _prepare_rolled_resolution(host, item, raw_effect, instruction_pointer):
             return True, bind_die_token_count(host, item, raw_effect, instruction_pointer=instruction_pointer)
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
-    from ..rules.rolled_graveyard_reanimation import bind_die_graveyard_reanimation, uses_die_graveyard_reanimation
+    from ..rules.rolled_graveyard_reanimation import (
+        bind_die_graveyard_reanimation, bind_rolled_creature_counters,
+        uses_die_graveyard_reanimation, uses_rolled_creature_counters,
+    )
 
+    if uses_rolled_creature_counters(raw_effect):
+        try:
+            return True, bind_rolled_creature_counters(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if uses_die_graveyard_reanimation(raw_effect):
         try:
             return True, bind_die_graveyard_reanimation(host, item, raw_effect,
@@ -130,20 +195,41 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, bind_self_linked_activation_exile(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.paid_entrant_subtype_counters import bind_paid_entrant_subtype_counters, uses_paid_entrant_subtype_counters
+
+    if uses_paid_entrant_subtype_counters(raw_effect):
+        try:
+            return True, bind_paid_entrant_subtype_counters(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.controller_public_counter_amount import bind_controller_public_counter_count, uses_controller_public_counter_count
+
+    if uses_controller_public_counter_count(raw_effect.get("amount")):
+        try:
+            return True, bind_controller_public_counter_count(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     cast_or_discard = _prepare_cast_and_discard_instruction(host, item, raw_effect)
     if cast_or_discard is not None:
         return cast_or_discard
-    from ..rules.conditional_artifact_results import uses_artifact_target_branch
+    from ..time_travel_model import TIME_TRAVEL_OPERATION
 
-    if uses_artifact_target_branch(raw_effect):
-        from ..selection.target_query import target_identity_matches_snapshot
+    if raw_effect.get("op") == TIME_TRAVEL_OPERATION:
+        from ..rules.time_travel import bind_time_travel_choice
 
-        target = host._semantic_value(raw_effect["condition_target"], item)
-        snapshot = item.context.get("target_snapshots", {}).get(target, {})
-        if (not isinstance(target, str) or snapshot.get("object_id") is None
-                or snapshot.get("zone_change_counter") is None
-                or not target_identity_matches_snapshot(host, target, snapshot)):
-            return True, None
+        return True, bind_time_travel_choice(host, item, raw_effect)
+    from ..rules.activation.paid_characteristic_results import bind_source_inheritance, uses_source_inheritance
+
+    if uses_source_inheritance(raw_effect):
+        try:
+            return True, bind_source_inheritance(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    from ..rules.conditional_artifact_results import artifact_resolution_target_is_unavailable
+
+    if artifact_resolution_target_is_unavailable(host, item, raw_effect):
+        return True, None
     from ..rules.die_damage_table import (
         SPARED_OUTCOME_FIELD, TABLE_FIELD, bind_die_damage_spared_outcome, bind_die_damage_table,
     )

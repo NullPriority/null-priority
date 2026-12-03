@@ -7,9 +7,10 @@ from unittest.mock import patch
 from common import ROOT
 import test_recipient_control as recipients
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from quorune.carddb import CardDatabase, CardRecord
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
 from quorune.card_programs.binding import bind_card_program_runtime,bind_semantic_program_runtime
@@ -17,13 +18,155 @@ from quorune.semantics import SemanticRegistry
 from quorune.compiler.resolution_effect_templates import typed_resolution_effect_template
 from quorune.resolution_color_model import decode_resolution_color,TARGET_COLOR_SCOPE_CAPABILITY as CAPABILITY
 from quorune.resolution_characteristic_model import decode_fixed_target_color
-from quorune.target_cardinality import AnnouncedTargetCardinality,bind_any_number_target_schema
 from scripts.compact_ci_dependencies import read_card_fixture
+from quorune.target_cardinality import AnnouncedTargetCardinality,bind_any_number_target_schema
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
 
 NAMES=('Dwarven Song',"Sea Kings' Blessing",'Touch of Darkness','Sylvan Paradise',"Heaven's Gate",'Aurora Griffin',
     'Disciple of Kangee','Viridescent Wisps','Niveous Wisps','Cerulean Wisps','Singe','Indigo Faerie','Ersatz Gnomes',
     'Metathran Transport','Fylamarid','Crimson Wisps','Cloudchaser Kestrel','Aphotic Wisps',"Traitor's Clutch",'Grand Architect')
+
+
+_COPPERLOOM_TEXT = (
+    "{G/P}: Until end of turn, target creature you control becomes a red artifact in addition to its other colors and types. "
+    "Activate only as a sorcery."
+)
+_COPPERLOOM_ID = "00000000-0000-4000-8000-000000003320"
+
+
+class ControlledColorAndTypeActivationTests(InheritedNativeFixture, unittest.TestCase):
+    finish_turn = recipients.RecipientControlNativeTests.finish_turn
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "copperloom-originals.json"
+        cards = []
+        for identifier, name, type_line, mana, value, colors, text, power, toughness in (
+            (_COPPERLOOM_ID, "Copperloom Hand", "Creature — Satyr", "{3}{G}", 4, ["G"], _COPPERLOOM_TEXT, "3", "3"),
+            ("00000000-0000-4000-8000-000000003321", "Plaster Shrike", "Enchantment Creature — Bird", "{2}{W}",
+             3, ["W"], "", "2", "4"),
+            ("00000000-0000-4000-8000-000000003322", "Inlay Spool", "Artifact", "{2}", 2, [], "", None, None),
+            ("00000000-0000-4000-8000-000000003323", "Spoolside Mutiny", "Instant", "{3}{U}", 4, ["U"],
+             "Gain control of target creature until end of turn.", None, None),
+        ):
+            cards.append({
+                "oracle_id": identifier, "name": name, "type_line": type_line, "mana_cost": mana, "cmc": value,
+                "oracle_text": text, "power": power, "toughness": toughness, "colors": colors, "color_identity": colors,
+                "layout": "normal", "released_at": "2024-01-01", "legalities": {"commander": "legal"},
+            })
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = directory / "copperloom.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Copperloom", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_controlled_color_and_type_activation_preserves_traits_and_replays(self):
+        original = ({"W"}, {"enchantment", "creature"})
+        modified = ({"R", "W"}, {"artifact", "enchantment", "creature"})
+
+        def traits(game, card):
+            current = game.engine._public_object_query_result(game.state.cards[card.object_id], _maximum_layer=None)
+            return set(current.colors), set(current.types)
+
+        for index, route in enumerate(("mana", "life", "lost_control")):
+            with self.subTest(route=route):
+                game = self.session(3320191 + index)
+                source = self.add(game.engine, "Copperloom Hand", ref="copperloom-source")
+                off_turn = self.add(game.engine, "Copperloom Hand", seat="B", ref="copperloom-offturn")
+                target = self.add(game.engine, "Plaster Shrike", ref="copperloom-controlled")
+                foreign = self.add(game.engine, "Plaster Shrike", seat="B", ref="copperloom-foreign")
+                noncreature = self.add(game.engine, "Inlay Spool")
+                response = self.add(game.engine, "Spoolside Mutiny", zone="hand", seat="B")
+                self.assert_closed(game, source)
+                self.assert_closed(game, response)
+                self.assertEqual(original, traits(game, target))
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"G": 1} if route != "life" else {})
+                game.state.players["B"].mana_pool.update({"C": 3, "U": 1, "G": 1})
+                self.checkpoint(game)
+
+                packet = game.packet("pilot:A", full=True)["decision"]
+                action, = (row for row in packet["ctx"]["legal"]["actions"]
+                           if row["id"].startswith(f"activate:{source.ref}:"))
+                refs = action["target_schema"]["legal_refs"]
+                self.assertIn(target.ref, refs)
+                self.assertTrue({foreign.ref, noncreature.ref}.isdisjoint(refs))
+                life_payment = 2 if route == "life" else 0
+                option, = (row for row in action["cost_options"] if row["life_payment"] == life_payment)
+                command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto", "targets": [target.ref]}
+                before = authoritative_state_hash(game.state)
+                for wrong_target in (foreign, noncreature):
+                    self.assertFalse(game.act("pilot:A", {**command, "targets": [wrong_target.ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                life_before = game.state.players["A"].life
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(life_before - life_payment, game.state.players["A"].life)
+                self.assertEqual(0, game.state.players["A"].mana_pool.get("G", 0))
+                self.assertEqual(original, traits(game, target))
+                self.priority(game, "B")
+                actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertFalse(any(row["id"].startswith(f"activate:{off_turn.ref}:") for row in actions))
+                before = authoritative_state_hash(game.state)
+                denied = {**command, "action_id": action["id"].replace(source.ref, off_turn.ref), "targets": [foreign.ref]}
+                self.assertFalse(game.act("pilot:B", denied).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                if route == "lost_control":
+                    self.cast(game, "B", response, [target.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("B", game.state.cards[target.object_id].controller)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(original if route == "lost_control" else modified, traits(game, target))
+                self.assertEqual(original, traits(game, foreign))
+                self.finish_turn(game)
+                self.assertEqual(original, traits(game, target))
+                self.replay(game, load=True)
+
+
+class ControlledColorAndTypeActivationModelTests(unittest.TestCase):
+    def test_controlled_additive_color_and_type_activation_is_closed(self):
+        from quorune.compiler.activated_costs import parse_compiled_activated_abilities
+        from quorune.rules.resolution_colors import resolution_color_node_capabilities
+
+        record = CardRecord(
+            oracle_id=_COPPERLOOM_ID, name="Copperloom Hand", mana_cost="{3}{G}", mana_value=4.0,
+            type_line="Creature — Satyr", oracle_text=_COPPERLOOM_TEXT, power="3", toughness="3",
+            loyalty=None, defense=None, colors=("G",), color_identity=("G",), keywords=(), produced_mana=(),
+            layout="normal", released_at="2024-01-01", legalities={"commander": "legal"}, faces=(), raw={},
+        )
+        registry = load_default_capability_registry()
+
+        def compiled():
+            return compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+
+        result = compiled()
+        self.assertEqual("exact", result.status)
+        node, = result.faces[0].nodes
+        self.assertEqual("activate", node.event)
+        ability, = parse_compiled_activated_abilities(card_name=record.name, oracle_text=record.oracle_text, keywords=())
+        self.assertTrue(ability.sorcery_speed)
+        self.assertEqual({(1, 0), (0, 2)}, {(row["requirements"].get("G", 0), row["life_payment"])
+                                            for row in node.cost["mana_cost_options"]})
+        self.assertEqual({"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+                          "count": 1, "controller_relation": "you"}, node.target_schema)
+        addition, color = node.effects
+        self.assertEqual((20, 22), (addition["schema_version"], color["schema_version"]))
+        self.assertEqual(("$target.0", "$target.0"), (addition["card"], color["card"]))
+        self.assertEqual({"card_type": "Artifact", "duration": "until_end_of_turn", "power": 0, "toughness": 0},
+                         addition["characteristics"])
+        self.assertEqual(("R",), decode_resolution_color(color)[1])
+        self.assertEqual(("add", "until_end_of_turn"), (color["color_mode"], color["duration"]))
+        self.assertTrue({"continuous.resolution.fixed_target_card_type_addition", CAPABILITY}
+                        <= set(resolution_color_node_capabilities(effects=node.effects, target_schema=node.target_schema,
+                                                                  mechanic_ids=node.mechanics)))
+        with patch("quorune.compiler.scoped_target_colors._additive_artifact_color_result", return_value=None):
+            self.assertNotEqual("exact", compiled().status)
 
 
 class ScopedColorCompilerTests(unittest.TestCase):

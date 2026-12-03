@@ -222,3 +222,203 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual((40 if prohibit else 38, 40, 38, 37 if prohibit else 40),
                                  tuple(game.state.players[seat].life for seat in "ABCD"))
                 self.replay(game, load=True)
+
+
+class AllPlayerZeroLifeGainTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE_NAME = "Quiet Terrace"
+    GAIN_NAME = "Morning Reserve"
+    CONVERSION_NAME = "Cold Ledger"
+    OBSERVER_NAME = "Silt Witness"
+    REMOVAL_NAME = "Fold the Canopy"
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.semantic_runtime.life_replacements import ZERO_LIFE_GAIN_MULTIPLIER_CAPABILITY as capability
+
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        rows = (
+            ("Dawn Marshal", "Legendary Creature — Scout", "", "", {"power": "2", "toughness": "3"}),
+            ("Dawn Meadow", "Basic Land — Plains", "", "", {"produced_mana": ["W"]}),
+            (cls.SOURCE_NAME, "Artifact", "{1}", "If a player would gain life, that player gains no life instead.", {}),
+            (cls.GAIN_NAME, "Instant", "{W}", "Target player gains 4 life.", {}),
+            (cls.CONVERSION_NAME, "Enchantment", "{W}", PRINTED_CLAUSE, {}),
+            (cls.OBSERVER_NAME, "Enchantment", "{W}", "Whenever you gain life, draw a card.", {}),
+            (cls.REMOVAL_NAME, "Instant", "{W}", "Destroy target artifact.", {}),
+            ("Covered Dispatch", "Artifact", "{1}", "", {}),
+        )
+        cards = []
+        for i, (name, type_line, cost, text, extra) in enumerate(rows, 1):
+            cards.append({
+                "oracle_id": f"be7a7d31-e5ba-42f3-b7cb-02d84ff7{i:04d}", "name": name,
+                "layout": "normal", "type_line": type_line, "mana_cost": cost, "cmc": int(bool(cost)),
+                "oracle_text": text, "colors": ["W"] if cost == "{W}" else [],
+                "color_identity": ["W"], "legalities": {"commander": "legal"}, **extra,
+            })
+        fixture = directory / "quiet-terrace-originals.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        db_path = directory / "quiet-terrace.sqlite3"
+        build_fixture_database([fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.deck = DeckDefinition(
+            "Dawn witnesses", [DeckEntry("Dawn Marshal", 1, "commander"), DeckEntry("Dawn Meadow", 30)],
+            ["Dawn Marshal"],
+        )
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        cls.withdrawn = CapabilityRegistry({
+            **raw, "capabilities": [row for row in raw["capabilities"] if row["id"] != capability],
+        })
+        if any(row["id"] == capability for row in raw["capabilities"]):
+            cls.registry = load_default_capability_registry()
+        else:
+            # A local test authority exercises the real handler before the central evidence build.
+            donor = next(row for row in raw["capabilities"] if row["id"] == "life.gain.replacement.static_multiplier")
+            cls.registry = CapabilityRegistry({
+                **raw, "capabilities": [
+                    *raw["capabilities"], {**donor, "id": capability, "supported_profiles": [PROFILE]},
+                ],
+            })
+            cls.registry.mark_evidence_verified("0" * 64)
+        cls.withdrawn.mark_evidence_verified("1" * 64)
+
+    def setUp(self):
+        from quorune.semantic_runtime import life_replacements
+
+        registry = life_replacements.default_life_replacement_registry
+        registry.cache_clear()
+        self.addCleanup(registry.cache_clear)
+        loader = patch.object(life_replacements, "load_default_capability_registry", return_value=self.registry)
+        loader.start()
+        self.addCleanup(loader.stop)
+
+    def test_original_zero_gain_suppresses_gain_trigger_and_kills_identity_mutation(self):
+        from quorune.semantic_runtime.life_replacements import LifeGainMultiplierHandler, ZERO_LIFE_GAIN_MULTIPLIER_HANDLER_ID
+
+        game = self.session(23544001)
+        source = self.add(game.engine, self.SOURCE_NAME, zone="hand")
+        gain = self.add(game.engine, self.GAIN_NAME, zone="hand", ref="terrace-gain-one")
+        after_departure = self.add(game.engine, self.GAIN_NAME, zone="hand", ref="terrace-gain-two")
+        removal = self.add(game.engine, self.REMOVAL_NAME, zone="hand")
+        observer = self.add(game.engine, self.OBSERVER_NAME)
+        for card in (source, gain, removal, observer):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"W": 4})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source, reserve={"W": 3})
+        self.resolve_top(game)
+        self.cast_for(game, "A", gain, ["A"], reserve={"W": 2})
+
+        def assert_untouched_gain(session):
+            self.resolve_top(session)
+            self.assertEqual(40, session.state.players["A"].life, "zero scope must preserve life")
+            self.assertEqual(0, self.trigger_count(session, observer))
+
+        lower = LifeGainMultiplierHandler.replacement_effect
+
+        def keep_amount(handler, descriptor, context):
+            effect = lower(handler, descriptor, context)
+            if handler.handler_id == ZERO_LIFE_GAIN_MULTIPLIER_HANDLER_ID:
+                return replace(effect, operations=(MultiplyAmount(field="amount", factor=1),))
+            return effect
+
+        mutant = self.replay(game, load=True)
+        with patch.object(LifeGainMultiplierHandler, "replacement_effect", keep_amount):
+            with self.assertRaisesRegex(AssertionError, "zero scope must preserve life"):
+                assert_untouched_gain(mutant)
+        self.assertEqual(1, self.trigger_count(mutant, observer))
+        game = self.replay(game, load=True)
+        assert_untouched_gain(game)
+        self.cast_for(game, "A", removal, [source.ref], reserve={"W": 1})
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.cast_for(game, "A", after_departure, ["A"])
+        self.resolve_top(game)
+        self.assertEqual(44, game.state.players["A"].life)
+        self.assertEqual(1, self.trigger_count(game, observer))
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_original_affected_player_orders_zero_and_loss_with_private_replay(self):
+        game = self.session(23544002)
+        source = self.add(game.engine, self.SOURCE_NAME, seat="B")
+        conversion = self.add(game.engine, self.CONVERSION_NAME, seat="C")
+        gain = self.add(game.engine, self.GAIN_NAME, zone="hand")
+        hidden = self.add(game.engine, "Covered Dispatch", zone="hand", seat="B", ref="terrace-private")
+        for card in (source, conversion, gain):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", gain, ["B"])
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
+        self.assertEqual(40, game.state.players["B"].life)
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(options))
+        zero = next(option for option in options if "gain no life instead" in option["label"])
+        loss = next(option for option in options if "lose that much" in option["label"])
+        command = {"action_id": "choose", "replacement": zero["id"]}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:D", command).ok)
+        self.assertFalse(game.act("pilot:B", {**command, "replacement": "unknown"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for viewer in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            serialized = json.dumps(game.packet(viewer, full=True))
+            for value in (zero["id"], loss["id"], hidden.ref, hidden.printed_name):
+                self.assertNotIn(value, serialized)
+        for option, expected in ((zero, 40), (loss, 36)):
+            with self.subTest(expected=expected):
+                fork = self.replay(game, load=True)
+                result = fork.act("pilot:B", {**command, "replacement": option["id"]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual([40, expected, 40, 40], [fork.state.players[seat].life for seat in "ABCD"])
+                self.replay(fork, load=True)
+
+    def test_zero_gain_scope_and_capability_withdrawal_are_closed(self):
+        from quorune.semantic_runtime import life_replacements
+
+        capability = life_replacements.ZERO_LIFE_GAIN_MULTIPLIER_CAPABILITY
+        handler_id = life_replacements.ZERO_LIFE_GAIN_MULTIPLIER_HANDLER_ID
+        card = self.db.lookup(self.SOURCE_NAME, fuzzy=False)
+        bound, semantics = register_card(self.db, self.registry, self.SOURCE_NAME)
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        program, = (ability for ability in semantics.programs_for_oracle(card.oracle_id) if ability.event == "life.change")
+        descriptor, = program.handlers
+        self.assertEqual((capability,), tuple(program.capability_dependencies))
+        self.assertEqual(handler_id, descriptor["handler_id"])
+        self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, program.coverage)
+        without = replace(program, capability_dependencies=(), capability_closure=None)
+        denied = bind_semantic_program_runtime(without, capability_registry=self.registry, profile=PROFILE)
+        self.assertFalse(denied["strict"])
+        self.assertIn(f"capability:undeclared_runtime_dependency:{capability}", denied["blockers"])
+
+        handler = life_replacements.LifeGainMultiplierHandler(handler_id=handler_id, capability_dependencies=(capability,))
+        self.assertEqual(0, handler.validate(descriptor).multiplier)
+        for changed in (
+            {"schema_version": True}, {"event": "damage"}, {"modification": {"multiplier": False}},
+            {"modification": {"multiplier": 2}}, {"condition": {"affected_player_relation": "opponent"}},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(SemanticNodeError):
+                handler.validate({**descriptor, **changed})
+        effect = handler.replacement_effect(descriptor, LifeReplacementSourceContext("terrace", "A"))
+        for seat, direction, amount, expected in (("A", "gain", 5, 0), ("D", "gain", 5, 0),
+                                                  ("C", "loss", 2, 2), ("B", "gain", 0, 0)):
+            event = ReplaceableEvent(f"terrace:{seat}", "life.change", seat, {"direction": direction, "amount": amount})
+            choices = (effect.effect_id,) if direction == "gain" and amount else ()
+            outcome = resolve_replacements(event, (effect,), selections=choices)
+            self.assertEqual((direction, expected), (outcome.payload["direction"], outcome.payload["amount"]))
+        for registry, profile in ((self.withdrawn, PROFILE), (self.registry, "traditional"),
+                                  (self.registry, "commander_duel")):
+            ir = compile_oracle_card(card, capability_registry=registry, capability_profile=profile)
+            node, = ir.faces[0].nodes
+            self.assertFalse(node.exact)
+            self.assertFalse(node.lowerable)
+        life_replacements.default_life_replacement_registry.cache_clear()
+        with patch.object(life_replacements, "load_default_capability_registry", return_value=self.withdrawn):
+            unavailable = life_replacements.default_life_replacement_registry()
+            self.assertIsNone(unavailable.describe(handler_id))
+            self.assertIsNotNone(unavailable.describe(OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID))
+            bound, semantics = register_card(self.db, self.withdrawn, self.SOURCE_NAME)
+            self.assertFalse(bound["strict_capability_ready"])
+            self.assertEqual((), tuple(ability for ability in semantics.programs_for_oracle(card.oracle_id)
+                                       if ability.event == "life.change"))

@@ -20,6 +20,61 @@ import test_composition_commander_departure as composition_controls
 
 
 class PublicExileFollowupCompilerTests(unittest.TestCase):
+    def test_creature_exile_materializes_one_controller_result_even_at_zero(self):
+        from dataclasses import replace
+
+        from quorune.public_zone_moves import PublicZoneDestination, PublicZoneMoveSetSpec, PublicZoneSeatRelation
+
+        text = "Exile each creature. Then incubate X, with X equal to the number of creatures exiled this way."
+        ir = compile_oracle_card(record(text, "Sorcery"), capability_registry=load_default_capability_registry())
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIsNone(node.target_schema)
+        effect, = node.effects
+        self.assertIn("zone.move.fixed_public_set", node.capability_dependencies)
+        self.assertIn("token.creation.incubate", node.capability_dependencies)
+        followup = PublicExileFollowup.from_dict(effect["followup"])
+        move = PublicZoneMoveSetSpec.from_dict(effect["set"])
+        followup.validate_move(move)
+        for count in (0, 3):
+            with self.subTest(count=count):
+                result, = followup.from_committed_count(count).effects
+                self.assertEqual(("incubate", "$controller", "$source", count, 1),
+                    (result["op"], result["controller"], result["source"], result["amount"], result["repetitions"]))
+        for altered in (replace(move, destination=PublicZoneDestination.OWNER_HAND),
+                        replace(move, seat_relation=PublicZoneSeatRelation.OPPONENTS)):
+            with self.subTest(move=altered), self.assertRaises(ValueError):
+                followup.validate_move(altered)
+        with self.assertRaises(ValueError):
+            followup.from_committed_count(0, target_player="B")
+        with self.assertRaises(ValueError):
+            PublicExileFollowup.from_dict({
+                **effect["followup"], "effect": {**effect["followup"]["effect"], "controller": "B"},
+            })
+
+    def test_creature_exile_count_uses_distinct_qualified_committed_rows(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        from quorune.object_query import ObjectQueryResult
+        from quorune.public_zone_moves import _committed_exile_count
+
+        rows = tuple(ObjectQueryResult(
+            object_id=f"card-{index}", logical_object_id=f"card-{index}@1", ref=f"object-{index}",
+            owner="A", controller="A", printed_name="Witness", zone="battlefield",
+            types=frozenset({"artifact" if index == 3 else "creature"}),
+        ) for index in range(5))
+        snapshot = SimpleNamespace(objects=rows[:4])
+        committed = replace(rows[0], zone="exile", logical_object_id="card-0@2")
+        moves = (
+            committed, committed,
+            replace(rows[1], zone="hand", logical_object_id="card-1@2"),
+            replace(rows[2], zone="exile"),
+            replace(rows[3], zone="exile", logical_object_id="card-3@2"),
+            replace(rows[4], zone="exile", logical_object_id="card-4@2"),
+        )
+        self.assertEqual(1, _committed_exile_count(snapshot, rows, moves, PublicExileFollowup.creature_exile_incubate()))
+
     def test_public_exile_followup_keeps_target_scope_and_printed_span(self):
         text = "Exile target opponent's graveyard. For each creature card exiled this way, create a 1/1 colorless Spirit creature token."
         ir = compile_oracle_card(record(text, "Instant"), capability_registry=load_default_capability_registry())

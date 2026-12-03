@@ -70,6 +70,7 @@ from ...trigger_processing import enqueue_trigger_batch
 from ...cycling_abilities import (
     CYCLING_HANDLER_ID,
     CYCLING_MECHANIC_ID,
+    HYBRID_CYCLING_HANDLER_ID,
     TYPECYCLING_HANDLER_ID,
     VARIABLE_CYCLING_HANDLER_ID,
 )
@@ -778,6 +779,18 @@ def _commit_source_cost(
     return origin
 
 
+def _commit_source_cost_with_inheritance(host, source, ability, response, *, program, actor, incarnation):
+    from .paid_characteristic_results import capture_source_inheritance
+
+    receipt = capture_source_inheritance(host, program, source, actor, incarnation) if ability.sacrifice_source else {}
+    origin = _commit_source_cost(host, source, ability, response, actor=actor, source_incarnation=incarnation)
+    if receipt:
+        remaining = host.state.cards.get(source.object_id)
+        if remaining is not None and (remaining.zone == "battlefield" or remaining.logical_object_id == incarnation):
+            raise ActivationProposalError("The original source was not sacrificed")
+    return origin, receipt
+
+
 def _activation_payment_context(host,paid_objects,special_cost_context):
     """Finalize paid-object facts without replacing announced source information."""
     if special_cost_context is not None:
@@ -891,7 +904,7 @@ def _cycling_event_snapshot(
         if isinstance(descriptor, Mapping)
         and isinstance(descriptor.get("ability"), Mapping)
         and descriptor["ability"].get("ability_id") == proposal.ability_id
-    }.intersection({CYCLING_HANDLER_ID, TYPECYCLING_HANDLER_ID, VARIABLE_CYCLING_HANDLER_ID})
+    }.intersection({CYCLING_HANDLER_ID, TYPECYCLING_HANDLER_ID, VARIABLE_CYCLING_HANDLER_ID, HYBRID_CYCLING_HANDLER_ID})
     if program is not None and not handler_ids:
         coverage = {
             str(value).casefold()
@@ -912,6 +925,7 @@ def _cycling_event_snapshot(
     kind = {
         TYPECYCLING_HANDLER_ID: "typecycling",
         CYCLING_HANDLER_ID: "cycling",
+        HYBRID_CYCLING_HANDLER_ID: "cycling",
         VARIABLE_CYCLING_HANDLER_ID: "variable_cycling",
     }[next(iter(handler_ids))]
     return (
@@ -1015,6 +1029,8 @@ def _dispatch_completed_activation_triggers(host, proposal, item, program, abili
 
     publish_nonmana_activation_copy_occurrence(
         host, item, source_types=creature_activation.nonmana_source_types if creature_activation else (),
+        opponent_damage_activation=(creature_activation
+                                    if creature_activation and creature_activation.observes_opponent_damage else None),
     )
     from ..creature_ability_activation import publish_loyalty_ability_activation
 
@@ -1166,14 +1182,14 @@ def _commit_activation_costs_and_stack(
     mana_source_information = capture_mana_source_information(
         host, proposal.seat, source, ability, paid_objects=paid_objects, paid_cost_fact=special_cost_context,
     )
-    origin = _commit_source_cost(
-        host, source, ability, response, actor=proposal.seat, source_incarnation=source_logical_object_id,
+    origin, source_inheritance = _commit_source_cost_with_inheritance(
+        host, source, ability, response, program=program, actor=proposal.seat, incarnation=source_logical_object_id,
     )
     retain_committed_self_activation_form(source, linked_exile_context)
     record_planeswalker_loyalty_payment(host, proposal.seat, loyalty_payment)
     from ...transmute import finalize_transmute_discard
     finalize_transmute_discard(host, source, transmute_context)
-    source_activation_context = dict(transmute_context) or None
+    source_activation_context = {**transmute_context, **source_inheritance} or None
     if program is not None and any(
         effect.get("op") == ENCORE_EFFECT_OPERATION
         for effect in program.effects

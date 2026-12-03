@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from . import regex_working_set as re
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..mana_value_limit import ManaValueLimitSpec
-from ..rules.spell_cast_events import CAST_SPELL_KEYWORDS
+from ..rules.spell_cast_events import CAST_SPELL_KEYWORDS, spell_cast_mana_value_choices
 
 
 _CONTROLLER_SPELL_CAST_TRIGGER = re.compile(
@@ -226,6 +226,7 @@ class FixedSpellCastSubject:
     targets_controlled_creature: bool = False
     qualified_spell_number: int | None = None
     mana_value_limit: ManaValueLimitSpec | None = None
+    mana_value_choices: tuple[int, ...] | None = field(default=None, kw_only=True)
     requires_no_mana_spent: bool = False
 
     def __post_init__(self) -> None:
@@ -306,6 +307,13 @@ class FixedSpellCastSubject:
             or self.quality is not FixedSpellCastQuality.ANY or self.mana_value_minimum is not None
         ):
             raise ValueError("Spell-cast mana-value limits require their closed caster and spell scope")
+        if self.mana_value_choices is not None:
+            spell_cast_mana_value_choices(self.mana_value_choices)
+            if (self.controller is not FixedSpellCastController.SOURCE
+                    or self.quality is not FixedSpellCastQuality.CREATURE
+                    or self.characteristic_query is not None
+                    or self.mana_value_minimum is not None or self.mana_value_limit is not None):
+                raise ValueError("Mana-value membership requires a creature spell cast by the source controller")
         if self.requires_no_mana_spent and (
             self.controller not in {FixedSpellCastController.ANY, FixedSpellCastController.OPPONENT}
             or self.quality is not FixedSpellCastQuality.ANY
@@ -315,7 +323,8 @@ class FixedSpellCastSubject:
             self.qualified_ordinal_spec
             if (self.caster_spell_number is not None or self.caster_spell_number_minimum is not None or self.source_spell
                     or self.characteristic_query is not None or self.mana_value_minimum is not None
-                    or self.mana_value_limit is not None or self.requires_no_mana_spent or self.requires_kicked
+                    or self.mana_value_limit is not None or self.mana_value_choices is not None
+                    or self.requires_no_mana_spent or self.requires_kicked
                     or self.requires_x_cost or self.requires_adventure or self.requires_main_phase or self.not_owned_by_controller or self.targets_creature):
                 raise ValueError('Qualified spell ordinals cannot count unrecorded historical predicates')
 
@@ -348,6 +357,8 @@ class FixedSpellCastSubject:
             predicates.append(f"mana_value_gte_{self.mana_value_minimum}")
         if self.mana_value_limit is not None:
             predicates.append(f"mana_value_lte_{self.mana_value_limit.maximum}")
+        if self.mana_value_choices is not None:
+            predicates.append("mana_value_in_" + "_".join(str(value) for value in self.mana_value_choices))
         if self.caster_spell_number is not None:
             predicates.append(f"spell_number_{self.caster_spell_number}")
         if self.qualified_spell_number is not None:
@@ -382,6 +393,7 @@ class FixedSpellCastSubject:
                 self.targets_creature,
                 self.mana_value_minimum is not None,
                 self.mana_value_limit is not None,
+                self.mana_value_choices is not None,
                 self.caster_spell_number is not None,
                 self.qualified_spell_number is not None,
                 self.caster_spell_number_minimum is not None,
@@ -486,6 +498,8 @@ class FixedSpellCastSubject:
                 conditions.append({"field": field, "op": op, "value": value})
         if self.mana_value_limit is not None:
             conditions.append({"field": "mana_value", "op": "lte", "value": self.mana_value_limit.maximum})
+        if self.mana_value_choices is not None:
+            conditions.append(spell_cast_mana_value_choices(self.mana_value_choices))
         if self.requires_no_mana_spent:
             from ..rules.event_outcome_shapes import zero_mana_spent_cast_condition
 
@@ -808,6 +822,23 @@ def source_power_cast_binding_spec(material_line: str, *, card_name: str | None)
         mechanic="trigger-event-normalized-spell-cast",
         condition=source_power_cast_condition(),
         capabilities=SOURCE_POWER_CAST_CAPABILITIES,
+    )
+
+
+def _creature_spell_mana_value_choices_binding(material_line: str) -> FixedSpellCastBindingSpec | None:
+    match = re.fullmatch(
+        r"Whenever you cast a creature spell with mana value "
+        r"(0|[1-9][0-9]?), (0|[1-9][0-9]?), or (0|[1-9][0-9]?), (?P<body>.+)",
+        material_line, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    choices = tuple(int(match[index]) for index in range(1, 4))
+    if list(choices) != sorted(set(choices)):
+        return None
+    return _binding(
+        body=match["body"], controller=FixedSpellCastController.SOURCE,
+        descriptor="creature spell", mana_value_choices=choices,
     )
 
 
@@ -1170,6 +1201,7 @@ def fixed_spell_cast_binding_spec(
         _targeted_creature_spell_cast_binding,
         _controller_cast_color_list_binding,
         _basic_spell_cast_binding,
+        _creature_spell_mana_value_choices_binding,
         _mana_value_limit_spell_cast_binding,
         _history_spell_cast_binding,
         _origin_spell_cast_binding,

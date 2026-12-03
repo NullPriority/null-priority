@@ -9,6 +9,7 @@ from ..rules.captured_counter_keyword_grant import (
     CAPTURED_COUNTER_KEYWORD_OPERATION, CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION,
     decode_captured_counter_keyword_instruction,
 )
+from ..rules.captured_creature_counter_keyword import VERSION as CAPTURED_FIXED_SET_VERSION
 from ..semantic_runtime.intents import PlaceCountersIntent
 from ..replacement.immutable import FrozenMap
 from ..rules.captured_draw_keyword_grant import (
@@ -84,6 +85,11 @@ class CapturedCounterKeywordGrantHandler:
         try:
             query = decode_captured_counter_keyword_instruction(effect, player=actor)
             rows = _captured_rows(context, query)
+            if effect["schema_version"] == CAPTURED_FIXED_SET_VERSION and effect["scope"] == "other_controlled":
+                source = context.query.resolution_source
+                if source is None or source.logical_object_id is None:
+                    raise ValueError("The affected set needs its original source incarnation")
+                rows = tuple(row for row in rows if row.logical_object_id != source.logical_object_id)
             identities = _captured_identities(rows)
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
@@ -92,12 +98,13 @@ class CapturedCounterKeywordGrantHandler:
         version = effect["schema_version"]
         announcement = ("Grant vigilance to the same captured creatures" if version == 1
                         else "Grant Flying to the same captured creatures")
-        if version == CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION:
+        if version in {CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION, CAPTURED_FIXED_SET_VERSION}:
             announcement = f"Grant {effect['keyword'].casefold()} to the same captured creatures"
         if rows:
             intents = (PlaceCountersIntent(
                 actor=actor, object_refs=tuple(row.ref for row in rows),
-                counter_name="+1/+1", amount=1, reason=context.stack_label, source_ref=context.source_ref,
+                counter_name="+1/+1", amount=effect["amount"] if version == CAPTURED_FIXED_SET_VERSION else 1,
+                reason=context.stack_label, source_ref=context.source_ref,
             ),)
             effects = (FrozenMap(retained_keyword_grant_effect(
                 player=actor, identities=identities, field=CAPTURED_COUNTER_KEYWORD_GRANT_FIELD, version=version,

@@ -14,6 +14,12 @@ MECHANIC = "committed-opponent-nontoken-sacrifice-return"
 ARRIVALS = "sacrificed_public_arrivals"
 GRAVEYARD_ARRIVALS = "opponent_committed_graveyard_arrivals"
 GRAVEYARD_VERSION = 2
+COUNTERED_DEATH_VERSION = 3
+COUNTERED_DEATH_EVENT = "creature.dies"
+COUNTERED_DEATH_CAPABILITY = "zone.return.optional_opponent_countered_death"
+COUNTERED_DEATH_VARIANT = "opponent_minus_counter_creature_death"
+COUNTERED_DEATH_FIELD = "departing_creature_had_minus_counter"
+_OPTIONAL_GRAVEYARD_VERSIONS = (GRAVEYARD_VERSION, COUNTERED_DEATH_VERSION)
 GRAVEYARD_CAPABILITY = "zone.return.optional_opponent_sacrifice_or_discard"
 GRAVEYARD_VARIANT = "opponent_sacrifice_or_permanent_discard"
 GRAVEYARD_MECHANIC = "optional-opponent-committed-graveyard-return"
@@ -65,12 +71,36 @@ def condition():
 
 
 def instruction(version=1):
-    field = GRAVEYARD_ARRIVALS if version == GRAVEYARD_VERSION else ARRIVALS
+    field = GRAVEYARD_ARRIVALS if version in _OPTIONAL_GRAVEYARD_VERSIONS else ARRIVALS
     return {"op": "reanimate", VERSION: version, field: "$context." + field, "source": "$stack"}
 
 
-def graveyard_option():
-    return {"op": "offer_optional_effect", "player": "$controller", "effects": [instruction(GRAVEYARD_VERSION)]}
+def graveyard_option(version=GRAVEYARD_VERSION):
+    return {"op": "offer_optional_effect", "player": "$controller", "effects": [instruction(version)]}
+
+
+def countered_death_condition():
+    return {"all": [
+        {"field": "previous_controller", "op": "ne", "value": "$source.controller"},
+        {"field": COUNTERED_DEATH_FIELD, "op": "eq", "value": True},
+    ]}
+
+
+def capture_countered_death_arrival(host, context, occurrence, parts):
+    from ..counter_snapshot import permanent_counter_snapshot
+    from ..event_card_return import committed_departure_arrivals
+    from .event_subscriptions import event_has_capability_subscriber
+
+    if not event_has_capability_subscriber(host, COUNTERED_DEATH_EVENT, COUNTERED_DEATH_CAPABILITY):
+        return context
+    counts = permanent_counter_snapshot(occurrence.previous_counters or {})
+    has_counter = counts.get("-1/-1", 0) > 0
+    arrivals = [
+        SacrificedCardArrival(part.object_id, part.card_ref, part.current_logical_object_id, part.destination).to_dict()
+        for part in committed_departure_arrivals(occurrence, parts, label="Countered-death return")
+        if has_counter and part.card_object and not part.token and part.destination == "graveyard"
+    ]
+    return {**context, COUNTERED_DEATH_FIELD: has_counter, GRAVEYARD_ARRIVALS: arrivals}
 
 
 def graveyard_conditions():
@@ -89,7 +119,7 @@ def uses_graveyard_option(effect):
     return (isinstance(effect, Mapping) and effect.get("op") == "offer_optional_effect"
             and isinstance(effect.get("effects"), (list, tuple))
             and len(effect["effects"]) == 1 and isinstance(effect["effects"][0], Mapping)
-            and effect["effects"][0].get(VERSION) == GRAVEYARD_VERSION)
+            and effect["effects"][0].get(VERSION) in _OPTIONAL_GRAVEYARD_VERSIONS)
 
 
 def uses_sacrifice_return(effect):
@@ -162,13 +192,13 @@ def validate_resolved(effect):
     expected = set(instruction(version))
     if (not isinstance(effect, Mapping) or not expected <= set(effect) <=
             expected | {"_replacement_selections", "_runtime_source", "_aura_target_refs"}
-            or effect["op"] != "reanimate" or type(version) is not int or version not in (1, GRAVEYARD_VERSION)
+            or effect["op"] != "reanimate" or type(version) is not int or version not in (1, *_OPTIONAL_GRAVEYARD_VERSIONS)
             or type(effect["source"]) is not str or not effect["source"] or effect["source"].startswith("$")
             or not isinstance(effect.get("_replacement_selections", ()), (list, tuple))):
         raise ValueError("Sacrifice return requires its closed resolving instruction")
-    field = GRAVEYARD_ARRIVALS if version == GRAVEYARD_VERSION else ARRIVALS
+    field = GRAVEYARD_ARRIVALS if version in _OPTIONAL_GRAVEYARD_VERSIONS else ARRIVALS
     arrivals = decode_sacrifice_arrivals(effect[field])
-    if version == GRAVEYARD_VERSION and any(row.zone != "graveyard" for row in arrivals):
+    if version in _OPTIONAL_GRAVEYARD_VERSIONS and any(row.zone != "graveyard" for row in arrivals):
         raise ValueError("The optional return requires committed graveyard arrivals")
     selections = effect.get("_aura_target_refs", {})
     if (not isinstance(selections, Mapping) or not set(selections) <= {row.object_id for row in arrivals}
@@ -185,6 +215,10 @@ def node_capabilities(effects, target_schema):
 
 
 def graveyard_node_capabilities(effects, target_schema):
+    if (target_schema is None and len(effects) == 1 and effects[0] == graveyard_option(COUNTERED_DEATH_VERSION)
+            and type(effects[0]["effects"][0][VERSION]) is int):
+        return (COUNTERED_DEATH_CAPABILITY, "effect.choice.optional_fixed",
+                *tuple(value for value in DEPENDENCIES if value != CAPABILITY))
     if (target_schema is None and len(effects) == 1 and effects[0] == graveyard_option()
             and uses_graveyard_option(effects[0])
             and type(effects[0]["effects"][0][VERSION]) is int):
@@ -197,6 +231,13 @@ def _graveyard_program_dependencies(program):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 
     required = graveyard_node_capabilities(program.effects, program.target_schema)
+    if COUNTERED_DEATH_CAPABILITY in required:
+        if ((program.event, program.active_zone) != (COUNTERED_DEATH_EVENT, "battlefield")
+                or FrozenMap(program.event_condition or {}) != FrozenMap(countered_death_condition())
+                or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+            raise ValueError("Countered-death return must retain its exact original opponent death trigger")
+        return required
     if (not required or (program.event, program.active_zone) != (EVENT, "battlefield")
             or FrozenMap(program.event_condition or {}) != FrozenMap(graveyard_conditions())
             or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
@@ -209,8 +250,9 @@ def _graveyard_program_dependencies(program):
 def program_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
-    if (GRAVEYARD_CAPABILITY in getattr(program, "capability_dependencies", ())
-            or any(effect.get(VERSION) == GRAVEYARD_VERSION for effect in nested_effects((program.effects, program.handlers)))):
+    if ({GRAVEYARD_CAPABILITY, COUNTERED_DEATH_CAPABILITY} & set(program.capability_dependencies)
+            or any(effect.get(VERSION) in _OPTIONAL_GRAVEYARD_VERSIONS
+                   for effect in nested_effects((program.effects, program.handlers)))):
         return _graveyard_program_dependencies(program)
     if (CAPABILITY not in program.capability_dependencies
             and not any(uses_sacrifice_return(effect) for effect in nested_effects((program.effects, program.handlers)))):
@@ -241,11 +283,18 @@ def apply_sacrifice_return(host, effect, *, actor, reason):
         arrivals = validate_resolved(effect)
         source = ResolutionEffectSource.from_effect(effect)
         item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
-        graveyard = effect[VERSION] == GRAVEYARD_VERSION
+        graveyard = effect[VERSION] in _OPTIONAL_GRAVEYARD_VERSIONS
         field = GRAVEYARD_ARRIVALS if graveyard else ARRIVALS
         event = item.context.get("event") if item is not None else None
-        qualifies = (event == EVENT and item.context.get("token") is False) or (
-            graveyard and event == "card.discarded" and item.context.get(DISCARD_PERMANENT) is True
+        qualifies = (effect[VERSION] in {1, GRAVEYARD_VERSION} and event == EVENT
+                     and item.context.get("token") is False) or (
+            effect[VERSION] == GRAVEYARD_VERSION and event == "card.discarded"
+            and item.context.get(DISCARD_PERMANENT) is True
+        ) or (
+            effect[VERSION] == COUNTERED_DEATH_VERSION and event == COUNTERED_DEATH_EVENT
+            and item.context.get(COUNTERED_DEATH_FIELD) is True
+            and item.context.get("previous_controller") in host.state.players
+            and item.context.get("previous_controller") != actor
         )
         if (item is None or item.controller != actor or not qualifies
                 or item.context.get("currently_resolving") is not True or effect["source"] != item.ref

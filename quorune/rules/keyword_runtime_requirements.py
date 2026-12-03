@@ -29,6 +29,12 @@ def registered_component_capabilities(descriptor,registered):
     if descriptor.get("handler_id") == SUBTYPE_COMPOSITE_GRANT_HANDLER:
         return FixedSubtypeCompositeGrantHandler().required_capabilities(descriptor)
 
+    from ..semantic_runtime.public_quantity_mana import (
+        PUBLIC_QUANTITY_MANA_HANDLER_ID, PublicQuantityActivatedManaHandler,
+    )
+    if descriptor.get("handler_id") == PUBLIC_QUANTITY_MANA_HANDLER_ID:
+        return PublicQuantityActivatedManaHandler().required_capabilities(descriptor)
+
     dependencies=tuple(registered['capability_dependencies'])
     from ..semantic_runtime.attached_continuous import (
         ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID, ATTACHED_NAME_SETTING_CAPABILITY, AttachedFixedCharacteristicsHandler,

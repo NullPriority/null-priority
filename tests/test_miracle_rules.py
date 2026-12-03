@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.ir_model import SourceSpan
@@ -93,6 +94,113 @@ class MiracleCompilerTests(unittest.TestCase):
                     capability_registry=load_default_capability_registry(),
                     capability_profile='commander_review',residuals=[],
                 ))
+
+
+
+
+_TERMINAL_NAME = "Porcelain Current"
+_TERMINAL_BODY = f"Draw two cards. Exile {_TERMINAL_NAME}.\nMiracle {{U}}"
+
+
+class TerminalMiracleRecoveryTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "terminal-miracle-synthetic.json"
+        definitions = (
+            (_TERMINAL_NAME, "{4}{U}", 5, _TERMINAL_BODY, ["Miracle"]),
+            ("Archive Bell", "{0}", 0, "Target player draws a card.", []),
+            ("Quiet the Signal", "{0}", 0, "Counter target spell.", []),
+        )
+        cards = [
+            {"oracle_id": f"00000000-0000-4000-8000-0000002169{index:02}", "name": name,
+             "type_line": "Instant", "mana_cost": cost, "cmc": mana_value, "oracle_text": text,
+             "keywords": keywords, "legalities": {"commander": "legal"}}
+            for index, (name, cost, mana_value, text, keywords) in enumerate(definitions, 1)
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        db_path = folder / "terminal-miracle-synthetic.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic terminal Miracle", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_terminal_miracle_keeps_resolution_and_miracle_nodes_separate(self):
+        from quorune.rules.spell_self_exile import SELF_BOTTOM, SELF_EXILE, SELF_SHUFFLE
+        from test_controller_creature_keyword_absence import register_card
+
+        fixture = self.db.lookup(_TERMINAL_NAME, fuzzy=False)
+        for move, instruction in (
+            (SELF_EXILE, f"Exile {_TERMINAL_NAME}."),
+            (SELF_SHUFFLE, "Shuffle this spell into its owner's library."),
+            (SELF_BOTTOM, "Put this spell on the bottom of its owner's library."),
+        ):
+            with self.subTest(move=move.mechanic):
+                text = f"Draw two cards. {instruction}\nMiracle {{U}}"
+                compiled = compile_oracle_card(replace(fixture, oracle_text=text), capability_registry=self.registry,
+                    capability_profile="commander_review")
+                self.assertEqual("exact", compiled.status, compiled.material_residuals)
+                nodes = compiled.faces[0].nodes
+                self.assertEqual({"resolve", "draw.miracle_reveal", "card.draw.miracle_revealed.self"},
+                                 {node.event for node in nodes})
+                resolve, = (node for node in nodes if node.event == "resolve")
+                self.assertIn(move.mechanic, resolve.mechanics)
+                self.assertEqual("draw", resolve.effects[0]["op"])
+                self.assertEqual(2, resolve.effects[0]["count"])
+                self.assertTrue(all(move.mechanic not in node.mechanics for node in nodes if node is not resolve))
+        for text in (_TERMINAL_BODY.replace("Miracle {U}", "Miracle {X}{U}"),
+                     _TERMINAL_BODY.replace(_TERMINAL_NAME, "An Unrelated Name")):
+            self.assertNotEqual("exact", compile_oracle_card(replace(fixture, oracle_text=text),
+                capability_registry=self.registry, capability_profile="commander_review").status)
+        report, semantics = register_card(self.db, self.registry, _TERMINAL_NAME)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        spell, = (program for program in semantics.programs_for_oracle(fixture.oracle_id) if program.event == "resolve")
+        self.assertEqual("exile", spell.destination)
+
+    def test_terminal_miracle_native_resolution_exiles_and_countering_does_not(self):
+        for counter in (False, True):
+            with self.subTest(counter=counter):
+                game = self.session(2169_831 + int(counter))
+                source = self.add(game.engine, _TERMINAL_NAME, zone="library", ref="porcelain-current")
+                draw_spell = self.add(game.engine, "Archive Bell", seat="B", zone="hand", ref="archive-bell")
+                response = self.add(game.engine, "Quiet the Signal", seat="B", zone="hand", ref="quiet-signal")
+                for card in (source, draw_spell, response):
+                    self.assert_closed(game, card)
+                self.prepare(game, actor="B", active="B")
+                game.state.players["A"].mana_pool["U"] = 1
+                start_draws = len(game.state.players["A"].draw_history)
+                self.checkpoint(game)
+
+                self.cast(game, "B", draw_spell, ["A"])
+                self.assertEqual("draw.miracle_reveal", self.resolve(game).kind)
+                self.assertEqual(["A"], game.state.pending_decision.actors)
+                self.assertNotIn(_TERMINAL_NAME, json.dumps(game.packet("pilot:D", full=True)))
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:D", {"action_id": "reveal"}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                revealed = game.act("pilot:A", {"action_id": "reveal"})
+                self.assertTrue(revealed.ok, revealed.summary)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                cast = game.act("pilot:A", {
+                    "action_id": "choose", "choice": "cast", "cost_option": "miracle", "pay": "auto",
+                })
+                self.assertTrue(cast.ok, cast.summary)
+                self.assertEqual(0, game.state.players["A"].mana_pool["U"])
+                spell = game.state.stack[-1]
+                self.assertEqual(("spell", "A", source.object_id),
+                                 (spell.kind, spell.controller, spell.card_object_id))
+                game = self.replay(game, load=True)
+                if counter:
+                    self.cast(game, "B", response, [spell.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard" if counter else "exile", game.state.cards[source.object_id].zone)
+                self.assertEqual(start_draws + (1 if counter else 3), len(game.state.players["A"].draw_history))
+                self.assertEqual("B", game.state.active_player)
+                self.replay(game, load=True)
 
 
 class MiracleRuntimeTests(unittest.TestCase):

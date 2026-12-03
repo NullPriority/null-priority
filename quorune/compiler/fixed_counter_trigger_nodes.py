@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from .trigger_event_vocabulary import FixedCounterTriggerEvent
 from . import regex_working_set as re
+from ..rules.counter_placement_capability_shapes import COUNTER_PLACEMENT_OPERATIONS, has_immediate_counter_placement
 from typing import Any, Callable, Mapping, Sequence
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
@@ -18,6 +19,7 @@ from ..power_sacrifice_model import (
 )
 from ..attack_batch_model import DECLARED_ATTACK_POWER_CAPABILITY, declared_attack_power_condition
 from ..rules.source_references import SourceReferenceSpec
+from ..rules.entry_aura_attachment import ENTRY_AURA_ATTACHMENT_TEMPLATE
 from .source_self_effect_templates import normalized_source_event_line, named_source_union_candidate
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
@@ -56,6 +58,7 @@ from .public_trigger_conditions import (
 )
 from .qualified_zone_event_bindings import QUALIFIED_ZONE_VARIANT, qualified_public_zone_event_binding_spec, public_binding_from_spec
 from .aggregated_zone_event_bindings import AGGREGATED_ZONE_VARIANT, aggregated_public_zone_event_binding_spec
+from ..rules.grouped_graveyard_arrivals import GROUPED_ARRIVAL_VARIANT
 from .counter_placement_event_bindings import COUNTER_EVENT_VARIANTS
 from .fixed_public_action_event_bindings import QUALIFIED_DAMAGE_BATCH_VARIANT, QUALIFIED_DAMAGE_SINGULAR_VARIANT
 from .tap_state_event_bindings import (
@@ -157,15 +160,6 @@ OPTIONAL_FIXED_COUNTER_EVENT_TRIGGER_MECHANIC = (
 )
 OPTIONAL_COUNTER_PLACEMENT_OPERATION = "offer_optional_counter_placement"
 
-_COUNTER_PLACEMENT_OPERATIONS = frozenset(
-    {
-        "place_counter_batch",
-        "place_counters",
-        "place_counters_on_set",
-        "place_counters_on_targets",
-        "place_player_counters",
-    }
-)
 _ABILITY_WORD_PUBLIC_EVENT_VARIANTS = frozenset(
     {
         "heroic_source_targeted",
@@ -227,6 +221,7 @@ _ONE_OR_MORE_PUBLIC_EVENT_VARIANTS = frozenset(
         LIBRARY_CREATURE_ARRIVAL_VARIANT,
         LIBRARY_LAND_ARRIVAL_VARIANT,
         AGGREGATED_ZONE_VARIANT,
+        GROUPED_ARRIVAL_VARIANT,
         "controller_attack_batch",
         "controller_attack_batch_at_least_2",
         "controller_attack_batch_at_least_3",
@@ -288,7 +283,12 @@ _SUBTYPE_ENTRY_TRIGGER = re.compile(
     r"enters, (?P<body>.+)$",
 )
 _SOURCE_ARTIFACT_SUBTYPE_ZONE_TRIGGER = re.compile(
-    r"^When this (?:Vehicle|Spacecraft) (?P<transition>enters|dies), (?P<body>.+)$",
+    r"^When this (?P<source_type>Vehicle|Spacecraft) (?P<transition>enters|dies), (?P<body>.+)$",
+    re.IGNORECASE,
+)
+_SPACECRAFT_ENTRY_DESTRUCTION_DAMAGE = re.compile(
+    r"Destroy target noncreature permanent\. Then (?P<source>this Spacecraft) "
+    r"deals [1-9][0-9]* damage to each creature\.",
     re.IGNORECASE,
 )
 _SOURCE_GRAVEYARD_TRIGGER = re.compile(
@@ -953,6 +953,12 @@ def _source_event_trigger_binding(
     vehicle = _SOURCE_ARTIFACT_SUBTYPE_ZONE_TRIGGER.fullmatch(material_line)
     if vehicle is not None:
         transition = vehicle.group("transition").casefold()
+        body = vehicle.group("body")
+        if transition == "enters" and vehicle.group("source_type").casefold() == "spacecraft":
+            damage = _SPACECRAFT_ENTRY_DESTRUCTION_DAMAGE.fullmatch(body)
+            if damage is not None:
+                start, end = damage.span("source")
+                body = body[:start] + "this artifact" + body[end:]
         return FixedCounterTriggerBinding(
             event=(
                 FixedCounterTriggerEvent.SOURCE_VEHICLE_DIES
@@ -960,7 +966,7 @@ def _source_event_trigger_binding(
                 else FixedCounterTriggerEvent.SOURCE_VEHICLE_ENTER
             ),
             variant=f"source_vehicle_{transition}",
-            body=vehicle.group("body"),
+            body=body,
         )
     graveyard = _SOURCE_GRAVEYARD_TRIGGER.fullmatch(material_line)
     if graveyard is not None:
@@ -1055,6 +1061,11 @@ def fixed_counter_trigger_binding(
             intervening, card_name=card_name, compile_binding=fixed_counter_trigger_binding,
             compile_source_binding=_public_state_source_self_trigger_binding,
         )
+    from .fixed_public_action_event_bindings import countered_death_return_binding
+
+    if countered := countered_death_return_binding(material_line):
+        return public_binding_from_spec(countered, binding_type=FixedCounterTriggerBinding,
+                                        event_type=FixedCounterTriggerEvent)
     from .opponent_library_search_templates import library_observer_binding_spec
 
     observer = library_observer_binding_spec(material_line, card_name=card_name)
@@ -1127,20 +1138,6 @@ def fixed_counter_trigger_binding(
                                  binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
     normalized = normalized_source_event_line(material_line, source_name=card_name) if not result and not _source_normalized and card_name else None
     return result or (fixed_counter_trigger_binding(normalized, card_name=card_name, _source_normalized=True) if normalized is not None else None)
-
-
-def _nested_operations(value: Any) -> set[str]:
-    result: set[str] = set()
-    if isinstance(value, Mapping):
-        operation = value.get("op")
-        if isinstance(operation, str) and operation:
-            result.add(operation)
-        for child in value.values():
-            result.update(_nested_operations(child))
-    elif isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        for child in value:
-            result.update(_nested_operations(child))
-    return result
 
 
 def _event_runtime_coverage(binding: FixedCounterTriggerBinding, *, current_ability: bool, effect_mechanics=(), result_template_id=None) -> tuple[str, ...]:
@@ -1232,6 +1229,10 @@ def fixed_counter_event_trigger_node(
     binding = binding or fixed_counter_trigger_binding(material_line, card_name=card_name)
     if binding is None:
         return None
+    from .event_counter_results import attached_creature_subtype_counter_node
+    if attached_amount := attached_creature_subtype_counter_node(binding, node_id=node_id, line=line, span=span,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals):
+        return attached_amount
     from .fixed_effect_payment_templates import is_optional_resolution_payment
     optional_match = None if is_optional_resolution_payment(binding.body) else re.fullmatch(
         r"you may (?P<body>(?!pay\b).+)",
@@ -1256,9 +1257,7 @@ def fixed_counter_event_trigger_node(
     )
     if optional_public is None:
         return None
-    nested_counter_operations = _COUNTER_PLACEMENT_OPERATIONS.intersection(
-        _nested_operations(effects)
-    )
+    nested_counter_operations = has_immediate_counter_placement(template, effects, target_schema, body_mechanics)
     if template is None or not nested_counter_operations or not _counter_binding_accepts_result(
         binding, body_mechanics, effects=effects, target_schema=target_schema,
     ):
@@ -1266,7 +1265,7 @@ def fixed_counter_event_trigger_node(
     if optional_match is not None:
         if (
             len(effects) != 1
-            or effects[0].get("op") not in _COUNTER_PLACEMENT_OPERATIONS
+            or effects[0].get("op") not in COUNTER_PLACEMENT_OPERATIONS
         ):
             return None
         effects = (
@@ -1355,6 +1354,23 @@ def fixed_counter_event_trigger_node(
     )
 
 
+def _refine_combat_damage_result_binding(binding, template):
+    from ..rules.bounded_hand_cast import EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE
+    from ..rules.event_damage_sources import (
+        COMBAT_DEALER_TOUGHNESS_BINDING, COMBAT_DEALER_TOUGHNESS_RESULT, combat_dealer_toughness_condition,
+    )
+
+    if template == EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE:
+        from ..replacement.immutable import thaw_value
+
+        return replace(binding, public_condition=thaw_value(EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE)), False
+    if template == COMBAT_DEALER_TOUGHNESS_RESULT:
+        dealer = replace(binding, public_condition=combat_dealer_toughness_condition(),
+                         public_template_id=COMBAT_DEALER_TOUGHNESS_BINDING)
+        return dealer, True
+    return binding, False
+
+
 def fixed_typed_event_effect_trigger_node(
     *,
     node_id: str,
@@ -1373,6 +1389,7 @@ def fixed_typed_event_effect_trigger_node(
         tuple[str, ...],
     ]],
     binding: FixedCounterTriggerBinding | None = None,
+    printed_source_is_aura: bool = False,
 ) -> OracleNode | None:
     """Compose one closed event binding with one reviewed typed effect body."""
     from .early_typed_event_nodes import early_typed_event_node
@@ -1425,19 +1442,14 @@ def fixed_typed_event_effect_trigger_node(
             effect_template=effect_template,
         )
     template, effects, target_schema, body_mechanics = compiled
-    from ..rules.bounded_hand_cast import EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE
-
-    if template == EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE:
-        from ..replacement.immutable import thaw_value
-
-        binding = replace(binding, public_condition=thaw_value(EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE))
+    binding, current_dealer_ability = _refine_combat_damage_result_binding(binding, template)
     if (
-        template is None
+        template is None or (template == ENTRY_AURA_ATTACHMENT_TEMPLATE and not printed_source_is_aura)
         or (
             not effects
             and FIXED_NONREPEATING_MODAL_MECHANIC not in body_mechanics
         )
-        or (_COUNTER_PLACEMENT_OPERATIONS.intersection(_nested_operations(effects))
+        or (has_immediate_counter_placement(template, effects, target_schema, body_mechanics)
             and not trigger_result_templates.accepts_counter_bearing_event_result(
                 binding, template, effects, target_schema, body_mechanics,
                 grouped_departure=departure_result is not None))
@@ -1449,7 +1461,7 @@ def fixed_typed_event_effect_trigger_node(
         *binding.event_mechanics,
         *body_mechanics,
     )
-    gate = dependency_gate(
+    gate, lowerable = _fixed_typed_event_effect_dependency_gate(template,
         mechanics=mechanics,
         effects=effects,
         target_schema=target_schema,
@@ -1483,7 +1495,7 @@ def fixed_typed_event_effect_trigger_node(
         active_zone=binding.active_zone,
         event=binding.event.value,
         event_condition=binding.event_condition,
-        lowerable=True,
+        lowerable=lowerable,
         exact=not residual_ids,
         template_id=binding.typed_effect_template_id,
         effects=effects,
@@ -1491,7 +1503,8 @@ def fixed_typed_event_effect_trigger_node(
         runtime_coverage=(
             *_event_runtime_coverage(
                 binding, effect_mechanics=body_mechanics, result_template_id=template,
-                current_ability=departure_result is not None or fixed_typed_result_requires_current_ability(binding, template, requires_current_ability),
+                current_ability=(departure_result is not None or current_dealer_ability
+                                 or fixed_typed_result_requires_current_ability(binding, template, requires_current_ability)),
             ),
             *((GROUPED_GRAVEYARD_DEPARTURE_COVERAGE,) if departure_result is not None else ()),
             *((SCHEDULED_PLAYER_DEPARTURE_COVERAGE,) if SCHEDULED_PLAYER_MECHANIC in body_mechanics else ()),
@@ -1507,6 +1520,28 @@ def fixed_typed_event_effect_trigger_node(
             closure.fingerprint if closure is not None else None
         ),
     )
+
+
+def _fixed_typed_event_effect_dependency_gate(
+    result_template, *, mechanics, effects, target_schema, trusted_mechanics,
+    capability_registry, capability_profile, explicit_capabilities,
+):
+    from .attack_event_results import ATTACHED_PLAYER_VANILLA_TOKEN_TEMPLATE
+    from .dependency_gate import explicit_capabilities_gate
+
+    gate = dependency_gate(
+        mechanics=mechanics, effects=effects, target_schema=target_schema, trusted_mechanics=trusted_mechanics,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        explicit_capabilities=explicit_capabilities,
+    )
+    if result_template != ATTACHED_PLAYER_VANILLA_TOKEN_TEMPLATE:
+        return gate, True
+    if capability_registry is None:
+        absent = explicit_capabilities_gate(
+            explicit_capabilities, capability_registry=None, capability_profile=capability_profile,
+        )
+        gate = replace(absent, blockers=(*gate.blockers, *absent.blockers))
+    return gate, not gate.blockers
 
 
 __all__ = [

@@ -356,6 +356,18 @@ _WITNESSES = {
         "{1}{U}{U}",
         ("Enchant",),
     ),
+    "attachment-type-duration-boundary": _Witness(
+        "Original Shifting Aura", "Enchantment — Aura",
+        "Enchant creature\n{U}: Untap enchanted creature.\n"
+        "{2}: Enchanted creature gains all creature types until end of turn.",
+        "{1}{U}", ("Enchant",),
+    ),
+    "attachment-query-duration-boundary": _Witness(
+        "Original Counting Aura", "Enchantment — Aura",
+        "Enchant creature\n{U}: Untap enchanted creature.\n"
+        "{2}: Enchanted creature gets +1/+1 until end of turn for each card in your hand.",
+        "{1}{U}", ("Enchant",),
+    ),
     "untap-variable-entry-boundary": _Witness(
         "Generic Untap Variable Entry Boundary",
         "Creature — Faerie Wizard",
@@ -625,6 +637,14 @@ _WITNESSES = {
         "II — Regenerate each creature with the greatest power.\n"
         "III — Creatures you control get +1/+0 until end of turn.",
         "{3}{R}",
+    ),
+    "quantity-mana-saga-boundary": _Witness(
+        "Original Quantity Saga", "Enchantment — Saga",
+        "I — Gain control of target creature until end of turn. Untap it. It gains haste until end of turn.\n"
+        "II — Regenerate each creature with the greatest power.\n"
+        "III — Creatures you control get +1/+0 until end of turn.\n"
+        "{T}: Add {G} for each creature you control.",
+        "{3}{G}",
     ),
     "blink-draw-target-predicate": _Witness(
         "Generic Blink Draw Target Predicate Fixture",
@@ -1751,7 +1771,7 @@ _bind(
     *TAP_STATE_HIGH_RISK_BOUNDARY_PAIRS[3:5],
 )
 _bind("tangle-kelp", TAP_STATE_HIGH_RISK_BOUNDARY_PAIRS[1])
-_bind("pemmins-aura", TAP_STATE_HIGH_RISK_BOUNDARY_PAIRS[2])
+_bind("attachment-type-duration-boundary", TAP_STATE_HIGH_RISK_BOUNDARY_PAIRS[2])
 _bind("untap-variable-entry-boundary", *TAP_STATE_HIGH_RISK_BOUNDARY_PAIRS[5:])
 _bind("chandra-pyromaster", *IMPULSE_ACCESS_AND_CHOICE_PAIRS[:2])
 _bind("stella-lee-wild-card", IMPULSE_ACCESS_AND_CHOICE_PAIRS[2])

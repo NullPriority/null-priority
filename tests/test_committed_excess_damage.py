@@ -99,3 +99,58 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotIn("trample", game.engine._combat_keywords(game.state.cards[other.object_id]))
                 self.assertEqual("battlefield" if shield else "graveyard", game.state.cards[target.object_id].zone)
                 self.replay(game, load=True)
+
+
+class FixedAnyTargetExcessTreasureTests(unittest.TestCase):
+    def test_fixed_commit_uses_any_target_and_retains_announced_x_shape(self):
+        from dataclasses import replace
+
+        from quorune.card_programs import bind_card_program_runtime, compile_card_program
+        from quorune.compiler.damage_templates import excess_damage_tapped_treasure_template
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.query_effect_amount_model import CastXAmountSpec
+        from quorune.rules.excess_damage_treasure import EXCESS_TREASURE_FIELD, excess_treasure_target_schema
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+        from test_granted_skulk import record
+
+        body = ('Bronze Flare deals 4 damage to any target. Create a tapped Treasure token for each point of '
+                'excess damage dealt to a permanent this way.')
+        card = replace(record(body, 'Instant'), name='Bronze Flare')
+        registry = load_default_capability_registry()
+        options = {'capability_registry': registry, 'capability_profile': 'commander_review'}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        effect, = node.effects
+        self.assertEqual(4, effect['amount'])
+        self.assertEqual(2, effect[EXCESS_TREASURE_FIELD]['schema_version'])
+        self.assertEqual(excess_treasure_target_schema(fixed_amount=True), node.target_schema)
+        program = compile_card_program(_NoRulingsDatabase(), card, trust_level='trusted', **options)
+        binding = bind_card_program_runtime(program, capability_registry=registry, profile='commander_review')
+        self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
+
+        old = ('Iron Bolt deals X damage to target creature. Create a number of tapped Treasure tokens '
+               'equal to the amount of excess damage dealt to that creature this way.')
+        original = excess_damage_tapped_treasure_template(old, source_name='Iron Bolt')
+        self.assertEqual('announced-damage-excess-tapped-treasure-v1', original[0])
+        self.assertEqual(CastXAmountSpec().to_dict(), original[1][0]['amount'])
+        self.assertEqual(1, original[1][0][EXCESS_TREASURE_FIELD]['schema_version'])
+        self.assertEqual(excess_treasure_target_schema(), original[2])
+        self.assertIsNone(excess_damage_tapped_treasure_template(old, source_name='Iron Bolt', cast_x_available=False))
+
+    def test_fixed_marker_denies_false_excess_owners_and_malformed_recipe(self):
+        from quorune.compiler.damage_templates import excess_damage_tapped_treasure_template
+        from quorune.rules.excess_damage_treasure import (
+            EXCESS_TREASURE_FIELD, excess_treasure_base_damage, excess_treasure_recipe, excess_treasure_target_schema,
+        )
+
+        body = ('Bronze Flare deals 4 damage to any target. Create a tapped Treasure token for each point of '
+                'excess damage dealt to a permanent this way.')
+        _template, (effect,), scope, mechanics = excess_damage_tapped_treasure_template(body, source_name='Bronze Flare')
+        original = effect[EXCESS_TREASURE_FIELD]
+        self.assertIsNotNone(excess_treasure_base_damage(effect, scope, mechanics))
+        self.assertIsNone(excess_treasure_base_damage(effect, excess_treasure_target_schema(), mechanics))
+        for malformed in ({**original, 'schema_version': True}, {**original, 'schema_version': 3},
+                          {**original, 'token': {**original['token'], 'tapped': False}}):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                excess_treasure_recipe(malformed)

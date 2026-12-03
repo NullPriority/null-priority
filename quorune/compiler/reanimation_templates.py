@@ -144,6 +144,16 @@ def _quality_fields(value: str) -> dict[str, Any] | None:
     }
 
 
+def _owned_creature_subtype_union(value: str) -> dict[str, Any] | None:
+    match = re.fullmatch(r"([a-z][a-z'’-]*) or ([a-z][a-z'’-]*) creature", value, re.I)
+    if match is None:
+        return None
+    first, second = (canonical_creature_subtype(subtype) for subtype in match.groups())
+    if first is None or second is None or first == second:
+        return None
+    return {"types_any": ["creature"], "subtypes_any": [first, second]}
+
+
 @dataclass(frozen=True, slots=True)
 class FixedTargetReanimationTemplate:
     target_schema: Mapping[str, Any]
@@ -279,10 +289,15 @@ def fixed_target_reanimation_effect_template(
         return None
     if match.group("verb").casefold() == "put" and match.group("controller") is None:
         return None
+    origin = match.group("origin").casefold().replace("’", "'")
     quality = _quality_fields(match.group("quality"))
+    if (
+        quality is None and origin == "your" and match.group("verb").casefold() == "return"
+        and not any(match.group(field) for field in ("optional", "numeric", "tapped", "controller"))
+    ):
+        quality = _owned_creature_subtype_union(match.group("quality"))
     if quality is None:
         return None
-    origin = match.group("origin").casefold().replace("’", "'")
     target_schema: dict[str, Any] = {
         "zones": ["graveyard"],
         "categories": ["card"],

@@ -761,20 +761,41 @@ def _harness_dependency_gate(mechanics, effects, target_schema, active_zone, cos
     return None
 
 
-def _activated_effect_dependency_gate(
-    *,
-    effects: tuple[Mapping[str, Any], ...],
-    target_schema: Mapping[str, Any] | None,
-    mechanics: tuple[str, ...],
-    trusted_mechanics: frozenset[str],
-    capability_registry: CapabilityRegistry | None,
-    capability_profile: str,
-    active_zone: str,
-    cost_schema: Mapping[str, Any],
-) -> DependencyGate:
+def _dedicated_activation_handler_gate(
+    *, effects, target_schema, mechanics, capability_registry, capability_profile, active_zone, cost_schema,
+):
+    from .fixed_resolution_characteristics import attached_stat_choice_activation_gate
+
+    choice = attached_stat_choice_activation_gate(
+        effects=effects, target_schema=target_schema, mechanics=mechanics, active_zone=active_zone,
+        cost_schema=cost_schema, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    if choice is not None:
+        return choice
     from ..rules.crew_capability_shapes import (
         VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC, vehicle_animation_node_capabilities,
     )
+    from ..rules.loyalty_private_top_cast import CAPABILITY as PRIVATE_LOYALTY_CAST_CAPABILITY
+    from ..rules.loyalty_private_top_cast import node_dependencies as private_loyalty_cast_dependencies, uses_selection
+
+    if any(uses_selection(effect) for effect in effects):
+        required = private_loyalty_cast_dependencies(effects, target_schema, active_zone, cost_schema)
+        if not required:
+            return DependencyGate(blockers=(f"capability:{PRIVATE_LOYALTY_CAST_CAPABILITY}",))
+        return explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
+
+    from ..rules import target_random_hand_observation
+
+    if target_random_hand_observation.MECHANIC in mechanics:
+        required = target_random_hand_observation.activation_dependencies(
+            effects=effects, target_schema=target_schema, mechanics=mechanics,
+            active_zone=active_zone, cost_schema=cost_schema,
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{target_random_hand_observation.CAPABILITY}",))
+        return explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
 
     if VEHICLE_ANIMATION_MECHANIC in mechanics:
         required = vehicle_animation_node_capabilities(
@@ -825,6 +846,27 @@ def _activated_effect_dependency_gate(
         return explicit_capabilities_gate(
             required, capability_registry=capability_registry, capability_profile=capability_profile,
         )
+    return None
+
+
+def _activated_effect_dependency_gate(
+    *,
+    effects: tuple[Mapping[str, Any], ...],
+    target_schema: Mapping[str, Any] | None,
+    mechanics: tuple[str, ...],
+    trusted_mechanics: frozenset[str],
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    active_zone: str,
+    cost_schema: Mapping[str, Any],
+) -> DependencyGate:
+    dedicated = _dedicated_activation_handler_gate(
+        effects=effects, target_schema=target_schema, mechanics=mechanics,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        active_zone=active_zone, cost_schema=cost_schema,
+    )
+    if dedicated is not None:
+        return dedicated
     from ..colored_hand_reveal_model import COLORED_REVEAL_MECHANIC, COLORED_REVEAL_OPERATION
     from ..paid_sacrifice_conditions import is_activation_paid_creature_reference
     from ..delayed_object_model import delayed_source_owner_hand_effect, is_forced_block_status_effect
@@ -836,6 +878,22 @@ def _activated_effect_dependency_gate(
             return DependencyGate(blockers=("qualified library cast requires one closed battlefield activation",))
         return explicit_capabilities_gate(required, capability_registry=capability_registry,
                                           capability_profile=capability_profile)
+
+    from ..rules.token_creation_capability_shapes import (
+        controller_creature_token_copy_activation_node_capabilities, uses_controller_creature_token_copy,
+    )
+
+    if any(uses_controller_creature_token_copy(effect) for effect in effects):
+        try:
+            required = controller_creature_token_copy_activation_node_capabilities(
+                effects, target_schema=target_schema, active_zone=active_zone,
+                cost_schema=cost_schema, mechanics=mechanics,
+            )
+        except (TypeError, ValueError) as exc:
+            return DependencyGate(blockers=(str(exc),))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
 
     targeted = _targeted_activation_result_gate(
         effects=effects, target_schema=target_schema, mechanics=mechanics, active_zone=active_zone,
@@ -859,6 +917,21 @@ def _activated_effect_dependency_gate(
     battlefield_gate = _battlefield_activation_result_gate(effects, active_zone)
     if battlefield_gate is not None:
         return battlefield_gate
+
+    from ..rules.one_revealed_card_placement import (
+        SCRY_REVEALED_LAND_OR_DRAW_CAPABILITY, is_revealed_land_or_draw,
+        scry_revealed_land_or_draw_capabilities,
+    )
+
+    if any(is_revealed_land_or_draw(effect) for effect in effects):
+        required = scry_revealed_land_or_draw_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{SCRY_REVEALED_LAND_OR_DRAW_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
 
     capability_shaped_effect = (
         len(effects) == 1
@@ -1215,6 +1288,16 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
 
     material = _activated_effect_material(ability, source_name=card_name)
     from .token_creation_reflexive_templates import guarded_loyalty_token_damage
+    from .token_copy_templates import controller_creature_token_copy_activation_template
+
+    copy_batch = controller_creature_token_copy_activation_template(ability, material, public_timing=public_timing)
+    if copy_batch is not None:
+        return ability, copy_batch.template_id, (copy_batch.effect,), None, copy_batch.mechanics, ()
+
+    from .hand_inspection_templates import random_target_hand_then_draw_activation
+
+    if inspected := random_target_hand_then_draw_activation(ability, material, public_timing=public_timing):
+        return ability, *inspected, ()
 
     guarded = guarded_loyalty_token_damage(
         material, ability, source_name=card_name,
@@ -1342,6 +1425,10 @@ def activated_oracle_node(
                 blockers=gate.blockers,
             )
         )
+    from ..rules.attached_stat_choice import TEMPLATE as ATTACHED_STAT_CHOICE_TEMPLATE
+
+    if template == ATTACHED_STAT_CHOICE_TEMPLATE and gate.blockers:
+        lowerable = False
     closure, profile, fingerprint = _dependency_metadata(gate)
     return OracleNode(
         node_id=f"{node_id}:loot-transform" if template == "loot-graveyard-owner-transform-v1" else node_id,

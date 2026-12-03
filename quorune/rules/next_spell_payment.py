@@ -166,7 +166,12 @@ def temporary_player_rule_node_capabilities(**shape):
 
 
 def temporary_player_rule_covered_mechanics(supplied):
-    from .all_player_turn_rules import ALL_PLAYER_TURN_RULE_CAPABILITIES, ALL_PLAYER_TURN_RULE_MECHANIC
+    from .all_player_turn_rules import (
+        ALL_PLAYER_TURN_RULE_CAPABILITIES,
+        ALL_PLAYER_TURN_RULE_MECHANIC,
+        CONTROLLER_AND_PERMANENTS_HEXPROOF_MECHANIC,
+        CONTROLLER_TURN_HEXPROOF_CAPABILITY,
+    )
     from ..all_player_turn_rule_model import TURN_LAND_MANA_TRIGGER_CAPABILITY
     from ..draw_redirect_model import DRAW_REDIRECT_CAPABILITY, DRAW_REDIRECT_MECHANIC
     from ..next_draw_replacement_model import NEXT_DRAW_REPLACEMENT_CAPABILITY, NEXT_DRAW_REPLACEMENT_MECHANIC
@@ -182,6 +187,7 @@ def temporary_player_rule_covered_mechanics(supplied):
     return {mechanic for capability, mechanic in ((NEXT_SPELL_PAYMENT_CAPABILITY, NEXT_SPELL_PAYMENT_MECHANIC),
         *((capability, ALL_PLAYER_TURN_RULE_MECHANIC) for capability in ALL_PLAYER_TURN_RULE_CAPABILITIES.values()),
         (TURN_LAND_MANA_TRIGGER_CAPABILITY, ALL_PLAYER_TURN_RULE_MECHANIC),
+        (CONTROLLER_TURN_HEXPROOF_CAPABILITY, CONTROLLER_AND_PERMANENTS_HEXPROOF_MECHANIC),
         (CAST_CASCADE_CAPABILITY, CAST_CASCADE_MECHANIC),
         (NEXT_CAST_PROTECTION_CAPABILITY, NEXT_CAST_PROTECTION_MECHANIC),
         (NEXT_CAST_COPY_CAPABILITY, NEXT_CAST_COPY_MECHANIC),
@@ -197,7 +203,7 @@ def temporary_player_rule_covered_mechanics(supplied):
 
 def expire_temporary_cast_ability_grants(stats):
     from .cast_cascade_grants import expire_cast_cascade_grants
-    from .next_cast_counter_protection import expire_next_cast_protection
+    from .next_cast_counter_protection import TURN_CREATURE_CAST_PROTECTION_WINDOW, expire_next_cast_protection
     from .temporary_cast_timing import expire_temporary_cast_timing
 
     from .land_play_permissions import expire_turn_land_play_allowance
@@ -223,6 +229,7 @@ def expire_temporary_cast_ability_grants(stats):
     expire_next_spell_payments(stats)
     expire_cast_cascade_grants(stats)
     expire_next_cast_protection(stats)
+    stats.pop(TURN_CREATURE_CAST_PROTECTION_WINDOW, None)
     stats.pop(TURN_SPELL_SOURCE_COLOR_PROTECTION_WINDOW, None)
     stats.pop(TURN_CREATURE_TARGET_PROHIBITION_WINDOW, None)
     from .targeted_turn_target_prohibition import WINDOW

@@ -26,7 +26,213 @@ NAMES = ('Ray Fillet, Man Ray', 'Shapers of Nature', 'Spike Rogue', 'Bolrac-Clan
          'Sunstar Chaplain', 'Ghave, Guru of Spores', 'Korozda Gorgon')
 
 
+class CreatureCounterPayerShapeTests(unittest.TestCase):
+    text = "{T}, Remove a counter from a creature you control: Create a Treasure token."
+
+    def test_creature_counter_cost_preserves_the_exact_catalog_query(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import generated_programs
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.selected_counter_costs import (
+            SELECTED_PERMANENT_COUNTER_COST_CAPABILITY, SELECTED_PERMANENT_COUNTER_COST_KIND,
+            creature_permanent_counter_predicate, selected_counter_runtime_dependencies,
+        )
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+        from test_granted_skulk import record
+
+        registry = load_default_capability_registry()
+        options = {"capability_registry": registry, "capability_profile": "commander_review"}
+        card = replace(record(self.text, "Creature — Artificer"), name="Gear Custodian")
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        program, = generated_programs(_NoRulingsDatabase(), card, trust_level="trusted", **options)
+        choice, = thaw_value(program.cost_schema["choices"])
+        expected = creature_permanent_counter_predicate()
+        self.assertEqual(SELECTED_PERMANENT_COUNTER_COST_KIND, choice["k"])
+        self.assertEqual(thaw_value(expected), choice["q"])
+        self.assertEqual((SELECTED_PERMANENT_COUNTER_COST_CAPABILITY,), selected_counter_runtime_dependencies(program))
+        result = bind_semantic_program_runtime(program, capability_registry=registry, profile="commander_review")
+        self.assertTrue(result["strict"], result)
+        for changed in (
+            {key: value for key, value in choice.items() if key != "q"},
+            {**choice, "q": {**choice["q"], "types_all": ["artifact"]}},
+            {**choice, "q": {**choice["q"], "controller": "B"}},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                selected_counter_runtime_dependencies(
+                    replace(program, cost_schema={**program.cost_schema, "choices": [changed]}))
+
+
+class CreatureCounterPayerNativeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        folder = Path(cls.temporary.name)
+        raw = folder / "original-counter-payers.json"
+        rows = (
+            ("Gear Custodian", "Creature — Artificer", CreatureCounterPayerShapeTests.text,
+                {"power": "2", "toughness": "4"}),
+            ("Copper Trainee", "Creature — Scout", "", {"power": "1", "toughness": "4"}),
+            ("Tin Vault", "Artifact", "", {}),
+            ("Rouse the Watch", "Instant", "Untap target creature.", {}),
+        )
+        raw.write_text(json.dumps({
+            "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+            "source": "Original exact creature and counter payment", "rulings": [],
+            "cards": [dict(oracle_id=f"00000000-aaaa-4000-8000-{284200 + index:012d}", name=name,
+                type_line=kind, oracle_text=rules, mana_cost="{0}", cmc=0, layout="normal",
+                released_at="2026-01-01", legalities={"commander": "legal"}, **extra)
+                for index, (name, kind, rules, extra) in enumerate(rows)],
+        }), encoding="utf-8")
+        database = folder / "original-counter-payers.sqlite3"
+        build_fixture_database(raw, database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        registry = load_default_capability_registry()
+        cls.semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(cls.db, cls.semantics, tuple(cls.db.iter_cards()), trust_level="provisional",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+            capability_registry=registry, capability_profile="commander_review")
+
+    def _setup(self):
+        from quorune.engine import CommanderEngine, TURN_STEPS
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.projection import StateProjector
+        from quorune.record import checkpoint_envelope
+        from quorune.session import CommanderSession
+        from quorune.turn_history_model import TurnHistory
+
+        seats = ["A", "B"]
+        state = GameState(game_id="original-creature-counter-payer",
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in seats}, cards={}, deck_names={},
+            commander_oracle_ids={}, turn_order=seats, current_turn=TurnEntry("counter-turn", "A", False),
+            last_normal_turn_player="A", turn_sequence=1, turn_history=TurnHistory(turn_sequence=1),
+            started=True, active_player="A", phase="precombat_main", step="main",
+            phase_index=TURN_STEPS.index(("precombat_main", "main")))
+        host = CommanderEngine(self.db, state, self.semantics)
+
+        def add(name, ref, seat="A", zone="battlefield", **counters):
+            data = self.db.lookup(name, fuzzy=False)
+            card = CardInstance(object_id=ref + "-physical", ref=ref, oracle_id=data.oracle_id,
+                printed_name=data.name, owner=seat, controller=seat, zone=zone, acquired_control_turn_count=-1,
+                zone_timestamp=host._next_zone_timestamp(), known_to=seats[:] if zone == "battlefield" else [seat])
+            card.counters.update(counters)
+            state.cards[card.object_id] = card
+            state.players[seat].zones[zone].append(card.object_id)
+            return card.object_id
+
+        source = add("Gear Custodian", "custodian")
+        payer = add("Copper Trainee", "payer", charge=1, shield=2)
+        spare = add("Copper Trainee", "spare", lore=1)
+        artifact = add("Tin Vault", "vault", charge=1)
+        enemy = add("Copper Trainee", "enemy", "B", charge=1)
+        add("Rouse the Watch", "untap", zone="hand")
+        host._grant_priority("A")
+        host.pump()
+        game = CommanderSession(self.db, host, StateProjector(self.db, state),
+                                initial_checkpoint=checkpoint_envelope(state))
+        return game, source, payer, spare, artifact, enemy
+
+    def _offer(self, game):
+        view = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (entry for entry in view if entry["id"].startswith("activate:custodian:"))
+        return offer["id"], set(offer["choice_schema"]["source_counter_payment"]["legal_values"])
+
+    def _act(self, game, seat, **data):
+        result = game.act("pilot:" + seat, data)
+        self.assertTrue(result.ok, result.summary)
+
+    def _settle(self, game):
+        for _ in range(20):
+            pending = game.state.pending_decision
+            self.assertEqual("priority", pending.kind)
+            if not game.state.stack and pending.actors == ["A"]:
+                return
+            self._act(game, pending.actors[0], action_id="pass")
+        self.fail("Creature counter payment did not settle")
+
+    def _reject(self, game, seat, **command):
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_creature_counter_payment_revalidates_opaque_choices_and_replays(self):
+        from quorune.record import replay_record
+        from quorune.rules.activation.source_counter_choices import source_counter_payment_choices
+        from quorune.rules.activation_counter_cost import SourceCounterRemovalCost
+
+        game, source, payer, spare, artifact, enemy = self._setup()
+
+        def payment(object_id, name):
+            options = source_counter_payment_choices(game.state.cards[object_id], SourceCounterRemovalCost(None, 1, 2))
+            return next(choice.choice_id for choice in options if choice.removals == ((name, 1),))
+
+        action, offered = self._offer(game)
+        chosen, shield, other = payment(payer, "charge"), payment(payer, "shield"), payment(spare, "lore")
+        self.assertEqual({chosen, shield, other}, offered)
+        request = {"action_id": action, "pay": "auto"}
+        for seat, choice in (("B", chosen), ("A", payment(artifact, "charge")),
+                             ("A", payment(enemy, "charge")), ("A", "unissued"), ("A", None)):
+            with self.subTest(seat=seat, present=choice is not None):
+                body = {**request, **({"source_counter_payment": choice} if choice is not None else {})}
+                self._reject(game, seat, **body)
+        self.assertFalse(game.state.cards[source].tapped)
+        self.assertEqual(1, game.state.cards[payer].counters["charge"])
+
+        self._act(game, "A", **request, source_counter_payment=chosen)
+        self.assertTrue(game.state.cards[source].tapped)
+        self.assertEqual(0, game.state.cards[payer].counters.get("charge", 0))
+        self.assertEqual(2, game.state.cards[payer].counters["shield"])
+        self.assertEqual([1, 1], [game.state.cards[key].counters["charge"] for key in (artifact, enemy)])
+        self._settle(game)
+        treasures = [card for card in game.state.cards.values()
+                     if card.controller == "A" and card.zone == "battlefield" and card.is_token]
+        self.assertEqual(1, len(treasures))
+        self._act(game, "A", action_id="cast:untap", targets=["custodian"], pay="auto")
+        self._settle(game)
+        action, remaining = self._offer(game)
+        self.assertEqual({shield, other}, remaining)
+        self._reject(game, "A", action_id=action, pay="auto", source_counter_payment=chosen)
+        self.assertFalse(game.state.cards[source].tapped)
+
+        location = Path(self.temporary.name) / "grouped-creature-payment"
+        game.save(location)
+        replay = replay_record(location, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+
+
 class SelectedCounterCostValueTests(unittest.TestCase):
+    def test_nonland_counter_price_keeps_its_exact_typed_predicate(self):
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.selected_counter_costs import (
+            SELECTED_PERMANENT_COUNTER_COST_KIND, nonland_permanent_counter_predicate,
+        )
+
+        ordinary = CostChoice(SELECTED_PERMANENT_COUNTER_COST_KIND, card_type="permanent")
+        predicate = nonland_permanent_counter_predicate()
+        qualified = replace(ordinary, predicate=predicate)
+        self.assertEqual(qualified, CostChoice.from_dict(qualified.to_dict()))
+        self.assertEqual({**ordinary.compact(), "q": thaw_value(predicate)}, qualified.compact())
+        self.assertNotIn("q", ordinary.compact())
+        for changed in (
+            {"excluded_types": []},
+            {"excluded_types": ["artifact"]},
+            {"controller": "B"},
+            {"include_phased_out": True},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                replace(ordinary, predicate={**predicate, **changed})
+        with self.assertRaises(ValueError):
+            CostChoice(SELECTED_PLUS_COUNTER_COST_KIND, card_type="creature", predicate=predicate)
+
     def test_fixed_choice_roundtrip_and_malformed_payment_shapes_reject(self):
         choice = CostChoice(SELECTED_PLUS_COUNTER_COST_KIND, card_type='creature')
         self.assertEqual(choice, CostChoice.from_dict(choice.to_dict()))

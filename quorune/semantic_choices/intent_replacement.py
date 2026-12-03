@@ -23,6 +23,7 @@ from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent, decode
 from ..cipher_model import EncodeCipherIntent, cipher_intent_identity, validate_cipher_intent_identity
 from ..discard_result_model import DiscardWholeHandsResultIntent, decode_discard_result_identity
 from ..hand_library_redraw_model import HandLibraryRedrawIntent
+from ..time_travel_model import TimeTravelIntent
 from ..semantic_runtime.counter_movement_intent import (
     COUNTER_MOVEMENT_INTENT_TYPES, CounterMovementIntent, DistributeSourceCountersIntent,
     decode_counter_distribution_identity, decode_counter_movement_identity,
@@ -439,6 +440,8 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
         return "distribute_source_counters", intent.identity()
     if isinstance(intent, COUNTER_MOVEMENT_INTENT_TYPES):
         return "move_counters", intent.identity()
+    if isinstance(intent, TimeTravelIntent):
+        return "time_travel", intent.identity()
     if isinstance(intent, OpponentBlightBatchIntent):
         return OPPONENT_BLIGHT_BATCH_KIND, intent.identity()
     if isinstance(intent, PlaceCounterBatchIntent):
@@ -451,6 +454,7 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
                 "spec": intent.spec.to_dict(),
                 "counter_name": intent.counter_name,
                 "amount": intent.amount,
+                **({"toughness_source": list(intent.toughness_source)} if intent.toughness_source else {}),
                 _REASON_FIELD: intent.reason,
                 "source_ref": intent.source_ref,
             },
@@ -627,7 +631,11 @@ def _validate_counter_set_intent_identity(
         raise SemanticChoiceError(
             "Counter-set intent identity must be an object"
         )
-    actual = set(value)
+    from ..counter_placement_sets import (
+        RECIPIENT_POWER_EXCESS_AMOUNT, RECIPIENT_TOUGHNESS_AMOUNT, controlled_counter_subjects,
+    )
+
+    actual = set(value) - {"toughness_source"}
     if actual != _COUNTER_SET_INTENT_FIELDS:
         missing = sorted(_COUNTER_SET_INTENT_FIELDS - actual)
         unknown = sorted(actual - _COUNTER_SET_INTENT_FIELDS)
@@ -649,13 +657,23 @@ def _validate_counter_set_intent_identity(
     amount = value["amount"]
     reason = value[_REASON_FIELD]
     source = value["source_ref"]
+    original = value.get("toughness_source")
+    if amount == RECIPIENT_TOUGHNESS_AMOUNT:
+        valid_amount = (isinstance(original, (list, tuple)) and len(original) == 2
+                        and all(type(part) is str and part for part in original)
+                        and spec == controlled_counter_subjects("creature", exclude_source=True)
+                        and counter_name == "+1/+1")
+    elif amount == RECIPIENT_POWER_EXCESS_AMOUNT:
+        valid_amount = ("toughness_source" not in value and source is not None
+                        and spec == controlled_counter_subjects("creature") and counter_name == "+1/+1")
+    else:
+        valid_amount = "toughness_source" not in value and type(amount) is int and amount > 0
     if (
         type(actor) is not str
         or not actor
         or type(counter_name) is not str
         or not counter_name
-        or type(amount) is not int
-        or amount <= 0
+        or not valid_amount
         or type(reason) is not str
         or not reason
         or (source is not None and (type(source) is not str or not source))
@@ -669,6 +687,7 @@ def _validate_counter_set_intent_identity(
         "amount": amount,
         _REASON_FIELD: reason,
         "source_ref": source,
+        **({"toughness_source": list(original)} if original is not None else {}),
     }
 
 
@@ -936,6 +955,11 @@ def validate_semantic_intent_identity(
         return _validate_life_change_intent_identity(value)
     if kind == "place_counters":
         return validate_counter_intent_identity(value)
+    if kind == "time_travel":
+        try:
+            return TimeTravelIntent.from_identity(value).identity()
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
     if kind in {"move_counters", "distribute_source_counters"}:
         try:
             decoder = decode_counter_movement_identity if kind == "move_counters" else decode_counter_distribution_identity
@@ -1465,6 +1489,7 @@ def with_replacement_selections(
     | IncubateIntent
     | PlaceCountersIntent
     | CounterMovementIntent
+    | TimeTravelIntent
     | LifeChangeIntent
     | OpponentBlightBatchIntent
     | PlaceCounterBatchIntent
@@ -1507,6 +1532,7 @@ def with_replacement_selections(
             LifeLossBatchIntent,
             LifeGainCostBatchIntent,
             *COUNTER_MOVEMENT_INTENT_TYPES,
+            TimeTravelIntent,
             OpponentBlightBatchIntent,
             PlaceCounterBatchIntent,
             PlaceCountersOnSetIntent,

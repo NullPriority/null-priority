@@ -241,7 +241,10 @@ def resolved_opponent_event_mana_payment(effect, actor, beneficiary, *, continua
     return spec, children
 
 
-def bind_event_player_payment_choice(item, effect, *, resuming_actor=None):
+def bind_event_player_payment_choice(item, effect, *, program=None, resuming_actor=None):
+    from .opponent_upkeep_sacrifice_damage import bind_upkeep_sacrifice_choice
+
+    bind_upkeep_sacrifice_choice(item, effect, program=program, resuming_actor=resuming_actor)
     from .entry_player_counter_payment import bind_entry_player_counter_choice
 
     bind_entry_player_counter_choice(item, effect, resuming_actor=resuming_actor)

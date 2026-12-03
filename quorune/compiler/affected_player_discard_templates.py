@@ -256,6 +256,22 @@ def standalone_controller_discard_effect_template(text: str):
     return identity, effects, schema, (*mechanics, FIXED_CONTROLLER_DISCARD_MECHANIC)
 
 
+def original_caster_discard_result(binding, body):
+    from ..rules.original_caster_discard import FIELD, PLAYERS, original_caster_discard_cast_scope
+
+    if (not original_caster_discard_cast_scope(binding.event.value, binding.active_zone, binding.event_condition)
+            or binding.public_state_condition is not None or body != binding.body):
+        return None
+    match = re.fullmatch(r"(?:that player discards|they discard|the caster discards) (?P<body>.+)", body, re.I)
+    if match is None:
+        return None
+    template = fixed_controller_discard_effect_template("Discard " + match["body"])
+    if template is None or template.count > 3:
+        return None
+    effect = {**template.effects[0], "players": PLAYERS, FIELD: 1}
+    return ("fixed-original-caster-discard-v1", (effect,), None, template.mechanics), False
+
+
 def damage_player_discard_result(binding, body: str):
     """Bind an untargeted discard to a normalized damaged-player occurrence."""
     if (

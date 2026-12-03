@@ -1111,3 +1111,257 @@ class UpkeepExileTypeTokensTests(InheritedNativeFixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+RELAY_SOURCE = "Sparkwheel Relay"
+RELAY_SPELL = "Measure the Charge"
+RELAY_UNTAP = "Reset the Gears"
+RELAY_BOUNCE = "Lift the Apparatus"
+RELAY_THEFT = "Borrow the Apparatus"
+RELAY_HASTE = "Send the Spark"
+
+
+def _relay_fixture_rows():
+    def card(index, name, mana, body, *, creature=False):
+        return {
+            "oracle_id": f"00000000-0000-4000-8000-{0x873 + index:012x}",
+            "name": name, "mana_cost": mana, "cmc": 1 if mana else 0,
+            "type_line": "Artifact Creature \u2014 Construct" if creature else "Instant",
+            "oracle_text": body, "power": "2" if creature else None,
+            "toughness": "4" if creature else None, "colors": ["U"], "color_identity": ["U"],
+            "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+        }
+
+    return [
+        card(0, RELAY_SOURCE, "{U}",
+             "When this creature enters, you get {E}{E}.\n"
+             f"Whenever you cast a spell from anywhere other than your hand, {RELAY_SOURCE} deals 1 damage to each opponent.\n"
+             f"{{T}}, Pay {{E}}{{E}}: Exile the top card of your library. You may play it until you exile another card with {RELAY_SOURCE}.",
+             creature=True),
+        card(1, RELAY_SPELL, "{U}", "You gain 2 life."),
+        card(2, RELAY_UNTAP, "{U}", "Untap target permanent."),
+        card(3, RELAY_BOUNCE, "{U}", "Return target permanent to its owner's hand."),
+        card(4, RELAY_THEFT, "{U}",
+             "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn."),
+        card(5, RELAY_HASTE, "{U}", "Target creature gains haste until end of turn."),
+    ]
+
+
+class SourceSupersedingExilePlayTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "original-source-linked-play.json"
+        generic = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        fixture.write_text(json.dumps({
+            **generic, "cards": [*generic["cards"][:2], *_relay_fixture_rows()], "rulings": [],
+        }), encoding="utf-8")
+        database = directory / "original-source-linked-play.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original source-linked exile witnesses", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _library(self, game, seat, names):
+        owner = ZoneTransitionOwner(game.engine)
+        originals = tuple(game.state.players[seat].zones["library"])
+        owner.move_cards_simultaneously(tuple((oid, "exile") for oid in originals), reason="original fixture", log=False)
+        return tuple(reversed([
+            self.add(game.engine, name, seat=seat, zone="library", ref=f"relay-{seat}-{index}")
+            for index, name in enumerate(reversed(names))
+        ]))
+
+    @staticmethod
+    def _permission(game, seat, card):
+        from quorune.impulse_access import current_temporary_play_permission
+
+        return current_temporary_play_permission(game.state, seat, game.state.cards[card.object_id])
+
+    def _activate(self, game, seat, source):
+        self.priority(game, seat)
+        source = game.state.cards[source.object_id]
+        actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        energy = game.state.players[seat].energy
+        result = game.act(f"pilot:{seat}", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(energy - 2, game.state.players[seat].energy)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        return game.state.stack[-1]
+
+    def _world(self, seed, names):
+        game = self.session(seed)
+        source = self.add(game.engine, RELAY_SOURCE, ref="relay-original")
+        source.acquired_control_turn_count = -1
+        library = self._library(game, "A", names)
+        self.assert_closed(game, source)
+        game.state.players["A"].energy = 10
+        game.state.players["B"].energy = 6
+        game.state.config.semantic_policy = "trusted_only"
+        return game, source, library
+
+    def test_source_link_grant_preserves_entry_and_cast_siblings_and_exact_energy_cost(self):
+        from quorune.rules.source_superseding_exile_play import CAPABILITY, activation_price_is_exact
+
+        card = self.db.lookup(RELAY_SOURCE, fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, paid_nonhand, activate = ir.faces[0].nodes
+        self.assertEqual(["place_player_counters", "damage_each_opponent"],
+                         [entry.effects[0]["op"], paid_nonhand.effects[0]["op"]])
+        self.assertIn(CAPABILITY, activate.capability_dependencies)
+        self.assertTrue(activation_price_is_exact(activate.cost))
+        for fields in ({"tap_source": False}, {"energy_payment": 1}, {"sacrifice_source": True},
+                       {"mana": {**activate.cost["mana"], "GENERIC": 1}}):
+            self.assertFalse(activation_price_is_exact({**activate.cost, **fields}))
+        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        for row in raw["capabilities"]:
+            if row["id"] == CAPABILITY:
+                row.update(status="blocked", blockers=["source play authority removed"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        partial = compile_oracle_card(card, capability_registry=withdrawn, capability_profile="commander_review")
+        self.assertEqual("partial", partial.status)
+        self.assertTrue(all(node.exact for node in partial.faces[0].nodes[:2]))
+
+    def test_original_source_supersedes_only_after_a_real_exile_and_exiled_spell_is_paid(self):
+        game, source, (old, latest) = self._world(9118031, ("Generic Bound Plains", RELAY_SPELL))
+        first_untap = self.add(game.engine, RELAY_UNTAP, zone="hand", ref="relay-untap-1")
+        second_untap = self.add(game.engine, RELAY_UNTAP, zone="hand", ref="relay-untap-2")
+        self.assert_closed(game, first_untap)
+        self.prepare(game, mana={"U": 8})
+        self.checkpoint(game)
+
+        self._activate(game, "A", source)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNotNone(self._permission(game, "A", old))
+        self.cast(game, "A", first_untap, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self._activate(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNone(self._permission(game, "A", old))
+        self.assertIsNotNone(self._permission(game, "A", latest))
+
+        self.cast(game, "A", second_untap, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self._activate(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([], game.state.players["A"].zones["library"])
+        self.assertIsNotNone(self._permission(game, "A", latest))
+        self.priority(game, "A")
+        paid, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                 if row["id"] == f"cast:{latest.ref}"]
+        normal, = [option for option in paid["cost_options"] if option["id"] == "normal"]
+        self.assertEqual(1, normal["requirements"]["U"])
+        before = authoritative_state_hash(game.state)
+        bad = game.act("pilot:A", {"action_id": paid["id"], "cost_option": "normal",
+                                    "pay": "manual", "payment": {}})
+        self.assertFalse(bad.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast(game, "A", latest)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[latest.object_id].zone)
+        self.assertIsNone(self._permission(game, "A", latest))
+        self.assertEqual(39, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_original_source_departure_and_reentry_keep_old_grant_and_ordinary_land_play(self):
+        game, source, (old, latest) = self._world(9118032, ("Generic Bound Plains", RELAY_SPELL))
+        bounce = self.add(game.engine, RELAY_BOUNCE, seat="B", zone="hand")
+        haste = self.add(game.engine, RELAY_HASTE, zone="hand")
+        self.assert_closed(game, bounce)
+        self.assert_closed(game, haste)
+        game.state.players["B"].mana_pool["U"] = 2
+        self.prepare(game, mana={"U": 4})
+        self.checkpoint(game)
+        previous = source.logical_object_id
+        self._activate(game, "A", source)
+        self.cast(game, "B", bounce, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertIsNotNone(self._permission(game, "A", old))
+        self.cast(game, "A", game.state.cards[source.object_id])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        self.assertNotEqual(previous, current.logical_object_id)
+        self.assertIsNotNone(self._permission(game, "A", old))
+        self.cast(game, "A", haste, [current.ref])
+        self.assertIsNone(self.resolve(game))
+        self._activate(game, "A", current)
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNotNone(self._permission(game, "A", old), "an old-incarnation grant must survive the new source")
+        self.assertIsNotNone(self._permission(game, "A", latest))
+        self.priority(game, "A")
+        played = game.act("pilot:A", {"action_id": f"play-land:{old.ref}"})
+        self.assertTrue(played.ok, played.summary)
+        self.assertEqual("battlefield", game.state.cards[old.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_same_source_with_a_new_controller_has_an_independent_play_grant(self):
+        game, source, (old,) = self._world(9118033, (RELAY_SPELL,))
+        (foreign,) = self._library(game, "B", ("Generic Bound Plains",))
+        theft = self.add(game.engine, RELAY_THEFT, seat="B", zone="hand")
+        self.assert_closed(game, theft)
+        game.state.players["B"].mana_pool["U"] = 2
+        self.prepare(game, mana={"U": 4})
+        self.checkpoint(game)
+        original = source.logical_object_id
+        self._activate(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "B", theft, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("B", original), (game.state.cards[source.object_id].controller,
+                                           game.state.cards[source.object_id].logical_object_id))
+        self._activate(game, "B", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNotNone(self._permission(game, "A", old))
+        self.assertIsNotNone(self._permission(game, "B", foreign))
+        self.assertIsNone(self._permission(game, "B", old))
+        self.assertIsNone(self._permission(game, "A", foreign))
+        self.replay(game, load=True)
+
+    def test_a_redirected_exile_does_not_revoke_the_previous_grant(self):
+        game, source, (old, redirect) = self._world(9118034, (RELAY_SPELL, RELAY_SPELL))
+        untap = self.add(game.engine, RELAY_UNTAP, zone="hand")
+        self.prepare(game, mana={"U": 4})
+        self.checkpoint(game)
+        self._activate(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "A", untap, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self._activate(game, "A", source)
+        original_move = ZoneTransitionOwner.move_cards_simultaneously
+
+        def redirect_library_departure(owner, changes, **kwargs):
+            remapped = [
+                (oid, "hand" if oid == redirect.object_id and destination == "exile" else destination)
+                for oid, destination in changes
+            ]
+            return original_move(owner, remapped, **kwargs)
+
+        with patch.object(ZoneTransitionOwner, "move_cards_simultaneously", redirect_library_departure):
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[redirect.object_id].zone)
+        self.assertIsNone(self._permission(game, "A", redirect))
+        self.assertIsNotNone(self._permission(game, "A", old))
+
+
+    def test_wrong_source_incarnation_mutant_is_killed_by_real_source_reentry(self):
+        import quorune.rules.source_superseding_exile_play as owner
+
+        original = owner._original_source
+        identities = {}
+
+        def remember_old_incarnation(host, actor, effect):
+            identity = original(host, actor, effect)
+            return identities.setdefault(identity.object_id, identity)
+
+        with patch.object(owner, "_original_source", remember_old_incarnation):
+            with self.assertRaisesRegex(AssertionError, "an old-incarnation grant must survive the new source"):
+                self.test_original_source_departure_and_reentry_keep_old_grant_and_ordinary_land_play()

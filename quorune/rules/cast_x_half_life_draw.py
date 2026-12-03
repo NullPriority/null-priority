@@ -35,6 +35,11 @@ def capture_cast_x_half_life_draw_amount(host, source, program, event, context):
     if CAST_X_HALF_LIFE_DRAW_CAPABILITY not in program.capability_dependencies:
         return None
     validate_cast_x_half_life_draw_program(program)
+    return announced_cost_x(original_self_cast_stack_item(host, source, event, context).x_value)
+
+
+def original_self_cast_stack_item(host, source, event, context):
+    """Read the original committed casting object before a trigger is stacked."""
     if (
         event != "spell.cast"
         or source.zone != "stack"
@@ -48,7 +53,7 @@ def capture_cast_x_half_life_draw_amount(host, source, program, event, context):
     item = next((item for item in host.state.stack if item.ref == context.get("stack")), None)
     if item is None or (item.kind, item.card_object_id, item.controller) != ("spell", source.object_id, source.controller):
         raise PublicQueryAmountError("The cast occurrence lost its original committed spell item")
-    return announced_cost_x(item.x_value)
+    return item
 
 
 def resolve_cast_x_half_life_draw_amount(item):

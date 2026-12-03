@@ -9,6 +9,7 @@ from typing import Any, Mapping, Protocol, Sequence
 from ..model import CardInstance
 from ..hideaway_model import HIDEAWAY_DESTINATION, validate_hideaway_arrangement
 from ..linked_library_imprint_model import LIBRARY_IMPRINT_DESTINATION
+from .loyalty_private_top_cast import DESTINATION as LOYALTY_PRIVATE_CAST_DESTINATION
 from ..private_opponent_library_cast_model import PRIVATE_OPPONENT_LIBRARY_CAST_DESTINATION
 from ..library_battlefield_model import LIBRARY_SHUFFLE_REMAINDER, RevealedCreatureEntryFollowup
 from .blocked_damage_cast import DESTINATION as DAMAGE_WINDOW_DESTINATION
@@ -108,7 +109,7 @@ class LibrarySelectionArrangement:
             }
             or self.selected_destination not in {
                 "hand", "library_top", "battlefield", LIBRARY_IMPRINT_DESTINATION,
-                HIDEAWAY_DESTINATION, PRIVATE_OPPONENT_LIBRARY_CAST_DESTINATION,
+                HIDEAWAY_DESTINATION, PRIVATE_OPPONENT_LIBRARY_CAST_DESTINATION, LOYALTY_PRIVATE_CAST_DESTINATION,
                 *PRIVATE_PARTITION_ROLE_DESTINATIONS,
                 DAMAGE_WINDOW_DESTINATION,
             }
@@ -147,10 +148,13 @@ class LibrarySelectionArrangement:
         if self.silver_exile and (self.selected_destination != "hand" or self.remainder_destination != "exile"
                 or self.remainder_order != "chosen" or len(looked) != 2 or len(selected) != 1 or len(remainder) != 1):
             raise LibrarySelectionError("The marked public split moves one of two cards to hand and one to exile")
-        if self.selected_destination == LIBRARY_IMPRINT_DESTINATION and (
+        if self.selected_destination in {LIBRARY_IMPRINT_DESTINATION, LOYALTY_PRIVATE_CAST_DESTINATION} and (
                 self.remainder_destination != "library_bottom" or self.remainder_order != "chosen"
                 or len(looked) > 4 or len(selected) != int(bool(looked))):
-            raise LibrarySelectionError("A private library imprint must exile one when possible and order the rest")
+            message = ("A private library imprint must exile one when possible and order the rest"
+                       if self.selected_destination == LIBRARY_IMPRINT_DESTINATION
+                       else "A private loyalty partition must exile one when possible and order the rest")
+            raise LibrarySelectionError(message)
         if self.selected_destination == HIDEAWAY_DESTINATION:
             try:
                 validate_hideaway_arrangement(self)
@@ -385,6 +389,10 @@ def _library_selection_zone_changes(host, *, actor, player, arrangement, cards,
 
 
 def _private_face_down_selection_committer(destination):
+    if destination == LOYALTY_PRIVATE_CAST_DESTINATION:
+        from .loyalty_private_top_cast import commit_selection
+
+        return commit_selection
     if destination == HIDEAWAY_DESTINATION:
         from .hideaway_library import commit_hideaway_selection
 

@@ -10,6 +10,12 @@ from ..affected_permanents import AffectedPermanentSetError, AffectedPermanentSe
 from ..compiler.counter_placement_templates import fixed_counter_set_spec_is_closed
 from ..compiler.fixed_source_effect_sequences import SOURCE_ZONE_OBJECT
 from ..counter_names import is_existing_counter_amount
+from ..counter_placement_event_model import (
+    COUNTER_EVENT_CAPABILITY, COUNTER_PLACEMENT_EVENT, FIRST_COUNTER_RECEIPT_CAPABILITY,
+    FIRST_COUNTER_RECEIPT_EVENT, SINGLE_COUNTER_EVENT, counter_placement_condition_names_kind,
+    first_counter_receipt_condition,
+)
+from ..replacement.immutable import FrozenMap
 from ..discard_effect_origin import DISCARD_BATCH_COUNTER_AMOUNT
 from ..keyword_counters import keyword_counter_mechanic
 from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities, fixed_counter_target_schema_is_closed, public_state_query_capabilities
@@ -54,6 +60,12 @@ def fixed_counter_placement_node_capabilities(*, effects, target_schema, mechani
         is_opponent_counter_choice, target_opponent_counter_choice_node_capabilities,
     )
 
+    from .attached_creature_counter_amount import (
+        attached_creature_counter_effect_dependencies, uses_attached_creature_subtype_counter,
+    )
+    if len(effects) == 1 and uses_attached_creature_subtype_counter(effects[0]):
+        return attached_creature_counter_effect_dependencies(effects, target_schema, mechanic_ids)
+
     if len(effects) == 1 and effects[0].get("amount") == "$event.matched_arrival_count":
         from .aggregated_arrival_counters import matching_arrival_counter_capabilities
 
@@ -92,9 +104,25 @@ def fixed_counter_placement_set_node_capabilities(*, effects, target_schema, mec
     from ..counter_placement_sets import (
         PAIRED_PLANESWALKER_LOYALTY_FIELD, SOURCE_AND_CONTROLLED_SUBTYPE_FIELD,
         controlled_nonflying_counter_payload_dependencies, paired_planeswalker_loyalty_dependencies,
+        recipient_toughness_payload_dependencies, uses_recipient_toughness_counters,
+        recipient_power_excess_payload_dependencies, uses_recipient_power_excess,
         source_and_controlled_subtype_dependencies,
     )
 
+    if len(effects) == 1 and uses_recipient_power_excess(effects[0]):
+        if target_schema is not None or "cr-122-counters" not in mechanic_ids:
+            return ()
+        try:
+            return recipient_power_excess_payload_dependencies(effects[0])
+        except (TypeError, ValueError):
+            return ()
+    if len(effects) == 1 and uses_recipient_toughness_counters(effects[0]):
+        if target_schema is not None or "cr-122-counters" not in mechanic_ids:
+            return ()
+        try:
+            return recipient_toughness_payload_dependencies(effects[0])
+        except (TypeError, ValueError):
+            return ()
     if len(effects) == 1:
         try:
             nonflying = controlled_nonflying_counter_payload_dependencies(effects[0])
@@ -260,3 +288,79 @@ def _base_fixed_counter_placement_set_node_capabilities(
         *characteristic_capabilities,
         *state_capabilities,
     )
+
+
+def first_counter_receipt_leaf_capabilities(effects, target_schema, mechanics):
+    from .node_capability_shapes import fixed_draw_node_capabilities
+    from .fixed_controller_effect_shapes import fixed_life_node_capabilities
+
+    if target_schema is not None or len(effects) != 1:
+        return ()
+    effect = effects[0]
+    if effect.get("op") == "draw" and effect.get("player") == "$controller":
+        return fixed_draw_node_capabilities(
+            effects=effects, target_schema=None, mechanic_ids=mechanics,
+        )
+    if effect.get("op") == "life" and effect.get("player") == "$controller":
+        return fixed_life_node_capabilities(
+            effects=effects, target_schema=None, mechanic_ids=mechanics,
+        )
+    return ()
+
+
+def counter_placement_event_dependencies(program, subscriptions):
+    events = (program.event, *(child.event for child in subscriptions.subscriptions)) if subscriptions else (program.event,)
+    normalized = {event.removesuffix(".self") for event in events}
+    if FIRST_COUNTER_RECEIPT_EVENT in normalized:
+        leaf = first_counter_receipt_leaf_capabilities(program.effects, program.target_schema, program.coverage)
+        if (subscriptions is not None or program.event != FIRST_COUNTER_RECEIPT_EVENT
+                or program.active_zone != "battlefield" or program.handlers or program.cost_schema is not None
+                or program.trigger_limit is not None or not leaf
+                or "one_or_more_event_batch" in program.coverage
+                or FrozenMap(program.event_condition or {}) != FrozenMap(first_counter_receipt_condition())):
+            raise ValueError("First counter receipt requires its exact recipient incarnation and independent fixed result")
+        return (COUNTER_EVENT_CAPABILITY, FIRST_COUNTER_RECEIPT_CAPABILITY, "trigger.placement.apnap", *leaf)
+    if not normalized.intersection({COUNTER_PLACEMENT_EVENT, SINGLE_COUNTER_EVENT}):
+        return ()
+    if normalized != {COUNTER_PLACEMENT_EVENT} or not counter_placement_condition_names_kind(program.event_condition):
+        from ..scalar_effect_amount_model import ScalarAmountOrigin, scalar_amount_specs
+
+        if any(spec.origin is ScalarAmountOrigin.EVENT_AMOUNT for spec in scalar_amount_specs(program.effects)):
+            raise ValueError("Counter amounts require a grouped placement event with a named counter kind")
+    return (COUNTER_EVENT_CAPABILITY,)
+
+
+COUNTER_PLACEMENT_OPERATIONS = frozenset(
+    {
+        "place_counter_batch",
+        "place_counters",
+        "place_counters_on_set",
+        "place_counters_on_targets",
+        "place_player_counters",
+    }
+)
+
+
+def _nested_operations(value: Any) -> set[str]:
+    result: set[str] = set()
+    if isinstance(value, Mapping):
+        operation = value.get("op")
+        if isinstance(operation, str) and operation:
+            result.add(operation)
+        for child in value.values():
+            result.update(_nested_operations(child))
+    elif isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        for child in value:
+            result.update(_nested_operations(child))
+    return result
+
+
+def has_immediate_counter_placement(template, effects, target_schema, mechanics):
+    from .rolled_graveyard_reanimation import ROLLED_COUNTER_TEMPLATE, rolled_creature_counter_node_capabilities
+
+    if template == ROLLED_COUNTER_TEMPLATE and rolled_creature_counter_node_capabilities(
+        effects, target_schema, mechanics, None,
+    ):
+        # The initially resolving ability rolls. Its independent child places counters.
+        return False
+    return bool(COUNTER_PLACEMENT_OPERATIONS.intersection(_nested_operations(effects)))

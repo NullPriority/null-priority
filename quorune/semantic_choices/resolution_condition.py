@@ -106,6 +106,17 @@ class PublicResolutionConditionHandler:
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue("Choose the branch using announced X.", prepend_effects=children),
             )
+        from ..rules.announced_x_token_bonus import bound_token_bonus_children, uses_token_bonus
+
+        if uses_token_bonus(effect):
+            try:
+                children = bound_token_bonus_children(effect, context.actor, context.stack_controller)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue("Use the announced X for the token instructions.", prepend_effects=children),
+            )
         from ..rules.named_cast_win import uses_named_cast_win
         if uses_named_cast_win(effect):
             return _prepare_named_cast_win(effect, context)

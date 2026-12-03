@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.all_player_turn_rule_model import AllPlayerTurnRule, has_player_turn_rule
 from quorune.amass import (
     AmassError,
     FixedAmassSpec,
@@ -13,6 +16,7 @@ from quorune.amass import (
 )
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.amass_templates import fixed_amass_effect_template
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import (
     compile_oracle_card,
@@ -25,6 +29,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from quorune.rules.all_player_turn_rules import all_player_turn_rule_runtime_dependencies
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
@@ -33,6 +38,7 @@ from quorune.rules.node_capability_shapes import (
     fixed_amass_node_capabilities,
 )
 from quorune.semantics import SemanticProgram
+from scripts.build_test_database import build_fixture_database
 from tests.common import DB_PATH, keep_all, load_assets, make_session, register_current_fixture_programs
 
 
@@ -666,6 +672,142 @@ class AmassRuntimeTests(unittest.TestCase):
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(2, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
+
+
+class OrdinaryAmassProtectionCompositionTests(InheritedNativeFixture, unittest.TestCase):
+    TEXT = "Amass Orcs 2.\nYou and all permanents you control gain hexproof this turn."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        input_path = root / "protection-composition.json"
+        definitions = (
+            ("Mesa Scout", "Legendary Creature — Scout", ""),
+            ("Dust Basin", "Basic Land — Plains", ""),
+            ("Awnings of the Caravan", "Sorcery", cls.TEXT),
+            ("Slate Banner", "Artifact", ""),
+            ("Canvas Banner", "Artifact", ""),
+            ("Outpost Battalion", "Creature — Army", ""),
+            ("Forward Battalion", "Creature — Army", ""),
+            ("Private Map", "Instant", ""),
+        )
+        cards = []
+        for index, (name, type_line, text) in enumerate(definitions, 1):
+            card = {
+                "name": name, "type_line": type_line, "oracle_text": text, "keywords": [],
+                "oracle_id": f"00000000-0000-4000-8000-0000002314{index:02}",
+                "mana_cost": "{0}", "cmc": 0, "legalities": {"commander": "legal"},
+            }
+            if "Creature" in type_line:
+                card.update(power="2", toughness="3")
+            cards.append(card)
+        input_path.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        database = root / "protection-composition.sqlite3"
+        build_fixture_database([input_path], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Caravan probes", [DeckEntry("Mesa Scout", 1, "commander"), DeckEntry("Dust Basin", 30)],
+            ["Mesa Scout"],
+        )
+
+    def _is_protected(self, session, object_id):
+        return "hexproof" in session.engine._combat_keywords(session.state.cards[object_id])
+
+    def _player_is_protected(self, session, seat):
+        return has_player_turn_rule(session.state.continuous_effects or (), AllPlayerTurnRule.HEXPROOF, seat)
+
+    def test_ordinary_amass_protection_created_member_is_locked_through_cleanup(self):
+        session = self.session(231401)
+        spell = self.add(session.engine, "Awnings of the Caravan", zone="hand")
+        old_friend = self.add(session.engine, "Slate Banner", ref="old-friend")
+        old_opponent = self.add(session.engine, "Canvas Banner", seat="B", ref="old-opponent")
+        late = self.add(session.engine, "Slate Banner", zone="hand", ref="late-banner")
+        self.assert_closed(session, spell)
+        self.prepare(session)
+        self.checkpoint(session)
+        self.cast(session, "A", spell)
+        self.assertIsNone(self.resolve(session))
+        army, = (card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield")
+        self.assertEqual(2, army.counters["+1/+1"])
+        self.assertTrue(self._is_protected(session, army.object_id))
+        self.assertTrue(self._is_protected(session, old_friend.object_id))
+        self.assertFalse(self._is_protected(session, old_opponent.object_id))
+        self.assertEqual([True, False, False, False], [self._player_is_protected(session, seat) for seat in "ABCD"])
+        self.cast(session, "A", late)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("battlefield", session.state.cards[late.object_id].zone)
+        self.assertFalse(self._is_protected(session, late.object_id))
+        session = self.replay(session, load=True)
+
+        # The ordinary control owner changes only membership, not the
+        # already committed set; resume replay from this prepared state.
+        session.engine.change_control(old_friend.object_id, "B", reason="Prepared transfer")
+        session.engine.change_control(old_opponent.object_id, "A", reason="Prepared transfer")
+        self.assertTrue(self._is_protected(session, old_friend.object_id))
+        self.assertFalse(self._is_protected(session, old_opponent.object_id))
+        self.checkpoint(session)
+        original_turn = session.state.turn_sequence
+        self.until(session, lambda active: active.state.turn_sequence > original_turn)
+        self.assertFalse(self._player_is_protected(session, "A"))
+        self.assertFalse(self._is_protected(session, army.object_id))
+        self.assertFalse(self._is_protected(session, old_friend.object_id))
+        self.replay(session, load=True)
+
+    def test_ordinary_amass_protection_waits_for_private_choice_and_replays(self):
+        session = self.session(231402)
+        spell = self.add(session.engine, "Awnings of the Caravan", zone="hand")
+        first = self.add(session.engine, "Outpost Battalion", ref="army-first")
+        second = self.add(session.engine, "Forward Battalion", ref="army-second")
+        hidden = self.add(session.engine, "Private Map", seat="D", zone="hand", ref="choice-private")
+        self.assert_closed(session, spell)
+        self.prepare(session)
+        self.checkpoint(session)
+        self.cast(session, "A", spell)
+        decision = self.resolve(session)
+        self.assertEqual("semantic.choice", decision.kind)
+        self.assertFalse(self._player_is_protected(session, "A"))
+        self.assertFalse(self._is_protected(session, first.object_id))
+        self.assertFalse(self._is_protected(session, second.object_id))
+        before = authoritative_state_hash(session.state)
+        request = {"action_id": "choose", "objects": [second.ref]}
+        self.assertFalse(session.act("pilot:C", request).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertNotIn(hidden.ref, json.dumps(session.packet("pilot:A", full=True)))
+        session = self.replay(session, load=True)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        chosen = session.act("pilot:A", request)
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertFalse(session.state.cards[first.object_id].counters)
+        self.assertEqual(2, session.state.cards[second.object_id].counters["+1/+1"])
+        self.assertTrue(self._player_is_protected(session, "A"))
+        self.assertTrue(self._is_protected(session, first.object_id))
+        self.assertTrue(self._is_protected(session, second.object_id))
+        self.replay(session, load=True)
+
+    def test_ordinary_amass_protection_shape_rejects_reversed_or_widened_result(self):
+        record = self.db.lookup("Awnings of the Caravan")
+        program, = generated_programs(
+            self.db, record, trust_level="trusted", capability_registry=self.registry,
+            capability_profile="commander_review",
+        )
+        amass, player, permanent = program.effects
+        self.assertEqual("amass", amass["op"])
+        for effects in (
+            (player, permanent, amass),
+            (amass, permanent, player),
+            (amass, player, {**permanent, "predicate": {"zones": ["battlefield"]}}),
+            (amass, {**player, "player": "$target.0"}, permanent),
+            (amass, player),
+        ):
+            with self.subTest(operations=[effect["op"] for effect in effects]), self.assertRaises(ValueError):
+                all_player_turn_rule_runtime_dependencies(replace(program, effects=effects))
+        self.assertNotEqual("exact", compile_oracle_card(
+            amass_record(self.TEXT.replace("permanents you control", "permanents players control"), suffix=231403),
+            capability_registry=self.registry,
+        ).status)
+
 
 
 if __name__ == "__main__":

@@ -982,3 +982,142 @@ class NonlandSacrificeFlashbackRuntimeTests(unittest.TestCase):
                         decision = game.packet("pilot:A", full=True)["decision"]
                         action, = (row for row in decision["ctx"]["legal"]["actions"] if row.get("card") == rite.ref)
                 self.replay(game, load=True)
+
+class ArtifactCreatureSacrificeFlashbackRuntimeTests(unittest.TestCase):
+    from test_bound_effect_programs import BoundEffectProgramRuntimeTests as witnesses
+
+    register_fixture_cards_on_add = True
+    session = witnesses.session
+    add = witnesses.add
+    ready = witnesses.ready
+    checkpoint = witnesses.checkpoint
+    resolve = witnesses.resolve
+    replay = witnesses.replay
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        root = Path(cls.temporary.name)
+        spell_text = (
+            "As an additional cost to cast this spell, sacrifice an artifact or creature.\n"
+            "Draw a card.\nFlashback {2}{U}"
+        )
+        rows = [
+            ("Harbor Archivist", "Legendary Creature — Bird", "{U}", "", {"power": "1", "toughness": "3"}),
+            ("Harbor Island", "Basic Land — Island", "", "({T}: Add {U}.)", {"produced_mana": ["U"]}),
+            ("Recover the Ledger", "Instant", "{1}{U}", spell_text, {"keywords": ["Flashback"]}),
+            ("Spent Prism", "Artifact", "{2}", "", {}),
+            ("Harbor Skimmer", "Creature — Bird", "{1}{U}", "", {"power": "2", "toughness": "2"}),
+            ("Silent Beacon", "Enchantment", "{2}", "", {}),
+        ]
+        cards = []
+        for number, (name, type_line, mana_cost, oracle_text, fields) in enumerate(rows, start=602101):
+            blue = "{U}" in mana_cost
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                "name": name,
+                "type_line": type_line,
+                "mana_cost": mana_cost,
+                "cmc": {"": 0, "{U}": 1, "{2}": 2, "{1}{U}": 2}[mana_cost],
+                "oracle_text": oracle_text,
+                "colors": ["U"] if blue else [],
+                "color_identity": ["U"] if blue or "Island" in type_line else [],
+                "keywords": [],
+                "layout": "normal",
+                "released_at": "2026-01-01",
+                "legalities": {"commander": "legal"},
+                **fields,
+            })
+        fixture = root / "harbor-sacrifice.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "fixture_kind": "public_exact-list_card_data",
+            "source": "Original synthetic sacrifice and Flashback witnesses",
+            "cards": cards,
+            "rulings": [],
+        }), encoding="utf-8")
+        path = root / "harbor-sacrifice.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Harbor crew", [
+            DeckEntry("Harbor Archivist", 1, "commander"),
+            DeckEntry("Harbor Island", 30),
+        ], ["Harbor Archivist"])
+
+    def test_hand_and_flashback_share_typed_sacrifice_and_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.flashback import FLASHBACK_CAST_ANNOTATION, FLASHBACK_CAST_OPTION_ID
+
+        game = self.session(602_110)
+        engine = game.engine
+        spell = self.add(engine, "Recover the Ledger", zone="hand")
+        artifact = self.add(engine, "Spent Prism")
+        creature = self.add(engine, "Harbor Skimmer")
+        foreign = self.add(engine, "Spent Prism", seat="B", ref="opposing-prism")
+        wrong_type = self.add(engine, "Silent Beacon")
+        stale = self.add(engine, "Spent Prism", zone="graveyard", ref="departed-prism")
+        engine.state.config.semantic_policy = "trusted_only"
+        profile = engine.state.config.review_profile
+        program = compile_best_available_card_program(
+            self.db, self.db.lookup("Recover the Ledger"), semantic_registry=engine.semantics,
+            capability_registry=self.registry, capability_profile=profile,
+        )
+        self.assertTrue(program.trust_closure["strict_capability_ready"], program.trust_closure)
+        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
+        self.assertTrue(binding["strict_capability_ready"], binding)
+        action = self.ready(game, spell, {"U": 2, "C": 3})
+        self.checkpoint(game)
+
+        cases = (
+            ("normal", artifact, {"U": 1, "C": 1}, "graveyard"),
+            (FLASHBACK_CAST_OPTION_ID, creature, {"U": 1, "C": 2}, "exile"),
+        )
+        for mode, price, mana, destination in cases:
+            with self.subTest(mode=mode):
+                option, = action["cost_options"]
+                self.assertEqual(mode, option["id"])
+                legal = option["choice_schema"]["sacrifice_cards"]["legal_refs"]
+                expected = {artifact.ref, creature.ref} if mode == "normal" else {creature.ref}
+                self.assertEqual(expected, set(legal))
+                self.assertFalse(action.get("target_schema"))
+                command = {"action_id": action["id"], "cost_option": mode, "pay": "manual",
+                           "payment": mana, "sacrifice_cards": [price.ref]}
+                before = authoritative_state_hash(game.state)
+                journal_size = len(game.commands)
+                invalid_commands = [
+                    {**command, "sacrifice_cards": refs}
+                    for refs in ([], [foreign.ref], [wrong_type.ref], [stale.ref])
+                ]
+                invalid_commands.append({**command, "targets": [foreign.ref]})
+                for invalid in invalid_commands:
+                    rejected = game.act("pilot:A", invalid)
+                    self.assertFalse(rejected.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.assertEqual(journal_size, len(game.commands))
+
+                library_before = len(game.state.players["A"].zones["library"])
+                opponent_library_before = len(game.state.players["B"].zones["library"])
+                cast = game.act("pilot:A", command)
+                self.assertTrue(cast.ok, cast.summary)
+                self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
+                self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+                self.assertFalse(game.state.stack[-1].targets)
+                self.assertEqual(library_before, len(game.state.players["A"].zones["library"]))
+                if mode == FLASHBACK_CAST_OPTION_ID:
+                    self.assertIs(True, game.state.cards[spell.object_id].annotations[FLASHBACK_CAST_ANNOTATION])
+                    game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(destination, game.state.cards[spell.object_id].zone)
+                self.assertEqual(library_before - 1, len(game.state.players["A"].zones["library"]))
+                self.assertEqual(opponent_library_before, len(game.state.players["B"].zones["library"]))
+                if mode == "normal":
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    action, = (row for row in actions if row.get("card") == spell.ref)
+        self.replay(game, load=True)

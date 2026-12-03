@@ -88,6 +88,22 @@ def load_fixture_decks(db: CardDatabase):
     )
 
 
+def fixture_card_named(database, name):
+    '''Read an exact name from an already built, test-local card fixture.'''
+    for card in database.iter_cards():
+        if card.name.casefold() == name.casefold():
+            return card
+    raise KeyError(f"Local fixture card not found: {name}")
+
+
+def fixture_card_identified(database, oracle_id):
+    '''Read an exact Oracle identity from an already built local fixture.'''
+    for card in database.iter_cards():
+        if card.oracle_id == oracle_id:
+            return card
+    raise KeyError(f"Local fixture Oracle ID not found: {oracle_id}")
+
+
 def load_assets():
     db = CardDatabase(DB_PATH)
     mishra, zimone = load_fixture_decks(db)

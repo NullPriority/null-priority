@@ -33,7 +33,30 @@ def _damage_linked_graveyard_partition(binding, body):
             ('exile', 'cr-115-targets', FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC)), False
 
 
+_DAMAGED_PLAYER_PAID_CAST = re.compile(
+    r"You may cast target nonland permanent card (?:from|in) that player['’]s graveyard"
+    r"(?:, and mana of any type can be spent to cast that spell|"
+    r"\. Mana of any type can be spent to cast it this way)\.", re.I,
+)
+
+
+def _damage_linked_paid_graveyard_cast(binding, body):
+    from ..rules.graveyard_card_targets import damaged_player_paid_graveyard_cast_schema
+    from ..targeted_graveyard_cast_model import (
+        DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_TEMPLATE, GRAVEYARD_CAST_MECHANIC,
+        damaged_player_paid_graveyard_cast_effect,
+    )
+
+    if (body != binding.body or not _DAMAGED_PLAYER_PAID_CAST.fullmatch(" ".join(body.split()))
+            or not is_source_combat_damage_player_binding(binding.event.value, binding.event_condition)):
+        return None
+    return (DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_TEMPLATE, (damaged_player_paid_graveyard_cast_effect(),),
+            damaged_player_paid_graveyard_cast_schema(), (GRAVEYARD_CAST_MECHANIC, "cr-115-targets")), True
+
+
 def event_player_target_result(binding, body, *, compile_result):
+    if paid_cast := _damage_linked_paid_graveyard_cast(binding, body):
+        return paid_cast
     if partition := _damage_linked_graveyard_partition(binding, body):
         return partition
     if (re.fullmatch(r"exile up to two target cards from that player['’]s graveyard\.", body, re.I)

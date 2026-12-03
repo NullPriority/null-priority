@@ -6,13 +6,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "profile": "commander_review",
         "reachable": [
           "library.scry.fixed_controller"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "library.scry.fixed_controller"
         ],
@@ -43,10 +43,10 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "lost_mine",
@@ -54,7 +54,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "38d95251d8ac563182ccdcd7a99409eb55c7f1f531b306e5d2b4c1256a1c458e",
+        "semantic_hash": "976ac5eb2653fbffb9cbdd35f04a48ffabc33e3119db76cb5d74e0945ae37174",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -78,13 +78,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "e5904e057211befd4f82485795d5e89c7918c904697a893f8b5af8725653c5dc",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "cdcdb21d1e903646de8bb3ec47f287b0cc74c7e66f6890d585c5f6bf6a740e88",
         "profile": "commander_review",
         "reachable": [
           "token.creation.fixed_definition"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "token.creation.fixed_definition"
         ],
@@ -125,10 +125,10 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "e5904e057211befd4f82485795d5e89c7918c904697a893f8b5af8725653c5dc",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "cdcdb21d1e903646de8bb3ec47f287b0cc74c7e66f6890d585c5f6bf6a740e88",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "lost_mine",
@@ -136,7 +136,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "758091cf8e4f89b8d11aa06cf346dfb99aa55e6407953c44e36b24028735d7b0",
+        "semantic_hash": "7386ba72eabd4bd708072439e67aa623d7eecbf05eebf8ce89404e6f96bea999",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -160,15 +160,15 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "56431f9d761284a4432c87fe8ddc148b509931dee1bf9f6a10effeceaff787c6",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "7d044ff26ad54e0a704531da91d6e4198b840181e885dfd8bd236c2fa469667c",
         "profile": "commander_review",
         "reachable": [
           "activation.tap_untap_cost.haste",
           "mana.activated.fixed_output",
           "token.creation.fixed_definition"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "mana.activated.fixed_output",
           "token.creation.fixed_definition"
@@ -208,10 +208,10 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "56431f9d761284a4432c87fe8ddc148b509931dee1bf9f6a10effeceaff787c6",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "7d044ff26ad54e0a704531da91d6e4198b840181e885dfd8bd236c2fa469667c",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "lost_mine",
@@ -219,7 +219,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "bd6f1139fa3d4c60635293a87f33e68ba78df94545953843da0363939e2aa5ee",
+        "semantic_hash": "66f26241dbb2226eea10092f78b86eaf46c6652665acc67415e2d8e0654d42de",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -243,15 +243,15 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "4bc05c49fa3cb6f98a7a5e10f01b3deb51121e0745b510c6556365f659d0eb3a",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "5da9d5bbd6d0b5611466b487a62ad620a2269315ed189d066edca4f28efb0133",
         "profile": "commander_review",
         "reachable": [
           "counter.placement.quantity_replacement",
           "counter.producer.fixed_effect",
           "target.revalidate_resolution"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "counter.producer.fixed_effect",
           "target.revalidate_resolution"
@@ -287,10 +287,10 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "4bc05c49fa3cb6f98a7a5e10f01b3deb51121e0745b510c6556365f659d0eb3a",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "5da9d5bbd6d0b5611466b487a62ad620a2269315ed189d066edca4f28efb0133",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "lost_mine",
@@ -298,7 +298,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "e3bea70d3ed9316ddaac67d70b08897058f154357a5e3ddaf08804dbfb317584",
+        "semantic_hash": "32dbd2b4f23588ff013320b05565cfdb5484dfabc3985d32768c97c8d3740acc",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -333,13 +333,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "85358860c98ee0cde5854298709da21dc34a31cda4602e4d83101e630ffe5b97",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "311416b39766e4e94d4239d52bfcddcaeec97f3a343937182bfae89715a9cdb2",
         "profile": "commander_review",
         "reachable": [
           "life.change.effect"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "life.change.effect"
         ],
@@ -370,10 +370,10 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "85358860c98ee0cde5854298709da21dc34a31cda4602e4d83101e630ffe5b97",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "311416b39766e4e94d4239d52bfcddcaeec97f3a343937182bfae89715a9cdb2",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "lost_mine",
@@ -381,7 +381,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "d936fb60b65db6033f9462d6dcfcff7ce9322ac69d9e9753bdc51a4af1b2fab6",
+        "semantic_hash": "a0ba973e115c5520e2d2174a6fe277e0d41becbc08afd8b536f2d7fbed4f73da",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -405,8 +405,8 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "7b94c2ad63cd723774909220ba6dc9afab0b0f24b71e23573949457e157eda7a",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "5a540a348503837781c7ab1c6a0e466a607146100e8786b20bc2874289c70a69",
         "profile": "commander_review",
         "reachable": [
           "continuous.resolution.fixed_characteristics_until_end_of_turn",
@@ -418,7 +418,7 @@
           "turn.extra.fixed_after_current",
           "turn.step.static_skip"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "continuous.resolution.fixed_characteristics_until_end_of_turn",
           "continuous.resolution.fixed_target_characteristic_set",
@@ -461,10 +461,10 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "7b94c2ad63cd723774909220ba6dc9afab0b0f24b71e23573949457e157eda7a",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "5a540a348503837781c7ab1c6a0e466a607146100e8786b20bc2874289c70a69",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "lost_mine",
@@ -472,7 +472,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "8b8c63817d6cb3de45969b10119fa4ba7085cf546c47ba19fe9f010dd9f8c0db",
+        "semantic_hash": "5ef66512b941b797ea4c5c5eaad6482148b4d2d79a0655b0fb234ac46c8d69c7",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -507,13 +507,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "d9a002268dd7f7663e7be3d4e9717406e745a642692d9e5971fb1c274e69b734",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "4701a6235b095cb75aa8d5596af3b8f32582beb70749faed40fc04fb5ac32e2f",
         "profile": "commander_review",
         "reachable": [
           "zone.draw.library_to_hand"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "zone.draw.library_to_hand"
         ],
@@ -545,10 +545,10 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "d9a002268dd7f7663e7be3d4e9717406e745a642692d9e5971fb1c274e69b734",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "4701a6235b095cb75aa8d5596af3b8f32582beb70749faed40fc04fb5ac32e2f",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "lost_mine",
@@ -556,7 +556,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "a910823842b0f65379308a7361baef4c3883cc68f5e3d1c57bd7abdfef51b546",
+        "semantic_hash": "e9d3c7426dcc592954555094e9eef061bdc0d50c42845320c0aafa3fc0414aef",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -580,13 +580,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "85358860c98ee0cde5854298709da21dc34a31cda4602e4d83101e630ffe5b97",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "311416b39766e4e94d4239d52bfcddcaeec97f3a343937182bfae89715a9cdb2",
         "profile": "commander_review",
         "reachable": [
           "life.change.effect"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "life.change.effect"
         ],
@@ -617,10 +617,10 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "85358860c98ee0cde5854298709da21dc34a31cda4602e4d83101e630ffe5b97",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "311416b39766e4e94d4239d52bfcddcaeec97f3a343937182bfae89715a9cdb2",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "mad_mage",
@@ -628,7 +628,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "3cbc156dc6339c46a8bd0bacbb29e1f26b314252c6dfb0d67dfe6f6393f1c570",
+        "semantic_hash": "1e807e68981085ada55801dcfb3802ddf1c8fe9bebcdd301b3923f8f622a2538",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -652,13 +652,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "profile": "commander_review",
         "reachable": [
           "library.scry.fixed_controller"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "library.scry.fixed_controller"
         ],
@@ -689,10 +689,10 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "mad_mage",
@@ -700,7 +700,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "a64c5e9b412594127685d9c27f2dfd4356bb52023b386dfa6b5a35b80721e99e",
+        "semantic_hash": "1c21643a0090a95ed9b1ce1b9ee6437874cdf966c412eecfd95459bbb8b0df93",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -724,15 +724,15 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "56431f9d761284a4432c87fe8ddc148b509931dee1bf9f6a10effeceaff787c6",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "7d044ff26ad54e0a704531da91d6e4198b840181e885dfd8bd236c2fa469667c",
         "profile": "commander_review",
         "reachable": [
           "activation.tap_untap_cost.haste",
           "mana.activated.fixed_output",
           "token.creation.fixed_definition"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "mana.activated.fixed_output",
           "token.creation.fixed_definition"
@@ -772,10 +772,10 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "56431f9d761284a4432c87fe8ddc148b509931dee1bf9f6a10effeceaff787c6",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "7d044ff26ad54e0a704531da91d6e4198b840181e885dfd8bd236c2fa469667c",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "mad_mage",
@@ -783,7 +783,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "ea99638c1a0cfd5e6e041a7176cb7ce88f156ba86e9745fb8cf6ecfbe611cd18",
+        "semantic_hash": "7fc01cd5af1b430a8a07cc8606201a41182ef46807095debc62c081a525c5da7",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -807,8 +807,8 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "5277dd4fcd344dbac9c25ab8ab0f6e51f58e00c2a0cd8e994aa59e8c5bc81ede",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "5a363398ffd9db5d886474674441dd388421395d95c7b8a0fbf81fe80dd6b54e",
         "profile": "commander_review",
         "reachable": [
           "combat.declaration.typed_components",
@@ -819,7 +819,7 @@
           "turn.extra.fixed_after_current",
           "turn.step.static_skip"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "combat.declaration.typed_components",
           "continuous.resolution.declaration_rules_until_end_of_turn",
@@ -859,10 +859,10 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "5277dd4fcd344dbac9c25ab8ab0f6e51f58e00c2a0cd8e994aa59e8c5bc81ede",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "5a363398ffd9db5d886474674441dd388421395d95c7b8a0fbf81fe80dd6b54e",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "mad_mage",
@@ -870,7 +870,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "5fc260d7d3acbcef109039e3f0acee4094549b10105de3da68a3d5a3afbb049f",
+        "semantic_hash": "163b90c7ef37ca526a3313101d4f8e50e17b06c466808df7912e342759d3fbc4",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -905,13 +905,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "profile": "commander_review",
         "reachable": [
           "library.scry.fixed_controller"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "library.scry.fixed_controller"
         ],
@@ -942,10 +942,10 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "mad_mage",
@@ -953,7 +953,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "e8e3682bd077340cee4ab113df281422b9df47c8b59ceccf392796e0b94edf14",
+        "semantic_hash": "d3df95036e488f166e37e41176be19acec7ce392f63d8360bd3201a84d75a82b",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -977,8 +977,8 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "b44ee19bd0d71e6448ce400aa721dec2c1f7fb8b650c5bd78da5f7728ffd7d90",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "00e713a5e6141362d72f40bd4a14673a224e4fbf19e1e4d710934d22fb75d38b",
         "profile": "commander_review",
         "reachable": [
           "casting.permission.one_shot_exile_without_mana",
@@ -988,7 +988,7 @@
           "zone.exile.fixed_top_resolving_cast",
           "zone.exile.fixed_top_resolving_play"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "zone.exile.fixed_top_resolving_cast",
           "zone.exile.fixed_top_resolving_play"
@@ -1023,10 +1023,10 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "b44ee19bd0d71e6448ce400aa721dec2c1f7fb8b650c5bd78da5f7728ffd7d90",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "00e713a5e6141362d72f40bd4a14673a224e4fbf19e1e4d710934d22fb75d38b",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "mad_mage",
@@ -1034,7 +1034,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "299a979669eb8bda65d0df6193f269ad7fbfbc43dbca237c5b799b6711e56322",
+        "semantic_hash": "fb4896960d0cebc86fa7c987b913c4870f8250442bc4ed5b69b33d368a2b1fad",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -1058,13 +1058,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "e5904e057211befd4f82485795d5e89c7918c904697a893f8b5af8725653c5dc",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "cdcdb21d1e903646de8bb3ec47f287b0cc74c7e66f6890d585c5f6bf6a740e88",
         "profile": "commander_review",
         "reachable": [
           "token.creation.fixed_definition"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "token.creation.fixed_definition"
         ],
@@ -1105,10 +1105,10 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "e5904e057211befd4f82485795d5e89c7918c904697a893f8b5af8725653c5dc",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "cdcdb21d1e903646de8bb3ec47f287b0cc74c7e66f6890d585c5f6bf6a740e88",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "mad_mage",
@@ -1116,7 +1116,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "0c518c486496fa546720de4bce037558247b605200238ed4232d44eb51e8a78b",
+        "semantic_hash": "795c1e0b2b4f8447c4f9f061950b5d054f6a7837ce507da86ea0c622c28c0449",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -1140,13 +1140,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "profile": "commander_review",
         "reachable": [
           "library.scry.fixed_controller"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "library.scry.fixed_controller"
         ],
@@ -1177,10 +1177,10 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "mad_mage",
@@ -1188,7 +1188,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "495e0822f5361163f4e02d4a4eb29cd772b2fd02ea09bd7f401739d4250a870a",
+        "semantic_hash": "6e524e3a876e095767f308268c25327ff36162d59eddf143b2b945ab3e3dff89",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -1212,14 +1212,14 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "1110bce9d764ae185663c74a036084a835f8c76d8d634d19fef13dadfc5f0371",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "91c9c7533ec71582381b6edc216a3604edeef21c90faf1b84c93988ecedc6712",
         "profile": "commander_review",
         "reachable": [
           "zone.draw.library_to_hand",
           "zone.draw.revealed_result_cast"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "zone.draw.library_to_hand",
           "zone.draw.revealed_result_cast"
@@ -1255,10 +1255,10 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "1110bce9d764ae185663c74a036084a835f8c76d8d634d19fef13dadfc5f0371",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "91c9c7533ec71582381b6edc216a3604edeef21c90faf1b84c93988ecedc6712",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "mad_mage",
@@ -1266,7 +1266,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "c8f293761bbe831e0448a94c9d539144b1f70dfe6eb1f6be07b9db618dd5b69b",
+        "semantic_hash": "2724b503b55655d5ae57da8e893a7da938a645e9fe352259b251028011638a49",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -1290,13 +1290,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "85358860c98ee0cde5854298709da21dc34a31cda4602e4d83101e630ffe5b97",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "311416b39766e4e94d4239d52bfcddcaeec97f3a343937182bfae89715a9cdb2",
         "profile": "commander_review",
         "reachable": [
           "life.change.effect"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "life.change.effect"
         ],
@@ -1328,10 +1328,10 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "85358860c98ee0cde5854298709da21dc34a31cda4602e4d83101e630ffe5b97",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "311416b39766e4e94d4239d52bfcddcaeec97f3a343937182bfae89715a9cdb2",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "tomb",
@@ -1339,7 +1339,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "71ebabef8aebdab71a4b3bed96512fd2ec0f6dd75b2185dd3597d811e9c1aca9",
+        "semantic_hash": "8eddbf57d49398e4b8dba3d3a1e0427823bf669f0740573cd5c384194928226c",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1363,8 +1363,8 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "ed73dbe3846e12ae0ad0bc3ff3c48818cb67e73eb8f1d03e43ebedf89a60de45",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "1796846a960e8085316d1ddcb8d1fddfb9efc17a7a81455591e82ee7f82adf18",
         "profile": "commander_review",
         "reachable": [
           "choice.affected_player.fixed_discard",
@@ -1372,7 +1372,7 @@
           "life.change.effect",
           "zone.change.destination_replacement"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "choice.affected_player.fixed_discard",
           "choice.apnap.optional_object_payment_or_life_loss",
@@ -1434,10 +1434,10 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "ed73dbe3846e12ae0ad0bc3ff3c48818cb67e73eb8f1d03e43ebedf89a60de45",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "1796846a960e8085316d1ddcb8d1fddfb9efc17a7a81455591e82ee7f82adf18",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "tomb",
@@ -1445,7 +1445,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "97f33a309053226207836382051d355db58c30af94192c40c517ce95814d1392",
+        "semantic_hash": "56816b9cb6638db03d2c2fa5a26cea2a744854a16f36708b149677c1835c9fa1",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1469,8 +1469,8 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "0da34c97223ec2307ffa5605ed9db3a2ab3232e7e2a9bd0c9e806cda3158d87c",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "afa85c03e63826140c2900bdf4292f262c0b77b66247262ec07c26aef6f2d8e5",
         "profile": "commander_review",
         "reachable": [
           "choice.affected_player.fixed_sacrifice",
@@ -1478,7 +1478,7 @@
           "life.change.effect",
           "zone.change.destination_replacement"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "choice.affected_player.fixed_sacrifice",
           "choice.apnap.optional_object_payment_or_life_loss",
@@ -1543,10 +1543,10 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "0da34c97223ec2307ffa5605ed9db3a2ab3232e7e2a9bd0c9e806cda3158d87c",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "afa85c03e63826140c2900bdf4292f262c0b77b66247262ec07c26aef6f2d8e5",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "tomb",
@@ -1554,7 +1554,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "95354c935a512dc576b25ffed465f61694c4245b330fcdda64831db868cbb49e",
+        "semantic_hash": "70a6875c259a06fc82d410aa2c26091c3ffb086687f46d2297ae56e4e306fb0b",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1578,8 +1578,8 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "9e8d839478ea01ee2c48f8ef07ea4b5dc61d9b2f74ae45f97047e65f38e11b4b",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "ab05ee7973279a45802bed9c0f4be4b7ae0fd7bae2c715834a31f98d19b1a027",
         "profile": "commander_review",
         "reachable": [
           "choice.affected_player.fixed_controller_discard",
@@ -1588,7 +1588,7 @@
           "choice.permanent.distinct_sacrifice_roles",
           "zone.change.destination_replacement"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "choice.affected_player.fixed_controller_discard",
           "choice.affected_player.fixed_discard",
@@ -1669,10 +1669,10 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "9e8d839478ea01ee2c48f8ef07ea4b5dc61d9b2f74ae45f97047e65f38e11b4b",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "ab05ee7973279a45802bed9c0f4be4b7ae0fd7bae2c715834a31f98d19b1a027",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "tomb",
@@ -1680,7 +1680,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "d7aa0a9a5ac7044e6abcb33e5553ca4097c3af34426f1afdeccb597f804fb327",
+        "semantic_hash": "4c5f1b1636027f403f5e5fc2be6ec072879cf00a68aea72bbb3c149da5f37ab6",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1704,8 +1704,8 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "296c3f56d413bbb3ca4715229cef84f77325241a1e8769bbc976ade68729809b",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "930844bb71482499c897e3909fc1d74ca420decf8e4a418adaccf8dcfcc40799",
         "profile": "commander_review",
         "reachable": [
           "combat.damage.assignment.canonical",
@@ -1715,7 +1715,7 @@
           "damage.result.deathtouch",
           "token.creation.fixed_definition"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "combat.damage.assignment.deathtouch",
           "damage.result.deathtouch",
@@ -1766,10 +1766,10 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "296c3f56d413bbb3ca4715229cef84f77325241a1e8769bbc976ade68729809b",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "930844bb71482499c897e3909fc1d74ca420decf8e4a418adaccf8dcfcc40799",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "tomb",
@@ -1777,7 +1777,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "42e1f5391a2b0695df109c1b8f8987e50e0074c2f124a7cf5b19596a7a445e14",
+        "semantic_hash": "b767c166b916c2263b90cab74d0254557fb5fca8a2176d88f43ebdd7c91aa64c",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1801,15 +1801,15 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "7c8de7e71962e25486f76a4a87966467ff759a6ff7edefbed802a5bd9b6b39fe",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "05515eb84f87d33e579c64902a697ee05dd3b6e9a8ab85c16741b4616df4a526",
         "profile": "commander_review",
         "reachable": [
           "library.search.fixed_type_to_hand",
           "variant.commander.zone_return",
           "zone.change.destination_replacement"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "library.search.fixed_type_to_hand"
         ],
@@ -1854,10 +1854,10 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "7c8de7e71962e25486f76a4a87966467ff759a6ff7edefbed802a5bd9b6b39fe",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "05515eb84f87d33e579c64902a697ee05dd3b6e9a8ab85c16741b4616df4a526",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "undercity",
@@ -1865,7 +1865,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "3aabdf464684818ced14649f5d6a98e8cbde0c6c9c73bebc4e99ca5a0d4031ac",
+        "semantic_hash": "9acf8e52440714fbd7f6db3cf941187485d96968a0decc41856e2cba69bdf13f",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -1889,15 +1889,15 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "4bc05c49fa3cb6f98a7a5e10f01b3deb51121e0745b510c6556365f659d0eb3a",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "5da9d5bbd6d0b5611466b487a62ad620a2269315ed189d066edca4f28efb0133",
         "profile": "commander_review",
         "reachable": [
           "counter.placement.quantity_replacement",
           "counter.producer.fixed_effect",
           "target.revalidate_resolution"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "counter.producer.fixed_effect",
           "target.revalidate_resolution"
@@ -1933,10 +1933,10 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "4bc05c49fa3cb6f98a7a5e10f01b3deb51121e0745b510c6556365f659d0eb3a",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "5da9d5bbd6d0b5611466b487a62ad620a2269315ed189d066edca4f28efb0133",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "undercity",
@@ -1944,7 +1944,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "5f99258a62fc878b8511f83436cccf1673679128b3f3f29cdca659c16c5e6659",
+        "semantic_hash": "cae94055c0a8060fa5af02a1edea659078996f8e030f2d557fec5b44215f7f42",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -1979,13 +1979,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "profile": "commander_review",
         "reachable": [
           "library.scry.fixed_controller"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "library.scry.fixed_controller"
         ],
@@ -2016,10 +2016,10 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "2dd0166944b42994c5c1781a17aa9fc15bcfa9ea320daa6297421007fe0555ed",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "cd7186915f161d964a23f5fa17132caa69e0e58eeaf2c1bb5608352f7b4be93e",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "undercity",
@@ -2027,7 +2027,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "af15b384abc89fdf2b7611fce46f6820b8e931e421a7bd5e5fd51ae53dfa441c",
+        "semantic_hash": "1f3dcaf47a727646543cb73e31adb876d892b0df57cc468b06dfe824ef8a817c",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2051,14 +2051,14 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "05c541ff47aaec728b43e1043f84531ffe97a993fb571e0ec41bdbdad96259d2",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "79a7d7b9480c3be577a1a362795d6497b31365bdbf311c7db2fd1e551a9feb6e",
         "profile": "commander_review",
         "reachable": [
           "life.change.effect",
           "target.revalidate_resolution"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "life.change.effect",
           "target.revalidate_resolution"
@@ -2092,10 +2092,10 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "05c541ff47aaec728b43e1043f84531ffe97a993fb571e0ec41bdbdad96259d2",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "79a7d7b9480c3be577a1a362795d6497b31365bdbf311c7db2fd1e551a9feb6e",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "undercity",
@@ -2103,7 +2103,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "b6b2b68c126b087842ac33661e33b207d5ba0225b52a5c0cde3359cfce27081e",
+        "semantic_hash": "33542f31751ad28500e079e42fb7930837931e2ce33ae92cf9a7469dced641cf",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2136,8 +2136,8 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "a45faa75a19943569cd74deeceafd87f86ff62a20a9b14c349160d56ebab127f",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "5d453279fa124012621419355151acd3b04216b5485f2326965d2f8102517994",
         "profile": "commander_review",
         "reachable": [
           "combat.declaration.typed_components",
@@ -2145,7 +2145,7 @@
           "combat.goad.prohibition.controller_creatures",
           "target.revalidate_resolution"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "combat.goad.fixed_instruction",
           "target.revalidate_resolution"
@@ -2178,10 +2178,10 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "a45faa75a19943569cd74deeceafd87f86ff62a20a9b14c349160d56ebab127f",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "5d453279fa124012621419355151acd3b04216b5485f2326965d2f8102517994",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "undercity",
@@ -2189,7 +2189,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "4fde4db07bd6914378ec12b636a7870a1bae9302b23ca73bb180b4f044da3e06",
+        "semantic_hash": "6a51834c6a0fc84733b3ff19ca04ca6ef6e6b296e0e26403ace7dbe2bda1ecf0",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2224,15 +2224,15 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "56431f9d761284a4432c87fe8ddc148b509931dee1bf9f6a10effeceaff787c6",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "7d044ff26ad54e0a704531da91d6e4198b840181e885dfd8bd236c2fa469667c",
         "profile": "commander_review",
         "reachable": [
           "activation.tap_untap_cost.haste",
           "mana.activated.fixed_output",
           "token.creation.fixed_definition"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "mana.activated.fixed_output",
           "token.creation.fixed_definition"
@@ -2272,10 +2272,10 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "56431f9d761284a4432c87fe8ddc148b509931dee1bf9f6a10effeceaff787c6",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "7d044ff26ad54e0a704531da91d6e4198b840181e885dfd8bd236c2fa469667c",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "undercity",
@@ -2283,7 +2283,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "da9af7a281f7b2da8a5218f98b531e017764009ae1d400fd8a99f0fe12ec4c5a",
+        "semantic_hash": "31722213fa9d3caa28509f14143fdc88bfcbb01db3b104a42a829003af357f38",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2307,13 +2307,13 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "d9a002268dd7f7663e7be3d4e9717406e745a642692d9e5971fb1c274e69b734",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "4701a6235b095cb75aa8d5596af3b8f32582beb70749faed40fc04fb5ac32e2f",
         "profile": "commander_review",
         "reachable": [
           "zone.draw.library_to_hand"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "zone.draw.library_to_hand"
         ],
@@ -2345,10 +2345,10 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "d9a002268dd7f7663e7be3d4e9717406e745a642692d9e5971fb1c274e69b734",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "4701a6235b095cb75aa8d5596af3b8f32582beb70749faed40fc04fb5ac32e2f",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "undercity",
@@ -2356,7 +2356,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "76996b768a6a83a78097c272ca1376c932568a795a1250a9463200875813876d",
+        "semantic_hash": "df289b1232fd216ca244cc2d0a213ea611598fb6ae8433b7f8eb01c4398e8cff",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2380,14 +2380,14 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "779ee49c943ff4e31209db8ebc7de3277d703d89eb14f0f7c0b4187a053526c4",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "94749077a80bad97ef1d5a5a1e5937bf6016ff074d7e845b9302623b0a94196c",
         "profile": "commander_review",
         "reachable": [
           "combat.block.menace",
           "token.creation.fixed_definition"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "combat.block.menace",
           "token.creation.fixed_definition"
@@ -2434,10 +2434,10 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "779ee49c943ff4e31209db8ebc7de3277d703d89eb14f0f7c0b4187a053526c4",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "94749077a80bad97ef1d5a5a1e5937bf6016ff074d7e845b9302623b0a94196c",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "undercity",
@@ -2445,7 +2445,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "26001b2be80ba7e9a55ccb2614cc2abc2e387daab0e3b54dcae6cb492b56ad4b",
+        "semantic_hash": "f89b920e3aaf8f5bb95b246057f5c408d04e6f01f4544e50ecb6f55c0af01644",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2469,8 +2469,8 @@
       "active_zone": "command",
       "capability_closure": {
         "blockers": [],
-        "evidence_fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
-        "fingerprint": "7a87fddb8c1a68eacf82d3bc89e8e41724d1dabf289a075af5d33f949ea700d1",
+        "evidence_fingerprint": "230a0f76b0e10e2e273f88b75f1f7743963b14bce3269243458106899ef895e6",
+        "fingerprint": "f80c723ec9436938c5f7e84f1331f9e2f90d1eed9fccf5b9615ce575e54cd595",
         "profile": "commander_review",
         "reachable": [
           "continuous.resolution.until_controller_next_turn",
@@ -2489,7 +2489,7 @@
           "turn.step.static_skip",
           "zone.change.destination_replacement"
         ],
-        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "requested": [
           "continuous.resolution.until_controller_next_turn",
           "counter.producer.effect_entry",
@@ -2572,10 +2572,10 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1242",
-        "capability_closure_fingerprint": "7a87fddb8c1a68eacf82d3bc89e8e41724d1dabf289a075af5d33f949ea700d1",
+        "authored_by": "oracle-ir-v1238",
+        "capability_closure_fingerprint": "f80c723ec9436938c5f7e84f1331f9e2f90d1eed9fccf5b9615ce575e54cd595",
         "capability_profile": "commander_review",
-        "capability_registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
+        "capability_registry_fingerprint": "014494b9bdbc9a6d1a6fd7213cad6edc1a3dc04a6f30d031fbe4468772c05ad2",
         "dependency_trust": "capability_closure_verified",
         "dungeon_room": {
           "dungeon": "undercity",
@@ -2583,7 +2583,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "51f5db8e66bcefdd1c9608eb94a674685f4fb40a05aac053fdcbeea284cb52aa",
+        "semantic_hash": "601d2fd1cd90c6586d7dbcd502b412ca1d3fa448cf9da3f0dd4dcb140adebae9",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {

@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import replace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -214,3 +215,236 @@ class EquippedModalStatsTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.rules.activation.commit._activation_attachment_effects", side_effect=only_legacy_top_level):
             with self.assertRaises(KeyError):
                 self.play_pump(98121614, attached=False)
+
+
+class EnchantedResolutionStatChoiceTests(InheritedNativeFixture, unittest.TestCase):
+    register_fixture_cards_on_add = False
+    profile = "commander_review"
+    captain = "Cinderwick Steward"
+    land = "Cinderwick Terrace"
+    aura = "Cinderwick Seasoning"
+    bearer = "Cinderwick Lamplighter"
+    seize = "Cinderwick Custody"
+    destroy = "Cinderwick Dismantling"
+    recall = "Cinderwick Recall"
+    capability = "continuous.resolution.enchanted_stat_choice"
+    rules = "Enchant creature\n{2}: Enchanted creature gets +2/-1 or -1/+2 until end of turn."
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        cls.temporary = TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        definitions = (
+            (cls.captain, "Legendary Creature — Advisor", "", "1", "3"),
+            (cls.land, "Basic Land — Plains", "", None, None),
+            (cls.aura, "Enchantment — Aura", cls.rules, None, None),
+            (cls.bearer, "Creature — Citizen", "Flash", "4", "4"),
+            (cls.seize, "Instant", "", None, None),
+            (cls.destroy, "Instant", "", None, None),
+            (cls.recall, "Instant", "", None, None),
+        )
+        cards = [{
+            "oracle_id": f"b0163601-a4b4-4428-ba35-a13ab181ed0{index}",
+            "name": name, "type_line": kind, "mana_cost": "" if name == cls.land else "{1}",
+            "cmc": 0 if name == cls.land else 1, "oracle_text": text, "layout": "normal",
+            "colors": [], "color_identity": ["W"], "legalities": {"commander": "legal"},
+            **({"power": power, "toughness": toughness} if power is not None else {}),
+            **({"keywords": ["Flash"]} if name == cls.bearer else {}),
+            **({"keywords": ["Enchant"]} if name == cls.aura else {}),
+        } for index, (name, kind, text, power, toughness) in enumerate(definitions)]
+        fixture = root / "cinderwick-stats.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = root / "cinderwick-stats.sqlite3"
+        build_fixture_database(fixture, path)
+        cls.db = CardDatabase(path)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        if not any(row["id"] == cls.capability for row in raw["capabilities"]):
+            donor = next(row for row in raw["capabilities"] if row["id"] == ATTACHMENT_INFORMATION_CAPABILITY)
+            raw["capabilities"].append({**donor, "id": cls.capability})
+        cls.registry = CapabilityRegistry(raw)
+        cls.registry.mark_evidence_verified("0" * 64)
+        cls.deck = DeckDefinition("Synthetic Cinderwick", [
+            DeckEntry(cls.captain, 1, "commander"), DeckEntry(cls.land, 30),
+        ], [cls.captain])
+
+    def _program(self, game=None):
+        report, semantics = register_card(self.db, self.registry, self.aura)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        card = self.db.lookup(self.aura, fuzzy=False)
+        program, = semantics.programs_for_oracle(card.oracle_id, event="activate")
+        self.assertIn(self.capability, program.capability_dependencies)
+        if game is not None:
+            for ability in semantics.programs_for_oracle(card.oracle_id):
+                game.engine.semantics.put(ability)
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(ability))
+        return program
+
+    def _ordinary_responses(self, game):
+        from quorune.semantics import SemanticProgram
+
+        for name, effects in (
+            (self.seize, [{"op": "gain_control", "card": "$target.0", "controller": "$controller",
+                           "duration": "until_end_of_turn", "source": "$source"}]),
+            (self.destroy, [{"op": "destroy", "card": "$target.0"}]),
+            (self.recall, [{"op": "bounce", "card": "$target.0"}]),
+        ):
+            card = self.db.lookup(name, fuzzy=False)
+            game.engine.semantics.put(SemanticProgram(
+                key=f"{card.oracle_id}:spell:front", label=f"Synthetic {name}",
+                oracle_id=card.oracle_id, ability_id="spell:front", effects=effects,
+                target_schema={"zones": ["battlefield"], "categories": ["permanent"], "count": 1},
+            ))
+
+    def _current(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def _stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+
+    def _scene(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, self.aura, zone="hand")
+        body = self.add(game.engine, self.bearer, seat="B", ref="cinderwick-bearer")
+        other = self.add(game.engine, self.bearer, ref="cinderwick-neighbor")
+        hidden = self.add(game.engine, self.bearer, seat="D", zone="hand", ref="cinderwick-private")
+        program = self._program(game)
+        self._ordinary_responses(game)
+        self.prepare(game, mana={"C": 3})
+        game.state.players["B"].mana_pool["C"] = 1
+        game.state.players["C"].mana_pool["C"] = 2
+        return game, program, source, body, other, hidden
+
+    def _announce(self, game, program, source, body):
+        self.cast(game, "A", source, [body.ref])
+        self.resolve_top(game)
+        self.assertEqual(body.object_id, self._current(game, source).attached_to)
+        self.assertEqual(("A", "B"), (self._current(game, source).controller, self._current(game, body).controller))
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (action for action in actions if action["id"].startswith("activate:" + source.ref + ":"))
+        schema = offer.get("target_schema") or {}
+        self.assertFalse(schema.get("legal_modes"))
+        self.assertFalse(schema.get("legal_refs"))
+        command = {"action_id": offer["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        item, = game.state.stack
+        self.assertEqual((program.key, "A", "activated_ability"), (item.semantic_key, item.controller, item.kind))
+        self.assertFalse(item.targets)
+        self.assertFalse(item.modes)
+        self.assertEqual(1, item.context[ATTACHMENT_INFORMATION_VERSION])
+        self.assertEqual(body.logical_object_id,
+                         item.context["source_attachment_snapshot"]["attached_object"]["logical_object_id"])
+        self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))
+        self.assertEqual((4, 4), self._stats(game, body))
+
+    def _activate_and_choose(self, game, choice, hidden, *, mutation_bearer=None):
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        packet = game.packet("pilot:A", full=True)
+        choice_menu, = packet["decision"]["legal_actions"]
+        schema = choice_menu["choice_schema"]
+        self.assertEqual("choice", schema["field"])
+        self.assertEqual(["first", "second"], schema["legal_values"])
+        self.assertTrue(hidden.ref not in json.dumps(packet), "unrelated hidden hand card appears in chooser packet")
+        for seat in "BCD":
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+        answer = {"action_id": "choose", "choice": choice}
+        before = authoritative_state_hash(game.state)
+        for seat, command in (("B", answer), ("C", answer), ("A", {**answer, "choice": "unoffered"})):
+            self.assertFalse(game.act("pilot:" + seat, command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        normal = self.replay(game, load=True)
+        if mutation_bearer is not None:
+            from quorune.rules.attached_stat_choice import AttachedStatChoice
+
+            original = AttachedStatChoice.result
+
+            def wrong_branch(subject, selected, card):
+                if selected == "first" and isinstance(card, str):
+                    selected = "second"
+                return original(subject, selected, card)
+
+            with patch.object(AttachedStatChoice, "result", new=wrong_branch):
+                changed = game.act("pilot:A", answer)
+            self.assertTrue(changed.ok, changed.summary)
+            self.assertEqual((3, 6), self._stats(game, mutation_bearer))
+        result = normal.act("pilot:A", answer)
+        self.assertTrue(result.ok, result.summary)
+        return normal
+
+    def test_paid_aura_choice_preserves_the_activating_controller_and_applies_one_branch(self):
+        for index, (reply_name, branch, expected) in enumerate((
+            (self.seize, "first", (6, 3)), (self.destroy, "second", (3, 6)),
+        )):
+            with self.subTest(branch=branch):
+                game, program, source, body, other, hidden = self._scene(21032601 + index)
+                reply = self.add(game.engine, reply_name, seat="C", zone="hand")
+                self.checkpoint(game)
+                self._announce(game, program, source, body)
+                self.cast(game, "C", reply, [source.ref])
+                self.resolve_top(game)
+                live = self._current(game, source)
+                if reply_name == self.seize:
+                    self.assertEqual(("battlefield", "C"), (live.zone, live.controller))
+                else:
+                    self.assertEqual("graveyard", live.zone)
+                self.assertEqual((4, 4), self._stats(game, body))
+                game = self._activate_and_choose(
+                    game, branch, hidden, mutation_bearer=body if branch == "first" else None,
+                )
+                self.assertEqual(expected, self._stats(game, body))
+                self.assertEqual((4, 4), self._stats(game, other))
+                turn = game.state.turn_sequence
+                self.until(game, lambda current: current.state.turn_sequence > turn)
+                self.assertEqual((4, 4), self._stats(game, body))
+                self.replay(game, load=True)
+
+    def test_stale_bearer_reentry_creates_no_resolution_choice(self):
+        game, program, source, body, other, _hidden = self._scene(21032603)
+        destroy = self.add(game.engine, self.destroy, seat="C", zone="hand")
+        recall = self.add(game.engine, self.recall, seat="C", zone="hand")
+        self.checkpoint(game)
+        self._announce(game, program, source, body)
+        original_bearer = self._current(game, body).logical_object_id
+        self.cast(game, "C", destroy, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self._current(game, source).zone)
+        self.cast(game, "C", recall, [body.ref])
+        self.resolve_top(game)
+        self.cast(game, "B", body)
+        self.resolve_top(game)
+        self.assertNotEqual(original_bearer, self._current(game, body).logical_object_id)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 4), self._stats(game, body))
+        self.assertEqual((4, 4), self._stats(game, other))
+        self.replay(game, load=True)
+
+    def test_resolution_choice_requires_exact_scope_and_pair(self):
+        program = self._program()
+        self.assertIsNone(program.target_schema)
+        effect, = program.effects
+        self.assertEqual("choose_option", effect["op"])
+        for changed in (
+            replace(program, event="permanent.enter", handlers=[]),
+            replace(program, target_schema={"zones": ["battlefield"], "categories": ["permanent"], "count": 1}),
+            replace(program, effects=[effect, effect]),
+            replace(program, effects=[{**dict(effect), "extra": True}]),
+            replace(program, effects=[{**dict(effect), "attached_stat_choice": {
+                "schema_version": True, "stat_pairs": [[2, -1], [-1, 2]],
+            }}]),
+            replace(program, effects=[{**dict(effect), "attached_stat_choice": {
+                "schema_version": 1, "stat_pairs": [[2, -1], [2, -1]],
+            }}]),
+        ):
+            with self.subTest(event=changed.event, targets=changed.target_schema, count=len(changed.effects)):
+                report = bind_semantic_program_runtime(
+                    changed, capability_registry=self.registry, profile=self.profile,
+                )
+                self.assertFalse(report["strict"])

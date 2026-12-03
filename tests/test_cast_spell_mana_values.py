@@ -1,5 +1,7 @@
 """Cast spell mana value includes X and survives payment changes and departure."""
 
+from common import fixture_card_named
+
 from copy import deepcopy
 from dataclasses import replace
 import json,math,tempfile,unittest
@@ -216,3 +218,210 @@ class CastSpellManaValueNativeTests(unittest.TestCase):
         for seat in 'CD':self.assertEqual(life[seat],session.state.players[seat].life)
         for seat in 'ABC':self.assertNotIn(private,json.dumps(session.packet('pilot:'+seat,full=True)))
         self.replay(session,load=True)
+
+
+_ORDINAL_HIT_PROFILE = "commander_review"
+_ORDINAL_HIT_SEATS = ["A", "B", "C"]
+_ORDINAL_HIT_SOURCE = "Copperwatch Orator"
+_ORDINAL_HIT_POSITIVE = "Verdant Count"
+_ORDINAL_HIT_LATER = "Tandem Drizzle"
+_ORDINAL_HIT_ZERO = "Lake Shimmer"
+_ORDINAL_HIT_BODY = (
+    "Whenever a player casts their first spell each turn, choose a target player other than the caster. "
+    "This creature deals damage equal to the mana value of that spell to the selected player."
+)
+
+
+def _ordinal_hit_database(folder):
+    from quorune.carddb import CardDatabase
+    from scripts.build_test_database import build_fixture_database
+
+    specs = [
+        (_ORDINAL_HIT_SOURCE, "Creature — Artificer", "{2}", 2, _ORDINAL_HIT_BODY, {"power":"2","toughness":"3"}),
+        (_ORDINAL_HIT_POSITIVE, "Sorcery", "{2}{G}", 3, "You gain 1 life.", {}),
+        (_ORDINAL_HIT_LATER, "Sorcery", "{1}", 1, "You gain 2 life.", {}),
+        (_ORDINAL_HIT_ZERO, "Sorcery", "{0}", 0, "You gain 1 life.", {}),
+    ]
+    source = folder / "original-first-cast.json"
+    source.write_text(json.dumps({"schema_version":1,"rulings":[],"cards":[
+        {"oracle_id":f"67b4c52c-c604-4e16-a5fa-6ea933cfee{n:02}", "name":name, "type_line":types,
+         "mana_cost":mana, "cmc":mv, "oracle_text":text, "layout":"normal",
+         "legalities":{"commander":"legal"}, **extra}
+        for n,(name,types,mana,mv,text,extra) in enumerate(specs,1)]
+    }),encoding="utf-8")
+    dbfile=folder/"original-first-cast.sqlite3"
+    build_fixture_database(source,dbfile)
+    return CardDatabase(dbfile)
+
+
+def _ordinal_hit_session(db,registry,first,case):
+    from quorune.card_programs.adapters import compile_card_program
+    from quorune.card_programs.binding import bind_card_program_runtime
+    from quorune.compiler.program_generation import register_generated_programs
+    from quorune.engine import CommanderEngine
+    from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+    from quorune.oracle_ir import compile_oracle_card
+    from quorune.record import checkpoint_envelope
+    from quorune.semantics import SemanticRegistry
+    from quorune.session import CommanderSession, _state_projector
+
+    record=fixture_card_named(db, _ORDINAL_HIT_SOURCE)
+    ir=compile_oracle_card(record,capability_registry=registry,capability_profile=_ORDINAL_HIT_PROFILE)
+    assert ir.status=="exact",[(r.kind,r.reason,r.blockers) for r in ir.material_residuals]
+    program=compile_card_program(db,record,capability_registry=registry,capability_profile=_ORDINAL_HIT_PROFILE,trust_level="trusted")
+    bound=bind_card_program_runtime(program,capability_registry=registry,profile=_ORDINAL_HIT_PROFILE)
+    assert bound["strict_capability_ready"],bound["blockers"]
+    semantics=SemanticRegistry(include_builtin_packs=False)
+    register_generated_programs(db,semantics,tuple(db.iter_cards()),trust_level="provisional",
+        capability_registry=registry,capability_profile=_ORDINAL_HIT_PROFILE,promote_exact_runtime_handlers=True,
+        promote_exact_trigger_programs=True,promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
+    state=GameState(game_id="copperwatch-"+case,config=GameConfig(auto_draw=False,auto_pass_empty_priority=False),
+        players={seat:PlayerState(seat,seat) for seat in _ORDINAL_HIT_SEATS},cards={},deck_names={},commander_oracle_ids={},
+        turn_order=_ORDINAL_HIT_SEATS,turn_sequence=4,last_normal_turn_player="B",active_player="B",
+        current_turn=TurnEntry("copperwatch-four","B",False),started=True,phase="precombat_main",step="main")
+    engine=CommanderEngine(db,state,semantics)
+
+    fixture_cards = {record.name: record for record in db.iter_cards()}
+
+    def seed(name,ref,owner,zone):
+        row=fixture_cards[name]
+        card=CardInstance(object_id=ref+":object",ref=ref,oracle_id=row.oracle_id,printed_name=row.name,
+            owner=owner,controller=owner,zone=zone,zone_timestamp=engine._next_zone_timestamp(),
+            acquired_control_turn_count=-1,known_to=_ORDINAL_HIT_SEATS if zone=="battlefield" else [owner],
+            revealed_to=_ORDINAL_HIT_SEATS if zone=="battlefield" else [])
+        state.cards[card.object_id]=card
+        state.players[owner].zones[zone].append(card.object_id)
+        return card
+
+    watcher=seed(_ORDINAL_HIT_SOURCE,"copperwatch-origin","A","battlefield")
+    first=seed(first,"copperwatch-first","B","hand")
+    second=seed(_ORDINAL_HIT_LATER,"copperwatch-second","B","hand")
+    state.players["B"].mana_pool.update({"C":2,"G":2})
+    engine._grant_priority("B")
+    engine.pump()
+    return CommanderSession(db,engine,_state_projector(db,engine),initial_checkpoint=checkpoint_envelope(state)),watcher,first,second
+
+
+def _ordinal_hit_act(session,actor,command):
+    result=session.act("pilot:"+actor,command)
+    assert result.ok,(actor,command,result.summary)
+
+
+def _ordinal_hit_deny(session,actor,command):
+    from quorune.record import authoritative_state_hash
+
+    initial=authoritative_state_hash(session.state)
+    assert not session.act("pilot:"+actor,command).ok
+    assert initial==authoritative_state_hash(session.state)
+
+
+def _ordinal_hit_cast(session,card):
+    actions=session.packet("pilot:B",full=True)["decision"]["ctx"]["legal"]["actions"]
+    action,=(row["id"] for row in actions if row.get("card")==card.ref)
+    _ordinal_hit_act(session,"B",{"action_id":action,"pay":"auto"})
+
+
+def _ordinal_hit_settle(session):
+    for _ in range(20):
+        if not session.state.stack:return
+        pending=session.state.pending_decision
+        assert pending.kind=="priority",pending.kind
+        principal,=session.pending_principals()
+        _ordinal_hit_act(session,principal.removeprefix("pilot:"),{"action_id":"pass"})
+    raise AssertionError("Original stack did not resolve")
+
+
+def _ordinal_hit_run(folder,db,registry,first,selected,case):
+    from dataclasses import replace
+
+    from quorune.record import authoritative_state_hash, replay_record
+    from quorune.rules.first_cast_other_player_damage import bind_first_cast_damage
+
+    session,source,spell,second=_ordinal_hit_session(db,registry,first,case)
+    life={seat:session.state.players[seat].life for seat in _ORDINAL_HIT_SEATS}
+    _ordinal_hit_cast(session,spell)
+    offered=session.state.pending_decision
+    assert offered.kind=="semantic.target" and offered.actors==["A"],(offered.kind,offered.actors)
+    schema=session.packet("pilot:A",full=True)["decision"]["ctx"]["target_schema"]
+    assert schema["exclude_player_seat"]=="B",schema
+    assert session.packet("pilot:B",full=True)["decision"] is None
+    assert session.packet("pilot:C",full=True)["decision"] is None
+    _ordinal_hit_deny(session,"A",{"action_id":"choose","targets":["B"]})
+    _ordinal_hit_deny(session,"B",{"action_id":"choose","targets":[selected]})
+    _ordinal_hit_deny(session,"C",{"action_id":"choose","targets":[selected]})
+    _ordinal_hit_act(session,"A",{"action_id":"choose","targets":[selected]})
+    trigger,=(item for item in session.state.stack if item.kind=="triggered_ability")
+    assert trigger.controller=="A" and trigger.source_object_id==source.object_id and trigger.targets==[selected]
+    assert trigger.context["controller"]=="B" and trigger.context["caster_spell_number"]==1
+    marked=session.engine.semantics.get(trigger.semantic_key).effects[0]
+    for forged in (
+        replace(trigger,targets=["B"]),
+        replace(trigger,context={**trigger.context,"caster_spell_number":True}),
+        replace(trigger,context={**trigger.context,"controller":"C"}),
+    ):
+        try:
+            bind_first_cast_damage(session.engine,forged,marked)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Forged caster or target survived the scoped binder")
+    _ordinal_hit_settle(session)
+    expected=0 if first==_ORDINAL_HIT_ZERO else 3
+    assert session.state.players[selected].life==life[selected]-expected
+    assert session.state.players["B"].life==life["B"]+1
+    unselected, = {"A", "C"} - {selected}
+    assert session.state.players[unselected].life == life[unselected]
+    damage_events=[event for event in session.state.events if event.code in ("life.damage","damage","damage.deal")]
+    if expected==0:
+        assert not damage_events
+    _ordinal_hit_cast(session,second)
+    assert not any(item.kind=="triggered_ability" for item in session.state.stack)
+    _ordinal_hit_settle(session)
+    assert session.state.players["B"].life==life["B"]+3
+    tape=folder/("record-"+case)
+    session.save(tape,include_review=False)
+    replay=replay_record(tape,db,verify=True)
+    assert replay["ok"] and replay["final_state_hash"]==authoritative_state_hash(session.state),replay
+    return {"case":case,"chosen":selected,"committed_caster":"B","damage":expected,"nonfirst_suppressed":True,"replay":replay}
+
+
+class OriginalFirstCastOtherPlayerDamageTests(unittest.TestCase):
+    def test_original_first_cast_excludes_caster_and_allows_trigger_controller_with_replay(self):
+        from tempfile import TemporaryDirectory
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with _ordinal_hit_database(folder) as db:
+                result = _ordinal_hit_run(folder, db, load_default_capability_registry(),
+                                          _ORDINAL_HIT_POSITIVE, "A", "source-controller-is-legal")
+        self.assertEqual(3, result["damage"])
+        self.assertTrue(result["replay"]["ok"])
+
+    def test_original_zero_cast_nested_wrong_scope_and_nonfirst_cast_stay_closed(self):
+        from tempfile import TemporaryDirectory
+
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.rules.first_cast_other_player_damage import (
+            first_cast_damage_program_dependencies, target_schema,
+        )
+        from quorune.semantics import SemanticProgram
+
+        conventional = {key: value for key, value in target_schema().items() if key != "exclude_player_seat"}
+        effect = {"op": "damage", "source": "$source", "target": "$target.0", "amount": 2}
+        independent = SemanticProgram(key="original-group-order-control", label="Original group control",
+                                      target_schema={"groups": [conventional]}, effects=[effect])
+        misplaced = SemanticProgram(key="original-group-order-denial", label="Original group denial",
+                                     target_schema={"groups": [target_schema()]}, effects=[effect])
+        self.assertEqual((), first_cast_damage_program_dependencies(independent))
+        with self.assertRaises(ValueError):
+            first_cast_damage_program_dependencies(misplaced)
+
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with _ordinal_hit_database(folder) as db:
+                result = _ordinal_hit_run(folder, db, load_default_capability_registry(),
+                                          _ORDINAL_HIT_ZERO, "C", "zero-mana-first")
+        self.assertEqual(0, result["damage"])
+        self.assertTrue(result["nonfirst_suppressed"])
+        self.assertTrue(result["replay"]["ok"])

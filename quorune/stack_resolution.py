@@ -87,12 +87,17 @@ class StackResolutionCompletionHost(Protocol):
 
 def prepare_resolving_stack_effects(host, item, effects):
     """Capture per-instruction subjects before any resolving effect moves them."""
+    from .rad_counter_model import prepare_announced_rad_sweep
     from .rules.gift_card_spells import prepare_gift_card_resolution
     from .rules.gift_occurrence import dispatch_resolving_spell_gift
     from .rules.main_phase_creature_cohort import prepare_creature_cohort_addendum
     from .target_permanent_shuffle_reveal_model import bind_target_permanent_shuffle_reveal_owner
 
-    prepared = bind_ability_resolution_ordinals(host, item, effects)
+    try:
+        prepared = prepare_announced_rad_sweep(item, effects)
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    prepared = bind_ability_resolution_ordinals(host, item, prepared)
     prepared = bind_target_permanent_shuffle_reveal_owner(host, item, prepared)
     try:
         prepared = prepare_gift_card_resolution(host, item, prepared)
@@ -120,7 +125,9 @@ def bind_ability_resolution_ordinals(host, item, effects):
     if not found:
         return prepared
     instruction = prepared[found[0]]
-    prefix_count = 0 if is_second_ability_scry_replacement(instruction) else 1
+    from .ability_resolution_ordinal import is_target_counter_ordinal
+
+    prefix_count = 0 if is_second_ability_scry_replacement(instruction) or is_target_counter_ordinal(instruction) else 1
     if len(prepared) != prefix_count + 1 or found != [prefix_count]:
         raise GameRuleError("An ability-resolution result requires its exact instruction sequence")
     expected_kind = "triggered_ability" if is_triggered_ability_resolution_ordinal(instruction) else "activated_ability"
@@ -203,17 +210,22 @@ def _intrinsic_empty_spell_provenance(host: GenericStackResolutionQuery, item: S
 
 def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     """Validate the raw arbiter effects before registration or resolution."""
+    from .emblem_program_model import is_recovery_hand_size_emblem_creation
     from .next_turn_attack_restriction_model import ATTACK_RESTRICTION_OPERATION
     from .counter_bound_attack_model import COUNTER_BOUND_ATTACK_OPERATION
+    from .rules.committed_charge_mana import OPERATION as CHARGE_MANA_OPERATION
     from .rules.counter_marked_keep import KEEP_COUNTER_FIELD
     from .extra_combat_model import uses_other_creature_extra_combat, uses_targeted_main_combat
     from .creature_power_damage_model import uses_trample_bite
+    from .rad_counter_model import uses_announced_rad_sweep
     from .rules.announced_x_damage_sets import SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD
+    from .reflexive_trigger_model import uses_bound_rolled_creature_counters, uses_rolled_creature_counters
     from .rules.secret_number_choices import OPERATION as PRIVATE_NUMBER_OPERATION
     from .rules.recruit import OPERATION as RECRUIT_OPERATION
     from .rules.announced_permanent_reveal import OPERATION as ANNOUNCED_REVEAL_OPERATION
     from .rules.artifact_mana_tap_control import FIELD as ARTIFACT_MANA_TAP_CONTROL
     from .rules.discarded_card_exile import DISCARD_PLAY_VERSION
+    from .apnap_object_payment import uses_counted_decline_loss
     from .rules.effect_shape_walkers import contains_nested_key, nested_effects
     from .chosen_attack_turn_model import (
         CHOOSE as CHOSEN_ATTACK_CHOICE, COMMIT as CHOSEN_ATTACK_COMMIT, DESTROY as CHOSEN_ATTACK_DESTROY,
@@ -224,19 +236,29 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
         TEMPTING_DRAW_TOKEN_VERSION,
     )
     from .rules.target_entry_draw import uses_target_entry_draw
+    from .rules.next_cast_counter_protection import uses_turn_creature_cast_protection
     from .rules.targeted_return_spell_copy import LAND_PAYMENT_FIELD, RETURN_TARGET_FIELD
+    from .rules.targeted_exile_token_results import OWNER_CAST_EXILE_FIELD
+
+    from .rules.death_controller_opponents import uses_attacking_death_branch
     from .rules.temporary_target_interactions import CHOSEN_CARD_TYPE_PROTECTION_FIELD
     from .damage_modifier_state import (
         SOURCE_NEXT_INSTANCE_BATCH_FIELD, SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION,
     )
 
     effects = [dict(effect) for effect in raw or ()]
+    if uses_attacking_death_branch(effects):
+        raise GameRuleError("Attacking death branches require the original registered trigger")
     for effect in nested_effects(effects):
+        if is_recovery_hand_size_emblem_creation(effect):
+            raise GameRuleError("A recovery hand-size emblem requires its registered loyalty result")
         if effect["op"].casefold() in (CHOSEN_ATTACK_CHOICE, CHOSEN_ATTACK_COMMIT, CHOSEN_ATTACK_DESTROY):
             raise GameRuleError("This resolution requires the original chosen-attacker activation")
         if (effect["op"].startswith("$")
                 or EVENT_OPTIONAL_DRAW_FIELD in effect and type(effect[EVENT_OPTIONAL_DRAW_FIELD]) is not int):
             raise GameRuleError("Raw effect operations and optional draw versions must be literal")
+        if effect["op"].casefold() == CHARGE_MANA_OPERATION:
+            raise GameRuleError("Charge-removal mana requires its registered first-main occurrence")
         if KEEP_COUNTER_FIELD in effect or effect["op"] == COUNTER_BOUND_ATTACK_OPERATION:
             raise GameRuleError("Counter-marked retention requires server-issued choices")
         if uses_targeted_main_combat(effect):
@@ -245,6 +267,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("The extra combat requires its committed linked Exert trigger")
         if uses_trample_bite(effect):
             raise GameRuleError("Creature-power excess damage requires the originating two-target spell")
+        if uses_announced_rad_sweep((effect,)):
+            raise GameRuleError("An announced rad sweep requires its registered spell")
         if SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD in effect:
             raise GameRuleError("Equal announced-X damage requires the original announced spell targets")
         if (effect["op"] == ATTACK_RESTRICTION_OPERATION
@@ -252,20 +276,28 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
                 or effect.get(EVENT_OPTIONAL_DRAW_FIELD) in (TABLE_DRAW_ATTACK_RESTRICTION_VERSION, TEMPTING_DRAW_TOKEN_VERSION)
                 or uses_target_entry_draw(effect)):
             raise GameRuleError("This resolution requires server-issued optional draw choices")
+        if OWNER_CAST_EXILE_FIELD in effect:
+            raise GameRuleError("Owner exile cast access requires the original registered trigger")
         if LAND_PAYMENT_FIELD in effect or RETURN_TARGET_FIELD in effect:
             raise GameRuleError("A return and copy resolution requires a bound card program")
+        if uses_rolled_creature_counters(effect) or uses_bound_rolled_creature_counters(effect):
+            raise GameRuleError("Rolled creature counters require the registered combat trigger and its child")
         if effect["op"].casefold() == RECRUIT_OPERATION:
             raise GameRuleError("Recruit requires its registered self-entry occurrence")
         if effect["op"] == PRIVATE_NUMBER_OPERATION:
             raise GameRuleError("Secret numbers require an exact registered spell instruction")
         if effect["op"] == ANNOUNCED_REVEAL_OPERATION:
             raise GameRuleError("An announced permanent reveal requires its exact registered stack instruction")
+        if uses_counted_decline_loss(effect):
+            raise GameRuleError("Counted APNAP decline loss requires its registered end-step trigger")
         if ARTIFACT_MANA_TAP_CONTROL in effect:
             raise GameRuleError("Mana-tap artifact control requires a bound card program")
         if DISCARD_PLAY_VERSION in effect:
             raise GameRuleError("Discarded-card play requires a bound card program")
         if effect["op"] == COUNTER_TRUCE_COMMIT or COUNTER_TRUCE_FIELD in effect:
             raise GameRuleError("This resolution requires server-issued APNAP counter choices")
+        if uses_turn_creature_cast_protection(effect):
+            raise GameRuleError("Turn creature cast protection requires the registered loyalty resolution")
         if effect.get(SOURCE_NEXT_INSTANCE_BATCH_FIELD) == SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION:
             raise GameRuleError("Ordered source next-instance prevention requires its original targeted spell")
     if contains_nested_key(effects, CHOSEN_CARD_TYPE_PROTECTION_FIELD):

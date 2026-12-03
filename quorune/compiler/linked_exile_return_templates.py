@@ -15,7 +15,7 @@ from ..linked_exile_return_model import (
     LINKED_EXILE_RETURN_MECHANIC, LINKED_EXILE_RETURN_OPERATION, LINKED_TYPE_ENTRY_COUNTERS_VERSION,
     LINKED_CREATURE_ENTRY_COUNTER_VERSION, LINKED_TRANSFORMED_OWNER_RETURN_VERSION,
     OWNER_NEXT_END_STEP_TEMPLATE, OWNER_NEXT_END_STEP_TIMING, OWNER_NEXT_END_STEP_VERSION,
-    linked_type_entry_counter_target_schema,
+    linked_type_entry_counter_target_schema, scoped_linked_binding_id,
 )
 from ..rules.linked_batch_departure_return import linked_batch_departure_target_schema
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
@@ -268,10 +268,7 @@ def scope_linked_return_bindings(value: Any, scope: str) -> Any:
     if isinstance(value, Mapping):
         result = {key: scope_linked_return_bindings(child, scope) for key, child in value.items()}
         if result.get("op") == LINKED_EXILE_RETURN_OPERATION:
-            identity = result.get("binding_id")
-            if type(identity) is not str or not identity.startswith("blink:"):
-                raise ValueError("Linked instruction scope requires a valid binding")
-            result["binding_id"] = "blink:" + hashlib.sha256((scope + ":" + identity).encode("utf-8")).hexdigest()[:24]
+            result["binding_id"] = scoped_linked_binding_id(result.get("binding_id"), scope)
         return result
     if isinstance(value, (list, tuple)):
         return [scope_linked_return_bindings(child, scope) for child in value]

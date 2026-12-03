@@ -44,6 +44,44 @@ class FixedResolutionManaCompilerTests(unittest.TestCase):
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Add {B}{B}{B}.'),type_line='Instant'),capability_registry=registry).status)
 
+    def test_counted_retained_upkeep_mana_keeps_the_exact_spending_rule(self):
+        from raw_semantic_program import raw_semantic_program
+        from quorune.mana_restrictions import (
+            ability_mana_spend_context, mana_restriction_allows, spell_mana_spend_context,
+        )
+        from quorune.query_effect_amount_model import PublicQueryAmountSpec
+        from quorune.rules.turn_retained_resolution_mana import program_dependencies
+
+        body = (
+            "At the beginning of your upkeep, add {R} for each enchantment you control. "
+            "This mana can't be spent to cast nonartifact spells. "
+            "Until end of turn, you don't lose this mana as steps and phases end."
+        )
+        registry = load_default_capability_registry()
+        card = replace(query_record(body), type_line="Enchantment", power=None, toughness=None)
+        ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        effect, = node.effects
+        self.assertEqual("end_of_turn", effect["retain_until"])
+        self.assertEqual(("enchantment",), PublicQueryAmountSpec.from_dict(effect["amount"]).quantity.query.types_all)
+        restriction = effect["spend_restriction"]
+        self.assertTrue(mana_restriction_allows(restriction, spell_mana_spend_context("Artifact Creature")))
+        self.assertFalse(mana_restriction_allows(restriction, spell_mana_spend_context("Creature")))
+        self.assertTrue(mana_restriction_allows(restriction, ability_mana_spend_context("Enchantment")))
+        fields = {"effects": node.effects, "event": node.event, "active_zone": node.active_zone,
+                  "event_condition": node.event_condition, "ability_id": "trigger:synthetic"}
+        self.assertTrue(set(program_dependencies(raw_semantic_program(**fields))) <= set(node.capability_dependencies))
+        for change in (
+            {"event": "spell.cast"},
+            {"event_condition": None},
+            {"effects": ({**effect, "spend_restriction": "artifact_spell_only"},)},
+            {"effects": ({**effect, "retain_until": "end_of_combat"},)},
+            {"effects": ({**effect, "amount": 2},)},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                program_dependencies(raw_semantic_program(**{**fields, **change}))
+
     def test_restricted_bundle_allows_each_spell_type_but_no_ability_payment(self):
         from quorune.compiler.fixed_resolution_mana import fixed_resolution_mana_effect_template
         from quorune.mana_restrictions import mana_restriction_allows,spell_mana_spend_context,ability_mana_spend_context

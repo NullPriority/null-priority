@@ -168,7 +168,7 @@ _ATTACHMENT_ATTACK_TRIGGER = re.compile(
 )
 _ATTACHMENT_DAMAGE_TRIGGER = re.compile(
     r"^Whenever (?P<relation>enchanted|equipped) creature deals "
-    r"(?P<combat>combat )?damage(?: to (?P<recipient>a player|an opponent))?, "
+    r"(?P<combat>combat )?damage(?: to (?P<recipient>a player or battle|a player|an opponent))?, "
     r"(?P<body>.+)$",
     re.IGNORECASE,
 )
@@ -757,6 +757,18 @@ def _attachment_attack_or_damage_spec(
         relation = damage.group("relation").casefold()
         combat = damage.group("combat") is not None
         body = damage.group("body")
+        if recipient == "a player or battle":
+            if relation != "equipped" or not combat:
+                return None
+            from ..rules.trigger_condition_values import (
+                EQUIPPED_PLAYER_OR_BATTLE_COMBAT_VARIANT, equipped_player_or_battle_combat_condition,
+            )
+
+            return _spec(
+                "damage.dealt", EQUIPPED_PLAYER_OR_BATTLE_COMBAT_VARIANT, body,
+                "fixed-counter-equipped-player-or-battle-damage-v1", "trigger-event-normalized-damage",
+                condition=equipped_player_or_battle_combat_condition(), capabilities=("attachment.reference.current_or_lki",),
+            )
         if (relation == "enchanted" and combat and recipient == "an opponent"
                 and body.casefold() == "it deals that much damage to each other opponent."):
             from ..rules.event_damage_sources import (
@@ -777,24 +789,10 @@ def _attachment_attack_or_damage_spec(
             "fixed-counter-public-damage-trigger-v1",
             "trigger-event-normalized-damage",
             condition=_all_conditions(
-                {
-                    "field": "source_attachment_target_ref",
-                    "op": "eq",
-                    "value": "$context.source",
-                },
-                {"field": "target_kind", "op": "eq", "value": "player"}
-                if recipient
-                else None,
-                {"field": "combat", "op": "truthy", "value": True}
-                if combat
-                else None,
-                {
-                    "field": "target",
-                    "op": "ne",
-                    "value": "$source.controller",
-                }
-                if recipient == "an opponent"
-                else None,
+                {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
+                {"field": "target_kind", "op": "eq", "value": "player"} if recipient else None,
+                {"field": "combat", "op": "truthy", "value": True} if combat else None,
+                {"field": "target", "op": "ne", "value": "$source.controller"} if recipient == "an opponent" else None,
             ),
             capabilities=("attachment.reference.current_or_lki",),
         )
@@ -945,9 +943,10 @@ def _graveyard_departure_spec(
 def _attachment_event_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
-    return _attachment_attack_or_damage_spec(
-        material_line
-    ) or _attachment_death_spec(material_line)
+    from .qualified_block_pairs import attached_block_pair_spec
+
+    return (attached_block_pair_spec(material_line) or _attachment_attack_or_damage_spec(material_line)
+            or _attachment_death_spec(material_line))
 
 
 def _paid_artifact_entrant_copy_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
@@ -965,12 +964,13 @@ def _paid_artifact_entrant_copy_spec(material_line: str) -> FixedPublicEventBind
     )
 
 
-def _other_nontoken_creature_entry_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+def _nontoken_creature_entry_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
     from ..token_copy_recipient_model import OTHER_NONTOKEN_CREATURE_ENTRY, other_nontoken_creature_entry_condition
+    from .public_trigger_conditions import entry_controller_fixed_token_spec
 
     match = re.fullmatch(r"Whenever another nontoken creature enters, (?P<body>.+)", material_line, re.I)
     if match is None:
-        return None
+        return entry_controller_fixed_token_spec(material_line)
     return _spec(
         "creature.enter", OTHER_NONTOKEN_CREATURE_ENTRY, match["body"],
         "fixed-counter-public-zone-trigger-v1", "trigger-event-normalized-zone-change",
@@ -984,7 +984,7 @@ def _closed_public_zone_event_spec(
     return (
         _controlled_zone_departure_spec(material_line)
         or _controlled_entry_spec(material_line)
-        or _other_nontoken_creature_entry_spec(material_line)
+        or _nontoken_creature_entry_spec(material_line)
         or _paid_artifact_entrant_copy_spec(material_line)
         or _graveyard_departure_spec(material_line)
     )
@@ -998,9 +998,9 @@ def _public_zone_spec(
     entry_return = _entry_return_spec(material_line)
     if entry_return is not None:
         return entry_return
-    from .qualified_entry_effects import qualified_entry_result_binding
+    from .event_player_results import qualified_entry_or_attacking_death_binding
 
-    closed = (qualified_entry_result_binding(material_line, spec=_spec, card_name=card_name)
+    closed = (qualified_entry_or_attacking_death_binding(material_line, spec=_spec, card_name=card_name)
               or _closed_public_zone_event_spec(material_line))
     if closed is not None:
         return closed
@@ -1138,7 +1138,7 @@ def attack_food_stats_body_matches(body: str) -> bool:
 
 _FIRST_ATTACK_EXTRA_COMBAT = re.compile(
     r"Whenever (?P<source>.+?) attacks for the first time each turn, "
-    r"(?P<body>untap all creatures you control\. After this phase, there is an additional combat phase\.)", re.I,
+    r"(?P<body>untap (?:all creatures you control|it and all Samurai you control|target creature)\. After this phase, there is an additional combat phase\.)", re.I,
 )
 
 
@@ -1594,8 +1594,11 @@ def fixed_public_event_binding_spec(
         return _spec('creature.exploits.self','source_exploits',exploit['body'],
             'fixed-source-exploit-result-v1','fixed-exploit-result',capabilities=('trigger.keyword.exploit.creature_sacrifice',))
 
+    from .aggregated_zone_event_bindings import grouped_owned_graveyard_arrival_binding_spec
+
     return (
         fixed_public_life_event_binding_spec(material_line, card_name=card_name)
+        or grouped_owned_graveyard_arrival_binding_spec(material_line, graveyard_capability=ANYWHERE_GRAVEYARD_CAPABILITY)
         or _anywhere_graveyard_spec(material_line)
         or resolved_source_crew_spec(material_line)
         or controlled_commander_solo_attack_spec(material_line)

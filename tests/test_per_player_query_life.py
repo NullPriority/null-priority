@@ -185,6 +185,49 @@ class PerPlayerQueryLifeCompilerTests(unittest.TestCase):
                 {'effects':(*compiled[1],{'op':'draw','count':1,'player':'$controller'})}):
             with self.assertRaises(ValueError):per_player_query_life_program_dependencies(Row(**{**base,**change}))
 
+    def test_ordinary_tap_activation_requires_matching_catalog_and_untargeted_result(self):
+        from quorune.abilities import parse_activated_abilities
+        from quorune.compiler.activated_costs import activated_ability_cost
+        from quorune.rules.per_player_query_life import per_player_query_life_program_dependencies
+        from quorune.semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+
+        body = "Each opponent loses 2 life for each creature they control."
+        key = "synthetic:activation"
+        ability, = parse_activated_abilities(
+            card_name="Synthetic Attrition Relay", oracle_text="{T}: " + body, keywords=(),
+        )
+        ability = replace(ability, builtin_semantic_key=key)
+        handler = {
+            "handler_id": ACTIVATED_ABILITY_CATALOG_HANDLER_ID,
+            "schema_version": 1,
+            "event": "activate",
+            "ability": ability.to_dict(),
+        }
+        _, effects, target_schema, coverage = self.compile(body)
+        frame = {
+            "key": key, "effects": effects, "event": "activate", "active_zone": "battlefield",
+            "ability_id": f"ability:{ability.ability_id}", "coverage": coverage, "target_schema": target_schema,
+            "cost_schema": activated_ability_cost(ability), "handlers": (handler,), "event_condition": None,
+            "destination": None, "trigger_limit": None, "provenance": {},
+        }
+        spell = {**frame, "event": "resolve", "active_zone": "stack", "ability_id": "spell:front",
+                 "cost_schema": None, "handlers": ()}
+        self.assertEqual(
+            per_player_query_life_program_dependencies(Row(**spell)),
+            per_player_query_life_program_dependencies(Row(**frame)),
+        )
+        for change in (
+            {"handlers": ()},
+            {"target_schema": {"count": 1}},
+            {"cost_schema": {**frame["cost_schema"], "tap_source": False}},
+            {"handlers": ({**handler, "ability": replace(ability, builtin_semantic_key="foreign").to_dict()},)},
+            {"handlers": ({**handler, "ability": replace(ability, sorcery_speed=True).to_dict()},)},
+            {"provenance": {"granted_only": True}},
+            {"effects": ({**effects[0], "player": "$target.0"},)},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                per_player_query_life_program_dependencies(Row(**{**frame, **change}))
+
     def test_turn_life_loss_pronouns_close_only_the_untargeted_each_end_step(self):
         from quorune.card_programs.descriptor_requirements import typed_result_amount_runtime_dependencies
         from quorune.per_player_query_life_model import OPPONENT_ACTUAL_TURN_LOSS_VERSION, TurnLifeLossHistory

@@ -11,6 +11,24 @@ FIXED_RESOLUTION_MANA_MECHANIC = 'fixed-resolution-mana'
 FIXED_RESOLUTION_MANA_CAPABILITY = 'mana.production.fixed_resolution'
 
 
+def retained_upkeep_quantity_template(text):
+    from ..rules.turn_retained_resolution_mana import upkeep_retained_quantity_effect
+
+    match = re.fullmatch(
+        r"Add \{(?P<color>[WUBRGC])\} for each (?P<type>[a-z]+) you control\. "
+        r"This mana can['’]t be spent to cast nonartifact spells\. "
+        r"Until end of turn, you don['’]t lose this mana as steps and phases end\.",
+        " ".join(text.split()), re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    try:
+        effect = upkeep_retained_quantity_effect(match["color"].upper(), match["type"].casefold())
+    except ValueError:
+        return None
+    return "upkeep-counted-retained-mana-v1", (effect,), None, (FIXED_RESOLUTION_MANA_MECHANIC,)
+
+
 def fixed_resolution_mana_effect_template(text: str):
     from ..rules.turn_retained_resolution_mana import PRINTED_EFFECT, effect
 

@@ -9,6 +9,7 @@ from ..ability_resolution_ordinal import (
     validate_first_ability_counter, validate_second_ability_draw, validate_second_ability_reveal,
     validate_second_ability_scry_replacement, validate_third_ability_result,
 )
+from ..ability_resolution_ordinal import is_target_counter_ordinal, validate_target_counter_ordinal
 from ..replacement.immutable import FrozenMap, thaw_value
 
 
@@ -152,6 +153,50 @@ def second_ability_scry_replacement_runtime_dependencies(program):
     if not required:
         raise ValueError("The second-resolution scry replacement requires exactly one closed result branch per ordinal")
     return (*required, "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+
+
+def target_counter_ordinal_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .counter_placement_capability_shapes import fixed_counter_placement_node_capabilities
+
+    if (len(effects) != 1 or not isinstance(target_schema, Mapping)
+            or type(target_schema.get("count")) is not int
+            or thaw_value(FrozenMap(target_schema)) != _CREATURE_TARGET):
+        return ()
+    wrapper = effects[0]
+    try:
+        doubling = validate_target_counter_ordinal(wrapper)
+    except (TypeError, ValueError):
+        return ()
+    required = {"fixed-resolution-public-condition", *wrapper["mechanic_ids"]}
+    if not required <= set(mechanic_ids):
+        return ()
+    fixed = fixed_counter_placement_node_capabilities(
+        effects=wrapper["otherwise_effects"], target_schema=target_schema,
+        mechanic_ids=wrapper["otherwise_mechanic_ids"],
+    )
+    doubled = fixed_counter_placement_node_capabilities(
+        effects=doubling, target_schema=target_schema, mechanic_ids=wrapper["mechanic_ids"],
+    )
+    return tuple(sorted(_ORDINAL_CAPABILITIES.union(fixed, doubled, {"counter.producer.fixed_event_trigger"}))) if fixed and doubled else ()
+
+
+def target_counter_ordinal_runtime_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+
+    if not any(is_target_counter_ordinal(effect) for effect in nested_effects(program.effects)):
+        return ()
+    if (
+        (program.event, program.active_zone) != ("land.enter", "battlefield")
+        or program.cost_schema is not None or program.handlers or not program.ability_id.startswith("trigger:")
+        or FrozenMap(program.event_condition or {}) != CONTROLLED_LAND_ENTRY
+    ):
+        raise ValueError("The ordinal counter branch requires a controlled land entry")
+    required = target_counter_ordinal_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if not required:
+        raise ValueError("The ordinal counter branch requires both closed results on its original target")
+    return (*required, "trigger.event.normalized_zone_change", "trigger.placement.apnap")
 
 
 def _ordinal_component_capabilities(effects, target_schema, mechanic_ids, children):

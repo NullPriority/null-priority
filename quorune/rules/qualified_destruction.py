@@ -254,6 +254,115 @@ def select_relative_power_destruction_rows(
     return tuple(row for row in rows if comparison(row.effective_power, anchor.effective_power))
 
 
+SAME_NAME_ANCHORED_DESTRUCTION_KIND = "same_name_anchored_destruction"
+SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY = "permanent.destroy.same_name_anchored_set"
+SAME_NAME_ANCHORED_DESTRUCTION_TEMPLATE = "same-name-anchored-destruction-v1"
+SAME_NAME_ANCHORED_DESTRUCTION_DEPENDENCIES = (
+    SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY, "permanent.destroy.fixed_set",
+    "target.revalidate_resolution",
+)
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class SameNameAnchoredDestructionSetSpec(AffectedPermanentSetSpec):
+    target_ref: str
+    stack_ref: str
+
+    def __init__(self, target_ref: str, stack_ref: str):
+        if any(type(value) is not str or not value or value != value.strip() for value in (target_ref, stack_ref)):
+            raise AffectedPermanentSetError("Same-name destruction needs one target and one resolving stack object")
+        AffectedPermanentSetSpec.__init__(self, query=ObjectQuerySpec(zones=("battlefield",)))
+        object.__setattr__(self, "target_ref", target_ref)
+        object.__setattr__(self, "stack_ref", stack_ref)
+
+    def to_dict(self):
+        return {"selection_kind": SAME_NAME_ANCHORED_DESTRUCTION_KIND, "schema_version": 1,
+                "target_ref": self.target_ref, "stack_ref": self.stack_ref}
+
+    @classmethod
+    def from_dict(cls, value):
+        if (not is_same_name_anchored_destruction_set(value)
+                or set(value) != {"selection_kind", "schema_version", "target_ref", "stack_ref"}
+                or type(value["schema_version"]) is not int or value["schema_version"] != 1):
+            raise AffectedPermanentSetError("Same-name destruction requires its closed versioned selection")
+        return cls(value["target_ref"], value["stack_ref"])
+
+
+def is_same_name_anchored_destruction_set(value):
+    return isinstance(value, Mapping) and value.get("selection_kind") == SAME_NAME_ANCHORED_DESTRUCTION_KIND
+
+
+def same_name_anchored_destruction_target_schema():
+    from ..compiler.direct_target import DirectPermanentTargetSpec
+
+    return DirectPermanentTargetSpec(types_none=("land",)).to_target_schema()
+
+
+def same_name_anchored_destruction_effect():
+    return {"op": "destroy_all", "source": "$source",
+            "set": SameNameAnchoredDestructionSetSpec("$target.0", "$stack").to_dict()}
+
+
+def same_name_anchored_destruction_instruction(effect, *, resolved=False):
+    fields = set(effect) - ({"reason", "_replacement_selections"} if resolved else set())
+    if fields != {"op", "source", "set"} or effect["op"] != "destroy_all":
+        raise ValueError("Same-name destruction requires one closed simultaneous instruction")
+    spec = SameNameAnchoredDestructionSetSpec.from_dict(effect["set"])
+    if resolved:
+        if any(ref.startswith("$") for ref in (spec.target_ref, spec.stack_ref)):
+            raise ValueError("Same-name destruction requires its resolved stack and target")
+    elif FrozenMap(effect) != FrozenMap(same_name_anchored_destruction_effect()):
+        raise ValueError("Same-name destruction requires its original announced target")
+    return spec
+
+
+def same_name_anchored_destruction_node_capabilities(effects, target_schema, mechanics):
+    if (len(effects) != 1 or thaw_value(target_schema) != same_name_anchored_destruction_target_schema()
+            or type(target_schema["count"]) is not int or "cr-115-targets" not in mechanics):
+        return ()
+    try:
+        same_name_anchored_destruction_instruction(effects[0])
+    except (KeyError, TypeError, ValueError):
+        return ()
+    return SAME_NAME_ANCHORED_DESTRUCTION_DEPENDENCIES
+
+
+def same_name_anchored_destruction_runtime_dependencies(program):
+    marked = tuple(effect for effect in nested_effects((program.effects, program.handlers))
+                   if is_same_name_anchored_destruction_set(effect.get("set")))
+    if not marked and SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY not in program.capability_dependencies:
+        return ()
+    required = same_name_anchored_destruction_node_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not required or marked != tuple(program.effects) or (program.event, program.active_zone) != ("resolve", "stack")
+            or type(program.ability_id) is not str or not program.ability_id.startswith("spell:")
+            or program.cost_schema is not None or program.event_condition is not None or program.handlers):
+        raise ValueError("Same-name destruction requires its original single resolving spell")
+    return required
+
+
+def select_same_name_anchored_destruction_rows(query, rows, spec, *, actor):
+    from ..selection.target_query import target_identity_matches_snapshot
+    from .same_name_zone_moves import select_rows_sharing_rules_names
+
+    item = next((row for row in query.state.stack if row.ref == spec.stack_ref), None)
+    if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True or tuple(item.targets) != (spec.target_ref,)):
+        raise AffectedPermanentSetError("Same-name destruction lost its original revalidated resolving target")
+    program = query.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not query.semantic_program_is_current_trusted(program)
+            or not same_name_anchored_destruction_runtime_dependencies(program)):
+        raise AffectedPermanentSetError("Same-name destruction needs its current trusted resolving spell")
+    snapshots = item.context.get("target_snapshots")
+    snapshot = snapshots.get(spec.target_ref) if isinstance(snapshots, Mapping) else None
+    anchor = next((row for row in rows if row.ref == spec.target_ref), None)
+    if (anchor is None or "land" in anchor.types or not isinstance(snapshot, Mapping)
+            or snapshot.get("object_id") != anchor.object_id or type(snapshot.get("zone_change_counter")) is not int
+            or not target_identity_matches_snapshot(query, spec.target_ref, snapshot)):
+        raise AffectedPermanentSetError("Same-name destruction requires its original current nonland permanent")
+    return select_rows_sharing_rules_names(query, anchor, rows)
+
+
 SOURCE_INCARNATION_EXCLUSION_FIELD = 'source_incarnation_exclusion_version'
 SOURCE_INCARNATION_EXCLUDING_SET = AffectedPermanentSetSpec(
     query=ObjectQuerySpec(zones=('battlefield',)),
@@ -306,6 +415,9 @@ def qualified_destruction_payload_dependencies(value):
     if is_relative_power_destruction_set(value.get("set")):
         relative_power_destruction_instruction(value)
         return TARGET_RELATIVE_POWER_DESTRUCTION_DEPENDENCIES
+    if is_same_name_anchored_destruction_set(value.get("set")):
+        same_name_anchored_destruction_instruction(value)
+        return SAME_NAME_ANCHORED_DESTRUCTION_DEPENDENCIES
     query = AffectedPermanentSetSpec.from_dict(value['set']).query
     capabilities = qualified_destruction_capabilities(query)
     if value.get('regeneration_prohibited') is True and uses_enchanted_permanent_state(query):

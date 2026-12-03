@@ -253,6 +253,11 @@ def _early_source_and_choice_capabilities(effects, target_schema, mechanics, cos
     hand_cast = announced_x_damage_hand_cast_node_capabilities(effects, target_schema, cost_schema)
     if hand_cast is not None:
         return hand_cast
+    from .announced_land_entry import announced_land_entry_node_capabilities
+
+    land_entry = announced_land_entry_node_capabilities(effects, target_schema, cost_schema)
+    if land_entry is not None:
+        return land_entry
     from .artifact_mana_tap_control import artifact_mana_tap_control_node_capabilities
 
     control = artifact_mana_tap_control_node_capabilities(effects, target_schema, cost_schema)
@@ -417,6 +422,12 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
         return entry_x_graveyard_target_node_capabilities(
             effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
         )
+    from ..time_travel_model import TIME_TRAVEL_OPERATION
+
+    if any(effect.get("op") == TIME_TRAVEL_OPERATION for effect in effects):
+        from .time_travel import time_travel_node_capabilities
+
+        return time_travel_node_capabilities(effects, target_schema, mechanics)
     from .opponents_graveyards_exile_cast import graveyard_pool_cast_node_capabilities
     graveyard_pool = graveyard_pool_cast_node_capabilities(
         effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
@@ -776,6 +787,11 @@ def _zone_and_keyword_shape_capabilities(*, effects, target_schema, mechanics, c
             mechanics=mechanics,cost_schema=cost_schema)
     from .airbend import airbend_node_capabilities
 
+    from .targeted_exile_token_results import owner_cast_exile_node_capabilities
+
+    owner_cast = owner_cast_exile_node_capabilities(effects, target_schema, cost_schema)
+    if owner_cast is not None:
+        return owner_cast
     airbend = airbend_node_capabilities(effects, target_schema, cost_schema)
     if airbend is not None:
         return airbend
@@ -828,8 +844,10 @@ def _rolled_result_mechanics():
     from .die_roll_token_count import CAPABILITY as DIE_TOKEN_COUNT_CAPABILITY, MECHANIC as DIE_TOKEN_COUNT_MECHANIC
     from .rolled_graveyard_reanimation import (
         CAPABILITY as DIE_GRAVEYARD_REANIMATION_CAPABILITY, MECHANIC as DIE_GRAVEYARD_REANIMATION_MECHANIC,
+        ROLLED_COUNTER_CAPABILITY, ROLLED_COUNTER_MECHANIC,
     )
     return {
+        ROLLED_COUNTER_CAPABILITY: ROLLED_COUNTER_MECHANIC,
         DIE_DRAW_CAPABILITY: DIE_DRAW_HAND_SIZE_MECHANIC,
         DIE_TOKEN_COUNT_CAPABILITY: DIE_TOKEN_COUNT_MECHANIC,
         DIE_GRAVEYARD_REANIMATION_CAPABILITY: DIE_GRAVEYARD_REANIMATION_MECHANIC,

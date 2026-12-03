@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
-from ..rules.graveyard_card_targets import targeted_graveyard_cast_instruction_schema
+from ..rules.graveyard_card_targets import (
+    self_entry_instant_cast_target_schema, targeted_graveyard_cast_instruction_schema,
+)
 from ..rules.source_references import matches_source_power_reference
 from ..replacement.immutable import thaw_value
 from ..rules.target_graveyard_flashback import (
@@ -14,7 +16,9 @@ from ..rules.target_graveyard_flashback import (
 from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_MECHANIC,
     GRAVEYARD_CAST_OPERATION,
+    SELF_ENTRY_INSTANT_CAST_TEMPLATE,
     any_type_paid_graveyard_cast_effect,
+    self_entry_instant_cast_effect,
     surveil_graveyard_cast_effects,
 )
 
@@ -57,6 +61,19 @@ def relative_graveyard_cast_template(text, *, card_name):
     if match is None or not matches_source_power_reference(match["source"], card_name):
         return None
     return _cast_result("you", True)
+
+
+_ENTRY_INSTANT_CAST = re.compile(
+    r"You may cast target instant card (?:from|in) your graveyard without paying its mana cost\. "
+    r"If that spell would (?:be put into|go to) your graveyard, exile it instead\.", re.I,
+)
+
+
+def self_entry_instant_cast_template(text):
+    if _ENTRY_INSTANT_CAST.fullmatch(" ".join(text.split())) is None:
+        return None
+    return (SELF_ENTRY_INSTANT_CAST_TEMPLATE, (self_entry_instant_cast_effect(),),
+            self_entry_instant_cast_target_schema(), (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
 
 
 def source_entry_paid_graveyard_cast_template(text):

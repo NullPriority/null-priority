@@ -32,6 +32,7 @@ RETAINED_LEGEND_PARTNER_VERSION = 6
 SIGNED_COPY_BASE_STATS_VERSION = 7
 NAMED_LEGENDARY_RETURN_COPY_VERSION = 8
 NAMED_LEGENDARY_COPY_VERSION = 9
+ADDITIVE_COPY_COLORS_VERSION = 10
 _NAMED_LEGENDARY_COPY_VERSIONS = frozenset({NAMED_LEGENDARY_RETURN_COPY_VERSION, NAMED_LEGENDARY_COPY_VERSION})
 
 
@@ -59,9 +60,10 @@ class TokenCopyExceptionSpec:
     card_types: tuple[str, ...] | None = None
     retain_source_stats: bool = False
     add_supertypes: tuple[str, ...] = ()
+    add_colors: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, RETAINED_LEGEND_PARTNER_VERSION, SIGNED_COPY_BASE_STATS_VERSION, *_NAMED_LEGENDARY_COPY_VERSIONS} or type(self.remove_legendary) is not bool or type(self.remove_mana_cost) is not bool or self.remove_mana_cost and self.schema_version not in {2,3}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, RETAINED_LEGEND_PARTNER_VERSION, SIGNED_COPY_BASE_STATS_VERSION, ADDITIVE_COPY_COLORS_VERSION, *_NAMED_LEGENDARY_COPY_VERSIONS} or type(self.remove_legendary) is not bool or type(self.remove_mana_cost) is not bool or self.remove_mana_cost and self.schema_version not in {2,3}:
             raise TokenCopyRecipeError("Copy exception version or legendary flag is malformed")
         if type(self.retain_source_stats) is not bool or self.name is not None and (type(self.name) is not str or not self.name):
             raise TokenCopyRecipeError('Copy retained name/stats fields are malformed')
@@ -107,6 +109,12 @@ class TokenCopyExceptionSpec:
             if colors != tuple(color for color in "WUBRG" if color in colors):
                 raise TokenCopyRecipeError("Copy colors must use canonical order")
             object.__setattr__(self, "colors", colors)
+        add_colors = _unique_words(self.add_colors, allowed=frozenset("WUBRG"), label="added copy colors")
+        if (bool(add_colors) != (self.schema_version == ADDITIVE_COPY_COLORS_VERSION)
+                or add_colors != tuple(color for color in "WUBRG" if color in add_colors)
+                or add_colors and self.colors is not None):
+            raise TokenCopyRecipeError("Additive copy colors require their own canonical palette and version")
+        object.__setattr__(self, "add_colors", add_colors)
         supertypes = _unique_words(self.add_supertypes, allowed={"legendary", "snow"}, label="add_supertypes")
         added_supertypes = {4: ("legendary", "snow"),
                            **dict.fromkeys(_NAMED_LEGENDARY_COPY_VERSIONS, ("legendary",))}
@@ -175,6 +183,8 @@ class TokenCopyExceptionSpec:
             value["add_supertypes"] = list(self.add_supertypes)
         if self.schema_version in _NAMED_LEGENDARY_COPY_VERSIONS:
             value["name"] = self.name
+        if self.schema_version == ADDITIVE_COPY_COLORS_VERSION:
+            value["add_colors"] = list(self.add_colors)
         return value
 
     @classmethod
@@ -186,6 +196,8 @@ class TokenCopyExceptionSpec:
             fields.add("add_supertypes")
         if isinstance(value, Mapping) and value.get("schema_version") in _NAMED_LEGENDARY_COPY_VERSIONS:
             fields.update({"add_supertypes", "name"})
+        if isinstance(value, Mapping) and value.get("schema_version") == ADDITIVE_COPY_COLORS_VERSION:
+            fields.add("add_colors")
         if not isinstance(value, Mapping) or set(value) != fields:
             raise TokenCopyRecipeError("Copy exceptions have a closed complete schema")
         try:
@@ -250,6 +262,11 @@ class TokenCopyRecipeSpec:
             raise TokenCopyRecipeError("These copy values require the entry copy owner")
         if self.exception.schema_version == SIGNED_COPY_BASE_STATS_VERSION:
             raise TokenCopyRecipeError("Signed copy values require a committed copy outcome")
+        if self.exception.add_colors and (
+            self.origin != "event_object" or self.schema_version != 1 or self.cleanup != "none"
+            or self.temporary_keywords or self.keyword_duration != "zone_object"
+        ):
+            raise TokenCopyRecipeError("Additive copy colors require an ordinary sealed event object")
         cast_origin = {"event_spell": 4, "cast_target": 5}.get(self.origin)
         if cast_origin is not None or self.schema_version in {4, 5}:
             if self.schema_version != cast_origin:
@@ -383,6 +400,7 @@ TOKEN_COPY_BATCH_CAPABILITY = "token.creation.current_battlefield_copy_batch"
 ANNOUNCED_OPPONENT_COPY_BATCH_CAPABILITY = "token.creation.announced_opponent_copy_batch"
 ANNOUNCED_HASTY_COPY_BATCH_CAPABILITY = "token.creation.announced_hasty_copy_batch"
 TOKEN_COPY_BATCH_MECHANIC = "current-battlefield-token-copy-batch"
+CONTROLLER_CREATURE_TOKEN_COPY_CAPABILITY = "token.creation.current_creature_token_copy_batch"
 CHOSEN_ENTRY_TOKEN_COPY_CAPABILITY = "token.creation.current_entered_chosen_type_copy_batch"
 CHOSEN_ENTRY_TOKEN_COPY_TEMPLATE = "create-chosen-entry-token-copy-batch-v1"
 ENTERED_TOKEN_COPY_BATCH_CAPABILITY = "token.creation.current_entered_copy_batch"
@@ -391,6 +409,7 @@ ENTERED_TOKEN_COPY_BATCH_CAPABILITY = "token.creation.current_entered_copy_batch
 class TokenCopyBatchKind(str, Enum):
     TARGET_PLAYER_CREATURES = "target_player_creatures"
     CONTROLLER_TOKENS = "controller_tokens"
+    CONTROLLER_CREATURE_TOKENS = "controller_creature_tokens"
     CONTROLLER_NONTOKEN_CREATURES = "controller_nontoken_creatures"
     CONTROLLER_ARTIFACT_CREATURES = "controller_artifact_creatures"
     ANNOUNCED_OPPONENT_CREATURES = "announced_opponent_creatures"
@@ -449,6 +468,8 @@ class TokenCopyBatchSpec:
         from .fixed_token_production import FIXED_TOKEN_COPY_CAPABILITY_ID
 
         result = (TOKEN_COPY_BATCH_CAPABILITY, FIXED_TOKEN_COPY_CAPABILITY_ID)
+        if self.kind is TokenCopyBatchKind.CONTROLLER_CREATURE_TOKENS:
+            return (*result, CONTROLLER_CREATURE_TOKEN_COPY_CAPABILITY)
         if self.kind is TokenCopyBatchKind.CONTROLLER_ENTERED_TOKENS:
             return (*result, ENTERED_TOKEN_COPY_BATCH_CAPABILITY, "state_query.permanent.public_state_predicate")
         if self.uses_chosen_entry_models:
@@ -490,6 +511,8 @@ class TokenCopyBatchSpec:
         if self.kind is TokenCopyBatchKind.CONTROLLER_ENTERED_TOKENS:
             return ObjectQuerySpec(zones=("battlefield",), controller=player, token=True,
                                    state_predicate=PermanentStatePredicateSpec(entered_this_turn=True))
+        if self.kind is TokenCopyBatchKind.CONTROLLER_CREATURE_TOKENS:
+            return ObjectQuerySpec(zones=("battlefield",), controller=player, token=True, types_all=("creature",))
         if self.kind is TokenCopyBatchKind.CONTROLLER_TOKENS:
             return ObjectQuerySpec(zones=("battlefield",), controller=player, token=True)
         return ObjectQuerySpec(zones=("battlefield",), controller=player, types_all=("creature",),
@@ -532,6 +555,16 @@ def uses_chosen_entry_token_copy(effect):
     )
 
 
+def _copied_palette_with_additions(characteristics, additions):
+    palette = _unique_words(characteristics.get("colors"), allowed=frozenset("WUBRG"), label="copied colors")
+    fragments = {fragment.get("kind") for fragment in characteristics.get("ability_fragments", ())}
+    if "all_colors_characteristic_definition" in fragments:
+        palette = tuple("WUBRG")
+    elif "colorless_characteristic_definition" in fragments:
+        palette = ()
+    return [color for color in "WUBRG" if color in palette or color in additions]
+
+
 def apply_copy_exception(characteristics: Mapping[str, Any], exception: TokenCopyExceptionSpec) -> dict[str, Any]:
     """Apply CR 707.9 values before creation; never copy status or counters."""
     result = deepcopy(dict(characteristics))
@@ -571,14 +604,18 @@ def apply_copy_exception(characteristics: Mapping[str, Any], exception: TokenCop
     fragments = result.get("ability_fragments", ())
     if not isinstance(fragments, (list, tuple)) or any(not isinstance(value, Mapping) for value in fragments):
         raise TokenCopyRecipeError("Copied ability fragments are unavailable")
+    if exception.add_colors:
+        result["colors"] = _copied_palette_with_additions(result, exception.add_colors)
+        result.pop("color_indicator", None)
     result["ability_fragments"] = [deepcopy(dict(fragment)) for fragment in fragments if not (
         exception.power is not None and fragment.get("kind") in {"query_power_toughness_definition","dynamic_power_toughness"}
-        or exception.colors is not None and fragment.get("kind") == "colorless_characteristic_definition"
+        or (exception.colors is not None or exception.add_colors) and fragment.get("kind") == "colorless_characteristic_definition"
+        or exception.add_colors and fragment.get("kind") == "all_colors_characteristic_definition"
         or (exception.creature_subtypes is not None or exception.card_types is not None) and fragment.get("kind") == "all_creature_types_characteristic_definition"
     )]
     result["ability_fragments"].extend(thaw_value(fragment) for fragment in exception.add_ability_fragments)
     keywords = list(result.get("keywords", ()))
-    if exception.colors is not None:
+    if exception.colors is not None or exception.add_colors:
         keywords = [value for value in keywords if str(value).casefold() != "devoid"]
     if exception.creature_subtypes is not None or exception.card_types is not None:
         keywords = [value for value in keywords if str(value).casefold() != "changeling"]

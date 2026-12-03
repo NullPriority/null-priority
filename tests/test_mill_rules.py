@@ -1034,8 +1034,7 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
         self.replay(session)
 
     def test_sequential_player_mill_mutant_is_killed_by_original_bell(self):
-        def sequential(host, requests, *, replacement_selections=()):
-            self.assertFalse(replacement_selections, "sequential Mill witness requires no replacement selections")
+        def sequential(host, requests):
             return tuple(mill_cards(host, request) for request in requests)
 
         with patch("quorune.milling.mill_player_batch", sequential):

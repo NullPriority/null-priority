@@ -112,6 +112,28 @@ def _represented_linked_library_effect(effect) -> bool:
     return False
 
 
+def _represented_versioned_attachment(effect):
+    from ..rules.attachment_actions import (
+        ENTRY_ATTACHMENT_VERSION, TARGETED_EQUIPMENT_VERSION,
+        validate_entry_equipment_attachment, validate_targeted_equipment_attachment,
+    )
+    from ..rules.entry_aura_attachment import ENTRY_AURA_ATTACHMENT_VERSION, validate_entry_aura_attachment
+
+    if ENTRY_AURA_ATTACHMENT_VERSION in effect:
+        validate = validate_entry_aura_attachment
+    elif TARGETED_EQUIPMENT_VERSION in effect:
+        validate = validate_targeted_equipment_attachment
+    elif ENTRY_ATTACHMENT_VERSION in effect:
+        validate = validate_entry_equipment_attachment
+    else:
+        return False
+    try:
+        validate(effect, resolved=True)
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    return True
+
+
 def _represented_effect(
     effect: Mapping[str, Any],
     *,
@@ -152,20 +174,8 @@ def _represented_effect(
             except (TypeError, ValueError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
             return
-    if operation == "attach":
-        from ..rules.attachment_actions import (
-            ENTRY_ATTACHMENT_VERSION, TARGETED_EQUIPMENT_VERSION,
-            validate_entry_equipment_attachment, validate_targeted_equipment_attachment,
-        )
-
-        if TARGETED_EQUIPMENT_VERSION in effect or ENTRY_ATTACHMENT_VERSION in effect:
-            validate = (validate_targeted_equipment_attachment if TARGETED_EQUIPMENT_VERSION in effect
-                        else validate_entry_equipment_attachment)
-            try:
-                validate(effect, resolved=True)
-            except ValueError as exc:
-                raise SemanticChoiceError(str(exc)) from exc
-            return
+    if operation == "attach" and _represented_versioned_attachment(effect):
+        return
     if operation == "discard_random_cards":
         from ..random_discard import random_discard_node_capabilities
         restored = {**effect, "actor": "$controller", "players": ["$controller"]}

@@ -26,6 +26,7 @@ from .attachment_actions import (
 from ..creature_subtypes import canonical_creature_subtype
 from ..event_counter_reference import EVENT_ENTRY_OBJECT
 from .reconfigure import RECONFIGURE_CAPABILITY
+from .entry_aura_attachment import ENTRY_AURA_ATTACHMENT_CAPABILITY
 
 
 def attachment_action_covered_mechanics(
@@ -39,7 +40,7 @@ def attachment_action_covered_mechanics(
         {"attachment.aura.simple_object", "attachment.aura.typed_restriction"}
     ):
         mechanics.append("enchant")
-    if FIXED_SOURCE_ATTACHMENT_CAPABILITY in capabilities:
+    if capabilities.intersection({FIXED_SOURCE_ATTACHMENT_CAPABILITY, ENTRY_AURA_ATTACHMENT_CAPABILITY}):
         mechanics.append("cr-701-3-attach")
     if LIVING_WEAPON_CAPABILITY in capabilities:
         mechanics.append("living weapon")
@@ -250,6 +251,15 @@ def fixed_attachment_action_node_capabilities(
         return targeted_equipment_attachment_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
+    from .entry_aura_attachment import ENTRY_AURA_ATTACHMENT_VERSION, validate_entry_aura_attachment
+
+    if ENTRY_AURA_ATTACHMENT_VERSION in effect:
+        if target_schema is not None:
+            return ()
+        try:
+            return validate_entry_aura_attachment(effect)
+        except (TypeError, ValueError):
+            return ()
     if ENTRY_ATTACHMENT_VERSION in effect:
         try:
             return entry_equipment_attachment_capabilities(effect, target_schema)

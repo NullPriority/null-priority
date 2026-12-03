@@ -1112,6 +1112,7 @@ def _decode_semantic_intent_continuation(
             "move_objects_simultaneously",
             "move_counters",
             "distribute_source_counters",
+            "time_travel",
             "targeted_power_sacrifice_life",
             "counted_sacrifice_token",
             "counted_sacrifice_quantity",

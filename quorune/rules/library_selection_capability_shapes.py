@@ -8,6 +8,13 @@ from ..compiler.fixed_library_selection_templates import (
     LIBRARY_SELECTION_SUBTYPES,
 )
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
+from ..target_forms import SharedPermanentTypeScope
+
+
+NONLAND_PERMANENT_LIBRARY_QUERY = ObjectQuerySpec(
+    zones=("library",), types_any=tuple(sorted(SharedPermanentTypeScope.PERMANENT.types)),
+    excluded_types=("land",),
+)
 
 
 _EFFECT_FIELDS = {
@@ -431,6 +438,16 @@ def fixed_library_selection_node_capabilities(
     ):
         return ()
     effect = effects[0]
+    from .loyalty_private_top_cast import DEPENDENCIES as PRIVATE_LOYALTY_CAST_DEPENDENCIES
+    from .loyalty_private_top_cast import uses_selection as uses_private_loyalty_selection
+    from .loyalty_private_top_cast import validate_selection as validate_private_loyalty_selection
+
+    if uses_private_loyalty_selection(effect):
+        try:
+            validate_private_loyalty_selection(effect)
+        except (TypeError, ValueError):
+            return ()
+        return PRIVATE_LOYALTY_CAST_DEPENDENCIES
     from .library_play_partition import (
         PRIVATE_HAND_BOTTOM_EXILE_DEPENDENCIES, uses_private_hand_bottom_exile, validate_private_hand_bottom_exile,
     )

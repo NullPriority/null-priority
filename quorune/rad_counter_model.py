@@ -58,3 +58,60 @@ def versioned_rad_player_counter_effect(effect: Mapping) -> bool:
     if type(version) is not int or version != RAD_TRIGGER_VERSION or not rad_player_counter_effect(effect):
         raise ValueError("A rad producer needs its exact player-counter descriptor")
     return True
+
+
+def uses_announced_rad_sweep(effects):
+    from .query_effect_amount_model import CAST_X_AMOUNT_KIND
+
+    return any(
+        rad_player_counter_effect(effect) and isinstance(effect.get("amount"), Mapping)
+        and effect["amount"].get("kind") == CAST_X_AMOUNT_KIND
+        for effect in effects
+    )
+
+
+def project_announced_rad_sweep(effects, target_schema):
+    """Project the two sealed X operands to the existing fixed clause owners."""
+    from .object_predicate import ObjectQuerySpec
+    from .query_effect_amount_model import CastXAmountSpec
+    from .replacement.immutable import thaw_value
+
+    if target_schema is not None or len(effects) != 2:
+        raise ValueError("An announced rad sweep requires two untargeted instructions")
+    stats, counters = effects
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+    if (
+        set(stats) != {"op", "predicate", "power", "toughness"}
+        or stats["op"] != "modify_all_matching_permanents_until_end_of_turn"
+        or thaw_value(stats["predicate"]) != query.to_dict()
+    ):
+        raise ValueError("An announced rad sweep modifies the complete creature set")
+    power = CastXAmountSpec.from_dict(stats["power"])
+    toughness = CastXAmountSpec.from_dict(stats["toughness"])
+    if power != toughness or power.coefficient not in {-2, -3}:
+        raise ValueError("An announced rad sweep requires equal supported negative coefficients")
+    if (
+        set(counters) != {"op", "subjects", "counter", "amount", "source", RAD_PRODUCER_FIELD}
+        or counters["op"] != "place_player_counters"
+        or counters["subjects"] != "each-player"
+        or counters["counter"] != RAD_COUNTER
+        or counters["source"] != "$source"
+        or not versioned_rad_player_counter_effect(counters)
+        or CastXAmountSpec.from_dict(counters["amount"]) != CastXAmountSpec()
+    ):
+        raise ValueError("An announced rad sweep requires one unscaled rad amount for each player")
+    fixed_delta = 2 * power.coefficient
+    return (
+        {**stats, "power": fixed_delta, "toughness": fixed_delta},
+        {**counters, "amount": 2},
+    )
+
+
+def prepare_announced_rad_sweep(item, effects):
+    """Require a persisted cast declaration before either result can run."""
+    if not uses_announced_rad_sweep(effects):
+        return effects
+    project_announced_rad_sweep(effects, None)
+    if item.kind not in {"spell", "spell_copy"} or type(item.x_value) is not int or item.x_value < 0:
+        raise ValueError("An announced rad sweep requires a nonnegative X on its spell")
+    return [] if item.x_value == 0 else effects

@@ -13,26 +13,44 @@ class EvidenceStorageError(ValueError):
     """An evidence storage envelope is malformed or ambiguous."""
 
 
+def _identity_table(value, field):
+    entries = value[field]
+    if (not isinstance(entries, list)
+            or any(type(entry) is not str for entry in entries)
+            or len(set(entries)) != len(entries)):
+        raise EvidenceStorageError(f'Invalid evidence identity table: {field}')
+    return entries
+
+
+def _identity_reference(value, table, referenced):
+    if table is None and type(value) is str:
+        return value
+    if table is not None and type(value) is int and 0 <= value < len(table):
+        referenced.add(value)
+        return table[value]
+    raise EvidenceStorageError('Invalid evidence identity reference')
+
+
 def unpack_evidence_document(value):
     if not isinstance(value, Mapping):
         raise EvidenceStorageError('Evidence document must be an object')
     if 'storage_schema_version' not in value:
         return dict(value)
     version = value['storage_schema_version']
+    if type(version) is not int or version not in (1, 2, 3):
+        raise EvidenceStorageError('Unsupported evidence storage envelope')
     fields = {'storage_schema_version', 'document', 'groups'}
-    if version == 2:
+    if version >= 2:
         fields.add('test_ids')
-    if type(version) is not int or version not in (1, 2) or set(value) != fields:
+    if version == 3:
+        fields.add('evidence_classes')
+    if set(value) != fields:
         raise EvidenceStorageError('Unsupported evidence storage envelope')
 
-    test_ids = None
+    test_ids = _identity_table(value, 'test_ids') if version >= 2 else None
+    evidence_classes = _identity_table(value, 'evidence_classes') if version == 3 else None
     referenced_test_ids = set()
-    if version == 2:
-        test_ids = value['test_ids']
-        if (not isinstance(test_ids, list)
-                or any(type(test_id) is not str for test_id in test_ids)
-                or len(set(test_ids)) != len(test_ids)):
-            raise EvidenceStorageError('Invalid evidence test identity table')
+    referenced_classes = set()
     document, groups = value['document'], value['groups']
     if (not isinstance(document, Mapping) or 'declarations' in document
             or 'storage_schema_version' in document or not isinstance(groups, list)):
@@ -56,24 +74,18 @@ def unpack_evidence_document(value):
                 nested[key] = item
         for reference in group['references']:
             if (not isinstance(reference, list) or len(reference) != 3
-                    or type(reference[0]) is not int or reference[0] < 0
-                    or type(reference[1]) is not str):
+                    or type(reference[0]) is not int or reference[0] < 0):
                 raise EvidenceStorageError('Invalid evidence reference')
-            position, evidence_class, test = reference
-            if test_ids is None:
-                if type(test) is not str:
-                    raise EvidenceStorageError('Invalid evidence test identity')
-                test_id = test
-            else:
-                if type(test) is not int or not 0 <= test < len(test_ids):
-                    raise EvidenceStorageError('Invalid evidence test identity reference')
-                referenced_test_ids.add(test)
-                test_id = test_ids[test]
+            position, evidence, test = reference
+            evidence_class = _identity_reference(evidence, evidence_classes, referenced_classes)
+            test_id = _identity_reference(test, test_ids, referenced_test_ids)
             rows.append((position, {**scalars, **{key: list(item) for key, item in arrays.items()},
                 **{key: deepcopy(item) for key, item in nested.items()},
                 'evidence_class': evidence_class, 'test_id': test_id}))
     if test_ids is not None and len(referenced_test_ids) != len(test_ids):
         raise EvidenceStorageError('Evidence test identity table includes unreferenced entries')
+    if evidence_classes is not None and len(referenced_classes) != len(evidence_classes):
+        raise EvidenceStorageError('Evidence class identity table includes unreferenced entries')
     rows.sort(key=lambda row: row[0])
     if [position for position, _row in rows] != list(range(len(rows))):
         raise EvidenceStorageError('Evidence ordinals must be unique and contiguous')
@@ -87,6 +99,7 @@ def pack_evidence_document(value):
         raise EvidenceStorageError('Evidence declarations must be a list')
     groups, positions = [], {}
     test_positions = {}
+    class_positions = {}
     for position, row in enumerate(declarations):
         if (not isinstance(row, Mapping) or type(row.get('evidence_class')) is not str
                 or type(row.get('test_id')) is not str):
@@ -99,9 +112,10 @@ def pack_evidence_document(value):
             copied_common = {name: deepcopy(item) for name, item in common.items()}
             groups.append({'common': copied_common, 'references': []})
         test_index = test_positions.setdefault(row['test_id'], len(test_positions))
-        groups[positions[key]]['references'].append([position, row['evidence_class'], test_index])
-    return {'storage_schema_version': 2, 'document': document, 'groups': groups,
-        'test_ids': list(test_positions)}
+        class_index = class_positions.setdefault(row['evidence_class'], len(class_positions))
+        groups[positions[key]]['references'].append([position, class_index, test_index])
+    return {'storage_schema_version': 3, 'document': document, 'groups': groups,
+        'test_ids': list(test_positions), 'evidence_classes': list(class_positions)}
 
 
 @lru_cache(maxsize=2)
@@ -123,16 +137,17 @@ def evidence_document_text(value):
         return json.dumps(item, ensure_ascii=False, sort_keys=True,
             **({'indent': 2} if pretty else {'separators': (',', ':')}))
 
-    # Put group delimiters beside the compact metadata while keeping each
-    # reference on its own line.
+    # Keep metadata and each reference on one line so expanding the evidence
+    # inventory does not spend the repository blob budget on indentation.
     document = encoded(stored['document'], pretty=True).replace('\n', '\n  ')
     groups = []
     for group in stored['groups']:
         references = ',\n'.join('        ' + encoded(row) for row in group['references'])
-        groups.append('    {"common": ' + encoded(group['common'])
-            + ', "references": [\n' + references + '\n    ]}')
+        groups.append('    {\n      "common": ' + encoded(group['common'])
+            + ',\n      "references": [\n' + references + '\n      ]\n    }')
     body = '[\n' + ',\n'.join(groups) + '\n  ]' if groups else '[]'
     test_ids = encoded(stored['test_ids'], pretty=True).replace('\n', '\n  ')
-    return ('{\n  "document": ' + document + ',\n  "groups": ' + body
+    classes = encoded(stored['evidence_classes'], pretty=True).replace('\n', '\n  ')
+    return ('{\n  "document": ' + document + ',\n  "evidence_classes": ' + classes + ',\n  "groups": ' + body
         + ',\n  "storage_schema_version": ' + str(stored['storage_schema_version'])
         + ',\n  "test_ids": ' + test_ids + '\n}\n')

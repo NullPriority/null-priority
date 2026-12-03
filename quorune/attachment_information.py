@@ -11,8 +11,12 @@ from .attachment_references import (
 def _departure_context(host, context, departing, *, phase_out):
     from .rules.granted_attack_attachment_counters import ATTACK_ATTACHMENT_CONTEXT, attachment_count_departure_context
     from .rules.attachment_controller_information import CONTROLLER_VERSION,attachment_controller_departure_context
+    from .rules.enchanted_player_arrivals_mill import CONTEXT, attached_mill_source_departure_context
+
     if ATTACK_ATTACHMENT_CONTEXT in context:
         return attachment_count_departure_context(host, context, departing)
+    if CONTEXT in context:
+        return attached_mill_source_departure_context(host, context, departing)
     if phase_out:
         return None
     cards = host.state.cards

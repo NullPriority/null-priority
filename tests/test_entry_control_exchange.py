@@ -176,3 +176,217 @@ class EntryControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         with (patch("quorune.rules.entry_control_exchange.entry_exchange_target_chooser", return_value="A"),
               self.assertRaisesRegex(AssertionError, r"'B'.*'A'")):
             self.test_entrant_controller_chooses_a_land_using_the_trigger_controllers_protection()
+
+
+
+class EntryCreatureExchangeFallbackTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Harbor Accord Marshal"
+    body = (
+        "Exchange control of this creature and up to one target creature an opponent controls. "
+        "If the exchange fails, sacrifice this creature. "
+        "Resolve this ability even if its target is illegal."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        def fixture_card(identifier, name, type_line, *, text="", stats=None, mana="{1}", basic=False):
+            return {
+                "oracle_id": f"c7192100-21e3-4653-a7f7-{identifier:012d}",
+                "name": name, "type_line": type_line, "oracle_text": text,
+                "mana_cost": mana, "cmc": int(bool(mana)), "colors": [], "color_identity": ["W"] if basic else [],
+                "power": stats[0] if stats else None, "toughness": stats[1] if stats else None,
+                "produced_mana": ["W"] if basic else [], "keywords": [], "layout": "normal",
+                "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            }
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        cards = [
+            fixture_card(1, "Canal Foreman", "Legendary Creature — Scout", stats=("1", "9")),
+            fixture_card(2, "Shale Terrace", "Basic Land — Plains", mana="", text="({T}: Add {W}.)", basic=True),
+            fixture_card(3, cls.source_name, "Artifact Creature — Artificer", stats=("2", "6"),
+                         text=f"When {cls.source_name} enters, {cls.body}"),
+            fixture_card(4, "Floodwall Tender", "Creature — Scout", stats=("1", "8")),
+            fixture_card(5, "Dockside Recall", "Instant", text="Return target creature you control to its owner's hand."),
+            fixture_card(6, "Mirror Slip", "Instant",
+                         text="Exile target creature you control, then return it to the battlefield under its owner's control."),
+            fixture_card(7, "Emergency Lift", "Instant", text="Return target creature to its owner's hand."),
+        ]
+        fixture = folder / "original-canal-objects.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "source": "Original canal test objects",
+                                      "fixture_kind": "public_exact-list_card_data", "cards": cards, "rulings": []},
+                                     ensure_ascii=False), encoding="utf-8")
+        output = folder / "canal.sqlite3"
+        build_fixture_database([fixture], output)
+        cls.db = CardDatabase(output)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original canal deck", [DeckEntry("Canal Foreman", 1, "commander"),
+                                  DeckEntry("Shale Terrace", 30)], ["Canal Foreman"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def stage(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, self.source_name, zone="hand", ref="new-exchange-source")
+        target = self.add(game.engine, "Floodwall Tender", seat="B", ref="original-opponent-target")
+        other = self.add(game.engine, "Floodwall Tender", seat="C", ref="other-opponent-target")
+        self.add(game.engine, "Floodwall Tender", ref="invalid-friendly-target")
+        bounce = self.add(game.engine, "Dockside Recall", seat="B", zone="hand", ref="opponent-recall")
+        blink = self.add(game.engine, "Mirror Slip", zone="hand", ref="source-blink")
+        ordinary = self.add(game.engine, "Emergency Lift", zone="hand", ref="ordinary-required-target")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 6})
+        game.state.players["B"].mana_pool["C"] = 3
+        self.checkpoint(game)
+        return game, source, target, other, bounce, blink, ordinary
+
+    def enter(self, game, source):
+        self.cast_for(game, "A", source)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+
+    def choose_target(self, game, targets):
+        values = [obj.ref for obj in targets]
+        choice = {"action_id": "choose", "targets": values}
+        state = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:D", choice).ok)
+        self.assertEqual(state, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", choice)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_exchange_fallback_exact_program_withdrawal_and_compiler_exclusions(self):
+        from dataclasses import replace
+        from quorune.compiler.entry_creature_exchange_fallback import entry_creature_exchange_fallback_template
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.entry_creature_exchange_fallback import CAPABILITY, exchange_target_schema, instruction
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        for body in (
+            self.body.replace("up to one", "one"),
+            self.body.replace("sacrifice this creature", "sacrifice another creature"),
+            self.body.removesuffix(" Resolve this ability even if its target is illegal."),
+        ):
+            self.assertIsNone(entry_creature_exchange_fallback_template(body, card_name=self.source_name))
+        ir = compile_oracle_card(self.db.lookup(self.source_name), capability_registry=self.registry,
+                                 capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((instruction(),), node.effects)
+        self.assertEqual(exchange_target_schema(), node.target_schema)
+        self.assertIn(CAPABILITY, node.capability_dependencies)
+        game, source, *_ = self.stage(2215101)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertTrue(bind_semantic_program_runtime(program, capability_registry=self.registry,
+                                                      profile="commander_review")["strict"])
+        remaining = tuple(value for value in program.capability_dependencies if value != CAPABILITY)
+        changed = replace(program, capability_dependencies=remaining,
+                          capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                       profile="commander_review")["strict"])
+
+    def test_legal_exchange_swaps_current_endpoints_and_replays_without_sacrifice(self):
+        game, source, target, other, *_ = self.stage(2215102)
+        self.enter(game, source)
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+        self.assertEqual({target.ref, other.ref}, set(offered["legal_refs"]))
+        self.choose_target(game, [target])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("battlefield", "B", "A", "C"),
+                         (game.state.cards[source.object_id].zone, game.state.cards[source.object_id].controller,
+                          game.state.cards[target.object_id].controller, game.state.cards[other.object_id].controller))
+        self.replay(game, load=True)
+
+    def test_zero_and_now_illegal_targets_sacrifice_only_original_source(self):
+        for invalidate in (False, True):
+            with self.subTest(invalidate=invalidate):
+                game, source, target, other, bounce, *_ = self.stage(2215103 + invalidate)
+                self.enter(game, source)
+                self.choose_target(game, [target] if invalidate else [])
+                if invalidate:
+                    self.cast_for(game, "B", bounce, [target.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual("C", game.state.cards[other.object_id].controller)
+                self.replay(game, load=True)
+
+    def test_unrelated_required_target_does_not_gain_the_resolution_exception(self):
+        game, _, target, _, bounce, _, ordinary = self.stage(2215105)
+        self.cast_for(game, "A", ordinary, [target.ref])
+        spell_ref = game.state.stack[-1].ref
+        self.cast_for(game, "B", bounce, [target.ref])
+        self.resolve_top(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        self.assertTrue(any(event.details.get("stack") == spell_ref
+                            and event.details.get("counter_kind") == "rules"
+                            for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_reentered_source_is_not_the_old_exchange_endpoint(self):
+        game, source, target, other, _, blink, _ = self.stage(2215106)
+        self.assert_closed(game, blink)
+        self.enter(game, source)
+        self.choose_target(game, [target])
+        captured = game.state.cards[source.object_id].logical_object_id
+        self.cast_for(game, "A", blink, [source.ref])
+        pending = self.resolve(game)
+        self.assertEqual("semantic.target", pending.kind)
+        self.assertNotEqual(captured, game.state.cards[source.object_id].logical_object_id)
+        self.choose_target(game, [other])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("C", "B", "A"),
+                         tuple(game.state.cards[obj.object_id].controller for obj in (source, target, other)))
+        self.replay(game, load=True)
+
+    def test_fallback_replacement_orders_and_replays_without_premature_sacrifice(self):
+        from unittest.mock import patch
+        from quorune.replacement import ReplacementClass, ReplacementEffect, SetField
+        from quorune.semantic_runtime import zone_replacements
+
+        game, source, *_ = self.stage(2215107)
+        self.enter(game, source)
+        self.choose_target(game, [])
+        conditions = {"origin": {"eq": "battlefield"}, "destination": {"eq": "graveyard"},
+                      "object_ref": {"eq": source.ref}}
+        effects = tuple(
+            ReplacementEffect(f"synthetic-fallback-{zone}", f"synthetic-fallback-{zone}", "zone.change",
+                              ReplacementClass.OTHER, conditions, (SetField("destination", zone),))
+            for zone in ("exile", "hand")
+        )
+        collect = zone_replacements.collect_zone_change_replacement_effects
+
+        def add_replacements(host, **kwargs):
+            return (*collect(host, **kwargs), *effects)
+
+        with patch.object(zone_replacements, "collect_zone_change_replacement_effects", new=add_replacements):
+            pending = self.resolve(game)
+            self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+            self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+            before = authoritative_state_hash(game.state)
+            command = {"action_id": "choose", "replacement": effects[0].effect_id}
+            self.assertFalse(game.act("pilot:B", command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            game = self.replay(game, load=True)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            result = game.act("pilot:A", command)
+            self.assertTrue(result.ok, result.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("exile", game.state.cards[source.object_id].zone)
+            self.replay(game, load=True)
+
+    def test_omitting_only_the_trusted_all_invalid_exception_changes_the_result(self):
+        game, source, target, _, bounce, *_ = self.stage(2215108)
+        self.enter(game, source)
+        self.choose_target(game, [target])
+        self.cast_for(game, "B", bounce, [target.ref])
+        self.resolve_top(game)
+        with patch("quorune.rules.entry_creature_exchange_fallback.accepts_all_illegal_targets", return_value=False):
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)

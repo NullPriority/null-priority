@@ -40,6 +40,269 @@ PARTIAL_COPY_FIXTURE = ROOT / "tests" / "fixtures" / "partial-copy-targets-cards
 STORM_TEMPLATE = "storm-stack-cast-trigger-v1"
 
 
+class ShuffledTopPlaySpellShapeTests(unittest.TestCase):
+    body = (
+        "Shuffle your library, then exile the top card of your library. "
+        "Until end of turn, you may play the exiled card without paying its mana cost."
+    )
+    text = body + "\nStorm"
+
+    def _record(self):
+        from test_granted_skulk import record
+
+        return replace(record(self.text, "Sorcery"), name="Tidal Almanac", keywords=("Storm",))
+
+    def test_shuffled_top_play_spell_admits_only_the_complete_ordinary_source(self):
+        from quorune.card_programs.admission import program_has_declared_complete_source_admission
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.impulse_access_capability_shapes import (
+            SHUFFLED_TOP_FREE_PLAY_CAPABILITY, SHUFFLED_TOP_FREE_PLAY_SPELL_CAPABILITY,
+            shuffled_top_free_play_effects, shuffled_top_free_play_runtime_dependencies,
+        )
+        from quorune.replacement.immutable import thaw_value
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+
+        registry = load_default_capability_registry()
+        options = {"capability_registry": registry, "capability_profile": "commander_review"}
+        card = self._record()
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual({"resolve", "spell.cast"}, {node.event for node in ir.faces[0].nodes})
+        resolve, = (program for program in generated_programs(_NoRulingsDatabase(), card, trust_level="trusted", **options)
+                    if program.event == "resolve")
+        self.assertTrue(program_has_declared_complete_source_admission(resolve))
+        self.assertEqual(shuffled_top_free_play_effects(), tuple(thaw_value(resolve.effects)))
+        self.assertIsNone(resolve.target_schema)
+        self.assertIsNone(resolve.cost_schema)
+        self.assertIn(SHUFFLED_TOP_FREE_PLAY_SPELL_CAPABILITY, resolve.capability_dependencies)
+        self.assertNotIn(SHUFFLED_TOP_FREE_PLAY_CAPABILITY, resolve.capability_dependencies)
+        capability_dependencies = shuffled_top_free_play_runtime_dependencies(resolve)
+        self.assertEqual(set(capability_dependencies), set(resolve.capability_dependencies))
+        result = bind_semantic_program_runtime(resolve, capability_registry=registry, profile="commander_review")
+        self.assertTrue(result["strict"], result)
+        for changes in (
+            {"effects": tuple(reversed(resolve.effects))},
+            {"effects": resolve.effects[1:]},
+            {"active_zone": "battlefield", "event": "activate"},
+            {"provenance": {}},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                shuffled_top_free_play_runtime_dependencies(replace(resolve, **changes))
+
+        undeclared = tuple(cap for cap in resolve.capability_dependencies if cap != SHUFFLED_TOP_FREE_PLAY_SPELL_CAPABILITY)
+        closure = registry.closure(undeclared, profile="commander_review").to_dict()
+        no_authority = replace(resolve, capability_dependencies=undeclared, capability_closure=closure,
+            provenance={**resolve.provenance, "capability_closure_fingerprint": closure["fingerprint"]})
+        denied = bind_semantic_program_runtime(no_authority, capability_registry=registry, profile="commander_review")
+        self.assertIn("capability:undeclared_runtime_dependency:" + SHUFFLED_TOP_FREE_PLAY_SPELL_CAPABILITY,
+                      denied["blockers"])
+        self.assertFalse(denied["strict"])
+
+    def test_shuffled_top_play_spell_rejects_an_extra_or_reordered_instruction(self):
+        from quorune.compiler.impulse_access_templates import shuffled_top_free_play_spell_template
+        from quorune.library_order_model import SHUFFLE_MECHANIC
+        from quorune.rules.impulse_access_capability_shapes import (
+            IMPULSE_ACCESS_MECHANIC_ID, fixed_impulse_access_node_capabilities, shuffled_top_free_play_effects,
+        )
+
+        for material in (
+            self.body.replace("your library", "target player's library"),
+            self.body.replace("the top card", "the top two cards"),
+            self.body.replace("end of turn", "end of your next turn"),
+            self.body + " Draw a card.",
+        ):
+            with self.subTest(material=material):
+                self.assertIsNone(shuffled_top_free_play_spell_template(material))
+        effects = shuffled_top_free_play_effects()
+        mechanics = (SHUFFLE_MECHANIC, IMPULSE_ACCESS_MECHANIC_ID)
+        for invalid, declared in (
+            (tuple(reversed(effects)), mechanics),
+            (effects[1:], mechanics),
+            (effects, (*mechanics, "fixed-draw")),
+        ):
+            with self.subTest(invalid=invalid, mechanics=declared):
+                self.assertEqual((), fixed_impulse_access_node_capabilities(
+                    effects=invalid, target_schema=None, mechanic_ids=declared))
+
+
+class ShuffledTopPlaySpellNativeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.semantics import SemanticRegistry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        folder = Path(cls.temporary.name)
+        raw = folder / "synthetic-shuffle-spells.json"
+        cards = (
+            ("Tidal Almanac", "Sorcery", "{1}", ShuffledTopPlaySpellShapeTests.text),
+            ("Dawn Bell", "Instant", "{3}", "You gain 1 life."),
+            ("Evening Bell", "Instant", "{0}", "You gain 2 life."),
+            ("Empty Dunes", "Basic Land — Plains", "", ""),
+            ("Glass Transcript", "Instant", "{0}",
+             "Copy target instant or sorcery spell. You may choose new targets for the copy."),
+        )
+        raw.write_text(json.dumps({
+            "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+            "source": "Original current-turn shuffle, exile and spell-copy witnesses", "rulings": [],
+            "cards": [dict(oracle_id=f"00000000-aaaa-4000-8000-{300500 + index:012d}", name=name,
+                type_line=type_line, oracle_text=oracle, mana_cost=cost, cmc=int(cost[1:-1]) if cost else 0,
+                keywords=["Storm"] if name=="Tidal Almanac" else [],
+                layout="normal", released_at="2026-01-01", legalities={"commander": "legal"})
+                for index, (name, type_line, cost, oracle) in enumerate(cards)],
+        }), encoding="utf-8")
+        sqlite = folder / "synthetic-shuffle-spells.sqlite3"
+        build_fixture_database(raw, sqlite)
+        cls.db = CardDatabase(sqlite)
+        cls.addClassCleanup(cls.db.close)
+        registry = load_default_capability_registry()
+        cls.semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(cls.db, cls.semantics, tuple(cls.db.iter_cards()), trust_level="provisional",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+            capability_registry=registry, capability_profile="commander_review")
+
+    def _game(self, case, libraries):
+        from quorune.engine import CommanderEngine, TURN_STEPS
+        from quorune.model import GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.session import CommanderSession
+        from quorune.turn_history_model import TurnHistory
+
+        seats = ["A", "B"]
+        state = GameState(game_id="original-shuffle-top-" + case,
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in seats}, cards={}, deck_names={},
+            commander_oracle_ids={}, turn_order=seats, current_turn=TurnEntry("top-turn", "A", False),
+            last_normal_turn_player="A", turn_sequence=1, turn_history=TurnHistory(turn_sequence=1),
+            started=True, active_player="A", phase="precombat_main", step="main",
+            phase_index=TURN_STEPS.index(("precombat_main", "main")))
+        host = CommanderEngine(self.db, state, self.semantics)
+
+        def add(name, ref, seat, zone):
+            record = self.db.lookup(name, fuzzy=False)
+            card = CardInstance(object_id=ref + "-physical", ref=ref, oracle_id=record.oracle_id,
+                printed_name=record.name, owner=seat, controller=seat, zone=zone,
+                zone_timestamp=host._next_zone_timestamp(), known_to=[seat] if zone == "hand" else [])
+            state.cards[card.object_id] = card
+            state.players[seat].zones[zone].append(card.object_id)
+            return card
+
+        add("Tidal Almanac", "almanac", "A", "hand")
+        add("Evening Bell", "prior-cast", "B", "hand")
+        add("Glass Transcript", "foreign-copy", "B", "hand")
+        for seat, names in libraries.items():
+            for index, name in enumerate(names):
+                add(name, f"library-{seat}-{index}", seat, "library")
+        state.players["A"].mana_pool["C"] = 1
+        host._grant_priority("A")
+        host.pump()
+        return CommanderSession(self.db, host, StateProjector(self.db, state),
+                                initial_checkpoint=checkpoint_envelope(state))
+
+    def _act(self, game, seat, **command):
+        result = game.act("pilot:" + seat, command)
+        self.assertTrue(result.ok, result.summary)
+
+    def _until(self, game, predicate):
+        for _ in range(60):
+            if predicate():
+                return
+            pending = game.state.pending_decision
+            self.assertEqual("priority", pending.kind)
+            self._act(game, pending.actors[0], action_id="pass")
+        self.fail("Shuffle and current-turn play did not reach the expected boundary")
+
+    def _cast(self, game, seat, ref, **fields):
+        self._until(game, lambda: game.state.pending_decision.actors == [seat])
+        self._act(game, seat, action_id="cast:" + ref, pay="auto", **fields)
+
+    def _finish(self, game):
+        self._until(game, lambda: not game.state.stack)
+
+    def _rows(self, game):
+        return [entry for entry in game.state.events if entry.code in {"library.shuffle", "library.impulse_access"}]
+
+    def _assert_one_sequence(self, game):
+        self.assertEqual(["library.shuffle", "library.impulse_access"], [row.code for row in self._rows(game)])
+
+    def _permission(self, game, seat, card):
+        from quorune.impulse_access import current_temporary_play_permission
+
+        return current_temporary_play_permission(game.state, seat, card)
+
+    def _replay(self, game, name):
+        directory = Path(self.temporary.name) / name
+        game.save(directory)
+        replay = replay_record(directory, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+
+    def test_shuffled_top_play_storm_retains_cast_price_and_grants_per_resolving_copy(self):
+        game = self._game("two-resolutions", {"A": ["Empty Dunes", "Dawn Bell"]})
+        self._cast(game, "B", "prior-cast")
+        self._finish(game)
+        self.assertEqual(1, game.state.players["A"].mana_pool["C"])
+        self._cast(game, "A", "almanac")
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self._until(game, lambda: any(row.kind == "spell_copy" for row in game.state.stack))
+        self._replay(game, "pending-copy")
+        self._finish(game)
+        rows = self._rows(game)
+        self.assertEqual(["library.shuffle", "library.impulse_access"] * 2, [row.code for row in rows])
+        refs = [entry.details["objects"][0] for entry in rows if entry.code == "library.impulse_access"]
+        self.assertEqual({"library-A-0", "library-A-1"}, set(refs))
+        cards = [card for card in game.state.cards.values() if card.ref in refs and card.zone == "exile"]
+        self.assertEqual(2, len(cards))
+        for card in cards:
+            permission = self._permission(game, "A", card)
+            self.assertEqual(("until_end_of_turn", True, True, True), (
+                permission["duration"], permission["without_mana_cost"],
+                permission["allow_spell"], permission["allow_land"]))
+            self.assertIsNone(self._permission(game, "B", card))
+        self._until(game, lambda: game.state.pending_decision.actors == ["A"])
+        self._act(game, "A", action_id="play-land:library-A-0")
+        self._cast(game, "A", "library-A-1", cost_option="without_mana_cost")
+        self._finish(game)
+        self.assertEqual(41, game.state.players["A"].life)
+        self.assertTrue(all(self._permission(game, "A", card) is None for card in cards))
+        self._replay(game, "two-final")
+
+    def test_shuffled_top_play_foreign_copy_grants_its_controller_and_both_expire(self):
+        game = self._game("foreign-copy", {"A": ["Dawn Bell"], "B": ["Empty Dunes"]})
+        self._cast(game, "A", "almanac")
+        original, = (item for item in game.state.stack if item.kind == "spell")
+        self._cast(game, "B", "foreign-copy", targets=[original.ref])
+        self._finish(game)
+        self.assertEqual(["library.shuffle", "library.impulse_access"] * 2, [row.code for row in self._rows(game)])
+        cards = {card.owner: card for card in game.state.cards.values() if card.zone == "exile"}
+        self.assertEqual({"A", "B"}, set(cards))
+        for seat, card in cards.items():
+            self.assertIsNotNone(self._permission(game, seat, card))
+            self.assertIsNone(self._permission(game, "A" if seat == "B" else "B", card))
+        self._until(game, lambda: game.state.turn_sequence > 1)
+        self.assertTrue(all(self._permission(game, seat, card) is None for seat, card in cards.items()))
+        self._replay(game, "copy-expired")
+
+    def test_shuffled_top_play_empty_library_and_witnessed_missing_shuffle_mutant(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        empty = self._game("empty", {})
+        self._cast(empty, "A", "almanac")
+        self._finish(empty)
+        self._assert_one_sequence(empty)
+        self.assertEqual([], self._rows(empty)[-1].details["objects"])
+        self._replay(empty, "empty")
+
+        mutant = self._game("missing-shuffle", {"A": ["Dawn Bell"]})
+        self._cast(mutant, "A", "almanac")
+        with patch.object(ZoneTransitionOwner, "shuffle_library", autospec=True) as suppressed:
+            self._finish(mutant)
+        suppressed.assert_called_once()
+        self.assertEqual(["library.impulse_access"], [row.code for row in self._rows(mutant)])
+        with self.assertRaises(AssertionError):
+            self._assert_one_sequence(mutant)
+
+
 class CopyTargetModelTests(unittest.TestCase):
     def test_copy_snapshot_mutation_is_killed(self):
         import inspect

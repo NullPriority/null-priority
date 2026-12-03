@@ -50,8 +50,14 @@ def direct_effect_program_is_closed(program):
     from ..rules.apnap_library_reveals import is_closed_library_reveal_round_program
     if is_closed_library_reveal_round_program(program):
         return True
+    from ..rules.revolt_target_destruction import is_closed_revolt_destruction_program
+
+    if is_closed_revolt_destruction_program(program):
+        return True
     from ..rules.announced_x_draw_replacement import is_closed_announced_x_draw_replacement
-    if is_closed_announced_x_draw_replacement(program):
+    from ..rules.announced_x_token_bonus import is_closed_token_bonus_program
+
+    if is_closed_announced_x_draw_replacement(program) or is_closed_token_bonus_program(program):
         return True
     from ..rules.gift_counter_spells import is_closed_gift_counter_spell
     from ..rules.gift_graveyard_spells import is_closed as is_closed_gift_graveyard_spell
@@ -105,9 +111,11 @@ def direct_effect_program_is_closed(program):
         is_closed_graveyard_flashback_set_program, is_closed_target_graveyard_flashback_program,
     )
     from ..rules.owned_graveyard_turn_play import is_closed_graveyard_turn_play_program
+    from ..rules.time_travel import is_closed_time_travel_program
     from ..rules.resolved_graveyard_creature_cast import is_closed_graveyard_creature_grant_program
     from ..rules.opponents_graveyards_exile_cast import is_closed_exile_pool_program
     from ..rules.paid_artifact_library_search import is_closed_paid_artifact_search_program
+    from ..rules.source_superseding_exile_play import is_closed_program as is_closed_superseding_exile_play
     from ..rules.loyalty_attachment import is_closed_loyalty_attachment_program
     from ..rules.enchantment_loyalty_results import is_closed_enchantment_loyalty_program
     from ..rules.loyalty_stun import is_closed_announced_stun_program
@@ -126,9 +134,11 @@ def direct_effect_program_is_closed(program):
             or is_closed_silver_loyalty_program(program)
             or is_closed_void_counter_play_program(program) or is_closed_target_graveyard_escape_program(program)
             or is_closed_graveyard_turn_play_program(program)
+            or is_closed_time_travel_program(program)
             or is_closed_graveyard_creature_grant_program(program)
             or is_closed_exile_pool_program(program)
             or is_closed_owned_commander_amount_program(program)
+            or is_closed_superseding_exile_play(program)
             or is_closed_target_graveyard_flashback_program(program)
             or is_closed_graveyard_flashback_set_program(program)):
         return True
@@ -266,6 +276,10 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
 
 
 def nonleaf_effect_program_is_closed(program,*,recognizers=()):
+    from ..rules.all_player_turn_rules import is_closed_controller_and_permanents_hexproof_program
+    if is_closed_controller_and_permanents_hexproof_program(program):
+        return True
+
     from ..rules.permanent_resolution_choices import permanent_resolution_choice_capabilities
 
     chosen = permanent_resolution_choice_capabilities(
@@ -280,9 +294,14 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
     from ..rules.replacing_linked_exile import is_closed_replacing_exile_program
     from ..rules.linked_power_toughness_exile import is_closed_program as is_closed_linked_characteristic_exile
     from ..rules.linked_entry_vehicle_copy import is_closed_program as is_closed_linked_vehicle_copy
+    from ..rules.captured_creature_counter_keyword import is_closed_program as is_closed_captured_creature_set
+    from ..rules.qualified_mill_hand import is_closed_qualified_program
+    from ..rules.mill_hand_choice_fallback import is_closed_fallback_program
     if (is_closed_chosen_keyword_removal_program(program) or is_closed_targeted_graveyard_exile_program(program)
             or is_closed_paid_equipment_search_program(program) or is_closed_replacing_exile_program(program)
-            or is_closed_linked_characteristic_exile(program) or is_closed_linked_vehicle_copy(program)):
+            or is_closed_linked_characteristic_exile(program) or is_closed_linked_vehicle_copy(program)
+            or is_closed_captured_creature_set(program) or is_closed_qualified_program(program)
+            or is_closed_fallback_program(program)):
         return True
     from ..rules.event_player_modifiers import is_closed_event_player_modifier_program
     if is_closed_event_player_modifier_program(program):return True

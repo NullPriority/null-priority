@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Shared Foretell and Plot no-stack staging actions."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 
 if TYPE_CHECKING:
@@ -24,14 +24,71 @@ from ..zone_object_state import mark_fixed_zone_cast_designation
 
 
 STAGED_CAST_ACTION = "stage_cast_lifecycle"
+PLOT_STAGING_COST_EVENT = "plot.staging.cost.modify"
+PLOT_STAGING_COST_HANDLER = "action.plot.fixed-generic-reduction.v1"
+PLOT_STAGING_COST_CAPABILITY = "action.plot.fixed_generic_reduction"
 _STAGED_KINDS = frozenset(
     {FixedCastLifecycleKind.FORETELL, FixedCastLifecycleKind.PLOT}
 )
 
 
+def plot_staging_cost_descriptor(amount):
+    if type(amount) is not int or not 1 <= amount <= 20:
+        raise ValueError("Plot staging reductions require a fixed positive generic amount")
+    return {"handler_id": PLOT_STAGING_COST_HANDLER, "schema_version": 1,
+            "event": PLOT_STAGING_COST_EVENT, "amount": amount}
+
+
+@dataclass(frozen=True, slots=True)
+class PlotStagingCostReductionHandler:
+    handler_id: str = PLOT_STAGING_COST_HANDLER
+    schema_version: int = 1
+    event: str = PLOT_STAGING_COST_EVENT
+    family: str = "action.plot.staging_cost"
+    rule_references: tuple[str, ...] = ("116.2k", "118.7a", "702.170a")
+    capability_dependencies: tuple[str, ...] = (PLOT_STAGING_COST_CAPABILITY,)
+
+    def validate(self, descriptor):
+        from ..semantic_runtime.context import SemanticNodeError
+
+        try:
+            expected = plot_staging_cost_descriptor(descriptor["amount"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if type(descriptor.get("schema_version")) is not int or dict(descriptor) != expected:
+            raise SemanticNodeError("Plot staging reduction requires its exact static descriptor")
+        return expected["amount"]
+
+    def lower(self, descriptor, context):
+        return (self.validate(descriptor),)
+
+
+def plot_staging_cost_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    if (program.event != PLOT_STAGING_COST_EVENT
+            and PLOT_STAGING_COST_CAPABILITY not in program.capability_dependencies
+            and not any(handler.get("handler_id") == PLOT_STAGING_COST_HANDLER for handler in program.handlers)):
+        return ()
+    if ((program.event, program.active_zone) != (PLOT_STAGING_COST_EVENT, "battlefield")
+            or program.event_condition is not None or program.effects or program.target_schema is not None
+            or program.cost_schema is not None or program.trigger_limit is not None or len(program.handlers) != 1
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Plot staging reduction requires its complete current static program")
+    PlotStagingCostReductionHandler().validate(program.handlers[0])
+    return (PLOT_STAGING_COST_CAPABILITY,)
+
+
 class StagedCastLifecycleHost(Protocol):
     state: Any
     seats: Sequence[str]
+    semantics: Any
+
+    def _semantic_event_sources(self, *, zones: set[str]) -> list[CardInstance]: ...
+
+    def _effective_static_component_keys(self, card: CardInstance) -> tuple[str, ...]: ...
+
+    def semantic_program_is_current_trusted(self, program: Any) -> bool: ...
 
     def _check_priority(self, seat: str) -> None: ...
 
@@ -104,11 +161,36 @@ def _special_action_timing_is_legal(
     )
 
 
-def _staging_requirements(spec: FixedCastLifecycleSpec) -> dict[str, int]:
+def _current_plot_generic_reduction(host: StagedCastLifecycleHost, seat: str) -> int:
+    semantics = getattr(host, "semantics", None)
+    if semantics is None or not semantics.programs_for_event(PLOT_STAGING_COST_EVENT):
+        return 0
+    from ..semantic_runtime.cast_costs import default_cast_cost_component_registry
+
+    registry = default_cast_cost_component_registry()
+    total = 0
+    for provider in host._semantic_event_sources(zones={"battlefield"}):
+        if provider.zone != "battlefield" or provider.phased_out or provider.controller != seat:
+            continue
+        for key in host._effective_static_component_keys(provider):
+            program = semantics.get(key)
+            if (program is None or program.event != PLOT_STAGING_COST_EVENT
+                    or not host.semantic_program_is_current_trusted(program)):
+                continue
+            for descriptor in program.handlers:
+                amount, = registry.lower(descriptor, None)
+                total += amount
+    return total
+
+
+def _staging_requirements(host: StagedCastLifecycleHost, seat: str, spec: FixedCastLifecycleSpec) -> dict[str, int]:
     if spec.kind is FixedCastLifecycleKind.FORETELL:
         return {"GENERIC": 2, **{color: 0 for color in "WUBRGC"}}
     if spec.kind is FixedCastLifecycleKind.PLOT and spec.mana_cost is not None:
-        return thaw_value(spec.mana_cost)
+        requirements = thaw_value(spec.mana_cost)
+        if requirements["GENERIC"]:
+            requirements["GENERIC"] = max(0, requirements["GENERIC"] - _current_plot_generic_reduction(host, seat))
+        return requirements
     raise GameRuleError("This lifecycle has no represented staging cost")
 
 
@@ -127,7 +209,7 @@ def build_staged_cast_offer(
         or not _special_action_timing_is_legal(host, seat, spec)
     ):
         return None
-    requirements = _staging_requirements(spec)
+    requirements = _staging_requirements(host, seat, spec)
     if not host._cost_is_affordable(
         seat,
         requirements,
@@ -157,18 +239,23 @@ def _zone_replacement_selections(
     response: Mapping[str, Any],
     *,
     card_ref: str,
+    allow_plot_mana_results: bool = False,
 ) -> tuple[Any, ...]:
+    from ..mana_mode_effects import mana_result_event_belongs_to_payment
+
     raw = response.get("_mana_replacement_selections") or {}
     if not isinstance(raw, Mapping):
         raise GameRuleError("Staged cast replacement journal is malformed")
-    rows = [
-        value
-        for event_id, value in raw.items()
-        if type(event_id) is str
-        and event_id.startswith("zone.change:")
-        and event_id.endswith(f":{card_ref}")
-    ]
-    if len(rows) != len(raw) or len(rows) > 1:
+    rows = []
+    payment_id = response.get("_mana_payment_id")
+    for event_id, value in raw.items():
+        if (type(event_id) is str and event_id.startswith("zone.change:")
+                and event_id.endswith(f":{card_ref}")):
+            rows.append(value)
+        elif (not allow_plot_mana_results or not isinstance(value, (list, tuple))
+              or not mana_result_event_belongs_to_payment(event_id, payment_id)):
+            raise GameRuleError("Staged cast replacement journal is ambiguous")
+    if len(rows) > 1:
         raise GameRuleError("Staged cast replacement journal is ambiguous")
     if rows and not isinstance(rows[0], (list, tuple)):
         raise GameRuleError("Staged cast replacement selections are malformed")
@@ -211,7 +298,7 @@ def commit_staged_cast_lifecycle(
         or response.get("lifecycle") != spec.to_dict()
     ):
         raise GameRuleError("The staged cast contract changed before payment")
-    requirements = _staging_requirements(spec)
+    requirements = offer.to_dict()["requirements"]
     clear_mana_undo_stack(host.state.players[seat].stats)
     mana_payment = host._pay_for_cost(
         seat,
@@ -229,6 +316,7 @@ def commit_staged_cast_lifecycle(
         replacement_selections=_zone_replacement_selections(
             response,
             card_ref=card.ref,
+            allow_plot_mana_results=spec.kind is FixedCastLifecycleKind.PLOT,
         ),
     )
     if card.zone == "exile":

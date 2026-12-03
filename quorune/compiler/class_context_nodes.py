@@ -33,6 +33,7 @@ from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 CLASS_REMINDER_TEMPLATE_ID = "class-lifecycle-reminder-v1"
 CLASS_LEVEL_ACTIVATION_TEMPLATE_ID = "class-level-activation-v1"
 CLASS_LEVEL_SCOPE_TEMPLATE_ID = "class-level-static-scope-v1"
+CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE = "class-controller-turn-equipped-keywords-v1"
 _LEVEL_LINE = re.compile(
     r"^(?P<cost>(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+):\s*"
     r"Level\s+(?P<level>[23])$",
@@ -210,6 +211,7 @@ _SCOPED_CLASS_TEMPLATES = {
     "class-controller-counter-doubling-v1": 1,
     CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE: 1,
     TREASURE_PAID_CAST_TEMPLATE: 1,
+    CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE: 1,
 }
 
 
@@ -249,7 +251,7 @@ def treasure_paid_cast_node(*, node_id, line, material_line, span,
 
 def _unsupported_class_scoped_child(node: OracleNode, residuals: list[OracleResidual]) -> OracleNode:
     replacement = node.kind == "replacement_effect"
-    if node.template_id == TREASURE_PAID_CAST_TEMPLATE:
+    if node.template_id in {TREASURE_PAID_CAST_TEMPLATE, CLASS_TURN_EQUIPPED_KEYWORDS_TEMPLATE}:
         blockers = ("printed Class level-three membership",)
     elif replacement:
         blockers = ("replacement applicability", "affected-player ordering", "self-replacement and prevention ordering")

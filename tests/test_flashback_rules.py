@@ -791,6 +791,39 @@ if __name__ == "__main__":
     unittest.main()
 
 class GrantedFlashbackCompilerTests(unittest.TestCase):
+    def test_own_subtype_cast_grants_require_the_normalized_event_and_original_target(self):
+        from quorune.rules.target_graveyard_flashback import (
+            DEPENDENCIES, GRAVEYARD_FLASHBACK_MECHANIC, INSTRUCTION, TARGET_SCHEMA,
+            target_graveyard_flashback_runtime_dependencies,
+        )
+        from quorune.semantics import SemanticProgram
+
+        condition = {"all": [
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": "subtypes", "op": "contains_any", "value": ["construct"]},
+        ]}
+        program = SemanticProgram(
+            key="synthetic:workshop-relay", label="Workshop relay", ability_id="trigger:workshop",
+            event="spell.cast", active_zone="battlefield", event_condition=condition,
+            effects=[INSTRUCTION], target_schema=TARGET_SCHEMA,
+            coverage=[GRAVEYARD_FLASHBACK_MECHANIC, "current_ability_fragment_required"],
+        )
+        expected = {
+            *DEPENDENCIES, "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap", "trigger.effect.fixed_event",
+        }
+        self.assertEqual(expected, set(target_graveyard_flashback_runtime_dependencies(program)))
+        for changed in (
+            {"event": "spell.cast_or_copy"},
+            {"event_condition": None},
+            {"event_condition": {"all": [{**condition["all"][0], "op": "ne"}, condition["all"][1]]}},
+            {"event_condition": {"all": [condition["all"][0], {**condition["all"][1], "value": ["not-a-subtype"]}]}},
+            {"target_schema": {**TARGET_SCHEMA, "owner_relation": "opponent"}},
+            {"coverage": [GRAVEYARD_FLASHBACK_MECHANIC]},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                target_graveyard_flashback_runtime_dependencies(replace(program, **changed))
+
     def test_granted_flashback_keeps_the_original_entry_target_and_rejects_mutants(self):
         from test_granted_skulk import record
         from quorune.compiler.targeted_graveyard_cast_templates import targeted_graveyard_flashback_template

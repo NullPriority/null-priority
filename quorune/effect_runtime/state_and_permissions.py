@@ -13,6 +13,8 @@ from ..opponent_library_exile import apply_each_opponent_top_exile, apply_oppone
 from ..rules.target_graveyard_escape import apply_target_graveyard_escape
 from ..rules.target_graveyard_flashback import apply_graveyard_flashback_set, apply_target_graveyard_flashback
 from ..rules.owned_graveyard_turn_play import apply_owned_graveyard_turn_play
+from ..rules.source_superseding_exile_play import OPERATION as SOURCE_SUPERSEDING_PLAY_OPERATION
+from ..rules.source_superseding_exile_play import apply_source_superseding_exile_play
 from ..opponent_library_exile_model import EACH_OPPONENT_TOP_EXILE_OPERATION, OPPONENT_LIBRARY_EXILE_PLAY_OPERATION
 from ..permanent_designations import (
     AdvanceClassLevelRequest,
@@ -184,8 +186,19 @@ def _apply_next_spell_improvise_or_next_spell_uncounterable(
     operation: str,
     reason: str,
 ) -> Any:
-    from ..rules.next_cast_counter_protection import is_versioned_next_cast_protection
+    from ..rules.next_cast_counter_protection import (
+        grant_turn_creature_cast_protection, is_versioned_next_cast_protection, uses_turn_creature_cast_protection,
+    )
 
+    if uses_turn_creature_cast_protection(effect):
+        try:
+            grant_turn_creature_cast_protection(host, effect, actor=actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        host._log(actor, "effect.turn_creature_cast_protection",
+                  f"{actor} gains counter protection for creature spells cast this turn.",
+                  {"player": actor, "reason": reason}, importance=1, changed_players=[actor])
+        return True
     if is_versioned_next_cast_protection(effect):
         return _apply_next_cast_protection(host, effect, actor=actor, reason=reason)
     op = operation
@@ -636,6 +649,7 @@ HANDLERS = {
     CONTROLLER_PRIVATE_TOP_EXILE_OPERATION: apply_controller_private_top_exile,
     EACH_OPPONENT_TOP_EXILE_OPERATION: apply_each_opponent_top_exile,
     OPPONENT_LIBRARY_EXILE_PLAY_OPERATION: apply_opponent_library_exile_play,
+    SOURCE_SUPERSEDING_PLAY_OPERATION: apply_source_superseding_exile_play,
     'grant_next_spell_cost_reduction': apply_next_spell_cost_reduction,
     'grant_target_graveyard_escape': apply_target_graveyard_escape,
     'grant_target_graveyard_flashback': apply_target_graveyard_flashback,

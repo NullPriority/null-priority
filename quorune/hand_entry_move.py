@@ -12,11 +12,20 @@ from .rules.hand_entry_followup import HAND_ENTRY_FOLLOWUP_FIELDS, decode_hand_e
 from typing import Any, Mapping
 
 
-def private_hand_entry_characteristics(host, card):
-    if private_hand_entry_front_faces_enabled(getattr(host.state, "characteristic_query_boundary_version", None)):
-        record = host.card_record(card)
-        if record is not None and record.layout in {"modal_dfc", "transform"} and record.faces:
-            card = replace(card, active_face=record.faces[0]["name"])
+def entry_front_face(host, card):
+    record = host.card_record(card)
+    if record is not None and record.layout in {"modal_dfc", "transform"} and record.faces:
+        return record.faces[0]["name"]
+    return None
+
+
+def private_hand_entry_characteristics(host, card, *, require_front=False):
+    if require_front or private_hand_entry_front_faces_enabled(
+        getattr(host.state, "characteristic_query_boundary_version", None)
+    ):
+        face = entry_front_face(host, card)
+        if face is not None:
+            card = replace(card, active_face=face)
     return host._effective_card_data(card)
 
 

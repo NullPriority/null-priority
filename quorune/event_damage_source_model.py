@@ -45,15 +45,21 @@ class EventDamageSourceInformation:
     received_amount: int | None = None
     dealt_amount: int | None = None
     damaged_player: str | None = None
+    dealer_toughness: int | None = None
 
     def __post_init__(self):
         EventDamageSourceReference(self.event)
-        if (type(self.schema_version) is not int or self.schema_version != 1
+        if (type(self.schema_version) is not int or self.schema_version not in (1, 2)
                 or not isinstance(self.source_snapshot, DamageSourceSnapshot)
                 or self.source_snapshot.zone != 'battlefield'
                 or not self.source_snapshot.object_id or not self.source_snapshot.logical_object_id
                 or self.source_snapshot.logical_object_id.rpartition('@')[0] != self.source_snapshot.object_id):
             raise ValueError('Event damage source information requires its original battlefield incarnation')
+        if self.schema_version == 2:
+            if self.event != 'damage.dealt' or type(self.dealer_toughness) is not int:
+                raise ValueError('Dealer toughness requires its signed battlefield value and dealt event')
+        elif self.dealer_toughness is not None:
+            raise ValueError('Legacy dealer information cannot contain a toughness result')
         if self.event in {'damage.received', 'combat.damage.received'}:
             if type(self.event_id) is not str or not self.event_id or type(self.received_amount) is not int or self.received_amount <= 0:
                 raise ValueError('Received damage dealer requires its sealed positive committed amount and event')
@@ -68,10 +74,13 @@ class EventDamageSourceInformation:
             raise ValueError('Only the dealt event records its amount and player')
 
     def to_dict(self):
-        value = {'schema_version': 1, 'event': self.event, 'source_snapshot': self.source_snapshot.to_dict(),
+        value = {'schema_version': self.schema_version, 'event': self.event,
+                 'source_snapshot': self.source_snapshot.to_dict(),
             'event_id': self.event_id, 'received_amount': self.received_amount}
         if self.event == 'damage.dealt':
             value.update(dealt_amount=self.dealt_amount, damaged_player=self.damaged_player)
+        if self.schema_version == 2:
+            value['dealer_toughness'] = self.dealer_toughness
         return value
 
     @classmethod
@@ -79,8 +88,11 @@ class EventDamageSourceInformation:
         fields = {'schema_version', 'event', 'source_snapshot', 'event_id', 'received_amount'}
         if isinstance(value, Mapping) and value.get('event') == 'damage.dealt':
             fields.update({'dealt_amount', 'damaged_player'})
+            if value.get('schema_version') == 2:
+                fields.add('dealer_toughness')
         if not isinstance(value, Mapping) or set(value) != fields:
             raise ValueError('Event damage source information fields are closed')
         raw = thaw_value(value)
         return cls(raw['event'], DamageSourceSnapshot.from_dict(raw['source_snapshot']), raw['schema_version'],
-            raw['event_id'], raw['received_amount'], raw.get('dealt_amount'), raw.get('damaged_player'))
+            raw['event_id'], raw['received_amount'], raw.get('dealt_amount'), raw.get('damaged_player'),
+            raw.get('dealer_toughness'))

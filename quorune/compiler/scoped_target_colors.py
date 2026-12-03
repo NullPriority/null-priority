@@ -58,9 +58,38 @@ def _color_clause(text,compile_leaf):
     return effects,schema,mechanics
 
 
+_ADDITIVE_ARTIFACT_COLOR = re.compile(
+    r"Until end of turn, target creature you control becomes an? "
+    r"(?P<color>white|blue|black|red|green) artifact in addition to its other colors and types\.",
+    re.I,
+)
+
+
+def _additive_artifact_color_result(text):
+    match = _ADDITIVE_ARTIFACT_COLOR.fullmatch(text)
+    if match is None:
+        return None
+    from .fixed_resolution_characteristics import _additive_card_type_template
+
+    type_addition = _additive_card_type_template(
+        "Until end of turn, target creature you control becomes an artifact in addition to its other types.",
+    )
+    if type_addition is None:
+        return None
+    _, effects, schema, mechanics = type_addition
+    color = {
+        "op": CHARACTERISTIC_OPERATION, "schema_version": SCOPED_TARGET_COLOR_VERSION,
+        "card": "$target.0", "colors": [_COLORS[match["color"].casefold()]],
+        "color_mode": "add", "duration": "until_end_of_turn",
+    }
+    return ("fixed-scoped-target-color-v1", (*effects, color), schema, (*mechanics, TARGET_COLOR_SCOPE_MECHANIC))
+
+
 def scoped_target_color_template(text,*,compile_leaf):
     if fixed_target_color_template(text) is not None:return None
     material=' '.join(text.strip().split())
+    if artifact_color := _additive_artifact_color_result(material):
+        return artifact_color
     many=re.fullmatch(r'One or more target creatures become (white|blue|black|red|green|colorless) until end of turn\.',material,re.I)
     if many:
         color=_COLORS[many[1].casefold()];schema=_schema('creature');schema.pop('count')

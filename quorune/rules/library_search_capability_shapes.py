@@ -70,12 +70,17 @@ def fixed_library_search_covered_mechanics(
     from ..exiled_target_library_search import EXILED_TARGET_SEARCH_CAPABILITY, EXILED_TARGET_SEARCH_MECHANIC
     from .targeted_library_exile import (
         TARGET_LIBRARY_EXILE_CAPABILITY, TARGET_LIBRARY_EXILE_MECHANIC,
-        TARGET_NAME_MULTIZONE_EXILE_CAPABILITY,
+        TARGET_NAME_MULTIZONE_EXILE_CAPABILITY, TARGETED_CREATURE_ENTRY_CAPABILITY,
+        TARGETED_CREATURE_ENTRY_MECHANIC,
     )
     from .dragon_graveyard_search_copy import DRAGON_GRAVEYARD_COPY_SEARCH_CAPABILITY, DRAGON_GRAVEYARD_COPY_SEARCH_MECHANIC
     from .targeted_search_round import CAPABILITY as TARGET_PAIR_SEARCH_CAPABILITY, MECHANIC as TARGET_PAIR_SEARCH_MECHANIC
 
+    from .search_shuffle_discard_damage import CAPABILITY as SEARCH_DISCARD_CAPABILITY, MECHANIC as SEARCH_DISCARD_MECHANIC
+
     covered: set[str] = set()
+    if SEARCH_DISCARD_CAPABILITY in capabilities:
+        covered.add(SEARCH_DISCARD_MECHANIC)
     if TARGET_PAIR_SEARCH_CAPABILITY in capabilities:
         covered.add(TARGET_PAIR_SEARCH_MECHANIC)
     if DRAGON_GRAVEYARD_COPY_SEARCH_CAPABILITY in capabilities:
@@ -84,6 +89,8 @@ def fixed_library_search_covered_mechanics(
         covered.add(EXILED_TARGET_SEARCH_MECHANIC)
     if {TARGET_LIBRARY_EXILE_CAPABILITY, TARGET_NAME_MULTIZONE_EXILE_CAPABILITY}.intersection(capabilities):
         covered.add(TARGET_LIBRARY_EXILE_MECHANIC)
+    if TARGETED_CREATURE_ENTRY_CAPABILITY in capabilities:
+        covered.add(TARGETED_CREATURE_ENTRY_MECHANIC)
     if 'activation.transmute.hand' in capabilities:
         covered.add('transmute')
     if PRINTED_MANA_COST_ARTIFACT_SEARCH_CAPABILITY_ID in capabilities:
@@ -469,6 +476,12 @@ def fixed_library_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):
         return dragon_search
+    from .search_shuffle_discard_damage import search_shuffle_discard_node_capabilities
+
+    if search_discard := search_shuffle_discard_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+    ):
+        return search_discard
     if private_search := private_search_random_discard_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):

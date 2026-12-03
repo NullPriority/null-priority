@@ -12,6 +12,7 @@ from ..rules.nonbasic_land_source_untap import decode_single_destruction_followu
 from ..rules.qualified_destruction import (
     SOURCE_INCARNATION_EXCLUSION_FIELD, is_relative_power_destruction_set,
     relative_power_destruction_instruction, source_incarnation_excluding_destruction,
+    is_same_name_anchored_destruction_set, same_name_anchored_destruction_instruction,
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .direct_target_fields import validate_direct_target_effect
@@ -141,6 +142,10 @@ class DestroyPermanentSetHandler:
                 spec = source_incarnation_excluding_destruction(effect, resolved=True)
             elif is_relative_power_destruction_set(effect.get("set")):
                 spec = relative_power_destruction_instruction(effect, resolved=True)
+            elif is_same_name_anchored_destruction_set(effect.get("set")):
+                spec = same_name_anchored_destruction_instruction(effect, resolved=True)
+                if context.source is None or context.source.stack_ref != spec.stack_ref:
+                    raise ValueError("Same-name destruction changed its original resolving stack context")
             else:
                 spec = AffectedPermanentSetSpec.from_dict(effect.get("set"))
         except (ValueError, TypeError) as exc:

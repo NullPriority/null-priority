@@ -9,7 +9,9 @@ from typing import Any
 from ..ability_fragments import StaticComponentSpec, ability_fragment_to_dict
 from ..carddb import CardRecord
 from ..enchant_spec import SimpleEnchantSpec
+from ..rules.role_token_shapes import TARGET_HEXPROOF_ROLE_TEMPLATE, TARGET_STATS_ROLE_TEMPLATE
 from .direct_target import direct_permanent_target_spec
+from .fixed_target_effect_sequences import fixed_target_characteristics_effect_template
 from .generated_program_identity import generated_ability_id
 from .ir_model import OracleNode
 
@@ -28,6 +30,16 @@ ROLE_DEFINITIONS = {
 _CREATION = re.compile(
     r'Create a (?P<role>Cursed|Monster|Royal|Sorcerer|Virtuous|Wicked|Young Hero) Role token '
     r'attached to (?P<subject>(?:up to one )?(?:another )?target creature(?: you control| an opponent controls)?|it)\.', re.I)
+_TARGETED_ROLE_FOLLOWUP = re.compile(
+    r'(?P<grant>Target creature you control gains hexproof until end of turn\.) '
+    r'(?P<creation>Create a (?:Cursed|Monster|Royal|Sorcerer|Virtuous|Wicked|Young Hero) '
+    r'Role token attached to) that creature\.', re.I,
+)
+_TARGET_STATS_ROLE_FOLLOWUP = re.compile(
+    r'(?P<stats>Target creature gets [+-][0-9]+/[+-][0-9]+ until end of turn\.) '
+    r'(?P<creation>Create a (?:Cursed|Monster|Royal|Sorcerer|Virtuous|Wicked|Young Hero) '
+    r'Role token attached to) (?:it|that creature)\.', re.I,
+)
 
 
 def role_creation_parts(text: str):
@@ -123,10 +135,19 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
         capability_registry, capability_profile, compile_inner, trigger_node, grant_effect_templates):
     if ' Role token' not in material_line or capability_registry is None:
         return None
+    followup = _TARGETED_ROLE_FOLLOWUP.fullmatch(material_line)
+    stats_followup = (_TARGET_STATS_ROLE_FOLLOWUP.fullmatch(material_line)
+                      if {'instant', 'sorcery'}.intersection(printed_card_types) else None)
     match = re.search(r'Create a (?:Cursed|Monster|Royal|Sorcerer|Virtuous|Wicked|Young Hero) Role token attached to [^.]+\.', material_line, re.I)
     if match is None:
         return None
-    parsed = role_creation_parts(match[0])
+    if followup:
+        creation = followup['creation'] + ' target creature you control.'
+    elif stats_followup:
+        creation = stats_followup['creation'] + ' target creature.'
+    else:
+        creation = match[0]
+    parsed = role_creation_parts(creation)
     if parsed is None:
         return None
     role, target_ref, target_schema = parsed
@@ -145,6 +166,18 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
     def role_effect(text, **kwargs):
         from ..oracle_ir import _without_parenthetical_reminder
         material = _without_parenthetical_reminder(text).strip()
+        if followup and material.casefold() == followup[0].casefold():
+            grant = fixed_target_characteristics_effect_template(followup['grant'])
+            if grant is not None and grant.target_schema == target_schema:
+                _, effects, schema, mechanics = grant.compiled()
+                return (TARGET_HEXPROOF_ROLE_TEMPLATE, (*effects, effect), schema,
+                    (*mechanics, ROLE_TOKEN_MECHANIC, 'cr-111-tokens'))
+        if stats_followup and material.casefold() == stats_followup[0].casefold():
+            stats = fixed_target_characteristics_effect_template(stats_followup['stats'])
+            if stats is not None and stats.target_schema == target_schema:
+                _, effects, schema, mechanics = stats.compiled()
+                return (TARGET_STATS_ROLE_TEMPLATE, (*effects, effect), schema,
+                    (*mechanics, ROLE_TOKEN_MECHANIC, 'cr-111-tokens'))
         if material.rstrip('.').casefold() == match[0].rstrip('.').casefold():
             return ('create-predefined-role-v1', (effect,), target_schema,
                 (ROLE_TOKEN_MECHANIC, 'cr-111-tokens', 'cr-115-targets') if target_schema else (ROLE_TOKEN_MECHANIC, 'cr-111-tokens'))

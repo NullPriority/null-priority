@@ -25,13 +25,17 @@ _FIXED_MIRACLE = re.compile(
 )
 
 
+def fixed_miracle_declaration(line: str):
+    return _FIXED_MIRACLE.fullmatch(" ".join(line.split()))
+
+
 def miracle_keyword_nodes(
     *, node_id, line, material_line, span, mechanics, record, face_id,
     capability_registry, capability_profile, residuals, **_unused: Any,
 ) -> tuple[OracleNode, ...] | None:
     if mechanics != ("miracle",):
         return None
-    match = _FIXED_MIRACLE.fullmatch(" ".join(line.strip().split()))
+    match = fixed_miracle_declaration(line)
     if match is None or record.layout != "normal" or face_id != "front":
         return None
     if "land" in record.type_line.casefold().replace("—", "-").split("-", 1)[0].split():

@@ -160,6 +160,15 @@ def resolve_sealed_event_object_value(host, item, value):
     return False, None
 
 
+def has_unavailable_scalar_entry_counter_recipient(host, item, effect):
+    from .scalar_effect_amount_model import SCALAR_AMOUNT_KIND
+
+    amount = effect.get("amount")
+    return (effect.get("op") == "place_counters" and effect.get("card") == EVENT_ENTRY_OBJECT
+            and isinstance(amount, Mapping) and amount.get("kind") == SCALAR_AMOUNT_KIND
+            and resolve_entry_event_counter_recipient(host, item) is None)
+
+
 def resolve_entry_event_counter_recipient(host,item):
     reference=item.context.get('card');identity=item.context.get('card_object_identity')
     if type(reference) is not str or type(identity) is not str or not identity:

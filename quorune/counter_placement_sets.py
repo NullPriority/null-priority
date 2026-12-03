@@ -28,7 +28,10 @@ from .util import stable_json
 
 
 PAIRED_PLANESWALKER_LOYALTY_FIELD = "paired_other_planeswalker_loyalty_version"
+PAIRED_PLANESWALKER_EXCLUDE_SOURCE = 1
+PAIRED_PLANESWALKER_INCLUDE_SOURCE = 2
 PAIRED_PLANESWALKER_LOYALTY_CAPABILITY = "counter.producer.paired_creature_and_planeswalker"
+SOURCE_INCLUSIVE_PAIRED_LOYALTY_CAPABILITY = "counter.producer.source_inclusive_paired_creature_and_planeswalker"
 
 
 SOURCE_AND_CONTROLLED_SUBTYPE_FIELD = "source_and_controlled_subtype_counter_version"
@@ -71,8 +74,48 @@ def source_target_counter_batch_projection(effect, *, bound=False):
     return {key: value for key, value in effect.items() if key not in _SOURCE_TARGET_COUNTER_BATCH_FIELDS}
 
 
+def _validate_source_inclusive_paired_loyalty(
+    include_source, identity, spec, source_ref, counter_name, amount,
+):
+    if type(include_source) is not bool:
+        raise CounterPlacementSetError("Paired loyalty source inclusion must be Boolean")
+    if include_source and (
+        not isinstance(identity, tuple) or len(identity) != 2
+        or any(type(value) is not str or not value for value in identity)
+        or spec != controlled_counter_subjects("creature") or source_ref is None
+        or counter_name != "+1/+1" or type(amount) is not int or amount != 1
+    ):
+        raise CounterPlacementSetError(
+            "Source-inclusive loyalty requires its original source and fixed controlled sets"
+        )
+
+
 def validate_counter_set_recipient_authority(intent, counter_name):
     """Validate the fixed counter-set recipient authority before resolution."""
+    _validate_source_inclusive_paired_loyalty(
+        intent.paired_loyalty_include_source, intent.paired_loyalty_source,
+        intent.spec, intent.source_ref, counter_name, intent.amount,
+    )
+    source = intent.toughness_source
+    if intent.amount == RECIPIENT_TOUGHNESS_AMOUNT:
+        if (not isinstance(source, tuple) or len(source) != 2
+                or any(type(value) is not str or not value for value in source)
+                or intent.spec != controlled_counter_subjects("creature", exclude_source=True)
+                or counter_name != "+1/+1" or intent.paired_loyalty_source is not None
+                or intent.source_and_subtype_identity is not None or intent.declared_attack_members is not None):
+            raise ValueError("Toughness counters require the original other controlled creature set")
+    elif intent.amount == RECIPIENT_POWER_EXCESS_AMOUNT:
+        if (
+            source is not None or intent.spec != controlled_counter_subjects("creature")
+            or counter_name != "+1/+1" or intent.source_ref is None
+            or intent.paired_loyalty_source is not None or intent.source_and_subtype_identity is not None
+            or intent.declared_attack_members is not None
+        ):
+            raise CounterPlacementSetError("Power-excess counters require their original controlled creature set")
+        return None
+    elif (source is not None or intent.amount != "existing_named_counter_count"
+          and (type(intent.amount) is not int or intent.amount <= 0)):
+        raise ValueError("Counter-set intent amount must be a positive exact integer")
     identity = intent.paired_loyalty_source
     if identity is not None and (
         not isinstance(identity, tuple) or len(identity) != 2
@@ -112,6 +155,106 @@ def controlled_counter_subjects(card_type, *, exclude_source=False):
         query=ObjectQuerySpec(zones=("battlefield",), types_all=(card_type,)),
         controller_relation=PermanentControllerRelation.ACTOR, exclude_source=exclude_source,
     )
+
+
+RECIPIENT_TOUGHNESS_AMOUNT = "current_recipient_toughness"
+RECIPIENT_TOUGHNESS_CAPABILITY = "counter.producer.other_creatures_current_toughness"
+RECIPIENT_TOUGHNESS_COUNTER_CAPABILITIES = (
+    RECIPIENT_TOUGHNESS_CAPABILITY, "counter.producer.fixed_permanent_set_effect",
+    "counter.placement.quantity_replacement", "trigger.placement.apnap",
+)
+
+
+def controlled_toughness_upkeep(event, condition):
+    from .replacement.immutable import FrozenMap
+
+    return event == "step.begin" and FrozenMap(condition or {}) == FrozenMap({"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "upkeep"},
+    ]})
+
+
+def controlled_toughness_counter_effect():
+    return {"op": "place_counters_on_set", "source": "$source", "counter": "+1/+1",
+            "amount": RECIPIENT_TOUGHNESS_AMOUNT,
+            "set": controlled_counter_subjects("creature", exclude_source=True).to_dict()}
+
+
+def uses_recipient_toughness_counters(effect):
+    return isinstance(effect, Mapping) and effect.get("amount") == RECIPIENT_TOUGHNESS_AMOUNT
+
+
+def recipient_toughness_payload_dependencies(effect, *, source_ref="$source"):
+    from .replacement.immutable import FrozenMap
+
+    expected = {**controlled_toughness_counter_effect(), "source": source_ref}
+    if FrozenMap(effect) != FrozenMap(expected):
+        raise CounterPlacementSetError("Creature toughness counters need the original other creature set")
+    return RECIPIENT_TOUGHNESS_COUNTER_CAPABILITIES
+
+
+def recipient_toughness_counter_program_dependencies(program):
+    from .rules.effect_shape_walkers import nested_effects
+
+    marker = any(map(uses_recipient_toughness_counters, nested_effects(
+        (program.effects, program.handlers, program.target_schema, program.cost_schema),
+    )))
+    if not marker and RECIPIENT_TOUGHNESS_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (len(program.effects) != 1 or not uses_recipient_toughness_counters(program.effects[0])
+            or program.active_zone != "battlefield" or program.target_schema is not None
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or not controlled_toughness_upkeep(program.event, program.event_condition)):
+        raise CounterPlacementSetError("Creature toughness counters require their original controller upkeep")
+    return recipient_toughness_payload_dependencies(program.effects[0])
+
+
+RECIPIENT_POWER_EXCESS_AMOUNT = "current_recipient_power_excess"
+RECIPIENT_POWER_EXCESS_CAPABILITY = "counter.producer.controlled_creature_power_excess"
+_SOURCE_ATTACKS_CONDITION = {"field": "card", "op": "eq", "value": "$source.ref"}
+
+
+def controlled_power_excess_counter_effect(*, source="$source"):
+    return {
+        "op": "place_counters_on_set", "source": source, "counter": "+1/+1",
+        "amount": {"kind": RECIPIENT_POWER_EXCESS_AMOUNT, "schema_version": 1},
+        "set": controlled_counter_subjects("creature").to_dict(),
+    }
+
+
+def uses_recipient_power_excess(effect):
+    amount = effect.get("amount") if isinstance(effect, Mapping) else None
+    return isinstance(amount, Mapping) and amount.get("kind") == RECIPIENT_POWER_EXCESS_AMOUNT
+
+
+def recipient_power_excess_payload_dependencies(effect, *, source_ref="$source"):
+    from .replacement.immutable import FrozenMap
+
+    if (
+        not uses_recipient_power_excess(effect) or type(effect["amount"].get("schema_version")) is not int
+        or FrozenMap(effect) != FrozenMap(controlled_power_excess_counter_effect(source=source_ref))
+    ):
+        raise CounterPlacementSetError("Power-excess counters require both exact original creature shares and source")
+    return (RECIPIENT_POWER_EXCESS_CAPABILITY, "counter.producer.fixed_permanent_set_effect",
+            "counter.placement.quantity_replacement", "trigger.placement.apnap")
+
+
+def recipient_power_excess_program_dependencies(program):
+    from .rules.effect_shape_walkers import nested_effects
+
+    present = any(map(uses_recipient_power_excess, nested_effects(
+        (program.effects, program.handlers, program.target_schema, program.cost_schema),
+    )))
+    if not present and RECIPIENT_POWER_EXCESS_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (
+        len(program.effects) != 1 or program.active_zone != "battlefield"
+        or program.event != "creature.attacks" or program.event_condition != _SOURCE_ATTACKS_CONDITION
+        or program.target_schema is not None or program.cost_schema is not None or program.handlers
+        or program.trigger_limit is not None
+    ):
+        raise CounterPlacementSetError("Power-excess counters require their complete original source attack trigger")
+    return recipient_power_excess_payload_dependencies(program.effects[0])
 
 
 def controlled_nonflying_counter_subjects() -> AffectedPermanentSetSpec:
@@ -377,10 +520,17 @@ def paired_planeswalker_loyalty_dependencies(effect, *, source_ref="$source"):
         } or effect["op"] != "place_counters_on_set" or effect["source"] != source_ref
         or effect["counter"] != "+1/+1" or type(effect["amount"]) is not int or effect["amount"] != 1
         or type(effect[PAIRED_PLANESWALKER_LOYALTY_FIELD]) is not int
-        or effect[PAIRED_PLANESWALKER_LOYALTY_FIELD] != 1
+        or effect[PAIRED_PLANESWALKER_LOYALTY_FIELD] not in (
+            PAIRED_PLANESWALKER_EXCLUDE_SOURCE, PAIRED_PLANESWALKER_INCLUDE_SOURCE,
+        )
         or AffectedPermanentSetSpec.from_dict(effect["set"]) != controlled_counter_subjects("creature")):
         raise CounterPlacementSetError("Paired loyalty requires both fixed controlled sets and the original source")
-    return ("counter.producer.fixed_permanent_set_effect", PAIRED_PLANESWALKER_LOYALTY_CAPABILITY)
+    capability = (
+        PAIRED_PLANESWALKER_LOYALTY_CAPABILITY
+        if effect[PAIRED_PLANESWALKER_LOYALTY_FIELD] == PAIRED_PLANESWALKER_EXCLUDE_SOURCE
+        else SOURCE_INCLUSIVE_PAIRED_LOYALTY_CAPABILITY
+    )
+    return ("counter.producer.fixed_permanent_set_effect", capability)
 
 
 class CounterPlacementSetError(ValueError):
@@ -543,14 +693,90 @@ def source_and_controlled_subtype_counter_requests(snapshot, current_source, *, 
     ) for object_id, permanent in selected.items())
 
 
-def _paired_planeswalker_requests(host, actor, source_ref, identity):
+@characteristic_read_method
+def recipient_power_excess_shares(host, *, actor, effect):
+    from .object_query import exact_numeric_characteristic
+
+    source_ref = effect.get("source")
+    _nonempty(source_ref, field="Power-excess counter source")
+    recipient_power_excess_payload_dependencies(effect, source_ref=source_ref)
+    snapshot = snapshot_counter_placement_set(
+        host, actor=actor, spec=controlled_counter_subjects("creature"), source_ref=source_ref,
+    )
+    shares = []
+    for member in snapshot.permanents:
+        card = host.state.cards.get(member.object_id)
+        if (
+            card is None or card.zone != "battlefield" or card.phased_out
+            or card.logical_object_id != member.logical_object_id or card.ref != member.ref
+            or card.controller != member.controller
+        ):
+            raise CounterPlacementSetError("Power-excess counters lost a current creature incarnation")
+        evaluated = host._effective_card_data(card, include_base_power=True)
+        current = exact_numeric_characteristic(card, evaluated, "power")
+        base = evaluated.get("base_power")
+        if current is None or type(base) is not int:
+            raise CounterPlacementSetError("Power-excess counters need known effective and layer-7b base power")
+        shares.append({"object_id": member.object_id, "logical_object_id": member.logical_object_id,
+                       "ref": member.ref, "amount": max(0, current - base)})
+    return shares
+
+
+def resolve_recipient_power_excess_counter_set(host, *, actor, spec, counter_name, source_ref, selections, reason):
+    instruction = {**controlled_power_excess_counter_effect(source=source_ref),
+                   "set": spec.to_dict(), "counter": counter_name}
+    shares = recipient_power_excess_shares(host, actor=actor, effect=instruction)
+    requests = tuple(
+        CounterPlacementRequest(
+            subject_kind="permanent", subject_id=row["object_id"], counter_name=counter_name,
+            amount=row["amount"], placing_player=actor, source_ref=source_ref,
+        )
+        for row in shares if row["amount"]
+    )
+    try:
+        return place_counters(host, requests, selections=selections, reason=reason)
+    except CounterPlacementError as exc:
+        raise CounterPlacementSetError(str(exc)) from exc
+
+
+def resolve_recipient_toughness_counter_set(
+    host, *, actor, spec, counter_name, source_ref, original_source, selections, reason,
+):
+    from dataclasses import replace
+
+    instruction = {"op": "place_counters_on_set", "source": source_ref, "counter": counter_name,
+                   "set": spec.to_dict(), "amount": RECIPIENT_TOUGHNESS_AMOUNT}
+    recipient_toughness_payload_dependencies(instruction, source_ref=source_ref)
+    if (not isinstance(original_source, (tuple, list)) or len(original_source) != 2
+            or any(type(value) is not str or not value for value in original_source)):
+        raise CounterPlacementSetError("Creature toughness counters need the original source incarnation")
+    selected = select_affected_permanents(
+        host.affected_permanent_object_rows(actor), replace(spec, exclude_source=False), actor=actor,
+        active_seats=host.affected_permanent_active_seats(), apnap_order=host.affected_permanent_apnap_order(),
+    )
+    requests = tuple(
+        CounterPlacementRequest(
+            subject_kind="permanent", subject_id=row.object_id, counter_name=counter_name,
+            amount=row.effective_toughness, placing_player=actor, source_ref=source_ref,
+        )
+        for row in selected
+        if (row.object_id, row.logical_object_id) != tuple(original_source)
+        and type(row.effective_toughness) is int and row.effective_toughness > 0
+    )
+    try:
+        return place_counters(host, requests, selections=selections, reason=reason)
+    except CounterPlacementError as exc:
+        raise CounterPlacementSetError(str(exc)) from exc
+
+
+def _paired_planeswalker_requests(host, actor, source_ref, identity, *, include_source):
     object_id, original_incarnation = identity
     source = host.state.cards.get(object_id)
     source_is_current = (source is not None and source.zone == "battlefield"
                          and source.logical_object_id == original_incarnation)
     walkers = snapshot_counter_placement_set(
         host, actor=actor, source_ref=source_ref,
-        spec=controlled_counter_subjects("planeswalker", exclude_source=source_is_current),
+        spec=controlled_counter_subjects("planeswalker", exclude_source=source_is_current and not include_source),
     )
     return _set_counter_requests(walkers, actor=actor, counter_name="loyalty", amount=1, source_ref=source_ref)
 
@@ -568,6 +794,7 @@ def resolve_counter_placement_set(
     paired_loyalty_source: tuple[str, str] | None = None,
     source_and_subtype_identity: tuple[str, str] | None = None,
     declared_attack_members: tuple[tuple[str, str], ...] | None = None,
+    paired_loyalty_include_source: bool = False,
 ) -> tuple[CounterPlacementResult, ...]:
     """Resolve one fixed affected set through the canonical counter owner."""
 
@@ -577,6 +804,9 @@ def resolve_counter_placement_set(
     )
     _nonempty(normalized_counter, field="Counter-set counter")
     _nonempty(reason, field="Counter-set reason")
+    _validate_source_inclusive_paired_loyalty(
+        paired_loyalty_include_source, paired_loyalty_source, spec, source_ref, normalized_counter, amount,
+    )
     if type(amount) is not int or amount <= 0:
         raise CounterPlacementSetError(
             "Counter-set amount must be a positive exact integer"
@@ -620,7 +850,9 @@ def resolve_counter_placement_set(
             snapshot, current_source, actor=actor, source_ref=source_ref,
         )
     if paired_loyalty_source is not None:
-        requests += _paired_planeswalker_requests(host, actor, source_ref, paired_loyalty_source)
+        requests += _paired_planeswalker_requests(
+            host, actor, source_ref, paired_loyalty_source, include_source=paired_loyalty_include_source,
+        )
     try:
         return place_counters(host, requests, selections=replacement_selections, reason=reason)
     except CounterPlacementError as exc:

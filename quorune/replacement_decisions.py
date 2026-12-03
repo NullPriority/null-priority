@@ -293,6 +293,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .public_zone_moves import FixedMixedZoneExileSpec, MixedZoneExileScope
     from .rules.excess_damage_treasure import EXCESS_TREASURE_FIELD
     from .rules.random_graveyard_returns import RandomGraveyardReturnIntent
+    from .rules.search_shuffle_discard_damage import SearchRandomDiscardIntent
     from .semantic_runtime.graveyard_recycling import GraveyardRecyclingIntent
     from .rules.hand_entry_followup import uses_committed_hand_entry_draw_repeat
 
@@ -307,6 +308,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
         or isinstance(intent, (TokenMillRepeatIntent, LibraryBottomResultIntent, EarthbendIntent, GraveyardCardCounterLifeIntent, GraveyardExileBranchIntent,
             GraveyardExileTokenIntent, GraveyardExileTypeOutcomeIntent, TargetedGraveyardExileOutcomeIntent,
             CommittedTargetExileIntent, ReturnedCreatureCounterIntent))
+        or isinstance(intent, SearchRandomDiscardIntent)
         or isinstance(intent, RandomGraveyardReturnIntent) and intent.selection.exile_for_cast
         or isinstance(intent, GraveyardRecyclingIntent) and intent.recycling.gain_life_for_nonlands
         or isinstance(intent, FixedSourceSacrificeIntent) and intent.cast_participant is not None

@@ -43,10 +43,12 @@ class EnterRevealedLibraryTopHandler:
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
         required = {"op", "player", "revealed_card"}
+        tapped = "entry_tapped" in effect
         if (
             context.source is None
             or not required <= set(effect)
-            or set(effect) - required - {WARP_OWNER_BINDING, "_aura_target_ref", "_replacement_selections"}
+            or set(effect) - required - {WARP_OWNER_BINDING, "entry_tapped", "_aura_target_ref", "_replacement_selections"}
+            or tapped and (effect["entry_tapped"] is not True or WARP_OWNER_BINDING in effect)
             or effect["op"] != self.operation
         ):
             raise SemanticNodeError("Revealed-card entry requires its resolving controller and reveal")
@@ -67,6 +69,7 @@ class EnterRevealedLibraryTopHandler:
                 remainder_destination="library_bottom",
                 remainder_order="chosen",
                 selected_destination="battlefield",
+                entry_tapped=tapped,
             )
             intent = LibrarySelectionIntent(
                 actor=player,

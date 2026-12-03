@@ -43,7 +43,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
-    def known_top_turn_scene(self, *, return_source="Synthetic Turn-Thread Broker", turn_source="Time Warp"):
+    def known_top_turn_scene(self, *, return_source="Archaeomancer", turn_source="Time Warp"):
         game = self.session(1987249344234872)
         sanctuary = self.add(game.engine, "Mystic Sanctuary")
         mage = self.add(game.engine, return_source)
@@ -1024,10 +1024,12 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         shortcut.respond(game, "pilot:B", {**ballot, "pass_repeats": 100, "hold_step": "before-damage"})
         shortcut.respond(game, "pilot:C", {**ballot, "pass_repeats": 101})
         proposal = shortcut.respond(game, "pilot:D", {**ballot, "pass_repeats": 101})
+        phase_starts = game.state.turn_history.combat_phases_started
         command_start = len(game.commands)
         with patch.object(shortcut, "execute", side_effect=AssertionError("Expected the compact combat path")):
             shortcut.execute_approved(game, proposal, {})
         self.assertEqual((100, "before-damage", ("B",)), (proposal.completed_repeats, proposal.reached_step, proposal.held))
+        self.assertEqual(phase_starts + proposal.completed_repeats + 1, game.state.turn_history.combat_phases_started)
         self.assertEqual(("declare_blockers", "B", 688, 349), (
             game.state.step, game.state.priority_player, game.state.players["B"].life, game.state.players["A"].life,
         ))

@@ -1108,6 +1108,208 @@ class WayOfThePyromancerTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
 
+class TurnCreatureCastProtectionTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 113.7a, 115, 601, 608.2c, 701.6a, and 514.2."""
+
+    SOURCE = "Estuary Mediator"
+    SOURCE_ID = "cbbd0c4f-6af4-4cf7-9aaa-bd0ee228bf7d"
+    SOURCE_COST = "{2}{W}{B}"
+    BODY = "+1: Add {W} or {B}. This turn, creature spells you cast can't be countered."
+    TIMING = "You may activate loyalty abilities of Estuary Mediator on any player's turn any time you could cast an instant."
+    TEXT = f"{TIMING}\n{BODY}"
+    CAPABILITY = "stack.counter.prohibition.turn_creature_cast"
+    PROFILE = "commander_review"
+
+    actions = FixedLoyaltySpellResultTests.actions
+    reject = FixedLoyaltySpellResultTests.reject
+    activate_index = FixedLoyaltySpellResultTests.activate_index
+    next_turn = FixedLoyaltySpellResultTests.next_turn
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        scratch = Path(cls.temporary.name)
+        fixture = scratch / "estuary-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"}, "mana_cost": "{0}", "cmc": 0}
+        cards = [
+            {"name": cls.SOURCE, "oracle_id": cls.SOURCE_ID, "mana_cost": cls.SOURCE_COST, "cmc": 4,
+             "type_line": "Legendary Planeswalker", "loyalty": "2", "oracle_text": cls.TEXT,
+             "colors": ["W", "B"], "color_identity": ["W", "B"]},
+            {"name": "Siltline Courier", "oracle_id": "6ade34d6-425a-42cb-87e0-7fa3d5d419dc",
+             "type_line": "Creature", "power": "2", "toughness": "3", "oracle_text": "Flash", "keywords": ["Flash"]},
+            {"name": "Siltline Pamphlet", "oracle_id": "c1f004b3-ed84-447a-a175-3e5f3a3b9482",
+             "type_line": "Instant", "oracle_text": "Draw two cards."},
+            {"name": "Estuary Reply", "oracle_id": "47e407b8-a77d-4d1f-b4d5-084be8fb5e93",
+             "type_line": "Instant", "oracle_text": "Counter target spell."},
+            {"name": "Antechamber Echo", "oracle_id": "5ae11ee8-3db4-486d-83f2-83ba2f89add7",
+             "type_line": "Instant", "mana_cost": "{1}{U}", "cmc": 2,
+             "oracle_text": "Copy target permanent spell you control.", "colors": ["U"], "color_identity": ["U"]},
+            {"name": "Garnet Pressure", "oracle_id": "0836b1dd-44f5-4521-9691-2a984674e8df",
+             "type_line": "Instant", "oracle_text": "Garnet Pressure deals 5 damage to any target."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [defaults | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        database = scratch / "estuary.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Estuary contract", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_compiles_only_the_complete_color_choice_and_turn_creature_grant(self):
+        from quorune.carddb import CardRecord
+        from quorune.errors import GameRuleError
+        from quorune.resolution_mana_model import ResolutionManaChoiceSpec
+        from quorune.stack_resolution import arbiter_resolution_effects
+
+        source = CardRecord(oracle_id=self.SOURCE_ID, name=self.SOURCE, mana_cost=self.SOURCE_COST, mana_value=4,
+                            type_line="Legendary Planeswalker", oracle_text=self.BODY, power=None, toughness=None,
+                            loyalty="2", defense=None, colors=("W", "B"), color_identity=("W", "B"),
+                            keywords=(), produced_mana=(), layout="normal", released_at=None,
+                            legalities={"commander": "legal"}, faces=(), raw={})
+        ir = compile_oracle_card(source, capability_registry=self.registry, capability_profile=self.PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("activate", node.event)
+        self.assertIsNone(node.target_schema)
+        self.assertEqual(1, node.cost["loyalty_delta"])
+        mana, protection = node.effects
+        self.assertEqual(ResolutionManaChoiceSpec("one_color", 1, ("B", "W")).effect(), mana)
+        self.assertEqual({"op": "next_spell_uncounterable", "schema_version": 2, "player": "$controller",
+                          "scope": "creature_cast_this_turn"}, protection)
+        self.assertIn(self.CAPABILITY, node.capability_dependencies)
+        with self.assertRaises(GameRuleError):
+            arbiter_resolution_effects([{**protection, "player": "A"}])
+        for text in (self.BODY + " Set aside the board.", self.BODY.replace("{B}", "{W}")):
+            with self.subTest(text=text):
+                altered = compile_oracle_card(replace(source, oracle_text=text), capability_registry=self.registry,
+                                              capability_profile=self.PROFILE)
+                self.assertTrue(altered.material_residuals)
+
+    def ready(self, game, source):
+        source.counters["loyalty"] = 2
+        game.state.config.semantic_policy = "trusted_only"
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 1, "U": 1})
+        self.checkpoint(game)
+
+    def activate_protection(self, game, source):
+        self.activate_index(game, source, 1)
+        self.assertEqual(3, game.state.cards[source.object_id].counters["loyalty"])
+        self.assertEqual("activated_ability", game.state.stack[-1].kind)
+        self.assertEqual(0, game.state.players["A"].mana_pool.get("W", 0))
+
+    def color_choice(self, game):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        self.reject(game, {"action_id": "choose", "choice": "W"}, seat="B")
+        self.reject(game, {"action_id": "choose", "choice": "G"})
+        activation = game.state.stack[-1].ref
+        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "W"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertNotIn(activation, [item.ref for item in game.state.stack])
+        self.assertEqual((1, 0), tuple(game.state.players["A"].mana_pool.get(color, 0) for color in ("W", "B")))
+
+    def reply_to(self, game, spell, counter, *, seat="B", protected=False):
+        self.cast_for(game, seat, counter, [spell.ref])
+        self.resolve_top(game)
+        self.assertEqual(protected, any(item.ref == spell.ref for item in game.state.stack))
+        failed = [event for event in game.state.events
+                  if event.code == "stack.counter.failed" and event.details.get("stack") == spell.ref]
+        self.assertEqual(protected, bool(failed))
+
+    def test_authenticated_mana_choice_and_original_cast_scope_survive_source_departure_and_replay(self):
+        from quorune.stack_counter import stack_item_can_be_countered
+
+        game = self.session(116422671)
+        source = self.add(game.engine, self.SOURCE)
+        removal = self.add(game.engine, "Garnet Pressure", seat="B", zone="hand")
+        copy = self.add(game.engine, "Antechamber Echo", zone="hand")
+        other = self.add(game.engine, "Siltline Courier", seat="B", zone="hand", ref="rival-courier")
+        private = self.add(game.engine, "Siltline Pamphlet", seat="C", zone="hand", ref="private-siltline")
+        instant = self.add(game.engine, "Siltline Pamphlet", zone="hand", ref="own-siltline")
+        creatures = [self.add(game.engine, "Siltline Courier", zone="hand", ref=f"courier-{n}") for n in range(2)]
+        replies = [self.add(game.engine, "Estuary Reply", seat="B", zone="hand", ref=f"reply-{n}") for n in range(4)]
+        rival_reply = self.add(game.engine, "Estuary Reply", seat="C", zone="hand", ref="rival-reply")
+        self.ready(game, source)
+        self.cast_for(game, "A", creatures[0])
+        original = game.state.stack[-1]
+        self.assertTrue(stack_item_can_be_countered(game.engine, original))
+        self.activate_protection(game, source)
+        self.cast_for(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        for viewer in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(viewer, full=True)))
+        self.color_choice(game)
+        self.assertEqual(original.ref, game.state.stack[-1].ref)
+        self.assertFalse(stack_item_can_be_countered(game.engine, original))
+        self.assertFalse(stack_item_can_be_countered(game.engine, replace(original, controller="D")))
+        self.cast_for(game, "A", copy, [original.ref])
+        self.resolve_top(game)
+        token_copy = game.state.stack[-1]
+        self.assertEqual("spell_copy", token_copy.kind)
+        self.assertTrue(stack_item_can_be_countered(game.engine, token_copy))
+        legacy = replace(token_copy, context={**token_copy.context, "cant_be_countered": True})
+        self.assertFalse(stack_item_can_be_countered(game.engine, legacy))
+        self.reply_to(game, token_copy, replies[0])
+        self.reply_to(game, original, replies[1], protected=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[creatures[0].object_id].zone)
+
+        self.cast_for(game, "A", creatures[1])
+        self.reply_to(game, game.state.stack[-1], replies[2], protected=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[creatures[1].object_id].zone)
+        self.cast_for(game, "A", instant)
+        self.reply_to(game, game.state.stack[-1], replies[3])
+        self.assertEqual("graveyard", game.state.cards[instant.object_id].zone)
+        self.cast_for(game, "B", other)
+        self.reply_to(game, game.state.stack[-1], rival_reply, seat="C")
+        self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_turn_cleanup_expires_new_scope_and_preserves_old_counter_authority(self):
+        game = self.session(116422672)
+        source = self.add(game.engine, self.SOURCE)
+        creature = self.add(game.engine, "Siltline Courier", zone="hand")
+        reply = self.add(game.engine, "Estuary Reply", seat="B", zone="hand")
+        self.ready(game, source)
+        self.activate_protection(game, source)
+        self.color_choice(game)
+        self.next_turn(game, "B")
+        self.cast_for(game, "A", creature)
+        self.reply_to(game, game.state.stack[-1], reply)
+        self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)
+        self.assertTrue(any(action["id"].startswith(f"activate:{source.ref}:") for action in self.actions(game)))
+        self.replay(game, load=True)
+
+    def test_turn_creature_cast_rejects_omitted_live_counter_verdict(self):
+        from types import SimpleNamespace
+
+        import quorune.stack_counter as counter_owner
+        from quorune.model import StackItem
+
+        physical = SimpleNamespace(zone="stack", logical_object_id="courier@1", annotations={})
+        receipt = SimpleNamespace(kind="spell_cast", actor="A", object_incarnation="courier@1")
+        recipient = SimpleNamespace(stats={"turn_creature_cast_protection": {"schema_version": 1, "turn_sequence": 9}})
+        history = SimpleNamespace(schema_version=1, turn_sequence=9, events=(receipt,))
+        state = SimpleNamespace(turn_sequence=9, turn_history=history, cards={"courier": physical},
+                                players={"A": recipient, "B": SimpleNamespace(stats={})})
+        host = SimpleNamespace(state=state, _effective_card_data=lambda card: {"type_line": "Creature"},
+                               _type_parts=lambda type_line: ({type_line.casefold()}, set(), set()))
+        spell = StackItem(stack_id="courier-spell", ref="S1", kind="spell", controller="B",
+                          label="Siltline Courier", card_object_id="courier")
+        with patch.object(counter_owner, "static_stack_item_uncounterable", return_value=False):
+            self.assertFalse(counter_owner.stack_item_can_be_countered(host, spell))
+            with patch.object(counter_owner, "_turn_creature_cast_is_protected", return_value=False):
+                self.assertTrue(counter_owner.stack_item_can_be_countered(host, spell))
+            state.turn_sequence = history.turn_sequence = 10
+            self.assertTrue(counter_owner.stack_item_can_be_countered(host, spell))
+
+
 
 class FixedAnnouncedLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase):
     damage_source = "Synthetic Gale Surveyor"

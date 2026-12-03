@@ -40,6 +40,7 @@ def reset_turn_history(history: TurnHistory, turn_sequence: int) -> TurnHistory:
         first_life_gain_history_version=history.first_life_gain_history_version,
         venture_history_version=history.venture_history_version,
         land_play_history_version=history.land_play_history_version,
+        combat_phases_started=0 if history.combat_phases_started is not None else None,
         draw_identity_history_version=history.draw_identity_history_version,
         exert_occurrence_history_version=history.exert_occurrence_history_version,
         equip_activation_history_version=history.equip_activation_history_version,
@@ -86,6 +87,17 @@ def roll_turn_history(
         previous_active_player=previous_active_player,
         previous_spell_cast_counts=dict(sorted(counts.items())),
     )
+
+
+def begin_combat_phase_history(
+    history: TurnHistory | None, turn_sequence: int, *, starts: int = 1,
+) -> TurnHistory | None:
+    """Count only actual combat phase starts in games with the current history."""
+    if history is None or history.combat_phases_started is None:
+        return history
+    if history.turn_sequence != turn_sequence or type(starts) is not int or starts < 1:
+        raise ValueError("Combat phase history requires positive starts in its current turn")
+    return replace(history, combat_phases_started=history.combat_phases_started + starts)
 
 
 def drawn_hand_incarnations_this_turn(history, *, turn_sequence, player):

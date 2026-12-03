@@ -656,6 +656,7 @@ class CastCostComponentRegistry(
 
 @lru_cache(maxsize=1)
 def default_cast_cost_component_registry() -> CastCostComponentRegistry:
+    from ..rules.room_unlock import RoomUnlockCostReductionHandler
     from .chosen_type_cast_costs import (
         ChosenTypeSpellCostModifierHandler, LinkedCardTypeSpellCostModifierHandler, NonlandImprintSpellCostModifierHandler,
     )
@@ -665,6 +666,7 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
     from .impending import FixedManaImpendingHandler
     from .target_count_costs import FixedManaPerTargetCostHandler
     from .optional_life_costs import OptionalLifeColorReductionHandler
+    from ..rules.staged_cast_lifecycles import PlotStagingCostReductionHandler
     from .turn_cast_grants import GrantedEscapeHandler, TurnCastGrantHandler, turn_cast_rider_handlers, qualified_turn_grant_handlers
     registry = CastCostComponentRegistry(
         (
@@ -698,6 +700,7 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
             BargainCostHandler(),
             DeclaredCostReductionHandler(),
             FixedActivationCostModifierHandler(),
+            RoomUnlockCostReductionHandler(),
             TargetedActivationCostModifierHandler(),
             PublicQuantityActivationCostModifierHandler(),
             GlobalAlternativeCostHandler(),
@@ -705,6 +708,7 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
             OptionalLifeColorReductionHandler(),
             TurnCastGrantHandler(),
             GrantedEscapeHandler(),
+            PlotStagingCostReductionHandler(),
             *turn_cast_rider_handlers(),
             *qualified_turn_grant_handlers(),
             *(SpellPaymentGrantHandler(kind) for kind in SPELL_PAYMENT_GRANT_HANDLERS),

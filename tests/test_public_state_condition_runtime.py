@@ -606,14 +606,10 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             actor="A",
         )
         self.assertEqual((6, 4, {"Vigilance"}), stats())
-        def record_cast(kind):
-            engine._record_turn_history("spell_cast", actor="A", types=(kind,), amount=1,
-                                        object_incarnation=f"fixture:condition-{kind}@0")
-
-        record_cast("creature")
+        engine._record_turn_history("spell_cast", actor="A", types=("creature",))
         self.assertEqual((6, 4, {"Vigilance"}), stats())
-        record_cast("instant")
-        record_cast("sorcery")
+        engine._record_turn_history("spell_cast", actor="A", types=("instant",))
+        engine._record_turn_history("spell_cast", actor="A", types=("sorcery",))
         self.assertEqual((6, 6, {"Vigilance"}), stats())
 
         projected = session.projector._snapshot("pilot:B")

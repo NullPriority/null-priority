@@ -5,7 +5,7 @@ from typing import Any, Mapping
 
 from ..affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
 from ..extra_combat_model import (
-    EXTRA_COMBAT_FOLLOWUP_FIELD, MAIN_PHASE_COMBAT_GRANT_FIELD, ExtraCombatUntap,
+    EXTRA_COMBAT_FOLLOWUP_FIELD, FIRST_PHASE_ATTACK_COMBAT_MODES, MAIN_PHASE_COMBAT_GRANT_FIELD, ExtraCombatUntap,
     ScheduleExtraCombatIntent, decode_extra_combat_effect,
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
@@ -40,11 +40,12 @@ class ExtraCombatHandler:
         try:
             untap = decode_extra_combat_effect(effect, resolved=True)
             followup = effect[EXTRA_COMBAT_FOLLOWUP_FIELD]
-            targeted = untap is ExtraCombatUntap.TARGET_CREATURE
-            card_ref = followup.get("target_card") if targeted else followup.get("source_card", followup.get("exclude_source_card"))
+            targeted = untap in {ExtraCombatUntap.TARGET_CREATURE, ExtraCombatUntap.DELIRIUM_TARGET_CREATURE}
+            fields = ("target_card", "target_untap_combat", "source_card", "exclude_source_card", "source_and_controlled_samurai")
+            card_ref = next((followup[key] for key in fields if key in followup), None)
             if not targeted and card_ref is not None and card_ref != source.card_ref:
                 raise ValueError("Extra combat untap must retain its source reference")
-            grant = targeted or untap in {
+            grant = targeted or untap in FIRST_PHASE_ATTACK_COMBAT_MODES or untap in {
                 ExtraCombatUntap.GRANTED_COMBAT_CREATURES, ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR,
                 ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS,
             }
@@ -168,7 +169,103 @@ def _execute_attacking_keywords_combat(sink, intent):
     sink.turn_steps.schedule_extra_combat(intent.actor, source=intent.source_ref)
 
 
+def _execute_delirium_target_combat(sink, intent):
+    from ..rules.qualified_attacks import delirium_target_combat_program_is_closed
+
+    sink.turn_steps.require_current_combat()
+    item = next((row for row in sink.state.stack if row.ref == intent.grant_stack_ref), None)
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != intent.actor or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True or tuple(item.targets) != (intent.permanent_ref,)):
+        raise SemanticNodeError("Delirium extra combat needs its original legal target and resolving trigger")
+    program = sink.semantics.get(item.semantic_key)
+    if (program is None or not sink.semantic_program_is_current_trusted(program)
+            or not delirium_target_combat_program_is_closed(program)):
+        raise SemanticNodeError("Delirium extra combat lost its registered attack program")
+    card = sink._resolve_object(intent.actor, intent.permanent_ref, zones={"battlefield"})
+    if card.phased_out or "creature" not in sink._type_parts(str(sink._effective_card_data(card).get("type_line") or ""))[0]:
+        raise SemanticNodeError("Delirium extra combat needs its original current creature")
+    set_permanent_tapped(sink, card.ref, actor=intent.actor, tapped=False, reason=intent.reason,
+                         logical_object_id=card.logical_object_id)
+    sink.turn_steps.schedule_extra_combat(intent.actor, source=intent.source_ref)
+
+
+def _untap_source_and_samurai(sink, intent):
+    from ..public_tap_state_sets import commit_public_tap_state_snapshot, snapshot_public_tap_state
+
+    selected = tuple(row for row in sink.affected_permanent_object_rows(intent.actor)
+                     if row.zone == "battlefield" and not row.phased_out and (
+                         (row.ref, row.logical_object_id) == (intent.permanent_ref, intent.logical_object_id)
+                         or row.controller == intent.actor and "samurai" in row.subtypes
+                     ))
+    commit_public_tap_state_snapshot(sink, snapshot_public_tap_state(selected),
+                                     actor=intent.actor, tapped=False, reason=intent.reason)
+
+
+def _first_phase_resolution_item(sink, intent):
+    from ..rules.qualified_attacks import first_phase_attack_recheck
+
+    item = next((row for row in sink.state.stack if row.ref == intent.grant_stack_ref), None)
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != intent.actor or item.context.get("currently_resolving") is not True):
+        raise SemanticNodeError("First-phase extra combat requires its original resolving trigger")
+    program = sink.semantics.get(item.semantic_key)
+    if (program is None or not sink.semantic_program_is_current_trusted(program)
+            or first_phase_attack_recheck(sink, program, item.context) is not True
+            or decode_extra_combat_effect(program.effects[0]) is not intent.untap):
+        raise SemanticNodeError("First-phase extra combat lost its original occurrence or result")
+    return item
+
+
+def _untap_equipped_attack_occurrence(sink, item, intent):
+    from ..attack_transition_model import AttackTransitionEvent
+
+    event = AttackTransitionEvent.from_dict(item.context.get("attack_transition"))
+    ref = item.context.get("card")
+    declared = {assignment.attacker_object_id for assignment in event.assignments}
+    attacker = next((row for row in event.participants if row.reference == ref and row.object_id in declared), None)
+    if attacker is None:
+        raise SemanticNodeError("First-phase untap requires its original equipped attacker")
+    card = sink.state.cards.get(attacker.object_id)
+    if (card is not None and card.logical_object_id == attacker.logical_object_id
+            and card.zone == "battlefield" and not card.phased_out):
+        set_permanent_tapped(sink, card.ref, actor=intent.actor, tapped=False, reason=intent.reason,
+                             logical_object_id=attacker.logical_object_id)
+
+
+def _execute_first_phase_combat(sink, intent):
+    from ..continuous_effect_model import ContinuousOperation, Layer
+    from ..continuous_effect_state import (
+        ResolutionContinuousComponent, ResolutionEffectSource,
+        create_resolution_continuous_effect_components, matching_battlefield_objects,
+    )
+
+    item = _first_phase_resolution_item(sink, intent)
+    if intent.untap is ExtraCombatUntap.FIRST_PHASE_EQUIPPED_ATTACKER:
+        _untap_equipped_attack_occurrence(sink, item, intent)
+    else:
+        recipients = (matching_battlefield_objects(sink, _ATTACKING_CREATURES.query)
+                      if intent.untap is ExtraCombatUntap.FIRST_PHASE_ATTACKERS_FIRST_STRIKE else ())
+        resolve_public_tap_state_set(
+            sink, actor=intent.actor, spec=_ATTACKING_CREATURES, tapped=False,
+            reason=intent.reason, source_ref=intent.source_ref,
+        )
+        if recipients:
+            source = ResolutionEffectSource(
+                item.ref, intent.grant_source_object_id, intent.grant_source_logical_id, intent.source_ref,
+            )
+            component = ResolutionContinuousComponent(Layer.ABILITY, "6", (ContinuousOperation("add_ability", "First Strike"),))
+            create_resolution_continuous_effect_components(sink, source=source, targets=recipients, components=(component,))
+    sink.turn_steps.schedule_extra_combat(intent.actor, source=intent.source_ref)
+
+
 def execute_extra_combat_intent(sink: Any, intent: ScheduleExtraCombatIntent) -> None:
+    if intent.untap in FIRST_PHASE_ATTACK_COMBAT_MODES:
+        _execute_first_phase_combat(sink, intent)
+        return
+    if intent.untap is ExtraCombatUntap.DELIRIUM_TARGET_CREATURE:
+        _execute_delirium_target_combat(sink, intent)
+        return
     if intent.untap is ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS:
         _execute_attacking_keywords_combat(sink, intent)
         return
@@ -184,7 +281,9 @@ def execute_extra_combat_intent(sink: Any, intent: ScheduleExtraCombatIntent) ->
     conditional = intent.untap is ExtraCombatUntap.CONTROLLED_CREATURES_IF_OWN_COMBAT
     if not conditional:
         sink.turn_steps.require_current_combat()
-    if intent.untap is not ExtraCombatUntap.SOURCE:
+    if intent.untap is ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI:
+        _untap_source_and_samurai(sink, intent)
+    elif intent.untap is not ExtraCombatUntap.SOURCE:
         excluded = None
         if intent.untap is ExtraCombatUntap.OTHER_CONTROLLED_CREATURES and intent.permanent_ref is not None:
             card = next((row for row in sink.state.cards.values() if row.ref == intent.permanent_ref), None)

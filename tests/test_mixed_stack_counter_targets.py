@@ -15,6 +15,8 @@ from quorune.rules.node_capability_shapes import targeted_counter_node_capabilit
 from quorune.targets import TargetGroup
 import quorune.target_predicates as predicates
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.record import authoritative_state_hash
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -581,6 +583,181 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                     # declared stack-counter capability; it was not removed.
                     self.assertIn(cap,self.registry.closure(dependencies,profile='commander_review').reachable)
                     self.assertTrue(bound['strict'],bound['blockers'])
+
+
+class InstantSorceryTriggeredCounterTests(InheritedNativeFixture, unittest.TestCase):
+    COUNTER = "Counter target instant spell, sorcery spell, or triggered ability."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        definitions = (
+            ("Caravan Guide", "Legendary Creature — Scout", "", "{0}"),
+            ("Glass Hollow", "Basic Land — Plains", "", "{0}"),
+            ("Fray the Pattern", "Instant", "Web-slinging {1}\n" + cls.COUNTER, "{3}"),
+            ("Signal Burst", "Instant", "You gain 2 life.", "{0}"),
+            ("Salt Courier", "Creature — Scout", "Flash\nWhen this creature enters, you gain 1 life.", "{0}"),
+            ("Shifted Monument", "Creature — Golem", "Flash", "{0}"),
+            ("Brass Operator", "Creature — Scout", "{0}: You gain 1 life.", "{0}"),
+            ("Soft Interference", "Instant", "Counter target spell.", "{0}"),
+        )
+        cards = []
+        for index, (name, type_line, text, mana) in enumerate(definitions, 1):
+            card = {
+                "oracle_id": f"00000000-0000-4000-8000-0000002183{index:02}",
+                "name": name, "type_line": type_line, "oracle_text": text,
+                "mana_cost": mana, "cmc": 0 if mana == "{0}" else 3,
+                "keywords": [value for value in ("Flash", "Web-slinging") if text.startswith(value)],
+                "legalities": {"commander": "legal"},
+            }
+            if "Creature" in type_line:
+                card.update(power="2", toughness="3")
+            cards.append(card)
+        fixture = root / "mixed-counter.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = root / "mixed-counter.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Glass Road", [DeckEntry("Caravan Guide", 1, "commander"), DeckEntry("Glass Hollow", 30)],
+            ["Caravan Guide"],
+        )
+
+    def _offer(self, game, card, *, seat, operation):
+        self.priority(game, seat)
+        rows = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
+        if operation == "activate":
+            offer, = (row for row in rows if row["id"].startswith(f"activate:{card.ref}:"))
+        else:
+            offer, = (row for row in rows if row["id"] == f"cast:{card.ref}")
+        return offer
+
+    def _pass_until_gone(self, game, ref):
+        for _ in range(20):
+            if not any(item.ref == ref for item in game.state.stack):
+                return
+            self.assertEqual("priority", game.state.pending_decision.kind)
+            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        self.fail("The prepared stack item was not resolved")
+
+    def test_instant_sorcery_triggered_union_has_one_counter_target(self):
+        expected = ("stack.counter.effect", "target.revalidate_resolution")
+        template = targeted_counter_effect_template(self.COUNTER)
+        self.assertEqual(expected, targeted_counter_node_capabilities(
+            effects=template.effects, target_schema=template.target_schema, mechanic_ids=template.mechanics,
+        ))
+        group = TargetGroup.from_mapping(template.target_schema)
+        cases = (
+            ("spell", "spell", "instant", True), ("spell_copy", "spell", "sorcery", True),
+            ("spell_copy", "spell", "artifact", False), ("spell", "spell", "creature", False),
+            ("triggered_ability", "ability", "creature", True), ("activated_ability", "ability", "instant", False),
+        )
+        for kind, category, type_name, valid in cases:
+            with self.subTest(kind=kind, type=type_name):
+                item = StackItem("synthetic-stack", "synthetic-ref", kind, "C", "Synthetic subject")
+                row = {"zone": "stack", "category": category, "stack_item": item, "ref": item.ref, "card": None}
+                self.assertEqual(valid, predicates.target_predicate_matches(
+                    SimpleNamespace(), group, row, types={type_name}, supertypes=set(), colors=set(), derived={},
+                ))
+        for changed in ({"source_exclusion": False}, {"count": True}, {"categories": ["ability"]}):
+            self.assertFalse(targeted_counter_node_capabilities(
+                effects=template.effects, target_schema={**template.target_schema, **changed},
+                mechanic_ids=template.mechanics,
+            ))
+
+    def test_instant_sorcery_triggered_union_native_payments_and_genuine_copies_replay(self):
+        from quorune.semantic_runtime.intents import CopyStackItemIntent
+        from quorune.semantic_runtime.stack_execution import execute_stack_copy
+
+        for option in ("normal", "web-slinging"):
+            with self.subTest(payment=option):
+                game = self.session(218301 + (option != "normal"))
+                counter = self.add(game.engine, "Fray the Pattern", zone="hand")
+                price = self.add(game.engine, "Brass Operator", ref="return-price")
+                price.tapped = True
+                instant = self.add(game.engine, "Signal Burst", seat="B", zone="hand")
+                courier = self.add(game.engine, "Salt Courier", seat="B", zone="hand")
+                decoy = self.add(game.engine, "Shifted Monument", seat="B", zone="hand")
+                source = self.add(game.engine, "Brass Operator", seat="C")
+                self.assert_closed(game, counter)
+                self.prepare(game, mana={"C": 3})
+                self.checkpoint(game)
+                if option == "normal":
+                    self.cast(game, "B", instant)
+                    original = game.state.stack[-1].ref
+                    expected_kind = "spell_copy"
+                else:
+                    self.cast(game, "B", courier)
+                    self._pass_until_gone(game, game.state.stack[-1].ref)
+                    original = game.state.stack[-1].ref
+                    self.assertEqual("triggered_ability", game.state.stack[-1].kind)
+                    expected_kind = "triggered_ability"
+
+                game = self.replay(game, load=True)
+                copied_ref = execute_stack_copy(
+                    game.engine, CopyStackItemIntent(
+                        actor="D", controller="D", target_stack_ref=original,
+                        targets=(), target_groups={}, reason="Prepared genuine stack copy",
+                    ),
+                )
+                copied = next(item for item in game.state.stack if item.ref == copied_ref)
+                self.assertEqual(expected_kind, copied.kind)
+                self.checkpoint(game)
+                self.cast(game, "B", decoy)
+                wrong_spell = game.state.stack[-1].ref
+                response = self._offer(game, source, seat="C", operation="activate")
+                self.assertTrue(game.act("pilot:C", {"action_id": response["id"], "pay": "auto"}).ok)
+                wrong_ability = game.state.stack[-1].ref
+
+                offer = self._offer(game, counter, seat="A", operation="cast")
+                offered_cost = next(cost for cost in offer["cost_options"] if cost["id"] == option)
+                target_schema = offered_cost.get("target_schema") or offer["target_schema"]
+                legal = target_schema["legal_refs"]
+                self.assertIn(copied_ref, legal)
+                self.assertIn(original, legal)
+                self.assertNotIn(wrong_spell, legal)
+                self.assertNotIn(wrong_ability, legal)
+                command = {"action_id": offer["id"], "cost_option": option, "pay": "auto"}
+                if option == "web-slinging":
+                    command["return_cards"] = [price.ref]
+                for illegal in (wrong_spell, wrong_ability):
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", {**command, "targets": [illegal]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                accepted = game.act("pilot:A", {**command, "targets": [copied_ref]})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual("battlefield" if option == "normal" else "hand", game.state.cards[price.object_id].zone)
+                self.assertEqual(0 if option == "normal" else 2, game.state.players["A"].mana_pool.get("C", 0))
+                self._pass_until_gone(game, game.state.stack[-1].ref)
+                self.assertFalse(any(item.ref == copied_ref for item in game.state.stack))
+                self.assertTrue(any(item.ref == original for item in game.state.stack))
+                self.replay(game, load=True)
+
+    def test_instant_sorcery_triggered_union_does_not_fall_back_after_target_leaves(self):
+        game = self.session(218305)
+        counter = self.add(game.engine, "Fray the Pattern", zone="hand")
+        decoy = self.add(game.engine, "Signal Burst", seat="B", zone="hand", ref="unselected-instant")
+        selected = self.add(game.engine, "Signal Burst", seat="B", zone="hand", ref="selected-instant")
+        response = self.add(game.engine, "Soft Interference", seat="C", zone="hand")
+        self.assert_closed(game, counter)
+        self.prepare(game, mana={"C": 3})
+        self.checkpoint(game)
+        self.cast(game, "B", decoy)
+        decoy_ref = game.state.stack[-1].ref
+        self.cast(game, "B", selected)
+        selected_ref = game.state.stack[-1].ref
+        self.cast(game, "A", counter, [selected_ref])
+        own_ref = game.state.stack[-1].ref
+        self.cast(game, "C", response, [selected_ref])
+        self._pass_until_gone(game, own_ref)
+        self.assertFalse(any(item.ref == selected_ref for item in game.state.stack))
+        self.assertTrue(any(item.ref == decoy_ref for item in game.state.stack))
+        self.assertEqual("graveyard", game.state.cards[counter.object_id].zone)
+        self.replay(game, load=True)
+
 
 
 if __name__=='__main__':

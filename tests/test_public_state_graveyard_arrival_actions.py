@@ -208,6 +208,306 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
         self.replay(session, load=True)
 
 
+class GroupedOwnedGraveyardArrivalTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        database = Path(cls.temporary.name) / "grouped-graveyard.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/additional-conditional-modifier-cards.json",
+        ], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Grouped graveyard arrivals", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def discard_pair(self, game, actor, spell, cards):
+        from quorune.record import authoritative_state_hash
+
+        self.cast_for(game, actor, spell, ("A",))
+        decision = self.resolve(game)
+        self.assertEqual(("choice.apnap", ["A"]), (decision.kind, decision.actors))
+        choice = {"action_id": "choose", "cards": [card.ref for card in cards]}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", choice).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", choice)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in cards))
+
+    def test_gitrog_groups_same_event_and_draws_for_separate_owner_arrivals(self):
+        game = self.session(603_020_301)
+        source = self.add(game.engine, "The Gitrog Monster", ref="grouped-gitrog")
+        foreign = self.add(game.engine, "The Gitrog Monster", seat="B", ref="foreign-gitrog")
+        spell = self.add(game.engine, "Mind Rot", zone="hand")
+        destroy = self.add(game.engine, "Stone Rain", zone="hand")
+        land = self.add(game.engine, "Generic Bound Plains", ref="grouped-field-land")
+        discarded = [self.add(game.engine, "Generic Bound Plains", zone="hand", ref=f"grouped-land-{index}")
+                     for index in range(2)]
+        private = self.add(game.engine, "Generic Bound Body", zone="library", ref="private-graveyard-draw")
+        for card in (source, foreign, spell, destroy):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"B": 1, "C": 4, "R": 1})
+        self.checkpoint(game)
+        self.discard_pair(game, "A", spell, discarded)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual(0, self.trigger_count(game, foreign))
+        before = len(game.state.players["A"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertIn(private.object_id, game.state.players["A"].zones["hand"])
+
+        self.cast_for(game, "A", destroy, (land.ref,))
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual(0, self.trigger_count(game, foreign))
+        before = len(game.state.players["A"].zones["hand"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 1, len(game.state.players["A"].zones["hand"]))
+        for seat in "BCD":
+            self.assertNotIn("hand", game.packet(f"pilot:{seat}", full=True)["state"]["players"]["A"])
+        self.replay(game, load=True)
+
+    def test_infestation_counts_one_qualifying_group_only_on_its_controllers_turn(self):
+        for active, expected in (("A", 1), ("B", 0)):
+            with self.subTest(active=active):
+                game = self.session(603_020_312 + expected)
+                source = self.add(game.engine, "Crawling Infestation")
+                spells = [self.add(game.engine, "Mind Rot", seat=active, zone="hand",
+                                   ref=f"grouped-infestation-spell-{index}") for index in range(2)]
+                creatures = [self.add(game.engine, "Generic Bound Body", zone="hand",
+                                      ref=f"grouped-infestation-creature-{index}") for index in range(4)]
+                self.assert_closed(game, source)
+                self.prepare(game, actor=active, active=active, mana={"B": 2, "C": 4})
+                self.checkpoint(game)
+                for index, spell in enumerate(spells):
+                    self.discard_pair(game, active, spell, creatures[2 * index:2 * index + 2])
+                    self.assertEqual(expected if index == 0 else 0, self.trigger_count(game, source))
+                    self.assertIsNone(self.resolve(game))
+                tokens = [card for card in game.state.cards.values() if card.is_token
+                          and card.controller == "A" and card.zone == "battlefield"]
+                self.assertEqual(expected, len(tokens))
+                for token in tokens:
+                    self.assertIn("Insect", game.engine._effective_card_data(token)["type_line"])
+                self.replay(game, load=True)
+
+    def test_grouped_arrival_parser_and_reconstructed_dependency_fail_closed(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.grouped_graveyard_arrivals import GROUPED_ARRIVAL_CAPABILITY, GROUPED_ARRIVAL_EVENT
+
+        game = self.session(603_020_322)
+        source = self.add(game.engine, "The Gitrog Monster")
+        record = self.db.by_oracle_id(source.oracle_id)
+        program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if p.event == GROUPED_ARRIVAL_EVENT]
+        self.assertIn(GROUPED_ARRIVAL_CAPABILITY, program.capability_dependencies)
+        self.assertIn("one_or_more_event_batch", program.coverage)
+        deps = tuple(dep for dep in program.capability_dependencies if dep != GROUPED_ARRIVAL_CAPABILITY)
+        stripped = replace(program, capability_dependencies=deps,
+                           capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        for modified in (stripped, replace(program, event_condition={"all": []}),
+                         replace(program, coverage=tuple(tag for tag in program.coverage
+                                                         if tag != "one_or_more_event_batch"))):
+            bound = bind_semantic_program_runtime(modified, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(bound["strict"], bound)
+
+        def status(card):
+            return compile_oracle_card(card, capability_registry=self.registry,
+                                      capability_profile="commander_review").status
+
+        self.assertEqual("exact", status(record))
+        with patch("quorune.compiler.aggregated_zone_event_bindings.grouped_owned_graveyard_arrival_binding_spec",
+                   return_value=None):
+            self.assertNotEqual("exact", status(record))
+        for wording in (record.oracle_text.replace("land cards", "permanent cards"),
+                        record.oracle_text.replace("draw a card.", "draw that many cards.")):
+            self.assertNotEqual("exact", status(replace(record, oracle_text=wording)))
+
+
+
+class LibraryOriginGroupedTokenTests(InheritedNativeFixture, unittest.TestCase):
+    library_head = "Whenever one or more creature cards are put into your graveyard from "
+    maker = "Parchment Ferry"
+    investigator = "Notebook Diver"
+    body = "Saltmarsh Courier"
+    mill = "Archive Sifting"
+    commander = "Chartroom Captain"
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        rows = []
+        for i, (name, type_line, text) in enumerate((
+            (cls.commander, "Legendary Creature — Scout", ""),
+            (cls.maker, "Creature — Scout", cls.library_head + "your library, "
+             "create a 3/4 blue Otter creature token."),
+            (cls.investigator, "Creature — Scout", cls.library_head + "your library, Investigate."),
+            (cls.body, "Creature — Scout", ""),
+            (cls.mill, "Sorcery", "Mill two cards."),
+            ("Pebble Yard", "Basic Land", ""),
+        ), 1):
+            creature = "Creature" in type_line
+            land = type_line == "Basic Land"
+            rows.append({
+                "oracle_id": f"00000000-0000-4000-8000-04000000031{i}",
+                "name": name, "type_line": type_line, "oracle_text": text,
+                "mana_cost": "" if land else "{0}", "cmc": 0,
+                "power": "1" if creature else None, "toughness": "4" if creature else None,
+                "layout": "normal", "legalities": {"commander": "legal"},
+            })
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "fixture.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1, "fixture_kind": "public_exact-list_card_data", "cards": rows, "rulings": [],
+        }), encoding="utf-8")
+        database = folder / "fixture.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Library origin witness", [
+            DeckEntry(cls.commander, 1, "commander"), DeckEntry("Pebble Yard", 30),
+        ], [cls.commander])
+
+    def test_library_token_subscriber_requires_trigger_identity_origin_and_independent_result(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.grouped_graveyard_arrivals import GROUPED_ARRIVAL_EVENT, grouped_graveyard_arrival_dependencies
+        from quorune.rules.library_creature_arrival import RETURNS, arrival_program_dependencies
+
+        profile = "commander_review"
+        base = self.db.lookup(self.maker, fuzzy=False)
+
+        def compile_record(record):
+            return compile_card_program(self.db, record, capability_registry=self.registry,
+                                        capability_profile=profile, trust_level="trusted")
+
+        def bind(program):
+            return bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)
+
+        for card_name, leaf in (
+            (self.maker, "token.creation.fixed_definition"),
+            (self.investigator, "keyword_action.investigate.fixed"),
+        ):
+            with self.subTest(card=card_name):
+                compiled = compile_record(self.db.lookup(card_name, fuzzy=False))
+                self.assertTrue(compiled.trust_closure["strict_capability_ready"], compiled.trust_closure)
+                program, = compiled.abilities
+                self.assertEqual(GROUPED_ARRIVAL_EVENT, program.event)
+                self.assertTrue(bind(program)["strict"])
+                self.assertIn(leaf, grouped_graveyard_arrival_dependencies(program))
+                self.assertIn({"field": "from", "op": "eq", "value": "library"}, program.event_condition["all"])
+                remaining = tuple(dep for dep in program.capability_dependencies if dep != leaf)
+                stripped = replace(program, capability_dependencies=remaining,
+                                   capability_closure=self.registry.closure(remaining, profile=profile).to_dict())
+                self.assertFalse(bind(stripped)["strict"])
+                wrong_origin = {"all": [*program.event_condition["all"][:-1],
+                                        {"field": "from", "op": "eq", "value": "hand"}]}
+                for invalid in (
+                    replace(program, ability_id="ability:foreign"),
+                    replace(program, event_condition=wrong_origin),
+                    replace(program, effects=[program.effects[0] | {"quantity": True}]),
+                ):
+                    self.assertFalse(bind(invalid)["strict"])
+
+        anywhere = replace(base, oracle_text=self.library_head + "anywhere, draw two cards.")
+        ordinary, = compile_record(anywhere).abilities
+        self.assertTrue(bind(ordinary)["strict"])
+        self.assertNotIn("from", {predicate["field"] for predicate in ordinary.event_condition["all"]})
+        for family in RETURNS:
+            clause = self.library_head.replace("creature", family.card_type).upper()
+            compatible = replace(base, oracle_text=clause + "YOUR LIBRARY, " + family.printed_result.upper())
+            returned, = compile_record(compatible).abilities
+            self.assertEqual(family.event, returned.event)
+            self.assertEqual(family.dependencies, arrival_program_dependencies(returned))
+            self.assertTrue(bind(returned)["strict"])
+        for body in ("draw two cards.", "you gain 4 life.", "create that many Otter tokens."):
+            unsupported = replace(base, oracle_text=self.library_head + "your library, " + body)
+            program = compile_card_program(self.db, unsupported, capability_registry=self.registry,
+                                           capability_profile=profile)
+            self.assertFalse(program.trust_closure["strict_capability_ready"], program.trust_closure)
+
+    def test_library_token_subscriber_filters_committed_members_before_coalescing(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        for own_library_count in (0, 2):
+            with self.subTest(own_library_count=own_library_count):
+                game = self.session(71329 + own_library_count)
+                source = self.add(game.engine, self.maker, ref="origin-observer")
+                excluded = [
+                    self.add(game.engine, self.body, zone="hand", ref="own-hand"),
+                    self.add(game.engine, self.body, seat="B", zone="library", ref="foreign-library"),
+                ]
+                accepted = [self.add(game.engine, self.body, zone="library", ref=f"own-library-{i}")
+                            for i in range(own_library_count)]
+                self.assert_closed(game, source)
+                self.prepare(game)
+                with game.engine.transaction():
+                    ZoneTransitionOwner(game.engine).move_cards_simultaneously(
+                        [(card.object_id, "graveyard") for card in (*excluded, *accepted)],
+                        reason="Synthetic mixed-origin arrival",
+                    )
+                    items = [item for batch in game.state.pending_trigger_batches for item in batch.items
+                             if item.source_object_id == source.object_id]
+                    self.assertEqual(int(bool(accepted)), len(items))
+                    if accepted:
+                        item, = items
+                        context = item.to_dict()["context"]
+                        self.assertEqual(("A", "library", accepted[0].ref), (
+                            context["owner"], context["from"], context["card"],
+                        ))
+
+    def test_library_token_subscriber_and_investigate_resolve_through_native_mill_and_replay(self):
+        for source_name, token_type in ((self.maker, "Otter"), (self.investigator, "Clue")):
+            with self.subTest(source=source_name):
+                game = self.session(71335)
+                source = self.add(game.engine, source_name, ref="result-observer")
+                spell = self.add(game.engine, self.mill, zone="hand", ref="library-source")
+                cards = [self.add(game.engine, self.body, zone="library", ref=f"milled-{i}") for i in range(2)]
+                self.assertEqual([card.object_id for card in cards], game.state.players["A"].zones["library"][-2:])
+                for card in (source, spell):
+                    self.assert_closed(game, card)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.cast_for(game, "A", spell)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in cards))
+                self.assertIsNone(self.resolve(game))
+                token, = [card for card in game.state.cards.values() if card.is_token]
+                self.assertEqual(("A", "battlefield"), (token.controller, token.zone))
+                self.assertIn(token_type, game.engine._effective_card_data(token)["type_line"])
+                result_events = [event.code for event in game.state.events
+                                 if event.code in {"card.mill", "token.create"}]
+                self.assertEqual(["card.mill", "token.create"], result_events)
+                self.replay(game)
+
+
 class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

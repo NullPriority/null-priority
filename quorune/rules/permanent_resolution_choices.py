@@ -1,10 +1,12 @@
 """Closed choices for one controlled creature or one of two permanent types."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from ..affected_permanents import AffectedPermanentSetSpec
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
+from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 
 
 COUNTER_KEYWORDS_VERSION = 3
@@ -26,6 +28,57 @@ TYPE_DESTRUCTION_CAPABILITY = "permanent.destroy.chosen_type_set"
 TYPE_DESTRUCTION_TYPES = ("artifact", "enchantment")
 TYPE_DESTRUCTION_MECHANICS = ("destroy", "destroy-fixed-set")
 TYPE_DESTRUCTION_DEPENDENCIES = (TYPE_DESTRUCTION_CAPABILITY, "permanent.destroy.fixed_set")
+
+POWER_THRESHOLD_DESTRUCTION_FIELD = "chosen_power_threshold_destruction"
+
+
+@dataclass(frozen=True, slots=True)
+class PowerThresholdDestructionChoice:
+    """One announced integer followed by a current battlefield power test."""
+
+    minimum: int
+    maximum: int
+
+    def __post_init__(self):
+        if type(self.minimum) is not int or type(self.maximum) is not int or not 0 <= self.minimum < self.maximum <= 10:
+            raise ValueError("Choose a bounded nonnegative power threshold")
+
+    def effect(self, *, player="$controller"):
+        return {
+            "op": "choose_option", "player": player,
+            POWER_THRESHOLD_DESTRUCTION_FIELD: {
+                "schema_version": 1, "minimum": self.minimum, "maximum": self.maximum,
+            },
+        }
+
+    @classmethod
+    def from_effect(cls, effect, *, player="$controller"):
+        if (not isinstance(effect, Mapping) or set(effect) != {"op", "player", POWER_THRESHOLD_DESTRUCTION_FIELD}
+                or effect["op"] != "choose_option" or effect["player"] != player):
+            raise ValueError("A power threshold requires its exact resolving controller and instruction")
+        scope = effect[POWER_THRESHOLD_DESTRUCTION_FIELD]
+        if (not isinstance(scope, Mapping) or set(scope) != {"schema_version", "minimum", "maximum"}
+                or type(scope["schema_version"]) is not int or scope["schema_version"] != 1):
+            raise ValueError("A power threshold requires its original versioned bounds")
+        return cls(scope["minimum"], scope["maximum"])
+
+    def destruction(self, number):
+        if type(number) is not int or not self.minimum <= number <= self.maximum:
+            raise ValueError("Choose an integer in the offered power range")
+        query = ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",),
+            numeric_characteristic=TargetNumericCharacteristicSpec(
+                TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_LEAST, number,
+            ),
+        )
+        return {"op": "destroy_all", "source": "$source", "set": AffectedPermanentSetSpec(query=query).to_dict()}
+
+
+def _power_threshold_destruction_dependencies(value):
+    from .qualified_destruction import qualified_destruction_payload_dependencies
+
+    spec = PowerThresholdDestructionChoice.from_effect(value)
+    return ("permanent.destroy.fixed_set", *qualified_destruction_payload_dependencies(spec.destruction(spec.minimum)))
 
 
 def controlled_counter_keywords_choice():
@@ -82,6 +135,8 @@ def permanent_type_destruction_choice():
 
 
 def permanent_type_destruction_payload_dependencies(value):
+    if POWER_THRESHOLD_DESTRUCTION_FIELD in value:
+        return _power_threshold_destruction_dependencies(value)
     if TYPE_DESTRUCTION_FIELD not in value:
         return ()
     if type(value[TYPE_DESTRUCTION_FIELD]) is not int or thaw_value(value) != permanent_type_destruction_choice():
@@ -142,15 +197,31 @@ def token_then_vigilance_runtime_dependencies(program):
 
 
 def permanent_resolution_choice_capabilities(*, effects, target_schema, mechanics, cost_schema=None):
+    from .attached_stat_choice import FIELD, MECHANIC, attached_stat_choice_capabilities
+
+    if MECHANIC in mechanics or any(FIELD in effect for effect in effects):
+        return attached_stat_choice_capabilities(effects, target_schema, mechanics, cost_schema)
     from ..counter_placement_targets import (
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD,
         CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
     )
 
+    from .entry_reclaim_or_unlock import FIELD, MECHANIC, entry_reclaim_choice_capabilities
+
+    if MECHANIC in mechanics or any(FIELD in effect for effect in effects):
+        return entry_reclaim_choice_capabilities(effects, target_schema, mechanics, cost_schema)
     if uses_token_then_vigilance_choice(effects):
         if effects[-1].get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) != CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:
             return ()
         return token_then_vigilance_counter_dependencies(effects, target_schema, mechanics, cost_schema)
+    if any(POWER_THRESHOLD_DESTRUCTION_FIELD in effect for effect in effects):
+        if (len(effects) != 1 or target_schema is not None or cost_schema is not None
+                or not set(TYPE_DESTRUCTION_MECHANICS) <= set(mechanics)):
+            return ()
+        try:
+            return _power_threshold_destruction_dependencies(effects[0])
+        except (TypeError, ValueError):
+            return ()
     counter = any(
         effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == COUNTER_KEYWORDS_VERSION for effect in effects
     )

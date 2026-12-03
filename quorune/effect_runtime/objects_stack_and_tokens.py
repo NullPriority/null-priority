@@ -321,9 +321,10 @@ def _apply_created_token_haste(host, effect, *, actor, reason):
         )
         if created:
             targets = tuple(host._resolve_object(actor, ref, zones={"battlefield"}) for ref in created)
-            grant_haste_to_created_tokens(
-                host, source, targets, keywords=created_token_keyword_grant(public[CREATED_TOKEN_HASTE_FIELD]),
-            )
+            if CREATED_TOKEN_HASTE_FIELD in public:
+                grant_haste_to_created_tokens(
+                    host, source, targets, keywords=created_token_keyword_grant(public[CREATED_TOKEN_HASTE_FIELD]),
+                )
             if current_combat:
                 commit_created_token_combat_attacks(host, targets)
         return created
@@ -340,6 +341,10 @@ def _apply_create_token(
     reason: str,
 ) -> Any:
     from ..rules.announced_token_sweep import TOKEN_SWEEP_FIELD
+    from ..rules.cast_history_token_copy import FIELD as CAST_HISTORY_COPY_FIELD
+
+    if CAST_HISTORY_COPY_FIELD in effect:
+        raise GameRuleError("Cast-history copies require their trusted resolving trigger")
     from ..rules.linked_vehicle_token import FIELD as LINKED_VEHICLE_TOKEN, create_linked_vehicle_token
 
     if LINKED_VEHICLE_TOKEN in effect:
@@ -347,6 +352,7 @@ def _apply_create_token(
     if TOKEN_SWEEP_FIELD in effect:
         raise GameRuleError("A cast-X token sweep requires its trusted resolving spell")
     from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
     from ..reflexive_trigger_model import TOKEN_CREATION_REFLEXIVE_FIELD
     from ..rules.destroyed_creature_copy import COMMITTED_DEATH_COPY_FIELD, apply_committed_death_copy
 
@@ -358,7 +364,8 @@ def _apply_create_token(
         effect = owner_departure_token_payload(host, effect, actor=actor)
         if effect is None:
             return ()
-    if CREATED_TOKEN_HASTE_FIELD in effect and "token_cleanup" not in effect:
+    if ({CREATED_TOKEN_HASTE_FIELD, CREATED_TOKEN_COMBAT_ATTACK_FIELD} & effect.keys()
+            and "token_cleanup" not in effect):
         return _apply_created_token_haste(host, effect, actor=actor, reason=reason)
     controller = str(effect.get("controller") or actor)
     reflexive = None
@@ -1172,6 +1179,10 @@ def _apply_grant_cast_permission(
 
     from ..rules.resolved_graveyard_creature_cast import FIELD as GRAVEYARD_CREATURE_CAST_FIELD, grant_one_graveyard_creature_cast
 
+    from ..rules.resolved_library_top_life import grant_resolved_top_library_life, matches_instruction
+
+    if matches_instruction(effect):
+        return grant_resolved_top_library_life(host, effect, actor=actor, reason=reason)
     if GRAVEYARD_CREATURE_CAST_FIELD in effect:
         return grant_one_graveyard_creature_cast(host, effect, actor=actor, reason=reason)
     if TURN_LAND_PLAY_ALLOWANCE_FIELD in effect:

@@ -55,6 +55,46 @@ class HybridResolutionPaymentCompilerTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 FixedEffectPaymentSpec.from_dict({**spec.to_dict(), **change})
 
+    def test_paid_subtype_counter_uses_current_original_entrant(self):
+        from types import SimpleNamespace
+
+        from quorune.rules.paid_entrant_subtype_counters import (
+            FIELD, bind_paid_entrant_subtype_counters, validate_paid_entrant_subtype_counter_program,
+        )
+
+        card = record(
+            "Whenever another creature you control enters, you may pay {U/R}. "
+            "If you do, put two charge counters on it. If it's a Wizard, put three charge counters on it instead.",
+            "Enchantment",
+        )
+        ir = compile_oracle_card(card, capability_registry=load_default_capability_registry())
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        program = SimpleNamespace(effects=node.effects, event=node.event, active_zone=node.active_zone,
+                                  event_condition=node.event_condition, target_schema=None, cost_schema=None, handlers=())
+        payment, = program.effects
+        child = validate_paid_entrant_subtype_counter_program(program, payment)
+        self.assertEqual(("wizard", 3), (child[FIELD]["subtype"], child[FIELD]["matched_amount"]))
+        entrant = SimpleNamespace(ref="entrant", logical_object_id="body@2", zone="battlefield", phased_out=False)
+        stack = SimpleNamespace(semantic_key="synthetic", kind="triggered_ability", targets=[],
+                                context={"event": "creature.enter", "card": entrant.ref,
+                                         "card_object_identity": entrant.logical_object_id, "currently_resolving": True})
+        host = SimpleNamespace(
+            semantics={"synthetic": program}, state=SimpleNamespace(cards={"body": entrant}),
+            semantic_program_is_current_trusted=lambda value: value is program,
+            _effective_type_parts=lambda card: ({"creature"}, {"wizard"}, set()),
+            _stack_source_ref=lambda item: "observer",
+        )
+        self.assertEqual(3, bind_paid_entrant_subtype_counters(host, stack, child)["amount"])
+        host._effective_type_parts = lambda card: ({"creature"}, {"scout"}, set())
+        fallback = bind_paid_entrant_subtype_counters(host, stack, child)
+        self.assertEqual((2, entrant.ref, "observer"), (fallback["amount"], fallback["card"], fallback["source"]))
+        for mutation in ({"counter": "growth"}, {"card": "$source"}, {"source": "$controller"}):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                bind_paid_entrant_subtype_counters(host, stack, {**child, **mutation})
+        entrant.logical_object_id = "body@3"
+        self.assertIsNone(bind_paid_entrant_subtype_counters(host, stack, child))
+
     def test_withdrawing_optional_payment_authority_leaves_hybrid_cost_residual(self):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document

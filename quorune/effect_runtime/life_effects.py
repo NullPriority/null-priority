@@ -164,15 +164,49 @@ def _loss_summary(result: LifeBatchResult, players: Sequence[str]) -> str:
     )
 
 
-def _apply_artifact_life_batch(host, effect, *, actor, reason):
-    from ..rules.artifact_destruction_life import artifact_life_changes
+def _creature_controller_loss_changes(host, effect, *, actor):
+    from ..semantic_runtime.context import SemanticSourceContext
+    from ..rules.destruction_result_model import (
+        DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD, creature_controller_loss_runtime_dependencies,
+    )
 
+    if (set(effect) - {"_runtime_source", "_replacement_selections"} !=
+            {"op", DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD, "controller", "source", "shares"}
+            or effect.get("op") != "life" or effect["controller"] != actor
+            or type(effect.get(DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD)) is not int
+            or effect[DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD] != 1):
+        raise ValueError("Creature controller life loss must follow its actual committed destruction")
+    source = SemanticSourceContext(**effect["_runtime_source"])
+    item = next((current for current in host.state.stack if current.ref == source.stack_ref), None)
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not creature_controller_loss_runtime_dependencies(program)):
+        raise ValueError("Creature controller life loss lost its resolving source")
+    shares = effect["shares"]
+    if (not isinstance(shares, (list, tuple)) or not shares
+            or any(not isinstance(row, Mapping) or set(row) != {"player", "amount"}
+                   or type(row["player"]) is not str or row["player"] not in host.state.players
+                   or type(row["amount"]) is not int or row["amount"] <= 0 for row in shares)):
+        raise ValueError("Creature controller loss requires one positive destroyed count per player")
+    counts = {row["player"]: row["amount"] for row in shares}
+    if len(counts) != len(shares):
+        raise ValueError("Creature controller loss cannot repeat one prior controller")
+    return tuple(LifeChange(seat, -counts[seat]) for seat in host.apnap_order() if seat in counts)
+
+
+def _apply_destruction_life_batch(host, effect, *, actor, reason):
+    from ..rules.artifact_destruction_life import ARTIFACT_LIFE_RESULT_FIELD, artifact_life_changes
+
+    artifact = ARTIFACT_LIFE_RESULT_FIELD in effect
+    read_changes = artifact_life_changes if artifact else _creature_controller_loss_changes
     try:
-        changes = artifact_life_changes(host, effect, actor=actor)
+        changes = read_changes(host, effect, actor=actor)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
     result = _result(_commit(host, changes, effect=effect, actor=actor, reason=reason))
-    host._log(actor, "effect.life", "The affected artifact controllers gained life.",
+    summary = "The affected artifact controllers gained life." if artifact else "The destroyed creatures' controllers lost life."
+    host._log(actor, "effect.life", summary,
               {"requested_deltas": {change.player: change.amount for change in changes}, **result.to_dict()},
               importance=2, changed_players=list(result.changed_players))
     return {change.player: host.state.players[change.player].life for change in changes}
@@ -223,8 +257,10 @@ def _apply_life(
 
     from ..rules.artifact_destruction_life import ARTIFACT_LIFE_RESULT_FIELD
 
-    if ARTIFACT_LIFE_RESULT_FIELD in effect:
-        return _apply_artifact_life_batch(host, effect, actor=actor, reason=reason)
+    from ..rules.destruction_result_model import DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD
+
+    if ARTIFACT_LIFE_RESULT_FIELD in effect or DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD in effect:
+        return _apply_destruction_life_batch(host, effect, actor=actor, reason=reason)
     rad_plan = plan_rad_removal(host, effect, actor=actor) if RAD_EFFECT_FIELD in effect else None
 
     if TEMPORARY_LIFE_GAIN_PROHIBITION_FIELD in effect:

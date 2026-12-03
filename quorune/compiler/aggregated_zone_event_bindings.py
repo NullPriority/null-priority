@@ -7,6 +7,12 @@ from . import regex_working_set as re
 
 from .creature_subtypes import canonical_creature_subtype_surface
 from .qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
+from .public_event_binding_spec import public_event_binding
+from ..rules.grouped_graveyard_arrivals import (
+    GROUPED_ARRIVAL_CAPABILITY, GROUPED_ARRIVAL_CARD_TYPES, GROUPED_ARRIVAL_EVENT,
+    GROUPED_ARRIVAL_VARIANT, first_land_arrival_dependencies, grouped_graveyard_arrival_condition,
+    grouped_graveyard_arrival_result,
+)
 
 AGGREGATED_ZONE_VARIANT = 'one_or_more_qualified_public_zone_query'
 _PATTERN = re.compile(
@@ -58,3 +64,43 @@ def artifact_arrival_damage_result(binding, body):
             or " ".join(body.casefold().split()) != "this creature deals that much damage to each opponent."):
         return None
     return "matched-artifact-arrival-damage-v1", (artifact_arrival_damage_effect(),), None, ("cr-120-damage",)
+
+
+_GROUPED_ARRIVAL = re.compile(
+    rf"(?:When|Whenever) one or more (?P<card_type>{'|'.join(GROUPED_ARRIVAL_CARD_TYPES)}) cards "
+    r"are put into your graveyard from (?P<origin>anywhere|your library)"
+    r"(?:(?P<turn> during your turn)|(?P<first> for the first time each turn))?, (?P<body>.+)",
+    re.IGNORECASE,
+)
+
+
+def grouped_owned_graveyard_arrival_binding_spec(material_line, *, graveyard_capability):
+    match = _GROUPED_ARRIVAL.fullmatch(material_line)
+    if match is None:
+        return None
+    from .draw_templates import fixed_draw_effect_template
+    from .token_templates import _single_fixed_token_creation_effect_template
+
+    card_type = match["card_type"].casefold()
+    first = match["first"] is not None
+    own_turn = match["turn"] is not None
+    library_only = match["origin"].casefold() == "your library"
+    if (first and card_type != "land") or (library_only and (first or own_turn)):
+        return None
+    body = match["body"]
+    draw = None if library_only else fixed_draw_effect_template(body)
+    token = _single_fixed_token_creation_effect_template(body) if draw is None else None
+    if draw is None and token is None:
+        return None
+    _, effects, targets, _ = draw if draw is not None else token.compiled()
+    if not grouped_graveyard_arrival_result(effects, targets):
+        return None
+    return public_event_binding(
+        GROUPED_ARRIVAL_EVENT, GROUPED_ARRIVAL_VARIANT, body,
+        "fixed-grouped-owned-graveyard-arrival-v1", "trigger-event-normalized-zone-change",
+        condition=grouped_graveyard_arrival_condition(
+            card_type, own_turn=own_turn, first_land=first, library_only=library_only,
+        ),
+        capabilities=(GROUPED_ARRIVAL_CAPABILITY, graveyard_capability,
+                      *(first_land_arrival_dependencies() if first else ())),
+    )

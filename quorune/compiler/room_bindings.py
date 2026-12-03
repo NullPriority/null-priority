@@ -93,3 +93,30 @@ def eerie_binding_spec(text: str, *, card_name: str | None = None):
         condition=fixed_event_subscription_condition(subscriptions),
         capabilities=("trigger.subscription.fixed_multi_event", ROOM_UNLOCK_EVENT_CAPABILITY),
     )
+
+
+def entry_reclaim_or_unlock_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.entry_reclaim_or_unlock import DEPENDENCIES, EVENT, MECHANIC, TEMPLATE, entry_reclaim_choice_effect
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    if re.fullmatch(
+        r"(?:When|Whenever) this creature enters(?: the battlefield)?, "
+        r"return (?:an|one) enchantment card from your graveyard to your hand or "
+        r"unlock (?:a|one) locked door of a Room you control\.", " ".join(material_line.split()), re.I,
+    ) is None:
+        return None
+    gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
+                                      capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="The original entry requires its exact reclaim-or-unlock resolution authority", blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield", event=EVENT,
+        lowerable=not blocked, exact=not blocked, template_id=TEMPLATE, effects=(entry_reclaim_choice_effect(),),
+        mechanics=(MECHANIC, "cr-603-handling-triggered-abilities"), residual_ids=blocked,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
+    )

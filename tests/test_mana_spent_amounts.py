@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_spent_amounts import MANA_COLOR_AMOUNT_CAPABILITY, resolve_spent_mana_color_amount
@@ -24,6 +25,187 @@ import test_compound_damage_recipients as controls
 
 NAMES = ('Painful Truths', 'Radiant Flames', 'Kaleidoscorch',
          'Infuse with the Elements', 'Brilliant Spectrum', "Roilmage's Trick")
+
+
+
+class SourceBoundDragonLifeTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Dewglass Conduit"
+    faces = ("Petal Watcher", "Upper Canopy Drake")
+    spell_name = " // ".join(faces)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        generic = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        stock = {"Generic Bound Commander", "Generic Bound Plains"}
+        cards = [row for row in generic["cards"] if row["name"] in stock]
+        base = {"colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "released_at": "2026-01-01", "legalities": {"commander": "legal"}}
+        faces = [
+            {"name": cls.faces[0], "mana_cost": "{G}", "type_line": "Creature — Insect",
+             "oracle_text": "", "colors": ["G"], "power": "1", "toughness": "3"},
+            {"name": cls.faces[1], "mana_cost": "{G}{G}", "type_line": "Creature — Dragon",
+             "oracle_text": "", "colors": ["G"], "power": "2", "toughness": "4"},
+        ]
+        cards.extend((
+            {**base, "oracle_id": "00000000-0000-4000-8000-000000063066", "name": cls.source_name,
+             "mana_cost": "{3}{G}", "cmc": 4, "type_line": "Artifact", "layout": "normal",
+             "oracle_text": "{T}: Add {G}. When you use this mana to cast a Dragon creature spell, gain 2 life."},
+            {**base, "oracle_id": "00000000-0000-4000-8000-000000063067", "name": cls.spell_name,
+             "mana_cost": "{G} // {G}{G}", "cmc": 1, "layout": "modal_dfc",
+             "type_line": "Creature — Insect // Creature — Dragon", "oracle_text": "",
+             "card_faces": faces},
+        ))
+        fixture = directory / "paid-dragon.json"
+        fixture.write_text(json.dumps({**generic, "cards": cards}), encoding="utf-8")
+        db_path = directory / "paid-dragon.sqlite3"
+        build_fixture_database([fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic Paid Dragon", [DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def setup_cast(self, seed, *, sources, ordinary=0):
+        game = self.session(seed)
+        mana_sources = [self.add(game.engine, self.source_name, ref=f"producer-{index}") for index in range(sources)]
+        spell = self.add(game.engine, self.spell_name, zone="hand", ref="dual-form-spell")
+        for card in (*mana_sources, spell):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"G": ordinary})
+        self.checkpoint(game)
+        return game, mana_sources, spell
+
+    def tap(self, game, source):
+        ability, = [ability for ability in game.engine._activated_abilities(source) if ability.mana_ability]
+        result = game.act("pilot:A", {"a": "activate", "source": source.ref, "ability": ability.ability_id})
+        self.assertTrue(result.ok, result.summary)
+
+    def cast_face(self, game, spell, *, back, pool_payment=None):
+        from quorune.rules.mana_pool_payment import MANA_POOL_PAYMENT_FIELD
+
+        action_id = f"cast:{spell.ref}" + (f":face:{self.faces[1]}" if back else "")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertIn(action_id, [action["id"] for action in actions])
+        payload = {"action_id": action_id, "pay": "auto"}
+        if pool_payment is not None:
+            payload = {**payload, "pay": "manual", MANA_POOL_PAYMENT_FIELD: pool_payment}
+        result = game.act("pilot:A", payload)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_paid_dragon_selected_face_rewards_each_spent_unit_after_source_departure(self):
+        from quorune.mana_spend_rules import DragonCastLifeMana
+        from quorune.rules.mana_pool_payment import mana_pool_units
+
+        game, sources, spell = self.setup_cast(630661, sources=2)
+        first, second = sources
+        for source in sources:
+            self.tap(game, source)
+        lots_before = mana_pool_units(game.state.players["A"])
+        origins = {DragonCastLifeMana.decode(unit.restriction).source_object_id for unit in lots_before}
+        self.assertEqual({first.object_id, second.object_id}, origins)
+        game.engine.move_card(first.object_id, "graveyard", reason="Original synthetic source departure")
+        self.checkpoint(game)
+        initial_life = game.state.players["A"].life
+        self.cast_face(game, spell, back=True)
+        self.assertEqual(initial_life, game.state.players["A"].life)
+        decision = game.state.pending_decision
+        self.assertEqual("trigger.order", decision.kind, "Two paid units need two distinct triggers")
+        refs = [row["id"] for row in decision.payload_by_actor["A"]["triggers"]]
+        self.assertEqual(2, len(set(refs)))
+        self.assertTrue(game.act("pilot:A", {"action_id": "order", "triggers": refs}).ok)
+        stack = game.state.stack
+        self.assertEqual(self.faces[1], stack[0].chosen_face)
+        self.assertEqual({first.object_id, second.object_id}, {item.source_object_id for item in stack[1:]})
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(initial_life + 2, game.state.players["A"].life)
+        self.resolve_top(game)
+        self.assertEqual(initial_life + 4, game.state.players["A"].life)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_paid_dragon_wrong_face_and_unspent_rider_do_not_reward(self):
+        from quorune.rules.mana_pool_payment import mana_pool_units
+
+        for seed, back in ((630662, False), (630663, True)):
+            with self.subTest(selected_dragon=back):
+                game, (source,), spell = self.setup_cast(seed, sources=1, ordinary=2 if back else 0)
+                initial_life = game.state.players["A"].life
+                self.tap(game, source)
+                units = mana_pool_units(game.state.players["A"])
+                exact = {unit.key: 2 for unit in units if unit.restriction is None} if back else None
+                self.cast_face(game, spell, back=back, pool_payment=exact)
+                self.assertEqual(["spell"], [item.kind for item in game.state.stack])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(initial_life, game.state.players["A"].life)
+                if back:
+                    self.assertEqual(1, sum(mana_pool_units(game.state.players["A"]).values()))
+                self.replay(game, load=True)
+
+    def test_paid_dragon_copy_does_not_repeat_original_receipts(self):
+        game, _, spell = self.setup_cast(630664, sources=1, ordinary=1)
+        before = game.state.players["A"].life
+        source, = [card for card in game.state.cards.values() if card.printed_name == self.source_name]
+        self.tap(game, source)
+        self.cast_face(game, spell, back=True)
+        original, trigger = game.state.stack
+        self.assertEqual("triggered_ability", trigger.kind)
+        copy_item = game.engine._copy_stack_item(
+            controller="A", target=original, targets=[], target_groups={}, reason="Independent synthetic copy",
+        )
+        self.assertEqual("spell_copy", copy_item.kind)
+        self.assertEqual([trigger.ref], [item.ref for item in game.state.stack if item.kind == "triggered_ability"])
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 2, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_paid_dragon_committed_cast_rejects_contributor_wrong_type_and_wrong_subtype(self):
+        from quorune.mana_spend_rules import DragonCastLifeMana
+        from quorune.rules.casting.mana_spend_triggers import spent_mana_cast_triggers
+        from quorune.rules.mana_pool_payment import ManaPoolAllocation, PoolManaUnit
+        from quorune.rules.spell_cast_events import SpellCastEvent
+
+        game = self.session(630665)
+        cast = SpellCastEvent("spell", "cast-object", "cast-object@1", "A", "hand", "S-exact",
+                              ("creature",), ("dragon",))
+        def paid(seat):
+            rider = DragonCastLifeMana(seat, "producer", "producer@3").encode()
+            return ManaPoolAllocation(((PoolManaUnit("G", restriction=rider), 1),))
+        for event, payments in (
+            (cast, (paid("B"),)),
+            (replace(cast, types=("kindred", "sorcery")), (paid("A"),)),
+            (replace(cast, subtypes=("insect",)), (paid("A"),)),
+            (cast, ()),
+        ):
+            self.assertEqual([], spent_mana_cast_triggers(game.engine, event, payments))
+
+    def test_paid_dragon_native_mutant_omits_required_trigger(self):
+        game, (source,), spell = self.setup_cast(630666, sources=1, ordinary=1)
+        self.tap(game, source)
+        with patch("quorune.rules.casting.mana_spend_triggers.decode_dragon_cast_life_mana", return_value=None):
+            self.cast_face(game, spell, back=True)
+        with self.assertRaisesRegex(AssertionError, "paid unit requires one delayed life trigger"):
+            self.assertEqual(1, sum(item.kind == "triggered_ability" for item in game.state.stack),
+                             "paid unit requires one delayed life trigger")
+
+    def test_paid_dragon_capability_and_exact_tap_scope_fail_closed(self):
+        from quorune.mana_spend_rules import DRAGON_CAST_LIFE_CAPABILITY, DragonCastLifeMana
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        row = self.db.lookup(self.source_name)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != DRAGON_CAST_LIFE_CAPABILITY]
+        denied = CapabilityRegistry(raw)
+        self.assertNotEqual("exact", compile_oracle_card(
+            row, capability_registry=denied, capability_profile="commander_review").status)
+        self.assertNotEqual("exact", compile_oracle_card(
+            replace(row, oracle_text=row.oracle_text.replace("{T}:", "{1}, {T}:")),
+            capability_registry=self.registry, capability_profile="commander_review").status)
+        for invalid in ("unrelated@3", "producer@03"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                DragonCastLifeMana("A", "producer", invalid)
 
 
 class ManaSpentAmountValueTests(unittest.TestCase):

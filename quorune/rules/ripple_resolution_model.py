@@ -8,6 +8,7 @@ from .ripple import RIPPLE_FIELD,decode_revealed_library_cast,ripple_instruction
 from .revealed_library_cast import (
     ATTACK_POWER_LOOK_COUNT, MANA_VALUE_CAST_FIELD, AttackingPowerLibraryLook, HandCastRevealSnapshot,
     attacking_power_look_instruction, mana_value_cast_instruction, uses_attacking_power_library_look,
+    MATCHED_TOP_CAST_FIELD, MatchingTopCastSnapshot, matching_top_cast_instruction, uses_matching_top_cast,
 )
 
 RIPPLE_STATE_FIELD='ripple_state'
@@ -17,7 +18,7 @@ _BASE_FIELDS={'op','player',RIPPLE_FIELD,'cast_snapshot'}
 @dataclass(frozen=True,slots=True)
 class RippleResolutionState:
     spec: RippleSpec | None
-    source: RippleCastSnapshot | HandCastRevealSnapshot | AttackingPowerLibraryLook
+    source: RippleCastSnapshot | HandCastRevealSnapshot | AttackingPowerLibraryLook | MatchingTopCastSnapshot
     stack_ref: str
     looked: tuple[LibrarySelectionObjectIdentity,...]
     stage: str='cast'
@@ -27,10 +28,12 @@ class RippleResolutionState:
     def __post_init__(self):
         ripple = isinstance(self.spec, RippleSpec) and isinstance(self.source, RippleCastSnapshot)
         mana_value = self.spec is None and isinstance(self.source, (HandCastRevealSnapshot, AttackingPowerLibraryLook))
-        if (type(self.schema_version) is not int or self.schema_version!=1
-                or not (ripple or mana_value)
+        matching_top = self.spec is None and isinstance(self.source, MatchingTopCastSnapshot)
+        if (type(self.schema_version) is not int or self.schema_version != (2 if matching_top else 1)
+                or not (ripple or mana_value or matching_top)
                 or type(self.stack_ref) is not str or not self.stack_ref or self.stage not in ('cast','bottom')
                 or not isinstance(self.looked,tuple) or len(self.looked)>self.reveal_count
+                or matching_top and (self.stage != "cast" or len(self.looked) != 1 or self.actor is None)
                 or any(not isinstance(i,LibrarySelectionObjectIdentity) for i in self.looked)
                 or any(len({getattr(i,k) for i in self.looked})!=len(self.looked)
                     for k in ('object_id','logical_object_id','ref'))):
@@ -48,18 +51,22 @@ class RippleResolutionState:
 
     @property
     def reveal_count(self):
+        if self.matching_top:
+            return 1
         if self.private_look:
             return ATTACK_POWER_LOOK_COUNT
         return self.source.mana_value if self.casts_once else self.spec.count
 
     def effect(self):
-        if self.private_look:
+        if self.matching_top:
+            instruction = matching_top_cast_instruction(actor=self.actor, snapshot=self.source)
+        elif self.private_look:
             instruction = attacking_power_look_instruction(actor=self.actor)
         elif self.casts_once:
             instruction = mana_value_cast_instruction(actor=self.actor, snapshot=self.source)
         else:
             instruction = {**ripple_instruction(self.spec), 'player':self.actor, 'cast_snapshot':self.source.to_dict()}
-        return {**instruction, RIPPLE_STATE_FIELD:{'schema_version':1,'stack_ref':self.stack_ref,'stage':self.stage,
+        return {**instruction, RIPPLE_STATE_FIELD:{'schema_version':self.schema_version,'stack_ref':self.stack_ref,'stage':self.stage,
                                                   'looked':[i.to_dict() for i in self.looked]}}
 
     @classmethod
@@ -67,7 +74,9 @@ class RippleResolutionState:
         if not isinstance(effect, Mapping):
             raise ValueError('Revealed-library resolution requires its exact fields')
         fields = _BASE_FIELDS
-        if uses_attacking_power_library_look(effect):
+        if uses_matching_top_cast(effect):
+            fields = {"op", "player", MATCHED_TOP_CAST_FIELD, "cast_snapshot"}
+        elif uses_attacking_power_library_look(effect):
             fields = {"op", "player", MANA_VALUE_CAST_FIELD}
         elif MANA_VALUE_CAST_FIELD in effect:
             fields = (_BASE_FIELDS - {RIPPLE_FIELD}) | {MANA_VALUE_CAST_FIELD}
@@ -90,6 +99,10 @@ class RippleResolutionState:
             if row.owner!=self.actor:raise ValueError('A revealed Ripple card changed library owner')
             result.append(identity)
         return tuple(result)
+
+    @property
+    def matching_top(self):
+        return isinstance(self.source, MatchingTopCastSnapshot)
 
 
 @dataclass(frozen=True,slots=True)

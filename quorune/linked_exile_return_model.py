@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from hashlib import sha256
 from typing import Any, Mapping
 
 from .zone_object_keyword_model import ZONE_OBJECT_KEYWORDS
@@ -114,6 +115,12 @@ def is_exiled_target_search_return(effect: Mapping[str, Any]) -> bool:
         and effect.get("phase") == "return"
         and effect.get("binding_id") == EXILED_TARGET_SEARCH_BINDING
     )
+
+
+def scoped_linked_binding_id(binding_id: str, scope: str) -> str:
+    if type(binding_id) is not str or not binding_id.startswith("blink:"):
+        raise ValueError("Linked instruction scope requires a valid binding")
+    return "blink:" + sha256((scope + ":" + binding_id).encode("utf-8")).hexdigest()[:24]
 
 
 def validate_linked_instruction(effect: Mapping[str, Any]) -> None:

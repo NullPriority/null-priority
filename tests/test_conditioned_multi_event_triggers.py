@@ -17,6 +17,163 @@ from quorune.rules.event_subscriptions import FixedEventSubscriptionSet
 from scripts.build_test_database import build_fixture_database
 
 
+_INSPECTION_OBSERVER = "Kiln Surveyor"
+_INSPECTION_TEXT = "Whenever you surveil or scry, draw one card."
+_SCRY_WITNESS = "Sort the Stencils"
+_SURVEIL_WITNESS = "Cull the Ash"
+
+
+class PairedLibraryInspectionTriggerTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_test_database import _card_payload
+        from test_bound_effect_programs import record
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "paired-inspection.json"
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        rows = [row for row in base["cards"] if row["name"] in {"Generic Bound Commander", "Generic Bound Plains"}]
+        for i, (name, text, kind) in enumerate((
+            (_INSPECTION_OBSERVER, _INSPECTION_TEXT, "Enchantment"),
+            (_SCRY_WITNESS, "Scry 2.", "Instant"),
+            (_SURVEIL_WITNESS, "Surveil 2.", "Instant"),
+        )):
+            rows.append(_card_payload(replace(
+                record(text, kind), name=name, oracle_id=f"00000000-0000-4000-8000-{330010+i:012}",
+                mana_cost="{0}", mana_value=0,
+            )))
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": rows}), encoding="utf-8")
+        path = folder / "paired-inspection.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Paired inspection", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_both_inspections_compile_one_limit_free_actor_subscription_owner(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        card = self.db.lookup(_INSPECTION_OBSERVER)
+        def compile_text(text):
+            return compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry,
+                                       capability_profile="commander_review")
+        ir = compile_text(_INSPECTION_TEXT)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        relation = {"field": "player", "op": "eq", "value": "$source.controller"}
+        self.assertEqual({"event_subscriptions": [
+            {"event": "player.scried", "condition": relation}, {"event": "player.surveilled", "condition": relation},
+        ]}, node.event_condition)
+        self.assertEqual(({"op": "draw", "player": "$controller", "count": 1, "private": True},), node.effects)
+        self.assertTrue({"current_ability_fragment_required", "fixed_multi_event_subscription"} <= set(node.runtime_coverage))
+        game = self.session(330011)
+        observer = self.add(game.engine, _INSPECTION_OBSERVER)
+        program, = game.engine.semantics.programs_for_oracle(observer.oracle_id)
+        self.assertIsNone(program.trigger_limit)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        for unsupported in ("Whenever an opponent surveils or scries, draw one card.",
+                            "Whenever you surveil or scry, target player draws one card.",
+                            "Whenever you surveil and scry, draw one card."):
+            with self.subTest(unsupported=unsupported):
+                self.assertNotEqual("exact", compile_text(unsupported).status)
+
+    def command(self, game, actor, response, *, valid=True):
+        before = authoritative_state_hash(game.state), len(game.commands)
+        result = game.act(f"pilot:{actor}", response)
+        self.assertEqual(valid, result.ok, result.summary)
+        if not valid:
+            self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
+
+    def assert_inspection_settles(self, game, observer, spell, *, actor, kind, looked=2, move=True):
+        key = "bottom" if kind == "scry" else "graveyard"
+        event = "player.scried" if kind == "scry" else "player.surveilled"
+        self.cast_for(game, actor, spell)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", [actor]), (pending.kind, pending.actors))
+        self.assertEqual(0, self.trigger_count(game, observer))
+        schema = pending.payload_by_actor[actor]["legal_actions"][0]["choice_schema"]
+        self.assertEqual("ordered_partition", schema["shape"])
+        refs = schema["legal_refs"]
+        self.assertEqual(looked, len(refs))
+        for viewer in "ABCD":
+            packet = game.packet(f"pilot:{viewer}", full=True)
+            if viewer == actor:
+                self.assertTrue(all(json.dumps(ref) in json.dumps(packet["decision"]) for ref in refs))
+            else:
+                self.assertIsNone(packet["decision"])
+                self.assertTrue(all(json.dumps(ref) not in json.dumps(packet) for ref in refs))
+        moved = refs[:1] if move else []
+        kept = refs[1:] if move else refs
+        choice = {"action_id": "choose", "cards": {"top": kept, key: moved}}
+        self.command(game, "D", choice, valid=False)
+        self.command(game, actor, {"action_id": "choose", "cards": {"top": [], key: []}}, valid=False)
+        self.assertEqual(0, self.trigger_count(game, observer))
+        game = self.replay(game, load=True)
+        self.command(game, actor, choice)
+        queued = [item for item in game.state.stack if item.source_object_id == observer.object_id]
+        if actor == observer.controller:
+            item, = queued
+            self.assertEqual((event, actor, 2, looked, observer.logical_object_id),
+                             (item.context["event"], item.context["player"], item.context["count"],
+                              item.context["looked_count"], item.context["source_logical_object_id"]))
+        else:
+            self.assertEqual([], queued)
+            item = None
+        for viewer in (seat for seat in "ABCD" if seat != actor):
+            rendered = json.dumps(game.packet(f"pilot:{viewer}", full=True))
+            self.assertTrue(all(json.dumps(ref) not in rendered for ref in kept))
+            if kind == "surveil":
+                self.assertTrue(all(json.dumps(ref) in rendered for ref in moved))
+            else:
+                self.assertTrue(all(json.dumps(ref) not in rendered for ref in moved))
+        hand_before = len(game.state.players[observer.controller].zones["hand"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand_before + int(item is not None), len(game.state.players[observer.controller].zones["hand"]))
+        return game, item
+
+    def test_same_holder_draws_once_on_each_own_inspection_including_the_next_turn_and_replays(self):
+        game = self.session(330012)
+        observer = self.add(game.engine, _INSPECTION_OBSERVER)
+        for object_id in game.state.players["A"].zones["hand"][:3]:
+            game.engine.move_card(object_id, "library", log=False)
+        scry = self.add(game.engine, _SCRY_WITNESS, zone="hand")
+        surveil = self.add(game.engine, _SURVEIL_WITNESS, zone="hand")
+        later = self.add(game.engine, _SURVEIL_WITNESS, zone="hand", ref="inspection-next-turn")
+        foreign = self.add(game.engine, _SCRY_WITNESS, zone="hand", seat="B", ref="inspection-foreign")
+        for card in (observer, scry, surveil):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        turn = game.state.turn_sequence
+        game, first = self.assert_inspection_settles(game, observer, scry, actor="A", kind="scry")
+        game, second = self.assert_inspection_settles(game, observer, surveil, actor="A", kind="surveil")
+        game, _ = self.assert_inspection_settles(game, observer, foreign, actor="B", kind="scry")
+        self.assertEqual(turn, game.state.turn_sequence)
+        self.until(game, lambda current: current.state.turn_sequence > turn and current.state.active_player == "B"
+                   and current.state.phase == "precombat_main" and current.state.pending_decision is not None)
+        game, third = self.assert_inspection_settles(game, observer, later, actor="A", kind="surveil")
+        self.assertEqual(first.semantic_key, second.semantic_key)
+        self.assertEqual(first.semantic_key, third.semantic_key)
+        self.assertEqual(len({first.ref, second.ref, third.ref}), 3)
+        self.replay(game, load=True)
+
+    def test_a_positive_short_inspection_queues_one_draw_with_distinct_request_and_look_counts(self):
+        game = self.session(330013)
+        observer = self.add(game.engine, _INSPECTION_OBSERVER)
+        surveil = self.add(game.engine, _SURVEIL_WITNESS, zone="hand")
+        for object_id in game.state.players["A"].zones["library"][:-1]:
+            game.engine.move_card(object_id, "graveyard", log=False)
+        self.prepare(game)
+        self.checkpoint(game)
+        game, item = self.assert_inspection_settles(game, observer, surveil,
+                                                    actor="A", kind="surveil", looked=1, move=False)
+        self.assertEqual((2, 1), (item.context["count"], item.context["looked_count"]))
+        self.assertFalse(game.state.players["A"].zones["library"])
+        self.replay(game, load=True)
+
+
 class ConditionedMultiEventTriggerTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

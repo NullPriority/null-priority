@@ -1178,6 +1178,57 @@ class FixedQueryCharacteristicGrantHandler:
         )
 
 
+FIXED_QUERY_SUBTYPE_TOXIC_GRANT_HANDLER_ID = "continuous.ability.fixed-query-subtype-toxic-grant.v1"
+FIXED_QUERY_SUBTYPE_TOXIC_GRANT_CAPABILITY = "continuous.ability.fixed_subtype_toxic_grant"
+
+
+@dataclass(frozen=True, slots=True)
+class FixedQuerySubtypeToxicGrantHandler(FixedQueryKeywordGrantHandler):
+    """One typed Toxic instance for each other current controlled subtype permanent."""
+
+    handler_id: str = FIXED_QUERY_SUBTYPE_TOXIC_GRANT_HANDLER_ID
+    family: str = FIXED_QUERY_SUBTYPE_TOXIC_GRANT_CAPABILITY
+    rule_references: tuple[str, ...] = ("604.1", "611.3a", "613.1f", "702.164")
+    capability_dependencies: tuple[str, ...] = (
+        "continuous.ability.fixed_query_keyword_grant",
+        "damage.result.toxic",
+        FIXED_QUERY_SUBTYPE_TOXIC_GRANT_CAPABILITY,
+    )
+
+    def validate(self, descriptor: Mapping[str, Any]) -> FixedQueryKeywordGrantNode:
+        from ..ability_fragments import ToxicSpec
+        from ..creature_subtypes import canonical_creature_subtype
+
+        validate_handler_envelope(
+            self, descriptor, {"condition", "modifier"}, require_integer_version=True,
+        )
+        condition = descriptor["condition"]
+        predicate = _fixed_query_keyword_receiver(condition)
+        subtypes = predicate.subtypes_all
+        if (condition["target_controller"] != "source_controller" or condition["exclude_source"] is not True
+                or len(subtypes) != 1 or canonical_creature_subtype(subtypes[0]) != subtypes[0]
+                or predicate != ObjectQuerySpec(zones=("battlefield",), subtypes_all=subtypes)):
+            raise SemanticNodeError("Queried Toxic requires the controller's other permanents of one fixed subtype")
+        modifier = descriptor["modifier"]
+        if not isinstance(modifier, Mapping):
+            raise SemanticNodeError("Queried Toxic modifier must be an object")
+        exact_fields(modifier, {"add_abilities", "add_ability_fragments"}, field="queried Toxic modifier")
+        labels = nonempty_strings(modifier["add_abilities"], field="modifier.add_abilities")
+        raw_fragments = modifier["add_ability_fragments"]
+        if not isinstance(raw_fragments, (list, tuple)) or len(raw_fragments) != 1:
+            raise SemanticNodeError("Queried Toxic requires one typed ability fragment")
+        try:
+            fragment = ability_fragment_from_dict(raw_fragments[0])
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError("Queried Toxic requires a valid fixed Toxic value") from exc
+        if not isinstance(fragment, ToxicSpec) or labels != (f"Toxic {fragment.value}",):
+            raise SemanticNodeError("Queried Toxic label must match its single typed fragment")
+        return FixedQueryKeywordGrantNode(
+            target_controller="source_controller", predicate=predicate, exclude_source=True,
+            abilities=labels, fragments=(fragment,),
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class FixedQueryProtectionGrantHandler(FixedQueryKeywordGrantHandler):
     handler_id: str = 'continuous.ability.fixed-query-protection-grant.v2'

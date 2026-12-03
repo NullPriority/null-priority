@@ -3,6 +3,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 
+DOUBLE_RECIPIENT_LIFE_KIND = "double_recipient_life"
+DOUBLE_TARGET_LIFE_CAPABILITY = "life.change.set_total.double_target"
 CONTROLLED_TOUGHNESS_LIFE_KIND = "controlled_creature_toughness"
 CONTROLLED_TOUGHNESS_LIFE_CAPABILITY = "life.change.set_total.controlled_creature_toughness"
 COUNTED_LIFE_TOTAL_KINDS = frozenset({"creatures", "permanents", "library", CONTROLLED_TOUGHNESS_LIFE_KIND})
@@ -17,7 +19,8 @@ class LifeTotalValueSpec:
     def __post_init__(self):
         if (type(self.schema_version) is not int or self.schema_version!=1
                 or type(self.kind) is not str or self.kind not in {
-                    'fixed','starting','starting_half_rounded_up','highest','lowest',*COUNTED_LIFE_TOTAL_KINDS,
+                    'fixed','starting','starting_half_rounded_up','highest','lowest',
+                    DOUBLE_RECIPIENT_LIFE_KIND,*COUNTED_LIFE_TOTAL_KINDS,
                 }
                 or self.kind=='fixed' and (type(self.total) is not int or self.total<0)
                 or self.kind!='fixed' and self.total is not None):
@@ -66,6 +69,9 @@ def plan_life_total_setting(value,players,life_totals,*,starting_life,counts=Non
         ) for count in counts.values())
     ):
         raise ValueError('Count-based life totals require exact known counts for every affected player')
+    if value.kind == DOUBLE_RECIPIENT_LIFE_KIND:
+        player, = players
+        return (LifeTotalTransition(player, life_totals[player], 2 * life_totals[player]),)
     fixed={'fixed':value.total,'starting':starting_life,'starting_half_rounded_up':(starting_life + 1) // 2,
         'highest':max(life_totals.values()),'lowest':min(life_totals.values())}
     return tuple(LifeTotalTransition(player,life_totals[player],

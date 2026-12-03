@@ -6,6 +6,11 @@ from collections import Counter
 from collections.abc import Mapping
 from enum import StrEnum
 
+from ..replacement.immutable import thaw_value
+from ..resolution_mana_model import (
+    MANA_COLORS, RESOLUTION_MANA_CHOICE_CAPABILITY, ResolutionManaChoiceSpec,
+)
+
 
 NEXT_CAST_PROTECTION_OPERATION = "next_spell_uncounterable"
 NEXT_CAST_PROTECTION_CAPABILITY = "stack.counter.prohibition.next_cast"
@@ -43,6 +48,9 @@ def next_cast_protection_effect_scope(effect, *, actor="$controller") -> NextCas
 
 
 def next_cast_protection_payload_dependencies(effect):
+    if uses_turn_creature_cast_protection(effect):
+        validate_turn_creature_cast_protection(effect)
+        return (TURN_CREATURE_CAST_PROTECTION_CAPABILITY,)
     next_cast_protection_effect_scope(effect)
     return (NEXT_CAST_PROTECTION_CAPABILITY,)
 
@@ -51,9 +59,10 @@ def next_cast_protection_node_capabilities(*, effects, target_schema, mechanic_i
     if target_schema is not None or len(effects) != 1 or NEXT_CAST_PROTECTION_MECHANIC not in mechanic_ids:
         return ()
     try:
-        return next_cast_protection_payload_dependencies(effects[0])
+        next_cast_protection_effect_scope(effects[0])
     except (TypeError, ValueError):
         return ()
+    return (NEXT_CAST_PROTECTION_CAPABILITY,)
 
 
 def is_closed_next_cast_protection_program(program):
@@ -125,3 +134,91 @@ def announced_cast_is_protected(item) -> bool:
     if type(version) is not int or version != 1:
         raise ValueError("Announced counter protection is malformed")
     return True
+
+
+TURN_CREATURE_CAST_PROTECTION_CAPABILITY = "stack.counter.prohibition.turn_creature_cast"
+TURN_CREATURE_CAST_PROTECTION_TEMPLATE = "loyalty-mana-turn-creature-cast-protection-v1"
+TURN_CREATURE_CAST_PROTECTION_WINDOW = "turn_creature_cast_protection"
+_CURRENT_TURN_CREATURE_SCOPE = "creature_cast_this_turn"
+
+
+def turn_creature_cast_protection_effect(player="$controller"):
+    return {
+        "op": NEXT_CAST_PROTECTION_OPERATION, "schema_version": 2, "player": player, "scope": _CURRENT_TURN_CREATURE_SCOPE,
+    }
+
+
+def uses_turn_creature_cast_protection(effect):
+    """Recognize malformed versions and fields before the legacy operation handles them."""
+    return (
+        isinstance(effect, Mapping)
+        and effect.get("op") == NEXT_CAST_PROTECTION_OPERATION
+        and (effect.get("schema_version") == 2 or effect.get("scope") == _CURRENT_TURN_CREATURE_SCOPE)
+    )
+
+
+def validate_turn_creature_cast_protection(effect, *, actor="$controller"):
+    if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
+            or effect != turn_creature_cast_protection_effect(actor)):
+        raise ValueError("Turn creature cast protection requires its exact controller result")
+
+
+def turn_creature_cast_protection_effects(colors):
+    mana = ResolutionManaChoiceSpec("one_color", 1, colors).effect()
+    return mana, turn_creature_cast_protection_effect()
+
+
+def turn_creature_cast_protection_result_capabilities(effects, target_schema):
+    if len(effects) != 2 or target_schema is not None:
+        return ()
+    mana, protection = effects
+    try:
+        spec = ResolutionManaChoiceSpec.from_effect(mana)
+        validate_turn_creature_cast_protection(protection)
+    except (TypeError, ValueError):
+        return ()
+    if spec.colors == MANA_COLORS or thaw_value(mana) != spec.effect():
+        return ()
+    return TURN_CREATURE_CAST_PROTECTION_CAPABILITY, RESOLUTION_MANA_CHOICE_CAPABILITY
+
+
+def grant_turn_creature_cast_protection(host, effect, *, actor):
+    from ..continuous_effect_state import ResolutionEffectSource
+    from .loyalty_spell_results import loyalty_spell_result_runtime_dependencies
+
+    validate_turn_creature_cast_protection(
+        {key: value for key, value in effect.items() if key not in {"reason", "_runtime_source"}},
+        actor=actor,
+    )
+    source = ResolutionEffectSource.from_effect(effect)
+    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    history = host.state.turn_history
+    if (
+        item is None or item.kind not in {"activated_ability", "activated_ability_copy"}
+        or item.controller != actor or actor not in host.active_seats
+        or item.context.get("currently_resolving") is not True
+        or getattr(history, "schema_version", None) != 1
+        or history.turn_sequence != host.state.turn_sequence
+    ):
+        raise ValueError("Turn creature cast protection requires its resolving ability and current cast history")
+    program = host.semantics.get(item.semantic_key)
+    if program is None or not host.semantic_program_is_current_trusted(program):
+        raise ValueError("Turn creature cast protection requires its registered ability")
+    required = loyalty_spell_result_runtime_dependencies(program)
+    if TURN_CREATURE_CAST_PROTECTION_CAPABILITY not in required or not set(required) <= set(program.capability_dependencies):
+        raise ValueError("Turn creature cast protection requires the complete loyalty result")
+    stats = host.state.players[actor].stats
+    stats[TURN_CREATURE_CAST_PROTECTION_WINDOW] = {"schema_version": 1, "turn_sequence": host.state.turn_sequence}
+
+
+def has_turn_creature_cast_protection(stats, turn_sequence):
+    if TURN_CREATURE_CAST_PROTECTION_WINDOW not in stats:
+        return False
+    window = stats[TURN_CREATURE_CAST_PROTECTION_WINDOW]
+    if (
+        not isinstance(window, Mapping) or set(window) != {"schema_version", "turn_sequence"}
+        or type(window["schema_version"]) is not int or window["schema_version"] != 1
+        or type(window["turn_sequence"]) is not int or not 0 <= window["turn_sequence"] <= turn_sequence
+    ):
+        raise ValueError("Turn creature cast protection window is malformed")
+    return window["turn_sequence"] == turn_sequence

@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_characteristic_settings import fixed_characteristic_setting_handler
 from quorune.deck import DeckDefinition, DeckEntry
@@ -962,3 +963,154 @@ class StaticSettingRuntimeTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class GuardedSelfLandSettingTests(unittest.TestCase):
+    def test_exact_guard_rejects_changed_subject_zone_and_replacement(self):
+        from quorune.continuous_effects import Layer
+
+        spelling = "As long as this permanent is on the battlefield, it is a land in addition to its other types."
+        source = "Mossbound Cartographer"
+        template, descriptor, capabilities = fixed_characteristic_setting_handler(spelling, source_name=source)
+        self.assertIn("continuous.characteristics.fixed_public_setting", capabilities)
+        self.assertIsNone(descriptor["source_condition"])
+        handler = FixedCharacteristicSettingsHandler(
+            handler_id=descriptor["handler_id"], schema_version=2,
+        )
+        target, predicate, node = handler.validate(descriptor)
+        self.assertEqual("source", target["kind"])
+        self.assertEqual(("battlefield",), predicate.zones)
+        self.assertEqual(Layer.TYPE, handler.descriptor_source_component_layer(descriptor))
+        operation, = node.type_operations
+        self.assertEqual(("add_types", "card_types", ("Land",)), (operation.op, operation.field, tuple(operation.value)))
+        self.assertTrue(template.startswith("static-fixed-characteristic-setting"))
+        for outside in (
+            spelling.replace("on the battlefield", "in a graveyard"),
+            spelling.replace("this permanent", "another creature"),
+            spelling.replace("is on the battlefield", "is not on the battlefield"),
+            spelling.replace(" in addition to its other types", ""),
+        ):
+            with self.subTest(outside=outside):
+                self.assertIsNone(fixed_characteristic_setting_handler(outside, source_name=source))
+
+
+def _guarded_siege_test_cards():
+    front, back = (
+        {"name": "Survey of the Reedbank", "type_line": "Battle — Siege", "mana_cost": "{G}",
+         "oracle_text": "When this permanent enters, draw a card.", "defense": "3", "colors": ["G"]},
+        {"name": "Mossbound Cartographer", "type_line": "Creature — Fox", "mana_cost": "",
+         "oracle_text": "Haste\nAs long as this permanent is on the battlefield, it is a land in addition to its other types.\n"
+                        "{T}: Add {G}{G}.", "power": "2", "toughness": "5", "colors": ["G"], "produced_mana": ["G"]},
+    )
+    original = [
+        {**front, "name": f"{front['name']} // {back['name']}", "type_line": f"{front['type_line']} // {back['type_line']}",
+         "layout": "transform", "card_faces": [front, back], "keywords": ["Haste"]},
+        {"name": "Reedbank Custodian", "type_line": "Legendary Creature — Fox", "mana_cost": "{G}",
+         "oracle_text": "", "power": "1", "toughness": "4"},
+        {"name": "Reedbank Forest", "type_line": "Basic Land — Forest", "mana_cost": "", "oracle_text": "",
+         "produced_mana": ["G"]},
+        {"name": "Reedbank Mountain", "type_line": "Basic Land — Mountain", "mana_cost": "", "oracle_text": "",
+         "produced_mana": ["R"]},
+        {"name": "Cinder Measure", "type_line": "Instant", "mana_cost": "{R}",
+         "oracle_text": "Cinder Measure deals 4 damage to any target."},
+        {"name": "River Retreat", "type_line": "Instant", "mana_cost": "{U}",
+         "oracle_text": "Return target creature to its owner's hand."},
+    ]
+    for number, card in enumerate(original, start=1):
+        yield {
+            "oracle_id": f"50227a54-87d0-41ea-ad93-78d6609f{number:04d}", "layout": "normal",
+            "cmc": int(bool(card["mana_cost"])), "colors": [card["mana_cost"][1]] if card["mana_cost"] else [],
+            "color_identity": ["G"], "legalities": {"commander": "legal"}, **card,
+        }
+
+
+class GuardedSiegeLandNativeTests(InheritedNativeFixture, unittest.TestCase):
+    reference = "Survey of the Reedbank // Mossbound Cartographer"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "reedbank.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": list(_guarded_siege_test_cards())}), encoding="utf-8")
+        database = directory / "reedbank.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Reedbank cartography", [
+            DeckEntry("Reedbank Custodian", 1, "commander"), DeckEntry("Reedbank Forest", 30),
+        ], ["Reedbank Custodian"])
+
+    def type_parts(self, game, card):
+        return game.engine._type_parts(game.engine._effective_card_data(card)["type_line"])
+
+    def cast_front(self, game, front):
+        library_before = len(game.state.players["A"].zones["library"])
+        self.cast(game, "A", front)
+        self.assertEqual("battle.enter_protector", self.resolve(game).kind)
+        result = game.act("pilot:A", {"action_id": "choose", "protector": "B"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[front.object_id]
+        self.assertEqual(("battlefield", "Survey of the Reedbank", 3),
+                         (current.zone, current.active_face, current.counters["defense"]))
+        self.assertEqual({"battle"}, set(self.type_parts(game, current)[0]))
+        self.assertEqual(library_before - 1, len(game.state.players["A"].zones["library"]))
+        return current
+
+    def test_native_siege_back_adds_land_only_on_battlefield_and_replays(self):
+        game = self.session(30515019)
+        game.state.config.semantic_policy = "trusted_only"
+        front = self.add(game.engine, self.reference, zone="hand")
+        unrelated = self.add(game.engine, "Reedbank Custodian", ref="reedbank-control")
+        strike = self.add(game.engine, "Cinder Measure", seat="B", zone="hand")
+        bounce = self.add(game.engine, "River Retreat", zone="hand")
+        self.add(game.engine, "Reedbank Mountain", seat="B", ref="reedbank-funding")
+        for card in (front, strike, bounce):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"G": 2, "U": 1})
+        self.checkpoint(game)
+
+        current = self.cast_front(game, front)
+        front_identity = current.logical_object_id
+        self.cast(game, "B", strike, [current.ref])
+        self.assertEqual("battle.siege_defeated", self.resolve(game).kind)
+        self.assertEqual("exile", game.state.cards[front.object_id].zone)
+        game = self.replay(game, load=True)
+
+        result = game.act("pilot:A", {"action_id": "cast", "plan": "RULES_CHOICE"})
+        self.assertTrue(result.ok, result.summary)
+        current = game.state.cards[front.object_id]
+        self.assertEqual(("stack", "Mossbound Cartographer"), (current.zone, current.active_face))
+        self.assertEqual({"creature"}, set(self.type_parts(game, current)[0]))
+        self.assertNotEqual(front_identity, current.logical_object_id)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[front.object_id]
+        self.assertEqual(("battlefield", "Mossbound Cartographer"), (current.zone, current.active_face))
+        self.assertEqual(({"creature", "land"}, {"fox"}), tuple(set(values) for values in self.type_parts(game, current)[:2]))
+        self.assertEqual((2, 5), tuple(game.engine._numeric_stat(current.object_id, stat) for stat in ("power", "toughness")))
+        self.assertEqual({"creature"}, set(self.type_parts(game, game.state.cards[unrelated.object_id])[0]))
+        abilities = game.engine._activated_abilities(current)
+        ability, = abilities
+        self.assertFalse(ability.ability_id.startswith("intrinsic_"))
+        self.priority(game, "A")
+        action = {"action_id": f"activate:{current.ref}:{ability.ability_id}"}
+        before = game.state.players["A"].mana_pool.get("G", 0)
+        accepted = game.act("pilot:A", action)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertTrue(game.state.cards[current.object_id].tapped)
+        self.assertEqual(before + 2, game.state.players["A"].mana_pool["G"])
+
+        back_identity = current.logical_object_id
+        self.cast(game, "A", bounce, [current.ref])
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        current = game.state.cards[front.object_id]
+        self.assertEqual("hand", current.zone)
+        self.assertNotEqual(back_identity, current.logical_object_id)
+        self.assertEqual({"battle"}, set(self.type_parts(game, current)[0]))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertNotIn(f"play-land:{current.ref}", {option["id"] for option in actions})
+        current = self.cast_front(game, current)
+        self.assertNotEqual(back_identity, current.logical_object_id)
+        self.replay(game, load=True)

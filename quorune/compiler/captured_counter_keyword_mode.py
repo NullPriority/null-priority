@@ -50,3 +50,67 @@ def captured_legendary_cast_counter_result(binding, body):
                 captured_legendary_counter_keyword_mechanics(keyword),
             ), True
     return None
+
+
+
+_CREATURE_SET_BODY = re.compile(
+    r"Put (?P<amount>a|one|two|three) \+1/\+1 (?P<counters>counters?) on "
+    r"(?P<scope>each (?:other creature|creature token|creature) you control)"
+    r"(?:\. | and )(?:Those creatures|They) gain (?P<keyword>trample|vigilance) until end of turn\."
+    r"(?P<ring> The Ring tempts you\.)?", re.I,
+)
+
+
+def captured_creature_set_result(text, *, could_tempt_ring=False):
+    from ..rules.captured_creature_counter_keyword import RING, SCOPES, TEMPLATE, instruction, mechanics
+    from ..replacement.immutable import thaw_value
+
+    match = _CREATURE_SET_BODY.fullmatch(" ".join(text.split()))
+    if match is None or match["ring"] is not None and not could_tempt_ring:
+        return None
+    count = {"a": 1, "one": 1, "two": 2, "three": 3}[match["amount"].casefold()]
+    if (count == 1) != (match["counters"].casefold() == "counter"):
+        return None
+    effect = instruction(SCOPES[match["scope"].casefold()], count, match["keyword"].title())
+    ring = match["ring"] is not None
+    return TEMPLATE, (effect, *((thaw_value(RING),) if ring else ())), None, mechanics(effect, ring=ring)
+
+
+def captured_creature_set_trigger_result(binding, body):
+    if (binding.event.value, binding.active_zone, binding.variant, binding.body) == (
+        "permanent.enter", "battlefield", "source_enters_or_attacks", body,
+    ):
+        if result := captured_creature_set_result(body):
+            return result, True
+    return captured_legendary_cast_counter_result(binding, body)
+
+
+def captured_creature_set_activation_result(ability, text, *, public_timing):
+    from ..rules.captured_creature_counter_keyword import activation_price_is_closed
+    from .activated_costs import activated_ability_cost
+
+    if (public_timing is None and ability.zones == ("battlefield",)
+            and not ability.sorcery_speed and not ability.mana_ability and not ability.activation_conditions
+            and ability.activation_limit is None and activation_price_is_closed(activated_ability_cost(ability))):
+        return captured_creature_set_result(text)
+    return None
+
+
+def captured_creature_set_spell_result(text):
+    # This carrier owns the combined fixed result and controller Ring procedure.
+    if text.strip().casefold().endswith("the ring tempts you."):
+        return captured_creature_set_result(text, could_tempt_ring=True)
+    return None
+
+def captured_creature_set_activation_gate(**scope):
+    from ..rules.captured_creature_counter_keyword import CAPABILITY, MECHANIC, node_capabilities
+    from .dependency_gate import DependencyGate, explicit_capabilities_gate
+
+    if MECHANIC not in scope["mechanics"]:
+        return None
+    required = node_capabilities(effects=scope["effects"], target_schema=scope["target_schema"],
+                                 mechanic_ids=scope["mechanics"], cost_schema=scope["cost_schema"])
+    if not required or scope["active_zone"] != "battlefield":
+        return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
+    return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                      capability_profile=scope["capability_profile"])

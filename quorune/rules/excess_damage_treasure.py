@@ -15,20 +15,30 @@ from .committed_quantity_followups import fixed_followup_capabilities, fixed_qua
 EXCESS_TREASURE_FIELD = "excess_damage_treasure"
 EXCESS_TREASURE_MECHANIC = "excess-damage-tapped-treasures"
 EXCESS_TREASURE_CAPABILITY = "damage.target.excess_tapped_treasures"
+COMMITTED_RECIPIENT_TREASURE_VERSION = 2
 
 
-def excess_treasure_target_schema():
+def excess_treasure_target_schema(*, fixed_amount=False):
+    if fixed_amount:
+        from .damage_capability_shapes import _FIXED_DAMAGE_TARGET_SCHEMAS
+
+        return thaw_value(_FIXED_DAMAGE_TARGET_SCHEMAS["any_target"])
     return {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1}
 
 
-def excess_treasure_effect(token):
+def excess_treasure_effect(token, *, amount=None):
+    if amount is not None and (type(amount) is not int or amount <= 0):
+        raise ValueError("Fixed excess damage requires its positive printed quantity")
+    version = 1 if amount is None else COMMITTED_RECIPIENT_TREASURE_VERSION
     return {"op": "damage", "source": "$source", "target": "$target.0",
-            "amount": CastXAmountSpec().to_dict(), EXCESS_TREASURE_FIELD: {"schema_version": 1, "token": token}}
+            "amount": CastXAmountSpec().to_dict() if amount is None else amount,
+            EXCESS_TREASURE_FIELD: {"schema_version": version, "token": token}}
 
 
 def excess_treasure_recipe(recipe, *, actor="$controller"):
     if (not isinstance(recipe, Mapping) or set(recipe) != {"schema_version", "token"}
-            or type(recipe["schema_version"]) is not int or recipe["schema_version"] != 1):
+            or type(recipe["schema_version"]) is not int
+            or recipe["schema_version"] not in (1, COMMITTED_RECIPIENT_TREASURE_VERSION)):
         raise ValueError("Excess damage requires its original tapped Treasure recipe")
     token = recipe["token"]
     if (not isinstance(token, Mapping) or token.get("name") != "Treasure Token"
@@ -39,14 +49,17 @@ def excess_treasure_recipe(recipe, *, actor="$controller"):
 
 def excess_treasure_base_damage(effect, target_schema, mechanics):
     if (EXCESS_TREASURE_MECHANIC not in mechanics
-            or thaw_value(target_schema) != excess_treasure_target_schema()
             or set(effect) != {"op", "source", "target", "amount", EXCESS_TREASURE_FIELD}
             or effect["op"] != "damage" or effect["source"] != "$source" or effect["target"] != "$target.0"
             or type(effect["amount"]) is not int or effect["amount"] <= 0):
         return None
     try:
-        recipe = excess_treasure_recipe(effect[EXCESS_TREASURE_FIELD])
+        raw = effect[EXCESS_TREASURE_FIELD]
+        recipe = excess_treasure_recipe(raw)
     except (TypeError, ValueError):
+        return None
+    fixed = raw["schema_version"] == COMMITTED_RECIPIENT_TREASURE_VERSION
+    if thaw_value(target_schema) != excess_treasure_target_schema(fixed_amount=fixed):
         return None
     return ({key: value for key, value in effect.items() if key != EXCESS_TREASURE_FIELD},
             (EXCESS_TREASURE_CAPABILITY, *fixed_followup_capabilities(thaw_value(recipe))))
@@ -62,10 +75,14 @@ def excess_treasure_runtime_dependencies(program):
             or len(program.effects) != 1 or program.handlers or program.cost_schema is not None):
         raise ValueError("Excess damage Treasure requires its original spell")
     effect, = program.effects
-    if thaw_value(effect.get("amount")) != CastXAmountSpec().to_dict():
-        raise ValueError("Excess damage Treasure requires the original announced X")
+    raw = effect.get(EXCESS_TREASURE_FIELD)
+    excess_treasure_recipe(raw)
+    if raw["schema_version"] == 1:
+        if thaw_value(effect.get("amount")) != CastXAmountSpec().to_dict():
+            raise ValueError("Announced excess damage requires the original announced X")
+        effect = {**effect, "amount": 1}
     required = fixed_damage_node_capabilities(
-        effects=({**effect, "amount": 1},), target_schema=thaw_value(program.target_schema),
+        effects=(effect,), target_schema=thaw_value(program.target_schema),
         mechanic_ids=program.coverage,
     )
     if not required:
@@ -93,6 +110,8 @@ def committed_creature_lethal_threshold(host, proposal):
 
 
 def excess_treasure_after_damage(recipe, proposal, result, *, lethal_threshold):
+    if lethal_threshold is None:
+        return quantity_followup_from_count(recipe, sum(row.amount for row in result.excess))
     dealt = sum(
         event.dealt_amount for event in result.events
         if event.source_logical_object_id == proposal.source.logical_object_id

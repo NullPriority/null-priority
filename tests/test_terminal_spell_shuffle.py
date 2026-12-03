@@ -1,5 +1,7 @@
 """Printed spell self-shuffle uses the successful stack completion."""
 
+from common import fixture_card_named
+
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -236,3 +238,357 @@ class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.
         self.assertEqual("graveyard", session.state.cards[second.object_id].zone)
         self.assertEqual(counts, self.counts(session))
         self.replay(session, load=True)
+
+
+_COPY_MANA_PROFILE = "commander_review"
+_COPY_MANA_RIDER = "Dusk Ferry Kiln"
+_COPY_MANA_ORDINARY = "Prism Mooring"
+_COPY_MANA_QUALIFYING = "Shoreline Pulse"
+_COPY_MANA_OTHER = "Copperwing Lookout"
+_COPY_MANA_BODY = "Add {R}. Whenever you spend this mana to cast an instant or sorcery spell that's red, copy it. You may select new targets for that copy."
+_COPY_MANA_SEATS = ("A", "B", "C")
+
+
+def _copy_mana_database(folder, *, rider_body=_COPY_MANA_BODY):
+    cards = (
+        (_COPY_MANA_RIDER, "Artifact", "{3}", "{T}: " + rider_body, {}),
+        (_COPY_MANA_ORDINARY, "Artifact", "{1}", "{T}: Add {R}.", {}),
+        (_COPY_MANA_QUALIFYING, "Sorcery", "{1}{R}", _COPY_MANA_QUALIFYING + " deals 2 damage to target opponent.", {"colors": ["R"]}),
+        (_COPY_MANA_OTHER, "Creature — Bird", "{1}{R}", "", {"colors": ["R"], "power": "1", "toughness": "2"}),
+    )
+    path = folder / "original-spend-copy.json"
+    path.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [
+        {"oracle_id": f"fa0b0467-15b3-42c3-9823-a713ef0eb{index:03}", "name": title,
+         "type_line": kind, "mana_cost": mana, "oracle_text": effects, "cmc": 3 if title == _COPY_MANA_RIDER else (1 if title == _COPY_MANA_ORDINARY else 2),
+         "layout": "normal", "legalities": {"commander": "legal"}, **extra}
+        for index, (title, kind, mana, effects, extra) in enumerate(cards, 1)
+    ]}), encoding="utf-8")
+    dbpath = folder / "original-spend-copy.sqlite3"
+    build_fixture_database(path, dbpath)
+    return CardDatabase(dbpath)
+
+
+def _copy_mana_session(db, registry, selected):
+    from quorune.card_programs.adapters import compile_card_program
+    from quorune.card_programs.binding import bind_card_program_runtime
+    from quorune.compiler.program_generation import register_generated_programs
+    from quorune.engine import CommanderEngine
+    from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+    from quorune.record import checkpoint_envelope
+    from quorune.semantics import SemanticRegistry
+    from quorune.session import CommanderSession, _state_projector
+
+    records = tuple(db.iter_cards())
+    source_record = fixture_card_named(db, _COPY_MANA_RIDER)
+    ir = compile_oracle_card(source_record, capability_registry=registry, capability_profile=_COPY_MANA_PROFILE)
+    assert ir.status == "exact", [(r.kind, r.reason, r.blockers) for r in ir.material_residuals]
+    compiled = compile_card_program(db, source_record, capability_registry=registry,
+                                   capability_profile=_COPY_MANA_PROFILE, trust_level="trusted")
+    bound = bind_card_program_runtime(compiled, capability_registry=registry, profile=_COPY_MANA_PROFILE)
+    assert bound["strict_capability_ready"], bound["blockers"]
+    semantics = SemanticRegistry(include_builtin_packs=False)
+    register_generated_programs(
+        db, semantics, records, trust_level="provisional", capability_registry=registry,
+        capability_profile=_COPY_MANA_PROFILE, promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+    )
+    state = GameState(
+        game_id="original-ferry-spend-" + selected, config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+        players={seat: PlayerState(seat, seat) for seat in _COPY_MANA_SEATS}, cards={}, deck_names={}, commander_oracle_ids={},
+        turn_order=list(_COPY_MANA_SEATS), turn_sequence=6, last_normal_turn_player="A", active_player="A",
+        current_turn=TurnEntry("ferry-six", "A", False), started=True, phase="precombat_main", step="main",
+    )
+    engine = CommanderEngine(db, state, semantics)
+
+    fixture_cards = {record.name: record for record in db.iter_cards()}
+
+    def seed(name, ref, zone):
+        record = fixture_cards[name]
+        card = CardInstance(
+            object_id=ref + ":physical", ref=ref, oracle_id=record.oracle_id, printed_name=record.name,
+            owner="A", controller="A", zone=zone, zone_timestamp=engine._next_zone_timestamp(),
+            acquired_control_turn_count=-1, known_to=list(_COPY_MANA_SEATS) if zone == "battlefield" else ["A"],
+            revealed_to=list(_COPY_MANA_SEATS) if zone == "battlefield" else [],
+        )
+        state.cards[card.object_id] = card
+        state.players["A"].zones[zone].append(card.object_id)
+        return card
+
+    rider = seed(_COPY_MANA_RIDER, "ferry-rider", "battlefield")
+    ordinary = seed(_COPY_MANA_ORDINARY, "ferry-ordinary", "battlefield")
+    spell = seed(selected, "ferry-spell", "hand")
+    engine._grant_priority("A")
+    engine.pump()
+    session = CommanderSession(db, engine, _state_projector(db, engine), initial_checkpoint=checkpoint_envelope(state))
+    return session, rider, ordinary, spell
+
+
+def _copy_mana_submit(session, actor, payload):
+    result = session.act("pilot:" + actor, payload)
+    assert result.ok, (actor, payload, result.summary)
+    return result
+
+
+def _copy_mana_act_card(session, card, *, targets=None):
+    actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+    candidates = [row["id"] for row in actions if row.get("card") == card.ref or card.ref in row["id"]]
+    assert len(candidates) == 1, (card.ref, actions)
+    command = {"action_id": candidates[0], "pay": "auto"}
+    if targets is not None:
+        command["targets"] = targets
+    _copy_mana_submit(session, "A", command)
+
+
+def _exercise_copy_mana(folder, db, registry, selected):
+    from quorune.event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
+    from quorune.record import replay_record
+
+    session, rider, ordinary, spell = _copy_mana_session(db, registry, selected)
+    before_life = {seat: session.state.players[seat].life for seat in _COPY_MANA_SEATS}
+    _copy_mana_act_card(session, rider)
+    _copy_mana_act_card(session, ordinary)
+    assert session.state.players["A"].mana_pool["R"] == 2
+    assert all(session.state.cards[obj.object_id].tapped for obj in (rider, ordinary))
+    _copy_mana_act_card(session, spell, targets=["B"] if selected == _COPY_MANA_QUALIFYING else None)
+    assert not any(session.state.players["A"].mana_pool.values())
+    triggers = [item for item in session.state.stack if item.kind == "triggered_ability"]
+    if selected == _COPY_MANA_QUALIFYING:
+        assert len(triggers) == 1, "One qualifying paid unit must create one copy trigger"
+        trigger, = triggers
+        assert trigger.controller == "A" and trigger.source_object_id == rider.object_id
+        assert trigger.context["source_logical_object_id"] == rider.logical_object_id
+        original = next(item for item in session.state.stack if item.kind == "spell")
+        assert trigger.context[EVENT_SPELL_COPY_CONTEXT]["stack_item"]["ref"] == original.ref
+        assert trigger.context[EVENT_SPELL_COPY_CONTEXT]["logical_object_id"] == session.state.cards[spell.object_id].logical_object_id
+    else:
+        assert not triggers
+    retargeted = False
+    for _ in range(20):
+        if not session.state.stack:
+            break
+        pending = session.state.pending_decision
+        assert pending is not None, session.pending_principals()
+        if pending.kind == "priority":
+            active, = session.pending_principals()
+            _copy_mana_submit(session, active.removeprefix("pilot:"), {"action_id": "pass"})
+            continue
+        assert selected == _COPY_MANA_QUALIFYING and not retargeted and pending.actors == ["A"]
+        scoped = session.packet("pilot:A", full=True)["decision"]["ctx"]
+        for forbidden in ("B", "C"):
+            assert session.packet("pilot:" + forbidden, full=True)["decision"] is None
+            held = authoritative_state_hash(session.state)
+            rejected = session.act("pilot:" + forbidden, {"action_id":"choose","targets":["C"]})
+            assert not rejected.ok and held == authoritative_state_hash(session.state)
+        command = {"action_id": "choose", "targets": ["C"]}
+        answer = session.act("pilot:A", command)
+        assert answer.ok, (pending.kind, list(scoped), answer.summary)
+        copy, = [item for item in session.state.stack if item.kind == "spell_copy"]
+        assert copy.controller == "A" and copy.targets == ["C"], copy
+        retargeted = True
+    assert not session.state.stack
+    final = {seat: session.state.players[seat].life for seat in _COPY_MANA_SEATS}
+    if selected == _COPY_MANA_QUALIFYING:
+        assert retargeted and final == {"A":before_life["A"],"B":before_life["B"]-2,"C":before_life["C"]-2}, final
+    else:
+        assert final == before_life and not retargeted
+    tape = folder / ("qualifying" if selected == _COPY_MANA_QUALIFYING else "unqualified")
+    session.save(tape, include_review=False)
+    replay = replay_record(tape, db, verify=True)
+    assert replay["ok"] and replay["final_state_hash"] == authoritative_state_hash(session.state), replay
+    return {"qualifying": selected==_COPY_MANA_QUALIFYING, "retargeted": retargeted, "replay": replay}
+
+class OriginalPaidManaSpellCopyTests(unittest.TestCase):
+    def test_original_bound_copy_mana_requires_actual_paid_origin_and_replays(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with _copy_mana_database(folder) as db:
+                result = _exercise_copy_mana(
+                    folder, db, load_default_capability_registry(), _COPY_MANA_QUALIFYING,
+                )
+        self.assertTrue(result["retargeted"])
+        self.assertTrue(result["replay"]["ok"])
+
+    def test_original_joined_optional_retarget_preserves_paid_copy_and_replays(self):
+        from quorune.fixed_mana_spend_templates import fixed_mana_spend_rule_template
+
+        separate = fixed_mana_spend_rule_template(_COPY_MANA_BODY)
+        self.assertIsNotNone(separate)
+        joined = _COPY_MANA_BODY.replace(". You may", " and you may")
+        self.assertEqual(separate, fixed_mana_spend_rule_template(joined))
+        for invalid in (
+            joined.replace(" and you may", " or you may"),
+            joined.replace(" and you may", ", and you may"),
+            joined.replace(" and you may", " then you may"),
+            joined.replace("you may select", "you must select"),
+            joined + " Draw a card.",
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(fixed_mana_spend_rule_template(invalid))
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with _copy_mana_database(folder, rider_body=joined) as db:
+                result = _exercise_copy_mana(
+                    folder, db, load_default_capability_registry(), _COPY_MANA_QUALIFYING,
+                )
+        self.assertTrue(result["retargeted"])
+        self.assertTrue(result["replay"]["ok"])
+        self.assertEqual(13, result["replay"]["commands"])
+
+    def test_original_only_qualifying_cast_can_consume_copy_rider_and_other_inputs_denied(self):
+        from quorune.fixed_mana_abilities import FixedManaMode, compile_fixed_activated_mana_ability
+        from quorune.fixed_mana_spend_templates import fixed_red_spell_copy_output
+        from quorune.mana_spend_rules import RedSpellCopyMana
+        from quorune.abilities import parse_activated_abilities
+
+        for invalid in (
+            _COPY_MANA_BODY.replace("{R}", "{U}"),
+            _COPY_MANA_BODY.replace("instant or sorcery", "creature"),
+            _COPY_MANA_BODY.replace("that's red", "that's blue"),
+            _COPY_MANA_BODY + " Draw a card.",
+            _COPY_MANA_BODY.replace("You may select", "You must select"),
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(fixed_red_spell_copy_output(invalid))
+
+        parsed, = parse_activated_abilities(oracle_text="{T}: " + _COPY_MANA_BODY, card_name=_COPY_MANA_RIDER)
+        fixed = compile_fixed_activated_mana_ability(parsed)
+        self.assertIsNotNone(fixed)
+        with self.assertRaises(ValueError):
+            replace(fixed, modes=(FixedManaMode(blue=1),))
+        with self.assertRaises(ValueError):
+            replace(fixed, tap_source=False)
+        exact = RedSpellCopyMana("A", "original-source", "original-source:logical")
+        self.assertEqual(exact, RedSpellCopyMana.decode(exact.encode()))
+        with self.assertRaises(ValueError):
+            RedSpellCopyMana.decode(exact.encode() + " ")
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with _copy_mana_database(folder) as db:
+                result = _exercise_copy_mana(
+                    folder, db, load_default_capability_registry(), _COPY_MANA_OTHER,
+                )
+        self.assertFalse(result["retargeted"])
+        self.assertTrue(result["replay"]["ok"])
+
+
+class OriginalLifeDoublingShuffleTests(actions.InheritedNativeFixture, unittest.TestCase):
+    spell = "Aster Echo Almanac"
+    response = "Plain Reed Remedy"
+    counter = "Rain Thread Nullification"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name)
+        commander, land = "Archivist of Arc Lamps", "Foldplain"
+        records = (
+            (cls.spell, "{2}{W}", 3, "Instant",
+             "Double target player’s life total. Shuffle this spell into its owner’s library.",
+             ["W"], {}),
+            (cls.response, "{W}", 1, "Instant", "You gain 5 life.", ["W"], {}),
+            (cls.counter, "{U}", 1, "Instant", "Counter target spell.", ["U"], {}),
+            (commander, "{W}{U}", 2, "Legendary Creature — Human Scout", "Vigilance", ["W", "U"],
+             {"power": "2", "toughness": "3", "keywords": ["Vigilance"]}),
+            (land, "", 0, "Basic Land — Plains", "({T}: Add {W}.)", [],
+             {"color_identity": ["W"], "produced_mana": ["W"]}),
+        )
+        cards = []
+        for index, (name, cost, cmc, type_line, text, colors, extras) in enumerate(records, 1):
+            cards.append({
+                "oracle_id": f"927d134b-ef86-4562-ba63-21deca75dc{index:02x}",
+                "name": name, "mana_cost": cost, "cmc": cmc,
+                "type_line": type_line, "oracle_text": text, "layout": "normal", "colors": colors,
+                "color_identity": colors, "keywords": [], "released_at": "2026-12-01",
+                "legalities": {"commander": "legal"}, **extras,
+            })
+        fixture = path / "original.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        database = path / "original.sqlite3"
+        build_fixture_database(fixture, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original life doubling", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(land, 30),
+        ], [commander])
+
+    def test_original_response_changes_doubled_total_and_owner_shuffles_once(self):
+        from quorune.effect_runtime import life_total_setting
+        from quorune.life_total_setting_model import DOUBLE_RECIPIENT_LIFE_KIND, DOUBLE_TARGET_LIFE_CAPABILITY, LifeTotalTransition
+
+        session = self.session(419404)
+        spell = self.add(session.engine, self.spell, seat="A", zone="hand")
+        remedy = self.add(session.engine, self.response, seat="B", zone="hand")
+        hidden = self.add(session.engine, self.counter, seat="D", zone="hand")
+        self.assert_closed(session, spell)
+        program, = (item for item in session.engine.semantics.programs_for_oracle(spell.oracle_id)
+                    if SELF_SHUFFLE.mechanic in item.coverage)
+        self.assertIn(DOUBLE_TARGET_LIFE_CAPABILITY, program.capability_dependencies)
+        remaining = [item for item in program.capability_dependencies if item != DOUBLE_TARGET_LIFE_CAPABILITY]
+        stripped = replace(
+            program, capability_dependencies=remaining,
+            capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict(),
+        )
+        binding = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(binding["strict"])
+        self.assertIn(f"capability:undeclared_runtime_dependency:{DOUBLE_TARGET_LIFE_CAPABILITY}", binding["blockers"])
+
+        session.state.players["B"].life = 17
+        self.prepare(session, mana={"C": 2, "W": 1})
+        session.state.players["B"].mana_pool["W"] = 1
+        counts = {seat: session.state.players[seat].stats.get("shuffle_count", 0) for seat in "ABCD"}
+        before = {seat: session.state.players[seat].life for seat in "ABCD"}
+        self.checkpoint(session)
+        self.cast(session, "A", spell, ["B"])
+        self.cast(session, "B", remedy)
+        self.resolve_top(session)
+        self.assertEqual(22, session.state.players["B"].life)
+        self.assertEqual(counts, {seat: session.state.players[seat].stats.get("shuffle_count", 0) for seat in "ABCD"})
+
+        mutant = self.replay(session, load=True)
+        normal_planner = life_total_setting.plan_life_total_setting
+
+        def stale_total(value, players, life_totals, **facts):
+            if value.kind == DOUBLE_RECIPIENT_LIFE_KIND:
+                player, = players
+                return (LifeTotalTransition(player, life_totals[player], 34),)
+            return normal_planner(value, players, life_totals, **facts)
+
+        with patch.object(life_total_setting, "plan_life_total_setting", side_effect=stale_total):
+            self.resolve_top(mutant)
+        self.assertEqual(34, mutant.state.players["B"].life)
+
+        def expect_current_life(game):
+            self.assertEqual({**before, "B": 44}, {seat: game.state.players[seat].life for seat in "ABCD"})
+
+        with self.assertRaises(AssertionError):
+            expect_current_life(mutant)
+        self.resolve_top(session)
+        expect_current_life(session)
+        self.assertEqual("library", session.state.cards[spell.object_id].zone)
+        self.assertEqual({**counts, "A": counts["A"] + 1},
+                         {seat: session.state.players[seat].stats.get("shuffle_count", 0) for seat in "ABCD"})
+        for observer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            packet = json.dumps(session.packet(observer, full=True))
+            self.assertNotIn(hidden.ref, packet)
+            self.assertNotIn(self.counter, packet)
+        replayed = self.replay(session, load=True)
+        self.assertEqual(authoritative_state_hash(session.state), authoritative_state_hash(replayed.state))
+
+    def test_original_countered_doubling_skips_life_and_shuffle(self):
+        session = self.session(419405)
+        spell = self.add(session.engine, self.spell, seat="A", zone="hand")
+        counter = self.add(session.engine, self.counter, seat="C", zone="hand")
+        self.prepare(session, mana={"C": 2, "W": 1})
+        session.state.players["C"].mana_pool["U"] = 1
+        before = session.state.players["B"].life
+        shuffles = session.state.players["A"].stats.get("shuffle_count", 0)
+        self.checkpoint(session)
+        self.cast(session, "A", spell, ["B"])
+        self.cast(session, "C", counter, [session.state.stack[-1].ref])
+        self.resolve_top(session)
+        self.assertEqual(before, session.state.players["B"].life)
+        self.assertEqual(shuffles, session.state.players["A"].stats.get("shuffle_count", 0))
+        self.assertEqual("graveyard", session.state.cards[spell.object_id].zone)
+        replayed = self.replay(session, load=True)
+        self.assertEqual(authoritative_state_hash(session.state), authoritative_state_hash(replayed.state))

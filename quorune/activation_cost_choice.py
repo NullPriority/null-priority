@@ -111,7 +111,10 @@ class CostChoice:
                 self.return_schema_version, self.sacrifice_schema_version, self.predicate_union))
         ):
             raise ValueError("Bounded sacrifice requires the closed up-to-three battlefield choice")
-        from .rules.selected_counter_costs import SELECTED_COUNTER_COST_CAPABILITIES, validate_selected_counter_choice
+        from .rules.selected_counter_costs import (
+            SELECTED_COUNTER_COST_CAPABILITIES, SELECTED_PERMANENT_COUNTER_COST_KIND,
+            validate_selected_counter_choice,
+        )
         if self.kind in SELECTED_COUNTER_COST_CAPABILITIES:
             validate_selected_counter_choice(self)
         elif self.counter_amount is not None:
@@ -120,6 +123,8 @@ class CostChoice:
             if not isinstance(self.predicate, Mapping):
                 raise ValueError("cost choice predicate must be an object")
             object.__setattr__(self, "predicate", FrozenMap(self.predicate))
+            if self.kind == SELECTED_PERMANENT_COUNTER_COST_KIND:
+                return
             tap_cost = self.fixed_tap_cost()
             if tap_cost is None:
                 if self.count > 10 or self.card_type is not None:

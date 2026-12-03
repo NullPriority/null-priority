@@ -29,6 +29,10 @@ from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectA
 from quorune.scalar_effect_amounts import resolve_scalar_effect_amount
 
 
+_SCOPED_DRAW_PRICE = "{1}{U}, {T}, Sacrifice another creature"
+_SCOPED_DRAW_RESULT = "Draw X cards, where X is that creature's toughness."
+
+
 class ActivationPaidSacrificeStatModelTests(unittest.TestCase):
     def fact(self):
         return ActivationPaidCreatureFact('fixture:ability', 'source@1', 'paid-ref', 'paid@1',
@@ -125,6 +129,33 @@ class ActivationPaidSacrificeStatCompilerTests(unittest.TestCase):
         return compile_oracle_card(self.record(text), capability_registry=self.registry,
             capability_profile='commander_review')
 
+    def test_scoped_paid_creature_draw_uses_the_original_stat_owner(self):
+        explicit = "Draw X cards, where X is the sacrificed creature's toughness."
+        scoped_ir = self.compile(f"{_SCOPED_DRAW_PRICE}: {_SCOPED_DRAW_RESULT}")
+        explicit_ir = self.compile(f"{_SCOPED_DRAW_PRICE}: {explicit}")
+        self.assertEqual("exact", scoped_ir.status, scoped_ir.material_residuals)
+        scoped, = (node for node in scoped_ir.faces[0].nodes if node.event == "activate")
+        canonical, = (node for node in explicit_ir.faces[0].nodes if node.event == "activate")
+        self.assertEqual(canonical.template_id, scoped.template_id)
+        self.assertEqual(canonical.effects, scoped.effects)
+        self.assertEqual(canonical.cost, scoped.cost)
+        self.assertIn(ACTIVATION_PAID_STAT_CAPABILITY, scoped.capability_dependencies)
+        amount = ScalarEffectAmountSpec.from_dict(scoped.effects[0]["count"])
+        self.assertEqual((ScalarAmountOrigin.PAID_ACTIVATION_CREATURE, "toughness"),
+                         (amount.origin, amount.characteristic))
+
+    def test_scoped_paid_creature_draw_rejects_unbound_or_competing_references(self):
+        for source in (
+            f"{{T}}: {_SCOPED_DRAW_RESULT}",
+            f"{{1}}, Sacrifice two creatures: {_SCOPED_DRAW_RESULT}",
+            f"{{1}}, Sacrifice an artifact: {_SCOPED_DRAW_RESULT}",
+            f"{_SCOPED_DRAW_PRICE}: {_SCOPED_DRAW_RESULT} Draw a card.",
+            f"{_SCOPED_DRAW_PRICE}: Draw X cards, where X is another creature's toughness.",
+            f"{_SCOPED_DRAW_PRICE}: You gain X life, where X is that creature's toughness.",
+        ):
+            with self.subTest(source=source):
+                self.assertNotEqual("exact", self.compile(source).status)
+
     def test_fixed_activation_sacrifice_life_result_requires_the_complete_price(self):
         for cost in ('{1}, Sacrifice a creature', '{T}, Sacrifice a creature',
                 '{3}, {T}, Sacrifice a creature', '{1}{G}, Sacrifice another creature'):
@@ -204,9 +235,26 @@ class ActivationPaidSacrificeStatNativeTests(InheritedNativeFixture, unittest.Te
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'activation-stats.sqlite3'
+        folder = Path(cls.temporary.name)
+        path = folder / 'activation-stats.sqlite3'
+        synthetic = folder / "paid-draw-synthetic.json"
+        synthetic.write_text(json.dumps({"schema_version": 1, "cards": [
+            {
+                "oracle_id": "00000000-0000-4000-8000-000000fed105",
+                "name": "Synthetic Toll Gauge", "type_line": "Artifact",
+                "mana_cost": "{4}{U}", "cmc": 5, "colors": ["U"], "color_identity": ["U"],
+                "oracle_text": f"{_SCOPED_DRAW_PRICE}: {_SCOPED_DRAW_RESULT}",
+                "legalities": {"commander": "legal"},
+            },
+            {
+                "oracle_id": "00000000-0000-4000-8000-000000fed106",
+                "name": "Synthetic Gauge Counterweight", "type_line": "Artifact Creature — Construct",
+                "mana_cost": "{3}", "cmc": 3, "power": "1", "toughness": "4",
+                "oracle_text": "", "legalities": {"commander": "legal"},
+            },
+        ]}), encoding="utf-8")
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/activation-paid-sacrifice-stat-cards.json'], path)
+            ROOT / 'tests/fixtures/activation-paid-sacrifice-stat-cards.json', synthetic], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Paid activation originals',
@@ -269,6 +317,45 @@ class ActivationPaidSacrificeStatNativeTests(InheritedNativeFixture, unittest.Te
         self.assertEqual([45, 40, 40, 40], [s.state.players[p].life for p in 'ABCD'])
         self.finish(s, private)
 
+    def test_scoped_paid_draw_uses_sealed_toughness_after_movement_and_replay(self):
+        s = self.session(602239)
+        source = self.add(s.engine, "Synthetic Toll Gauge")
+        paid = self.add(s.engine, "Synthetic Gauge Counterweight", ref="own-counterweight")
+        foreign = self.add(s.engine, "Synthetic Gauge Counterweight", seat="B", ref="foreign-counterweight")
+        paid.counters["+1/+1"] = 1
+        paid_incarnation = paid.logical_object_id
+        self.assertEqual((2, 5), tuple(s.engine._numeric_stat(paid.object_id, field) for field in ("power", "toughness")))
+        self.assert_closed(s, source)
+        s.state.config.semantic_policy = "trusted_only"
+        self.prepare(s, mana={"C": 1, "U": 1})
+        self.checkpoint(s)
+        self.priority(s, "A")
+        offers = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in offers if row["id"].startswith(f"activate:{source.ref}:"))
+        command = {"action_id": offer["id"], "cost_objects": [paid.ref], "pay": "auto"}
+        self.reject(s, "A", {**command, "cost_objects": [foreign.ref]})
+        self.reject(s, "D", command)
+        hand_before = set(s.state.players["A"].zones["hand"])
+        result = s.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        moved = s.state.cards[paid.object_id]
+        self.assertEqual("graveyard", moved.zone)
+        self.assertFalse(moved.counters)
+        self.assertNotEqual(paid_incarnation, moved.logical_object_id)
+        fact = ActivationPaidCreatureFact.from_dict(s.state.stack[-1].context[ACTIVATION_PAID_STAT_CONTEXT])
+        self.assertEqual((paid.ref, paid_incarnation), (fact.paid_ref, fact.paid_logical_object_id))
+        self.assertEqual((2, 5), (fact.stats.power, fact.stats.toughness))
+        self.assertTrue(s.state.cards[source.object_id].tapped)
+        self.assertEqual(0, sum(s.state.players["A"].mana_pool.values()))
+        s = self.replay(s, load=True)
+        self.assertIsNone(self.resolve(s))
+        drawn = set(s.state.players["A"].zones["hand"]) - hand_before
+        self.assertEqual(5, len(drawn))
+        private_view = json.dumps(s.packet("pilot:B", full=True))
+        for object_id in drawn:
+            self.assertNotIn(s.state.cards[object_id].ref, private_view)
+        self.replay(s, load=True)
+
     def test_actual_originals_pay_printed_cost_and_keep_last_battlefield_toughness(self):
         for name in NAMES:
             with self.subTest(name=name): self.paid_original(name)
@@ -318,6 +405,47 @@ class ActivationPaidSacrificeStatNativeTests(InheritedNativeFixture, unittest.Te
         self.assertFalse(any(r['id'] == action_id for r in actions))
         self.reject(s, 'A', {'action_id': action_id, 'cost_objects': [body.ref], 'pay': 'auto'})
         self.finish(s, private)
+
+
+class SacrificedSourceInheritanceTests(unittest.TestCase):
+    def test_exact_price_recipient_and_both_source_references_remain_bound(self):
+        from quorune.rules.activation.paid_characteristic_results import (
+            SOURCE_INHERITANCE_MECHANIC, source_inheritance_capabilities, source_inheritance_instruction,
+        )
+        from test_qualified_zone_event_queries import query_record
+
+        text = (
+            "{1}, Sacrifice this creature: Target creature you control gains indestructible until end of turn. "
+            "Put this creature's counters on that creature and attach an Equipment that was attached to this creature "
+            "to that creature."
+        )
+        record = replace(query_record(text), name="Tempered Porter Witness", type_line="Creature — Scout")
+        registry = load_default_capability_registry()
+        compiled = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        grant, inheritance = node.effects
+        self.assertEqual("grant_keyword_until_end_of_turn", grant["op"])
+        self.assertEqual(source_inheritance_instruction(), inheritance)
+        self.assertIn("counter.placement.quantity_replacement", node.capability_dependencies)
+        self.assertIn("attachment.action.fixed_source", node.capability_dependencies)
+        self.assertIn(SOURCE_INHERITANCE_MECHANIC, node.mechanics)
+        scope = dict(effects=node.effects, target_schema=node.target_schema, mechanics=node.mechanics,
+                     active_zone="battlefield", cost_schema=node.to_dict()["cost"])
+        self.assertTrue(source_inheritance_capabilities(**scope))
+        for change in (
+            {"target_schema": {**node.target_schema, "controller_relation": "opponent"}},
+            {"effects": (grant, source_inheritance_instruction("equipment"))},
+            {"effects": (inheritance, grant)},
+            {"cost_schema": {**scope["cost_schema"], "sacrifice_source": False}},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(source_inheritance_capabilities(**{**scope, **change}))
+        for altered in (text.replace("{1}", "{2}", 1), text.replace("attached to this creature", "attached to that creature")):
+            with self.subTest(altered=altered):
+                ir = compile_oracle_card(replace(record, oracle_text=altered), capability_registry=registry,
+                                         capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
 
 
 if __name__ == '__main__':

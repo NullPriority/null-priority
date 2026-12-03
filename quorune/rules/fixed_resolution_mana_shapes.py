@@ -25,9 +25,12 @@ def fixed_resolution_mana_capabilities(*,effects,target_schema,mechanic_ids):
     from .turn_retained_resolution_mana import (
         ATTACK_CAPABILITY, ATTACK_LIFE_CAPABILITY, ATTACK_LIFE_MECHANIC, CAPABILITY,
         attack_effects, attack_life_effects, effect as retained_red_effect,
+        upkeep_retained_quantity_dependencies,
     )
     from ..replacement.immutable import thaw_value
 
+    if len(effects) == 1 and (counted := upkeep_retained_quantity_dependencies(effects[0])):
+        return counted
     if thaw_value(effects) == [retained_red_effect()]:
         return (FIXED_RESOLUTION_MANA_CAPABILITY, CAPABILITY)
     if thaw_value(effects) == list(attack_effects()):
@@ -79,17 +82,19 @@ def fixed_resolution_mana_runtime_dependencies(program):
     if declaration := declaration_dependencies(program):
         return declaration
     from .public_quantity_mana_shapes import source_counter_mana_program_dependencies
+    from .committed_charge_mana import committed_charge_mana_dependencies
 
     required = set(entry_shared_type_mana_runtime_dependencies(program))
     required.update(source_counter_mana_program_dependencies(program))
+    required.update(committed_charge_mana_dependencies(program))
     required.update(postcombat_mana_dependencies(program))
     required.update(source_power_firebending_dependencies(program))
     if ATTACK_CAPABILITY in getattr(program, "capability_dependencies", ()):
         required.update(program_dependencies(program))
     def visit(value):
         if isinstance(value,Mapping):
-            if (value.get('op')=='mana' and value.get('player')=='$controller'
-                    and value.get('source')=='$source' and not isinstance(value.get('amount'),Mapping)):
+            if (value.get('op')=='mana' and value.get('player')=='$controller' and value.get('source')=='$source'
+                    and (not isinstance(value.get('amount'),Mapping) or value.get("retain_until") == "end_of_turn")):
                 if value.get("retain_until") == "end_of_turn":
                     owned = program_dependencies(program)
                 elif 'retain_until' in value:

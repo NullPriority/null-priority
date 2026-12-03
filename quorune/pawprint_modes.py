@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from itertools import combinations_with_replacement, product
 import re
 
+from .linked_exile_return_model import (
+    LINKED_EXILE_RETURN_MECHANIC, LINKED_EXILE_RETURN_OPERATION,
+    LinkedExileReturnSpec, scoped_linked_binding_id,
+)
 from .target_controller_reference import (
     TARGET_CONTROLLER_INFORMATION_KIND, controller_reference_index, target_controller_reference,
 )
@@ -91,7 +95,7 @@ class FixedRepeatableModeChoices:
         return cls(value["mode_ids"], value["count"], value["schema_version"])
 
     def validate_schema(self, schema):
-        _validate_repeatable_mode_schema(schema, self.mode_ids)
+        _validate_repeatable_mode_schema(schema, self.mode_ids, allow_immediate_return=True)
 
     def available_choices(self):
         return tuple(combinations_with_replacement(self.mode_ids, self.count))
@@ -134,23 +138,30 @@ def _selected_mode_schema(schema, instances, *, marker):
         definition = deepcopy(dict(schema["modes"][mode]))
         if definition["groups"] and alias != mode:
             definition["groups"][0]["id"] = f"{alias}_target_1"
+        effects = definition["effects"]
+        if (
+            marker == REPEATABLE_MODE_SELECTION_FIELD and isinstance(effects, (list, tuple)) and effects
+            and isinstance(effects[0], Mapping) and effects[0].get("op") == LINKED_EXILE_RETURN_OPERATION
+            and effects[0].get("binding_id") is not None
+        ):
+            binding = scoped_linked_binding_id(effects[0]["binding_id"], alias)
+            definition["effects"] = [{**effect, "binding_id": binding} for effect in effects]
         modes[alias] = definition
     count = len(instances)
     return {"mode_count": count, "min_modes": count, "max_modes": count, "modes": modes, marker: True}
 
 
-def _validate_repeatable_mode_schema(schema, mode_ids):
+def _validate_repeatable_mode_schema(schema, mode_ids, *, allow_immediate_return=False):
     if (not isinstance(schema, Mapping) or set(schema) != {"mode_count", "min_modes", "max_modes", "modes"}
             or any(type(schema[key]) is not int for key in ("mode_count", "min_modes", "max_modes"))
             or (schema["mode_count"], schema["min_modes"], schema["max_modes"]) != (1, 1, 3)
             or not isinstance(schema["modes"], Mapping) or tuple(schema["modes"]) != mode_ids):
         raise ValueError("Repeatable mode selection requires its complete three-mode definition")
 
-    _validate_mode_branches(schema)
+    _validate_mode_branches(schema, allow_immediate_return=allow_immediate_return)
 
 
-
-def _validate_mode_branches(schema):
+def _validate_mode_branches(schema, *, allow_immediate_return):
     for mode, definition in schema["modes"].items():
         if not isinstance(definition, Mapping) or set(definition) != {"groups", "effects", "mechanics"}:
             raise ValueError("Each repeatable mode needs a closed standalone target plan")
@@ -161,8 +172,36 @@ def _validate_mode_branches(schema):
                                or type(groups[0].get("count")) is not int
                                or groups[0]["count"] != 1 or groups[0].get("up_to"))):
             raise ValueError("Repeatable modes support a single required slot or no target")
-        if _has_persistent_binding(definition["effects"]):
+        if _has_persistent_binding(definition["effects"]) and not (
+            allow_immediate_return and _is_immediate_owner_return(definition, mode)
+        ):
             raise ValueError("Repeatable modes require independent result bindings")
+
+
+def _is_immediate_owner_return(definition, mode):
+    from .replacement.immutable import thaw_value
+
+    group = {
+        "id": f"{mode}_target_1", "zones": ["battlefield"], "categories": ["permanent"],
+        "count": 1, "types_none": ["land"],
+    }
+    if thaw_value(definition["groups"]) != [group]:
+        return False
+    mechanics = definition["mechanics"]
+    if (not isinstance(mechanics, (list, tuple)) or len(mechanics) != 2
+            or LINKED_EXILE_RETURN_MECHANIC not in mechanics or "cr-115-targets" not in mechanics):
+        return False
+    effects = definition["effects"]
+    if not isinstance(effects, (list, tuple)) or len(effects) != 2 or not isinstance(effects[0], Mapping):
+        return False
+    binding = effects[0].get("binding_id")
+    if type(binding) is not str or re.fullmatch(r"blink:[0-9a-f]{24}", binding) is None:
+        return False
+    common = {"op": LINKED_EXILE_RETURN_OPERATION, "binding_id": binding,
+              "spec": LinkedExileReturnSpec(tapped=True).to_dict()}
+    return thaw_value(effects) == [{**common, "phase": "exile", "cards": "$targets"},
+                                   {**common, "phase": "return"}]
+
 
 def _has_persistent_binding(value):
     if isinstance(value, Mapping):

@@ -153,6 +153,12 @@ def _library_search_runtime_requirements(program, required, blockers):
         required.update(private_search_random_discard_runtime_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_private_search_random_discard:invalid:{exc}")
+    from ..rules.search_shuffle_discard_damage import search_shuffle_discard_runtime_dependencies
+
+    try:
+        required.update(search_shuffle_discard_runtime_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_search_shuffle_discard_damage:invalid:{exc}")
 
 
 
@@ -239,6 +245,8 @@ def _zone_move_runtime_requirements(program, required, blockers):
     )
     from ..public_zone_moves import stack_spell_exile_runtime_dependencies
     from ..rules.opponent_spell_or_permanent_return import opponent_spell_or_permanent_return_runtime_dependencies
+    from ..rules.color_qualified_cast_draw import color_qualified_cast_draw_program_dependencies
+    from ..rules.controller_public_counter_amount import controller_public_counter_count_program_dependencies
     from ..rules.mill_capability_shapes import committed_mill_followup_program_dependencies
     from ..rules.impulse_spawn_settlement import upkeep_exile_type_tokens_program_dependencies
     from ..rules.milled_permanent_recovery import milled_permanent_recovery_runtime_dependencies
@@ -264,10 +272,12 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.reveal_until_reflexive import reveal_until_reflexive_runtime_dependencies
     from ..rules.recipient_control_shapes import recipient_control_runtime_dependencies
     from ..rules.owner_departure_tokens import owner_departure_token_runtime_dependencies
+    from ..rules.event_player_result_shapes import entry_controller_token_runtime_dependencies
     from ..rules.owner_control_shapes import owner_control_runtime_dependencies
     from ..rules.aggregated_arrival_counters import matching_arrival_counter_program_dependencies
     from ..counter_placement_sets import (
         source_and_controlled_subtype_program_dependencies, scalar_counter_set_program_dependencies,
+        recipient_toughness_counter_program_dependencies, recipient_power_excess_program_dependencies,
     )
     from ..rules.controlled_counter_monstrosity import controlled_counter_monstrosity_runtime_dependencies
     from ..rules.suspect_shapes import harness_infinity_runtime_dependencies
@@ -303,6 +313,8 @@ def _zone_move_runtime_requirements(program, required, blockers):
         *_source_bound_zone_move_resolvers(),
         (source_and_controlled_subtype_program_dependencies, 'source_and_controlled_subtype_counter'),
         (scalar_counter_set_program_dependencies, 'source_power_combat_counter_set'),
+        (recipient_toughness_counter_program_dependencies, 'recipient_toughness_counter_set'),
+        (recipient_power_excess_program_dependencies, 'recipient_power_excess_counter_set'),
         (controlled_counter_monstrosity_runtime_dependencies, 'controlled_counter_monstrosity'),
         (harness_infinity_runtime_dependencies, "harness_infinity"),
         (event_counter_threshold_program_dependencies, 'event_counter_threshold'),
@@ -338,6 +350,8 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (silver_loyalty_runtime_dependencies, 'silver_exile_loyalty'),
         (stack_spell_exile_runtime_dependencies, 'stack_spell_exile'),
         (opponent_spell_or_permanent_return_runtime_dependencies, 'opponent_spell_or_permanent_return'),
+        (color_qualified_cast_draw_program_dependencies, 'color_qualified_cast_draw'),
+        (controller_public_counter_count_program_dependencies, 'controller_public_counter_count'),
         (committed_mill_followup_program_dependencies, 'milled_creature_tokens'),
         (upkeep_exile_type_tokens_program_dependencies, 'upkeep_exile_type_tokens'),
         (milled_permanent_recovery_runtime_dependencies, 'milled_permanent_recovery'),
@@ -361,6 +375,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (graveyard_target_token_copy_runtime_dependencies, 'graveyard_target_token_copy'),
         (recipient_control_runtime_dependencies,'recipient_control'),
         (owner_departure_token_runtime_dependencies, 'owner_departure_token'),
+        (entry_controller_token_runtime_dependencies, 'entry_controller_token'),
         (permanent_control_exchange_runtime_dependencies, 'permanent_control_exchange'),
         (two_controller_creature_transfer_runtime_dependencies, 'two_controller_creature_transfer'),
         (library_bottom_result_runtime_dependencies, 'library_bottom_creature_result'),

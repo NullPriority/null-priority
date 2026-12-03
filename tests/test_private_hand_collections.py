@@ -32,6 +32,228 @@ COMMITTED_ENTRY_MODAL = (
 DUAL_ENTRY_NAME = "Orchard Rootling"
 GRAVEYARD_RESPONSE_NAME = "Clear the Ledger"
 
+_ANNOUNCED_ENTRY_TEST_SPELL = "Furrow the Fault"
+_ANNOUNCED_ENTRY_TEST_TEXT = (
+    "Furrow the Fault deals X damage to target creature. Then you may put up to X land cards from your "
+    "graveyard and/or hand onto the battlefield tapped."
+)
+_ANNOUNCED_ENTRY_TEST_SHIELD = "Pumice Guard"
+_ANNOUNCED_ENTRY_TEST_BOUNCE = "Unmoor the Sentry"
+_ANNOUNCED_ENTRY_TEST_BACK_LAND = "Glider Survey"
+_ANNOUNCED_ENTRY_TEST_FRONT_LAND = "Kettle Basin"
+
+
+def _announced_land_entry_record(text=_ANNOUNCED_ENTRY_TEST_TEXT):
+    return replace(witnesses.record(text, "Sorcery"), name=_ANNOUNCED_ENTRY_TEST_SPELL,
+                   oracle_id="00000000-0000-4000-8000-000000663440", mana_cost="{X}{R}", mana_value=1)
+
+
+class AnnouncedLandEntryCompilerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = load_default_capability_registry()
+
+    def compile(self, record):
+        return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+
+    def test_mixed_land_entry_requires_its_original_announced_damage_and_owned_scope(self):
+        from quorune.object_query import ObjectQueryResult
+        from quorune.private_hand_entry_model import (
+            ANNOUNCED_LAND_ENTRY_CAPABILITY, AnnouncedLandEntryCollection, entry_collection_matches,
+        )
+        from quorune.query_effect_amount_model import CastXAmountSpec
+        from quorune.rules.announced_land_entry import TEMPLATE, announced_land_entry_node_capabilities
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        card = _announced_land_entry_record()
+        ir = self.compile(card)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(TEMPLATE, node.template_id)
+        self.assertIn(ANNOUNCED_LAND_ENTRY_CAPABILITY, node.capability_dependencies)
+        damage, entry = node.effects
+        self.assertEqual(CastXAmountSpec().to_dict(), damage["amount"])
+        self.assertEqual(damage["amount"], entry["selection"]["maximum"])
+        self.assertEqual(["graveyard", "hand"], entry["selection"]["query"]["zones"])
+        self.assertEqual(["land"], entry["selection"]["query"]["types_all"])
+        self.assertEqual(("$controller", True), (entry["player"], entry["selection"]["tapped"]))
+        self.assertEqual((), announced_land_entry_node_capabilities((entry, damage), node.target_schema, None))
+        for wrong in ({"player": "$target.0"}, {"selection": {**entry["selection"], "maximum": 2}},
+                      {"selection": {**entry["selection"], "tapped": 1}}):
+            with self.subTest(wrong=wrong):
+                self.assertEqual((), announced_land_entry_node_capabilities(
+                    (damage, {**entry, **wrong}), node.target_schema, None))
+        for maximum in (True, -1, damage["amount"]):
+            with self.subTest(maximum=maximum), self.assertRaises(ValueError):
+                AnnouncedLandEntryCollection.from_dict({**entry["selection"], "maximum": maximum})
+        selected = AnnouncedLandEntryCollection(2)
+        bound = selected.to_dict()
+        for malformed in ({key: value for key, value in bound.items() if key != "maximum"},
+                          {**bound, "query": {**bound["query"], "include_phased_out": 0}}):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                AnnouncedLandEntryCollection.from_dict(malformed)
+        physical = ObjectQueryResult("land", "land", "Pumice Shelf", "A", "A", "graveyard",
+                                     types=("land",), logical_object_id="land@1")
+        self.assertTrue(entry_collection_matches(physical, selected))
+        self.assertFalse(entry_collection_matches(replace(physical, physical_card=False), selected))
+        for old, new in (
+            ("graveyard and/or hand", "graveyard or hand"),
+            ("from your", "from another player's"),
+            ("land cards", "permanent cards"),
+            ("up to X", "up to twice X"),
+            ("tapped.", "untapped."),
+        ):
+            with self.subTest(new=new):
+                self.assertNotEqual("exact", self.compile(replace(card, oracle_text=card.oracle_text.replace(old, new))).status)
+        self.assertNotEqual("exact", self.compile(replace(card, mana_cost="{2}{R}")).status)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        row = next(row for row in raw["capabilities"] if row["id"] == ANNOUNCED_LAND_ENTRY_CAPABILITY)
+        row.update(status="blocked", blockers=["withdrawn for the synthetic dependency witness"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        rejected = compile_oracle_card(card, capability_registry=withdrawn, capability_profile="commander_review")
+        self.assertNotEqual("exact", rejected.status)
+
+    def test_mixed_land_entry_compiler_omission_is_killed(self):
+        record = _announced_land_entry_record()
+        self.assertEqual("exact", self.compile(record).status)
+        with patch("quorune.compiler.announced_land_entry_templates._DAMAGE_AND_ENTRY") as omitted:
+            omitted.fullmatch.return_value = None
+            self.assertNotEqual("exact", self.compile(record).status)
+
+
+class AnnouncedLandEntryNativeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = witnesses.BoundEffectProgramRuntimeTests.session
+    add = witnesses.BoundEffectProgramRuntimeTests.add
+    ready = witnesses.BoundEffectProgramRuntimeTests.ready
+    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
+    resolve = witnesses.BoundEffectProgramRuntimeTests.resolve
+    replay = witnesses.BoundEffectProgramRuntimeTests.replay
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "announced-land-entry.json"
+        printed = (
+            (_ANNOUNCED_ENTRY_TEST_SHIELD, "Prevent the next 5 damage that would be dealt to target creature this turn.", "Instant"),
+            (_ANNOUNCED_ENTRY_TEST_BOUNCE, "Return target creature to its owner's hand.", "Instant"),
+        )
+        records = [
+            _announced_land_entry_record(),
+            *(replace(witnesses.record(text, type_line), name=name,
+                       oracle_id=f"00000000-0000-4000-8000-{663441 + offset:012}",
+                       mana_cost="{0}", mana_value=0)
+              for offset, (name, text, type_line) in enumerate(printed)),
+        ]
+        for number, front, front_type, back, back_type in (
+            (663443, _ANNOUNCED_ENTRY_TEST_BACK_LAND, "Sorcery", "Mooring Islet", "Land"),
+            (663444, _ANNOUNCED_ENTRY_TEST_FRONT_LAND, "Land", "Under the Silt", "Sorcery"),
+        ):
+            faces = tuple({"name": name, "type_line": kind, "mana_cost": "" if kind == "Land" else "{1}",
+                           "oracle_text": "" if kind == "Land" else "Draw a card.", "colors": []}
+                          for name, kind in ((front, front_type), (back, back_type)))
+            records.append(replace(witnesses.record(faces[0]["oracle_text"], front_type), name=front,
+                                   oracle_id=f"00000000-0000-4000-8000-{number:012}",
+                                   layout="modal_dfc", faces=faces, mana_cost=faces[0]["mana_cost"],
+                                   mana_value=0 if front_type == "Land" else 1))
+        substrate = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        substrate_names = {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}
+        rows = [row for row in substrate["cards"] if row["name"] in substrate_names]
+        rows.extend(_card_payload(card) for card in records)
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": rows}), encoding="utf-8")
+        path = folder / "announced-land-entry.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Mixed land entry", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def cast(self, session, card, target, *, x=None, offer=None):
+        if offer is None:
+            actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            offer = next(row for row in actions if row.get("card") == card.ref and row["action"] == "cast")
+        response = {"action_id": offer["id"], "targets": [target.ref], "pay": "auto"}
+        if x is not None:
+            response["x"] = x
+        result = session.act("pilot:A", response)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_one_private_mixed_selection_uses_locked_x_and_commits_together_after_prevented_damage(self):
+        game = self.session(66344001)
+        source = self.add(game.engine, _ANNOUNCED_ENTRY_TEST_SPELL, zone="hand")
+        shield = self.add(game.engine, _ANNOUNCED_ENTRY_TEST_SHIELD, zone="hand")
+        target = self.add(game.engine, "Generic Bound Body", seat="B")
+        hand = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="hidden-land")
+        grave = self.add(game.engine, _ANNOUNCED_ENTRY_TEST_FRONT_LAND, zone="graveyard")
+        extra = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="unselected-grave-land")
+        hidden = self.add(game.engine, _ANNOUNCED_ENTRY_TEST_BACK_LAND, zone="hand", ref="back-only-land")
+        foreign = self.add(game.engine, "Generic Bound Plains", seat="B", zone="hand", ref="foreign-hidden-land")
+        other_grave = self.add(game.engine, "Generic Bound Plains", seat="B", zone="graveyard", ref="foreign-grave-land")
+        offer = self.ready(game, shield, {"C": 2, "R": 1})
+        self.checkpoint(game)
+        self.cast(game, shield, target, offer=offer)
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, source, target, x=2)
+        self.assertEqual(2, game.state.stack[-1].x_value)
+        decision = self.resolve(game)
+        self.assertIsNotNone(decision)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual(0, game.state.cards[target.object_id].marked_damage)
+        self.assertEqual((0, 0), tuple(game.state.players["A"].mana_pool[color] for color in ("C", "R")))
+        own = json.dumps(game.packet("pilot:A", full=True)["decision"])
+        enemy = json.dumps(game.packet("pilot:B", full=True))
+        self.assertIn(hand.ref, own)
+        self.assertIn(grave.ref, own)
+        self.assertIn(extra.ref, own)
+        for excluded in (hidden.ref, other_grave.ref, foreign.ref):
+            self.assertNotIn(excluded, own)
+        self.assertNotIn(json.dumps(hand.ref), enemy)
+        self.assertNotIn(json.dumps(hidden.ref), enemy)
+        self.assertIn("effect.damage.prevented", enemy)
+        before = authoritative_state_hash(game.state)
+        for principal, selected in (("pilot:B", [hand.ref]), ("pilot:A", [hand.ref, grave.ref, extra.ref]),
+                                    ("pilot:A", [hand.ref, hand.ref]), ("pilot:A", [other_grave.ref]),
+                                    ("pilot:A", [hidden.ref])):
+            self.assertFalse(game.act(principal, {"action_id": "choose", "cards": selected}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "cards": [grave.ref, hand.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        arrivals = [game.state.cards[card.object_id] for card in (hand, grave)]
+        self.assertTrue(all(card.zone == "battlefield" and card.controller == "A" and card.tapped for card in arrivals))
+        self.assertEqual(arrivals[0].zone_timestamp, arrivals[1].zone_timestamp)
+        self.assertEqual("graveyard", game.state.cards[extra.object_id].zone)
+        self.assertEqual("hand", game.state.cards[hidden.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_no_followup_when_sole_target_is_lost_or_locked_x_is_zero(self):
+        for x in (0, 2):
+            with self.subTest(x=x):
+                game = self.session(66344020 + x)
+                source = self.add(game.engine, _ANNOUNCED_ENTRY_TEST_SPELL, zone="hand")
+                land = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="idle-land")
+                target = self.add(game.engine, "Generic Bound Body", seat="B")
+                bounce = self.add(game.engine, _ANNOUNCED_ENTRY_TEST_BOUNCE, zone="hand")
+                offer = self.ready(game, source, {"C": x, "R": 1})
+                self.checkpoint(game)
+                self.cast(game, source, target, x=x, offer=offer)
+                if x:
+                    self.cast(game, bounce, target)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.replay(game, load=True)
+
+
 
 class PrivateHandCollectionCompilerTests(unittest.TestCase):
     @classmethod

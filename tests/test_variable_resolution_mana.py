@@ -166,6 +166,127 @@ class VariableResolutionManaNativeTests(InheritedNativeFixture,unittest.TestCase
         self.assertEqual(0,sum(s.state.players['A'].mana_pool.values()));self.assertFalse(s.state.stack)
         self.replay(s,load=True)
 
+
+class CommittedSourceChargeManaNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        directory = Path(cls.temporary.name)
+        generic = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        names = {"Generic Bound Commander", "Generic Bound Plains"}
+        cards = [row for row in generic["cards"] if row["name"] in names]
+        cards.append({
+            "oracle_id": "00000000-0000-4000-8000-000000061221", "name": "Amber Reservoir",
+            "mana_cost": "{4}", "cmc": 4, "type_line": "Artifact", "colors": [], "color_identity": [],
+            "keywords": [], "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            "oracle_text": (
+                "At the beginning of your precombat main phase, remove all charge counters from this permanent. "
+                "Add one mana of any color for each charge counter removed this way."
+            ),
+        })
+        fixture = directory / "charge-result.json"
+        fixture.write_text(json.dumps({**generic, "cards": cards}), encoding="utf-8")
+        path = directory / "charge-result.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic Charge Allocation", [DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    reject = VariableResolutionManaNativeTests.reject
+
+    def start_trigger(self, seed, *, charges):
+        game = self.session(seed)
+        source = self.add(game.engine, "Amber Reservoir")
+        source.counters.update({"energy": 2, **({"charge": charges} if charges else {})})
+        self.assert_closed(game, source)
+        MainPhaseOpponentManaNativeTests._start_before_main(self, game)
+        self.until(game, lambda current: current.state.phase == "precombat_main" and bool(current.state.stack))
+        return game, source
+
+    def test_source_charge_mana_uses_committed_number_and_seals_mixed_allocation(self):
+        game, source = self.start_trigger(612211, charges=3)
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual({"energy": 2}, game.state.cards[source.object_id].counters)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual((3, set("WUBRG")), (context["amount"], set(context["colors"])))
+        for seat, bundle in (("B", {"W": 3}), ("A", {"R": 2}), ("A", {"C": 3}), ("A", {"G": True, "W": 2})):
+            self.reject(game, seat, {"action_id": "choose", "mana": bundle})
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "mana": {"R": 1, "W": 2}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"R": 1, "W": 2}, {color: amount for color, amount
+            in game.state.players["A"].mana_pool.items() if amount})
+        self.assertEqual(1, sum(event.code == "permanent.counters_removed" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_source_charge_mana_zero_absence_and_reentry_grant_nothing(self):
+        for seed, charges, destination in ((612212, 0, None), (612213, 3, "hand"), (612214, 3, "battlefield")):
+            with self.subTest(destination=destination):
+                game, source = self.start_trigger(seed, charges=charges)
+                old_identity = source.logical_object_id
+                if destination is not None:
+                    game.engine.move_card(source.object_id, "hand", reason="Independent fixture source departure")
+                    if destination == "battlefield":
+                        game.engine.move_card(source.object_id, "battlefield", controller="A",
+                                              reason="Independent fixture source reentry")
+                        replacement = game.state.cards[source.object_id]
+                        self.assertNotEqual(old_identity, replacement.logical_object_id)
+                        replacement.counters["charge"] = 6
+                    self.checkpoint(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                if destination == "battlefield":
+                    self.assertEqual(6, game.state.cards[source.object_id].counters["charge"])
+                self.replay(game, load=True)
+
+    def test_source_charge_mana_original_trigger_controller_survives_control_change(self):
+        game, source = self.start_trigger(612215, charges=2)
+        game.engine.change_control(source.object_id, "B", reason="Independent fixture control change")
+        self.checkpoint(game)
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "mana": {"U": 2}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual({"U": 2}, {color: amount for color, amount
+            in game.state.players["A"].mana_pool.items() if amount})
+        self.assertEqual(0, sum(game.state.players["B"].mana_pool.values()))
+        self.replay(game, load=True)
+
+    def test_source_charge_mana_admission_denies_raw_and_withdrawn_authority(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.committed_charge_mana import CAPABILITY, COMPILED_EFFECT
+        from quorune.stack_resolution import arbiter_resolution_effects
+        row = self.db.lookup("Amber Reservoir")
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [capability for capability in raw["capabilities"] if capability["id"] != CAPABILITY]
+        denied = CapabilityRegistry(raw)
+        self.assertNotEqual("exact", compile_oracle_card(
+            row, capability_registry=denied, capability_profile="commander_review").status)
+        self.assertEqual("exact", compile_oracle_card(
+            row, capability_registry=self.registry, capability_profile="commander_review").status)
+        for effect in (dict(COMPILED_EFFECT), {"op": "optional", "effects": [dict(COMPILED_EFFECT)]}):
+            with self.assertRaises(GameRuleError):
+                arbiter_resolution_effects([effect])
+
+    def test_source_charge_mana_native_mutant_drops_committed_amount(self):
+        from unittest.mock import patch
+        from quorune.counter_removal import RemoveSourceChargeForManaIntent
+        game, source = self.start_trigger(612216, charges=2)
+        with patch.object(RemoveSourceChargeForManaIntent, "committed_amount", return_value=0):
+            decision = self.resolve(game)
+        self.assertNotIn("charge", game.state.cards[source.object_id].counters)
+        with self.assertRaisesRegex(AssertionError, "missing mixed allocation"):
+            self.assertIsNotNone(decision, "missing mixed allocation")
+
+
 class MainPhaseOpponentManaNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

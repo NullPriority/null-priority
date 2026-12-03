@@ -33,6 +33,10 @@ _PUBLIC_ATTACK_BATCH_TRIGGER = re.compile(
     r"(?P<body>.+)$",
     re.IGNORECASE,
 )
+_CONTROLLER_ATTACK_BATCH_TRANSFORM = re.compile(
+    r"^When you attack with (?P<count>three) or more creatures, (?P<body>Transform .+)$",
+    re.IGNORECASE,
+)
 _PUBLIC_CONTROLLER_CYCLE_TRIGGER = re.compile(
     r"^Whenever you cycle a card, (?P<body>.+)$",
     re.IGNORECASE,
@@ -141,6 +145,10 @@ _SOURCE_EXTENDED_DAMAGE_TRIGGER = re.compile(
 )
 _OPPONENT_NONCOMBAT_DAMAGE_TRIGGER = re.compile(
     r"^Whenever an opponent is dealt noncombat damage, (?P<body>.+)$",
+    re.IGNORECASE,
+)
+_CONTROLLED_NONCOMBAT_IMPULSE = re.compile(
+    r"^Whenever a source you control deals noncombat damage to an opponent, (?P<body>.+)$",
     re.IGNORECASE,
 )
 
@@ -427,19 +435,46 @@ def _public_discard_batch_spec(material_line):
     from ..discard_effect_origin import DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_EVENT, DISCARD_BATCH_VARIANT
     from ..impulse_access_model import ImpulseAccessDuration
     from .event_counter_results import is_discard_batch_source_counter_body
+    from .event_player_results import is_discard_batch_damage_body
     from .impulse_access_templates import fixed_impulse_access_effect_template
 
     match = re.fullmatch(r'Whenever you discard one or more cards, (?P<body>.+)', material_line, re.I)
     if match is None:
         return None
     impulse = fixed_impulse_access_effect_template(match['body'])
-    if not is_discard_batch_source_counter_body(match["body"]) and (
-        impulse is None or impulse.count != 1 or impulse.duration != ImpulseAccessDuration.NEXT_END_STEP.value
+    if (
+        not is_discard_batch_source_counter_body(match["body"])
+        and not is_discard_batch_damage_body(match["body"])
+        and (impulse is None or impulse.count != 1 or impulse.duration != ImpulseAccessDuration.NEXT_END_STEP.value)
     ):
         return None
     return _spec(DISCARD_BATCH_EVENT, DISCARD_BATCH_VARIANT, match['body'],
         'fixed-counter-public-zone-trigger-v1', 'trigger-event-normalized-zone-change',
         condition=_actor_condition('you', field='previous_controller'), capabilities=(DISCARD_BATCH_CAPABILITY,))
+
+
+def countered_death_return_binding(material_line):
+    from ..rules.sacrifice_battlefield_return import (
+        COUNTERED_DEATH_CAPABILITY, COUNTERED_DEATH_EVENT, COUNTERED_DEATH_VARIANT, countered_death_condition,
+    )
+
+    event, separator, result = material_line.partition(", ")
+    event_match = re.fullmatch(
+        r"(?:When|Whenever) a creature (?:an opponent controls|you don't control) "
+        r"with a -1/-1 counter(?: on it)? dies",
+        event, re.I,
+    )
+    result_match = re.fullmatch(
+        r"(?:you )?may return (?:it|that card) to the battlefield under your control\.",
+        result, re.I,
+    )
+    if not separator or event_match is None or result_match is None:
+        return None
+    return _spec(
+        COUNTERED_DEATH_EVENT, COUNTERED_DEATH_VARIANT, result,
+        "fixed-opponent-countered-death-return-v1", "trigger-event-normalized-zone-change",
+        condition=countered_death_condition(), capabilities=(COUNTERED_DEATH_CAPABILITY,),
+    )
 
 
 def _graveyard_departure_spec(
@@ -780,6 +815,21 @@ def _qualified_damage_batch_spec(text: str):
     return _qualified_damage_match_spec(match, singular=False) if match is not None else None
 
 
+def _controlled_deathtouch_combat_poison_spec(text):
+    from ..rules.event_player_result_shapes import controlled_deathtouch_combat_condition
+
+    match = re.fullmatch(
+        r"Whenever a creature (?:you control with deathtouch|with deathtouch you control) deals combat damage "
+        r"to a player, (?P<body>that player gets .+ poison counters?[.]?)", text, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    return _spec("damage.dealt", QUALIFIED_DAMAGE_SINGULAR_VARIANT, match["body"],
+                 "fixed-counter-deathtouch-combat-poison-v1", "trigger-event-normalized-damage",
+                 condition=controlled_deathtouch_combat_condition(),
+                 capabilities=(QUALIFIED_DAMAGE_SINGULAR_CAPABILITY,))
+
+
 def _qualified_damage_singular_spec(text: str):
     match = _QUALIFIED_DAMAGE_SINGULAR.fullmatch(text)
     return _qualified_damage_match_spec(match, singular=True) if match is not None else None
@@ -830,6 +880,21 @@ def fixed_source_combat_damage_recipient_condition(recipient):
 def _public_damage_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    controlled_source_threshold = re.fullmatch(
+        r"Whenever a source you control deals (?:5|five) or more damage to a player, "
+        r"(?P<body>draw (?:a|one) card\.)", material_line, re.I,
+    )
+    if controlled_source_threshold is not None:
+        return _spec(
+            "damage.dealt", "controlled_source_player_damage_threshold_draw",
+            controlled_source_threshold["body"], "fixed-counter-public-damage-trigger-v1",
+            "trigger-event-normalized-damage",
+            condition=_all_conditions(
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "amount", "op": "gte", "value": 5},
+            ),
+        )
     token = re.fullmatch(
         r"Whenever a creature token you control deals combat damage to a player, (?P<body>draw a card[.]?)",
         material_line, re.I,
@@ -910,7 +975,8 @@ def _public_damage_spec(
                 {"field": "combat", "op": "truthy", "value": True},
             ),
         )
-    qualified = _qualified_damage_singular_spec(material_line) or _qualified_damage_batch_spec(material_line)
+    qualified = (_controlled_deathtouch_combat_poison_spec(material_line)
+                 or _qualified_damage_singular_spec(material_line) or _qualified_damage_batch_spec(material_line))
     if qualified is not None:
         return qualified
     extended = _SOURCE_EXTENDED_DAMAGE_TRIGGER.fullmatch(material_line)
@@ -924,6 +990,15 @@ def _public_damage_spec(
             "trigger-event-normalized-damage",
             condition=fixed_source_combat_damage_recipient_condition(recipient),
         )
+    controlled = _CONTROLLED_NONCOMBAT_IMPULSE.fullmatch(material_line)
+    if controlled is not None:
+        from .impulse_access_templates import controlled_noncombat_impulse_result
+        from ..rules.noncombat_damage_impulse import CONDITION, EVENT, VARIANT
+        from ..replacement.immutable import thaw_value
+
+        if controlled_noncombat_impulse_result(controlled["body"]) is not None:
+            return _spec(EVENT, VARIANT, controlled["body"], "fixed-counter-public-damage-trigger-v1",
+                         "trigger-event-normalized-damage", condition=thaw_value(CONDITION))
     opponent = _OPPONENT_NONCOMBAT_DAMAGE_TRIGGER.fullmatch(material_line)
     if opponent is None:
         return None
@@ -947,8 +1022,18 @@ def _public_damage_spec(
 
 def _public_attack_spec(
     material_line: str,
+    *,
+    card_name: str | None = None,
 ) -> FixedPublicEventBindingSpec | None:
     match = _PUBLIC_ATTACK_BATCH_TRIGGER.fullmatch(material_line)
+    if match is None and card_name:
+        from .self_transform_templates import fixed_self_transform_effect_template
+
+        transform = _CONTROLLER_ATTACK_BATCH_TRANSFORM.fullmatch(material_line)
+        if transform is not None and fixed_self_transform_effect_template(
+            transform["body"], card_name=card_name, triggered=True,
+        ) is not None:
+            match = transform
     if match is None:
         from .attack_event_results import other_attack_draw_binding
         from .qualified_attack_batches import qualified_attack_batch_binding_spec
@@ -1005,25 +1090,35 @@ def _player_or_walker_attacked_spec(text):
 
 def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec | None:
     from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT
-    from ..rules.attack_batches import ATTACKING_OPPONENT_TOKEN_CAPABILITY
-    from .attack_event_results import attached_player_attack_token_body_is_closed
+    from .attack_event_results import attached_player_attack_token_body_capability
 
     match = re.fullmatch(
         r"Whenever (?P<head>you attack a player|you attack the player who has the initiative|"
         r"(?:an opponent|a player) attacks you|enchanted player is attacked)"
-        r"(?P<count> with two or more creatures)?, (?P<body>.+)",
+        r"(?P<count> with two or more creatures)?"
+        r"(?P<monarch> while you(?: are|['’]re) the monarch)?, (?P<body>.+)",
         text, re.IGNORECASE,
     )
     if match is None:
         return None
     head = match["head"].casefold()
+    if match["monarch"]:
+        from ..rules.attack_batches import monarch_attack_hand_damage_condition
+
+        if head != "an opponent attacks you" or match["count"]:
+            return None
+        return _spec(
+            DIRECT_PLAYER_ATTACK_EVENT, "opponent_attacks_controller", match["body"],
+            "fixed-counter-direct-player-attack-v1", "trigger-event-normalized-public-action",
+            condition=monarch_attack_hand_damage_condition(), capabilities=(DIRECT_PLAYER_ATTACK_CAPABILITY,),
+        )
     if head.startswith("you attack"):
         if match["count"]:
             return None
         variant = ("controller_attacks_initiative_holder" if head.endswith("initiative")
                    else "controller_attacks_player")
     elif head == "enchanted player is attacked":
-        if match["count"] or not attached_player_attack_token_body_is_closed(match["body"]):
+        if match["count"] or not (token_capability := attached_player_attack_token_body_capability(match["body"])):
             return None
         variant = ATTACHED_PLAYER_ATTACK_VARIANT
     else:
@@ -1033,7 +1128,7 @@ def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec 
     if variant == "controller_attacks_initiative_holder":
         capabilities += (TAKE_INITIATIVE_CAPABILITY,)
     if variant == ATTACHED_PLAYER_ATTACK_VARIANT:
-        capabilities += (ATTACKING_OPPONENT_TOKEN_CAPABILITY,)
+        capabilities += (token_capability,)
     body = match["body"]
     if (variant == "opponent_attacks_controller"
             and body.casefold() == "choose target creature attacking you. put a stun counter on that creature."):
@@ -1212,7 +1307,7 @@ def fixed_public_action_event_binding_spec(
         or _equipment_unattachment_spec(material_line)
         or player_attack_combat_mana_binding(material_line)
         or _player_attack_threshold_binding(material_line, card_name=card_name)
-        or _public_attack_spec(material_line)
+        or _public_attack_spec(material_line, card_name=card_name)
         or _public_land_play_spec(material_line)
         or _controller_life_loss_draw_spec(material_line)
         or _source_mana_tap_token_spec(material_line)

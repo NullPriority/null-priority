@@ -260,7 +260,7 @@ def fixed_power_toughness_anthem_handler(
 
 def fixed_query_keyword_grant_handler(
     oracle_line: str,
-    *, allow_disjoint_negative: bool = False,
+    *, allow_disjoint_negative: bool = False, allow_subtype_toxic: bool = False,
 ) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
     """Lower one closed live-set combat-keyword grant.
 
@@ -322,12 +322,12 @@ def fixed_query_keyword_grant_handler(
         granted, ward_capability = ((LEGENDARY_BANDING_KEYWORD,), ()), ()
     else:
         granted, ward_capability = _fixed_query_granted_abilities(abilities_text, relation, predicate, exclude_source)
-    if granted is None or any(
-        ability.startswith("Toxic ")
-        for ability in granted[0]
-    ):
+    if granted is None:
         return None
     abilities, fragments = granted
+    if any(ability.startswith("Toxic ") for ability in abilities):
+        return (_fixed_query_subtype_toxic_grant(relation, predicate, exclude_source, abilities, fragments)
+                if allow_subtype_toxic else None)
     negative=bool(predicate.keywords_none)
     if negative and (len(predicate.keywords_none)!=1 or fragments
             or set(predicate.keywords_none).intersection(a.casefold() for a in abilities)):
@@ -383,6 +383,23 @@ def fixed_query_keyword_grant_handler(
     )
 
 
+def _fixed_query_subtype_toxic_grant(relation, predicate, exclude_source, abilities, fragments):
+    from ..semantic_runtime.context import SemanticNodeError
+    from ..semantic_runtime.continuous_components import FixedQuerySubtypeToxicGrantHandler
+
+    handler = FixedQuerySubtypeToxicGrantHandler()
+    descriptor = {
+        "handler_id": handler.handler_id, "schema_version": handler.schema_version, "event": handler.event,
+        "condition": {"target_controller": relation, "predicate": predicate.to_dict(), "exclude_source": exclude_source},
+        "modifier": {"add_abilities": list(abilities), "add_ability_fragments": list(fragments)},
+    }
+    try:
+        handler.validate(descriptor)
+    except SemanticNodeError:
+        return None
+    return "continuous-fixed-query-subtype-toxic-grant-v1", descriptor, handler.capability_dependencies
+
+
 def fixed_query_characteristic_grant_handler(
     oracle_line: str,
 ) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
@@ -398,6 +415,15 @@ def fixed_query_characteristic_grant_handler(
     if match is None:
         return None
     subject = match.group("subject")
+    normalized = subject.casefold()
+    if normalized.startswith("each other ") and normalized.endswith(" you control"):
+        from .ward_cost_templates import fixed_ward_spec
+
+        subtype = normalized.removeprefix("each other ").removesuffix(" you control")
+        ward = fixed_ward_spec(match["abilities"])
+        if canonical_creature_subtype(subtype) == subtype and ward is not None and ward.generic_cost is not None:
+            subject = subject[len("each "):]
+
     anthem = fixed_power_toughness_anthem_handler(
         f"{subject} get {match.group('power')}/{match.group('toughness')}."
     )

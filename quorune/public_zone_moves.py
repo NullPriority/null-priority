@@ -20,7 +20,7 @@ from .rules.different_name_graveyard_return import (
 from .object_query import ObjectQueryResult, query_objects
 from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 from .rules.committed_quantity_followups import CommittedQuantityFollowup
-from .rules.public_exile_result_model import PublicExileFollowup
+from .rules.public_exile_result_model import CREATURE_EXILE_INCUBATE_VERSION, PublicExileFollowup
 from .rules.single_object_zone_transition import (
     SingleObjectDestination,
     SingleObjectOrigin,
@@ -1102,7 +1102,7 @@ def _exile_followup_rows(host, actor, spec, followup):
     if not isinstance(followup, PublicExileFollowup):
         raise PublicZoneMoveError("Graveyard exile follow-up requires the current public face view")
     followup.validate_move(spec)
-    if followup.schema_version in {2, 3}:
+    if followup.schema_version in {2, 3, CREATURE_EXILE_INCUBATE_VERSION}:
         return tuple(row for row in host.public_zone_move_object_rows(actor) if row.zone == "battlefield")
     if not public_zone_front_faces_enabled(getattr(host.state, "characteristic_query_boundary_version", None)):
         raise PublicZoneMoveError("Graveyard exile follow-up requires the current public face view")

@@ -32,6 +32,231 @@ SUPPORT = {
     "library-search-rules-cards.json": {"Opt"},
 }
 
+_MATCH_OBSERVER = "Orchard Prism"
+_MATCH_TEXT = (
+    "Whenever an opponent casts a spell, you may reveal the top card of your library. If you reveal it, "
+    "you may cast the revealed card without paying its mana cost if its spell mana value equals that spell's mana value."
+)
+_MATCH_X_SPELL = "Trace a Fault"
+_MATCH_COUNTER = "Fold the Map"
+_MATCH_PROTOTYPE = "Belfry Hauler"
+_MATCH_SPLIT_FIRST, _MATCH_SPLIT_SECOND = "Sweep the Loft", "Warm the Kiln"
+_MATCH_SPLIT = _MATCH_SPLIT_FIRST + " // " + _MATCH_SPLIT_SECOND
+_MATCH_FREE_X = "Weigh the Coals"
+_MATCH_SACRIFICE = "Rekindle the Furnace"
+
+
+class MatchingTopCastTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_test_database import _card_payload
+        from test_bound_effect_programs import record
+
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        path = directory / "matching-top-cast.sqlite3"
+        raw = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        seed_cards = {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}
+        cards = [row for row in raw["cards"] if row["name"] in seed_cards]
+        split = (
+            {"name": _MATCH_SPLIT_FIRST, "type_line": "Instant", "mana_cost": "{1}{U}",
+             "oracle_text": "Draw a card.", "colors": ["U"]},
+            {"name": _MATCH_SPLIT_SECOND, "type_line": "Sorcery", "mana_cost": "{3}{R}",
+             "oracle_text": "You gain 2 life.", "colors": ["R"]},
+        )
+        for i, (name, text, kind, cost, mv, extra) in enumerate((
+            (_MATCH_OBSERVER, _MATCH_TEXT, "Enchantment", "{2}", 2, {}),
+            (_MATCH_X_SPELL, "Draw a card.", "Instant", "{X}{U}", 1, {}),
+            (_MATCH_COUNTER, "Counter target spell.", "Instant", "{0}", 0, {}),
+            (_MATCH_PROTOTYPE, "Prototype {1}{U} — 2/4", "Artifact Creature — Construct", "{7}", 7,
+             {"keywords": ("Prototype",), "power": "6", "toughness": "5"}),
+            (_MATCH_SPLIT, "Draw a card. // You gain 2 life.", "Instant // Sorcery", "{1}{U} // {3}{R}", 6,
+             {"layout": "split", "faces": split}),
+            (_MATCH_FREE_X, "You gain 1 life.", "Sorcery", "{X}{R}", 1, {}),
+            (_MATCH_SACRIFICE, "As an additional cost to cast this spell, sacrifice a creature.\nDraw a card.",
+             "Sorcery", "{3}", 3, {}),
+        )):
+            cards.append(_card_payload(replace(
+                record(text, kind), name=name, oracle_id=f"00000000-0000-4000-8000-{209030 + i:012}",
+                mana_cost=cost, mana_value=mv, colors=(), color_identity=(), **extra,
+            )))
+        fixture = directory / "matching-top-cast.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Matching top cast", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def command(self, game, response, *, seat="A", valid=True):
+        before = (authoritative_state_hash(game.state), len(game.commands))
+        result = game.act(f"pilot:{seat}", response)
+        self.assertEqual(valid, result.ok, result.summary)
+        if not valid:
+            self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
+
+    def make_scene(self, top, *, seed, x, pay_sacrifice=False, remove_original=False):
+        game = self.session(seed)
+        observer = self.add(game.engine, _MATCH_OBSERVER)
+        original = self.add(game.engine, _MATCH_X_SPELL, seat="B", zone="hand")
+        hidden = self.add(game.engine, _MATCH_PROTOTYPE, zone="library", ref="library-identity-under-top")
+        top_card = self.add(game.engine, top, zone="library", ref="library-identity-at-top")
+        for library_card in (hidden, top_card):
+            library_card.known_to = []
+            library_card.revealed_to = []
+        answer = self.add(game.engine, _MATCH_COUNTER, zone="hand")
+        sacrificed = self.add(game.engine, "Generic Bound Body") if pay_sacrifice else None
+        for card in (observer, original, top_card, answer):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        game.state.players["B"].mana_pool.update({"U": 1, "C": x})
+        self.checkpoint(game)
+        self.priority(game, "B")
+        offer = self.action(game, "B", original)
+        self.command(game, {"action_id": offer["id"], "x": x, "pay": "auto"}, seat="B")
+        spell = next(item for item in game.state.stack if item.card_object_id == original.object_id)
+        self.assertEqual(x, spell.x_value)
+        trigger = next(item for item in game.state.stack if item.source_object_id == observer.object_id)
+        self.assertEqual((spell.ref, "B", x + 1), (trigger.context["stack"], trigger.context["controller"],
+                                                 trigger.context["mana_value"]))
+        if remove_original:
+            self.priority(game, "A")
+            option = self.action(game, "A", answer)
+            self.command(game, {"action_id": option["id"], "targets": [spell.ref], "pay": "auto"})
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        if remove_original:
+            self.assertEqual("graveyard", game.state.cards[original.object_id].zone)
+        for seat in "ABCD":
+            packet = game.packet(f"pilot:{seat}", full=True)
+            self.assertNotIn(top_card.ref, json.dumps(packet))
+            self.assertNotIn(hidden.ref, json.dumps(packet))
+        return game, top_card, hidden, sacrificed
+
+    def reveal(self, game, top, hidden):
+        self.command(game, {"action_id": "choose", "choice": "reveal"}, seat="B", valid=False)
+        game = self.replay(game, load=True)
+        self.command(game, {"action_id": "choose", "choice": "reveal"})
+        event, = [event for event in game.state.events if event.code == "library.top.reveal"]
+        self.assertEqual((top.object_id,), tuple(event.changed_objects))
+        for seat in "BCD":
+            packet = game.packet(f"pilot:{seat}", full=True)
+            self.assertIn("library.top.reveal", json.dumps(packet))
+            self.assertNotIn(hidden.ref, json.dumps(packet))
+            if game.state.pending_decision is not None and game.state.pending_decision.kind == "semantic.choice":
+                self.assertIsNone(packet["decision"])
+        return game
+
+    def choice(self, game, top, **fields):
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        option, = ctx.get("cast_options") or ctx["context"]["cast_options"]
+        response = {"action_id": "choose", "choice": "cast", "cast": {
+            "card": top.ref, "cost_option": option["id"], "pay": "auto", **fields,
+        }}
+        return option, response
+
+    def test_matching_top_version_is_closed_to_its_original_trigger(self):
+        from quorune.rules.revealed_library_cast import (
+            MATCHED_TOP_CAST_CAPABILITY, MATCHED_TOP_CAST_CONDITION, matching_top_cast_instruction,
+        )
+
+        card = self.db.lookup(_MATCH_OBSERVER)
+        arguments = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(card, **arguments)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(("spell.cast", "battlefield", MATCHED_TOP_CAST_CONDITION),
+                         (node.event, node.active_zone, FrozenMap(node.event_condition)))
+        self.assertEqual((matching_top_cast_instruction(),), node.effects)
+        self.assertIn(MATCHED_TOP_CAST_CAPABILITY, node.capability_dependencies)
+        for old, new in (("opponent casts", "player casts"), ("top card", "top two cards"),
+                         ("equals", "is lower than"), ("may reveal", "reveal")):
+            with self.subTest(new=new):
+                self.assertNotEqual("exact", compile_oracle_card(replace(
+                    card, oracle_text=card.oracle_text.replace(old, new)), **arguments).status)
+        game = self.session(2090030)
+        provider = self.add(game.engine, _MATCH_OBSERVER)
+        program, = game.engine.semantics.programs_for_oracle(provider.oracle_id)
+        deps = tuple(dep for dep in program.capability_dependencies if dep != MATCHED_TOP_CAST_CAPABILITY)
+        changed = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        native = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+        self.assertIn(f"capability:undeclared_runtime_dependency:{MATCHED_TOP_CAST_CAPABILITY}", native["blockers"])
+
+    def test_original_announced_x_selects_matching_prototype_or_split_after_source_spell_leaves_stack(self):
+        for index, (name, method, face) in enumerate((
+            (_MATCH_PROTOTYPE, "prototype", None), (_MATCH_SPLIT, None, _MATCH_SPLIT_FIRST),
+        )):
+            with self.subTest(form=name):
+                game, top, hidden, _ = self.make_scene(name, seed=2090040 + index, x=1, remove_original=True)
+                game = self.reveal(game, top, hidden)
+                option, response = self.choice(game, top)
+                self.assertEqual((method, face), (option["cast_method"], option["face"]))
+                self.assertEqual(0, sum(option["requirements"].values()))
+                self.command(game, {**response, "cast": {**response["cast"], "card": hidden.ref}}, valid=False)
+                game = self.replay(game, load=True)
+                self.command(game, response)
+                cast, = [item for item in game.state.stack if item.card_object_id == top.object_id]
+                self.assertEqual("library", cast.context["cast_origin"])
+                self.assertEqual(2, game.engine._effective_card_data(game.state.cards[top.object_id])["mana_value"])
+                self.assertEqual(hidden.object_id, game.state.players["A"].zones["library"][-1])
+                self.assertIsNone(self.resolve(game))
+                self.replay(game, load=True)
+
+    def test_decline_or_mismatch_never_moves_original_top(self):
+        for index, (reveal, x) in enumerate(((False, 1), (True, 2), (True, 1))):
+            with self.subTest(reveal=reveal, x=x):
+                game, top, hidden, _ = self.make_scene(_MATCH_SPLIT, seed=2090050 + index, x=x)
+                library = tuple(game.state.players["A"].zones["library"])
+                if reveal:
+                    game = self.reveal(game, top, hidden)
+                    if x == 1:
+                        self.command(game, {"action_id": "choose", "choice": "decline"})
+                else:
+                    self.command(game, {"action_id": "choose", "choice": "decline"})
+                    self.assertFalse(any(event.code == "library.top.reveal" for event in game.state.events))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(library, tuple(game.state.players["A"].zones["library"]))
+                self.replay(game, load=True)
+
+    def test_free_candidate_x_remains_zero_and_mandatory_cost_still_uses_canonical_payment(self):
+        for index, (name, x, cost) in enumerate(((_MATCH_FREE_X, 0, False), (_MATCH_SACRIFICE, 2, True))):
+            with self.subTest(cost=cost):
+                game, top, hidden, sacrificed = self.make_scene(name, seed=2090060 + index, x=x, pay_sacrifice=cost)
+                game = self.reveal(game, top, hidden)
+                option, unsupported = self.choice(game, top)
+                if cost:
+                    self.assertIn(sacrificed.ref, option["choice_schema"]["sacrifice_cards"]["legal_refs"])
+                    self.command(game, unsupported, valid=False)
+                    _, response = self.choice(game, top, sacrifice_cards=[sacrificed.ref])
+                else:
+                    _, nonzero = self.choice(game, top, x=4)
+                    self.command(game, nonzero, valid=False)
+                    _, response = self.choice(game, top, x=0)
+                self.command(game, response)
+                cast, = [item for item in game.state.stack if item.card_object_id == top.object_id]
+                if cost:
+                    self.assertEqual("graveyard", game.state.cards[sacrificed.object_id].zone)
+                else:
+                    self.assertEqual(0, cast.x_value)
+                self.assertIsNone(self.resolve(game))
+                self.replay(game, load=True)
+
+    def test_omitting_matching_top_compiler_instruction_is_detected(self):
+        from quorune.compiler.event_outcome_templates import fixed_event_outcome_template as original
+
+        def without_matching_top(*args, **kwargs):
+            result = original(*args, **kwargs)
+            return None if result and result[0][0] == "opponent-cast-revealed-top-mana-value-match-v3" else result
+
+        card = self.db.lookup(_MATCH_OBSERVER)
+        arguments = dict(capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", compile_oracle_card(card, **arguments).status)
+        with patch("quorune.compiler.event_outcome_templates.fixed_event_outcome_template", side_effect=without_matching_top):
+            self.assertNotEqual("exact", compile_oracle_card(card, **arguments).status)
+
+
 
 class ManaValueRevealedLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod

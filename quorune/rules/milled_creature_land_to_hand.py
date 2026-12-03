@@ -68,24 +68,28 @@ class MillCreatureLandToHand:
     def effect(self):
         return {"op": "mill", "player": "$controller", "count": self.count, "followup": self.to_dict()}
 
-    def eligible(self, types):
+    def eligible(self, types, subtypes=(), mana_value=None):
         return eligible_milled_hand_card(types)
 
     def receipt(self, candidates):
         return {"schema_version": self.schema_version, "candidates": candidates}
+
+    def no_selection_effects(self):
+        return ()
 
     def from_committed_result(self, host, result):
         from ..milling import current_public_milled_cards
 
         candidates = []
         for card in current_public_milled_cards(host, result):
-            types, _, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
-            if self.eligible(types):
+            visible = host._effective_card_data(card)
+            types, subtypes, _ = host._type_parts(str(visible.get("type_line") or ""))
+            if self.eligible(types, subtypes, visible.get("mana_value")):
                 candidates.append(MilledPermanent(
                     card.ref, card.object_id, card.logical_object_id, card.zone, card.zone_change_counter,
                 ).to_dict())
         if not candidates:
-            return CommittedQuantityFollowup(())
+            return CommittedQuantityFollowup(self.no_selection_effects())
         return CommittedQuantityFollowup((FrozenMap({
             "op": "choose_option", "player": result.player,
             MILL_HAND_CHOICE: self.receipt(candidates),
@@ -101,7 +105,7 @@ class MillAttackLandToHand(MillCreatureLandToHand):
     dependencies = ATTACK_LAND_DEPENDENCIES
     prompt = "Put a milled land card into your hand."
 
-    def eligible(self, types):
+    def eligible(self, types, subtypes=(), mana_value=None):
         return "land" in types
 
 
@@ -115,7 +119,7 @@ class MillRequiredCreatureToHand(MillCreatureLandToHand):
     dependencies = REQUIRED_CREATURE_DEPENDENCIES
     prompt = "Choose one creature card from the committed Mill to put into your hand."
 
-    def eligible(self, types):
+    def eligible(self, types, subtypes=(), mana_value=None):
         return "creature" in types
 
 
@@ -125,13 +129,25 @@ _HAND_SPECS_BY_VERSION = {spec.schema_version: spec for spec in _HAND_SPECS}
 
 
 def committed_mill_hand_followup(value):
+    from .qualified_mill_hand import KIND, QualifiedMillHandToHand
+    from .mill_hand_choice_fallback import KIND as FALLBACK_KIND, MillHandChoiceWithFallback
+
     kind = value.get("kind") if isinstance(value, Mapping) else None
+    if kind == FALLBACK_KIND:
+        return MillHandChoiceWithFallback.from_dict(value)
+    if kind == KIND:
+        return QualifiedMillHandToHand.from_dict(value)
     if type(kind) is not str or kind not in _HAND_SPECS_BY_KIND:
         raise ValueError("Committed Mill hand subset has an unsupported result")
     return _HAND_SPECS_BY_KIND[kind].from_dict(value)
 
 
 def uses_milled_creature_land_to_hand(effect):
+    from .qualified_mill_hand import is_qualified_mill_effect
+    from .mill_hand_choice_fallback import is_fallback_mill_effect
+
+    if is_qualified_mill_effect(effect) or is_fallback_mill_effect(effect):
+        return True
     followup = effect.get("followup")
     kind = followup.get("kind") if isinstance(followup, Mapping) else None
     return effect.get("op") == "mill" and type(kind) is str and kind in _HAND_SPECS_BY_KIND
@@ -149,9 +165,16 @@ def mill_hand_node_capabilities(effects, target_schema):
 
 
 def mill_hand_program_dependencies(program):
+    from .qualified_mill_hand import CAPABILITY as QUALIFIED, is_qualified_mill_effect, qualified_mill_program_dependencies
+    from .mill_hand_choice_fallback import CAPABILITY as FALLBACK, is_fallback_mill_effect, mill_fallback_program_dependencies
+
     marked = tuple(effect for effect in nested_effects((program.effects, program.handlers, program.target_schema))
                    if uses_milled_creature_land_to_hand(effect) or MILL_HAND_CHOICE in effect or MILL_HAND_MOVE in effect)
     declared = set(program.capability_dependencies)
+    if FALLBACK in declared or any(is_fallback_mill_effect(effect) for effect in marked):
+        return mill_fallback_program_dependencies(program, marked)
+    if QUALIFIED in declared or any(is_qualified_mill_effect(effect) for effect in marked):
+        return qualified_mill_program_dependencies(program, marked)
     if not marked and not declared.intersection({
         MILL_HAND_CAPABILITY, MILL_ATTACK_LAND_CAPABILITY, MILL_REQUIRED_CREATURE_CAPABILITY,
     }):
@@ -192,14 +215,23 @@ def mill_hand_program_dependencies(program):
 
 
 def decode_committed_mill_hand_candidates(value):
-    if (not isinstance(value, Mapping) or set(value) != {"schema_version", "candidates"}
-            or type(value["schema_version"]) is not int or value["schema_version"] not in _HAND_SPECS_BY_VERSION
-            or not isinstance(value["candidates"], (tuple, list))):
+    from .qualified_mill_hand import VERSION, QualifiedMillHandToHand
+    from .mill_hand_choice_fallback import VERSION as FALLBACK_VERSION, MillHandChoiceWithFallback
+
+    if (not isinstance(value, Mapping) or type(value.get("schema_version")) is not int
+            or not isinstance(value.get("candidates"), (tuple, list))):
         raise ValueError("Committed Mill hand candidates require their public occurrence receipt")
-    spec = _HAND_SPECS_BY_VERSION[value["schema_version"]]()
+    version = value["schema_version"]
+    if version == FALLBACK_VERSION and set(value) == {"schema_version", "candidates", "count", "selector", "fallback"}:
+        spec = MillHandChoiceWithFallback(value["count"], value["selector"], value["fallback"])
+    elif version == VERSION and set(value) == {"schema_version", "candidates", "count", "selector"}:
+        spec = QualifiedMillHandToHand(value["count"], value["selector"])
+    elif version in _HAND_SPECS_BY_VERSION and set(value) == {"schema_version", "candidates"}:
+        spec = _HAND_SPECS_BY_VERSION[version]()
+    else:
+        raise ValueError("Committed Mill hand candidates require their exact receipt version")
     candidates = tuple(MilledPermanent.from_dict(row) for row in value["candidates"])
-    # The mandatory form can receive extra public cards from Mill amount replacements.
-    if (not candidates or (not spec.minimum and len(candidates) > spec.count)
+    if (not candidates or (version in {1, 2} and len(candidates) > spec.count)
             or len({row.ref for row in candidates}) != len(candidates)
             or len({row.object_id for row in candidates}) != len(candidates)):
         raise ValueError("Committed Mill hand candidates require distinct actual moved cards")
@@ -223,6 +255,13 @@ def is_committed_mill_hand_subset_choice(effect):
 
 
 def _hand_move_requires_original_program(host, item, spec):
+    from .qualified_mill_hand import QualifiedMillHandToHand, qualified_move_requires_original_program
+    from .mill_hand_choice_fallback import MillHandChoiceWithFallback, fallback_move_requires_original_program
+
+    if isinstance(spec, MillHandChoiceWithFallback):
+        return fallback_move_requires_original_program(host, item, spec)
+    if isinstance(spec, QualifiedMillHandToHand):
+        return qualified_move_requires_original_program(host, item, spec)
     if isinstance(spec, MillRequiredCreatureToHand):
         program = host.semantics.get(item.semantic_key) if item.semantic_key else None
         return (item.kind in {"spell", "spell_copy"} and program is not None
@@ -265,8 +304,9 @@ def move_committed_mill_subset_to_hand(host, effect, *, actor, reason):
         if (card is None or card.ref != row.ref or card.zone != row.zone or card.owner != actor
                 or card.logical_object_id != row.logical_object_id or not card.is_card_object or card.face_down):
             raise GameRuleError("Committed Mill hand movement lost a selected public card")
-        types, _, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
-        if not spec.eligible(types):
+        visible = host._effective_card_data(card)
+        types, subtypes, _ = host._type_parts(str(visible.get("type_line") or ""))
+        if not spec.eligible(types, subtypes, visible.get("mana_value")):
             raise GameRuleError("Committed Mill hand movement lost the selected card type")
         cards.append(card)
     return host.move_objects_simultaneously_intent(MoveObjectsSimultaneouslyIntent(

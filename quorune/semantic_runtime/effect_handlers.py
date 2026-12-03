@@ -109,6 +109,53 @@ def _validate_additional_loyalty_grant(effect: Mapping[str, Any], context: ReadO
         raise SemanticNodeError(str(exc)) from exc
 
 
+def _lower_reanimation_or_delayed_departure(
+    operation: str,
+    effect: Mapping[str, Any],
+    context: ReadOnlyHandlerContext,
+    *,
+    handler_id: str,
+) -> IntentPlan | None:
+    if operation == "reanimate" and ("attachment_return" in effect or effect.get("schema_version") == 7):
+        from ..attachment_source_return_model import validate_attachment_source_return
+
+        try:
+            validate_attachment_source_return(effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..event_card_return import EVENT_ENCHANTMENT_RETURN_VERSION
+
+    if operation == "reanimate" and effect.get("schema_version") in (2, EVENT_ENCHANTMENT_RETURN_VERSION):
+        from ..event_card_return import event_battlefield_return_intent
+
+        try:
+            intent = event_battlefield_return_intent(effect, actor=context.actor, reason=context.default_reason)
+            context.query.require_known_seat(intent.new_controller)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return IntentPlan(operation=operation, handler_id=handler_id, intents=(intent,))
+    if operation == "reanimate" and effect.get("schema_version") in REANIMATION_ENTRY_COUNTER_VERSIONS:
+        from ..reanimation_entry_counters import reanimation_entry_counter_intent
+
+        try:
+            intent = reanimation_entry_counter_intent(effect, actor=context.actor, reason=context.default_reason)
+            context.query.require_known_seat(intent.new_controller)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return IntentPlan(operation=operation, handler_id=handler_id, intents=(intent,))
+    if operation == "resolve_fixed_object_action" and effect.get("schema_version") == 3:
+        from ..rules.reanimation_followup import linked_departure_intent
+
+        if context.source is None:
+            raise SemanticNodeError("Delayed departure requires its stack source")
+        try:
+            intent = linked_departure_intent(effect, actor=context.actor, reason=context.default_reason)
+        except (ValueError, TypeError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return IntentPlan(operation=operation, handler_id=handler_id, intents=(intent,))
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class DomainEffectHandler:
     operation: str
@@ -181,6 +228,23 @@ class DomainEffectHandler:
                     raise SemanticNodeError(str(exc)) from exc
                 if context.source is None or not context.source.stack_ref:
                     raise SemanticNodeError("Ending the turn requires the current resolving stack object")
+        from ..rules import entry_creature_exchange_fallback
+
+        if operation == entry_creature_exchange_fallback.OPERATION:
+            material = {key: value for key, value in effect.items() if key not in {'reason', '_replacement_selections'}}
+            try:
+                entry_creature_exchange_fallback.validate_instruction(material)
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
+        from ..rules import target_random_hand_observation
+
+        if operation == target_random_hand_observation.OPERATION:
+            try:
+                target_random_hand_observation.validate_effect(
+                    {key: value for key, value in effect.items() if key != "reason"}
+                )
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
         if operation == 'recover_source_result':
             from ..rules.recover import validate_recover_result
             try:validate_recover_result(effect,resolved=True)
@@ -188,37 +252,9 @@ class DomainEffectHandler:
             if (effect['player'] != context.actor or context.source is None
                     or context.source.logical_object_id != effect['identity']):
                 raise SemanticNodeError('Recover result changed its original source or controller')
-        if operation == 'reanimate' and ('attachment_return' in effect or effect.get('schema_version') == 7):
-            from ..attachment_source_return_model import validate_attachment_source_return
-            try:validate_attachment_source_return(effect)
-            except (TypeError, ValueError, KeyError) as exc:raise SemanticNodeError(str(exc)) from exc
-        from ..event_card_return import EVENT_ENCHANTMENT_RETURN_VERSION
-        if operation == 'reanimate' and effect.get('schema_version') in (2, EVENT_ENCHANTMENT_RETURN_VERSION):
-            from ..event_card_return import event_battlefield_return_intent
-            try:
-                intent = event_battlefield_return_intent(effect, actor=context.actor, reason=context.default_reason)
-                context.query.require_known_seat(intent.new_controller)
-            except (ValueError, TypeError, KeyError) as exc:
-                raise SemanticNodeError(str(exc)) from exc
-            return IntentPlan(operation=operation, handler_id=self.handler_id, intents=(intent,))
-        if operation == 'reanimate' and effect.get('schema_version') in REANIMATION_ENTRY_COUNTER_VERSIONS:
-            from ..reanimation_entry_counters import reanimation_entry_counter_intent
-            try:
-                intent=reanimation_entry_counter_intent(effect,actor=context.actor,reason=context.default_reason)
-                context.query.require_known_seat(intent.new_controller)
-            except (ValueError,TypeError,KeyError) as exc:
-                raise SemanticNodeError(str(exc)) from exc
-            return IntentPlan(operation=operation,handler_id=self.handler_id,intents=(intent,))
-        if operation == 'resolve_fixed_object_action' and effect.get('schema_version') == 3:
-            from ..rules.reanimation_followup import linked_departure_intent
-
-            if context.source is None:
-                raise SemanticNodeError('Delayed departure requires its stack source')
-            try:
-                intent = linked_departure_intent(effect, actor=context.actor, reason=context.default_reason)
-            except (ValueError, TypeError) as exc:
-                raise SemanticNodeError(str(exc)) from exc
-            return IntentPlan(operation=operation, handler_id=self.handler_id, intents=(intent,))
+        zone_transition = _lower_reanimation_or_delayed_departure(operation, effect, context, handler_id=self.handler_id)
+        if zone_transition is not None:
+            return zone_transition
         reason = str(effect.get("reason") or context.default_reason)
         if not reason:
             raise SemanticNodeError("A domain effect requires a reason")
@@ -452,17 +488,18 @@ def effect_descriptor_capability_dependencies(effect, registered):
         if is_persistent_public_copy_effect(effect):
             return PERSISTENT_PUBLIC_COPY_DEPENDENCIES
     if registered["operation"] == "set_life_total":
-        from ..life_total_setting_model import (
-            CONTROLLED_TOUGHNESS_LIFE_CAPABILITY, CONTROLLED_TOUGHNESS_LIFE_KIND,
-        )
+        from ..rules.life_total_setting_shapes import life_total_setting_descriptor_dependencies
 
-        value = effect.get("value")
-        if isinstance(value, Mapping) and value.get("kind") == CONTROLLED_TOUGHNESS_LIFE_KIND:
-            return ("life.change.set_total", CONTROLLED_TOUGHNESS_LIFE_CAPABILITY)
+        if required := life_total_setting_descriptor_dependencies(effect):
+            return required
     return registered["capability_dependencies"]
 
 
 def _domain_capabilities(operation):
+    from ..impulse_access_model import SOURCE_SUPERSEDING_PLAY_CAPABILITY, SOURCE_SUPERSEDING_PLAY_OPERATION
+
+    if operation == SOURCE_SUPERSEDING_PLAY_OPERATION:
+        return (SOURCE_SUPERSEDING_PLAY_CAPABILITY,)
     if operation == ADDITIONAL_USE_OPERATION:
         return (ADDITIONAL_USE_CAPABILITY,)
     if operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
@@ -519,6 +556,14 @@ def _domain_capabilities(operation):
     if operation in {'schedule_fixed_object_action','resolve_fixed_object_action'}:
         from ..delayed_object_model import DELAYED_OBJECT_CAPABILITY
         return (DELAYED_OBJECT_CAPABILITY,)
+    from ..rules import entry_creature_exchange_fallback
+
+    if operation == entry_creature_exchange_fallback.OPERATION:
+        return (entry_creature_exchange_fallback.CAPABILITY,)
+    from ..rules import target_random_hand_observation
+
+    if operation == target_random_hand_observation.OPERATION:
+        return (target_random_hand_observation.CAPABILITY,)
     if operation=='set_life_total':return ('life.change.set_total',)
     if operation == PLAYER_LIFE_EXCHANGE_OPERATION:
         return (PLAYER_LIFE_EXCHANGE_CAPABILITY,)

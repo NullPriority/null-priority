@@ -1,24 +1,36 @@
 from __future__ import annotations
 
+from common import fixture_card_named
+
+import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
 
-from common import keep_all, load_assets, make_session
-from quorune.carddb import CardRecord
+from common import ROOT, keep_all, load_assets, make_session
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.card_programs.adapters import compile_card_program
+from quorune.card_programs.binding import bind_card_program_runtime
+from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.optional_effect_templates import (
     FIXED_OPTIONAL_EFFECT_CAPABILITY,
     FIXED_OPTIONAL_EFFECT_MECHANIC,
     OPTIONAL_EFFECT_OPERATION,
 )
+from quorune.compiler.token_templates import fixed_token_creation_effect_template
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import (
     capability_dependencies_for_node,
     load_default_capability_registry,
+)
+from quorune.rules.token_creation_capability_shapes import (
+    fixed_token_creation_node_capabilities,
+    token_creation_component_mechanics,
 )
 from quorune.semantic_choices import (
     SemanticChoiceContext,
@@ -29,6 +41,15 @@ from quorune.semantic_choices import (
 )
 from quorune.semantic_choices.optional_effect import OptionalEffectHandler
 from quorune.semantics import SemanticProgram
+from scripts.build_test_database import build_fixture_database
+
+
+TOKEN_CLAUSE = "create a 2/3 green Beast creature token"
+NAMED_TOKEN_CLAUSE = TOKEN_CLAUSE + " named Vellum Surveyor"
+OPTIONAL_ENTRY_TRIGGER = "When this creature enters, you may "
+OPTIONAL_UPKEEP_WHOLE_HAND = (
+    "At the beginning of your upkeep, you may discard your entire hand. If you do, draw that many cards."
+)
 
 
 def optional_record(
@@ -110,6 +131,70 @@ class FixedOptionalEffectCompilerTests(unittest.TestCase):
             capability_registry=self.capabilities,
             capability_profile="commander_review",
         )
+
+    def test_optional_whole_hand_draw_keeps_owned_committed_result(self):
+        from quorune.compiler.discard_result_templates import discard_result_draw_template
+
+        compiled = self.compile(OPTIONAL_UPKEEP_WHOLE_HAND, type_line="Enchantment")
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertEqual("step.begin", node.event)
+        self.assertIsNone(node.target_schema)
+        offer, = node.effects
+        self.assertEqual((OPTIONAL_EFFECT_OPERATION, "$controller"), (offer["op"], offer["player"]))
+        stock = discard_result_draw_template("Discard your hand, then draw that many cards.")[1][0]
+        self.assertEqual(1, stock["schema_version"])
+        self.assertEqual((stock,), tuple(offer["effects"]))
+        for change in (
+            OPTIONAL_UPKEEP_WHOLE_HAND.replace("your entire hand", "two cards"),
+            OPTIONAL_UPKEEP_WHOLE_HAND.replace("your entire hand", "another player's hand"),
+            OPTIONAL_UPKEEP_WHOLE_HAND.replace("draw that many cards", "draw that many cards plus one"),
+        ):
+            with self.subTest(change=change):
+                altered = self.compile(change, type_line="Enchantment")
+                self.assertFalse(any(candidate.exact and candidate.effects == node.effects
+                                     for face in altered.faces for candidate in face.nodes))
+
+    def test_optional_named_token_composition_authenticates_the_leaf(self):
+        named = fixed_token_creation_effect_template("C" + NAMED_TOKEN_CLAUSE[1:] + ".")
+        unnamed = fixed_token_creation_effect_template("C" + TOKEN_CLAUSE[1:] + ".")
+        marker = "fixed-named-token"
+        token_capability = "token.creation.fixed_definition"
+        for template, clause in ((named, NAMED_TOKEN_CLAUSE), (unnamed, TOKEN_CLAUSE)):
+            with self.subTest(template=template.template_id):
+                self.assertIn(token_capability, fixed_token_creation_node_capabilities(
+                    effects=(template.effect,), target_schema=None, mechanic_ids=set(template.mechanics),
+                ))
+                ir = self.compile(
+                    OPTIONAL_ENTRY_TRIGGER + clause + ".",
+                    type_line="Creature — Scout",
+                )
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                node, = ir.faces[0].nodes
+                wrapper, = node.effects
+                self.assertEqual(OPTIONAL_EFFECT_OPERATION, wrapper["op"])
+                self.assertEqual(template.effect, wrapper["effects"][0])
+                self.assertIn(FIXED_OPTIONAL_EFFECT_CAPABILITY, node.capability_dependencies)
+                self.assertIn(token_capability, node.capability_dependencies)
+
+        mechanics = {*named.mechanics, FIXED_OPTIONAL_EFFECT_MECHANIC}
+        self.assertIn(marker, token_creation_component_mechanics((named.effect,), mechanics))
+        self.assertNotIn(marker, token_creation_component_mechanics((unnamed.effect,), mechanics))
+        for malformed in (named.effect | {"name": ""}, named.effect | {"foreign_field": True}):
+            self.assertNotIn(marker, token_creation_component_mechanics((malformed,), mechanics))
+
+        def wrapper(effect):
+            return {"op": OPTIONAL_EFFECT_OPERATION, "player": "$controller", "effects": [effect]}
+
+        for effects, flags in (
+            ((wrapper(named.effect),), mechanics - {marker}),
+            ((wrapper(wrapper(named.effect)),), mechanics),
+            ((wrapper(named.effect | {"name": ""}),), mechanics),
+            ((wrapper(named.effect | {"foreign_field": True}),), mechanics),
+        ):
+            self.assertEqual((), capability_dependencies_for_node(
+                effects=effects, target_schema=None, mechanic_ids=flags,
+            ))
 
     def test_optional_have_clause_preserves_target_and_source_result(self):
         for text, operation in (
@@ -643,6 +728,192 @@ class FixedOptionalEffectIntegrationTests(unittest.TestCase):
             session.save(record_dir)
             replay = replay_record(record_dir, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
+
+
+class FixedOptionalNamedTokenNativeTests(unittest.TestCase):
+    def test_optional_named_token_native_choice_retry_and_replay(self):
+        commander = {
+            "oracle_id": "00000000-0000-4000-8000-040000000201",
+            "name": "Brindle Cartographer",
+            "mana_cost": "{0}",
+            "cmc": 0,
+            "type_line": "Legendary Creature — Scout",
+            "oracle_text": OPTIONAL_ENTRY_TRIGGER + NAMED_TOKEN_CLAUSE + ".",
+            "power": "1",
+            "toughness": "4",
+            "layout": "normal",
+            "legalities": {"commander": "legal"},
+        }
+        land = {
+            "oracle_id": "00000000-0000-4000-8000-040000000202",
+            "name": "Papercut Terrace",
+            "mana_cost": "",
+            "cmc": 0,
+            "type_line": "Basic Land",
+            "oracle_text": "",
+            "layout": "normal",
+            "legalities": {"commander": "legal"},
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            fixture = folder / "synthetic.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1,
+                "fixture_kind": "public_exact-list_card_data",
+                "cards": [commander, land],
+                "rulings": [],
+            }), encoding="utf-8")
+            database = folder / "synthetic.sqlite3"
+            build_fixture_database([fixture], database)
+            db = CardDatabase(database)
+            try:
+                self.exercise_native_choices(db, commander["name"], land["name"], folder)
+            finally:
+                db.close()
+
+    def exercise_native_choices(self, db, commander, land, folder):
+        registry = load_default_capability_registry()
+        profile = "commander_review"
+        program = compile_card_program(
+            db, fixture_card_named(db, commander), capability_registry=registry,
+            capability_profile=profile, trust_level="trusted",
+        )
+        self.assertTrue(program.trust_closure["strict_capability_ready"], program.trust_closure)
+        binding = bind_card_program_runtime(program, capability_registry=registry, profile=profile)
+        self.assertTrue(binding["strict_capability_ready"], binding)
+        deck = DeckDefinition("Brindle witness", [DeckEntry(commander, 1, "commander"), DeckEntry(land, 30)], [commander])
+
+        for choice in ("decline", "apply"):
+            with self.subTest(choice=choice):
+                session = make_session(db, deck, deck, players=2, seed=4851)
+                keep_all(session)
+                self.pass_to(session, lambda: session.state.phase == "precombat_main")
+                source = next(card for card in session.state.cards.values()
+                              if card.printed_name == commander and card.owner == "A")
+                cast, = (action for action in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                         if action.get("action") == "cast" and action.get("card") == source.ref)
+                result = session.act("pilot:A", {"action_id": cast["id"], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.pass_to(session, lambda: session.state.pending_decision.kind == "semantic.choice")
+                self.assertEqual(["pilot:A"], list(session.pending_principals()))
+                before = authoritative_state_hash(session.state)
+                event_count = len(session.state.events)
+                command = {"action_id": "choose", "choice": choice}
+                self.assertFalse(session.act("pilot:B", command).ok)
+                self.assertFalse(session.act("pilot:A", command | {"choice": "unknown"}).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                self.assertEqual(event_count, len(session.state.events))
+                result = session.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                tokens = [card for card in session.state.cards.values() if card.is_token]
+                self.assertEqual(int(choice == "apply"), len(tokens))
+                if tokens:
+                    token, = tokens
+                    self.assertEqual(("Vellum Surveyor", "A", "battlefield"), (
+                        token.printed_name, token.controller, token.zone,
+                    ))
+                result_codes = tuple(event.code for event in session.state.events[event_count:]
+                                     if event.code in {"token.create", "stack.resolve"})
+                self.assertEqual(("token.create", "stack.resolve") if tokens else ("stack.resolve",), result_codes)
+                record = folder / choice
+                session.save(record)
+                replay = replay_record(record, db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def pass_to(self, session, ready):
+        for _ in range(24):
+            if ready():
+                return
+            self.assertEqual("priority", session.state.pending_decision.kind)
+            result = session.act(session.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        self.fail("Synthetic session did not reach the expected decision.")
+
+
+class OptionalUpkeepWholeHandNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "whole-hand-upkeep-originals.json"
+        cards = []
+        for index, name, mana, value, colors, text, kind in (
+            (2851, "Hearthglass Ledger", "{2}{U}", 3, ["U"], OPTIONAL_UPKEEP_WHOLE_HAND, "Enchantment"),
+            (2852, "Silt Glass", "{1}{B}", 2, ["B"],
+             "Flash\nIf a card would be put into an opponent's graveyard from anywhere, exile it instead.",
+             "Enchantment"),
+            (2853, "Nightwatch Plate", "{1}", 1, [], "", "Artifact"),
+        ):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{index:012d}", "name": name, "type_line": kind,
+                "mana_cost": mana, "cmc": value, "colors": colors, "color_identity": colors,
+                "oracle_text": text, "layout": "normal", "released_at": "2024-01-01",
+                "legalities": {"commander": "legal"},
+            })
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        database = directory / "whole-hand-upkeep.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Hearthglass", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_optional_upkeep_whole_hand_draw_replays_apply_decline_and_empty(self):
+        for index, case in enumerate(("redirect", "decline", "empty")):
+            with self.subTest(case=case):
+                game = self.session(2851040 + index)
+                provider = self.add(game.engine, "Hearthglass Ledger", seat="B")
+                redirect = self.add(game.engine, "Silt Glass", seat="C")
+                for seat in ("A", "B"):
+                    for object_id in tuple(game.state.players[seat].zones["hand"]):
+                        game.engine.move_card(object_id, "library", log=False)
+                original = [self.add(game.engine, "Nightwatch Plate", zone="hand", seat="B", ref=f"hearth-discard-{index}")
+                            for index in range(0 if case == "empty" else 2)]
+                incoming = [self.add(game.engine, "Nightwatch Plate", zone="library", seat="B", ref=f"hearth-draw-{index}")
+                            for index in range(2)]
+                for card in incoming:
+                    card.known_to.clear()
+                    card.revealed_to.clear()
+                for card in (provider, redirect):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game)
+                self.checkpoint(game)
+
+                self.until(game, lambda current: getattr(current.state.pending_decision, "kind", None) == "semantic.choice")
+                self.assertEqual(("B", "upkeep"), (game.state.active_player, game.state.step))
+                self.assertEqual(["B"], game.state.pending_decision.actors)
+                self.assertEqual([provider.object_id], [item.source_object_id for item in game.state.stack])
+                for viewer in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+                    packet = game.packet(viewer, full=True)
+                    self.assertIsNone(packet["decision"])
+                    for card in (*original, *incoming):
+                        self.assertNotIn(card.ref, json.dumps(packet))
+                game = self.replay(game, load=True)
+                before = authoritative_state_hash(game.state)
+                other_hands = {seat: tuple(game.state.players[seat].zones["hand"]) for seat in "ACD"}
+                prior_discards = len(tuple(game.engine._current_turn_history("card_discarded")))
+                command = {"action_id": "choose", "choice": "decline" if case == "decline" else "apply"}
+                self.assertFalse(game.act("pilot:C", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                accepted = game.act("pilot:B", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.settle(game)
+                self.assertEqual("upkeep", game.state.step)
+                want = incoming if case == "redirect" else original
+                self.assertEqual({card.object_id for card in want}, set(game.state.players["B"].zones["hand"]))
+                self.assertEqual(other_hands, {seat: tuple(game.state.players[seat].zones["hand"]) for seat in "ACD"})
+                discards = tuple(game.engine._current_turn_history("card_discarded"))[prior_discards:]
+                self.assertEqual(["B", "B"] if case == "redirect" else [], [event.actor for event in discards])
+                for card in original:
+                    self.assertEqual("exile" if case == "redirect" else "hand", game.state.cards[card.object_id].zone)
+                for card in incoming:
+                    self.assertEqual("hand" if case == "redirect" else "library", game.state.cards[card.object_id].zone)
+                    for viewer in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+                        self.assertNotIn(card.ref, json.dumps(game.packet(viewer, full=True)))
+                self.replay(game, load=True)
 
 
 if __name__ == "__main__":

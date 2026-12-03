@@ -16,6 +16,7 @@ from ..query_effect_amount_model import (
     ATTACK_SHARED_TYPE_AMOUNT_VERSION, public_query_amount_runtime_dependencies,
 )
 from .live_battlefield_quantities import resolution_quantity
+from ..rad_counter_model import project_announced_rad_sweep, uses_announced_rad_sweep
 from ..util import mana_cost_to_vector
 from ..resolution_characteristic_model import CHOSEN_CREATURE_TYPE_MODIFIER_FIELD
 from ..entry_x_amount_model import (
@@ -37,6 +38,7 @@ from .effect_template_result import CompiledEffectTemplate
 
 
 DECLARED_EFFECT_AMOUNT_MECHANIC = "declared-effect-amount"
+_ANNOUNCED_RAD_SWEEP_TEMPLATE = "announced-rad-sweep-v1"
 EffectCompiler = Callable[[str], CompiledEffectTemplate]
 _DEFINITION = re.compile(
     r"(?P<body>.+?), where X is (?:equal to )?(?P<quantity>.+?)\.?$",
@@ -51,6 +53,11 @@ _X = re.compile(r"\bX\b")
 _ANNOUNCED_PLAYER_ROUNDS = re.compile(
     r"Each player loses X life, discards X cards, sacrifices X creatures of their choice, "
     r"then sacrifices X lands of their choice\.", re.I,
+)
+_ANNOUNCED_RAD_SWEEP = re.compile(
+    r"(?P<head>Each creature gets|All creatures get) (?P<scale>twice|three times) -X/-X "
+    r"until end of turn\. (?P<players>Each player gets) X rad counters\.",
+    re.IGNORECASE,
 )
 _SCALED_X = re.compile(r"\b(?P<scale>twice|two times|three times) X\b", re.I)
 _RESULT_FIELDS = {
@@ -303,12 +310,42 @@ def _bargain_declaration_available(record, text):
     return printed_bargain_spec(record) is not None
 
 
+def _announced_rad_sweep_template(text, compile_fixed):
+    match = _ANNOUNCED_RAD_SWEEP.fullmatch(" ".join(text.split()))
+    if match is None:
+        return None
+    factor = 3 if match["scale"].casefold() == "three times" else 2
+    delta = -2 * factor
+    template, fixed, schema, mechanics = compile_fixed(
+        f"{match['head']} {delta}/{delta} until end of turn. {match['players']} 2 rad counters."
+    )
+    if template is None or len(fixed) != 2:
+        return None
+    stats, counters = fixed
+    reduction = CastXAmountSpec(coefficient=-factor, schema_version=2).to_dict()
+    effects = (
+        {**stats, "power": reduction, "toughness": reduction},
+        {**counters, "amount": CastXAmountSpec().to_dict()},
+    )
+    try:
+        project_announced_rad_sweep(effects, schema)
+    except (TypeError, ValueError):
+        return None
+    return _ANNOUNCED_RAD_SWEEP_TEMPLATE, effects, schema, (DECLARED_EFFECT_AMOUNT_MECHANIC, *mechanics)
+
+
 def _announced_x_spell_compiler(fallback):
     from .announced_x_draw_replacement import announced_x_draw_replacement_template
 
     def compile_announced_x(text, **context):
+        if sweep := _announced_rad_sweep_template(text, lambda body: fallback(body, **context)):
+            return sweep
         if draw_branch := announced_x_draw_replacement_template(text):
             return draw_branch
+        from .announced_x_token_bonus import announced_x_token_bonus_template
+
+        if token_branch := announced_x_token_bonus_template(text):
+            return token_branch
         if _ANNOUNCED_PLAYER_ROUNDS.fullmatch(" ".join(text.strip().split())) is not None:
             from ..rules.announced_x_player_rounds import announced_x_player_round_effects
             from ..rules.fixed_player_rounds import FIXED_PLAYER_ROUNDS_TEXT
@@ -327,12 +364,46 @@ def _announced_x_spell_compiler(fallback):
     return compile_announced_x
 
 
+def _cast_locked_draw_life_compiler(fallback):
+    from ..cast_event_amounts import CAST_LOCKED_MECHANICS, CAST_LOCKED_TEMPLATE, cast_locked_draw_life_effects
+    from .public_characteristic_aggregates import public_characteristic_aggregate
+
+    def compile_effect(text, **context):
+        match = re.fullmatch(
+            r"Draw X cards, where X is (?P<query>.+?) as (?:you cast this spell|this spell was cast)[.] "
+            r"If this spell was cast from exile, you gain (?:(?P<twice>twice) |(?P<multiple>[2-9]) times )?X life[.]",
+            " ".join(text.split()), re.IGNORECASE,
+        )
+        if match is not None:
+            query = re.sub(r"\byou controlled$", "you control", match["query"], flags=re.IGNORECASE)
+            scalar = public_characteristic_aggregate(query)
+            if scalar is not None:
+                multiplier = 2 if match["twice"] else int(match["multiple"] or 1)
+                try:
+                    effects = cast_locked_draw_life_effects(scalar.aggregate, multiplier)
+                except ValueError:
+                    pass
+                else:
+                    return CAST_LOCKED_TEMPLATE, effects, None, CAST_LOCKED_MECHANICS
+        return fallback(text, **context)
+
+    return compile_effect
+
+
 def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: str,
                                    compile_effect: Callable[..., Any], face_name: str | None = None) -> Callable[..., Any]:
     """Compile the effect with the declarations available during casting."""
     from .public_library_pile_templates import public_library_piles_template
-    from .targeted_library_exile_templates import targeted_library_exile_life_spell_template
+    from .targeted_library_exile_templates import (
+        targeted_library_creature_entry_spell_template, targeted_library_exile_life_spell_template,
+    )
     from .paid_alternative_cast_results import has_paid_opponent_draw_exile_source, paid_opponent_draw_exile_spell_template
+
+    if is_spell:
+        ordinary_compile = compile_effect
+
+        def compile_effect(text, **context):
+            return targeted_library_creature_entry_spell_template(text) or ordinary_compile(text, **context)
 
     if is_spell and not record.faces and has_paid_opponent_draw_exile_source(oracle_text):
         def compile_paid_opponent_draw_exile(text, **context):
@@ -406,6 +477,8 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         selected = _announced_x_spell_compiler(selected)
         from .bounded_hand_cast_templates import announced_x_damage_hand_cast_spell_compiler
         selected = announced_x_damage_hand_cast_spell_compiler(selected)
+        from .announced_land_entry_templates import announced_land_entry_spell_compiler
+        selected = announced_land_entry_spell_compiler(selected)
         selected = paired_token_spell_compiler(selected)
         from .created_token_counters import announced_x_token_wipe_spell_compiler
         selected = announced_x_token_wipe_spell_compiler(selected)
@@ -427,6 +500,8 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         from .variable_library_selection_templates import actual_mana_spent_library_spell_compiler
         selected = cast_origin_spell_compiler(selected, source_name=face_name or record.name)
         selected = actual_mana_spent_library_spell_compiler(selected)
+        if 'X' not in symbols:
+            selected = _cast_locked_draw_life_compiler(selected)
     if is_spell:
         from .ordered_graveyard_reanimation_templates import compile_ordered_graveyard_reanimation
         selected = partial(compile_ordered_graveyard_reanimation, fallback=selected)
@@ -572,10 +647,29 @@ def is_closed_declared_amount_program(program: Any, *, required_dependencies: Se
     if is_closed_devour_entry_result_program(program):
         return True
 
+    from ..cast_event_amounts import CAST_LOCKED_TEMPLATE
+
+    if program.provenance.get("template_id") == CAST_LOCKED_TEMPLATE:
+        from ..rules.casting.spell_context import cast_locked_program_dependencies
+
+        try:
+            cast_locked = set(cast_locked_program_dependencies(program, require_admission=False))
+        except (TypeError, ValueError, KeyError):
+            return False
+        return cast_locked.issubset(required_dependencies) and cast_locked.issubset(program.capability_dependencies)
+
     from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
     from ..rules.fixed_resolution_characteristic_shapes import fixed_resolution_characteristic_set_node_capabilities
 
     if DECLARED_EFFECT_AMOUNT_MECHANIC not in program.coverage:
+        return False
+    rad_sweep = uses_announced_rad_sweep(program.effects)
+    rad_sweep_provenance = program.provenance.get("template_id") == _ANNOUNCED_RAD_SWEEP_TEMPLATE
+    if rad_sweep != rad_sweep_provenance:
+        return False
+    if rad_sweep and (program.event, program.active_zone, program.cost_schema, bool(program.handlers)) != (
+        "resolve", "stack", None, False,
+    ):
         return False
     context = declared_amount_shape_context(
         program.effects, set(program.coverage), target_schema=program.target_schema,
@@ -584,6 +678,13 @@ def is_closed_declared_amount_program(program: Any, *, required_dependencies: Se
     if context is None or DECLARED_AMOUNT_CAPABILITY not in required or not required.issubset(program.capability_dependencies):
         return False
     effects, mechanics = context
+    if rad_sweep:
+        from ..rules.fixed_effect_clause_shapes import fixed_effect_clause_sequence_node_capabilities
+
+        fixed_required = set(fixed_effect_clause_sequence_node_capabilities(
+            effects=effects, target_schema=program.target_schema, mechanic_ids=mechanics,
+        ))
+        return bool(fixed_required) and fixed_required.issubset(program.capability_dependencies)
     characteristic_required = set(fixed_resolution_characteristic_set_node_capabilities(
         effects=effects,target_schema=program.target_schema,mechanic_ids=mechanics))
     return bool(characteristic_required and characteristic_required.issubset(program.capability_dependencies)) or is_fixed_program(
@@ -605,6 +706,13 @@ def declared_amount_shape_context(
     from ..rules.announced_x_player_rounds import (
         project_announced_x_player_round_effects, uses_announced_x_player_round_choice,
     )
+
+    if uses_announced_rad_sweep(effects):
+        try:
+            fixed = project_announced_rad_sweep(effects, target_schema)
+        except (TypeError, ValueError):
+            return None
+        return fixed, mechanics - {DECLARED_EFFECT_AMOUNT_MECHANIC}
 
     if any(uses_announced_x_player_round_choice(effect) for effect in effects):
         try:

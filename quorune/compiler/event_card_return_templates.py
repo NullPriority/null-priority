@@ -298,7 +298,7 @@ def entry_creature_pump_binding(material_line, *, card_name=None):
     from .fixed_public_event_trigger_bindings import _spec
     from ..rules.entry_and_death_characteristics import CREATURE_ENTRY_PUMP_VARIANT, creature_entry_pump_condition
 
-    pump = re.fullmatch(r"Whenever another creature you control enters, (?P<body>it gets \+[1-9][0-9]*/\+0 "
+    pump = re.fullmatch(r"Whenever another creature you control enters, (?P<body>(?:it|that creature) gets \+[1-9][0-9]*/\+0 "
                         r"and gains haste until end of turn\.)", material_line, re.I)
     if pump is not None:
         return _spec("creature.enter", CREATURE_ENTRY_PUMP_VARIANT, pump["body"],

@@ -5,15 +5,26 @@ from ..counter_snapshot import COUNTER_TOTAL_CAPABILITY
 from .continuous_components import (ContinuousEffectComponentRegistry, FixedPowerToughnessAnthemHandler,
     FixedQueryPowerToughnessAnthemHandler, AddBasicLandTypeHandler, FixedQueryAbilityGrantHandler,
     FixedQueryKeywordGrantHandler, FixedQueryCharacteristicGrantHandler, FixedQueryProtectionGrantHandler,
-    FixedQueryCharacteristicProtectionGrantHandler, LevelerBandsHandler)
+    FixedQueryCharacteristicProtectionGrantHandler, FixedQuerySubtypeToxicGrantHandler, LevelerBandsHandler,
+    FIXED_QUERY_SUBTYPE_TOXIC_GRANT_CAPABILITY)
+
+def _fixed_query_keyword_components():
+    typed = ()
+    if load_default_capability_registry().capability(FIXED_QUERY_SUBTYPE_TOXIC_GRANT_CAPABILITY) is not None:
+        typed = (FixedQuerySubtypeToxicGrantHandler(),)
+    return (FixedQueryKeywordGrantHandler(), *typed)
+
 
 def _recipient_anthem_components():
+    from .controlled_count_base_stats import CAPABILITY as CONTROLLED_COUNT_BASE_STATS, ControlledCountBaseStatsHandler
     from .quantified_anthems import QuantifiedAnthemHandler
     from .recipient_anthems import RecipientAnthemHandler
     from .shared_type_anthems import SharedNameAnthemHandler, SharedTypeAnthemHandler
 
     return (
         QuantifiedAnthemHandler(),
+        *((ControlledCountBaseStatsHandler(),)
+          if load_default_capability_registry().capability(CONTROLLED_COUNT_BASE_STATS) is not None else ()),
         RecipientAnthemHandler(),
         SharedTypeAnthemHandler(),
         SharedNameAnthemHandler(),
@@ -109,7 +120,7 @@ def default_continuous_effect_component_registry(
             FixedBasicTypeSettingHandler(),
             ChosenBasicLandTypeHandler(),
             FixedQueryAbilityGrantHandler(),
-            FixedQueryKeywordGrantHandler(),
+            *_fixed_query_keyword_components(),
             NontokenRiotGrantHandler(),
             CombatCounterpartLifelinkHandler(),
             EquippedCombatStrikeHandler(),

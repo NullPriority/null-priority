@@ -296,3 +296,172 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self.assertEqual(before + 2, len(game.state.players["B"].zones["hand"]))
         self.replay(game)
+
+
+_OPPONENT_OBSERVER = "Copper Ears"
+_OPPONENT_CLAUSE = (
+    "Whenever an opponent activates a nonmana ability of an artifact, creature, or land on the battlefield, "
+    "it deals 3 damage to that player."
+)
+
+
+class OpponentNonmanaActivationDamageTests(InheritedNativeFixture, unittest.TestCase):
+    actions = CreatureAbilityActivationTests.actions
+    activate = CreatureAbilityActivationTests.activate
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "opponent-activation-damage-synthetic.json"
+        definitions = (
+            (_OPPONENT_OBSERVER, "Creature — Scout", _OPPONENT_CLAUSE, [], []),
+            ("Mapyard", "Land", "{1}, {T}: Target player gains 1 life.", [], []),
+            ("Copper Whistle", "Artifact", "Sacrifice this artifact: Draw a card.", [], []),
+            ("Quiet Spring", "Land", "{T}: Add {U}.", [], ["U"]),
+            ("Felt Ledger", "Artifact", "Cycling {1}", ["Cycling"], []),
+            ("Retract the Scout", "Instant", "Return target creature to its owner's hand.", [], []),
+            ("Mirror Relay", "Instant",
+             "Copy target activated or triggered ability you control. You may choose new targets for the copy.", [], []),
+        )
+        cards = []
+        for index, (name, type_line, oracle_text, keywords, produced) in enumerate(definitions, 1):
+            row = {"name": name, "type_line": type_line, "oracle_text": oracle_text,
+                   "oracle_id": f"00000000-0000-4000-8000-0000002070{index:02}",
+                   "mana_cost": "" if type_line == "Land" else "{0}", "cmc": 0,
+                   "legalities": {"commander": "legal"}, "keywords": keywords, "produced_mana": produced}
+            if type_line.startswith("Creature"):
+                row.update(power="1", toughness="4")
+            cards.append(row)
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        db_path = folder / "opponent-activation-damage.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic activation witness",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"])
+
+    def triggers(self, game, observer):
+        return [item for item in game.state.stack if item.source_object_id == observer.object_id
+                and item.kind == "triggered_ability"]
+
+    def test_opponent_nonmana_damage_declares_its_exact_qualifier_and_activator(self):
+        from quorune.rules.nonmana_activation_copy import (
+            OPPONENT_NONMANA_DAMAGE_CAPABILITY, opponent_nonmana_damage_condition, opponent_nonmana_damage_effect,
+        )
+        from quorune.rules.nonmana_activation_copy_model import ABILITY_ACTIVATION_COPY_EVENT
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup(_OPPONENT_OBSERVER, fuzzy=False)
+        compiled = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertEqual(ABILITY_ACTIVATION_COPY_EVENT, node.event)
+        self.assertEqual(opponent_nonmana_damage_condition(), node.event_condition)
+        self.assertEqual((opponent_nonmana_damage_effect(3),), node.effects)
+        for text in (
+            _OPPONENT_CLAUSE.replace("a nonmana ability", "an ability"),
+            _OPPONENT_CLAUSE.replace("on the battlefield", "in a graveyard"),
+            _OPPONENT_CLAUSE.replace("that player", "that permanent's owner"),
+            _OPPONENT_CLAUSE.replace("an opponent activates", "you activate"),
+            _OPPONENT_CLAUSE.replace("3 damage", "X damage"),
+        ):
+            with self.subTest(text=text):
+                changed = compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry,
+                                              capability_profile=PROFILE)
+                self.assertNotEqual("exact", changed.status)
+        report, semantics = register_card(self.db, self.registry, _OPPONENT_OBSERVER)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        kept = tuple(dep for dep in program.capability_dependencies if dep != OPPONENT_NONMANA_DAMAGE_CAPABILITY)
+        stripped = replace(program, capability_dependencies=kept,
+            capability_closure=self.registry.closure(kept, profile=PROFILE).to_dict())
+        result = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile=PROFILE)
+        self.assertFalse(result["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + OPPONENT_NONMANA_DAMAGE_CAPABILITY, result["blockers"])
+
+    def test_qualified_opponent_land_activation_replays_lki_damage_to_activator(self):
+        game = self.session(2070_301)
+        observer = self.add(game.engine, _OPPONENT_OBSERVER, ref="copper-ears")
+        land = self.add(game.engine, "Mapyard", seat="B", ref="opponent-mapyard")
+        recall = self.add(game.engine, "Retract the Scout", seat="B", zone="hand", ref="recall-ear")
+        for card in (observer, land, recall):
+            self.assert_closed(game, card)
+        self.prepare(game, actor="B", active="B", mana={"C": 1})
+        self.checkpoint(game)
+        offer, = [row for row in self.actions(game, "B") if row["id"].startswith(f"activate:{land.ref}:")]
+        command = {"action_id": offer["id"], "targets": ["A"], "pay": "manual", "payment": {}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertFalse(game.state.stack)
+        self.activate(game, "B", land, targets=["A"])
+        self.assertEqual(2, len(game.state.stack), "One qualified activation damage trigger was expected")
+        activation, trigger = game.state.stack
+        self.assertEqual(("activated_ability", "B"), (activation.kind, activation.controller))
+        self.assertEqual((trigger,), tuple(self.triggers(game, observer)))
+        self.assertEqual(("B", activation.ref), (trigger.context["player"], trigger.context["stack"]))
+        self.assertNotIn("source_types", trigger.context)
+        incarnation = observer.logical_object_id
+
+        self.cast(game, "B", recall, [observer.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[observer.object_id].zone)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual((40, 37), tuple(game.state.players[seat].life for seat in "AB"))
+        damage, = [event.details["damage_event"] for event in game.state.events if event.code == "effect.damage"]
+        self.assertEqual((incarnation, "B", 3),
+                         (damage["source_logical_object_id"], damage["target"], damage["amount"]))
+        self.resolve_top(game)
+        self.assertEqual(41, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_opponent_activation_uses_precost_source_and_excludes_copy_mana_hand_and_self(self):
+        game = self.session(2070_302)
+        observer = self.add(game.engine, _OPPONENT_OBSERVER, ref="scope-ear")
+        sacrificed = self.add(game.engine, "Copper Whistle", seat="B", ref="sacrificed-whistle")
+        own = self.add(game.engine, "Copper Whistle", ref="own-whistle")
+        mana = self.add(game.engine, "Quiet Spring", seat="B", ref="quiet-spring")
+        cycle = self.add(game.engine, "Felt Ledger", seat="B", zone="hand", ref="private-ledger")
+        mirror = self.add(game.engine, "Mirror Relay", seat="B", zone="hand", ref="mirror-relay")
+        for card in (observer, sacrificed, own, mana, cycle, mirror):
+            self.assert_closed(game, card)
+        self.prepare(game, actor="B", active="B")
+        self.checkpoint(game)
+        self.activate(game, "B", mana)
+        self.assertFalse(self.triggers(game, observer))
+        self.assertEqual(1, game.state.players["B"].mana_pool["U"])
+        self.activate(game, "B", cycle)
+        self.assertFalse(self.triggers(game, observer))
+        self.resolve_top(game)
+        self.activate(game, "A", own)
+        self.assertFalse(self.triggers(game, observer))
+        self.resolve_top(game)
+
+        before = sacrificed.logical_object_id
+        self.activate(game, "B", sacrificed)
+        self.assertEqual("graveyard", game.state.cards[sacrificed.object_id].zone)
+        original, trigger = game.state.stack
+        self.assertEqual(before, original.context["source_logical_object_id"])
+        self.assertEqual((trigger,), tuple(self.triggers(game, observer)))
+        self.cast(game, "B", mirror, [original.ref])
+        self.resolve_top(game)
+        self.assertEqual(1, len(self.triggers(game, observer)))
+        copied = game.state.stack[-1]
+        self.assertEqual("activated_ability", copied.kind)
+        self.assertEqual(original.ref, copied.context["copied_from_stack"])
+        self.assertNotEqual(original.ref, copied.ref)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((40, 37, 40, 40), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.replay(game, load=True)
+
+    def test_opponent_nonmana_activation_capture_omission_is_killed(self):
+        with patch("quorune.rules.nonmana_activation_copy.observes_opponent_nonmana_damage", return_value=False):
+            result = unittest.TestResult()
+            self.__class__("test_qualified_opponent_land_activation_replays_lki_damage_to_activator").run(result)
+        self.assertFalse(result.errors, result.errors)
+        self.assertEqual(1, len(result.failures))
+        self.assertIn("One qualified activation damage trigger was expected", result.failures[0][1])

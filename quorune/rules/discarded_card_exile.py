@@ -51,6 +51,18 @@ def discard_batch_counter_capabilities(effects, target_schema, mechanics):
     return ()
 
 
+def discard_batch_damage_effect():
+    return {"op": "damage_each_opponent", "source": "$source", "amount": DISCARD_BATCH_COUNTER_AMOUNT}
+
+
+def discard_batch_damage_capabilities(effects, target_schema, mechanics):
+    if (target_schema is None and "cr-120-damage" in mechanics
+            and tuple(map(thaw_value, effects)) == (discard_batch_damage_effect(),)):
+        return (DISCARD_BATCH_CAPABILITY, "damage.amount.positive", "damage.result.player_life",
+                "damage.source.stack_current_or_lki")
+    return ()
+
+
 def read_controller_discard_count(item):
     count = item.context.get("discard_count")
     if (item.context.get("event") != DISCARD_BATCH_EVENT
@@ -118,9 +130,10 @@ def discarded_card_exile_runtime_dependencies(program):
                 or program.target_schema is not None or thaw_value(program.event_condition) != controller_discard_condition()
                 or len(program.effects) != 1):
             raise ValueError("Grouped discards require one untargeted result bound to the controller")
-        caps = discard_batch_counter_capabilities(program.effects, program.target_schema, program.coverage)
-        if caps:
-            return caps
+        for result_capabilities in (discard_batch_counter_capabilities, discard_batch_damage_capabilities):
+            caps = result_capabilities(program.effects, program.target_schema, program.coverage)
+            if caps:
+                return caps
         expected = {'op': 'fixed_impulse_access', 'player': '$controller', 'count': 1,
                     'duration': ImpulseAccessDuration.NEXT_END_STEP.value}
         effect = program.effects[0]

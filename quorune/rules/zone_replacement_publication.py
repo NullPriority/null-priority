@@ -8,6 +8,7 @@ from ..replacement.composition_scope import card_only_replacement, card_componen
 from .zone_replacement_token_trigger import publish_committed_replacement_token_trigger
 
 if TYPE_CHECKING:
+    from ..discard_effect_origin import DiscardEffectOrigin
     from ..semantic_runtime.zone_replacements import ZoneReplacementHost
     from ..semantic_runtime.zone_replacement_model import PreparedZoneChange
 
@@ -20,9 +21,22 @@ def log_applied_zone_replacements(
     requested_destination: str,
     error_type: type[Exception],
     visibility: Sequence[str] | None = None,
+    hidden_journal_viewer: str | None = None,
+    discard_effect_origin: DiscardEffectOrigin | None = None,
+    discard_was_revealed: bool = False,
 ) -> None:
     """Emit audit events and their retained consequences after the movement."""
+    from .search_shuffle_discard_damage import is_private_search_discard_replacement
 
+    if visibility is None and hidden_journal_viewer is not None:
+        from ..zone_transition_model import PUBLIC_ZONES
+
+        if card.face_down or card.zone not in PUBLIC_ZONES:
+            visibility = (hidden_journal_viewer, "analyst")
+    anonymous = is_private_search_discard_replacement(
+        prepared, card, discard_effect_origin=discard_effect_origin, discard_was_revealed=discard_was_revealed,
+    )
+    anonymous_published = False
     effect_by_id = {
         effect.effect_id: effect for effect in prepared.effects
     }
@@ -38,6 +52,13 @@ def log_applied_zone_replacements(
         if replacement.event_kind != "zone.change":
             continue
         publish_committed_replacement_token_trigger(host, prepared, replacement, card)
+        if anonymous:
+            if not anonymous_published:
+                host._log(None, "replacement.apply", "A replacement changed the destination of a discarded card.",
+                          {"replaced_destination": requested_destination, "destination": card.zone}, importance=2,
+                          **({"visibility": visibility} if visibility is not None else {}))
+                anonymous_published = True
+            continue
         scoped_event=card_component_event(prepared.event) if card_only_replacement(replacement) else None
         scoped_counters=tuple(scoped_event.children) if scoped_event is not None else prepared.counter_events
         host._log(

@@ -12,7 +12,20 @@ def fixed_target_player_loss_template(text):
             target_player_loss_schema(), ("cr-115-targets",))
 
 
-def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
+def _combat_dealer_toughness_life_template(binding, body):
+    from ..rules.event_damage_sources import (
+        COMBAT_DEALER_TOUGHNESS_RESULT, combat_dealer_toughness_effect,
+    )
+
+    if (binding.variant == "public_deals_combat_damage_to_a_player"
+            and binding.event.value == "damage.dealt" and binding.active_zone == "battlefield"
+            and re.fullmatch(r"you gain life equal to (?:that creature['’]s toughness|the toughness of that creature)[.]?",
+                             " ".join(body.split()), re.IGNORECASE)):
+        return (COMBAT_DEALER_TOUGHNESS_RESULT, (combat_dealer_toughness_effect(),), None, ("cr-119-life",)), True
+    return None
+
+
+def _final_saga_life_drain_template(binding, body):
     from ..saga_lifecycle import (
         FINAL_SAGA_CHAPTER_RESOLVED_EVENT, FINAL_SAGA_LIFE_AMOUNT_MECHANIC, final_saga_life_drain_effect,
     )
@@ -27,6 +40,14 @@ def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
             ("cr-119-life", "cr-101-the-magic-golden-rules", SCALAR_AMOUNT_MECHANIC, FINAL_SAGA_LIFE_AMOUNT_MECHANIC),
         ), True
 
+    return None
+
+
+def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
+    if dealer_toughness := _combat_dealer_toughness_life_template(binding, body):
+        return dealer_toughness
+    if saga_drain := _final_saga_life_drain_template(binding, body):
+        return saga_drain
     del card_name, effect_template
 
     from ..rules.postcombat_life_loss_mana import TEMPLATE as POSTCOMBAT_MANA_TEMPLATE, VARIANT as POSTCOMBAT_MANA_VARIANT
@@ -44,6 +65,17 @@ def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
     if (body.casefold() == BODY and binding.event.value == "spell.cast"
             and binding.active_zone == "battlefield" and binding.event_condition == exile_origin_counter_condition()):
         return (TEMPLATE, (exile_origin_counter_effect(),), None, ("cr-122-counters",)), True
+    from ..replacement.immutable import FrozenMap
+    from ..rules.revealed_library_cast import MATCHED_TOP_CAST_CONDITION, matching_top_cast_instruction
+
+    if ((binding.event.value, binding.active_zone) == ("spell.cast", "battlefield")
+            and FrozenMap(binding.event_condition or {}) == MATCHED_TOP_CAST_CONDITION and body == binding.body
+            and re.fullmatch(
+                r"You may reveal the top card of your library\. If you (?:do|reveal it), you may cast "
+                r"(?:that card|the revealed card) without paying its mana cost if "
+                r"(?:the two spells have the same mana value|its spell mana value equals that spell['’]s mana value)\.",
+                " ".join(body.split()), re.I)):
+        return ("opponent-cast-revealed-top-mana-value-match-v3", (matching_top_cast_instruction(),), None, ()), False
     from ..rules.source_power_opponent_damage import (
         SOURCE_POWER_OPPONENT_DAMAGE_BODY, SOURCE_POWER_OPPONENT_DAMAGE_MECHANIC,
         SOURCE_POWER_OPPONENT_DAMAGE_TEMPLATE, SOURCE_POWER_OPPONENT_DAMAGE_VARIANT, source_power_opponent_damage_effect,

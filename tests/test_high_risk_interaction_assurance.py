@@ -159,6 +159,7 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
                 self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
 
     def test_promoted_original_damage_and_chapter_compositions_have_normal_complete_admission(self):
+        from high_risk_interaction_support import _record
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.oracle_ir import compile_oracle_card
@@ -166,13 +167,15 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
         from quorune.semantics import SemanticRegistry
 
         registry = load_default_capability_registry()
+        originals = []
         for name in (
             'Cunning Strike', 'Shadow Guildmage', 'The Shattered States Era // Nameless Conqueror',
             'Goblin Snowman', 'The Mending of Dominaria',
-            "Azusa's Many Journeys // Likeness of the Seeker",
+            "Azusa's Many Journeys // Likeness of the Seeker", 'The Legend of Kyoshi // Avatar Kyoshi',
         ):
-            with self.subTest(name=name):
-                card = self.db.lookup(name)
+            originals.append(self.db.lookup(name))
+        for card in (*originals, _record("pemmins-aura")):
+            with self.subTest(name=card.name):
                 ir = compile_oracle_card(card, capability_registry=registry, capability_profile='commander_review')
                 self.assertEqual('exact', ir.status, ir.material_residuals)
                 program = compile_best_available_card_program(self.db, card, semantic_registry=SemanticRegistry(),
@@ -331,7 +334,7 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
         self.assertIn('trust_basis:unresolved', binding['blockers'])
 
     def test_original_transform_carriers_retain_control_and_quantity_replacement_boundaries(self):
-        from high_risk_interaction_support import _observed_piece_ids
+        from high_risk_interaction_support import _observed_piece_ids, _record
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.compiler.unlock_frontier import analyze_card_unlocks
@@ -344,7 +347,7 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
                 'capability.continuous.control.fixed_resolution',
                 'residual.card_form.ordinary-saga-chapter-event-binding',
                 'residual.effect_clause.exact-typed-chapter-effect-body'),
-            'The Legend of Kyoshi // Avatar Kyoshi': (
+            'quantity-mana-saga-boundary': (
                 'capability.mana.production.public_quantity',
                 'residual.card_form.ordinary-saga-chapter-event-binding',
                 'residual.effect_clause.exact-typed-chapter-effect-body'),
@@ -360,7 +363,7 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
         registry = load_default_capability_registry()
         for name, pieces in expected.items():
             with self.subTest(name=name):
-                card = boundary_record(self.db, name)
+                card = _record(name)
                 ir = compile_oracle_card(card, capability_registry=registry,
                                          capability_profile='commander_review')
                 program = compile_best_available_card_program(
@@ -379,6 +382,24 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
                 self.assertFalse(binding['strict_capability_ready'])
                 self.assertFalse(binding['compatible_ready'])
                 self.assertIn('trust_basis:unresolved', binding['blockers'])
+
+    def test_attachment_query_reference_does_not_promote_when_runtime_shape_is_missing(self):
+        from high_risk_interaction_support import _record
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.semantics import SemanticRegistry
+
+        registry = load_default_capability_registry()
+        program = compile_best_available_card_program(
+            self.db, _record("attachment-query-duration-boundary"), semantic_registry=SemanticRegistry(),
+            capability_registry=registry, capability_profile="commander_review",
+        )
+        binding = bind_card_program_runtime(
+            program, capability_registry=registry, profile="commander_review",
+        )
+        self.assertFalse(binding["strict_capability_ready"])
+        self.assertTrue(binding["blockers"])
 
     def test_original_regeneration_and_source_move_residual_siblings_reject_whole_runtime_admission(self):
         from high_risk_interaction_support import _observed_piece_ids

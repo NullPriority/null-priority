@@ -7,7 +7,7 @@ from .turn_history_model import (
     PLUS_ONE_COUNTERS_PLACED_EVENT, TurnHistoryEvent,
 )
 
-from .counter_placement_event_model import counter_quantity_provenance_version
+from .counter_placement_event_model import FirstCounterReceipt, counter_quantity_provenance_version
 from .counter_transition_model import CommittedCounterTransition, committed_counter_transition, counter_transitions_enabled
 from .counter_state import (
     apply_counter_changes,
@@ -214,6 +214,7 @@ class CounterPlacementResult:
     before: int
     after: int
     committed_transition: CommittedCounterTransition | None = None
+    first_receipt: FirstCounterReceipt | None = None
 
     @property
     def object_id(self) -> str:
@@ -794,19 +795,31 @@ def finish_counter_placement_commit(
     dispatch_sagas: bool = True,
 ) -> tuple[CounterPlacementResult, ...]:
     """Publish placement results after the canonical counter plan was committed."""
+    first_incarnations = set()
     if plan.placement_history:
         history = host.state.turn_history
         received = {event.object_incarnation for event in history.events
                     if event.kind == PERMANENT_COUNTER_RECEIVED_EVENT}
-        history.events.extend(
+        new_history = tuple(
             event for event in plan.placement_history
             if event.kind != PERMANENT_COUNTER_RECEIVED_EVENT or event.object_incarnation not in received
         )
+        first_incarnations = {event.object_incarnation for event in new_history
+                              if event.kind == PERMANENT_COUNTER_RECEIVED_EVENT}
+        history.events.extend(new_history)
     results: list[CounterPlacementResult] = []
     capture_transitions = counter_transitions_enabled(host)
     for row, transition in zip(
         plan.rows, transitions, strict=True
     ):
+        first_receipt = None
+        if (first_incarnations and row.amount > 0 and transition.after > transition.before
+                and row.subject_kind == "permanent"
+                and row.event.payload.get("target_zone") == "battlefield"):
+            incarnation = host.state.cards[row.subject_id].logical_object_id
+            if incarnation in first_incarnations:
+                first_receipt = FirstCounterReceipt(row.event.event_id, incarnation)
+                first_incarnations.remove(incarnation)
         results.append(
             CounterPlacementResult(
                 subject_kind=row.subject_kind,
@@ -817,6 +830,7 @@ def finish_counter_placement_commit(
                 before=transition.before,
                 after=transition.after,
                 committed_transition=committed_counter_transition(host, row, transition) if capture_transitions else None,
+                first_receipt=first_receipt,
             )
         )
         if log:

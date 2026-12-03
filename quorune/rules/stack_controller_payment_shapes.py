@@ -16,6 +16,26 @@ from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABIL
 from ..replacement.immutable import FrozenMap, thaw_value
 
 
+def controlled_creature_power_payment_operand():
+    from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY, PublicCharacteristicAggregateSpec
+    from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    aggregate = PublicCharacteristicAggregateSpec("power", "maximum", "source_controller", CONTROLLED_CREATURES_POWER_QUERY)
+    return ScalarEffectAmountSpec(ScalarAmountOrigin.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate).to_dict()
+
+
+def optional_spell_quantity_payment_schema():
+    return {"zones": ["stack"], "categories": ["spell"], "up_to": 1, "source_exclusion": True}
+
+
+def optional_spell_quantity_payment_schema_is_closed(schema):
+    return (
+        isinstance(schema, Mapping) and type(schema.get("up_to")) is int
+        and schema.get("source_exclusion") is True
+        and FrozenMap(schema) == FrozenMap(optional_spell_quantity_payment_schema())
+    )
+
+
 def _followup_capabilities(effect, payment):
     from .fixed_effect_payment_shapes import fixed_payment_result_capabilities
 
@@ -110,13 +130,20 @@ def stack_controller_payment_node_capabilities(
         or tuple(target_schema.get("categories", ())) != ("spell",)
     ):
         return ()
+    counter_schema = target_schema
+    if optional_spell_quantity_payment_schema_is_closed(target_schema):
+        if (effect["schema_version"] != STACK_CONTROLLER_QUANTITY_PAYMENT_VERSION
+                or FrozenMap(payment.requirements["GENERIC"]) != FrozenMap(controlled_creature_power_payment_operand())):
+            return ()
+        counter_schema = {key: value for key, value in target_schema.items() if key != "up_to"}
+        counter_schema["count"] = 1
     from .node_capability_shapes import targeted_counter_node_capabilities
     counter_effect = {"op": "counter_stack_target", "stack": "$target.0"}
     if COUNTER_DESTINATION_FIELD in effects[0]:
         counter_effect[COUNTER_DESTINATION_FIELD] = effects[0][COUNTER_DESTINATION_FIELD]
     counter = targeted_counter_node_capabilities(
         effects=(counter_effect,),
-        target_schema=target_schema, mechanic_ids=mechanics,
+        target_schema=counter_schema, mechanic_ids=mechanics,
     )
     if not counter:
         return ()

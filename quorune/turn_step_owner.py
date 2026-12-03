@@ -38,7 +38,7 @@ from .model import (
     TurnEntry,
     YieldPolicy,
 )
-from .turn_history import roll_turn_history
+from .turn_history import begin_combat_phase_history, roll_turn_history
 from .turn_priority_model import (
     NEXT_TURN_CONTROL_LIFETIME_VERSION_FIELD, TURN_CONTROL_LIFETIME_VERSION_FIELD,
     apnap_participants, read_turn_control_lifetime_version,
@@ -775,6 +775,7 @@ class TurnStepOwner:
             importance=0,
         )
         if step == "beginning_combat":
+            self.state.turn_history = begin_combat_phase_history(self.state.turn_history, self.state.turn_sequence)
             # CR 802.2 uses attack-multiple-players in the supported profile.
             # Unsupported CR 507.1 variants fail during game setup.
             self.state.combat = self.state.combat.fresh(
@@ -967,9 +968,11 @@ class TurnStepOwner:
         self._expire_card_cleanup_state()
         from .qualified_hexproof import TURN_PLAYER_COLOR_HEXPROOF
         from .mana_provenance import RETAIN_RED_MANA_UNTIL_CLEANUP
+        from .rules.resolved_library_top_life import expire_resolved_top_library_play
 
         for player in self.state.players.values():
             expire_temporary_cast_ability_grants(player.stats)
+            expire_resolved_top_library_play(player.stats)
             player.stats.pop(TURN_PLAYER_COLOR_HEXPROOF, None)
             player.stats.pop(RETAIN_RED_MANA_UNTIL_CLEANUP, None)
             player.stats.pop("next_spell_uncounterable", None)

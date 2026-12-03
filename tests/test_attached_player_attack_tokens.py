@@ -291,3 +291,232 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         self.assertIsNone(self.resolve(session))
         self.assertEqual({"A": 1, "B": 1}, Counter(card.controller for card in self.gold(session)))
         self.replay(session, load=True)
+
+class FixedCreatureAttackedPlayerTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
+    capability = "token.creation.attacked_player_attacking_opponent_vanilla_creature"
+    aura_name = "Bramble Beacon"
+    attacker_name = "Mosspath Scout"
+    hidden_name = "Unopened Charter"
+    declare = AttachedPlayerAttackTokenNativeTests.declare
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "bramble-attack-cards.json"
+        cards = (
+            ("Bramble Chancellor", "Legendary Creature — Elf", "", "", {"power": "1", "toughness": "4"}),
+            ("Bramble Plains", "Basic Land — Plains", "", "", {"produced_mana": ["W"]}),
+            ("Bramble Island", "Basic Land — Island", "", "", {"produced_mana": ["U"]}),
+            (cls.aura_name, "Enchantment — Aura", "{R}",
+             "Enchant player\nWhenever enchanted player is attacked, create a 3/2 green Badger creature token. "
+             "Each opponent attacking that player does the same.", {"keywords": ["Enchant"]}),
+            (cls.attacker_name, "Creature — Scout", "{1}", "", {"power": "1", "toughness": "3"}),
+            ("Sever the Banner", "Instant", "{W}", "Destroy target enchantment.", {}),
+            ("Sound Retreat", "Instant", "{U}", "Return target creature to its owner's hand.", {}),
+            ("Ivory Observer", "Legendary Planeswalker — Ivory", "{1}", "", {"loyalty": "3"}),
+            (cls.hidden_name, "Artifact", "{1}", "", {}),
+        )
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [
+            {
+                "oracle_id": f"482d6fe7-00b4-4e61-902f-936b43da{number:04d}",
+                "name": name, "type_line": type_line, "mana_cost": cost, "oracle_text": text,
+                "cmc": int(bool(cost)), "layout": "normal", "colors": [cost[1]] if cost in {"{R}", "{U}", "{W}"} else [],
+                "color_identity": ["W"], "legalities": {"commander": "legal"}, **fields,
+            } for number, (name, type_line, cost, text, fields) in enumerate(cards, start=1)
+        ]}), encoding="utf-8")
+        database = directory / "bramble-attack.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.default_registry = load_default_capability_registry()
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        if not any(row["id"] == cls.capability for row in raw["capabilities"]):
+            donor = next(row for row in raw["capabilities"] if row["id"] == ATTACKING_OPPONENT_TOKEN_CAPABILITY)
+            raw["capabilities"].append({**donor, "id": cls.capability, "supported_profiles": ["commander_review"]})
+        cls.registry = CapabilityRegistry(raw)
+        cls.registry.mark_evidence_verified("0" * 64)
+        cls.deck = DeckDefinition("Bramble realm", [
+            DeckEntry("Bramble Chancellor", 1, "commander"),
+            DeckEntry("Bramble Plains", 30),
+        ], ["Bramble Chancellor"])
+
+    def ready_attackers(self, game, seat, count):
+        attackers = [
+            self.add(game.engine, self.attacker_name, seat=seat, ref=f"bramble-{seat}-{index}")
+            for index in range(count)
+        ]
+        for card in attackers:
+            card.acquired_control_turn_count = -1
+        return attackers
+
+    def place_beacon(self, game, aura):
+        self.assert_closed(game, aura)
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", aura, ["B"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("player:B", game.state.cards[aura.object_id].attached_to)
+        self.assertIn(aura.object_id, game.state.players["B"].attachments)
+
+    def ready_c_attack(self, game):
+        from dataclasses import replace
+
+        game.state.current_turn = replace(game.state.current_turn, player="C")
+        game.state.last_normal_turn_player = "C"
+        self.prepare(game, actor="C", active="C")
+        self.checkpoint(game)
+
+    def assert_result_order(self, game, order):
+        tokens = [
+            card for card in game.state.cards.values()
+            if card.is_token and card.zone == "battlefield" and card.printed_name == "Badger Token"
+        ]
+        refs = {card.ref for card in tokens}
+        creations = [entry for entry in game.state.events if entry.code == "token.create"
+                     and refs.intersection(entry.details["objects"])]
+        self.assertEqual(order, [entry.actor for entry in creations])
+        self.assertEqual(Counter(order), Counter(card.controller for card in tokens))
+        for card in tokens:
+            data = game.engine._effective_card_data(card)
+            self.assertEqual(("Creature — Badger", ["G"]), (data["type_line"], data["colors"]))
+            self.assertEqual((3, 2), tuple(game.engine._numeric_stat(card.object_id, k) for k in ("power", "toughness")))
+            self.assertEqual(card.owner, card.controller)
+            self.assertNotIn(card.object_id, game.state.combat.attackers)
+
+    def test_other_attacker_receives_second_token_after_aura_departure_and_replay(self):
+        from quorune.rules.casting import public_conditions
+
+        game = self.session(34245081)
+        aura = self.add(game.engine, self.aura_name, zone="hand")
+        both = self.ready_attackers(game, "C", 3)
+        removal = self.add(game.engine, "Sever the Banner", seat="D", zone="hand")
+        hidden = self.add(game.engine, self.hidden_name, seat="D", zone="hand", ref="bramble-private-charter")
+        self.add(game.engine, "Bramble Plains", seat="D", ref="bramble-response-land")
+        self.assert_closed(game, removal)
+        self.place_beacon(game, aura)
+        self.ready_c_attack(game)
+        self.declare(game, "C", [(both[0], "B"), (both[1], "B"), (both[2], "D")])
+        item, = [row for row in game.state.stack if row.source_object_id == aura.object_id]
+        self.assertEqual(("A", "C", "B"), (item.controller, item.context["player"], item.context["defender"]))
+        self.assertFalse(item.targets)
+        self.assert_result_order(game, [])
+        self.cast(game, "D", removal, [aura.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, aura))
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            packet = json.dumps(game.packet(viewer, full=True))
+            self.assertNotIn(hidden.ref, packet)
+            self.assertNotIn(hidden.printed_name, packet)
+
+        mutant = self.replay(game, load=True)
+        with patch.object(public_conditions, "current_creature_attacking_controller", return_value=False):
+            self.assertIsNone(self.resolve(mutant))
+        self.assert_result_order(mutant, ["A"])
+
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assert_result_order(game, ["A", "C"])
+        self.replay(game, load=True)
+
+    def test_original_direct_attacker_departure_withholds_only_opponent_result(self):
+        from quorune.attachments import attach_to_player
+
+        game = self.session(34245082)
+        aura = self.add(game.engine, self.aura_name)
+        direct, other = self.ready_attackers(game, "C", 2)
+        retreat = self.add(game.engine, "Sound Retreat", seat="B", zone="hand")
+        self.assert_closed(game, retreat)
+        attach_to_player(game.state.cards, game.state.players, aura, "B",
+                         source_timestamp=game.engine._next_zone_timestamp())
+        self.add(game.engine, "Bramble Island", seat="B", ref="bramble-retreat-land")
+        self.ready_c_attack(game)
+        self.declare(game, "C", [(direct, "B"), (other, "D")])
+        self.assertEqual(1, self.trigger_count(game, aura))
+        self.cast(game, "B", retreat, [direct.ref])
+        self.resolve_top(game)
+        self.assertEqual({other.object_id: "D"}, game.state.combat.attackers)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assert_result_order(game, ["A"])
+        self.replay(game, load=True)
+
+    def test_own_qualifying_attack_creates_only_one_token(self):
+        game = self.session(34245083)
+        aura = self.add(game.engine, self.aura_name, zone="hand")
+        first, second = self.ready_attackers(game, "A", 2)
+        self.place_beacon(game, aura)
+        self.declare(game, "A", [(first, "B"), (second, "B")])
+        self.assertEqual(1, self.trigger_count(game, aura))
+        self.assertIsNone(self.resolve(game))
+        self.assert_result_order(game, ["A"])
+        self.replay(game, load=True)
+
+    def test_nonmatching_defenders_and_attacking_entry_do_not_trigger(self):
+        game = self.session(34245084)
+        aura = self.add(game.engine, self.aura_name, zone="hand")
+        first, second = self.ready_attackers(game, "A", 2)
+        planeswalker = self.add(game.engine, "Ivory Observer", seat="B")
+        planeswalker.counters["loyalty"] = 3
+        self.place_beacon(game, aura)
+        self.declare(game, "A", [(first, planeswalker.ref), (second, "C")])
+        self.assertEqual(0, self.trigger_count(game, aura))
+        game.engine.create_token("A", name="Late arriving Dog", attacking="B", characteristics={
+            "type_line": "Token Creature — Dog", "power": "1", "toughness": "2",
+        })
+        self.assertIn("B", game.state.combat.attackers.values())
+        self.assertEqual(0, self.trigger_count(game, aura))
+        self.assert_result_order(game, [])
+        self.checkpoint(game)
+        self.replay(game, load=True)
+
+    def test_default_authority_withholds_both_token_results(self):
+        from dataclasses import replace
+
+        from quorune.attachments import attach_to_player
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        registered_game = self.session(34245085)
+        registered_aura = self.add(registered_game.engine, self.aura_name)
+        trigger, = [program for program in registered_game.engine.semantics.programs_for_oracle(registered_aura.oracle_id)
+                    if program.event == DIRECT_PLAYER_ATTACK_EVENT]
+        self.assertTrue(bind_semantic_program_runtime(
+            trigger, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+        first_effect, second_effect = trigger.effects
+        self.assertIs(type(second_effect[ATTACKING_OPPONENT_TOKEN_FIELD]), int)
+        self.assertEqual(2, second_effect[ATTACKING_OPPONENT_TOKEN_FIELD])
+        invalid = (
+            (first_effect, {**second_effect, ATTACKING_OPPONENT_TOKEN_FIELD: True}),
+            (second_effect, first_effect),
+        )
+        for effects in invalid:
+            candidate = bind_semantic_program_runtime(
+                replace(trigger, effects=list(effects)), capability_registry=self.registry, profile="commander_review",
+            )
+            self.assertFalse(candidate["strict"], candidate)
+
+        authority = self.default_registry
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        kept = [row for row in raw["capabilities"] if row["id"] != self.capability]
+        if len(kept) != len(raw["capabilities"]):
+            authority = CapabilityRegistry({**raw, "capabilities": kept})
+            authority.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        bound = bind_semantic_program_runtime(trigger, capability_registry=authority, profile="commander_review")
+        self.assertFalse(bound["strict"], bound)
+        self.assertIsNone(authority.capability(self.capability))
+        self.assertIn("capability:closure_untrusted", bound["blockers"])
+
+        self.registry = authority
+        game = self.session(34245086)
+        aura = self.add(game.engine, self.aura_name)
+        first, second = self.ready_attackers(game, "C", 2)
+        attach_to_player(game.state.cards, game.state.players, aura, "B",
+                         source_timestamp=game.engine._next_zone_timestamp())
+        self.ready_c_attack(game)
+        self.declare(game, "C", [(first, "B"), (second, "B")])
+        self.assertTrue(all(target == "B" for target in game.state.combat.attackers.values()))
+        self.assertEqual(0, self.trigger_count(game, aura))
+        self.assertIsNone(self.resolve(game))
+        self.assert_result_order(game, [])
+        self.replay(game, load=True)

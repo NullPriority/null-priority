@@ -232,6 +232,20 @@ def _controlled_aura_receiver_setting(text):
     return "static-controlled-aura-recipient-setting-v1", descriptor, tuple(sorted(capabilities))
 
 
+def _normalize_source_battlefield_land_addition(text: str, *, source_name: str) -> str:
+    match = re.fullmatch(
+        r"As long as (?P<subject>.+?) is on the battlefield, "
+        r"(?:it is|it['’]s) a land in addition to its other types\.?",
+        text.strip(), re.IGNORECASE,
+    )
+    if match is None:
+        return text
+    source = SourceReferenceSpec(source_name).regex_pattern
+    if re.fullmatch(rf"(?:this (?:card|creature|permanent)|{source})", match["subject"], re.IGNORECASE):
+        return "This permanent is a land in addition to its other types."
+    return text
+
+
 def fixed_characteristic_setting_handler(text: str, *, source_name: str | None = None):
     aura_recipient = _controlled_aura_receiver_setting(text)
     if aura_recipient is not None:
@@ -256,6 +270,7 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
     if animation is not None:return animation
     source_condition = None
     if source_name is not None:
+        text = _normalize_source_battlefield_land_addition(text, source_name=source_name)
         parsed = fixed_public_state_parts(text, source_name=source_name)
         if parsed is not None:
             source_condition, text = parsed

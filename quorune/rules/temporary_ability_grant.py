@@ -283,8 +283,21 @@ def temporary_quoted_grant_node_capabilities(*, effects, target_schema, mechanic
     except (TypeError, ValueError, KeyError):
         return ()
     if (grant['card'] != '$target.0' or grant['printed_only'] or grant['exclude_source']
-            or keywords or len(fragments) != 1):
+            or len(fragments) != 1):
         return ()
+    keyword_dependencies = ()
+    if keywords:
+        from ..compiler.direct_target import DirectPermanentTargetSpec
+        from ..received_damage_model import RECEIVED_DAMAGE_EVENT
+
+        owned_target = DirectPermanentTargetSpec(types_any=("creature",), controller_relation="you")
+        fragment, = fragments
+        if (len(keywords) != 1 or keywords[0].casefold() not in mechanic_ids or cost_schema is not None
+                or FrozenMap(target_schema) != FrozenMap(owned_target.to_target_schema())
+                or fragment['kind'] != 'granted_triggered' or fragment['value']['event'] != RECEIVED_DAMAGE_EVENT
+                or fragment['value']['schema_version'] != 1):
+            return ()
+        keyword_dependencies = FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keywords[0]]
     if optional_creature and (fragments[0]["kind"] != "granted_triggered"
                               or fragments[0]["value"]["event"] != "creature.attacks"):
         return ()
@@ -295,7 +308,7 @@ def temporary_quoted_grant_node_capabilities(*, effects, target_schema, mechanic
     if fragments[0]["kind"] not in {"granted_activated", "granted_triggered"}:
         return ()
     return (TEMPORARY_QUOTED_GRANT_CAPABILITY, 'target.revalidate_resolution',
-        *direct_target_predicate_capabilities(target_schema))
+        *direct_target_predicate_capabilities(target_schema), *keyword_dependencies)
 
 
 COMBAT_CREATURE_COUNTER_FIREBENDING_TEMPLATE = "temporary-combat-controlled-countered-firebending-v1"

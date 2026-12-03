@@ -95,7 +95,16 @@ def targeted_control_set_runtime_dependencies(program):
     if not contains_nested_key((program.effects, program.handlers, program.target_schema), TARGETED_CONTROL_SET_VERSION):
         return ()
     required = targeted_control_set_node_capabilities(effects=program.effects, target_schema=program.target_schema)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.event_condition is not None or program.handlers):
-        raise ValueError("Announced creature control requires its whole ordinary resolving spell")
-    return required
+    if required and program.event_condition is None and not program.handlers:
+        origin = (program.event, program.active_zone)
+        if origin == ("resolve", "stack") and program.ability_id.startswith("spell:"):
+            return required
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if (origin == ("permanent.enter.self", "battlefield") and program.ability_id.startswith("trigger:")
+                and program.cost_schema is None and program.trigger_limit is None
+                and "target.set.one_per_player" in required
+                and {CURRENT_ABILITY_FRAGMENT_COVERAGE, "triggered_ability", "trigger-event-normalized-zone-change",
+                     "fixed-per-player-target-set"} <= set(program.coverage)):
+            return (*required, "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+    raise ValueError("Announced creature control requires its whole ordinary resolving spell or exact source-entry trigger")

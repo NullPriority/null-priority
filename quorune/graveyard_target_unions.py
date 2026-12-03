@@ -8,7 +8,7 @@ from .target_forms import HISTORIC_TARGET_FORMS, TargetCharacteristicForm
 from .rules.graveyard_card_targets import OwnGraveyardCardTargetSpec,GraveyardCardTargetError
 from .creature_subtypes import canonical_creature_subtype
 
-CARD_TYPES=frozenset({'artifact','battle','creature','enchantment','instant','kindred','land','planeswalker','sorcery'})
+from .type_subtype_vocabulary import GRAVEYARD_CARD_TYPES as CARD_TYPES
 SUPERTYPES=frozenset({'basic','legendary','snow'})
 CARD_SUBTYPES=frozenset({'arcane','aura','equipment','food','vehicle'})
 CAPABILITY='target.card.own_graveyard_mixed_forms'

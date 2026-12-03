@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,6 +25,120 @@ REGENERATION = "permanent.regeneration.self_activation"
 RANDOM = "zone.discard.fixed_random"
 FIXTURES = ROOT / "tests" / "fixtures"
 ORIGINALS = ("Duskworker", "Corrupt Official")
+
+
+class AttachedBlockPairOptionalDrawTests(InheritedNativeFixture, unittest.TestCase):
+    equipment = "Glimmer Tallywheel"
+    creature = "Pineway Sentry"
+    text = "When equipped creature becomes blocked by a creature, you may draw three cards."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+
+        def card(number, name, type_line, *, text="", creature=False, land=False):
+            return {
+                "oracle_id": f"51d074f8-a372-4dc2-baea-{number:012d}",
+                "name": name, "type_line": type_line, "oracle_text": text,
+                "mana_cost": "" if land else "{3}", "cmc": 0 if land else 3,
+                "power": "1" if creature else None, "toughness": "6" if creature else None,
+                "colors": [], "color_identity": ["W"] if land else [], "keywords": [],
+                "produced_mana": ["W"] if land else [], "layout": "normal", "released_at": "2026-01-01",
+                "legalities": {"commander": "legal"},
+            }
+
+        commander, land = "Ledgerhall Keeper", "Suncrest Plain"
+        cards = [
+            card(1, commander, "Legendary Creature — Advisor", creature=True),
+            card(2, land, "Basic Land — Plains", text="({T}: Add {W}.)", land=True),
+            card(3, cls.equipment, "Artifact — Equipment", text=cls.text + "\nEquip {3}"),
+            card(4, cls.creature, "Creature — Scout", creature=True),
+        ]
+        fixture = folder / "block-ledger-cards.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "source": "Original block ledger witnesses",
+            "fixture_kind": "public_exact-list_card_data", "cards": cards, "rulings": []}), encoding="utf-8")
+        db_path = folder / "block-ledger.sqlite3"
+        build_fixture_database([fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Block ledger witnesses",
+            [DeckEntry(commander, 1, "commander"), DeckEntry(land, 30)], [commander])
+
+    def stage_attack(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        equipment = self.add(game.engine, self.equipment, seat="C", ref="tallywheel")
+        bystander = self.add(game.engine, self.equipment, seat="D", ref="bystander-wheel")
+        attacker, other, idle = (self.add(game.engine, self.creature, seat="A", ref=ref)
+                                 for ref in ("tracked-sentry", "other-sentry", "idle-sentry"))
+        for card in (attacker, other):
+            card.acquired_control_turn_count = -1
+        for source, receiver in ((equipment, attacker), (bystander, idle)):
+            attach_objects(game.state.cards, source, receiver, source_timestamp=game.engine._next_zone_timestamp(),
+                           players=game.state.players)
+            self.assert_closed(game, source)
+        blockers = tuple(self.add(game.engine, self.creature, seat="B", ref=f"pair-blocker-{index}")
+                         for index in range(3))
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B"), (other, "B")])
+        self.until(game, lambda current: current.state.pending_decision is not None
+                   and current.state.pending_decision.kind == "combat.blockers")
+        return game, equipment, attacker, other, blockers
+
+    def act_ok(self, game, seat, command):
+        response = game.act(f"pilot:{seat}", command)
+        self.assertTrue(response.ok, response.summary)
+
+    def test_independent_pair_draw_choices_belong_to_equipment_controller_and_replay(self):
+        game, equipment, attacker, other, blockers = self.stage_attack(36750533)
+        self.act_ok(game, "B", {"action_id": "block", "blocks": {
+            blockers[0].ref: attacker.ref, blockers[1].ref: attacker.ref, blockers[2].ref: other.ref,
+        }})
+        decision = game.state.pending_decision
+        self.assertEqual(("trigger.order", ["C"]), (decision.kind, decision.actors))
+        refs = [row["id"] for row in decision.payload_by_actor["C"]["triggers"]]
+        self.assertEqual(2, len(refs))
+        self.act_ok(game, "C", {"action_id": "order", "triggers": refs})
+        self.assertEqual({(equipment.object_id, "C", "creature.becomes_blocked_by", blocker.logical_object_id)
+                          for blocker in blockers[:2]},
+                         {(item.source_object_id, item.controller, item.context["event"],
+                           item.context["blocking_creature_logical_object_id"]) for item in game.state.stack})
+
+        hand_counts = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
+        for choice, count in (("decline", 0), ("apply", 3)):
+            pending = self.resolve(game)
+            self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
+            if choice == "decline":
+                game = self.replay(game, load=True)
+            command = {"action_id": "choose", "choice": choice}
+            checkpoint = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", command).ok)
+            self.assertEqual(checkpoint, authoritative_state_hash(game.state))
+            self.act_ok(game, "C", command)
+            self.assertEqual({seat: size + (count if seat == "C" else 0) for seat, size in hand_counts.items()},
+                             {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"})
+        self.replay(game, load=True)
+
+    def test_true_put_blocking_pairs_are_distinct_from_plain_blocked_status(self):
+        from quorune.block_transition_engine_adapter import commit_engine_blocked_status, commit_engine_put_blocking
+        from quorune.combat_relationship_state import BlockDeclarationAssignment
+        from quorune.model import StackItem
+
+        game, equipment, attacker, _, blockers = self.stage_attack(36750534)
+        self.act_ok(game, "B", {"action_id": "block", "blocks": {}})
+        self.assertTrue(commit_engine_blocked_status(game.engine, attacker))
+        self.assertFalse(game.state.pending_trigger_batches)
+
+        assignment = BlockDeclarationAssignment(blockers[0].object_id, attacker.object_id)
+        self.assertEqual((assignment,), commit_engine_put_blocking(game.engine, controller="B", assignments=(assignment,)))
+        self.assertEqual((), commit_engine_put_blocking(game.engine, controller="B", assignments=(assignment,)))
+        item, = (StackItem.from_dict(occurrence.to_dict()) for batch in game.state.pending_trigger_batches
+                 for group in batch.groups for occurrence in group.items)
+        self.assertEqual((equipment.object_id, "C", "creature.becomes_blocked_by", blockers[0].logical_object_id),
+                         (item.source_object_id, item.controller, item.context["event"],
+                          item.context["blocking_creature_logical_object_id"]))
 
 
 class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase):

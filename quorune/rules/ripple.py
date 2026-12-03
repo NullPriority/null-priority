@@ -6,6 +6,7 @@ from .revealed_library_cast import (
     MANA_VALUE_CAST_FIELD, decode_mana_value_cast_instruction, mana_value_cast_payload_dependencies,
     mana_value_cast_program_dependencies, ATTACK_POWER_LOOK_DEPENDENCIES, attacking_power_look_program_dependencies,
     decode_attacking_power_look, uses_attacking_power_library_look,
+    MATCHED_TOP_CAST_CAPABILITY, decode_matching_top_cast, matching_top_cast_dependencies, uses_matching_top_cast,
 )
 
 RIPPLE_FIELD = 'ripple'
@@ -41,10 +42,14 @@ def decode_ripple_instruction(effect,*,actor='$controller',allow_symbolic=True):
 
 
 def uses_revealed_library_cast(effect):
-    return isinstance(effect, Mapping) and (RIPPLE_FIELD in effect or MANA_VALUE_CAST_FIELD in effect)
+    return isinstance(effect, Mapping) and (
+        RIPPLE_FIELD in effect or MANA_VALUE_CAST_FIELD in effect or uses_matching_top_cast(effect)
+    )
 
 
 def decode_revealed_library_cast(effect, *, actor, allow_symbolic):
+    if uses_matching_top_cast(effect):
+        return None, decode_matching_top_cast(effect, actor=actor, allow_symbolic=allow_symbolic)
     if uses_attacking_power_library_look(effect):
         return None, decode_attacking_power_look(effect, actor=actor)
     if MANA_VALUE_CAST_FIELD in effect:
@@ -54,6 +59,9 @@ def decode_revealed_library_cast(effect, *, actor, allow_symbolic):
 
 def ripple_payload_dependencies(effect):
     if not uses_revealed_library_cast(effect):return ()
+    if uses_matching_top_cast(effect):
+        decode_matching_top_cast(effect, actor="$controller", allow_symbolic=True)
+        return (MATCHED_TOP_CAST_CAPABILITY, *RIPPLE_TRIGGER_CAPABILITIES[1:])
     if uses_attacking_power_library_look(effect):
         decode_attacking_power_look(effect, actor="$controller")
         return ATTACK_POWER_LOOK_DEPENDENCIES
@@ -64,6 +72,10 @@ def ripple_payload_dependencies(effect):
 
 
 def ripple_program_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+
+    if any(uses_matching_top_cast(effect) for effect in nested_effects((program.effects, program.handlers))):
+        return matching_top_cast_dependencies(program)
     if any(uses_attacking_power_library_look(effect) for effect in program.effects):
         return attacking_power_look_program_dependencies(program)
     if any(isinstance(e, Mapping) and MANA_VALUE_CAST_FIELD in e for e in program.effects):

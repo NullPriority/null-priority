@@ -1,6 +1,7 @@
 """Closed destruction result descriptors and committed quantities."""
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Iterable, Mapping
@@ -42,6 +43,9 @@ _MANA_ALLOCATION_SCOPE = AffectedPermanentSetSpec(
 OWNED_RETURN_VERSION = 7
 _OWNED_RETURN = FrozenMap({"kind": "return_owned_committed_creature"})
 _OWNED_RETURN_SCOPE = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)))
+DESTROYED_CREATURE_CONTROLLER_LOSS_VERSION = 8
+DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD = "destroyed_creature_controller_life_loss"
+_CONTROLLER_LOSS = FrozenMap({"kind": "committed_destroyed_creature_controller_loss"})
 _MANA_ALLOCATION_INTENT = FrozenMap({"kind": "destroyed_permanent_black_green_allocation"})
 
 _CONTROLLER_TOKEN_DESTRUCTION_SCOPES = (
@@ -61,12 +65,18 @@ class DestructionFollowup:
             raise ValueError("Destruction result requires a typed battlefield scope")
         if type(self.schema_version) is not int or self.schema_version not in (
             1, 2, 3, TARGET_PLAYER_DEATH_TOKEN_VERSION, DESTRUCTION_SIZED_TOKEN_VERSION, ARTIFACT_DESTRUCTION_LIFE_VERSION, OWNED_RETURN_VERSION,
+            DESTROYED_CREATURE_CONTROLLER_LOSS_VERSION,
         ):
             raise ValueError("Destruction follow-up version is unsupported")
         if self.uses_artifact_life:
             if self.scope != ARTIFACT_SCOPE or not isinstance(self.effect, Mapping) or FrozenMap(self.effect) != ARTIFACT_LIFE_RESULT:
                 raise ValueError("Artifact life gain requires the original complete artifact set")
             object.__setattr__(self, "effect", ARTIFACT_LIFE_RESULT)
+            return
+        if self.uses_creature_controller_loss:
+            if self.scope != _OWNED_RETURN_SCOPE or FrozenMap(self.effect) != _CONTROLLER_LOSS:
+                raise ValueError("Creature controller loss requires the complete ordinary destruction set")
+            object.__setattr__(self, "effect", _CONTROLLER_LOSS)
             return
         if self.uses_owned_return:
             if self.scope != _OWNED_RETURN_SCOPE or FrozenMap(self.effect) != _OWNED_RETURN:
@@ -132,6 +142,14 @@ class DestructionFollowup:
     def uses_owned_return(self) -> bool:
         return self.schema_version == OWNED_RETURN_VERSION
 
+    @property
+    def uses_creature_controller_loss(self) -> bool:
+        return self.schema_version == DESTROYED_CREATURE_CONTROLLER_LOSS_VERSION
+
+    @classmethod
+    def destroyed_creature_controller_loss(cls):
+        return cls(_OWNED_RETURN_SCOPE, _CONTROLLER_LOSS, schema_version=DESTROYED_CREATURE_CONTROLLER_LOSS_VERSION)
+
     @classmethod
     def owned_creature_return(cls):
         return cls(_OWNED_RETURN_SCOPE, _OWNED_RETURN, schema_version=OWNED_RETURN_VERSION)
@@ -139,6 +157,8 @@ class DestructionFollowup:
     def validate_destruction_set(self, spec: AffectedPermanentSetSpec) -> None:
         if self.uses_artifact_life and spec != self.scope:
             raise ValueError("Artifact life gain requires its original all-artifact set")
+        if self.uses_creature_controller_loss and spec != self.scope:
+            raise ValueError("Creature controller loss requires the same complete creature destruction set")
         if self.uses_owned_return and spec != self.scope:
             raise ValueError("The return requires the complete creature destruction scope")
         if self.uses_sized_token and spec != self.scope:
@@ -152,6 +172,8 @@ class DestructionFollowup:
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.uses_creature_controller_loss:
+            return (DESTRUCTION_RESULT_CAPABILITY, "life.change.effect")
         if self.uses_artifact_life:
             return (DESTRUCTION_RESULT_CAPABILITY, ARTIFACT_DESTRUCTION_LIFE_CAPABILITY,
                     "life.change.effect")
@@ -183,6 +205,10 @@ class DestructionFollowup:
     @classmethod
     def from_destruction_effect(cls, effect: Mapping[str, Any]) -> DestructionFollowup:
         followup = cls.from_dict(effect["followup"])
+        if followup.uses_creature_controller_loss:
+            if "regeneration_prohibited" in effect:
+                raise ValueError("Creature controller loss uses ordinary regeneration and destruction")
+            followup.validate_destruction_set(AffectedPermanentSetSpec.from_dict(effect["set"]))
         if followup.uses_artifact_life and effect.get("regeneration_prohibited") is not True:
             raise ValueError("Affected artifact life gain requires its original regeneration prohibition")
         if followup.uses_owned_return:
@@ -221,8 +247,41 @@ class DestructionFollowup:
             return destruction_sized_token_result(self.effect, count)
         return quantity_followup_from_count(self.effect, count)
 
-    def from_committed_controllers(self, controllers: Iterable[str]) -> CommittedQuantityFollowup:
-        return token_followup_from_committed_controllers(self.effect, controllers)
+    def from_committed_controllers(
+        self, controllers: Iterable[str], *, actor=None, source_ref=None,
+    ) -> CommittedQuantityFollowup:
+        if not self.uses_creature_controller_loss:
+            return token_followup_from_committed_controllers(self.effect, controllers)
+        counts = Counter(controllers)
+        if not counts:
+            return CommittedQuantityFollowup(())
+        if type(actor) is not str or not actor:
+            raise ValueError("Creature controller loss requires the original resolving controller")
+        shares = [{"player": seat, "amount": counts[seat]} for seat in sorted(counts)]
+        return CommittedQuantityFollowup((FrozenMap({
+            "op": "life", DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD: 1,
+            "controller": actor, "source": source_ref, "shares": shares,
+        }),))
+
+
+def creature_controller_loss_runtime_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+
+    leaves = tuple(nested_effects((program.effects, program.handlers, program.target_schema)))
+    if any(DESTROYED_CREATURE_CONTROLLER_LOSS_FIELD in effect for effect in leaves):
+        raise ValueError("Creature controller life shares must come from committed destruction")
+    matches = tuple(effect for effect in leaves if isinstance(effect.get("followup"), Mapping)
+                    and effect["followup"].get("schema_version") == DESTROYED_CREATURE_CONTROLLER_LOSS_VERSION)
+    if not matches:
+        return ()
+    if (len(matches) != 1 or matches != tuple(program.effects) or matches[0].get("op") != "destroy_all"
+            or set(matches[0]) != {"op", "source", "set", "followup"} or matches[0]["source"] != "$source"
+            or program.handlers or program.cost_schema is not None or program.target_schema is not None
+            or program.event_condition is not None or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:")):
+        raise ValueError("Creature controller life loss needs the complete original untargeted destruction spell")
+    followup = DestructionFollowup.from_destruction_effect(matches[0])
+    return ("permanent.destroy.fixed_set", *followup.capability_dependencies)
 
 
 NEXT_END_STEP_DESTRUCTION_FIELD = "next_end_step_destruction_version"

@@ -14,6 +14,15 @@ _SEARCH_HEAD = re.compile(rf'Search your library for (?P<optional>up to )?(?P<co
     r'(?:(?P<quality>.+?) )?cards?', re.I)
 _LOOK_HEAD = re.compile(rf'Look at the top (?P<count>{_NUMBER}) cards? of your library', re.I)
 
+_PRIVATE_LOOK_TAKE_OVERRIDE = re.compile(
+    rf'(?P<head>Look at the top (?:{FIXED_COUNT_PATTERN}) cards of your library)\. '
+    rf'Put (?P<normal>{FIXED_COUNT_PATTERN}) of (?:them|those cards) into your hand '
+    r'(?P<remainder>and the rest on the bottom of your library in (?:any|a random) order)\. '
+    r'If (?P<condition>[^.,]+), instead '
+    rf'put (?P<alternative>{FIXED_COUNT_PATTERN}) of (?:them|those cards) into your hand (?P=remainder)\.',
+    re.I,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class LiteralProcedureVariant:
@@ -70,8 +79,20 @@ def compiled_procedure_branches(variant, compile_component):
     return branches
 
 
+def _private_look_take_variant(text):
+    take = _PRIVATE_LOOK_TAKE_OVERRIDE.fullmatch(' '.join(text.strip().split()))
+    if take is None or fixed_number(take['normal']) == fixed_number(take['alternative']):
+        return None
+    branch = take['head'] + '. Put {count} of them into your hand ' + take['remainder'] + '.'
+    return LiteralProcedureVariant(
+        branch.format(count=take['normal']),
+        branch.format(count=take['alternative']),
+        take['condition'],
+    )
+
+
 def public_procedure_variant(text, *, source_name, compile_component):
-    variant = literal_procedure_variant(text)
+    variant = _private_look_take_variant(text) or literal_procedure_variant(text)
     if variant is None:return None
     condition = fixed_public_state_condition(variant.condition, source_name=source_name)
     if condition is None or not resolution_condition_is_closed(condition):return None

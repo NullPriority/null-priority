@@ -2,15 +2,15 @@ from __future__ import annotations
 
 """Typed Cycling and Typecycling activation descriptors.
 
-The represented grammar covers ordinary fixed mana and reviewed variable
-self-discard prices. Other variable, hybrid, Phyrexian, snow, and nonmana
-prices remain outside these descriptors.
+The represented grammar covers ordinary fixed mana, bounded color-hybrid
+mana, and reviewed variable self-discard prices.
 """
 
 from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
+from .activation_mana_cost import ActivationManaCostOption, fixed_complex_activation_mana_options
 from .fixed_mana_abilities import MANA_COST_KEYS
 from .replacement.immutable import FrozenMap, thaw_value
 from .util import mana_cost_to_vector
@@ -19,14 +19,18 @@ from .util import mana_cost_to_vector
 CYCLING_HANDLER_ID = "ability.activated.cycling.v1"
 VARIABLE_CYCLING_HANDLER_ID = "ability.activated.cycling.v2"
 VARIABLE_CYCLING_CAPABILITY = "activation.cycling.announced_x"
+HYBRID_CYCLING_HANDLER_ID = "ability.activated.cycling.v3"
+HYBRID_CYCLING_CAPABILITY = "activation.cycling.fixed_hybrid"
 VARIABLE_CYCLING_PRICE = "{X}{1}{U}"
 VARIABLE_CYCLING_PRICES = frozenset({VARIABLE_CYCLING_PRICE, "{X}{2}{W}"})
 TYPECYCLING_HANDLER_ID = "ability.activated.typecycling.v1"
 CYCLING_MECHANIC_ID = "cycling"
 _ABILITY_ID = re.compile(r"^ab[1-9][0-9]*(?::typecycling-instance:[1-4])?$")
-_ORDINARY_COST = r"(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+"
-_ORDINARY_CYCLING = re.compile(
-    rf"^Cycling\s+(?P<cost>{_ORDINARY_COST})\.?$",
+_ORDINARY_SYMBOL = r"\{(?:0|[1-9]\d*|[WUBRGC])\}"
+_ORDINARY_COST = rf"(?:{_ORDINARY_SYMBOL})+"
+_COLOR_HYBRID = re.compile(r"\{[WUBRG]/[WUBRG]\}", re.IGNORECASE)
+_COLOR_HYBRID_CYCLING = re.compile(
+    rf"^Cycling\s+(?P<cost>(?:{_ORDINARY_SYMBOL}|{_COLOR_HYBRID.pattern})+)\.?$",
     re.IGNORECASE,
 )
 _VARIABLE_CYCLING_PATTERN = "|".join(re.escape(price) for price in sorted(VARIABLE_CYCLING_PRICES))
@@ -152,6 +156,8 @@ class OrdinaryCyclingAbilitySpec:
                     or self.cost_text not in VARIABLE_CYCLING_PRICES):
                 raise CyclingAbilityError("Variable Cycling requires its exact ordinary X and fixed mana")
             fixed_price = self.cost_text.removeprefix("{X}")
+        elif self.has_color_hybrid:
+            fixed_price = _COLOR_HYBRID.sub("", fixed_price) or "{0}"
         frozen = _validate_fixed_mana_fields(
             ability_id=self.ability_id,
             line_index=self.line_index,
@@ -160,6 +166,30 @@ class OrdinaryCyclingAbilitySpec:
             mana_cost=self.mana_cost,
         )
         object.__setattr__(self, "mana_cost", frozen)
+        if self.has_color_hybrid and not self.hybrid_mana_options:
+            raise CyclingAbilityError("Cycling requires its bounded color-hybrid mana options")
+
+    @property
+    def has_color_hybrid(self) -> bool:
+        return (
+            isinstance(self.cost_text, str)
+            and _COLOR_HYBRID.search(self.cost_text) is not None
+            and _COLOR_HYBRID_CYCLING.fullmatch(f"Cycling {self.cost_text}") is not None
+            and not self.cost_text.endswith(".")
+        )
+
+    @property
+    def hybrid_mana_options(self) -> tuple[ActivationManaCostOption, ...]:
+        if not self.has_color_hybrid:
+            return ()
+        _, symbols = mana_cost_to_vector(self.cost_text)
+        return fixed_complex_activation_mana_options(self.mana_cost, symbols)
+
+    @property
+    def schema_version(self) -> int:
+        if self.has_color_hybrid:
+            return 3
+        return 2 if self.announced_x_symbols is not None else 1
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -223,6 +253,7 @@ class OrdinaryCyclingAbilitySpec:
             mana=thaw_value(self.mana_cost),
             discard_source=True,
             announced_x_symbols=self.announced_x_symbols,
+            mana_cost_options=self.hybrid_mana_options,
         )
 
 
@@ -345,16 +376,16 @@ def compile_ordinary_cycling_ability(
     oracle_line: str,
     line_index: int,
 ) -> OrdinaryCyclingAbilitySpec | None:
-    """Compile one closed fixed-mana Cycling line or return ``None``."""
+    """Compile one closed ordinary, color-hybrid or variable Cycling price."""
 
     variable = _VARIABLE_CYCLING.fullmatch(material_line.strip())
-    match = variable or _ORDINARY_CYCLING.fullmatch(material_line.strip())
+    match = variable or _COLOR_HYBRID_CYCLING.fullmatch(material_line.strip())
     if match is None:
         return None
     cost_text = match.group("cost").upper()
     fixed_price = cost_text.removeprefix("{X}") if variable else cost_text
     mana_cost, complex_symbols = mana_cost_to_vector(fixed_price)
-    if complex_symbols:
+    if complex_symbols and not fixed_complex_activation_mana_options(mana_cost, complex_symbols):
         return None
     return OrdinaryCyclingAbilitySpec(
         ability_id=f"ab{line_index + 1}",
@@ -396,10 +427,10 @@ def compile_typecycling_ability(
 def ordinary_cycling_handler_descriptor(
     spec: OrdinaryCyclingAbilitySpec,
 ) -> dict[str, Any]:
-    variable = spec.announced_x_symbols is not None
+    handlers = {1: CYCLING_HANDLER_ID, 2: VARIABLE_CYCLING_HANDLER_ID, 3: HYBRID_CYCLING_HANDLER_ID}
     return {
-        "handler_id": VARIABLE_CYCLING_HANDLER_ID if variable else CYCLING_HANDLER_ID,
-        "schema_version": 2 if variable else 1,
+        "handler_id": handlers[spec.schema_version],
+        "schema_version": spec.schema_version,
         "event": "activate",
         "ability": spec.to_dict(),
     }

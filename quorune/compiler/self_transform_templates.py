@@ -46,3 +46,32 @@ def optional_equipped_source_transform_result(binding, body):
     }
     return ("equipped-optional-source-transform-v1", (effect,), None,
             (FIXED_OPTIONAL_EFFECT_MECHANIC, TRIGGERED_SOURCE_TRANSFORM_MECHANIC, "cr-701-transform"))
+
+
+def post_surveil_transform_result(binding, body, *, card_name):
+    if (binding.event.value, binding.active_zone, binding.variant) != ("step.begin", "battlefield", "your upkeep"):
+        return None
+    from .public_state_queries import fixed_public_state_condition
+    from .resolution_condition_templates import _leading_condition_parts
+    from .surveil_templates import fixed_surveil_effect_template
+    from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC
+    from ..rules.transform_capability_shapes import POST_SURVEIL_TRANSFORM_TEMPLATE, post_surveil_transform_effect
+
+    for prefix, predicate, result in _leading_condition_parts(" ".join(body.split())):
+        surveil = fixed_surveil_effect_template(prefix)
+        optional = re.fullmatch(r"You may (?P<child>transform .+)", result, re.IGNORECASE)
+        if surveil is None or optional is None or fixed_self_transform_effect_template(
+            optional["child"], card_name=card_name, triggered=True,
+        ) is None:
+            continue
+        condition = fixed_public_state_condition(predicate, source_name=card_name)
+        if condition is None:
+            continue
+        try:
+            effect = post_surveil_transform_effect(condition)
+        except ValueError:
+            continue
+        _, prefix_effects, _, prefix_mechanics = surveil.compiled()
+        mechanics = (RESOLUTION_CONDITION_MECHANIC, *prefix_mechanics, *effect["mechanic_ids"], "cr-701-transform")
+        return POST_SURVEIL_TRANSFORM_TEMPLATE, (*prefix_effects, effect), None, mechanics
+    return None

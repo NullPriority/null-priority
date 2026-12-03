@@ -158,6 +158,26 @@ def _hand_size_rule_applies(host, spec, source, seat: str) -> bool:
     return source_controller == seat
 
 
+def _command_emblem_no_maximum(host, source, seat):
+    from .emblem_program_model import (
+        EMBLEM_PROGRAM_ANNOTATION, command_no_maximum_emblem_dependencies, has_recovery_hand_size_emblem_reference,
+    )
+    from .emblem_programs import command_emblem_programs
+    from .errors import GameRuleError
+
+    if (source.zone != "command" or source.object_kind != "emblem" or source.phased_out
+            or source.owner != seat or source.controller != seat
+            or not has_recovery_hand_size_emblem_reference(source.annotations.get(EMBLEM_PROGRAM_ANNOTATION))):
+        return None
+    try:
+        programs = command_emblem_programs(host.semantics, source, program_is_trusted=host.semantic_program_is_current_trusted)
+        if len(programs) == 1 and command_no_maximum_emblem_dependencies(programs[0]):
+            return NoMaximumHandSizeSpec()
+    except (TypeError, ValueError, GameRuleError):
+        return None
+    return None
+
+
 def _current_hand_size_rules(host: MaximumHandSizeHost, seat: str):
     rows = [
         (effect.timestamp, NoMaximumHandSizeSpec())
@@ -165,6 +185,11 @@ def _current_hand_size_rules(host: MaximumHandSizeHost, seat: str):
         if isinstance(effect, ResolvedNoMaximumHandSize) and effect.controller == seat
     ]
     for source in host.state.cards.values():
+        if source.zone == "command":
+            spec = _command_emblem_no_maximum(host, source, seat)
+            if spec is not None:
+                rows.append((source.zone_timestamp, spec))
+            continue
         if source.zone != "battlefield" or source.phased_out:
             continue
         fragments = host._effective_ability_fragments(source)

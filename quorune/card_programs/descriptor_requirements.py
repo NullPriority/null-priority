@@ -29,7 +29,10 @@ def _movement_result_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
     from ..rules.opponent_exile_draw_results import opponent_exile_draw_payload_dependencies
     from ..rules.affected_library_search_batch import exile_land_payload_dependencies
 
+    from ..rules.targeted_exile_token_results import owner_cast_exile_payload_dependencies
+
     return (airbend_effect_payload_dependencies(value)
+        or owner_cast_exile_payload_dependencies(value)
         or graveyard_exile_branch_payload_dependencies(value)
         or graveyard_exile_token_payload_dependencies(value)
         or graveyard_exile_type_outcome_payload_dependencies(value)
@@ -591,8 +594,10 @@ def typed_result_amount_runtime_dependencies(value: Any, *, mechanics: tuple[str
 def _scan_typed_result_amount(value: Any, *, mechanics: tuple[str, ...]) -> tuple[str, ...]:
     if isinstance(value, Mapping):
         from ..rules.announced_x_draw_replacement import announced_x_draw_replacement_payload_dependencies
-        if announced_draw := announced_x_draw_replacement_payload_dependencies(value):
-            return announced_draw
+        from ..rules.announced_x_token_bonus import token_bonus_payload_dependencies
+
+        if announced := announced_x_draw_replacement_payload_dependencies(value) or token_bonus_payload_dependencies(value):
+            return announced
         from ..rules.optional_draw_discard import source_shared_type_draw_discard_dependencies
         if shared_source := source_shared_type_draw_discard_dependencies(value):
             return shared_source

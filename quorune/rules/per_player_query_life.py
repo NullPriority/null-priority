@@ -47,8 +47,36 @@ def _contains_life_query(value):
     return isinstance(value,(list,tuple)) and any(_contains_life_query(v) for v in value)
 
 
+def _plain_tap_life_loss_activation_is_closed(program):
+    from ..compiler.activated_costs import activated_ability_cost, plain_tap_activation_price_is_closed
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    if (
+        program.event_condition is not None
+        or program.target_schema is not None
+        or program.destination is not None
+        or program.trigger_limit is not None
+        or program.provenance.get("granted_only") is True
+        or not plain_tap_activation_price_is_closed(program.cost_schema)
+        or len(program.handlers) != 1
+    ):
+        return False
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    return (
+        program.ability_id == f"ability:{ability.ability_id}"
+        and ability.builtin_semantic_key == program.key
+        and ability.zones == ("battlefield",)
+        and not ability.mana_ability
+        and not ability.sorcery_speed
+        and not ability.activation_conditions
+        and ability.target_schema is None
+        and plain_tap_activation_price_is_closed(activated_ability_cost(ability))
+    )
+
+
 def per_player_query_life_program_dependencies(program):
-    extras=(getattr(program,'handlers',()),program.target_schema,getattr(program,'cost_schema',None))
+    cost_schema = getattr(program, "cost_schema", None)
+    extras=(getattr(program,'handlers',()),program.target_schema,cost_schema)
     if _contains_life_query(extras):raise ValueError('Public per-player life quantity cannot be a price, catalog or target descriptor')
     if not _contains_life_query(program.effects):return ()
     effect = program.effects[0] if len(program.effects) == 1 else None
@@ -71,6 +99,12 @@ def per_player_query_life_program_dependencies(program):
         if ((program.event, program.active_zone) != ('creature.attacks', 'battlefield')
                 or program.event_condition != {'field': 'card', 'op': 'eq', 'value': '$source.ref'}):
             raise ValueError('Opponent subtype absence requires its normalized source attack')
+    elif (program.event, program.active_zone) == ("activate", "battlefield"):
+        if version != 1 or not _plain_tap_life_loss_activation_is_closed(program):
+            raise ValueError("Public per-player life loss requires its original untargeted plain tap activation")
+        # The catalog and printed price are closed above. Check the independent
+        # result through the same contract used by a spell or entry instruction.
+        cost_schema = None
     elif not ((program.event=='resolve' and program.active_zone=='stack' and str(program.ability_id).startswith('spell:'))
             or (program.event=='permanent.enter.self' and program.active_zone=='battlefield')):
         raise ValueError('Public per-player life loss requires its ordinary spell or self-entry frame')
@@ -84,7 +118,7 @@ def per_player_query_life_program_dependencies(program):
         )
     else:
         required=per_player_query_life_node_capabilities(effects=program.effects,target_schema=program.target_schema,
-            cost_schema=getattr(program,'cost_schema',None))
+            cost_schema=cost_schema)
     if not required:raise ValueError('Per-player life loss requires one complete independent quantity and result')
     if history:
         return tuple(sorted({*required, 'trigger.placement.apnap'}))

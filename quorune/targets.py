@@ -352,6 +352,7 @@ _TARGET_GROUP_FIELDS = frozenset(
         "owner",
         "owner_relation",
         "player_relation",
+        "exclude_player_seat",
         "attacking",
         "blocking",
         "combat_state",
@@ -437,6 +438,7 @@ class TargetGroup:
     owner_relation: str = "any"
     owner_seat: str | None = None
     player_relation: str = "any"
+    exclude_player_seat: str | None = None
     attacking: bool | None = None
     blocking: bool | None = None
     combat_state: str | None = None
@@ -473,6 +475,12 @@ class TargetGroup:
     graveyard_from_battlefield_this_turn: bool = False
 
     def __post_init__(self) -> None:
+        if self.exclude_player_seat is not None and (
+            type(self.exclude_player_seat) is not str or not self.exclude_player_seat
+            or self.zones != ("player",) or self.categories != ("player",)
+            or self.player_relation != "any" or self.min_targets != 1 or self.max_targets != 1
+        ):
+            raise ValueError("One player target may exclude one exact event seat")
         if self.owner_seat is not None and (
             type(self.owner_seat) is not str or not self.owner_seat or self.owner_seat.strip() != self.owner_seat
             or self.owner_seat.startswith('$') and self.owner_seat != '$context.target'
@@ -697,6 +705,7 @@ class TargetGroup:
             "owner_relation": owner,
             "owner_seat": raw.get("owner_seat"),
             "player_relation": player_relation,
+            "exclude_player_seat": raw.get("exclude_player_seat"),
             **_target_boolean_fields(raw),
             "combat_state": _target_combat_state(raw),
             "source_exclusion": bool(raw.get("source_exclusion", False)),

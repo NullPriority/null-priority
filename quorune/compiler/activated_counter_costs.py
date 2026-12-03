@@ -14,6 +14,8 @@ from ..rules.selected_counter_costs import (
     SELECTED_PLUS_COUNTER_COST_KIND,
     SELECTED_PERMANENT_COUNTER_COST_KIND,
     blight_activation_cost_is_closed,
+    creature_permanent_counter_predicate,
+    nonland_permanent_counter_predicate,
 )
 from ..rules.activation_counter_cost import SourceCounterRemovalCost
 
@@ -38,17 +40,26 @@ def fixed_selected_counter_activation(ability):
             or len(ability.uncompiled_costs) != 1):
         return ability
     clause = ' '.join(ability.uncompiled_costs[0].strip(' .').split())
+    predicate = None
     if re.fullmatch(r'Remove (?:a|one|1) \+1/\+1 counter from a creature you control', clause, re.I):
         kind = SELECTED_PLUS_COUNTER_COST_KIND
     elif re.fullmatch(r'Remove (?:two|2) \+1/\+1 counters from among creatures you control', clause, re.I):
         kind = DISTRIBUTED_PLUS_COUNTER_COST_KIND
     elif (ability.tap_source and not any(ability.mana.values())
-          and re.fullmatch(r'Remove a counter from a permanent you control', clause, re.I)):
+          and (match := re.fullmatch(
+              r'Remove a counter from a (?P<subject>creature|(?:nonland )?permanent) you control', clause, re.I,
+          ))):
         kind = SELECTED_PERMANENT_COUNTER_COST_KIND
+        subject = match["subject"].casefold()
+        if subject == "nonland permanent":
+            predicate = nonland_permanent_counter_predicate()
+        elif subject == "creature":
+            predicate = creature_permanent_counter_predicate()
     else:
         return ability
     choice = CostChoice(kind=kind, count=1, zone='battlefield',
-        card_type='permanent' if kind == SELECTED_PERMANENT_COUNTER_COST_KIND else 'creature')
+        card_type='permanent' if kind == SELECTED_PERMANENT_COUNTER_COST_KIND else 'creature',
+        predicate=predicate)
     return replace(ability, choices=(choice,), uncompiled_costs=())
 
 

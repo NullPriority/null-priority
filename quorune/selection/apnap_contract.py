@@ -374,7 +374,23 @@ def caster_discard_player_for_choice(host, effect, continuation):
         raise GameRuleError(str(exc)) from exc
 
 
+def original_caster_discard_player_for_choice(host, effect, continuation):
+    from ..rules.original_caster_discard import bound_original_caster_discard_player
+
+    ref = continuation.get("stack_ref")
+    item = next((candidate for candidate in host.state.stack if candidate.ref == ref), None)
+    try:
+        return bound_original_caster_discard_player(host, item, effect)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def validate_apnap_choice_effect(host, effect, continuation):
+    from ..rules.original_caster_discard import uses_original_caster_discard
+
+    if uses_original_caster_discard(effect):
+        original_caster_discard_player_for_choice(host, effect, continuation)
+        return
     from ..rules.ordered_opponent_creature_sacrifice import ordered_opponent_sacrifice_commit_fields, uses_ordered_opponent_sacrifice
 
     if uses_ordered_opponent_sacrifice(effect):
@@ -505,14 +521,31 @@ def _validate_apnap_choice_contract(host, effect, continuation):
     hand_top = is_affected_hand_top_choice(effect)
     if hand_top and effect.get("predicate") is None:
         raise GameRuleError("Hand ordering requires a private own-hand predicate")
+    from ..apnap_object_payment import uses_counted_decline_loss
+
+    counted_decline = uses_counted_decline_loss(effect)
     try:
-        optional_payment = bool(apnap_object_payment_dependencies(effect))
-    except ValueError as exc:
+        if counted_decline:
+            _validate_counted_decline_choice(host, effect, continuation)
+        optional_payment = counted_decline or bool(apnap_object_payment_dependencies(effect))
+    except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
     if effect.get("predicate") is not None:
         _validate_apnap_predicate_choice(
             host, effect, continuation, hand_top=hand_top, optional_payment=optional_payment,
         )
+
+
+def _validate_counted_decline_choice(host, effect, continuation):
+    from ..apnap_object_payment import validate_counted_decline_sacrifice_effect
+    from ..rules.affected_player_sacrifice_capability_shapes import require_counted_decline_program
+
+    stack_ref = continuation.get("stack_ref")
+    item = next((row for row in host.state.stack if row.ref == stack_ref), None)
+    program = require_counted_decline_program(host, item)
+    offered = validate_counted_decline_sacrifice_effect(effect, actor=item.controller)
+    if offered != validate_counted_decline_sacrifice_effect(program.effects[0]):
+        raise ValueError("Counted APNAP payment changed the original result")
 
 
 def _validate_apnap_predicate_choice(host, effect, continuation, *, hand_top, optional_payment):

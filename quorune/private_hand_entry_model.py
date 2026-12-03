@@ -15,6 +15,10 @@ PRIVATE_HAND_SEVEN_PERMANENTS_VERSION = 3
 PRIVATE_HAND_COLLECTION_OPERATION = "put_cards_from_hand"
 SELECTED_HAND_ENTRY_OPERATION = "move_selected_hand_cards"
 PRIVATE_HAND_COLLECTION_MECHANICS = ("fixed-private-hand-entry", "fixed-public-zone-move")
+ANNOUNCED_LAND_ENTRY_VERSION = 4
+ANNOUNCED_LAND_ENTRY_CAPABILITY = "zone.move.announced_land_collection"
+ANNOUNCED_LAND_ENTRY_ZONES = ("hand", "graveyard")
+ANNOUNCED_LAND_ENTRY_QUERY = ObjectQuerySpec(zones=ANNOUNCED_LAND_ENTRY_ZONES, types_all=("land",))
 
 
 def private_hand_collection_query(subject: str) -> ObjectQuerySpec | None:
@@ -81,8 +85,79 @@ class PrivateHandCollectionSpec:
                    one_of_each=value["schema_version"] == 2)
 
 
-def decode_private_hand_collection(effect: Mapping[str, Any], *, actor: str = "$controller"):
+@dataclass(frozen=True, slots=True)
+class AnnouncedLandEntryCollection:
+    maximum: int
+
+    def __post_init__(self) -> None:
+        if type(self.maximum) is not int or self.maximum < 0:
+            raise ValueError("Announced land entry requires its locked nonnegative maximum")
+
+    @property
+    def query(self) -> ObjectQuerySpec:
+        return ANNOUNCED_LAND_ENTRY_QUERY
+
+    @property
+    def tapped(self) -> bool:
+        return True
+
+    def card_type_limits(self, rows):
+        return ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**announced_land_entry_selection(), "maximum": self.maximum}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> AnnouncedLandEntryCollection:
+        if not isinstance(value, Mapping):
+            raise ValueError("Announced land entry requires its complete owned land selection")
+        spec = cls(value.get("maximum"))
+        validate_announced_land_entry_selection(value, maximum=spec.maximum)
+        return spec
+
+
+def announced_land_entry_selection() -> dict[str, Any]:
+    from .query_effect_amount_model import CastXAmountSpec
+
+    return {"schema_version": ANNOUNCED_LAND_ENTRY_VERSION, "query": ANNOUNCED_LAND_ENTRY_QUERY.canonical_dict(),
+            "maximum": CastXAmountSpec().to_dict(), "tapped": True}
+
+
+def validate_announced_land_entry_selection(value, *, maximum):
+    from .replacement.immutable import FrozenMap
+
+    expected = {**announced_land_entry_selection(), "maximum": maximum}
+    if (not isinstance(value, Mapping) or type(value.get("schema_version")) is not int
+            or value.get("tapped") is not True or FrozenMap(value) != FrozenMap(expected)
+            or ObjectQuerySpec.from_dict(value["query"]) != ANNOUNCED_LAND_ENTRY_QUERY):
+        raise ValueError("Announced land entry requires its complete owned land selection")
+
+
+def uses_announced_land_entry_collection(effect) -> bool:
+    if not isinstance(effect, Mapping) or effect.get("op") not in (
+        PRIVATE_HAND_COLLECTION_OPERATION, SELECTED_HAND_ENTRY_OPERATION,
+    ):
+        return False
+    selection = effect.get("selection")
+    return isinstance(selection, Mapping) and selection.get("schema_version") == ANNOUNCED_LAND_ENTRY_VERSION
+
+
+def collection_selection_from_dict(value):
+    if isinstance(value, Mapping) and value.get("schema_version") == ANNOUNCED_LAND_ENTRY_VERSION:
+        return AnnouncedLandEntryCollection.from_dict(value)
+    return PrivateHandCollectionSpec.from_dict(value)
+
+
+def entry_collection_matches(row, spec):
+    from .object_query import object_matches_query
+
+    return (not isinstance(spec, AnnouncedLandEntryCollection) or row.physical_card) and object_matches_query(row, spec.query)
+
+
+def decode_private_hand_collection(effect: Mapping[str, Any], *, actor: str = "$controller", allow_announced=False):
     if (not isinstance(effect, Mapping) or set(effect) != {"op", "player", "selection"}
             or effect["op"] != PRIVATE_HAND_COLLECTION_OPERATION or effect["player"] != actor):
         raise ValueError("Private hand collection effect is malformed")
+    if allow_announced:
+        return collection_selection_from_dict(effect["selection"])
     return PrivateHandCollectionSpec.from_dict(effect["selection"])

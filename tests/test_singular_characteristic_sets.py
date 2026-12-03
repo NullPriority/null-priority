@@ -194,3 +194,82 @@ class SingularCharacteristicNativeTests(InheritedNativeFixture,unittest.TestCase
         self.assertNotIn('trample',session.engine._combat_keywords(session.state.cards[opposing.object_id]))
         self.assertTrue(any(item.card_object_id==arcane.object_id for item in session.state.stack))
         self.assertIsNone(self.resolve(session)); self.finish(session,private)
+
+
+class SingularNonSubtypeCountNativeTests(InheritedNativeFixture, unittest.TestCase):
+    spell_text = (
+        "Each non-Elf creature gets -X/-X until end of turn, "
+        "where X is the number of Elves you control."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from uuid import NAMESPACE_URL, uuid5
+
+        def card(name, line, text="", **fields):
+            return {
+                "oracle_id": str(uuid5(NAMESPACE_URL, f"test:quorune:silt-field:{name}")),
+                "name": name, "type_line": line, "oracle_text": text,
+                "layout": "normal", "legalities": {"commander": "legal"},
+                "mana_cost": fields.pop("mana_cost", ""), "cmc": 0, "colors": [],
+                "color_identity": [], **fields,
+            }
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        source = directory / "silt-field-cards.json"
+        source.write_text(json.dumps({"schema_version": 1, "cards": [
+            card("Silt Guide", "Legendary Creature - Construct", power="1", toughness="5"),
+            card("Silt Stone", "Basic Land - Wastes", produced_mana=["C"]),
+            card("Silt Field", "Sorcery", cls.spell_text, mana_cost="{0}"),
+            card("Silt Guardian", "Creature - Ogre", power="4", toughness="5"),
+            card("Silt Gatherer", "Creature - Elf", power="4", toughness="5"),
+        ]}), encoding="utf-8")
+        database = directory / "silt-field.sqlite3"
+        build_fixture_database([source], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Silt field", [
+            DeckEntry("Silt Guide", 1, "commander"), DeckEntry("Silt Stone", 30),
+        ], ["Silt Guide"])
+
+    def test_singular_exclusion_matches_plural_query_and_preserves_fixed_denial(self):
+        from dataclasses import replace
+
+        record = self.db.lookup("Silt Field")
+        plural = self.spell_text.replace("Each non-Elf creature gets", "Non-Elf creatures get")
+        variants = [compile_oracle_card(replace(record, oracle_text=body), capability_registry=self.registry)
+                    for body in (self.spell_text, plural)]
+        self.assertTrue(all(ir.status == "exact" for ir in variants))
+        def without_declaration_identity(value):
+            if isinstance(value, dict):
+                return {key: without_declaration_identity(child)
+                        for key, child in value.items() if key != "binding_id"}
+            if isinstance(value, (tuple, list)):
+                return tuple(map(without_declaration_identity, value))
+            return value
+
+        self.assertEqual(*(without_declaration_identity(ir.faces[0].nodes[0].effects)
+                           for ir in variants))
+        invalid = replace(record, oracle_text=self.spell_text.replace("non-Elf", "non-Unrepresentedkin"))
+        self.assertNotEqual("exact", compile_oracle_card(invalid, capability_registry=self.registry).status)
+
+    def test_singular_exclusion_counts_current_control_and_keeps_affected_creatures_in_replay(self):
+        game = self.session(38236001)
+        spell = self.add(game.engine, "Silt Field", zone="hand")
+        own = self.add(game.engine, "Silt Guardian")
+        adversary = self.add(game.engine, "Silt Guardian", seat="B", ref="silt-foreign-ogre")
+        first = self.add(game.engine, "Silt Gatherer", ref="silt-first-elf")
+        second = self.add(game.engine, "Silt Gatherer", ref="silt-second-elf")
+        foreign = self.add(game.engine, "Silt Gatherer", seat="C", ref="silt-foreign-elf")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for card, stats in ((own, (2, 3)), (adversary, (2, 3)), (first, (4, 5)),
+                            (second, (4, 5)), (foreign, (4, 5))):
+            self.assertEqual(stats, tuple(game.engine._numeric_stat(card.object_id, stat)
+                                          for stat in ("power", "toughness")))
+        self.replay(game, load=True)

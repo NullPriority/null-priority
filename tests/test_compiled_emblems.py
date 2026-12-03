@@ -662,3 +662,206 @@ class TezzeretArtifactResultTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertIn("flying", game.engine._combat_keywords(current))
                     self.assertNotIn("robot", game.engine._effective_type_parts(current)[1])
                 self.replay(game, load=True)
+
+
+class RecoveryHandLimitEmblemTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 113.7a, 306.5d, 514.1, 608.2c, and 903.9b."""
+
+    SOURCE = "Bracken Channelkeeper"
+    ORACLE_ID = "bb95ab8c-a378-4b94-b356-5b1ab84756e9"
+    COST = "{2}{G}{W}"
+    RECOVERY = "Return to your hand all permanent cards in your graveyard."
+    EMBLEM = 'You get an emblem with "You have no maximum hand size."'
+    BODY = f"−5: {RECOVERY} {EMBLEM}"
+    CAP = "object.emblem.recovery_and_no_maximum_hand_size"
+    PROFILE = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        scratch = Path(cls.temporary.name)
+        fixture = scratch / "channelkeeper-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"}, "mana_cost": "{0}", "cmc": 0}
+        cards = [
+            {"name": cls.SOURCE, "oracle_id": cls.ORACLE_ID, "mana_cost": cls.COST, "cmc": 4,
+             "type_line": "Legendary Planeswalker", "loyalty": "5", "oracle_text": cls.BODY,
+             "colors": ["G", "W"], "color_identity": ["G", "W"]},
+            {"name": "Cattail Carver", "oracle_id": "9f93b94f-1270-4927-84eb-07b1a0d611f1",
+             "type_line": "Artifact Creature", "power": "1", "toughness": "4"},
+            {"name": "Quarry Errand", "oracle_id": "fc72c6b0-811d-4156-80e2-3c7ac8cb3bff",
+             "type_line": "Sorcery", "oracle_text": "Draw three cards."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [defaults | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        database = scratch / "channelkeeper.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Channelkeeper contract", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_ordered_permanent_recovery_and_emblem_require_exact_source_and_order(self):
+        from quorune.carddb import CardRecord
+        from quorune.emblem_program_model import EMBLEM_PROGRAM_CAPABILITY
+
+        source = CardRecord(oracle_id=self.ORACLE_ID, name=self.SOURCE, mana_cost=self.COST, mana_value=4,
+                            type_line="Legendary Planeswalker", oracle_text=self.BODY, power=None, toughness=None,
+                            loyalty="5", defense=None, colors=("G", "W"), color_identity=("G", "W"), keywords=(),
+                            produced_mana=(), layout="normal", released_at=None,
+                            legalities={"commander": "legal"}, faces=(), raw={})
+        settings = {"capability_registry": self.registry, "capability_profile": self.PROFILE}
+        ir = compile_oracle_card(source, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        parent, child = ir.faces[0].nodes
+        self.assertEqual(self.BODY, self.BODY[parent.span.start:parent.span.end])
+        self.assertIsNone(parent.target_schema)
+        self.assertEqual(-5, parent.cost["loyalty_delta"])
+        self.assertEqual(("move_public_zone_set", "create_compiled_emblem"), tuple(effect["op"] for effect in parent.effects))
+        self.assertEqual(("command", "characteristics.evaluate"), (child.active_zone, child.event))
+        self.assertIn(self.CAP, parent.capability_dependencies)
+        self.assertIn(self.CAP, child.capability_dependencies)
+        for body in (f"−5: {self.EMBLEM} {self.RECOVERY}", self.BODY.replace("permanent cards", "creature cards"),
+                     self.BODY + " Rewrite all graveyards."):
+            with self.subTest(body=body):
+                variant = compile_oracle_card(replace(source, oracle_text=body), **settings)
+                self.assertFalse(any(self.CAP in node.capability_dependencies for node in variant.faces[0].nodes))
+        standalone = compile_oracle_card(replace(source, oracle_text='−5: You get an emblem with "Creatures you control get +1/+1."'), **settings)
+        self.assertEqual("exact", standalone.status, standalone.material_residuals)
+        old, _ = standalone.faces[0].nodes
+        self.assertIn(EMBLEM_PROGRAM_CAPABILITY, old.capability_dependencies)
+        self.assertNotIn(self.CAP, old.capability_dependencies)
+        self.assertEqual(("create_compiled_emblem",), tuple(effect["op"] for effect in old.effects))
+
+    def test_native_commander_replacement_precedes_emblem_and_only_owner_skips_cleanup(self):
+        from quorune.commander_zones import commit_commander_zone_choice_decline, pending_commander_zone_state_choices
+        from quorune.emblem_programs import command_emblem_programs
+        from quorune.maximum_hand_size import effective_maximum_hand_size
+
+        game = self.session(903204801)
+        source = self.add(game.engine, self.SOURCE)
+        source.counters["loyalty"] = 5
+        carver = self.add(game.engine, "Cattail Carver", zone="graveyard")
+        acres = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="channel-own-land")
+        instant_or_sorcery = self.add(game.engine, "Quarry Errand", zone="graveyard")
+        other_owner = self.add(game.engine, "Cattail Carver", seat="B", zone="graveyard", ref="channel-other-grave")
+        for n in range(2):
+            self.add(game.engine, "Generic Bound Plains", seat="B", zone="hand", ref=f"channel-b-private-{n}")
+        commander = game.state.cards[game.state.players["A"].zones["command"].pop()]
+        commander.zone = "graveyard"
+        game.state.players["A"].zones["graveyard"].append(commander.object_id)
+        decline, = pending_commander_zone_state_choices((commander,), active_seats=game.engine.active_seats,
+                                                        apnap_order=game.engine.apnap_order())
+        commit_commander_zone_choice_decline(commander, decline)
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+        offered, = [action for action in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    if action["id"].startswith(f"activate:{source.ref}:")]
+        result = game.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        waiting = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (waiting.kind, waiting.actors))
+        self.assertEqual(["graveyard"] * 4, [game.state.cards[card.object_id].zone
+                                            for card in (source, carver, acres, commander)])
+        self.assertFalse(any(card.object_kind == "emblem" for card in game.state.cards.values()))
+        self.assertEqual(7, effective_maximum_hand_size(game.engine, "A"))
+        option, = [row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                   if not row.get("decline")]
+        command = {"action_id": "choose", "replacement": option}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["hand"] * 3, [game.state.cards[card.object_id].zone for card in (source, carver, acres)])
+        self.assertEqual("command", game.state.cards[commander.object_id].zone)
+        self.assertEqual(["graveyard", "graveyard"], [game.state.cards[card.object_id].zone
+                                                     for card in (instant_or_sorcery, other_owner)])
+        recovery, = [event for event in game.state.events if event.code == "effect.public_zone_move_set"]
+        creation, = [event for event in game.state.events if event.code == "emblem.create"]
+        self.assertEqual({card.object_id for card in (source, carver, acres, commander)}, set(recovery.changed_objects))
+        self.assertLess(recovery.event_id, creation.event_id)
+        emblem, = [card for card in game.state.cards.values() if card.object_kind == "emblem"]
+        programs = command_emblem_programs(game.engine.semantics, emblem,
+                                           program_is_trusted=game.engine.semantic_program_is_current_trusted)
+        child, = programs
+        self.assertIn(self.CAP, child.capability_dependencies)
+        self.assertEqual(("A", "A", "command"), (emblem.owner, emblem.controller, emblem.zone))
+        self.assertEqual((None, 7, 7, 7), tuple(effective_maximum_hand_size(game.engine, seat) for seat in "ABCD"))
+
+        saved_hand = tuple(game.state.players["A"].zones["hand"])
+        self.assertGreater(len(saved_hand), 7)
+        self.until(game, lambda current: current.state.active_player == "B")
+        self.assertEqual(saved_hand, tuple(game.state.players["A"].zones["hand"]))
+        self.until(game, lambda current: current.state.pending_decision.kind == "cleanup.discard")
+        self.assertEqual(["pilot:B"], game.pending_principals())
+        cleanup = game.packet("pilot:B", full=True)["decision"]["ctx"]
+        self.assertEqual(len(game.state.players["B"].zones["hand"]) - 7, cleanup["count"])
+        self.assertGreater(cleanup["count"], 0)
+        self.assertIsNone(game.packet("pilot:A", full=True)["decision"])
+        discard = [row["id"] for row in cleanup["hand"][:cleanup["count"]]]
+        result = game.act("pilot:B", {"action_id": "discard", "cards": discard})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(7, len(game.state.players["B"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_command_cleanup_requires_current_owned_child_and_kills_lookup_omission(self):
+        from types import SimpleNamespace
+
+        from quorune import maximum_hand_size as owner
+        from quorune.ability_fragments import StaticComponentSpec
+        from quorune.emblem_program_model import EMBLEM_PROGRAM_ANNOTATION, compiled_emblem_runtime_dependencies
+
+        report, semantics = register_card(self.db, self.registry, self.SOURCE)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        parent, = [program for program in semantics.programs_for_oracle(self.ORACLE_ID) if program.event == "activate"]
+        child, = [program for program in semantics.programs_for_oracle(self.ORACLE_ID) if program.active_zone == "command"]
+        for changes in ({"active_zone": "command"}, {"effects": tuple(reversed(parent.effects))}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                compiled_emblem_runtime_dependencies(replace(parent, **changes))
+
+        def source(**overrides):
+            fields = {"object_kind": "emblem", "zone": "command", "owner": "A", "controller": "A",
+                      "phased_out": False, "zone_timestamp": 20,
+                      "annotations": {EMBLEM_PROGRAM_ANNOTATION: thaw_value(parent.effects[1]["emblem"])}}
+            return SimpleNamespace(**(fields | overrides))
+
+        command = source()
+        state = SimpleNamespace(continuous_effects=(), cards={"command": command},
+                                players={seat: SimpleNamespace(max_hand_size=7) for seat in "AB"})
+        finite = SimpleNamespace(zone="battlefield", object_kind="card", owner="A", controller="A", phased_out=False,
+                                 zone_timestamp=10, annotations={})
+        finite_program = SimpleNamespace(handlers=(owner.fixed_hand_size_setting_descriptor(owner.FixedHandSizeSettingSpec(4)),))
+        host = SimpleNamespace(state=state, semantics={child.key: child, "finite-limit": finite_program},
+                               _effective_ability_fragments=lambda row: (StaticComponentSpec("finite-limit"),) if row is finite else (),
+                               semantic_program_is_current_trusted=lambda program: program in (child, finite_program))
+        self.assertIsNone(owner.effective_maximum_hand_size(host, "A"))
+        self.assertEqual(7, owner.effective_maximum_hand_size(host, "B"))
+        with patch.object(owner, "_command_emblem_no_maximum", return_value=None):
+            self.assertEqual(7, owner.effective_maximum_hand_size(host, "A"))
+
+        state.cards["finite"] = finite
+        self.assertIsNone(owner.effective_maximum_hand_size(host, "A"))
+        finite.zone_timestamp = 30
+        self.assertEqual(4, owner.effective_maximum_hand_size(host, "A"))
+        del state.cards["finite"]
+        for fields in ({"object_kind": "card"}, {"zone": "battlefield"}, {"controller": "B"},
+                       {"owner": "B", "controller": "B"}, {"phased_out": True}, {"annotations": {}},
+                       {"annotations": {EMBLEM_PROGRAM_ANNOTATION: {"schema_version": 1}}}):
+            with self.subTest(fields=fields):
+                state.cards["command"] = source(**fields)
+                self.assertEqual(7, owner.effective_maximum_hand_size(host, "A"))
+        state.cards["command"] = command
+        host.semantic_program_is_current_trusted = lambda _: False
+        self.assertEqual(7, owner.effective_maximum_hand_size(host, "A"))
+        foreign_scope = replace(child, handlers=(owner.no_maximum_hand_size_handler_descriptor(
+            owner.NoMaximumHandSizeSpec(schema_version=2, player_scope="all_players")),))
+        host.semantics[child.key] = foreign_scope
+        host.semantic_program_is_current_trusted = lambda program: program is foreign_scope
+        self.assertEqual(7, owner.effective_maximum_hand_size(host, "A"))

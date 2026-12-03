@@ -10,7 +10,9 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.hand_inspection_templates import (
     FIXED_HAND_INSPECTION_CAPABILITY,
     FIXED_HAND_INSPECTION_MECHANIC,
@@ -28,6 +30,7 @@ from quorune.record import (
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     capability_dependencies_for_node,
+    load_default_capability_registry,
 )
 from quorune.rules.hand_inspection_capability_shapes import (
     fixed_hand_inspection_node_capabilities,
@@ -874,6 +877,198 @@ class NonlandPermanentHandActionTests(unittest.TestCase):
         self.assertEqual('hand',engine.state.cards[artifact_land.object_id].zone)
         self.assertEqual('graveyard',engine.state.cards[spell.object_id].zone)
         self.replay(session)
+
+
+class RandomTargetHandObservationTests(InheritedNativeFixture, unittest.TestCase):
+    instrument = "Tideglass Survey Lens"
+    cost = "{1}, {T}, Sacrifice this artifact"
+    observation = "Look at one random card from target player's hand."
+    draw = "Draw a card at the beginning of the next turn's upkeep."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+
+        def synthetic_card(identifier, name, type_line, text="", mana="{1}", stats=None, land=False):
+            return {
+                "oracle_id": f"d083dd00-ddc7-436e-ba97-{identifier:012d}",
+                "name": name, "type_line": type_line, "oracle_text": text, "mana_cost": mana,
+                "cmc": int(bool(mana)), "power": stats[0] if stats else None,
+                "toughness": stats[1] if stats else None, "colors": [], "color_identity": ["W"] if land else [],
+                "produced_mana": ["W"] if land else [], "keywords": [], "layout": "normal",
+                "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            }
+
+        cards = [
+            synthetic_card(1, "Tidelock Keeper", "Legendary Creature — Nomad", stats=("1", "8")),
+            synthetic_card(2, "Halcyon Shelf", "Basic Land — Plains", "({T}: Add {W}.)", "", land=True),
+            synthetic_card(3, cls.instrument, "Artifact", f"{cls.cost}: {cls.observation} {cls.draw}"),
+            synthetic_card(4, "Basin Reed", "Creature — Plant", stats=("1", "3")),
+            synthetic_card(5, "Sandbar Beacon", "Artifact"),
+            synthetic_card(6, "Tideberry Envoy", "Creature — Scout", stats=("1", "4")),
+            synthetic_card(7, "Windtable Compass", "Artifact"),
+        ]
+        fixture = folder / "original-tideglass-objects.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "source": "Original tideglass test objects",
+                                      "fixture_kind": "public_exact-list_card_data", "cards": cards, "rulings": []},
+                                     ensure_ascii=False), encoding="utf-8")
+        database = folder / "tideglass.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original tideglass deck", [DeckEntry("Tidelock Keeper", 1, "commander"),
+                                  DeckEntry("Halcyon Shelf", 30)], ["Tidelock Keeper"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def stage(self, seed, *, empty=False):
+        game = self.session(seed)
+        source = self.add(game.engine, self.instrument, ref="exact-paid-tideglass")
+        for object_id in tuple(game.state.players["B"].zones["hand"]):
+            game.engine.move_card(object_id, "outside", log=False, semantic_events=False)
+        hidden = [self.add(game.engine, name, seat="B", zone="hand", ref=f"tideglass-hidden-{index}")
+                  for index, name in enumerate(("Basin Reed", "Sandbar Beacon", "Tideberry Envoy"))] if not empty else []
+        other = self.add(game.engine, "Basin Reed", seat="C", zone="hand", ref="other-hand-control")
+        next_draw = self.add(game.engine, "Windtable Compass", zone="library", ref="private-upkeep-draw")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 3})
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        return game, source, hidden, other, next_draw
+
+    def activate(self, game, source):
+        before = authoritative_state_hash(game.state)
+        action, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                   if row["id"].startswith(f"activate:{source.ref}:"))
+        command = {"action_id": action["id"], "targets": ["B"], "pay": "auto"}
+        self.assertFalse(game.act("pilot:D", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        captured = game.state.cards[source.object_id].logical_object_id
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        item = game.state.stack[-1]
+        self.assertEqual((source.object_id, captured, ["B"]),
+                         (item.source_object_id, item.context["source_logical_object_id"], item.targets))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        return item.ref
+
+    def assert_next_global_upkeep(self, game, drawn):
+        before = len(game.state.players["A"].zones["hand"])
+        original_turn = game.state.turn_sequence
+        delay, = (item for item in game.state.delayed_triggers if item.active)
+        self.assertEqual(("A", "upkeep", original_turn),
+                         (delay.controller, delay.condition["step"], delay.condition["next_turn_after_sequence"]))
+        game = self.replay(game, load=True)
+        self.until(game, lambda s: s.state.step == "upkeep" and s.state.turn_sequence > original_turn
+                   and bool(s.state.stack))
+        self.assertEqual(("B", original_turn + 1), (game.state.active_player, game.state.turn_sequence))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual("hand", game.state.cards[drawn.object_id].zone)
+        self.assertFalse(any(item.active for item in game.state.delayed_triggers))
+        self.replay(game, load=True)
+
+    def test_random_hand_activation_closes_exact_pair_and_detects_dependency_withdrawal(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.target_random_hand_observation import CAPABILITY, composition, player_target_schema
+
+        row = self.db.lookup(self.instrument)
+        game, source, *_ = self.stage(2244101)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertEqual(list(composition()), thaw_value(program.effects))
+        self.assertEqual(player_target_schema(), thaw_value(program.target_schema))
+        rest = tuple(value for value in program.capability_dependencies if value != CAPABILITY)
+        altered = replace(program, capability_dependencies=rest,
+                          capability_closure=self.registry.closure(rest, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(altered, capability_registry=self.registry,
+                                                       profile="commander_review")["strict"])
+        for text in (
+            f"{self.cost}: {self.observation.replace('one random', 'two random')} {self.draw}",
+            f"{{T}}: {self.observation} {self.draw}",
+            f"{self.cost}: {self.observation} {self.draw.replace('the next turn', 'your next turn')}",
+        ):
+            report = compile_oracle_card(replace(row, oracle_text=text), capability_registry=self.registry,
+                                         capability_profile="commander_review")
+            self.assertNotIn(CAPABILITY, {owner for face in report.faces for node in face.nodes
+                                          for owner in node.capability_dependencies})
+
+    def test_paid_source_private_replay_samples_one_current_target_and_global_upkeep_draw(self):
+        import random
+
+        seed = 2244102
+        game, source, hidden, other, drawn = self.stage(seed)
+        original_reveal = {card.object_id: tuple(card.revealed_to) for card in hidden}
+        stack_ref = self.activate(game, source)
+        ordered = sorted(hidden, key=lambda item: item.object_id)
+        selected, = random.Random(f"{seed}|{stack_ref}|0|private-random-hand-observation|B").sample(ordered, 1)
+        self.assertIsNone(self.resolve(game))
+        memberships = [obj for obj in hidden if "A" in game.state.cards[obj.object_id].known_to]
+        self.assertEqual([selected.object_id], [obj.object_id for obj in memberships])
+        self.assertNotIn("A", game.state.cards[other.object_id].known_to)
+        for card in hidden:
+            self.assertEqual(original_reveal[card.object_id], tuple(game.state.cards[card.object_id].revealed_to))
+        look, = (event for event in game.state.events if event.code == "hand.look")
+        self.assertEqual(("B", [selected.ref]), (look.details["player"], look.details["objects"]))
+        projector = StateProjector(self.db, game.state)
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            page = projector.event_page(principal, limit=200)["events"]
+            self.assertFalse(any(row["code"] == "hand.look" for row in page))
+        for principal in ("pilot:C", "pilot:D", "spectator"):
+            projected = json.dumps(projector._snapshot(principal), sort_keys=True)
+            for card in hidden:
+                self.assertNotIn(card.ref, projected)
+        visible = json.dumps(projector._snapshot("pilot:A"), sort_keys=True)
+        self.assertIn(selected.ref, visible)
+        for card in hidden:
+            if card.object_id != selected.object_id:
+                self.assertNotIn(card.ref, visible)
+        self.assert_next_global_upkeep(game, drawn)
+
+    def test_empty_legal_hand_skips_sampling_and_still_draws_at_next_global_upkeep(self):
+        game, source, hidden, _, drawn = self.stage(2244103, empty=True)
+        self.assertFalse(hidden)
+        self.activate(game, source)
+        with patch("quorune.rules.random_selection.sample_identity_rows",
+                   side_effect=AssertionError("Empty hands cannot invoke sampling")):
+            self.assertIsNone(self.resolve(game))
+        self.assertFalse(any(event.code == "hand.look" for event in game.state.events))
+        self.assert_next_global_upkeep(game, drawn)
+
+    def test_player_departure_invalidates_whole_paid_activation_without_sampling(self):
+        game, source, _, _, _ = self.stage(2244104)
+        stack_ref = self.activate(game, source)
+        self.priority(game, "B")
+        result = game.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.assertTrue(result.ok, result.summary)
+        with patch("quorune.rules.random_selection.sample_identity_rows",
+                   side_effect=AssertionError("An invalid target cannot invoke sampling")):
+            self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.players["B"].in_game)
+        self.assertFalse(game.state.delayed_triggers)
+        self.assertFalse(any(event.code == "hand.look" for event in game.state.events))
+        self.assertTrue(any(event.code == "stack.counter" and event.details.get("stack") == stack_ref
+                            for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_broadening_private_observation_to_full_hand_is_detected(self):
+        from quorune.effect_runtime import hand_inspection
+
+        ordinary = hand_inspection._publish_hand_inspection
+
+        def broaden(host, intent, cards, *, random_card=False):
+            if random_card:
+                cards = tuple(host.state.cards[object_id] for object_id in host.state.players[intent.player].zones["hand"])
+                intent = replace(intent, refs=tuple(card.ref for card in cards))
+            return ordinary(host, intent, cards, random_card=random_card)
+
+        with patch.object(hand_inspection, "_publish_hand_inspection", side_effect=broaden):
+            with self.assertRaises(AssertionError):
+                self.test_paid_source_private_replay_samples_one_current_target_and_global_upkeep_draw()
 
 
 if __name__ == "__main__":

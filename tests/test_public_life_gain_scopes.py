@@ -72,6 +72,38 @@ class PublicLifeGainModelTests(unittest.TestCase):
             self.assertEqual(expected,[host.state.players[p].life for p in 'ABCD'])
             self.assertEqual(['A','B','C'] if scope=='all_active_players' else ['A','C'],[ctx['player'] for event,ctx,_ in host.semantic_events if event=='life.gained'])
 
+    def test_public_gain_admits_only_a_closed_received_damage_amount(self):
+        from quorune.received_damage_model import RECEIVED_COMBAT_DAMAGE_EVENT, RECEIVED_DAMAGE_CAPABILITY
+        from quorune.scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec
+
+        amount = ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict()
+        effect = {**self.effect(), "delta": amount}
+        frame = {
+            "event": RECEIVED_COMBAT_DAMAGE_EVENT,
+            "active_zone": "battlefield",
+            "ability_id": "trigger:synthetic",
+            "target_schema": None,
+            "cost_schema": None,
+            "handlers": (),
+            "effects": (effect,),
+        }
+        self.assertEqual(
+            {CAPABILITY, "life.change.effect", SCALAR_AMOUNT_CAPABILITY,
+             RECEIVED_DAMAGE_CAPABILITY, "trigger.event.normalized_damage"},
+            set(public_life_gain_runtime_dependencies(SimpleNamespace(**frame))),
+        )
+        for change in (
+            {"target_schema": {"count": 1}},
+            {"event": "life.gained"},
+            {"effects": ({**effect, "players": ["B"]},)},
+            {"effects": ({**effect, "player": "$target.0"},)},
+            {"effects": ({**effect, "delta": {**amount, "coefficient": 2}},)},
+            {"effects": ({**effect, "delta": {**amount, "binding_id": "other"}},)},
+            {"effects": (effect, self.effect())},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                public_life_gain_runtime_dependencies(SimpleNamespace(**{**frame, **change}))
+
 
 class PublicLifeGainCompilerTests(unittest.TestCase):
     @classmethod
@@ -82,7 +114,7 @@ class PublicLifeGainCompilerTests(unittest.TestCase):
             path=Path(d)/'life.sqlite3';build_fixture_database([FIXTURE],path)
             with CardDatabase(path) as db:
                 semantics=SemanticRegistry()
-                for name in (*CANDIDATES,'Aria of Flame','Putrid Warrior','Grollub','Fiery Justice','Grove of the Burnwillows'):
+                for name in (*CANDIDATES,'Aria of Flame','Putrid Warrior','Fiery Justice','Grove of the Burnwillows'):
                     card=db.lookup(name,fuzzy=False)
                     register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=self.registry,capability_profile='commander_review',promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                     program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=self.registry,capability_profile='commander_review')

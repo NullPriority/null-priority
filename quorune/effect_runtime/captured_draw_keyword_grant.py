@@ -12,6 +12,7 @@ from ..rules.captured_counter_keyword_grant import (
     CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION, resolving_legendary_counter_keyword,
 )
 from ..rules.captured_draw_keyword_grant import CAPTURED_DRAW_KEYWORD_GRANT_FIELD, decode_retained_keyword_grant
+from ..rules.captured_creature_counter_keyword import VERSION as CAPTURED_FIXED_SET_VERSION, resolving_keyword
 
 
 def apply_captured_draw_keyword_grant(host, effect, *, actor, reason):
@@ -29,6 +30,10 @@ def apply_captured_draw_keyword_grant(host, effect, *, actor, reason):
             version = CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION
         kinds = {"triggered_ability", "triggered_ability_copy"} if counter else {"spell", "spell_copy"}
         next_turn, expiry = None, "until end of turn"
+    if counter and isinstance(payload, Mapping) and payload.get("schema_version") == CAPTURED_FIXED_SET_VERSION:
+        version = CAPTURED_FIXED_SET_VERSION
+        kinds = {"spell", "spell_copy", "triggered_ability", "triggered_ability_copy",
+                 "activated_ability", "activated_ability_copy"}
     try:
         subjects = decode_retained_keyword_grant(effect, player=actor, field=field, version=version)
         source = ResolutionEffectSource.from_effect(effect)
@@ -38,6 +43,8 @@ def apply_captured_draw_keyword_grant(host, effect, *, actor, reason):
             raise ValueError("Retained keyword grant requires its original resolving stack object")
         if version == CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION:
             keyword = resolving_legendary_counter_keyword(host, item)
+        if version == CAPTURED_FIXED_SET_VERSION:
+            keyword = resolving_keyword(host, item)
         targets = tuple(
             card for subject in subjects
             if (card := host.state.cards.get(subject.object_id)) is not None

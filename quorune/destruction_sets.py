@@ -22,7 +22,10 @@ from .rules.committed_quantity_followups import CommittedQuantityFollowup
 from .rules.destruction_result_model import DestructionFollowup, owned_creature_return_from_committed_batch
 from .rules.target_player_destruction_death_tokens import tokens_after_target_player_creature_deaths
 from .object_query import ObjectQueryResult
-from .rules.qualified_destruction import RelativePowerDestructionSetSpec, select_relative_power_destruction_rows
+from .rules.qualified_destruction import (
+    RelativePowerDestructionSetSpec, SameNameAnchoredDestructionSetSpec,
+    select_relative_power_destruction_rows, select_same_name_anchored_destruction_rows,
+)
 from .util import stable_json
 
 _REASON_FIELD = "reason"
@@ -120,6 +123,7 @@ class DestructionSetQuery(Protocol):
     def affected_permanent_active_seats(self) -> tuple[str, ...]: ...
 
     def affected_permanent_apnap_order(self) -> tuple[str, ...]: ...
+    def public_zone_move_rules_names(self, row: ObjectQueryResult) -> tuple[str, ...]: ...
 
     def affected_permanent_object_rows(
         self, actor: str
@@ -171,6 +175,8 @@ def snapshot_destruction_set(
         )
         if isinstance(spec, RelativePowerDestructionSetSpec):
             selected = select_relative_power_destruction_rows(selected, spec, actor=actor)
+        elif isinstance(spec, SameNameAnchoredDestructionSetSpec):
+            selected = select_same_name_anchored_destruction_rows(query, selected, spec, actor=actor)
         validate_created_token_exclusions(spec, excluded_created_tokens)
         if excluded_created_tokens:
             excluded = {(identity.object_id, identity.logical_object_id) for identity in excluded_created_tokens}
@@ -203,11 +209,11 @@ def _followup_after_destruction(followup, result, snapshot, counted, *, actor, s
     if followup.uses_target_player_death_tokens:
         count = _count_original_destructions(snapshot, result.died_object_ids)
         return tokens_after_target_player_creature_deaths(snapshot.spec, followup.effect, count)
-    if followup.uses_destroyed_controllers:
+    if followup.uses_destroyed_controllers or followup.uses_creature_controller_loss:
         destroyed = frozenset(result.destroyed_object_ids)
         return followup.from_committed_controllers(
-            permanent.controller for permanent in snapshot.permanents
-            if permanent.object_id in destroyed
+            (permanent.controller for permanent in snapshot.permanents if permanent.object_id in destroyed),
+            actor=actor, source_ref=source_ref,
         )
     if followup.uses_mana_allocation:
         return followup.mana_from_committed_count(
@@ -252,7 +258,8 @@ def resolve_destruction_set(
         if followup.uses_artifact_life:
             rows = host.affected_permanent_object_rows(actor)
         elif not (followup.uses_destroyed_controllers or followup.uses_mana_allocation
-                or followup.uses_target_player_death_tokens or followup.uses_sized_token or followup.uses_owned_return):
+                or followup.uses_target_player_death_tokens or followup.uses_sized_token or followup.uses_owned_return
+                or followup.uses_creature_controller_loss):
             rows = host.affected_permanent_object_rows(actor)
             count_snapshot = snapshot_destruction_set(host, actor=actor, spec=followup.scope, object_rows=rows)
             counted = frozenset(permanent.object_id for permanent in count_snapshot.permanents)

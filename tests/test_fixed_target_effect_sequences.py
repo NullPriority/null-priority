@@ -10,6 +10,7 @@ from unittest.mock import patch
 from common import DB_PATH, ROOT, change_permanent_counter, make_rules_fixture_session
 from common import add_fixture_permanent
 from common import load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
     FIXED_TARGET_CHARACTERISTIC_KEYWORDS,
@@ -21,6 +22,7 @@ from quorune.continuous_effect_model import ContinuousEffectDuration
 from quorune.continuous_effect_state import (
     expire_end_of_turn_continuous_effects,
 )
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.target_effect_corpus_assurance import (
     REJECTION_CATEGORIES,
     SEQUENCE_TEMPLATE_ID,
@@ -64,6 +66,143 @@ from scripts.build_test_database import build_fixture_database
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 SEQUENCE_CAPABILITY = "resolution.effect_sequence.fixed_target"
+
+_LANTERN_DREDGER_TEXT = (
+    "When this Spacecraft enters, destroy target noncreature permanent. "
+    "Then this Spacecraft deals 2 damage to each creature."
+)
+_LANTERN_DREDGER_ID = "00000000-0000-4000-8000-000000003147"
+
+
+class SpacecraftEntryDestructionDamageModelTests(unittest.TestCase):
+    def test_spacecraft_entry_destroy_then_source_damage_is_closed(self):
+        registry = load_default_capability_registry()
+        record = CardRecord(
+            oracle_id=_LANTERN_DREDGER_ID, name="Lantern Dredger", mana_cost="{4}", mana_value=4.0,
+            type_line="Artifact — Spacecraft", oracle_text=_LANTERN_DREDGER_TEXT,
+            power=None, toughness=None, loyalty=None, defense=None, colors=(), color_identity=(),
+            keywords=(), produced_mana=(), layout="normal", released_at="2025-01-01",
+            legalities={"commander": "legal"}, faces=(), raw={},
+        )
+
+        def compile_record(value):
+            return compile_oracle_card(value, capability_registry=registry, capability_profile="commander_review")
+
+        result = compile_record(record)
+        self.assertEqual("exact", result.status)
+        node, = result.faces[0].nodes
+        self.assertEqual(("permanent.enter.self", "battlefield"), (node.event, node.active_zone))
+        self.assertEqual(1, node.target_schema["count"])
+        self.assertEqual(("creature",), tuple(node.target_schema["types_none"]))
+        destroy, damage = node.effects
+        self.assertEqual(("destroy", "$target.0"), (destroy["op"], destroy["card"]))
+        self.assertEqual(("damage_fixed_set", "$source", 2), (damage["op"], damage["source"], damage["amount"]))
+
+        for candidate in (
+            replace(record, type_line="Artifact — Vehicle",
+                    oracle_text=record.oracle_text.replace("When this Spacecraft", "When this Vehicle", 1)),
+            replace(record, oracle_text=record.oracle_text.replace("enters,", "dies,")),
+            replace(record, oracle_text=record.oracle_text.replace("target noncreature permanent", "up to one target noncreature permanent")),
+            replace(record, oracle_text=record.oracle_text.replace("this Spacecraft deals", "a creature you control deals")),
+            replace(record, oracle_text=record.oracle_text.replace("each creature", "each attacking creature")),
+        ):
+            with self.subTest(candidate=candidate.oracle_text, type_line=candidate.type_line):
+                changed = compile_record(candidate)
+                self.assertFalse(any(row.exact and row.template_id == node.template_id for row in changed.faces[0].nodes))
+
+
+class SpacecraftEntryDestructionDamageNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        original = directory / "lantern-dredger-fixture.json"
+        cards = []
+        for number, title, type_line, mana, value, colors, text, power, toughness in (
+            (3147, "Lantern Dredger", "Artifact — Spacecraft", "{4}", 4, [], _LANTERN_DREDGER_TEXT, None, None),
+            (3148, "Wired Piling", "Artifact", "{1}", 1, [], "", None, None),
+            (3149, "Rillway Scavenger", "Creature — Bird", "{3}", 3, [], "", "3", "3"),
+            (3150, "Kilnside Season", "Instant", "{2}{R}", 3, ["R"], "Destroy target artifact.", None, None),
+        ):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{number:012d}", "name": title, "type_line": type_line,
+                "mana_cost": mana, "cmc": value, "colors": colors, "color_identity": colors,
+                "oracle_text": text, "power": power, "toughness": toughness, "layout": "normal",
+                "released_at": "2025-01-01", "legalities": {"commander": "legal"},
+            })
+        original.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = directory / "lantern-dredger.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", original], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Lantern dredger", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_spacecraft_entry_destroy_then_source_damage_replays(self):
+        for index, variant in enumerate(("source", "shield", "stale")):
+            with self.subTest(variant=variant):
+                game = self.session(314701 + index)
+                source = self.add(game.engine, "Lantern Dredger", zone="hand")
+                target = self.add(game.engine, "Wired Piling", seat="B", ref="dredger-target")
+                bystander = self.add(game.engine, "Wired Piling", seat="D", ref="dredger-bystander")
+                creatures = [
+                    self.add(game.engine, "Rillway Scavenger", seat=seat, ref=f"dredger-creature-{seat}")
+                    for seat in ("A", "C")
+                ]
+                response = self.add(game.engine, "Kilnside Season", zone="hand", seat="B")
+                self.assert_closed(game, source)
+                self.assert_closed(game, response)
+                if variant == "shield":
+                    target.counters["shield"] = 1
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 4})
+                game.state.players["B"].mana_pool.update({"C": 2, "R": 1})
+                self.checkpoint(game)
+
+                self.cast(game, "A", source)
+                self.resolve_top(game)
+                original_source = game.state.cards[source.object_id].logical_object_id
+                choice = game.state.pending_decision
+                self.assertEqual("semantic.target", choice.kind)
+                choose = {"action_id": "choose", "targets": [creatures[0].ref]}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", choose).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                selected = source if variant == "source" else target
+                self.target(game, "A", [selected.ref])
+                if variant == "stale":
+                    self.cast(game, "B", response, [target.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+                game = self.replay(game, load=True)
+                cursor = len(game.state.events)
+                self.assertIsNone(self.resolve(game))
+                events = game.state.events[cursor:]
+                live_target = game.state.cards[selected.object_id]
+                damage = [event for event in events if event.code == "effect.damage.fixed_set"]
+                if variant == "stale":
+                    self.assertEqual([], damage)
+                    self.assertFalse(any(event.code.startswith("permanent.destroy") for event in events))
+                    self.assertTrue(all(game.state.cards[card.object_id].marked_damage == 0 for card in creatures))
+                else:
+                    batch, = damage
+                    destruction_code = "permanent.destroyed" if variant == "source" else "permanent.destroy.replaced"
+                    destruction, = (event for event in events if event.code == destruction_code
+                                    and selected.object_id in event.changed_objects)
+                    self.assertLess(destruction.event_id, batch.event_id)
+                    self.assertEqual((2, 2), (batch.details["assigned_amount"], batch.details["recipient_count"]))
+                    self.assertEqual({(card.ref, 2, original_source) for card in creatures}, {
+                        (event["target"], event["amount"], event["source_logical_object_id"])
+                        for event in batch.details["damage_events"]
+                    })
+                    self.assertTrue(all(game.state.cards[card.object_id].marked_damage == 2 for card in creatures))
+                    self.assertEqual("graveyard" if variant == "source" else "battlefield", live_target.zone)
+                    if variant == "shield":
+                        self.assertEqual(0, live_target.counters.get("shield", 0))
+                self.assertEqual("battlefield", game.state.cards[bystander.object_id].zone)
+                self.assertEqual(0, game.state.cards[bystander.object_id].marked_damage)
+                self.replay(game, load=True)
 
 
 def focused_card_database(directory: str) -> CardDatabase:

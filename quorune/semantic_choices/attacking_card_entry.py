@@ -22,7 +22,7 @@ def prepare_attacking_card_entry_choice(effect, context):
     replacements = effect.get("_replacement_selections", ())
 
     def resolved_move(recipient):
-        return FrozenMap({**move, "attacking_entry": {"schema_version": 1, "recipient": recipient},
+        return FrozenMap({**move, "attacking_entry": {**move["attacking_entry"], "recipient": recipient},
             **({"_replacement_selections": replacements} if replacements else {})})
 
     destinations = legal_attacking_destinations(context.query, context.actor) if status == "attacking" else ()

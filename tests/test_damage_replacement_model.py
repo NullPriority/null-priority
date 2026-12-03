@@ -212,10 +212,13 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "prevention.damage.other_controlled_creature_counters.v1",
                 "prevention.damage.static-self-triggered-reflection.v1",
                 "prevention.damage.static-source-incarnation-counter.v1",
+                "replacement.damage.linked-creature-subtype.v1",
                 "replacement.damage.quantity.chosen-player.v3",
                 "replacement.damage.quantity.v1",
                 "replacement.damage.quantity.v2",
                 "replacement.damage.red-or-artifact-bonus.v1",
+                "replacement.damage.redirect-to-attachment.v1",
+                "replacement.damage.redirect-to-equipped-creature.v1",
                 "replacement.damage.redirect-to-source.v1",
             ],
             sorted(item["handler_id"] for item in inventory),
@@ -1069,6 +1072,52 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         }
         with self.assertRaisesRegex(SemanticNodeError, "kind is unsupported"):
             handler.validate(malformed)
+
+    def test_counter_damage_bonus_reads_only_its_active_source_and_scope(self):
+        from dataclasses import replace
+
+        from quorune.semantic_runtime.damage_replacements import source_counter_damage_bonus_descriptor
+
+        descriptor = source_counter_damage_bonus_descriptor("charge")
+        handler = DamageQuantityReplacementV2Handler()
+        context = DamageReplacementSourceContext(
+            source_ref="modifier", source_controller="A", source_counters={"charge": 3, "other": 7},
+        )
+        effect, = handler.lower(descriptor, context)
+        self.assertEqual((), handler.lower(descriptor, replace(context, source_counters={"other": 7})))
+        with self.assertRaises(SemanticNodeError):
+            handler.lower(descriptor, replace(context, source_counters=None))
+        with self.assertRaises(SemanticNodeError):
+            handler.lower(descriptor, replace(context, source_counters={"charge": True}))
+        circumstances = {
+            "source": "separate-damage-source", "source_controller": "A",
+            "target_controller": "B", "target_kind": "player", "amount": 2,
+        }
+        cases = (
+            ({}, 5),
+            ({"target_kind": "permanent"}, 5),
+            ({"source_controller": "B"}, 2),
+            ({"target_controller": "A"}, 2),
+            ({"amount": 0}, 0),
+        )
+        for change, amount in cases:
+            with self.subTest(change=change):
+                event = replacement_effects.ReplaceableEvent(
+                    event_id="damage:witness", kind="damage", affected_player="B",
+                    payload={**circumstances, **change},
+                )
+                selections = (effect.effect_id,) if amount == 5 else ()
+                resolved = resolve_replacements(event, (effect,), selections=selections)
+                self.assertEqual(amount, resolved.payload["amount"])
+        bad = {**descriptor, "condition": {**descriptor["condition"], "target_controller_relation": "any"}}
+        with self.assertRaises(SemanticNodeError):
+            handler.validate(bad)
+        modification = descriptor["modification"]
+        for change in ({"schema_version": True}, {"name": " Charge"}, {"extra": 1}):
+            with self.subTest(change=change), self.assertRaises(SemanticNodeError):
+                handler.validate({**descriptor, "modification": {
+                    **modification, "additional": {**modification["additional"], **change},
+                }})
 
     def test_additive_damage_v2_matches_color_or_type_and_excludes_self(self):
         handler = DamageQuantityReplacementV2Handler()

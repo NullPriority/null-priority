@@ -30,6 +30,235 @@ FIXTURES = ROOT / "tests" / "fixtures"
 ANNOUNCEMENT = "trigger.event.normalized_target_announcement"
 
 
+class OrderedRetargetCopyCompilerTests(unittest.TestCase):
+    text = (
+        "You may choose new targets for target instant or sorcery spell. "
+        "Then copy that spell. You may choose new targets for that copy."
+    )
+
+    def test_compiles_two_ordinary_choices_under_the_single_spell_target(self):
+        from quorune.card_programs import bind_card_program_runtime, compile_card_program
+        from quorune.stack_spell_copy_model import FixedStackSpellCopySpec, STACK_SPELL_COPY_CAPABILITY
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+        from test_granted_skulk import record
+
+        source = replace(record(self.text, "Instant"), name="Mirror Rehearsal")
+        registry = load_default_capability_registry()
+        options = {"capability_registry": registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(source, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(FixedStackSpellCopySpec().target_schema, thaw_value(node.target_schema))
+        self.assertEqual((*OptionalStackTargetChangeSpec(False).effects, *FixedStackSpellCopySpec().effects),
+                         tuple(thaw_value(node.effects)))
+        self.assertIn(ANNOUNCEMENT, node.capability_dependencies)
+        self.assertIn(STACK_SPELL_COPY_CAPABILITY, node.capability_dependencies)
+        program = compile_card_program(_NoRulingsDatabase(), source, trust_level="trusted", **options)
+        binding = bind_card_program_runtime(program, capability_registry=registry, profile=PROFILE)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+
+    def test_narrow_sequence_rejects_other_spell_and_copy_policies(self):
+        from quorune.compiler.fixed_stack_spell_copy import fixed_stack_spell_copy_template
+        from quorune.rules.stack_target_change_shapes import single_stack_target_change_capabilities
+        from quorune.stack_spell_copy_model import FixedStackSpellCopySpec
+        from quorune.stack_target_change_model import COPY_AFTER_RETARGET, stack_retarget_then_copy_effects
+
+        for body in (
+            self.text.replace("or sorcery spell", "or sorcery spell you control"),
+            self.text.replace("copy that spell", "copy that spell twice"),
+            self.text + " Draw a card.",
+        ):
+            with self.subTest(body=body):
+                self.assertIsNone(fixed_stack_spell_copy_template(body))
+        first, copy = stack_retarget_then_copy_effects()
+        schema = FixedStackSpellCopySpec().target_schema
+        altered = (
+            ((copy, first), schema),
+            (({**first, COPY_AFTER_RETARGET: True}, copy), schema),
+            (({**first, OPTIONAL_STACK_TARGET_CHANGE_FIELD: True}, copy), schema),
+            ((first, {**copy, "stack": "$source"}), schema),
+            ((first, copy), {**schema, "count": True}),
+            ((first, copy), {**schema, "types_any": ["creature"]}),
+            ((first, copy), {**schema, "source_exclusion": False}),
+        )
+        for effects, target in altered:
+            with self.subTest(effects=effects, target=target):
+                self.assertEqual((), single_stack_target_change_capabilities(
+                    effects=effects, target_schema=target,
+                    mechanic_ids=FixedStackSpellCopySpec().mechanics,
+                ))
+
+
+class OrderedRetargetCopyNativeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        cls.temporary = TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        folder = Path(cls.temporary.name)
+        raw = folder / "synthetic-stack.json"
+        rows = (
+            ("Mirror Rehearsal", "Instant", OrderedRetargetCopyCompilerTests.text, {}),
+            ("Regiment Drill", "Instant", "Target creature you control gets +2/+2 until end of turn.", {}),
+            ("Warm Current", "Instant", "You gain 2 life.", {}),
+            ("Sedge Runner", "Creature — Scout", "", {"power": "1", "toughness": "1"}),
+        )
+        raw.write_text(json.dumps({
+            "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+            "source": "Original ordered stack target assignments", "rulings": [],
+            "cards": [
+                dict(oracle_id=f"00000000-aaaa-4000-8000-{342200 + index:012d}",
+                     name=name, type_line=kind, oracle_text=text, mana_cost="{0}", cmc=0,
+                     layout="normal", released_at="2026-01-01", legalities={"commander": "legal"}, **extra)
+                for index, (name, kind, text, extra) in enumerate(rows)
+            ],
+        }), encoding="utf-8")
+        database = folder / "synthetic-stack.sqlite3"
+        build_fixture_database(raw, database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        cls.semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(cls.db, cls.semantics, tuple(cls.db.iter_cards()), trust_level="provisional",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+            capability_registry=cls.registry, capability_profile=PROFILE)
+
+    def _match(self, case, spell_name):
+        from quorune.engine import CommanderEngine, TURN_STEPS
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.projection import StateProjector
+        from quorune.record import checkpoint_envelope
+        from quorune.session import CommanderSession
+        from quorune.turn_history_model import TurnHistory
+
+        seats = ["A", "B"]
+        state = GameState(game_id=f"original-ordered-stack-{case}",
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in seats},
+            cards={}, deck_names={}, commander_oracle_ids={}, turn_order=seats,
+            current_turn=TurnEntry("ordinary-turn", "B", False), last_normal_turn_player="B",
+            turn_sequence=1, turn_history=TurnHistory(turn_sequence=1), started=True, active_player="B",
+            phase="precombat_main", step="main", phase_index=TURN_STEPS.index(("precombat_main", "main")))
+        engine = CommanderEngine(self.db, state, self.semantics)
+
+        def add(name, ref, owner, zone):
+            row = self.db.lookup(name, fuzzy=False)
+            card = CardInstance(object_id=ref + "-physical", ref=ref, oracle_id=row.oracle_id,
+                printed_name=row.name, owner=owner, controller=owner, zone=zone,
+                zone_timestamp=engine._next_zone_timestamp(), known_to=seats[:] if zone == "battlefield" else [owner])
+            state.cards[card.object_id] = card
+            state.players[owner].zones[zone].append(card.object_id)
+            return card
+
+        original = add(spell_name, "original-spell", "B", "hand")
+        add("Mirror Rehearsal", "choice-spell", "A", "hand")
+        pieces = (
+            add("Sedge Runner", "a-runner", "A", "battlefield"),
+            add("Sedge Runner", "b-original", "B", "battlefield"),
+            add("Sedge Runner", "b-new", "B", "battlefield"),
+        )
+        engine._grant_priority("B")
+        engine.pump()
+        game = CommanderSession(self.db, engine, StateProjector(self.db, state),
+                                initial_checkpoint=checkpoint_envelope(state))
+        return game, original, pieces
+
+    def _act(self, game, seat, **command):
+        result = game.act(f"pilot:{seat}", command)
+        self.assertTrue(result.ok, result.summary)
+        return result
+
+    def _pass_priority_while(self, game, stop):
+        for _ in range(16):
+            pending = game.state.pending_decision
+            if stop(pending):
+                return pending
+            self.assertEqual("priority", pending.kind)
+            self._act(game, pending.actors[0], action_id="pass")
+        self.fail("The ordered choices did not reach their next observable boundary")
+
+    def _replay_exact(self, game, case):
+        from quorune.record import replay_record
+
+        save = Path(self.temporary.name) / case
+        game.save(save)
+        replay = replay_record(save, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+
+    def _cast_pair(self, game, original, target=None):
+        self._act(game, "B", action_id="cast:" + original.ref, pay="auto",
+                  **({"targets": [target]} if target is not None else {}))
+        self._pass_priority_while(game, lambda pending: pending.actors == ["A"])
+        ref = game.state.stack[-1].ref
+        self._act(game, "A", action_id="cast:choice-spell", targets=[ref], pay="auto")
+        return ref
+
+    def _choice_defaults(self, game, ref):
+        pending = game.state.pending_decision
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        schema = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
+        self.assertEqual([ref], schema["default"])
+        self.assertTrue(schema["optional"])
+
+    def _deny_without_mutating(self, game, seat, ref):
+        before = authoritative_state_hash(game.state)
+        denied = game.act(f"pilot:{seat}", {"action_id": "choose", "targets": [ref]})
+        self.assertFalse(denied.ok, denied.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_original_and_copy_use_independent_target_domains(self):
+        game, original, (a, initial, other) = self._match("change", "Regiment Drill")
+        original_ref = self._cast_pair(game, original, initial.ref)
+        self._pass_priority_while(game, lambda pending: pending.kind == "semantic.choice")
+        self._choice_defaults(game, initial.ref)
+        self._deny_without_mutating(game, "B", other.ref)
+        self._deny_without_mutating(game, "A", a.ref)
+        self._act(game, "A", action_id="choose", targets=[other.ref])
+        surviving = next(row for row in game.state.stack if row.ref == original_ref)
+        self.assertEqual(("B", [other.ref]), (surviving.controller, surviving.targets))
+        self._choice_defaults(game, other.ref)
+        self._deny_without_mutating(game, "A", initial.ref)
+        self._replay_exact(game, "pending-second-choice")
+        self._act(game, "A", action_id="choose", targets=[a.ref])
+        copied = next(row for row in game.state.stack if row.kind == "spell_copy")
+        self.assertEqual(("A", [a.ref]), (copied.controller, copied.targets))
+        self.assertEqual([other.ref], surviving.targets)
+        self._pass_priority_while(game, lambda pending: not game.state.stack)
+        self.assertEqual([3, 1, 3], [game.engine._numeric_stat(card.object_id, "power")
+                                      for card in (a, initial, other)])
+        self._replay_exact(game, "changed-both")
+
+    def test_kept_and_targetless_paths_still_copy_exactly_once(self):
+        for scenario, spell_name in (("keep", "Regiment Drill"), ("targetless", "Warm Current")):
+            with self.subTest(scenario=scenario):
+                game, original, (_, initial, _) = self._match(scenario, spell_name)
+                targeted = scenario == "keep"
+                original_ref = self._cast_pair(game, original, initial.ref if targeted else None)
+                self._pass_priority_while(game, lambda pending: pending.kind == "semantic.choice"
+                    or any(row.kind == "spell_copy" for row in game.state.stack))
+                if targeted:
+                    self._choice_defaults(game, initial.ref)
+                    self._act(game, "A", action_id="choose")
+                    self._choice_defaults(game, initial.ref)
+                    self._act(game, "A", action_id="choose")
+                self.assertEqual("priority", game.state.pending_decision.kind)
+                copied, = (row for row in game.state.stack if row.kind == "spell_copy")
+                retained = [initial.ref] if targeted else []
+                self.assertEqual(("A", retained), (copied.controller, copied.targets))
+                surviving = next(row for row in game.state.stack if row.ref == original_ref)
+                self.assertEqual(("B", retained), (surviving.controller, surviving.targets))
+                self._pass_priority_while(game, lambda pending: not game.state.stack)
+                if targeted:
+                    self.assertEqual(3, game.engine._numeric_stat(initial.object_id, "power"))
+                else:
+                    self.assertEqual([42, 42], [game.state.players[seat].life for seat in ("A", "B")])
+                self._replay_exact(game, scenario)
+
+
 class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

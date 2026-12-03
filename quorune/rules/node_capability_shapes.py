@@ -210,7 +210,7 @@ _TARGETED_COUNTER_SCHEMAS: tuple[Mapping[str, Any], ...] = (
     *tuple(
         {**_COUNTER_STACK_BASE, 'categories':['spell','ability'], 'predicate':predicate}
         for predicate in ('triggered_ability_or_colorless_spell','ability_or_noncreature_spell',
-            'ability_or_legendary_spell')
+            'ability_or_legendary_spell','instant_sorcery_or_triggered_ability')
     ),
     {
         "zones": ["stack"],
@@ -853,8 +853,12 @@ def fixed_source_effect_sequence_node_capabilities(
     target_schema: Mapping[str, Any] | None,
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
-    """Return ownership for one closed source-threaded counter sequence."""
+    """Return ownership for closed source-threaded results."""
 
+    from .resolved_library_top_life import matches_instruction, node_dependencies as top_library_dependencies
+
+    if any(matches_instruction(effect) for effect in effects):
+        return top_library_dependencies(effects, target_schema)
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if (
         target_schema is not None

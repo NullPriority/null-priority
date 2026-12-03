@@ -452,3 +452,47 @@ class MonarchRuleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MonarchAttackHandCountTests(unittest.TestCase):
+    def test_original_monarch_attack_compiles_to_exact_untargeted_damage(self):
+        from quorune.card_programs import bind_card_program_runtime, compile_card_program
+        from quorune.rules.attack_batches import monarch_attack_hand_damage_condition, monarch_attack_hand_damage_effect
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+        from test_granted_skulk import record
+
+        body = ('Whenever an opponent attacks you while you are the monarch, this enchantment deals damage to that '
+                'player equal to the number of cards in that player’s hand.')
+        card = replace(record(body), name='Oath of the Vigil')
+        registry = load_default_capability_registry()
+        options = {'capability_registry': registry, 'capability_profile': 'commander_review'}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual('combat.player_attacked', node.event)
+        self.assertEqual(monarch_attack_hand_damage_condition(), node.event_condition)
+        self.assertEqual((monarch_attack_hand_damage_effect(),), node.effects)
+        self.assertIsNone(node.target_schema)
+        self.assertNotIn('intervening_condition', node.runtime_coverage)
+        program = compile_card_program(_NoRulingsDatabase(), card, trust_level='trusted', **options)
+        binding = bind_card_program_runtime(program, capability_registry=registry, profile='commander_review')
+        self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
+        for altered in (body.replace(' while you are the monarch', ''), body.replace('attacks you', 'attacks your planeswalker')):
+            with self.subTest(altered=altered):
+                self.assertNotEqual('exact', compile_oracle_card(replace(card, oracle_text=altered), **options).status)
+
+    def test_discovery_requires_a_real_positive_attack_and_its_current_monarch(self):
+        from types import SimpleNamespace
+
+        from quorune.rules.attack_batches import attack_declaration_condition_actual, monarch_attack_hand_damage_condition
+
+        condition = monarch_attack_hand_damage_condition()['all'][1]
+        host = SimpleNamespace(state=SimpleNamespace(monarch='B', active_player='A'), active_seats=['A', 'B', 'C'])
+        source = SimpleNamespace(controller='B')
+        attack = {'player': 'A', 'defender': 'B', 'attacker_count': 2}
+        self.assertEqual((True, True), attack_declaration_condition_actual(host, condition, source=source, context=attack))
+        host.state.monarch = 'C'
+        self.assertEqual((True, False), attack_declaration_condition_actual(host, condition, source=source, context=attack))
+        for forged in ({**attack, 'attacker_count': True}, {**attack, 'attacker_count': 0}, {**attack, 'player': 'B'}):
+            with self.subTest(forged=forged), self.assertRaises(ValueError):
+                attack_declaration_condition_actual(host, condition, source=source, context=forged)

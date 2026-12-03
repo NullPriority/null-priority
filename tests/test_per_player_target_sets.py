@@ -10,6 +10,49 @@ from quorune.selection.target_validation import CopyTargetValidation,validate_gr
 
 
 class PerPlayerTargetSetOwnerTests(unittest.TestCase):
+    def test_optional_opponent_nonland_destruction_reuses_the_existing_closed_result(self):
+        from quorune.compiler.per_player_target_sets import per_player_target_set_template
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+        from test_granted_skulk import record
+
+        text = "For any number of opponents, destroy target nonland permanent that opponent controls."
+        expected = per_player_target_set_template(
+            "For each opponent, destroy up to one target nonland permanent that opponent controls."
+        )
+        self.assertIsNotNone(expected)
+        self.assertEqual(expected, per_player_target_set_template(text))
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(record(text, "Sorcery"), capability_registry=registry,
+                                 capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = (node for face in ir.faces for node in face.nodes if node.event == "resolve")
+        self.assertEqual(expected[1], node.effects)
+        self.assertEqual(expected[2], node.target_schema)
+        self.assertIn("target.set.one_per_player", node.capability_dependencies)
+
+        creature_text = text.replace("nonland permanent", "creature")
+        creature = per_player_target_set_template(creature_text)
+        self.assertIsNotNone(creature)
+        self.assertEqual(expected[1], creature[1])
+        self.assertEqual(["creature"], creature[2]["types_any"])
+        self.assertNotIn("types_none", creature[2])
+        self.assertTrue(creature[2]["retain_controller"])
+        creature_ir = compile_oracle_card(record(creature_text, "Sorcery"), capability_registry=registry,
+                                          capability_profile="commander_review")
+        self.assertEqual("exact", creature_ir.status, creature_ir.material_residuals)
+
+        for changed in (
+            text.replace("opponents,", "players,"),
+            text.replace("target nonland permanent", "two target nonland permanents"),
+            text.replace("nonland permanent", "card in a graveyard"),
+            text.replace("destroy", "exile"),
+            text.replace("that opponent controls", "you control"),
+            text + " Draw a card.",
+        ):
+            with self.subTest(text=changed):
+                self.assertIsNone(per_player_target_set_template(changed))
+
     def test_distinct_controller_validation_omission_is_killed(self):
         from unittest.mock import patch
         with patch('quorune.selection.target_validation._distinct_target_controllers',return_value=None):

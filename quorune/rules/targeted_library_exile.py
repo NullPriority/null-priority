@@ -8,6 +8,7 @@ from ..library_search_model import (
     TARGET_NAME_MULTIZONE_EXILE_VERSION, TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION,
     TARGET_OPPONENT_PRIVATE_PLAY_SEARCH_VERSION,
 )
+from .library_selection import LibrarySelectionObjectIdentity
 
 
 class TargetedLibrarySearchError(GameRuleError, ValueError):
@@ -15,6 +16,9 @@ class TargetedLibrarySearchError(GameRuleError, ValueError):
 
 TARGET_LIBRARY_EXILE_CAPABILITY = 'library.search.targeted_fixed_exile'
 TARGET_LIBRARY_EXILE_VERSION = 9
+TARGETED_CREATURE_ENTRY_FIELD = "targeted_library_creature_entry_version"
+TARGETED_CREATURE_ENTRY_CAPABILITY = "library.search.targeted_creature_entry"
+TARGETED_CREATURE_ENTRY_MECHANIC = "targeted-library-creature-entry"
 PRIVATE_TARGET_LIBRARY_PLAY_CAPABILITY = "library.search.target_opponent_private_exile_play"
 TARGET_OPPONENT_EXILE_LIFE_CAPABILITY = "library.search.target_opponent_exile_mana_value_life"
 OPPONENT_LIBRARY_EXILE_SEARCH_CAPABILITIES = {
@@ -183,6 +187,9 @@ def bind_target_name_multizone_search(host, actor, effect, stack_ref):
 
 def bind_resolving_targeted_library_search(host, item, effect, *, actor):
     """Bind the applicable version without sharing its original actor authority."""
+    if is_targeted_library_creature_entry(effect):
+        require_targeted_library_creature_entry(host, item, effect, actor)
+        return bind_targeted_library_exile(host, actor, effect)
     if effect.get("schema_version") != TARGET_NAME_MULTIZONE_EXILE_VERSION:
         version = effect.get("schema_version")
         if version == TARGET_OPPONENT_PRIVATE_PLAY_SEARCH_VERSION:
@@ -268,6 +275,43 @@ class TargetLibraryExileSpec:
         return spec
 
 
+@dataclass(frozen=True, slots=True)
+class TargetLibraryCreatureEntrySpec:
+    """One qualified member of the originally targeted opponent's library."""
+
+    def target_schema(self):
+        return {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "opponent"}
+
+    def effect(self, *, searching_player="$controller", library_player="$target.0"):
+        base = TargetLibraryExileSpec(1).effect(searching_player=searching_player, library_player=library_player)
+        return {
+            **base, TARGETED_CREATURE_ENTRY_FIELD: 1, "selector": {"types": ["creature"]},
+            "count": {"minimum": 0, "maximum": 1}, "destination": "battlefield",
+        }
+
+    @classmethod
+    def from_effect(cls, effect, *, searching_player="$controller", library_player="$target.0"):
+        if not isinstance(effect, Mapping):
+            raise TargetedLibrarySearchError("Targeted creature entry instruction must be a mapping")
+        counts = effect.get("count")
+        spec = cls()
+        if (
+            type(effect.get(TARGETED_CREATURE_ENTRY_FIELD)) is not int
+            or type(effect.get("schema_version")) is not int
+            or not isinstance(counts, Mapping)
+            or any(type(counts.get(field)) is not int for field in ("minimum", "maximum"))
+            or any(type(effect.get(flag)) is not bool for flag in ("optional", "reveal", "shuffle_after"))
+            or FrozenMap(effect) != FrozenMap(spec.effect(searching_player=searching_player, library_player=library_player))
+        ):
+            raise TargetedLibrarySearchError("Targeted creature entry requires the closed opponent search and entry")
+        return spec
+
+
+def is_targeted_library_creature_entry(effect):
+    # Presence claims this owner even when the discriminator value is malformed.
+    return TARGETED_CREATURE_ENTRY_FIELD in effect
+
+
 TARGET_LIBRARY_IDENTITIES = '_target_library_identities'
 _SEARCH_RESUME_FIELDS = frozenset({'_search_completion', '_replacement_selections'})
 
@@ -279,10 +323,13 @@ def bound_target_library_exile(effect, actor):
         if key not in _SEARCH_RESUME_FIELDS | {TARGET_LIBRARY_IDENTITIES}}
     owner = base.get('library_player')
     try:
-        spec = TargetLibraryExileSpec.from_effect(base, searching_player=actor, library_player=owner)
+        if is_targeted_library_creature_entry(base):
+            spec = TargetLibraryCreatureEntrySpec.from_effect(base, searching_player=actor, library_player=owner)
+        else:
+            spec = TargetLibraryExileSpec.from_effect(base, searching_player=actor, library_player=owner)
     except (ValueError, TypeError, KeyError) as exc:
         raise TargetedLibrarySearchError(str(exc)) from exc
-    if spec.opponent_only and owner == actor:
+    if (isinstance(spec, TargetLibraryCreatureEntrySpec) or spec.opponent_only) and owner == actor:
         raise TargetedLibrarySearchError("Opponent search requires a distinct opponent library")
     return spec, owner
 
@@ -304,6 +351,34 @@ def require_opponent_target_library_search(host, item, effect, actor):
     ):
         raise TargetedLibrarySearchError("Opponent search requires its exact trusted resolving program")
     return owner
+
+
+def require_targeted_library_creature_entry(host, item, effect, actor):
+    spec, owner = bound_target_library_exile(effect, actor)
+    program = host.semantics.get(item.semantic_key)
+    if (
+        not isinstance(spec, TargetLibraryCreatureEntrySpec)
+        or item.controller != actor or item.kind not in {"spell", "spell_copy"}
+        or item.context.get("targets_revalidated") is not True or tuple(item.targets) != (owner,)
+        or item.context.get("currently_resolving") is not True or program is None
+        or (program.event, program.active_zone) != ("resolve", "stack")
+        or not host.semantic_program_is_current_trusted(program)
+        or TARGETED_CREATURE_ENTRY_CAPABILITY not in program.capability_dependencies
+        or TARGETED_CREATURE_ENTRY_CAPABILITY not in targeted_library_exile_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema,
+        )
+    ):
+        raise TargetedLibrarySearchError("Creature entry requires its original trusted resolving player target")
+    return owner
+
+
+def targeted_creature_entry_replacement_is_private(required, *, actor, selected):
+    return (
+        required.pending.choice.chooser == actor
+        and len(selected) == len(required.batch.events) == 1
+        and required.batch.events[0].kind == "zone.change"
+        and required.batch.events[0].payload.get("object_ref") == selected[0]
+    )
 
 
 def require_private_target_library_play(host, item, effect, actor):
@@ -344,9 +419,16 @@ def targeted_library_exile_cards(host, actor, effect, selected=None):
     if saved != current:
         raise TargetedLibrarySearchError('Target-library search window or incarnation changed')
     by_ref = {entry.ref: host.state.cards[entry.object_id] for entry in current}
-    if selected is not None and (not isinstance(selected, (list, tuple))
-            or any(type(ref) is not str for ref in selected)
-            or len(selected) != min(spec.count, len(current))):
+    creature_entry = isinstance(spec, TargetLibraryCreatureEntrySpec)
+    if creature_entry:
+        by_ref = {ref: card for ref, card in by_ref.items()
+                  if host._search_candidate_matches(card, effect["selector"])}
+    if selected is not None and (
+        not isinstance(selected, (list, tuple)) or any(type(ref) is not str for ref in selected)
+        or (len(selected) > 1 if creature_entry else len(selected) != min(spec.count, len(current)))
+    ):
+        if creature_entry:
+            raise TargetedLibrarySearchError("Choose zero or one creature from the original target library")
         raise TargetedLibrarySearchError('An unqualified search must select its full available fixed count')
     refs = tuple(by_ref) if selected is None else tuple(selected)
     if len(refs) != len(set(refs)) or any(ref not in by_ref for ref in refs):
@@ -386,6 +468,58 @@ def targeted_library_search_options(host, actor, effect):
     else:
         cards = targeted_library_exile_cards(host, actor, effect)
     return [{"id": card.ref, "name": card.printed_name} for card in cards]
+
+
+@dataclass(frozen=True, slots=True)
+class TargetedLibraryCreatureEntryJournal:
+    """Authorize the existing hidden replacement journal for one selected object."""
+
+    actor: str
+    owner: str
+    stack_ref: str
+    identity: LibrarySelectionObjectIdentity
+
+    def validate_batch(self, changes, controllers, putting_players):
+        object_id = self.identity.object_id
+        if (
+            tuple(changes) != ((object_id, "battlefield"),)
+            or controllers != {object_id: self.actor} or putting_players != {object_id: self.actor}
+        ):
+            raise TargetedLibrarySearchError("Targeted creature entry journal requires the single selected move")
+
+    def viewer_for_move(self, host, card, *, destination, controller):
+        item = next((item for item in host.state.stack if item.ref == self.stack_ref), None)
+        identity = LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref)
+        if (
+            item is None or self.identity != identity or card.zone != "library" or card.owner != self.owner
+            or destination != "battlefield" or controller != self.actor
+        ):
+            raise TargetedLibrarySearchError("Targeted creature entry journal lost its original move identity")
+        effect = TargetLibraryCreatureEntrySpec().effect(searching_player=self.actor, library_player=self.owner)
+        require_targeted_library_creature_entry(host, item, effect, self.actor)
+        if not host._search_candidate_matches(card, effect["selector"]):
+            raise TargetedLibrarySearchError("Targeted creature entry journal requires the selected creature")
+        return self.actor
+
+
+def move_targeted_library_creature_entry(host, context, values, replacement_selections):
+    from ..zone_transitions import ZoneTransitionOwner
+
+    actor = context.seat
+    owner = require_targeted_library_creature_entry(host, context.item, context.effect, actor)
+    cards = targeted_library_exile_cards(host, actor, context.effect, values)
+    if not cards:
+        return []
+    card, = cards
+    controllers = {card.object_id: actor}
+    journal = TargetedLibraryCreatureEntryJournal(
+        actor, owner, context.stack_ref, LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref),
+    )
+    return ZoneTransitionOwner(host).move_cards_simultaneously(
+        ((card.object_id, "battlefield"),), destination_controllers=controllers,
+        putting_players=controllers, reason=context.item.label + " search", log=False,
+        replacement_selections=replacement_selections, targeted_library_entry_journal=journal,
+    )
 
 
 def move_targeted_library_exile(host, context, values, replacement_selections=()):
@@ -441,13 +575,15 @@ def targeted_library_exile_life_followups(host, context, moved):
 
 
 TARGET_LIBRARY_EXILE_MECHANIC = 'targeted-fixed-library-exile'
-TARGET_LIBRARY_EXILE_DEPENDENCIES = (
-    TARGET_LIBRARY_EXILE_CAPABILITY, 'library.search.fixed_counted',
-    'library.search.restriction.static', 'zone.change.destination_replacement',
-    'target.revalidate_resolution',
+_SHARED_TARGETED_SEARCH_DEPENDENCIES = (
+    "library.search.fixed_counted", "library.search.restriction.static",
+    "zone.change.destination_replacement", "target.revalidate_resolution",
 )
+TARGET_LIBRARY_EXILE_DEPENDENCIES = (TARGET_LIBRARY_EXILE_CAPABILITY, *_SHARED_TARGETED_SEARCH_DEPENDENCIES)
 
 def is_targeted_library_exile_search(effect):
+    if is_targeted_library_creature_entry(effect):
+        return effect.get("op") == "search"
     version = effect.get("schema_version")
     return effect.get("op") == "search" and type(version) is int and (
         version == TARGET_NAME_MULTIZONE_EXILE_VERSION
@@ -456,7 +592,12 @@ def is_targeted_library_exile_search(effect):
 
 
 def targeted_library_exile_payload_dependencies(effect):
-    if not isinstance(effect, Mapping) or effect.get('op') != 'search':
+    if not isinstance(effect, Mapping):
+        return ()
+    if is_targeted_library_creature_entry(effect):
+        TargetLibraryCreatureEntrySpec.from_effect(effect)
+        return (*_SHARED_TARGETED_SEARCH_DEPENDENCIES, TARGETED_CREATURE_ENTRY_CAPABILITY)
+    if effect.get('op') != 'search':
         return ()
     version = effect.get('schema_version')
     if type(version) is int and version == TARGET_NAME_MULTIZONE_EXILE_VERSION:
@@ -472,13 +613,37 @@ def targeted_library_exile_payload_dependencies(effect):
         raise TargetedLibrarySearchError('Legacy search cannot declare targeted-library authority')
     return ()
 
+def targeted_library_creature_entry_program_dependencies(program):
+    from .effect_shape_walkers import contains_nested_key
+
+    other_inputs = (program.handlers, program.event_condition, program.cost_schema, program.target_schema)
+    if not contains_nested_key((program.effects, *other_inputs), TARGETED_CREATURE_ENTRY_FIELD):
+        return ()
+    if (
+        (program.event, program.active_zone) != ("resolve", "stack") or program.requires_arbiter
+        or program.event_condition is not None or contains_nested_key(other_inputs, TARGETED_CREATURE_ENTRY_FIELD)
+        or len(program.effects) != 1
+        or not is_targeted_library_creature_entry(program.effects[0])
+    ):
+        raise TargetedLibrarySearchError("Targeted creature entry requires its original spell resolution")
+    capabilities = targeted_library_exile_node_capabilities(effects=program.effects, target_schema=program.target_schema)
+    if TARGETED_CREATURE_ENTRY_CAPABILITY not in capabilities:
+        raise TargetedLibrarySearchError("Targeted creature entry requires its exact opponent target")
+    return capabilities
+
+
 def targeted_library_exile_node_capabilities(*, effects, target_schema, mechanic_ids=()):
     if len(effects) != 1:
         return ()
     try:
-        named = effects[0].get("schema_version") == TARGET_NAME_MULTIZONE_EXILE_VERSION
-        spec = (TargetNameMultizoneExileSpec.from_effect(effects[0]) if named
-                else TargetLibraryExileSpec.from_effect(effects[0]))
+        effect = effects[0]
+        named = effect.get("schema_version") == TARGET_NAME_MULTIZONE_EXILE_VERSION
+        if is_targeted_library_creature_entry(effect):
+            spec = TargetLibraryCreatureEntrySpec.from_effect(effect)
+        elif named:
+            spec = TargetNameMultizoneExileSpec.from_effect(effect)
+        else:
+            spec = TargetLibraryExileSpec.from_effect(effect)
     except (ValueError, TypeError, KeyError):
         return ()
     if FrozenMap(target_schema or {}) != FrozenMap(spec.target_schema()):

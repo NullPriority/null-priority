@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..incubate_model import INCUBATE_DEPENDENCIES, INCUBATE_OPERATION, validate_incubate_effect
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from .committed_quantity_followups import (
@@ -22,6 +23,12 @@ ATTACKING_CREATURE_EXILE_QUERY = ObjectQuerySpec(
 )
 _ATTACKING_SEARCH = FrozenMap({"kind": "affected_player_basic_land_search"})
 _CONTROLLER_LAND_SEARCH = FrozenMap({"kind": "former_controller_basic_land_search"})
+CREATURE_EXILE_INCUBATE_VERSION = 4
+_CREATURE_EXILE_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+_INCUBATE_AFTER_EXILE = FrozenMap({
+    "op": INCUBATE_OPERATION, "schema_version": 1, "controller": "$controller",
+    "source": "$source", "amount": 0, "repetitions": 1,
+})
 
 _SCOPES = (
     ObjectQuerySpec(zones=("graveyard",), token=False),
@@ -37,8 +44,14 @@ class PublicExileFollowup:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, CREATURE_EXILE_INCUBATE_VERSION}:
             raise ValueError("Unknown public exile follow-up version")
+        if self.schema_version == CREATURE_EXILE_INCUBATE_VERSION:
+            validate_incubate_effect(self.effect)
+            if self.query != _CREATURE_EXILE_QUERY or FrozenMap(self.effect) != _INCUBATE_AFTER_EXILE:
+                raise ValueError("Incubate after exile requires its single controller instruction and creature scope")
+            object.__setattr__(self, "effect", _INCUBATE_AFTER_EXILE)
+            return
         if self.schema_version == 3:
             from .affected_library_search_batch import EXILE_SEARCH_QUERY
 
@@ -65,6 +78,13 @@ class PublicExileFollowup:
             PublicZoneRelationAxis, PublicZoneSeatRelation,
         )
 
+        if self.schema_version == CREATURE_EXILE_INCUBATE_VERSION:
+            if spec != PublicZoneMoveSetSpec(
+                query=self.query, origin=PublicZoneOrigin.BATTLEFIELD, destination=PublicZoneDestination.EXILE,
+                seat_relation=PublicZoneSeatRelation.ANY,
+            ):
+                raise ValueError("Incubate after exile requires the original untargeted creature exile")
+            return
         if self.schema_version == 3:
             if spec != PublicZoneMoveSetSpec(
                 query=self.query, origin=PublicZoneOrigin.BATTLEFIELD, destination=PublicZoneDestination.EXILE,
@@ -103,6 +123,8 @@ class PublicExileFollowup:
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.schema_version == CREATURE_EXILE_INCUBATE_VERSION:
+            return INCUBATE_DEPENDENCIES
         if self.schema_version == 3:
             from .affected_library_search_batch import exile_land_search_dependencies
 
@@ -120,7 +142,8 @@ class PublicExileFollowup:
         if (
             not isinstance(value, Mapping)
             or set(value) != {"schema_version", "query", "effect"}
-            or type(value["schema_version"]) is not int or value["schema_version"] not in {1, 2, 3}
+            or type(value["schema_version"]) is not int
+            or value["schema_version"] not in {1, 2, 3, CREATURE_EXILE_INCUBATE_VERSION}
         ):
             raise ValueError("Public exile follow-up descriptor is malformed")
         return cls(ObjectQuerySpec.from_dict(value["query"]), value["effect"], value["schema_version"])
@@ -135,7 +158,16 @@ class PublicExileFollowup:
 
         return cls(EXILE_SEARCH_QUERY, _CONTROLLER_LAND_SEARCH, schema_version=3)
 
+    @classmethod
+    def creature_exile_incubate(cls):
+        return cls(_CREATURE_EXILE_QUERY, _INCUBATE_AFTER_EXILE, schema_version=CREATURE_EXILE_INCUBATE_VERSION)
+
     def from_committed_count(self, count: int, *, target_player: str | None = None) -> CommittedQuantityFollowup:
+        if self.schema_version == CREATURE_EXILE_INCUBATE_VERSION:
+            if type(count) is not int or count < 0 or target_player is not None:
+                raise ValueError("Incubate after exile needs a committed count for the resolving controller")
+            # Zero still means one token, with no counters on entry.
+            return CommittedQuantityFollowup((FrozenMap({**self.effect, "amount": count}),))
         if self.schema_version == 2:
             from ..library_search_model import committed_attacking_exile_search_effect
 

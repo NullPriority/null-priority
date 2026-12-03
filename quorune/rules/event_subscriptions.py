@@ -132,8 +132,11 @@ def grouped_nondeath_departure_dependencies(program):
 
 
 def grouped_zone_event_dependencies(program):
+    from .grouped_graveyard_arrivals import grouped_graveyard_arrival_dependencies
+
     required = (*controller_food_sacrifice_group_dependencies(program),
-                *grouped_nondeath_departure_dependencies(program))
+                *grouped_nondeath_departure_dependencies(program),
+                *grouped_graveyard_arrival_dependencies(program))
     if program.event != OWNED_ZONE_EXILE_EVENT and OWNED_ZONE_EXILE_CAPABILITY not in program.capability_dependencies:
         return required
     if ((program.event, program.active_zone) != (OWNED_ZONE_EXILE_EVENT, "battlefield")
@@ -1013,8 +1016,19 @@ def _land_entry_intervening_recheck(host, program, context, controller):
 
 
 def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
-    """Recheck a condition whose source occurrence carries the relevant facts."""
+    """Recheck the current condition of a trigger with a sealed occurrence."""
+    from .qualified_attacks import first_attack_delirium_recheck, first_phase_attack_recheck
     from .unpaid_creature_entry import GRAVEYARD_COPY_CAPABILITY, graveyard_copy_members
+
+    delirium_result = first_attack_delirium_recheck(host, program, context=context, controller=controller)
+    if delirium_result is not None:
+        return delirium_result
+    try:
+        phase_result = first_phase_attack_recheck(host, program, context)
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if phase_result is not None:
+        return phase_result
 
     if GRAVEYARD_COPY_CAPABILITY in program.capability_dependencies:
         return bool(graveyard_copy_members(context, controller=controller, excluded_id=source_object_id))
@@ -1071,6 +1085,10 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             if context.get("event") != "card.drawn":
                 raise ValueError("An off-turn draw recheck lost its committed occurrence")
             return off_turn_draw_holds(host.state, context)
+        from .opponent_off_turn_cast import CAPABILITY as OFF_TURN_CAST_CAPABILITY, recheck_off_turn_cast
+
+        if OFF_TURN_CAST_CAPABILITY in program.capability_dependencies:
+            return recheck_off_turn_cast(host.state, program, context)
         from .loyalty_permission_programs import LOYALTY_ABSENCE_MECHANIC, recheck_loyalty_absence
 
         if LOYALTY_ABSENCE_MECHANIC in program.coverage:
@@ -1093,10 +1111,19 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
         land_entry = _land_entry_intervening_recheck(host, program, context, controller)
         if land_entry is not None:
             return land_entry
+        from .event_player_result_shapes import (
+            entry_controller_token_source_is_guarded, recheck_entry_controller_token_source,
+        )
+
+        if entry_controller_token_source_is_guarded(program):
+            return recheck_entry_controller_token_source(
+                host, context, controller=controller, source_object_id=source_object_id,
+            )
         expected_tapped = original_source_tap_expectation(host.state, program)
         if expected_tapped is not None:
             return recheck_original_source_tap(
                 host, context, event=program.event, controller=controller, source_object_id=source_object_id,
+                program=program,
                 expected_tapped=expected_tapped,
             )
         if COMBAT_DAMAGE_ENTRY_COVERAGE in program.coverage:

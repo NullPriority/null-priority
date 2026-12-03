@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from ..random_discard import (
     RANDOM_DISCARD_OPERATION, RANDOM_DISCARD_CAPABILITY, RandomDiscardIntent, resolve_random_discard,
 )
+from ..rules.committed_quantity_followups import CommittedQuantityFollowup
+from ..rules.search_shuffle_discard_damage import (
+    FIELD, SearchRandomDiscardIntent, SearchShuffleDiscardDamage, observe_search_discard,
+    random_discard_damage_followup, require_resolving_discard_program,
+)
 from .context import SemanticNodeError
 from ..discard_effect_origin import BOUND_DISCARD_EFFECT_ORIGIN, read_bound_discard_origin
 from .intents import IntentPlan, MoveObjectsSimultaneouslyIntent
@@ -22,7 +27,7 @@ class RandomDiscardHandler:
     capability_dependencies: tuple[str, ...] = (RANDOM_DISCARD_CAPABILITY,)
 
     def lower(self, effect, context):
-        if (set(effect) - {"op", "actor", "players", "count", "reason", "_replacement_selections", BOUND_DISCARD_EFFECT_ORIGIN}
+        if (set(effect) - {"op", "actor", "players", "count", "reason", "_replacement_selections", BOUND_DISCARD_EFFECT_ORIGIN, FIELD}
                 or not {"op", "actor", "players", "count"} <= set(effect)
                 or effect["op"] != self.operation or effect["actor"] != context.actor):
             raise SemanticNodeError("Random discard fields or actor are invalid")
@@ -38,7 +43,11 @@ class RandomDiscardHandler:
         else:
             raise SemanticNodeError("Random discard requires a represented active player set")
         try:
-            intent = RandomDiscardIntent(
+            owned = FIELD in effect
+            intent_class = SearchRandomDiscardIntent if owned else RandomDiscardIntent
+            followup = {"damage_scope": SearchShuffleDiscardDamage.from_dict(effect[FIELD]),
+                        "instruction_pointer": context.source.instruction_pointer} if owned else {}
+            intent = intent_class(
                 actor=context.actor, players=players, count=effect["count"],
                 randomization_key=f"{context.source.stack_ref}|{context.source.instruction_pointer}",
                 reason=str(effect.get("reason") or context.default_reason),
@@ -46,6 +55,7 @@ class RandomDiscardHandler:
                 effect_origin=read_bound_discard_origin(
                     effect, stack_ref=context.source.stack_ref, controller=context.actor,
                 ),
+                **followup,
             )
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
@@ -53,11 +63,24 @@ class RandomDiscardHandler:
 
 
 def execute_random_discard(sink, intent):
+    owned = isinstance(intent, SearchRandomDiscardIntent)
+    if owned:
+        require_resolving_discard_program(sink, intent)
+
     def commit(refs):
-        return sink.move_objects_simultaneously_intent(MoveObjectsSimultaneouslyIntent(
+        move = MoveObjectsSimultaneouslyIntent(
             actor=intent.actor, object_refs=refs, expected_zones=("hand",),
             destination="graveyard", reason=intent.reason, transition_kind=ZoneTransitionKind.DISCARD,
             replacement_selections=intent.replacement_selections,
             discard_effect_origin=intent.effect_origin,
-        ))
-    return resolve_random_discard(sink, intent, commit_batch=commit)
+        )
+        if not owned:
+            return sink.move_objects_simultaneously_intent(move)
+        ref, = refs
+        card = sink._resolve_object(intent.actor, ref, zones={"hand"}, owned_only=True)
+        with observe_search_discard(intent, card.logical_object_id) as observation:
+            sink.move_objects_simultaneously_intent(move)
+        return random_discard_damage_followup(observation)
+
+    result = resolve_random_discard(sink, intent, commit_batch=commit)
+    return CommittedQuantityFollowup(()) if owned and result == () else result

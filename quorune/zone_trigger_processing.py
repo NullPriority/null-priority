@@ -377,6 +377,9 @@ def dispatch_zone_change_occurrence(
 
     owns_trigger_batch = trigger_batch is None
     pending = trigger_batch if trigger_batch is not None else []
+    from .rules.search_shuffle_discard_damage import capture_search_discard_result
+
+    capture_search_discard_result(occurrence, card)
     events = normalized_zone_trigger_events(occurrence)
     if not history_pre_recorded:
         record_zone_change_history(host, occurrence, events=events)
@@ -415,6 +418,9 @@ def dispatch_zone_change_occurrence(
 
             context = death_source_exile_context(host, context, occurrence, composition_departures)
             context = death_battlefield_return_context(host, context, occurrence, composition_departures)
+            from .rules.sacrifice_battlefield_return import capture_countered_death_arrival
+
+            context = capture_countered_death_arrival(host, context, occurrence, composition_departures)
             from .rules.entry_death_shrink import collect_entry_death_shrinks
 
             collect_entry_death_shrinks(host, context, pending)

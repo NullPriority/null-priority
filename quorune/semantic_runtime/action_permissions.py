@@ -751,8 +751,10 @@ def controller_action_permissions(
 
     if player not in host.active_seats:
         return ()
+    from ..rules.resolved_library_top_life import resolved_top_library_permissions
+
     registry = default_action_permission_registry()
-    permissions: list[StaticActionPermission] = []
+    permissions = list(resolved_top_library_permissions(host, player))
     for source in host._semantic_event_sources(zones={"battlefield"}):
         if (
             source.zone != "battlefield"

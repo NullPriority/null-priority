@@ -20,14 +20,18 @@ PAID_MANA_PROTECTION_FIELD = "paid_mana_counter_protection"
 _PAID_MANA_HASTE_FIELD = "paid_mana_haste"
 MANA_SPEND_RULES = ("106.6", "601.2h", "605.1a", "605.3b", "701.6a", "707.2")
 _PREFIX = "mana-spend-rule-v2|"
+_RED_SPELL_COPY_PREFIX = "mana-cast-red-spell-copy-v1|"
+RED_SPELL_COPY_MANA_CAPABILITY = "mana.spend.red_spell_copy"
 _COMMANDER_SCRY_PREFIX = "mana-cast-commander-scry-v1|"
 _COMMANDER_ENTRY_COUNTER_PREFIX = "mana-cast-commander-entry-counters-v1|"
+_DRAGON_CAST_LIFE_PREFIX = "mana-cast-dragon-creature-life-v1|"
+DRAGON_CAST_LIFE_CAPABILITY = "mana.spend.dragon_creature_life_trigger"
 COMMANDER_ENTRY_COUNTER_MANA_CAPABILITY = "mana.spend.commander_entry_counters"
 COMMANDER_TYPE_SCRY_CAPABILITY = "mana.spend.commander_type_scry"
 
 
 @dataclass(frozen=True, slots=True)
-class _CommanderCastMana:
+class _SourceBoundCastMana:
     """An unrestricted mana unit carrying its original ability source and controller."""
 
     prefix: ClassVar[str]
@@ -61,26 +65,46 @@ class _CommanderCastMana:
         return unit
 
 
-class CommanderScryMana(_CommanderCastMana):
+class CommanderScryMana(_SourceBoundCastMana):
     __slots__ = ()
     prefix = _COMMANDER_SCRY_PREFIX
     label = "Commander Scry"
 
 
-class CommanderEntryCounterMana(_CommanderCastMana):
+class CommanderEntryCounterMana(_SourceBoundCastMana):
     __slots__ = ()
     prefix = _COMMANDER_ENTRY_COUNTER_PREFIX
     label = "Commander entry counter"
 
 
+class RedSpellCopyMana(_SourceBoundCastMana):
+    __slots__ = ()
+    prefix = _RED_SPELL_COPY_PREFIX
+    label = "Red spell copy"
+
+
+class DragonCastLifeMana(_SourceBoundCastMana):
+    __slots__ = ()
+    prefix = _DRAGON_CAST_LIFE_PREFIX
+    label = "Dragon-cast life"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        object_id, separator, incarnation = self.source_logical_object_id.rpartition("@")
+        if (not separator or object_id != self.source_object_id or not incarnation.isascii()
+                or not incarnation.isdecimal() or len(incarnation) > 1 and incarnation.startswith("0")):
+            raise ValueError("Dragon-cast life mana requires its exact original source incarnation")
+
+
 def is_source_bound_cast_mana(value: object) -> bool:
     return isinstance(value, str) and value.startswith(
-        (_COMMANDER_SCRY_PREFIX, _COMMANDER_ENTRY_COUNTER_PREFIX)
+        (_COMMANDER_SCRY_PREFIX, _COMMANDER_ENTRY_COUNTER_PREFIX, _RED_SPELL_COPY_PREFIX, _DRAGON_CAST_LIFE_PREFIX)
     )
 
 
-def decode_source_bound_cast_mana(value: object) -> _CommanderCastMana | None:
-    return CommanderScryMana.decode(value) or CommanderEntryCounterMana.decode(value)
+def decode_source_bound_cast_mana(value: object) -> _SourceBoundCastMana | None:
+    return (CommanderScryMana.decode(value) or CommanderEntryCounterMana.decode(value)
+            or RedSpellCopyMana.decode(value) or DragonCastLifeMana.decode(value))
 
 
 def is_commander_scry_mana(value: object) -> bool:
@@ -91,9 +115,14 @@ def decode_commander_scry_mana(value: object) -> CommanderScryMana | None:
     return CommanderScryMana.decode(value)
 
 
+def decode_dragon_cast_life_mana(value: object) -> DragonCastLifeMana | None:
+    return DragonCastLifeMana.decode(value)
+
+
 class ManaSpendRuleKind(StrEnum):
     NONCAST_PAYMENT = "noncast_payment"
     CAST_FROM_EXILE = "cast_from_exile"
+    RED_SPELL_COPY = "red_spell_copy"
     CHOSEN_MONOCOLORED_SPELL = "chosen_monocolored_spell"
     CHOSEN_CREATURE = "chosen_creature"
     CHOSEN_CREATURE_OR_ABILITY = "chosen_creature_or_ability"
@@ -105,6 +134,10 @@ class ManaSpendRuleKind(StrEnum):
     CREATURE_HASTE = "creature_haste"
     CREATURE_TEMPORARY_HASTE = "creature_temporary_haste"
     DRAGON_CREATURE_TEMPORARY_HASTE = "dragon_creature_temporary_haste"
+    DRAGON_CREATURE_LIFE_TRIGGER = "dragon_creature_life_trigger"
+
+
+DRAGON_CAST_LIFE_SPEND_RULE = _PREFIX + ManaSpendRuleKind.DRAGON_CREATURE_LIFE_TRIGGER.value
 
 
 class PaidManaHasteLifetime(StrEnum):
@@ -149,8 +182,10 @@ class ManaSpendRule:
         return self.kind not in {
             ManaSpendRuleKind.NONCAST_PAYMENT,
             ManaSpendRuleKind.CAST_FROM_EXILE,
+            ManaSpendRuleKind.RED_SPELL_COPY,
             ManaSpendRuleKind.INSTANT_OR_SORCERY_UNCOUNTERABLE,
             ManaSpendRuleKind.CREATURE_SPELL_OR_BATTLEFIELD_ABILITY,
+            ManaSpendRuleKind.DRAGON_CREATURE_LIFE_TRIGGER,
             *_HASTE_LIFETIMES,
         }
 
@@ -162,10 +197,16 @@ class ManaSpendRule:
             return (MANA_SPEND_RULE_CAPABILITY, NONCAST_MANA_PAYMENT_CAPABILITY)
         if self.kind is ManaSpendRuleKind.CAST_FROM_EXILE:
             return (MANA_SPEND_RULE_CAPABILITY, EXILE_CAST_MANA_CAPABILITY)
+        if self.kind is ManaSpendRuleKind.RED_SPELL_COPY:
+            from .event_spell_copy_model import EVENT_SPELL_COPY_CAPABILITY
+
+            return (MANA_SPEND_RULE_CAPABILITY, RED_SPELL_COPY_MANA_CAPABILITY, EVENT_SPELL_COPY_CAPABILITY)
         if self.kind is ManaSpendRuleKind.CREATURE_SPELL_OR_BATTLEFIELD_ABILITY:
             return (MANA_SPEND_RULE_CAPABILITY, CREATURE_SPELL_OR_BATTLEFIELD_ABILITY_CAPABILITY)
         if self.kind in _HASTE_LIFETIMES:
             return (MANA_SPEND_RULE_CAPABILITY, PAID_MANA_HASTE_CAPABILITY)
+        if self.kind is ManaSpendRuleKind.DRAGON_CREATURE_LIFE_TRIGGER:
+            return (MANA_SPEND_RULE_CAPABILITY, DRAGON_CAST_LIFE_CAPABILITY)
         if self.kind is ManaSpendRuleKind.CHOSEN_SUBTYPE_SPELL_OR_ABILITY:
             return (MANA_SPEND_RULE_CAPABILITY, CHOSEN_SUBTYPE_MANA_CAPABILITY)
         return (MANA_SPEND_RULE_CAPABILITY,)

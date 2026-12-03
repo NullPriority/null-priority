@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 
 from ..impulse_access_model import (
+    CONTROLLED_NONCOMBAT_IMPULSE_VERSION,
     LOYALTY_REMOVAL_IMPULSE_VERSION, POWER_COUNTED_IMPULSE_VERSION, SPAWN_SETTLEMENT_IMPULSE_VERSION,
     UPKEEP_EXILE_TYPE_TOKENS_VERSION,
     spawn_settlement_impulse_effect, upkeep_exile_type_tokens_effect,
@@ -169,6 +170,13 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
             return resolve_impulse(host, intent)
         except (TypeError, ValueError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
+    if intent.schema_version == CONTROLLED_NONCOMBAT_IMPULSE_VERSION:
+        from .noncombat_damage_impulse import require_original_impulse_intent
+
+        try:
+            require_original_impulse_intent(host, intent)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
     linked = intent.schema_version == SPAWN_SETTLEMENT_IMPULSE_VERSION
     item = host.state.stack[-1] if linked and host.state.stack else None
     if linked:
@@ -183,7 +191,7 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
         actor=intent.actor, player=intent.player, count=intent.count, duration=intent.duration,
         reason=intent.reason, schema_version=intent.schema_version,
     ), replacement_selections=intent.replacement_selections)
-    if intent.schema_version == LOYALTY_REMOVAL_IMPULSE_VERSION:
+    if intent.schema_version in {LOYALTY_REMOVAL_IMPULSE_VERSION, CONTROLLED_NONCOMBAT_IMPULSE_VERSION}:
         from .committed_quantity_followups import CommittedQuantityFollowup
 
         return intent.player, CommittedQuantityFollowup(())

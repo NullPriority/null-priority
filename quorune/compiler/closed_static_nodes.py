@@ -32,6 +32,32 @@ from .public_alternative_cost_nodes import (
 from .static_runtime_nodes import runtime_handler_node, static_runtime_node
 
 
+def _closed_card_grant_node(
+    *, source_name, material_line, node_id, line, span, capability_registry, capability_profile, residuals,
+):
+    if " ".join(material_line.casefold().replace("’", "'").split()) in {
+        "creatures your opponents control can be the targets of spells and abilities as though they didn't have hexproof. "
+        "ward abilities of those creatures don't trigger.",
+        "spells and abilities can target creatures your opponents control as though those creatures didn't have hexproof. "
+        "ward abilities of those creatures don't trigger.",
+    }:
+        from ..rules.opponent_creature_target_permission import CAPABILITY, EVENT, descriptor
+
+        return runtime_handler_node(
+            node_id=node_id, line=line, span=span, kind="static_ability", event=EVENT,
+            compiled=("opponent-creature-hexproof-ward-v1", descriptor(), CAPABILITY),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="This permission needs the current recipient and ordinary protection and Ward owners.",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+    from .battlefield_activation_grant_nodes import battlefield_activation_grant_node
+
+    return battlefield_activation_grant_node(
+        source_name=source_name, node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+
+
 def closed_static_card_node(*, record, node_id, line, material_line, span,
         face_name, type_line, permanent_card_types, capability_registry, capability_profile, residuals):
     """Bind a printed card face before dispatching ordinary static semantics.
@@ -51,9 +77,7 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
             compiled=(f"static-step-{name}-retention-v1",retention_descriptor(color),RETENTION_CAPABILITY),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),dependency_reason="Static mana retention needs its current component",
             capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    from .battlefield_activation_grant_nodes import battlefield_activation_grant_node
-
-    grant = battlefield_activation_grant_node(source_name=face_name or record.name, node_id=node_id,
+    grant = _closed_card_grant_node(source_name=face_name or record.name, node_id=node_id,
         line=line, material_line=material_line, span=span, capability_registry=capability_registry,
         capability_profile=capability_profile, residuals=residuals)
     if grant is not None:
@@ -157,6 +181,17 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
     if recipients is not None:
         return recipients
     card_types, subtypes, _supertypes = type_parts(type_line)
+    if "artifact" in card_types and "equipment" in subtypes:
+        from .damage_templates import static_equipped_damage_redirection_handler
+
+        if redirection := static_equipped_damage_redirection_handler(material_line):
+            return runtime_handler_node(
+                node_id=node_id, line=line, span=span, compiled=redirection,
+                kind="replacement_effect", event="damage",
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                dependency_reason="Equipment redirection requires the current attachment and ordered damage owner",
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            )
     attached_combat = _attached_combat_template(material_line, card_types, subtypes)
     if attached_combat is not None:
         compiled, event, reason = attached_combat
@@ -167,6 +202,16 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
             dependency_reason=reason,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
         )
+    if "enchantment" in card_types and "aura" in subtypes:
+        from .damage_templates import static_enchanted_damage_redirection_handler
+
+        if redirection := static_enchanted_damage_redirection_handler(material_line):
+            return runtime_handler_node(
+                node_id=node_id, line=line, span=span, compiled=redirection,
+                kind="replacement_effect", event="damage", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                dependency_reason="Static damage redirection needs the current Aura attachment and ordered damage owner",
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            )
     return closed_static_or_replacement_node(node_id=node_id, line=line, material_line=material_line,
         span=span, source_name=face_name or record.name, card_types=card_types,
         permanent_card_types=permanent_card_types, source_is_class='class' in subtypes,

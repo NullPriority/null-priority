@@ -16,6 +16,8 @@ from ..rules.opponent_blight import OPPONENT_BLIGHT_ENTRY_VARIANT
 from ..rules.event_subscriptions import COMBAT_PARTICIPANT_DAMAGE_VARIANT, GRAVEYARD_CREATURE_TRANSITIONS_VARIANT
 from ..rules.source_power_opponent_damage import SOURCE_POWER_OPPONENT_DAMAGE_VARIANT
 from ..rules.target_announcements import SOURCE_ATTACK_OR_SPELL_TARGET_VARIANT
+from ..rules.grouped_graveyard_arrivals import GROUPED_ARRIVAL_VARIANT
+from ..rules.trigger_condition_values import EQUIPPED_PLAYER_OR_BATTLE_COMBAT_VARIANT
 
 """Finite public event variants admitted by the shared result composer."""
 
@@ -44,10 +46,12 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         'public_anywhere_graveyard_card',
         RESOLVED_CREW_VARIANT,
         FIRST_CREW_COPY_VARIANT,
+        GROUPED_ARRIVAL_VARIANT,
         'creature_graveyard_owner',
         'public_land_play',
         'other_land_play_source_sacrifice',
         "controller_life_loss_draw",
+        "controlled_source_player_damage_threshold_draw",
         "opponent_mana_tapped_land_next_untap",
         "opponent_second_draw",
         "any_player_second_draw",
@@ -69,6 +73,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         ENCHANTED_DEPARTURE_VARIANT,
         *ATTACHED_CREATURE_ATTACK_VARIANTS,
         "equipped_creature_combat_damage_a_player",
+        EQUIPPED_PLAYER_OR_BATTLE_COMBAT_VARIANT,
         *{
             f"{relation}_creature_{combat}damage{recipient}"
             for relation in ("enchanted", "equipped")

@@ -535,6 +535,14 @@ def _resolve_effect_mapping(host, value, item):
             return bind_cycling_x_token(host, item, value)
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.paid_entrant_subtype_counters import entrant_subtype_counter_parts, uses_paid_entrant_subtype_counters
+
+    if uses_paid_entrant_subtype_counters(value):
+        try:
+            entrant_subtype_counter_parts(value)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return dict(value)
     if (bound := _resolve_event_fact_mapping(host, value, item)) is not None:
         return bound
     from ..rules.controlled_return import uses_shared_entry_return

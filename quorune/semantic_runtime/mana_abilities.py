@@ -14,6 +14,7 @@ from ..rules.forage_mana import CAPABILITY as FORAGE_MANA_CAPABILITY, HANDLER_ID
 from ..rules.forage import FORAGE_ACTIVATION_CAPABILITY
 from ..rules.whole_hand_mana import CAPABILITY as WHOLE_HAND_MANA_CAPABILITY, HANDLER_ID as WHOLE_HAND_MANA_HANDLER_ID
 from ..fixed_mana_abilities import (
+    ENERGY_TAP_MANA_CAPABILITY, ENERGY_TAP_MANA_HANDLER_ID,
     FIXED_MANA_HANDLER_CAPABILITIES,
     FIXED_MANA_HANDLER_ID,
     HAND_EXILE_MANA_CAPABILITY,
@@ -79,6 +80,8 @@ class FixedActivatedManaAbilityHandler:
             raise SemanticNodeError("Fixed activated mana ability must be an object")
         try:
             spec=FixedActivatedManaAbilitySpec.from_dict(ability)
+            if bool(spec.energy_payment) != (self.schema_version == 10):
+                raise FixedManaAbilityError("Tap and energy mana require the registered payment version")
             exert = spec.result is not None and spec.result.kind == EXERT_MANA_SOURCE
             if exert != (self.schema_version == 7):
                 raise FixedManaAbilityError("Exert mana requires schema version seven")
@@ -232,6 +235,14 @@ class WholeHandActivatedManaHandler(FixedActivatedManaAbilityHandler):
 
 
 @dataclass(frozen=True, slots=True)
+class EnergyTapActivatedManaHandler(FixedActivatedManaAbilityHandler):
+    handler_id: str = ENERGY_TAP_MANA_HANDLER_ID
+    schema_version: int = 10
+    capability_dependencies: tuple[str, ...] = (*FIXED_MANA_HANDLER_CAPABILITIES, ENERGY_TAP_MANA_CAPABILITY)
+    rule_references: tuple[str, ...] = ("122.1i", "602.2b", "605.1a", "605.3b")
+
+
+@dataclass(frozen=True, slots=True)
 class LandPlayActivatedManaHandler:
     handler_id: str = LAND_PLAY_MANA_HANDLER_ID
     schema_version: int = 1
@@ -271,6 +282,7 @@ def default_fixed_mana_ability_registry() -> FixedManaAbilityRegistry:
         LandPlayActivatedManaHandler(),
         ArtifactHandActivatedManaHandler(),
         WholeHandActivatedManaHandler(),
+        EnergyTapActivatedManaHandler(),
         LandPotentialManaHandler(),
     ))
     return registry.freeze_with_capabilities(load_default_capability_registry())

@@ -138,6 +138,11 @@ def select_same_name_zone_rows(query, spec, rows):
     anchor = next((row for row in rows if row.ref == spec.same_name_target), None)
     if anchor is None or not same_name_zone_move_scope(spec).permits_anchor(anchor):
         raise PublicZoneMoveError("Same-name zone moves require their current legal target anchor")
+    return select_rows_sharing_rules_names(query, anchor, rows)
+
+
+def select_rows_sharing_rules_names(query, anchor, rows):
+    """Include the anchor and each other current public object sharing a rules name."""
     names = set(query.public_zone_move_rules_names(anchor))
     if not names:
         return (anchor,)

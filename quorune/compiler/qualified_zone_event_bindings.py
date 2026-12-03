@@ -9,7 +9,9 @@ from typing import Any, Mapping
 from ..rules.source_references import SourceReferenceSpec
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericComparison
 from .direct_target import DirectPermanentTargetSpec, direct_permanent_target_spec
-from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
+from .public_event_binding_spec import (
+    FixedPublicEventBindingSpec, public_event_binding, public_event_source_subject,
+)
 from ..object_predicate import PermanentStatePredicateSpec
 
 
@@ -66,7 +68,7 @@ def attached_player_creature_entry_binding_spec(
 
 _ZONE_EVENT = re.compile(
     r"^(?:When|Whenever) (?P<subject>.+?) "
-    r"(?P<verb>enters(?: from your graveyard)?|dies|leaves the battlefield|"
+    r"(?P<verb>enters(?: from (?:a|your) graveyard)?|dies|leaves the battlefield|"
     r"is put into (?:a|your) graveyard from the battlefield), (?P<body>.+)$",
     re.IGNORECASE,
 )
@@ -153,6 +155,36 @@ def _subject_condition(spec: DirectPermanentTargetSpec) -> Mapping[str, Any] | N
     return _all(conditions)
 
 
+def _source_or_controlled_nontoken_historic_entry_spec(
+    material_line: str, *, card_name: str | None,
+) -> FixedPublicEventBindingSpec | None:
+    match = re.fullmatch(
+        r"Whenever (?P<source>.+?) or another nontoken historic permanent you control enters, (?P<body>.+)",
+        material_line, re.IGNORECASE,
+    )
+    if match is None or not public_event_source_subject(match["source"], card_name=card_name):
+        return None
+    historic = {"any": [
+        {"field": "types", "op": "contains_any", "value": ["artifact"]},
+        {"field": "supertypes", "op": "contains_any", "value": ["legendary"]},
+        {"field": "subtypes", "op": "contains_any", "value": ["saga"]},
+    ]}
+    condition = {"any": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"all": [
+            {"field": "card", "op": "ne", "value": "$source.ref"},
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": "token", "op": "eq", "value": False},
+            historic,
+        ]},
+    ]}
+    return public_event_binding(
+        "permanent.enter", "source_or_controlled_nontoken_historic_entry", match["body"],
+        "fixed-counter-permanent-entry-trigger-v1", "trigger-event-normalized-zone-change",
+        condition=condition,
+    )
+
+
 def qualified_public_zone_event_binding_spec(
     material_line: str, *, card_name: str | None = None,
 ) -> FixedPublicEventBindingSpec | None:
@@ -163,6 +195,10 @@ def qualified_public_zone_event_binding_spec(
     Existing productions retain precedence and serialized descriptors.
     """
 
+    if historic_entry := _source_or_controlled_nontoken_historic_entry_spec(
+        material_line, card_name=card_name,
+    ):
+        return historic_entry
     if return_to_hand := _noncreature_hand_return_binding(material_line):
         return return_to_hand
     if exile := _BATTLEFIELD_CREATURE_EXILE.fullmatch(material_line):
@@ -172,6 +208,8 @@ def qualified_public_zone_event_binding_spec(
             condition={"all": [_field("types", "contains_any", ["creature"]), _field("to", "eq", "exile")]},
             capabilities=(QUALIFIED_ZONE_CAPABILITY,),
         )
+    if controlled_union := _controlled_nontoken_entry_union_spec(material_line):
+        return controlled_union
     match = _ZONE_EVENT.fullmatch(material_line)
     if match is None:
         return None
@@ -185,6 +223,10 @@ def qualified_public_zone_event_binding_spec(
             return None
         subject = "another " + union.group("other")
         source_union = True
+    verb = match.group("verb").casefold()
+    any_graveyard_entry = verb == "enters from a graveyard"
+    if any_graveyard_entry and not (source_union and subject.casefold() == "another permanent"):
+        return None
     article = re.fullmatch(r"(?P<article>a|an|another) (?P<query>.+)", subject, re.IGNORECASE)
     if article is None:
         return None
@@ -209,10 +251,9 @@ def qualified_public_zone_event_binding_spec(
         condition = _all([value for value in (condition, _field("token", "eq", token)) if value is not None])
     if source_union:
         condition = {"any": [_field("card", "eq", "$source.ref"), condition]}
-    verb = match.group("verb").casefold()
     if "your graveyard" in verb:
         condition = _all([value for value in (condition, _field("owner", "eq", "$source.controller")) if value is not None])
-    if verb == "enters from your graveyard":
+    if any_graveyard_entry or verb == "enters from your graveyard":
         condition = _all([condition, _field("from", "eq", "graveyard")])
     # Retain the established subtype-only dies domain. Explicit noncreature
     # permanent types (for example creature-or-planeswalker) use graveyard facts.
@@ -240,4 +281,31 @@ def public_binding_from_spec(spec, *, binding_type, event_type):
         public_condition=spec.condition, public_active_zone=spec.active_zone,
         public_mechanic=spec.mechanic, public_template_id=spec.template_id,
         public_capabilities=spec.capabilities,
+    )
+
+
+_CONTROLLED_NONTOKEN_ENTRY_UNION = re.compile(
+    r"Whenever another nontoken artifact creature or Vehicle "
+    r"(?:you control enters(?: the battlefield)?|enters(?: the battlefield)? under your control)",
+    re.IGNORECASE,
+)
+
+
+def _controlled_nontoken_entry_union_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    trigger, separator, result = material_line.partition(", ")
+    if not separator or _CONTROLLED_NONTOKEN_ENTRY_UNION.fullmatch(trigger) is None or result.casefold() != "draw a card.":
+        return None
+    condition = {"all": [
+        _field("card", "ne", "$source.ref"),
+        _field("controller", "eq", "$source.controller"),
+        _field("token", "eq", False),
+        {"any": [
+            {"all": [_field("types", "contains_any", [kind]) for kind in ("artifact", "creature")]},
+            _field("subtypes", "contains_any", ["vehicle"]),
+        ]},
+    ]}
+    return public_event_binding(
+        "permanent.enter", QUALIFIED_ZONE_VARIANT, result,
+        "fixed-counter-public-zone-trigger-v1", "trigger-event-normalized-zone-change",
+        condition=condition, capabilities=(QUALIFIED_ZONE_CAPABILITY,),
     )

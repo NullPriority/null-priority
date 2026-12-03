@@ -34,11 +34,51 @@ class QualifiedSpellOrdinalSpec:
         return cls(PublicHistoryQuerySpec.from_dict(value['query']),value['value'],value['schema_version'])
 
 
+COLOR_QUALIFIED_SPELL_ORDINAL_CAPABILITY = "trigger.event.color_qualified_spell_ordinal"
+
+
+@dataclass(frozen=True, slots=True)
+class ColorQualifiedSpellOrdinalSpec:
+    """A multicolored cast ordinal over one actor's sealed current-turn casts."""
+
+    number: int
+    schema_version: int = 2
+
+    def __post_init__(self):
+        if type(self.schema_version) is not int or self.schema_version != 2:
+            raise ValueError("Unsupported color-qualified cast ordinal version")
+        if type(self.number) is not int or not 1 <= self.number <= 4:
+            raise ValueError("The color-qualified cast ordinal must be one through four")
+
+    @property
+    def capability_dependencies(self):
+        return (COLOR_QUALIFIED_SPELL_ORDINAL_CAPABILITY,)
+
+    def to_condition(self):
+        return {"field": QUALIFIED_SPELL_ORDINAL_FIELD, "op": "eq", "value": self.number,
+                "schema_version": self.schema_version, "color_count_minimum": 2}
+
+    @classmethod
+    def from_condition(cls, value):
+        if (not isinstance(value, Mapping) or set(value) != {
+            "field", "op", "value", "schema_version", "color_count_minimum"
+        } or value["field"] != QUALIFIED_SPELL_ORDINAL_FIELD or value["op"] != "eq"
+                or type(value["color_count_minimum"]) is not int or value["color_count_minimum"] != 2):
+            raise ValueError("Color-qualified cast ordinal requires the closed multicolored equality schema")
+        return cls(value["value"], value["schema_version"])
+
+
+def decode_qualified_spell_ordinal(condition):
+    if isinstance(condition, Mapping) and condition.get("schema_version") == 2:
+        return ColorQualifiedSpellOrdinalSpec.from_condition(condition)
+    return QualifiedSpellOrdinalSpec.from_condition(condition)
+
+
 def qualified_spell_ordinal_dependencies(value):
     required=set()
     def visit(node):
         if isinstance(node,Mapping):
-            if node.get('field')==QUALIFIED_SPELL_ORDINAL_FIELD:required.update(QualifiedSpellOrdinalSpec.from_condition(node).capability_dependencies)
+            if node.get('field')==QUALIFIED_SPELL_ORDINAL_FIELD:required.update(decode_qualified_spell_ordinal(node).capability_dependencies)
             for child in node.values():visit(child)
         elif isinstance(node,(list,tuple)):
             for child in node:visit(child)

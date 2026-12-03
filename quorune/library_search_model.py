@@ -39,6 +39,7 @@ COLORLESS_NONLAND_EXILE_SEARCH_CAPABILITY = "library.search.colorless_nonland_ex
 COLORLESS_NONLAND_LIBRARY_QUERY = ObjectQuerySpec(zones=("library",), excluded_types=("land",), colorless=True)
 DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY = "library.search.two_creatures_with_different_names"
 DIFFERENT_NAME_SEARCH_FIELD = "different_names"
+DISTINCT_NAMED_LAND_UNION_TAPPED_CAPABILITY = "library.search.distinct_named_land_union_tapped"
 SHARED_LAND_TYPE_SEARCH_FIELD = "shared_land_type"
 SHARED_LAND_TYPE_SEARCH_CAPABILITY = "library.search.two_basic_lands_shared_type"
 _SHARED_LAND_TYPE_SEARCH_SELECTOR = FrozenMap({"types": ["land"], "supertypes": ["basic"]})
@@ -1075,7 +1076,10 @@ def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, .
         FixedCountedLibrarySearchTemplate.from_effect(effect)
         return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, SHARED_LAND_TYPE_SEARCH_CAPABILITY)
     if DIFFERENT_NAME_SEARCH_FIELD in effect:
-        FixedCountedLibrarySearchTemplate.from_effect(effect)
+        template = FixedCountedLibrarySearchTemplate.from_effect(effect)
+        if template.distinct_named_land_union_tapped:
+            return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID,
+                    DISTINCT_NAMED_LAND_UNION_TAPPED_CAPABILITY)
         return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY)
     selector = effect.get("selector")
     if effect.get("schema_version") == 3 or isinstance(selector, Mapping) and SEARCH_ALTERNATIVES in selector:
@@ -1236,6 +1240,37 @@ def is_artifact_or_dragon_battlefield_search(effect):
     return FrozenMap(instruction) == FrozenMap(artifact_or_dragon_battlefield_search().effect())
 
 
+_BASIC_LAND_SEARCH_LEAF = FrozenMap({"types": ["land"], "supertypes": ["basic"]})
+
+
+def distinct_named_land_union_tapped_search(subtype):
+    if subtype not in SEARCH_LAND_SUBTYPES:
+        raise ValueError("Distinct-name land search requires one fixed land subtype")
+    selector = FrozenMap({SEARCH_ALTERNATIVES: [
+        thaw_value(_BASIC_LAND_SEARCH_LEAF),
+        {"types": ["land"], "subtypes_any": [subtype]},
+    ]})
+    return FixedCountedLibrarySearchTemplate(
+        2, True, selector, "battlefield", False, enters_tapped=True, different_names=True,
+    )
+
+
+def _distinct_named_land_union_selector(selector):
+    if not isinstance(selector, Mapping) or set(selector) != {SEARCH_ALTERNATIVES}:
+        return False
+    leaves = selector[SEARCH_ALTERNATIVES]
+    if not isinstance(leaves, (tuple, list)) or len(leaves) != 2:
+        return False
+    basic, subtype_land = leaves
+    if (not isinstance(basic, Mapping) or FrozenMap(basic) != _BASIC_LAND_SEARCH_LEAF
+            or not isinstance(subtype_land, Mapping) or set(subtype_land) != {"types", "subtypes_any"}):
+        return False
+    types, subtypes = subtype_land["types"], subtype_land["subtypes_any"]
+    return (isinstance(types, (tuple, list)) and tuple(types) == ("land",)
+            and isinstance(subtypes, (tuple, list)) and len(subtypes) == 1
+            and type(subtypes[0]) is str and subtypes[0] in SEARCH_LAND_SUBTYPES)
+
+
 @dataclass(frozen=True, slots=True)
 class FixedCountedLibrarySearchTemplate:
     count: int
@@ -1261,8 +1296,10 @@ class FixedCountedLibrarySearchTemplate:
             or self.destination not in {"hand", "battlefield", "graveyard", "library_top"}
         ):
             raise ValueError("Fixed search destination or cardinality is unsupported")
-        if self.different_names and (self.count != 2 or not self.optional_count or self.destination != "hand"
-                or not self.reveal or self.enters_tapped or FrozenMap(self.selector) != FrozenMap({"types": ["creature"]})):
+        if self.different_names and not self.distinct_named_land_union_tapped and (
+            self.count != 2 or not self.optional_count or self.destination != "hand"
+            or not self.reveal or self.enters_tapped or FrozenMap(self.selector) != FrozenMap({"types": ["creature"]})
+        ):
             raise ValueError("Different names require the complete up-to-two creature search and reveal")
         if self.shared_land_type and (self.count != 2 or not self.optional_count or self.destination != "battlefield"
                 or self.reveal or not self.enters_tapped or FrozenMap(self.selector) != _SHARED_LAND_TYPE_SEARCH_SELECTOR):
@@ -1288,6 +1325,11 @@ class FixedCountedLibrarySearchTemplate:
                 and not (self._tapped_land_batch() or self.up_to_two_forest_batch
                          or self.shared_land_type or self._ordered_creature_graveyard_batch())):
             raise ValueError("Fixed search destination or cardinality is unsupported")
+
+    @property
+    def distinct_named_land_union_tapped(self):
+        return (self.different_names and self.count == 2 and self.optional_count and self.destination == "battlefield"
+                and self.enters_tapped and not self.reveal and _distinct_named_land_union_selector(self.selector))
 
     @property
     def up_to_two_forest_batch(self):
@@ -1362,6 +1404,7 @@ class FixedCountedLibrarySearchTemplate:
             not isinstance(effect, Mapping)
             or set(effect) not in (
                 fields, fields | {"enters_tapped_override"}, fields | {DIFFERENT_NAME_SEARCH_FIELD},
+                fields | {"enters_tapped_override", DIFFERENT_NAME_SEARCH_FIELD},
                 fields | {"enters_tapped_override", SHARED_LAND_TYPE_SEARCH_FIELD},
                 fields | {"enters_tapped_override", CONDITIONAL_UNTAP_SEARCH_FIELD},
             )

@@ -277,6 +277,12 @@ def equipped_damage_discard_untap_runtime_dependencies(program):
 
 
 def fixed_context_player_discard_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .original_caster_discard import uses_original_caster_discard, original_caster_discard_node_capabilities
+
+    if any(uses_original_caster_discard(effect) for effect in effects):
+        return original_caster_discard_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
     from .opponent_caster_discard_payment import caster_discard_payment_node_capabilities, uses_caster_discard_payment
 
     if any(uses_caster_discard_payment(effect) for effect in effects):
@@ -301,6 +307,14 @@ def fixed_context_player_discard_node_capabilities(*, effects, target_schema, me
 
 def is_closed_fixed_bound_discard_program(program):
     """Admit only a closed producer whose occurrence defines its player slot."""
+    from .original_caster_discard import uses_original_caster_discard, original_caster_discard_program_dependencies
+
+    if any(uses_original_caster_discard(effect) for effect in program.effects):
+        try:
+            caster = original_caster_discard_program_dependencies(program)
+        except (TypeError, ValueError):
+            return False
+        return bool(caster) and set(caster).issubset(program.capability_dependencies)
     from .opponent_caster_discard_payment import (
         caster_discard_payment_program_dependencies, uses_caster_discard_payment,
     )

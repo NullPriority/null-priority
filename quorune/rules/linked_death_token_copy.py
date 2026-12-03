@@ -26,6 +26,14 @@ DEPENDENCIES = (
 )
 
 
+DEPARTURE_CHARACTERISTIC_COPY_CAPABILITY = "token.creation.qualified_death_additive_copy"
+DEPARTURE_CHARACTERISTIC_COPY_TEMPLATE = "qualified-death-additive-copy-v1"
+DEPARTURE_CHARACTERISTIC_COPY_DEPENDENCIES = (
+    DEPARTURE_CHARACTERISTIC_COPY_CAPABILITY, "token.creation.fixed_copy",
+    "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
 SOURCE_DEATH_COPY_CAPABILITY = "token.creation.nontoken_source_death_artifact_copy"
 SOURCE_DEATH_COPY_EVENT = "creature.dies.self"
 SOURCE_DEATH_COPY_TEMPLATE = "nontoken-source-death-artifact-copy-v1"
@@ -50,6 +58,9 @@ def source_death_copy_effect():
 
 
 def source_death_copy_program_dependencies(program):
+    additional = departure_characteristic_copy_dependencies(program)
+    if additional:
+        return additional
     if (SOURCE_DEATH_COPY_CAPABILITY not in program.capability_dependencies
             and program.provenance.get("template_id") != SOURCE_DEATH_COPY_TEMPLATE):
         return ()
@@ -84,6 +95,97 @@ def source_death_copy_reference(item):
         raise TokenCopyRecipeError("Source death copy lost its sealed nontoken battlefield incarnation")
     return {"object_id": item.source_object_id, "logical_object_id": identity, "ref": reference,
             "zone": "battlefield", "snapshot": thaw_value(FrozenMap(snapshot))}
+
+
+def departure_characteristic_copy_condition():
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "card", "op": "ne", "value": "$source.ref"},
+        {"field": "supertypes", "op": "contains_any", "value": ["legendary"]},
+    ]}
+
+
+def departure_characteristic_copy_effect(colors, subtype, power, toughness):
+    from ..token_copy_recipes import ADDITIVE_COPY_COLORS_VERSION, TokenCopyExceptionSpec, TokenCopyRecipeSpec
+
+    exception = TokenCopyExceptionSpec(
+        schema_version=ADDITIVE_COPY_COLORS_VERSION, remove_legendary=True, add_colors=colors,
+        add_card_types=("creature",), add_subtypes=(subtype,), power=power, toughness=toughness,
+    )
+    recipe = TokenCopyRecipeSpec("event_object", exception=exception)
+    return {"op": "create_token", "controller": "$controller", "quantity": 1, "copy_spec": recipe.to_dict()}
+
+
+def _uses_additive_palette_copy(effect):
+    from ..token_copy_recipes import ADDITIVE_COPY_COLORS_VERSION
+
+    recipe = effect.get("copy_spec")
+    exception = recipe.get("exception") if isinstance(recipe, Mapping) else None
+    return isinstance(exception, Mapping) and exception.get("schema_version") == ADDITIVE_COPY_COLORS_VERSION
+
+
+def departure_characteristic_copy_dependencies(program):
+    from ..creature_subtypes import canonical_creature_subtype
+    from ..token_copy_recipes import TokenCopyRecipeSpec
+
+    marked = tuple(effect for effect in nested_effects((program.effects, program.handlers))
+                   if _uses_additive_palette_copy(effect))
+    if (not marked and DEPARTURE_CHARACTERISTIC_COPY_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") != DEPARTURE_CHARACTERISTIC_COPY_TEMPLATE):
+        return ()
+    if (len(marked) != 1 or tuple(program.effects) != marked or program.handlers
+            or (program.event, program.active_zone) != (DEATH_EVENT, "battlefield")
+            or not program.ability_id.startswith("trigger:") or program.trigger_limit is not None
+            or program.cost_schema is not None or program.target_schema is not None
+            or FrozenMap(program.event_condition or {}) != FrozenMap(departure_characteristic_copy_condition())):
+        raise ValueError("Additive departure copies require the closed other controlled legendary death")
+    effect, = marked
+    exception = TokenCopyRecipeSpec.from_dict(effect["copy_spec"]).exception
+    if (len(exception.add_subtypes) != 1 or not canonical_creature_subtype(exception.add_subtypes[0])
+            or exception.power is None or type(effect.get("quantity")) is not int
+            or FrozenMap(effect) != FrozenMap(departure_characteristic_copy_effect(
+                exception.add_colors, exception.add_subtypes[0], exception.power, exception.toughness,
+            ))):
+        raise ValueError("Additive departure copies require their bounded single copy recipe")
+    return DEPARTURE_CHARACTERISTIC_COPY_DEPENDENCIES
+
+
+def departure_characteristic_copy_reference(host, item, program, recipe):
+    from ..token_copy_recipes import TokenCopyRecipeError
+
+    required = departure_characteristic_copy_dependencies(program) if program is not None else ()
+    facts = item.context.get("event_context", item.context)
+    if (not required or not set(required) <= set(program.capability_dependencies)
+            or FrozenMap(recipe.to_dict()) != FrozenMap(program.effects[0]["copy_spec"])
+            or not host.semantic_program_is_current_trusted(program)
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.context.get("currently_resolving") is not True or item.targets or item.modes
+            or not isinstance(facts, Mapping) or item.context.get("event") != DEATH_EVENT
+            or (facts.get("from"), facts.get("to")) != ("battlefield", "graveyard")):
+        raise TokenCopyRecipeError("Additive copies require their current trusted death resolution")
+    identity = facts.get("card_object_identity")
+    object_id, _, incarnation = identity.rpartition("@") if type(identity) is str else ("", "", "")
+    reference, controller = facts.get("card"), facts.get("controller")
+    snapshot = facts.get("copiable_snapshot")
+    types, supertypes = facts.get("types"), facts.get("supertypes")
+    if (not object_id or not incarnation.isascii() or not incarnation.isdecimal()
+            or object_id == item.source_object_id
+            or type(reference) is not str or not reference or type(controller) is not str
+            or controller != facts.get("previous_controller") or controller not in host.state.players
+            or controller != item.controller and (item.kind != "triggered_ability_copy"
+                or type(item.context.get("copied_from_stack")) is not str or not item.context["copied_from_stack"])
+            or not isinstance(types, (list, tuple)) or "creature" not in types
+            or not isinstance(supertypes, (list, tuple)) or "legendary" not in supertypes
+            or not isinstance(snapshot, Mapping)
+            or set(snapshot) != {"oracle_id", "printed_name", "annotations", "characteristics"}
+            or not isinstance(snapshot["characteristics"], Mapping)
+            or not isinstance(snapshot["annotations"], Mapping)
+            or snapshot["annotations"].get("copied_from") != object_id
+            or snapshot["annotations"].get("copy_overrides") != snapshot["characteristics"]):
+        raise TokenCopyRecipeError("Additive copies require the original departed battlefield incarnation")
+    return {"object_id": object_id, "logical_object_id": identity, "ref": reference,
+            "zone": "battlefield", "snapshot": thaw_value(FrozenMap(snapshot))}
+
 
 
 def death_copy_condition():
@@ -185,7 +287,8 @@ def retains_death_copy_snapshot(host):
     from .event_subscriptions import event_has_capability_subscriber
 
     return (event_has_capability_subscriber(host, DEATH_EVENT, CAPABILITY)
-            or event_has_capability_subscriber(host, SOURCE_DEATH_COPY_EVENT, SOURCE_DEATH_COPY_CAPABILITY))
+            or event_has_capability_subscriber(host, SOURCE_DEATH_COPY_EVENT, SOURCE_DEATH_COPY_CAPABILITY)
+            or event_has_capability_subscriber(host, DEATH_EVENT, DEPARTURE_CHARACTERISTIC_COPY_CAPABILITY))
 
 
 def death_copy_dispatch_facts(host, departure, destination):

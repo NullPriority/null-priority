@@ -898,3 +898,226 @@ class QuistisPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
         self.assertEqual(1, game.state.players["A"].mana_pool["G"])
         self.assertEqual(2, game.state.players["B"].mana_pool["C"])
+
+
+class DamagedPlayerPermanentCastTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 400.7, 601.2, 603.3d, 608.2b, and 608.2g."""
+
+    SOURCE = "Marshbell Snatcher"
+    ORACLE_ID = "8d493823-a8ea-49a1-a664-05f873ab14e9"
+    COST = "{3}{U}"
+    BODY = ("Flying\nWhenever this creature deals combat damage to a player, you may cast target nonland permanent "
+            "card in that player's graveyard. Mana of any type can be spent to cast it this way.")
+    CAP = "casting.resolution.combat_damage_player_graveyard_paid_any_type"
+    PROFILE = "commander_review"
+
+    _accept = TargetedGraveyardCastRuntimeTests._accept
+    _choice = TargetedGraveyardCastRuntimeTests._choice
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        scratch = Path(cls.temporary.name)
+        fixture = scratch / "marshbell-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"}, "mana_cost": "{0}", "cmc": 0}
+        cards = [
+            {"name": cls.SOURCE, "oracle_id": cls.ORACLE_ID, "type_line": "Creature", "oracle_text": cls.BODY,
+             "mana_cost": cls.COST, "cmc": 4, "power": "2", "toughness": "4", "keywords": ["Flying"],
+             "colors": ["U"], "color_identity": ["U"]},
+            {"name": "Tidecoat Mastodon", "oracle_id": "0a6492ed-c9d4-44f8-a38e-380903cb5337", "type_line": "Creature",
+             "mana_cost": "{1}{B}{B}", "cmc": 3, "power": "3", "toughness": "3", "colors": ["B"],
+             "color_identity": ["B"], "oracle_text": "As an additional cost to cast this spell, sacrifice a creature."},
+            {"name": "Alabaster Coil", "oracle_id": "d84970d7-31c4-488d-abd1-8196914cd725",
+             "type_line": "Artifact", "oracle_text": "{T}: Add {C}.", "produced_mana": ["C"]},
+            {"name": "Hollow Plover", "oracle_id": "bc8721a3-85c8-488e-b4e2-fa7dadce7b7c",
+             "type_line": "Creature", "power": "1", "toughness": "2", "oracle_text": (
+                 "If Hollow Plover would be put into a graveyard from anywhere, exile it instead.\n"
+                 "If Hollow Plover would be put into a graveyard from anywhere, reveal Hollow Plover and shuffle "
+                 "it into its owner's library instead.")},
+            {"name": "Brine Renewal", "oracle_id": "59902f67-12e1-40e4-a0f8-f7c9b54d3fe7", "type_line": "Instant",
+             "oracle_text": "Return target creature card from your graveyard to the battlefield."},
+            {"name": "Sedge Ember", "oracle_id": "b796dbfd-7940-4033-8e87-cb19470b3f0a", "type_line": "Instant",
+             "oracle_text": "Sedge Ember deals 5 damage to any target."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [defaults | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        path = scratch / "marshbell.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Marshbell contract", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_combat_damage_nonland_target_uses_locked_player_and_keeps_legacy_free_cast(self):
+        from quorune.carddb import CardRecord
+        from quorune.targeted_graveyard_cast_model import ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD
+        from quorune.targets import target_plan
+
+        source = CardRecord(oracle_id=self.ORACLE_ID, name=self.SOURCE, mana_cost=self.COST, mana_value=4,
+                            type_line="Creature", oracle_text=self.BODY, power="2", toughness="4", loyalty=None,
+                            defense=None, colors=("U",), color_identity=("U",), keywords=("Flying",),
+                            produced_mana=(), layout="normal", released_at=None,
+                            legalities={"commander": "legal"}, faces=(), raw={})
+        settings = {"capability_registry": self.registry, "capability_profile": self.PROFILE}
+        ir = compile_oracle_card(source, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        cast, = [node for node in ir.faces[0].nodes if self.CAP in node.capability_dependencies]
+        self.assertEqual(("damage.dealt.self", self.BODY.splitlines()[1]),
+                         (cast.event, self.BODY[cast.span.start:cast.span.end]))
+        group, = target_plan(cast.target_schema).groups
+        self.assertEqual((1, 1, ("graveyard",), ("card",)),
+                         (group.min_targets, group.max_targets, group.zones, group.categories))
+        self.assertIn("land", group.types_none)
+        effect, = cast.effects
+        self.assertEqual(("cast_targeted_graveyard_spell", "$controller", "$target.0", 2, False),
+                         tuple(effect[key] for key in ("op", "player", "card", ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD,
+                                                       "exile_on_graveyard")))
+        for text in (self.BODY.replace("that player's graveyard", "any graveyard"),
+                     self.BODY.replace("combat damage", "damage"), self.BODY.replace("nonland permanent", "permanent")):
+            with self.subTest(text=text):
+                altered = compile_oracle_card(replace(source, oracle_text=text), **settings)
+                self.assertFalse(any(self.CAP in node.capability_dependencies for node in altered.faces[0].nodes))
+        old = replace(source, type_line="Instant", power=None, toughness=None, keywords=(), oracle_text=(
+            "You may cast target instant or sorcery card from an opponent's graveyard without paying its mana cost."
+        ))
+        ir = compile_oracle_card(old, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertNotIn(ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, ir.faces[0].nodes[0].effects[0])
+
+    def stage_combat(self, seed):
+        game = self.session(seed)
+        attacker = self.add(game.engine, self.SOURCE)
+        attacker.acquired_control_turn_count = -1
+        victim = self.add(game.engine, "Tidecoat Mastodon", seat="B", zone="graveyard", ref="marshbell-target")
+        other_owner = self.add(game.engine, "Tidecoat Mastodon", seat="C", zone="graveyard", ref="marshbell-other")
+        land = self.add(game.engine, "Generic Bound Plains", seat="B", zone="graveyard", ref="marshbell-land")
+        instant = self.add(game.engine, "Sedge Ember", seat="B", zone="graveyard", ref="marshbell-instant")
+        private = self.add(game.engine, "Sedge Ember", seat="D", zone="hand", ref="marshbell-private")
+        toll = self.add(game.engine, "Hollow Plover")
+        coils = [self.add(game.engine, "Alabaster Coil", ref=f"marshbell-coil-{n}") for n in range(3)]
+        return game, attacker, victim, other_owner, land, instant, private, toll, coils
+
+    def start_combat(self, game, attacker):
+        self.assert_closed(game, attacker)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        self.assertEqual(38, game.state.players["B"].life)
+
+    def reject_unchanged(self, game, principal, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act(principal, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_damage_bound_choice_casts_for_printed_cost_with_colorless_and_replays_decline(self):
+        game, attacker, victim, other_owner, land, instant, private, toll, coils = self.stage_combat(608216601)
+        fire = self.add(game.engine, "Sedge Ember", seat="C", zone="hand", ref="marshbell-cleanup")
+        self.start_combat(game, attacker)
+        command = {"action_id": "choose", "targets": [victim.ref]}
+        self.reject_unchanged(game, "pilot:B", command)
+        for views in ([], [other_owner.ref], [land.ref], [instant.ref], [private.ref]):
+            self.reject_unchanged(game, "pilot:A", {**command, "targets": views})
+        self._accept(game, targets=[victim.ref])
+        self.priority(game, "A")
+        for coil in coils:
+            offer, = [row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                      if row.get("mana_ability") and coil.ref in row["id"]]
+            result = game.act("pilot:A", {"action_id": offer, "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+        option, = self._choice(game)
+        self.assertEqual({"GENERIC": 1, "B": 2}, {key: amount for key, amount in option["requirements"].items() if amount})
+        self.assertIn(toll.ref, option["choice_schema"]["sacrifice_cards"]["legal_refs"])
+        self.assertEqual(3, game.state.players["A"].mana_pool.get("C", 0))
+        for viewer in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + viewer, full=True)))
+        cast = {"card": victim.ref, "cost_option": option["id"], "sacrifice_cards": [toll.ref]}
+        command = {"action_id": "choose", "choice": "cast", "cast": cast}
+        self.reject_unchanged(game, "pilot:B", command)
+        self.reject_unchanged(game, "pilot:A", {**command, "cast": {**cast, "card": other_owner.ref}})
+        self.reject_unchanged(game, "pilot:A", {**command, "cast": {**cast, "sacrifice_cards": []}})
+        declined = self.replay(game, load=True)
+        self._accept(declined, choice="decline")
+        self.assertIsNone(self.resolve(declined))
+        self.assertEqual(("graveyard", "battlefield", 3), (declined.state.cards[victim.object_id].zone,
+                         declined.state.cards[toll.object_id].zone, declined.state.players["A"].mana_pool.get("C", 0)))
+        self.replay(declined, load=True)
+
+        game = self.replay(game, load=True)
+        self._accept(game, choice="cast", cast=cast)
+        waiting = game.state.pending_decision
+        self.assertEqual(("replacement.order", ["A"]), (waiting.kind, waiting.actors))
+        self.assertEqual(("graveyard", "battlefield"), (game.state.cards[victim.object_id].zone,
+                                                       game.state.cards[toll.object_id].zone))
+        choice, = [row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                   if "exile instead" in row["label"]]
+        self.reject_unchanged(game, "pilot:B", {"action_id": "choose", "replacement": choice})
+        game = self.replay(game, load=True)
+        self._accept(game, replacement=choice)
+        spell, = game.state.stack
+        self.assertEqual(("spell", "A", victim.object_id), (spell.kind, spell.controller, spell.card_object_id))
+        self.assertEqual("exile", game.state.cards[toll.object_id].zone)
+        self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))
+        payment, = [event for event in game.state.events if event.code == "stack.cast" and event.details.get("object") == victim.ref]
+        self.assertEqual(("graveyard", {"C": 3}), (payment.details["from"], dict(payment.details["payment"])))
+        self.assertEqual(1, sum(event.code == "cost.sacrifice" and event.details.get("object") == toll.ref
+                                for event in game.state.events))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("B", "A"), (game.state.cards[victim.object_id].owner, game.state.cards[victim.object_id].controller))
+        self.cast_for(game, "C", fire, [victim.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+        self.assertIn(victim.object_id, game.state.players["B"].zones["graveyard"])
+        self.replay(game, load=True)
+
+    def test_same_physical_card_returning_to_the_graveyard_is_stale_before_resolution(self):
+        game, attacker, victim, *_ = self.stage_combat(608216602)
+        revive = self.add(game.engine, "Brine Renewal", seat="B", zone="hand")
+        fire = self.add(game.engine, "Sedge Ember", seat="C", zone="hand")
+        self.start_combat(game, attacker)
+        first = game.state.cards[victim.object_id].logical_object_id
+        self._accept(game, targets=[victim.ref])
+        self.cast_for(game, "B", revive, [victim.ref])
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[victim.object_id].zone)
+        self.cast_for(game, "C", fire, [victim.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(first, game.state.cards[victim.object_id].logical_object_id)
+        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+        self.assertFalse(any(event.code == "stack.cast" and event.details.get("object") == victim.ref for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_damaged_owner_boundary_kills_omitted_owner_check(self):
+        from quorune.oracle_ir import generated_programs
+        from quorune.semantic_choices import targeted_graveyard_cast as owner
+
+        source = self.db.lookup(self.SOURCE, fuzzy=False)
+        program, = [row for row in generated_programs(self.db, source, capability_registry=self.registry,
+                                                      capability_profile=self.PROFILE) if row.event == "damage.dealt.self"]
+        instruction, = program.effects
+        card = SimpleNamespace(object_id="target-card", ref="target-card", owner="C", zone="graveyard",
+                               is_card_object=True, face_down=False, zone_change_counter=2,
+                               logical_object_id="target-card@2")
+        context = {"currently_resolving": True, "targets_revalidated": True, "combat": True,
+                   "target_kind": "player", "target": "C", "amount": 2, "event": "damage.dealt",
+                   "source_object_id": "source", "source_logical_object_id": "source@1",
+                   "target_snapshots": {card.ref: {"object_id": card.object_id, "owner": "C", "zone_change_counter": 2}}}
+        item = SimpleNamespace(ref="S1", kind="triggered_ability", controller="A", targets=[card.ref],
+                               semantic_key=program.key, source_object_id="source", context=context)
+        state = SimpleNamespace(cards={card.object_id: card}, stack=[item])
+        host = SimpleNamespace(state=state, active_seats=("A", "B", "C"), semantics={program.key: program},
+                               semantic_program_is_current_trusted=lambda candidate: candidate is program)
+        effect = {**instruction, "player": "A", "card": card.ref}
+        self.assertIs(card, owner._live_target(host, item=item, actor="A", effect=effect))
+        item.context["target"] = "B"
+        with self.assertRaises(GameRuleError):
+            owner._live_target(host, item=item, actor="A", effect=effect)
+        with patch.object(owner, "_damage_graveyard_owner_is_current", return_value=True):
+            self.assertIs(card, owner._live_target(host, item=item, actor="A", effect=effect))

@@ -91,7 +91,6 @@ class ManaModeEffectTests(unittest.TestCase):
         host = _Host()
         source = SimpleNamespace(
             object_id="source-1",
-            ref="mana-source",
             controller="A",
             zone="battlefield",
         )

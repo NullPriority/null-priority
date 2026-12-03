@@ -13,7 +13,7 @@ from .creature_subtypes import canonical_creature_subtype
 from .public_characteristic_aggregate_model import PublicCharacteristicAggregateSpec
 from .multikicker_model import FixedManaMultikickerSpec
 from .public_history_query_model import (
-    NONTOKEN_CREATURE_ENTRY_QUERY_VERSION, PublicHistoryQuerySpec,
+    NONTOKEN_CREATURE_ENTRY_QUERY_VERSION, TOKEN_CREATION_FACT, PublicHistoryQuerySpec,
 )
 from .upkeep_hand_difference_model import UpkeepHandDifferenceSpec,UPKEEP_HAND_DIFFERENCE_CAPABILITY
 
@@ -53,6 +53,7 @@ class ScalarAmountOrigin(StrEnum):
     PAID_REVEALED_CREATURE = "paid_revealed_creature_characteristic"
     REFLEXIVE_PAID_CREATURE = 'reflexive_paid_creature_stat'
     CAST_SPELL_MANA_VALUE = 'committed_cast_spell_mana_value'
+    CAST_SPELL_COLOR_COUNT = "committed_cast_spell_color_count"
     CAST_MANA_COLOR_COUNT = 'cast_mana_color_count'
     MULTIKICKER_COUNT = 'multikicker_count'
     TARGET_HAND_COUNT='target_player_hand_count'
@@ -75,7 +76,7 @@ from .other_spell_history_model import OTHER_CAST_MANA_VALUE_CAPABILITY, OTHER_C
 CONTROLLER_DAMAGE_RECEIVED_FACT = "damage_received"
 CONTROLLER_EXCESS_DRAWS_FACT = "cards_drawn_after_first"
 HISTORY_FACTS = frozenset({
-    CONTROLLER_DAMAGE_RECEIVED_FACT, CONTROLLER_EXCESS_DRAWS_FACT, OTHER_CAST_MANA_VALUE_FACT,
+    CONTROLLER_DAMAGE_RECEIVED_FACT, CONTROLLER_EXCESS_DRAWS_FACT, OTHER_CAST_MANA_VALUE_FACT, TOKEN_CREATION_FACT,
     "life_gained", "life_lost", "spells_cast", "cards_drawn",
     "permanents_sacrificed", "creatures_died", "creatures_entered",
     "cards_discarded",
@@ -172,6 +173,9 @@ class ScalarEffectAmountSpec:
         if self.schema_version==3:
             if not isinstance(self.aggregate,PublicCharacteristicAggregateSpec):
                 raise PublicQueryAmountError('Aggregate scalar requires its typed public query')
+            from .public_characteristic_aggregate_model import OTHER_CREATURE_MAXIMUM_VERSION
+            if self.aggregate.schema_version == OTHER_CREATURE_MAXIMUM_VERSION:
+                raise PublicQueryAmountError("Source-excluding maximum requires its dedicated mana output")
             if self.aggregate.schema_version == 3 and (self.coefficient != 1 or self.binding_id is not None):
                 raise PublicQueryAmountError("Other permanent mana value requires an unscaled resolution amount")
         elif self.aggregate is not None:
@@ -198,6 +202,10 @@ class ScalarEffectAmountSpec:
             raise PublicQueryAmountError("Scalar result coefficient is outside the closed vocabulary")
         if self.binding_id is not None and (type(self.binding_id) is not str or not self.binding_id):
             raise PublicQueryAmountError("Scalar declaration identity must be nonempty")
+        if self.origin is ScalarAmountOrigin.CAST_SPELL_COLOR_COUNT and (
+            self.schema_version != 1 or self.coefficient != 1 or self.binding_id is not None
+        ):
+            raise PublicQueryAmountError("Cast colors require the unscaled original cast")
         characteristic_origin = self.origin in {
             ScalarAmountOrigin.SOURCE, ScalarAmountOrigin.TARGET, ScalarAmountOrigin.EVENT_OBJECT,
             ScalarAmountOrigin.CAST_SPELL_MANA_VALUE, ScalarAmountOrigin.PAID_SACRIFICE_CREATURE,
@@ -236,14 +244,19 @@ class ScalarEffectAmountSpec:
 
     @property
     def referenced_quantity_capabilities(self) -> tuple[str, ...]:
+        if self.origin is ScalarAmountOrigin.CAST_SPELL_COLOR_COUNT:
+            from .cast_event_amounts import CAST_COLOR_COUNT_CAPABILITY
+            return (CAST_COLOR_COUNT_CAPABILITY,)
         from .commander_cast_count_model import COMMANDER_CAST_COUNT_CAPABILITY
         from .public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
 
-        damage_history = (PUBLIC_HISTORY_QUERY_CAPABILITY,) if self.history_fact == CONTROLLER_DAMAGE_RECEIVED_FACT else ()
+        public_history = (PUBLIC_HISTORY_QUERY_CAPABILITY,) if self.history_fact in {
+            CONTROLLER_DAMAGE_RECEIVED_FACT, TOKEN_CREATION_FACT,
+        } else ()
         cast_value = (PUBLIC_HISTORY_QUERY_CAPABILITY, OTHER_CAST_MANA_VALUE_CAPABILITY
                       ) if self.history_fact == OTHER_CAST_MANA_VALUE_FACT else ()
         draw_history = ("zone.draw.library_to_hand",) if self.history_fact == CONTROLLER_EXCESS_DRAWS_FACT else ()
-        return tuple(sorted({*self.history_count_capabilities, *damage_history, *cast_value, *draw_history,
+        return tuple(sorted({*self.history_count_capabilities, *public_history, *cast_value, *draw_history,
             *((PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY,)
               if self.origin is ScalarAmountOrigin.PAID_ACTIVATION_DAMAGE_MANA_VALUE else ()),
             *((SOURCE_COUNTER_KIND_COUNT_CAPABILITY,) if self.schema_version == SOURCE_COUNTER_KIND_COUNT_VERSION else ()),

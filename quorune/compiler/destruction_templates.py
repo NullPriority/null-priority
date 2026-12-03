@@ -487,16 +487,57 @@ def _relative_power_destruction_template(text: str) -> RelativePowerDestructionE
     return RelativePowerDestructionEffectTemplate(RelativePowerDestructionSetSpec(scope, "$target.0"))
 
 
+class SameNameAnchoredDestructionEffectTemplate:
+    def compiled(self):
+        from ..rules.qualified_destruction import (
+            SAME_NAME_ANCHORED_DESTRUCTION_TEMPLATE, same_name_anchored_destruction_effect,
+            same_name_anchored_destruction_target_schema,
+        )
+
+        return (SAME_NAME_ANCHORED_DESTRUCTION_TEMPLATE, (same_name_anchored_destruction_effect(),),
+                same_name_anchored_destruction_target_schema(), ("destroy", "destroy-fixed-set", "cr-115-targets"))
+
+
+def same_name_anchored_destruction_effect_template(text):
+    if re.fullmatch(
+        r"Destroy target nonland permanent (?:and all other permanents with the same name as that permanent|"
+        r"along with every other permanent that shares a name with it)\.",
+        " ".join(text.split()), re.I,
+    ):
+        return SameNameAnchoredDestructionEffectTemplate()
+    return None
+
+
+def revolt_target_destruction_template(text):
+    from ..rules.revolt_target_destruction import TEMPLATE, revolt_destruction_effect, target_schema
+
+    match = re.fullmatch(
+        r"Destroy target creature if it has mana value (?P<base>0|[1-9][0-9]?) or less\. "
+        r"Revolt [—–] Destroy that creature if it has mana value (?P<revolt>[1-9][0-9]?) or less "
+        r"instead if a permanent left the battlefield under your control this turn\.",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    try:
+        effect = revolt_destruction_effect(int(match["base"]), int(match["revolt"]))
+    except ValueError:
+        return None
+    return TEMPLATE, (effect,), target_schema(), ("destroy", "cr-115-targets")
+
+
 def destruction_effect_template(
     text: str,
 ) -> (
     MassDestructionEffectTemplate | AttachedDestructionEffectTemplate | TargetedDestructionEffectTemplate
-    | ChosenCreatureTypeDestructionTemplate | RelativePowerDestructionEffectTemplate | None
+    | ChosenCreatureTypeDestructionTemplate | RelativePowerDestructionEffectTemplate
+    | SameNameAnchoredDestructionEffectTemplate | None
 ):
     """Lower the closed targeted, fixed-set, or chosen creature-type destruction grammar."""
 
     return (
-        _relative_power_destruction_template(text)
+        same_name_anchored_destruction_effect_template(text)
+        or _relative_power_destruction_template(text)
         or _chosen_creature_type_destruction_template(text)
         or mass_destruction_effect_template(text)
         or _attached_aura_destruction_template(text)

@@ -65,9 +65,7 @@ class LinkedExileReturnCompilerTests(unittest.TestCase):
         self.assertEqual(3, returning["spec"]["schema_version"])
         for node in (entry, departure):
             program = dict(effects=node.effects, target_schema=node.target_schema, active_zone=node.active_zone,
-                           event=node.event, event_condition=None, handlers=(), cost_schema=None,
-                           capability_dependencies=node.capability_dependencies, coverage=node.mechanics,
-                           provenance={"template_id": node.template_id})
+                           event=node.event, event_condition=None, handlers=(), cost_schema=None)
             required = linked_ability_exile_runtime_dependencies(SimpleNamespace(**program))
             self.assertIn("zone.exile.linked_ability_pair", required)
             self.assertIn("zone.linked_exile_return.fixed", required)
@@ -1416,3 +1414,205 @@ class SoulherderExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual({}, self.current(game, soulherder).counters)
         self.replay(game, load=True)
+
+
+class ExiledNonlandOwnerCastTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 400.7, 601.2, 603.3, and 608.2b."""
+
+    SOURCE = "Quarry Skywarden"
+    ORACLE_ID = "d44f1c83-ad40-4701-86fa-86a6a1035a9a"
+    COST = "{3}{W}"
+    EXILE = ("When this creature enters or deals combat damage to a player, exile up to one target nonland "
+             "permanent. Its owner may cast that card for as long as it remains in exile.")
+    DRAW = "Whenever an opponent casts a spell from anywhere other than their hand, draw two cards."
+    BODY = f"Flying\n{EXILE}\n{DRAW}"
+    CAP = "permanent.exile.target_owner_cast_result"
+    PROFILE = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        scratch = Path(cls.temporary.name)
+        fixture = scratch / "skywarden-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"}, "mana_cost": "{0}", "cmc": 0}
+        cards = [
+            {"name": cls.SOURCE, "oracle_id": cls.ORACLE_ID, "type_line": "Creature", "oracle_text": cls.BODY,
+             "mana_cost": cls.COST, "cmc": 4, "power": "3", "toughness": "4", "keywords": ["Flying"],
+             "colors": ["W"], "color_identity": ["W"]},
+            {"name": "Fenglass Signal", "oracle_id": "218df953-b3ae-47b2-96ad-31888ddeb9cb",
+             "type_line": "Artifact", "mana_cost": "{G}", "cmc": 1, "colors": ["G"], "color_identity": ["G"]},
+            {"name": "Brushwood Bend", "oracle_id": "de7d0c16-2b94-478a-8c23-8d751ac3fd78",
+             "type_line": "Basic Land — Forest", "mana_cost": "", "color_identity": ["G"], "produced_mana": ["G"]},
+            {"name": "Locked Inlet", "oracle_id": "f1ba07f5-7c8e-4dd1-9905-d087dd70fdcb",
+             "type_line": "Instant", "oracle_text": "Exile target artifact or enchantment."},
+            {"name": "Dusk Scour", "oracle_id": "3091acd6-aae7-4c5c-bb3b-2a19f276a309",
+             "type_line": "Instant", "oracle_text": "Dusk Scour deals 5 damage to any target."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [defaults | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        database = scratch / "skywarden.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Skywarden contract", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_owner_first_scope_keeps_two_self_event_branches_and_old_draw_sibling(self):
+        from dataclasses import replace
+
+        from quorune.targets import target_plan
+
+        source = replace(record(self.BODY, type_line="Creature"), oracle_id=self.ORACLE_ID, name=self.SOURCE,
+                         mana_cost=self.COST, mana_value=4, power="3", toughness="4", keywords=("Flying",))
+        settings = {"capability_registry": self.registry, "capability_profile": self.PROFILE}
+        ir = compile_oracle_card(source, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        occurrence = [node for node in ir.faces[0].nodes if self.CAP in node.capability_dependencies]
+        exile, = occurrence
+        self.assertEqual(self.EXILE, self.BODY[exile.span.start:exile.span.end])
+        group, = target_plan(exile.target_schema).groups
+        self.assertEqual((0, 1, ("battlefield",), ("permanent",)),
+                         (group.min_targets, group.max_targets, group.zones, group.categories))
+        effect, = exile.effects
+        self.assertEqual(("exile_all", 1), (effect["op"], effect["owner_cast_exiled_nonland_version"]))
+        sibling, = [node for node in ir.faces[0].nodes if node.event == "spell.cast"]
+        self.assertNotIn(self.CAP, sibling.capability_dependencies)
+        self.assertEqual(("draw", 2), (sibling.effects[0]["op"], sibling.effects[0]["count"]))
+        for text in (self.BODY.replace("Its owner", "Its controller"),
+                     self.BODY.replace("may cast that card", "may play that card"),
+                     self.BODY.replace("nonland permanent", "permanent")):
+            with self.subTest(text=text):
+                altered = compile_oracle_card(replace(source, oracle_text=text), **settings)
+                self.assertFalse(any(self.CAP in node.capability_dependencies for node in altered.faces[0].nodes))
+
+    def scene(self, seed, *, combat=False):
+        game = self.session(seed)
+        source = self.add(game.engine, self.SOURCE, zone="battlefield" if combat else "hand")
+        source.acquired_control_turn_count = -1
+        victim = self.add(game.engine, "Fenglass Signal", seat="B")
+        game.engine.change_control(victim.object_id, "C", reason="Fixture lends the public artifact")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        return game, source, victim
+
+    def start(self, game):
+        self.prepare(game, mana={"C": 3, "W": 1})
+        self.checkpoint(game)
+
+    def actions_for(self, game, seat):
+        self.priority(game, seat)
+        return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+
+    def choose_target(self, game, *targets):
+        result = game.act("pilot:A", {"action_id": "choose", "targets": [target.ref for target in targets]})
+        self.assertTrue(result.ok, result.summary)
+
+    @staticmethod
+    def permission(game, seat, victim):
+        return game.engine._temporary_play_permission(seat, game.state.cards[victim.object_id])
+
+    def test_physical_owner_casts_for_printed_color_and_old_exile_incarnation_expires(self):
+        game, source, victim = self.scene(400225401)
+        green = self.add(game.engine, "Brushwood Bend", seat="B")
+        white = self.add(game.engine, "Generic Bound Plains", seat="B", ref="skywarden-white-mana")
+        reexile = self.add(game.engine, "Locked Inlet", seat="C", zone="hand")
+        private = self.add(game.engine, "Dusk Scour", seat="D", zone="hand", ref="skywarden-private")
+        self.start(game)
+        self.assertEqual(("B", "C"), (victim.owner, victim.controller))
+        self.cast_for(game, "A", source)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        before = authoritative_state_hash(game.state)
+        command = {"action_id": "choose", "targets": [victim.ref]}
+        self.assertFalse(game.act("pilot:C", command).ok)
+        self.assertFalse(game.act("pilot:A", {**command, "targets": [green.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.choose_target(game, victim)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[victim.object_id]
+        first_exile = current.logical_object_id
+        self.assertEqual("exile", current.zone)
+        permission = self.permission(game, "B", victim)
+        self.assertEqual((True, False, False), tuple(permission[flag] for flag in ("allow_spell", "allow_land", "without_mana_cost")))
+        self.assertTrue(all(self.permission(game, seat, victim) is None for seat in "ACD"))
+        action_id = f"cast:{victim.ref}"
+        self.assertNotIn(action_id, {row["id"] for row in self.actions_for(game, "B")})
+        for viewer in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + viewer, full=True)))
+        game = self.replay(game, load=True)
+        self.until(game, lambda current: current.state.active_player == "B" and current.state.phase == "precombat_main")
+        for land, symbol in ((white, "W"), (green, "G")):
+            mana, = [row["id"] for row in self.actions_for(game, "B")
+                     if row.get("mana_ability") and land.ref in row["id"]]
+            result = game.act("pilot:B", {"action_id": mana, "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual(1, game.state.players["B"].mana_pool[symbol])
+        self.assertIn(action_id, {row["id"] for row in self.actions_for(game, "B")})
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": action_id, "pay": "manual", "payment": {"W": 1}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        prior = len(game.state.players["A"].zones["hand"])
+        result = game.act("pilot:B", {"action_id": action_id, "pay": "manual", "payment": {"G": 1}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((0, 1), tuple(game.state.players["B"].mana_pool.get(symbol, 0) for symbol in "GW"))
+        self.assertEqual(prior + 2, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(("battlefield", "B"), (game.state.cards[victim.object_id].zone,
+                                              game.state.cards[victim.object_id].controller))
+        self.cast_for(game, "C", reexile, [victim.ref])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[victim.object_id]
+        self.assertEqual("exile", current.zone)
+        self.assertNotEqual(first_exile, current.logical_object_id)
+        self.assertIsNone(self.permission(game, "B", victim))
+        self.assertNotIn(action_id, {row["id"] for row in self.actions_for(game, "B")})
+        self.assertEqual(prior + 2, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_combat_trigger_remains_optional_and_grants_after_its_source_leaves(self):
+        for selected in (False, True):
+            with self.subTest(selected=selected):
+                game, source, victim = self.scene(400225410 + selected, combat=True)
+                removal = self.add(game.engine, "Dusk Scour", seat="B", zone="hand")
+                self.start(game)
+                self.attack(game, [(source, "B")])
+                self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
+                self.assertEqual(["pilot:A"], game.pending_principals())
+                self.choose_target(game, *([victim] if selected else []))
+                if selected:
+                    self.cast_for(game, "B", removal, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile" if selected else "battlefield", game.state.cards[victim.object_id].zone)
+                self.assertEqual(selected, self.permission(game, "B", victim) is not None)
+                self.assertIsNone(self.permission(game, "C", victim))
+                self.replay(game, load=True)
+
+    def test_cast_permission_rejects_stale_or_foreign_receipts_and_kills_incarnation_omission(self):
+        from quorune import impulse_access as owner
+
+        receipt = {"schema_version": 1, "player": "B", "zone": "exile", "allow_land": False,
+                   "allow_spell": True, "without_mana_cost": False, "duration": "until_used",
+                   "owner_exile_cast_incarnation": "signal@4"}
+        field = owner.OWNER_EXILE_CAST_PERMISSION_FIELD
+        card = SimpleNamespace(owner="B", zone="exile", face_down=False, is_card_object=True,
+                               logical_object_id="signal@4", annotations={field: receipt})
+        self.assertEqual(receipt, owner.current_owner_exile_cast_permission("B", card))
+        self.assertIsNone(owner.current_owner_exile_cast_permission("C", card))
+        card.logical_object_id = "signal@7"
+        self.assertIsNone(owner.current_owner_exile_cast_permission("B", card))
+        with patch.object(owner, "_owner_exile_cast_incarnation_is_current", return_value=True):
+            self.assertIsNotNone(owner.current_owner_exile_cast_permission("B", card))
+        card.logical_object_id = "signal@4"
+        for field_name, value in (("allow_land", True), ("without_mana_cost", True), ("schema_version", True)):
+            with self.subTest(field=field_name):
+                card.annotations[field] = {**receipt, field_name: value}
+                self.assertIsNone(owner.current_owner_exile_cast_permission("B", card))
+        card.annotations[field] = receipt
+        for field_name, value in (("owner", "C"), ("zone", "graveyard"), ("face_down", True), ("is_card_object", False)):
+            with self.subTest(field=field_name):
+                altered = SimpleNamespace(**(vars(card) | {field_name: value}))
+                self.assertIsNone(owner.current_owner_exile_cast_permission("B", altered))

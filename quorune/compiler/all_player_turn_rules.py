@@ -4,12 +4,20 @@ from . import regex_working_set as re
 
 from ..all_player_turn_rule_model import AllPlayerTurnRule
 from ..rules.all_player_turn_rules import (
-    ALL_PLAYER_TURN_RULE_MECHANIC, all_player_turn_rule_instruction, turn_land_mana_trigger_instruction,
+    ALL_PLAYER_TURN_RULE_MECHANIC,
+    CONTROLLER_AND_PERMANENTS_HEXPROOF_MECHANIC,
+    CONTROLLER_AND_PERMANENTS_HEXPROOF_TEMPLATE,
+    all_player_turn_rule_instruction,
+    controller_and_permanents_hexproof_effects,
+    turn_land_mana_trigger_instruction,
 )
 from ..all_player_turn_rule_model import TurnLandManaTriggerSpec
 
 
 _HEXPROOF = "players gain hexproof until end of turn"
+_CONTROLLER_AND_PERMANENT_HEXPROOF = re.compile(
+    r"you and (?:all )?permanents you control gain hexproof (?:until end of turn|this turn)",
+)
 _NO_LIFE_LOSS = "players can't lose life this turn"
 _NO_GAME_OUTCOME = "players can't lose the game or win the game this turn"
 _ALL_PLAYER_TURN_CLAUSES = {
@@ -30,6 +38,13 @@ _TURN_LAND_MANA = re.compile(
 
 def all_player_turn_rules_template(text):
     clause = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
+    if _CONTROLLER_AND_PERMANENT_HEXPROOF.fullmatch(clause):
+        return (
+            CONTROLLER_AND_PERMANENTS_HEXPROOF_TEMPLATE,
+            controller_and_permanents_hexproof_effects(),
+            None,
+            (CONTROLLER_AND_PERMANENTS_HEXPROOF_MECHANIC, "cr-611-continuous-effects", "hexproof"),
+        )
     if match := _TURN_LAND_MANA.fullmatch(clause):
         spec = TurnLandManaTriggerSpec(match["subtype"], match["color"].upper())
         return ("turn-land-mana-trigger-v1", (turn_land_mana_trigger_instruction(spec),),

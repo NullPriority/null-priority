@@ -142,8 +142,13 @@ class RevealedLibraryTopSpec:
 
 
 def reveal_top_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .one_revealed_card_placement import is_revealed_land_or_draw, scry_revealed_land_or_draw_capabilities
     from .revealed_creature_statistics import REVEALED_CREATURE_MECHANIC, scry_revealed_creature_capabilities
 
+    if len(effects) == 2 and is_revealed_land_or_draw(effects[1]):
+        return scry_revealed_land_or_draw_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
     if REVEALED_CREATURE_MECHANIC in mechanic_ids:
         return scry_revealed_creature_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,

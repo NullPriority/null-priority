@@ -85,6 +85,7 @@ class CounterQuantityReplacementV2Node:
     multiplier: int
     additional: int
     counter_instruction_order_version: int | None = None
+    exclude_source: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +93,7 @@ class CounterReplacementSourceContext:
     source_ref: str
     source_controller: str
     component_id: str = ""
+    source_object_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.source_ref or not self.source_controller:
@@ -406,9 +408,11 @@ def _validated_v2_condition(
 ]:
     if not isinstance(condition, Mapping):
         raise SemanticNodeError("Counter replacement condition must be an object")
+    extra = {"exclude_source"} if "exclude_source" in condition else set()
     exact_fields(
         condition,
         {
+            *extra,
             "effect_scope",
             "placing_player_relation",
             "target_controller_relation",
@@ -558,6 +562,16 @@ class CounterQuantityReplacementV2Handler:
             or counter_names != ("-1/-1",) or target_types_all != ("creature",) or target_types_any
         ):
             raise SemanticNodeError("A counter decrement requires the controlled creature -1/-1 counter contract")
+        condition = descriptor["condition"]
+        exclude_source = "exclude_source" in condition
+        if exclude_source and (
+            condition["exclude_source"] is not True
+            or (effect_scope, placing_relation, target_relation) != ("any", "any", "source_controller")
+            or target_kinds != ("permanent",) or counter_names != ("+1/+1",)
+            or target_types_all != ("creature",) or target_types_any
+            or (multiplier, additional) != (1, 1)
+        ):
+            raise SemanticNodeError("Source exclusion requires the exact other controlled creature counter increment")
         version = descriptor.get(COUNTER_INSTRUCTION_ORDER_FIELD)
         if COUNTER_INSTRUCTION_ORDER_FIELD in descriptor and (
             type(version) is not int or version != 1
@@ -577,6 +591,7 @@ class CounterQuantityReplacementV2Handler:
             multiplier=multiplier,
             additional=additional,
             counter_instruction_order_version=version,
+            exclude_source=exclude_source,
         )
 
     @staticmethod
@@ -596,6 +611,11 @@ class CounterQuantityReplacementV2Handler:
         conditions: dict[str, Any] = {
             "target_kind": {"in": list(node.target_kinds)},
         }
+        if node.exclude_source:
+            source_id = context.source_object_id
+            if type(source_id) is not str or not source_id:
+                raise SemanticNodeError("Counter source exclusion requires a battlefield object identity")
+            conditions["counter_recipient_object_id"] = {"not_in": [source_id, None]}
         if node.additional < 0:
             conditions["amount"] = {"gt": 0}
         if node.effect_scope == "effect_only":
@@ -800,6 +820,7 @@ def collect_counter_placement_replacement_effects(
                         descriptor,
                         CounterReplacementSourceContext(
                             source_ref=source.ref,
+                            source_object_id=source.object_id,
                             source_controller=source.controller,
                             component_id=f"{program.key}:{descriptor_index}",
                         ),

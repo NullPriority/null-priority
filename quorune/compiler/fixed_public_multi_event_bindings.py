@@ -39,7 +39,8 @@ _THIS_SOURCE_MULTI_EVENT = re.compile(
 )
 _NAMED_SOURCE_MULTI_EVENT = re.compile(
     r"^(?:When|Whenever) (?P<subject>.+?) "
-    r"(?P<pair>enters or attacks|enters or dies|attacks or blocks|blocks or becomes blocked), "
+    r"(?P<pair>enters or attacks|enters or dies|enters or deals combat damage to a player|"
+    r"attacks or blocks|blocks or becomes blocked), "
     r"(?P<body>.+)$",
     re.IGNORECASE,
 )
@@ -99,6 +100,49 @@ def owned_commander_page_node(*, node_id, line, material_line, span, card_name,
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=ENTRY_EVENT, event_condition=owned_commander_event_condition(), lowerable=True, exact=not blockers,
         template_id=TEMPLATE, effects=effects, mechanics=MECHANICS, runtime_coverage=COVERAGE,
+        residual_ids=blockers, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+def commander_occurrence_node(*, card_name, **scope):
+    return owned_commander_page_node(card_name=card_name, **scope) or controlled_commander_proliferate_node(**scope)
+
+
+def controlled_commander_proliferate_node(*, node_id, line, material_line, span,
+                                         capability_registry, capability_profile, residuals):
+    from ..rules.controlled_commander_occurrences import (
+        COVERAGE, ENTRY_EVENT, MECHANICS, TEMPLATE, controlled_commander_event_condition,
+        controlled_commander_proliferate_capabilities,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+    from .proliferate_templates import single_proliferate_effect_template
+
+    match = re.fullmatch(
+        r"(?:When|Whenever) a commander (?:you control|under your control) "
+        r"enters(?: the battlefield)? or attacks, (?P<body>.+)", material_line, re.I,
+    )
+    if match is None:
+        return None
+    result = single_proliferate_effect_template(match["body"])
+    if result is None or not (required := controlled_commander_proliferate_capabilities(result.effects, result.target_schema)):
+        return None
+    gate = explicit_capabilities_gate(
+        required, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blockers = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Controlled commander occurrences require separate entry and attack authority and ordinary Proliferate",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=ENTRY_EVENT, event_condition=controlled_commander_event_condition(), lowerable=not blockers, exact=not blockers,
+        template_id=TEMPLATE, effects=result.effects, mechanics=MECHANICS, runtime_coverage=COVERAGE,
         residual_ids=blockers, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None,
@@ -649,12 +693,34 @@ def opponent_attack_draw_cast_binding_spec(material_line: str):
     return None
 
 
+def _library_action_draw_binding(material_line: str) -> FixedPublicEventBindingSpec | None:
+    """Bind the resolving controller's two independent library actions."""
+    library_actions = re.fullmatch(
+        r"Whenever you (?:scry or surveil|surveil or scry), (?P<body>draw (?:a|one) card\.)",
+        material_line, re.I,
+    )
+    if library_actions is not None:
+        controller = {"field": "player", "op": "eq", "value": "$source.controller"}
+        subscriptions = tuple(FixedEventSubscription(event, controller)
+                              for event in ("player.scried", "player.surveilled"))
+        return _spec(
+            subscriptions[0].event, "independent_dual_event", library_actions["body"],
+            "fixed-independent-dual-event-trigger-v1", "trigger-event-normalized-public-action",
+            condition=fixed_event_subscription_condition(subscriptions),
+            capabilities=("trigger.subscription.fixed_multi_event",),
+        )
+    return None
+
+
 def fixed_public_multi_event_binding_spec(
     material_line: str,
     *,
     card_name: str | None = None,
 ) -> FixedPublicEventBindingSpec | None:
     """Parse one exact source subscription set with one active zone."""
+
+    if (library_actions := _library_action_draw_binding(material_line)) is not None:
+        return library_actions
 
     from ..rules.sacrifice_battlefield_return import GRAVEYARD_VARIANT, graveyard_conditions
 

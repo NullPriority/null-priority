@@ -110,6 +110,64 @@ def validate_attached_flashback_trigger(program, lookup):
         raise ValueError("Attached Flashback requires its matching granted combat trigger")
 
 
+def _own_subtype_cast_flashback(program) -> str | None:
+    if (program.event, program.active_zone) != ("spell.cast", "battlefield"):
+        return None
+
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..compiler.spell_cast_predicates import (
+        FixedSpellCastCharacteristicKind, FixedSpellCastCharacteristicQuery,
+        FixedSpellCastCharacteristicTerm, FixedSpellCastController, FixedSpellCastSubject,
+    )
+    from ..creature_subtypes import canonical_creature_subtype
+
+    condition = program.event_condition or {}
+    terms = condition.get("all")
+    if (not isinstance(terms, (list, tuple)) or len(terms) != 2 or not isinstance(terms[1], Mapping)
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or "intervening_condition" in program.coverage):
+        return None
+    values = terms[1].get("value")
+    if not isinstance(values, (list, tuple)) or len(values) != 1:
+        return None
+    subtype = canonical_creature_subtype(values[0])
+    if subtype is None:
+        return None
+    subject = FixedSpellCastSubject(
+        FixedSpellCastController.SOURCE,
+        characteristic_query=FixedSpellCastCharacteristicQuery((
+            FixedSpellCastCharacteristicTerm(FixedSpellCastCharacteristicKind.SUBTYPE, subtype),
+        )),
+    )
+    return subtype if FrozenMap(condition) == FrozenMap(subject.event_condition) else None
+
+
+def _validate_cast_flashback_occurrence(item, program, subtype: str) -> None:
+    from .spell_cast_events import SpellCastEvent
+
+    context = item.context
+    version = context.get("schema_version")
+    types, subtypes = context.get("types"), context.get("subtypes")
+    if (type(version) is not int or version < 2
+            or not isinstance(types, (list, tuple)) or not isinstance(subtypes, (list, tuple))):
+        raise ValueError("Temporary Flashback requires a cast occurrence with typed characteristics")
+    # Read the stable public portion of the committed cast. Newer cast events
+    # add fields that are immaterial to this subscription and its grant.
+    cast = SpellCastEvent(
+        card_ref=context.get("card"), object_id=context.get("object_id"),
+        logical_object_id=context.get("logical_object_id"), controller=context.get("controller"),
+        origin=context.get("from"), stack_ref=context.get("stack"), types=tuple(types),
+        subtypes=tuple(subtypes),
+    )
+    copied_from = context.get("copied_from_stack")
+    copied = type(copied_from) is str and bool(copied_from) and copied_from != item.ref
+    if (context.get("event") != "spell.cast" or context.get("to") != "stack"
+            or context.get("player") != cast.controller or subtype not in cast.subtypes
+            or FrozenMap(context.get("intervening_condition") or {}) != FrozenMap(program.event_condition)
+            or (cast.controller != item.controller and not copied)):
+        raise ValueError("Temporary Flashback lost its committed own subtype cast occurrence")
+
+
 def target_graveyard_flashback_runtime_dependencies(program):
     if GRAVEYARD_FLASHBACK_OPERATION not in nested_effect_operations(program.effects):
         if (GRAVEYARD_FLASHBACK_CAPABILITY not in program.capability_dependencies
@@ -123,9 +181,12 @@ def target_graveyard_flashback_runtime_dependencies(program):
     entry = program.event == "permanent.enter.self" and program.event_condition is None
     combat = (program.event == "damage.dealt.self"
               and FrozenMap(program.event_condition or {}) == _SOURCE_COMBAT_DAMAGE_TO_PLAYER)
-    trigger = program.active_zone == "battlefield" and (entry or combat)
+    cast_subtype = _own_subtype_cast_flashback(program)
+    trigger = program.active_zone == "battlefield" and (entry or combat or cast_subtype is not None)
     if not required or program.handlers or program.cost_schema is not None or not (spell or trigger):
-        raise ValueError("Temporary Flashback requires its unpriced spell, original self-entry, or sealed combat damage effect")
+        raise ValueError("Temporary Flashback requires its unpriced spell, original self-entry, sealed combat damage effect, or closed own subtype cast")
+    if cast_subtype is not None:
+        return (*required, "trigger.event.normalized_spell_cast", "trigger.placement.apnap", "trigger.effect.fixed_event")
     return required
 
 
@@ -149,6 +210,8 @@ def apply_target_graveyard_flashback(host, effect, *, actor, operation, reason):
             raise ValueError("Temporary Flashback requires its admitted resolving spell or trigger")
         if (item.kind in _SPELL_KINDS) != (program.event == "resolve"):
             raise ValueError("Temporary Flashback lost its original spell or trigger kind")
+        if (cast_subtype := _own_subtype_cast_flashback(program)) is not None:
+            _validate_cast_flashback_occurrence(item, program, cast_subtype)
         types, _, _ = host._type_parts(str(host._effective_card_data(target).get("type_line") or ""))
         if not {"instant", "sorcery"}.intersection(types):
             raise ValueError("The resolved Flashback target must still be an instant or sorcery card")
@@ -207,6 +270,17 @@ def _flashback_set_modal_dependencies(program, mode_ids):
     return required if required and set(required) <= set(modal_schema_runtime_dependencies(schema)) else ()
 
 
+def _flashback_set_has_declared_attack_frame(program):
+    return (
+        (program.event, program.active_zone) == ("creature.attacks", "battlefield")
+        and program.ability_id.startswith("trigger:")
+        and program.target_schema is None
+        and program.destination is None
+        and program.provenance.get("granted_only") is not True
+        and program.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"}
+    )
+
+
 def graveyard_flashback_set_runtime_dependencies(program):
     mode_ids = _raw_flashback_mode_ids(program.target_schema)
     if (not mode_ids and GRAVEYARD_FLASHBACK_SET_OPERATION not in nested_effect_operations(program.effects)
@@ -216,10 +290,14 @@ def graveyard_flashback_set_runtime_dependencies(program):
                 else graveyard_flashback_set_node_capabilities(
                     effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
                 ))
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.handlers or program.event_condition is not None or program.trigger_limit is not None):
-        raise ValueError("The Flashback set grant requires its exact untargeted resolving spell")
+    spell = ((program.event, program.active_zone) == ("resolve", "stack")
+             and program.ability_id.startswith("spell:") and program.event_condition is None)
+    attack = _flashback_set_has_declared_attack_frame(program)
+    if (not required or not (spell or attack) or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None):
+        raise ValueError("The Flashback set grant requires its exact untargeted resolving spell or self-attack trigger")
+    if attack:
+        return (*required, "trigger.effect.fixed_event", "trigger.event.normalized_self_attack", "trigger.placement.apnap")
     return required
 
 
@@ -231,14 +309,34 @@ def is_closed_graveyard_flashback_set_program(program):
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
+def _validate_flashback_set_attack_source(state, item, source):
+    from ..attack_transition_model import AttackTransitionEvent
+
+    context = item.context
+    transition = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    if (context.get("event") != "creature.attacks" or context.get("card") != source.card_ref
+            or context.get("event_id") != transition.transition_id or transition.turn_sequence != state.turn_sequence
+            or not any(row.attacker_object_id == source.object_id for row in transition.assignments)
+            or not any(
+                (row.object_id, row.logical_object_id, row.reference)
+                == (source.object_id, source.logical_object_id, source.card_ref)
+                for row in transition.participants
+            )):
+        raise ValueError("The Flashback set grant lost its original declared attacker")
+
+
 def apply_graveyard_flashback_set(host, effect, *, actor, operation, reason):
     try:
         validate_graveyard_flashback_set_effect(effect, resolved=True)
-        source, item = resolving_graveyard_grant_source(host, effect, actor=actor, kinds=_SPELL_KINDS)
+        source, item = resolving_graveyard_grant_source(host, effect, actor=actor, kinds=_SPELL_KINDS | _TRIGGER_KINDS)
         program = host.semantics.get(item.semantic_key)
         if (item.targets or program is None or not host.semantic_program_is_current_trusted(program)
                 or not is_closed_graveyard_flashback_set_program(program)):
-            raise ValueError("The Flashback set grant requires its admitted untargeted resolving spell")
+            raise ValueError("The Flashback set grant requires its admitted untargeted resolving program")
+        if (item.kind in _SPELL_KINDS) != (program.event == "resolve"):
+            raise ValueError("The Flashback set grant lost its original spell or self-attack trigger kind")
+        if item.kind in _TRIGGER_KINDS:
+            _validate_flashback_set_attack_source(host.state, item, source)
         mode_ids = _raw_flashback_mode_ids(program.target_schema)
         if mode_ids and not set(mode_ids).intersection(item.modes):
             raise ValueError("The announced modes do not include the Flashback set grant")

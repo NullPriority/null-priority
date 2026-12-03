@@ -14,6 +14,7 @@ from ..library_battlefield_model import (
 )
 from ..hideaway_model import uses_hideaway_selection, validate_hideaway_selection
 from ..linked_library_imprint_model import uses_library_imprint_selection, validate_library_imprint_selection
+from ..rules.loyalty_private_top_cast import uses_selection as uses_loyalty_private_top, validate_selection as validate_loyalty_private_top
 from ..private_opponent_library_cast_model import (
     uses_damage_library_cast_selection, uses_private_opponent_library_cast_selection, validate_private_opponent_library_cast_selection,
 )
@@ -417,6 +418,32 @@ def _selection_limits(
     return legal_refs, effective_minimum, effective_maximum
 
 
+def _library_selection_completion_handler(effect):
+    from .damage_library_cast_order import DAMAGE_GRAVE_ORDER, complete_damage_library_graveyard_order
+
+    from ..rules.repeat_top_hand_life import REPEAT_TOP_HAND_LIFE_FIELD
+    from .repeat_top_hand_life import complete_repeat_top_hand_life
+
+    from ..rules.private_look_land_or_hand import PRIVATE_LOOK_LAND_OR_HAND_VERSION
+    from .private_look_land_or_hand import complete_private_land_hand
+
+    if REPEAT_TOP_HAND_LIFE_FIELD in effect:
+        return complete_repeat_top_hand_life
+    if effect.get("schema_version") == PRIVATE_LOOK_LAND_OR_HAND_VERSION:
+        return complete_private_land_hand
+    if effect.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION:
+        raise SemanticChoiceError("Random creature entry accepts no player selection")
+    if TREASURE_ORDER in effect:
+        from .revealed_legendary_graveyard_treasure import complete_legendary_treasure_graveyard_order
+
+        return complete_legendary_treasure_graveyard_order
+    if DAMAGE_GRAVE_ORDER in effect:
+        return complete_damage_library_graveyard_order
+    if effect.get("schema_version") in _PRIVATE_SINGLETON_SELECTION_VERSIONS:
+        return _complete_private_library_top
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class FixedLibrarySelectionChoiceHandler:
     operation: str = "fixed_library_selection"
@@ -526,6 +553,14 @@ class FixedLibrarySelectionChoiceHandler:
                 validate_library_imprint_selection(effect, player=context.actor)
             except (TypeError, ValueError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
+            return ()
+        if uses_loyalty_private_top(effect):
+            try:
+                validate_loyalty_private_top(effect, controller=context.actor)
+            except (TypeError, ValueError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+            if context.stack_controller != context.actor:
+                raise SemanticChoiceError("The private loyalty partition belongs to its resolving controller")
             return ()
         if effect.get("schema_version") == CHOSEN_TYPE_LIBRARY_SELECTION_VERSION:
             if context.stack_controller != context.actor:
@@ -821,7 +856,7 @@ class FixedLibrarySelectionChoiceHandler:
                 ),
                 public_context=public_context,
             )
-        if uses_library_imprint_selection(effect):
+        if uses_library_imprint_selection(effect) or uses_loyalty_private_top(effect):
             return SemanticChoiceRequest(
                 prompt="Choose one card to exile face down and order the rest on the bottom of your library.",
                 choice=LibraryPartitionChoice(
@@ -959,29 +994,12 @@ class FixedLibrarySelectionChoiceHandler:
         response: Mapping[str, Any],
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
-        from .damage_library_cast_order import DAMAGE_GRAVE_ORDER, DAMAGE_SELECTED, complete_damage_library_graveyard_order
-
-        from ..rules.repeat_top_hand_life import REPEAT_TOP_HAND_LIFE_FIELD
-        from .repeat_top_hand_life import complete_repeat_top_hand_life
-
-        from ..rules.private_look_land_or_hand import PRIVATE_LOOK_LAND_OR_HAND_VERSION
-        from .private_look_land_or_hand import complete_private_land_hand
+        from .damage_library_cast_order import DAMAGE_SELECTED
 
         effect = continuation.effect
-        if REPEAT_TOP_HAND_LIFE_FIELD in effect:
-            return complete_repeat_top_hand_life(continuation, response, query)
-        if effect.get("schema_version") == PRIVATE_LOOK_LAND_OR_HAND_VERSION:
-            return complete_private_land_hand(continuation, response, query)
-        if effect.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION:
-            raise SemanticChoiceError("Random creature entry accepts no player selection")
-        if TREASURE_ORDER in effect:
-            from .revealed_legendary_graveyard_treasure import complete_legendary_treasure_graveyard_order
-
-            return complete_legendary_treasure_graveyard_order(continuation, response, query)
-        if DAMAGE_GRAVE_ORDER in effect:
-            return complete_damage_library_graveyard_order(continuation, response, query)
-        if effect.get("schema_version") in _PRIVATE_SINGLETON_SELECTION_VERSIONS:
-            return _complete_private_library_top(continuation, response, query)
+        specialized = _library_selection_completion_handler(effect)
+        if specialized is not None:
+            return specialized(continuation, response, query)
         try:
             looked = tuple(
                 LibrarySelectionObjectIdentity.from_dict(value)
@@ -1013,6 +1031,7 @@ class FixedLibrarySelectionChoiceHandler:
         ):
             raise SemanticChoiceError("The private top selection accepts only the optional kept card")
         imprint = uses_library_imprint_selection(effect)
+        loyalty_private_top = uses_loyalty_private_top(effect)
         if uses_private_opponent_library_cast_selection(effect) or uses_hideaway_selection(effect):
             player = effect["player"]
             if (not isinstance(raw_cards, (list, tuple)) or player not in query.active_seats
@@ -1020,6 +1039,9 @@ class FixedLibrarySelectionChoiceHandler:
                 raise SemanticChoiceError("Choose one card from the unchanged private library window")
         if imprint and not isinstance(raw_cards, Mapping):
             raise SemanticChoiceError("Private library imprint requires both exile and bottom partitions")
+        if loyalty_private_top and (not isinstance(raw_cards, Mapping)
+                or looked_refs != query.library_refs(continuation.semantic_frame.controller, top_first=True)[:effect["look_count"]]):
+            raise SemanticChoiceError("Private loyalty selection requires both partitions of its unchanged original window")
         if uses_private_hand_bottom_exile(effect) and not isinstance(raw_cards, Mapping):
             raise SemanticChoiceError("Submit both the private hand selection and the ordered remainder")
         if effect.get("schema_version") == PRIVATE_ONE_HAND_ORDERED_BOTTOM_VERSION and not isinstance(raw_cards, Mapping):
@@ -1035,7 +1057,7 @@ class FixedLibrarySelectionChoiceHandler:
                 if effect["remainder_destination"] == "graveyard"
                 else "bottom"
             )
-            selected_key=('exile' if imprint else 'top' if effect.get('selected_destination')=='library_top' else
+            selected_key=('exile' if imprint or loyalty_private_top else 'top' if effect.get('selected_destination')=='library_top' else
                 'battlefield' if effect.get('selected_destination')=='battlefield' else 'hand')
             if uses_private_hand_bottom_exile(effect):
                 destination = "remainder"

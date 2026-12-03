@@ -343,7 +343,9 @@ class PutTypedCardFromHandHandler:
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
         from ..rules.hand_entry_followup import decode_hand_entry_followup
-        from ..rules.attacking_card_entry import attacking_entry_choice, decode_hand_attacking_entry
+        from ..rules.attacking_card_entry import (
+            ATTACKING_HAND_ENTRY_RETURN_VERSION, attacking_entry_choice, decode_hand_attacking_entry,
+        )
         from ..rules.ordered_source_owner_hand_entry import OWNER_HAND_MOVE, original_owner_hand_move_shape
 
         try:
@@ -408,7 +410,10 @@ class PutTypedCardFromHandHandler:
         if followup is not None:
             move.update(schema_version=continuation.effect["schema_version"], followup=followup.to_dict())
         if attacking:
-            return SemanticChoiceCompletion(prepend_effects=(FrozenMap(attacking_entry_choice(move)),))
+            delayed = continuation.effect["schema_version"] == ATTACKING_HAND_ENTRY_RETURN_VERSION
+            return SemanticChoiceCompletion(
+                prepend_effects=(FrozenMap(attacking_entry_choice(move, delayed_return=delayed)),),
+            )
         return SemanticChoiceCompletion(prepend_effects=(FrozenMap(move),))
 
 

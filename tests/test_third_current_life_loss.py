@@ -72,19 +72,12 @@ class ThirdCurrentLifeCompilerTests(unittest.TestCase):
         self.assertEqual((),third_life_effect_dependencies({'op':'lose_life','amount':1,'player':'A'}))
 
     def test_raw_runtime_frame_infers_authority_without_coverage_and_rejects_hidden_or_mixed_values(self):
-        from raw_semantic_program import raw_semantic_program
+        from types import SimpleNamespace as Row
         from quorune.rules.special_node_shapes import special_result_trigger_runtime_dependencies
         effect=third_life_effect_template(self.TEXT).effects[0]
-        defaults = {
-            'effects': (effect,),
-            'event': 'permanent.enter.self',
-            'active_zone': 'battlefield',
-            'coverage': (),
-        }
-
-        def frame(**changes):
-            return raw_semantic_program(**(defaults | changes))
-
+        def frame(**changes):return Row(**{'effects':(effect,),'target_schema':None,'event':'permanent.enter.self',
+            'active_zone':'battlefield','event_condition':None,'coverage':(),'handlers':(),
+            'capability_dependencies':(),**changes})
         required=set(special_result_trigger_runtime_dependencies(frame()))
         self.assertTrue({THIRD_LIFE_CAPABILITY,'life.change.effect','trigger.effect.fixed_event',
             'trigger.placement.apnap','trigger.event.normalized_zone_change'}<=required)

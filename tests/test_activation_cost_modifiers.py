@@ -157,21 +157,20 @@ class ActivationCostModifierModelTests(unittest.TestCase):
 
     def test_zero_legendary_coefficient_does_not_read_an_unrelated_battlefield_quantity(self):
         from types import SimpleNamespace
-        from quorune.abilities import parse_activated_abilities
         from quorune.rules.activation.pricing import _ordinary_prices
         def unrelated(seat):
             self.fail('An ordinary activation must not depend on an unused legendary-creature query')
         host=SimpleNamespace(_legendary_creatures_controlled=unrelated)
-        ability, = parse_activated_abilities(
-            card_name="Ordinary price witness", oracle_text="{5}{U}: Draw a card.", keywords=(),
-        )
+        ability=SimpleNamespace(mana={'GENERIC':5,'U':1},announced_x_symbols=None,
+            generic_reduction_per_legendary_creature=0)
         prices,_,_=_ordinary_prices(host,'B',None,ability,())
         self.assertEqual((5,1),tuple(prices[0].requirements[key] for key in ('GENERIC','U')))
-        prices,_,_=_ordinary_prices(host,'B',None,replace(ability, mana={}),(self.spec(2),))
+        ability.mana={}
+        prices,_,_=_ordinary_prices(host,'B',None,ability,(self.spec(2),))
         self.assertEqual(2,prices[0].requirements['GENERIC'])
         calls=[]
         host._legendary_creatures_controlled=lambda seat:calls.append(seat) or 2
-        ability=replace(ability, generic_reduction_per_legendary_creature=2)
+        ability.mana={'GENERIC':5,'U':1};ability.generic_reduction_per_legendary_creature=2
         prices,_,_=_ordinary_prices(host,'B',None,ability,())
         self.assertEqual((1,1),tuple(prices[0].requirements[key] for key in ('GENERIC','U')))
         self.assertEqual(['B'],calls)

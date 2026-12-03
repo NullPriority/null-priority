@@ -326,10 +326,14 @@ def copy_reference_snapshot(host: Any, item: Any, recipe: TokenCopyRecipeSpec, *
             raise TokenCopyRecipeError("The original cast spell is not a selected target")
         return _cast_spell_token_reference(host,item)
     if recipe.origin == "event_object" and target_index is None:
-        from .rules.linked_death_token_copy import SOURCE_DEATH_COPY_CAPABILITY, source_death_copy_reference
+        from .rules.linked_death_token_copy import (
+            SOURCE_DEATH_COPY_CAPABILITY, departure_characteristic_copy_reference, source_death_copy_reference,
+        )
 
         key = getattr(item, "semantic_key", None)
         program = host.semantics.get(key) if key is not None else None
+        if recipe.exception.add_colors:
+            return departure_characteristic_copy_reference(host, item, program, recipe)
         if program is not None and SOURCE_DEATH_COPY_CAPABILITY in program.capability_dependencies:
             return source_death_copy_reference(item)
     paid_ref = None

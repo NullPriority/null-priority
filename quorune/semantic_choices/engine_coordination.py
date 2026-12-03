@@ -15,7 +15,9 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_read_frames import characteristic_read_method
 from ..errors import GameRuleError
 from ..hand_entry_move import private_hand_entry_characteristics
-from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION
+from ..private_hand_entry_model import (
+    ANNOUNCED_LAND_ENTRY_ZONES, PRIVATE_HAND_COLLECTION_OPERATION, uses_announced_land_entry_collection,
+)
 from ..rules.hand_inspection import FIXED_HAND_INSPECTION_OPERATION
 from .optional_effect import optional_choice_uses_draw_permission
 from ..rules.target_library_inspection import scoped_target_library_inspection_libraries
@@ -140,6 +142,7 @@ class SemanticChoiceCoordinationMixin:
         )
         rows: list[ChoiceObjectView] = []
         public_hands = public_hand_owners(self)
+        mixed_land_entry = uses_announced_land_entry_collection(choice_effect)
         for card in self.state.cards.values():
             known_hand = card.owner in self.active_seats and hand_card_is_known_to(self, card, actor, public_owners=public_hands)
             inspected_hidden_card = (
@@ -163,6 +166,8 @@ class SemanticChoiceCoordinationMixin:
                 effective = {}
             elif card.object_id == revealed_top_id:
                 effective = revealed_top_effective_data(self, card)
+            elif mixed_land_entry and card.zone in ANNOUNCED_LAND_ENTRY_ZONES and card.owner == actor:
+                effective = private_hand_entry_characteristics(self, card, require_front=True)
             elif card.zone == "hand" and choice_effect.get("op") in {"put_card_from_hand", PRIVATE_HAND_COLLECTION_OPERATION}:
                 effective = private_hand_entry_characteristics(self, card)
             else:
@@ -804,6 +809,7 @@ class SemanticChoiceCoordinationMixin:
         from ..ability_resolution_ordinal import is_ability_resolution_ordinal
         from ..other_spell_history_model import is_other_spell_draw
         from ..rules.announced_x_draw_replacement import uses_announced_x_draw_replacement
+        from ..rules.announced_x_token_bonus import require_resolving_token_bonus, uses_token_bonus
         from ..rules.entrant_power_branch import uses_entrant_power_branch
         from ..rules.controlled_artifact_token_result import uses_controlled_artifact_result_branch
         from ..rules.counter_recipient_control import uses_counter_recipient_control
@@ -818,6 +824,12 @@ class SemanticChoiceCoordinationMixin:
 
         if (uses_point_game_loss(choice_effect) or uses_quest_copy(choice_effect)
                 or uses_artifact_target_branch(choice_effect) or uses_attack_counter_hand_win(choice_effect)):
+            return condition_facts
+        if uses_token_bonus(choice_effect):
+            try:
+                require_resolving_token_bonus(self, stack_item, actor, choice_effect)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
             return condition_facts
         if (uses_announced_x_draw_replacement(choice_effect)
                 or is_ability_resolution_ordinal(choice_effect) or is_other_spell_draw(choice_effect)
@@ -916,6 +928,39 @@ class SemanticChoiceCoordinationMixin:
             for seat in self.seats
         }
 
+    def _validate_choice_source_facts(self, actor, choice_effect, stack_item):
+        '''Authorize source-bound facts before collecting any choice visibility.'''
+        from ..rules.noncombat_damage_impulse import require_original_impulse_choice
+
+        try:
+            noncombat_impulse = require_original_impulse_choice(self, stack_item, actor, choice_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+
+        from .optional_effect import require_optional_choice_source
+        from ..rules.event_player_result_shapes import require_opponent_creature_entry_loss_choice
+        from ..rules.announced_permanent_reveal import require_self_cast_reveal_choice
+
+        require_optional_choice_source(self, stack_item, actor, choice_effect)
+        try:
+            require_self_cast_reveal_choice(self, stack_item, actor, choice_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        from ..rules.named_card_copy import remaining_names, uses_named_copy
+
+        named_copy_choices = (
+            remaining_names(self, stack_item, actor)
+            if uses_named_copy(choice_effect) and choice_effect.get("stage") is None else ()
+        )
+        require_opponent_creature_entry_loss_choice(self, stack_item, actor, choice_effect)
+        from ..rules.loyalty_private_top_cast import require_private_selection_scope
+
+        try:
+            require_private_selection_scope(self, stack_item, actor, choice_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return noncombat_impulse, named_copy_choices
+
     def _semantic_choice_query(
         self,
         actor: str,
@@ -931,22 +976,11 @@ class SemanticChoiceCoordinationMixin:
         from ..dungeon_progress import DUNGEON_VENTURE_FIELD, DungeonJourney
         from ..semantic_runtime.venture_limit import current_venture_allowed
         from ..discard_effect_origin import origin_for_resolving_hand_choice
-
         choice_effect = effect or {}
-        from .optional_effect import require_optional_choice_source
-        from ..rules.event_player_result_shapes import require_opponent_creature_entry_loss_choice
-
-        require_optional_choice_source(self, stack_item, actor, choice_effect)
-        from ..rules.named_card_copy import remaining_names, uses_named_copy
-
-        named_copy_choices = (
-            remaining_names(self, stack_item, actor)
-            if uses_named_copy(choice_effect) and choice_effect.get("stage") is None else ()
-        )
-        require_opponent_creature_entry_loss_choice(self, stack_item, actor, choice_effect)
+        noncombat_impulse, named_copy_choices = self._validate_choice_source_facts(actor, choice_effect, stack_item)
         object_rows = (
             self._semantic_choice_object_rows(actor, choice_effect, stack_item=stack_item)
-            if default_semantic_choice_registry().requires_object_rows(choice_effect)
+            if not noncombat_impulse and default_semantic_choice_registry().requires_object_rows(choice_effect)
             else ()
         )
         target_schemas, validated_targets = (
@@ -1119,7 +1153,7 @@ class SemanticChoiceCoordinationMixin:
         try:
             from ..rules.opponent_event_mana_payment import bind_event_player_payment_choice
             from ..rules.gravestorm import bind_gravestorm_instruction
-            bind_event_player_payment_choice(item, effect)
+            bind_event_player_payment_choice(item, effect, program=self.semantics.get(item.semantic_key))
             from ..rules.optional_source_damage import require_optional_source_damage_choice
             require_optional_source_damage_choice(self, item, effect)
             from ..rules.entry_permanent_results import require_untapped_entry_tap_choice
@@ -1307,7 +1341,9 @@ class SemanticChoiceCoordinationMixin:
             from ..rules.entry_permanent_results import require_untapped_entry_tap_choice
             try:
                 require_untapped_entry_tap_choice(self, item, continuation.effect, resuming_actor=seat)
-                bind_event_player_payment_choice(item, continuation.effect, resuming_actor=seat)
+                bind_event_player_payment_choice(
+                    item, continuation.effect, resuming_actor=seat, program=self.semantics.get(item.semantic_key),
+                )
             except (ValueError, TypeError, KeyError) as exc:
                 raise GameRuleError(str(exc)) from exc
             from ..rules.collective_source_damage import bind_collective_source_damage

@@ -53,6 +53,11 @@ def permanent_control_exchange_node_capabilities(*, effects, target_schema, mech
 def permanent_control_exchange_runtime_dependencies(program):
     from .creature_exchange_payment import exchange_energy_runtime_dependencies
 
+    from .entry_creature_exchange_fallback import runtime_dependencies as entry_exchange_fallback_dependencies
+
+    fallback = entry_exchange_fallback_dependencies(program)
+    if fallback:
+        return fallback
     priced = exchange_energy_runtime_dependencies(program)
     if priced:
         return priced
@@ -116,6 +121,13 @@ def resolution_control_node_capabilities(*,effects,target_schema,mechanic_ids):
     """Keep strictly shaped control effects on the shared control owner."""
     from .creature_exchange_payment import exchange_energy_node_capabilities
 
+    from .entry_creature_exchange_fallback import node_dependencies as entry_exchange_fallback_dependencies
+
+    fallback = entry_exchange_fallback_dependencies(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+    )
+    if fallback:
+        return fallback
     priced = exchange_energy_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if priced:
         return priced

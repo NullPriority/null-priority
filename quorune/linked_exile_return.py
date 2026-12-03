@@ -25,6 +25,8 @@ from .linked_exile_return_model import (
     LinkedPublicSetScope, SameNameConditionalExileScope, SelectedConditionalExileScope, validate_linked_instruction,
 )
 from .object_predicate import ObjectQuerySpec
+from .pawprint_modes import REPEATABLE_MODE_SELECTION_FIELD
+from .selection.target_query import target_identity_matches_snapshot
 from .trigger_processing import schedule_delayed_trigger
 from .zone_transitions import ZoneTransitionOwner
 
@@ -373,6 +375,35 @@ def _linked_exile_cards(host, selection, spec, actor):
     return tuple(host._resolve_object(actor, ref, zones={"battlefield"}) for ref in refs)
 
 
+def _repeatable_exile_target_refs(host, item, schema, effect):
+    # The slot may have lost legality before resolution, or a preceding mode
+    # may have already moved this same original incarnation out of play.
+    binding = effect["binding_id"]
+    group_ids = []
+    for alias in item.modes:
+        definition = schema["modes"][alias]
+        effects = definition["effects"]
+        if effects and effects[0].get("binding_id") == binding:
+            group_ids.extend(group["id"] for group in definition["groups"])
+    if len(group_ids) != 1:
+        raise GameRuleError("Linked repeating return requires its original occurrence")
+    group = group_ids[0]
+    announced = item.context.get("target_groups", {}).get(group)
+    if not isinstance(announced, (list, tuple)) or len(announced) != 1 or type(announced[0]) is not str:
+        raise GameRuleError("Linked repeating return requires its announced target slot")
+    ref = announced[0]
+    snapshot = item.context.get("target_snapshots", {}).get(ref)
+    if (not isinstance(snapshot, Mapping) or type(snapshot.get("object_id")) is not str
+            or type(snapshot.get("zone_change_counter")) is not int):
+        raise GameRuleError("Linked repeating return requires its announced target incarnation")
+    selected = effect["cards"]
+    if not isinstance(selected, (list, tuple)) or tuple(selected) not in ((), (None,), (ref,)):
+        raise GameRuleError("Linked repeating return changed its selected target")
+    if tuple(selected) != (ref,) or not target_identity_matches_snapshot(host, ref, snapshot):
+        return ()
+    return (ref,)
+
+
 def committed_conditional_exile_count(item, binding_id):
     scope = SelectedConditionalExileScope.OTHER_NONLAND_PERMANENTS_WITH_SOLDIERS
     journal = item.context.get("linked_exile_returns")
@@ -515,8 +546,14 @@ def resolve_linked_exile_return(
         if library_top:
             moved = _move_controller_library_top_to_exile(host, actor, effect, reason)
         else:
-            cards = (_selected_conditional_cards(host, effect["cards"], scope=selected_scope, actor=actor, source=source)
-                     if selected_scope is not None else _linked_exile_cards(host, effect["cards"], spec, actor))
+            refs = effect["cards"]
+            schema = item.context.get("target_schema_override")
+            if isinstance(schema, Mapping) and schema.get(REPEATABLE_MODE_SELECTION_FIELD) is True:
+                if actor != item.controller or spec != LinkedExileReturnSpec(tapped=True):
+                    raise GameRuleError("Linked repeating return changed its original instruction")
+                refs = _repeatable_exile_target_refs(host, item, schema, effect)
+            cards = (_selected_conditional_cards(host, refs, scope=selected_scope, actor=actor, source=source)
+                     if selected_scope is not None else _linked_exile_cards(host, refs, spec, actor))
             if any(card.phased_out for card in cards):
                 raise GameRuleError("Linked exile target is phased out")
             if spec.same_name_scope is not None:

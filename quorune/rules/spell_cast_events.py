@@ -597,6 +597,38 @@ def spell_cast_keyword_condition_dependencies(value: Any) -> tuple[str, ...]:
                          for cap in spell_cast_keyword_condition_dependencies(value.get(key))}))
 
 
+def spell_cast_mana_value_choices(values):
+    if (not isinstance(values, (list, tuple)) or len(values) != 3
+            or any(type(value) is not int or value < 0 or value > 99 for value in values)
+            or list(values) != sorted(set(values))):
+        raise SpellCastEventError("Cast mana-value membership requires three distinct ascending integers")
+    return {"field": "mana_value", "op": "in", "value": list(values)}
+
+
+def _uses_spell_cast_mana_value_choices(condition):
+    if isinstance(condition, Mapping):
+        return ((condition.get("field"), condition.get("op")) == ("mana_value", "in")
+                or any(_uses_spell_cast_mana_value_choices(value) for value in condition.values()))
+    if isinstance(condition, (tuple, list)):
+        return any(_uses_spell_cast_mana_value_choices(value) for value in condition)
+    return False
+
+
+def _validate_spell_cast_mana_value_choices(condition):
+    from ..replacement.immutable import thaw_value
+
+    raw = thaw_value(condition)
+    rows = raw.get("all") if isinstance(raw, dict) else None
+    if not isinstance(rows, list) or len(rows) != 3:
+        raise SpellCastEventError("Mana-value membership requires one controller's creature spell")
+    if raw != {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "types", "op": "contains_any", "value": ["creature"]},
+        spell_cast_mana_value_choices(rows[2].get("value") if isinstance(rows[2], dict) else None),
+    ]}:
+        raise SpellCastEventError("Mana-value membership requires its exact creature cast predicate")
+
+
 def _uses_spell_cast_mana_value_limit(condition):
     if isinstance(condition, (tuple, list)):
         return any(_uses_spell_cast_mana_value_limit(child) for child in condition)
@@ -790,6 +822,10 @@ def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, 
         return treasure
 
     condition = program.event_condition
+    from .opponent_off_turn_cast import off_turn_cast_program_dependencies
+
+    if off_turn := off_turn_cast_program_dependencies(program, subscriptions):
+        return off_turn
     if (ENTRY_NUMBER_CAST_CAPABILITY in program.capability_dependencies
             or _uses_cast_condition_field(condition, ENTRY_NUMBER_CAST_FIELD)):
         return _entry_number_cast_requirements(program, subscriptions, condition)
@@ -843,7 +879,13 @@ def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, 
             raise SpellCastEventError("Mana-value limits require a battlefield source")
         for condition in limits:
             _validate_spell_cast_mana_value_limit(condition)
-    if subscriptions is not None or keywords or limits:
+    memberships = tuple(condition for condition in cast_conditions if _uses_spell_cast_mana_value_choices(condition))
+    if memberships:
+        if program.active_zone != "battlefield":
+            raise SpellCastEventError("Mana-value membership requires a battlefield source")
+        for condition in memberships:
+            _validate_spell_cast_mana_value_choices(condition)
+    if subscriptions is not None or keywords or limits or memberships:
         return ("trigger.event.normalized_spell_cast", *keywords)
     return ()
 

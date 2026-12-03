@@ -32,7 +32,9 @@ def public_quantity_activated_mana_node(ability,node_id,line,span,capability_reg
               or controlled_land_subtype_pair_mana_template(ability.effect_text)
               or controlled_creature_threshold_mana_template(ability.effect_text)
               or controlled_creature_power_mana_template(ability.effect_text, source_name=source_name)
-              or (public_quantity_mana_template(quantity_text, source_name=source_name)
+              or (public_quantity_mana_template(
+                      quantity_text, source_name=source_name, allow_source_excluding_maximum=True,
+                  )
                   if quantity_text is not None else None))
     if output is None:
         from .land_play_mana_nodes import land_play_activated_mana_node

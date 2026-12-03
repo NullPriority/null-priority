@@ -80,6 +80,80 @@ def mana_value_cast_program_dependencies(program):
     return mana_value_cast_payload_dependencies(program.effects[0])
 
 
+MATCHED_TOP_CAST_FIELD = "opponent_cast_matching_top"
+MATCHED_TOP_CAST_VERSION = 3
+MATCHED_TOP_CAST_CAPABILITY = "library.reveal.cast_top_matching_opponent_spell"
+MATCHED_TOP_CAST_CONDITION = FrozenMap({"field": "controller", "op": "ne", "value": "$source.controller"})
+MATCHED_TOP_CAST_FACTS = {
+    "caster": "controller", "spell": "stack", "incarnation": "logical_object_id", "mana_value": "mana_value",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class MatchingTopCastSnapshot:
+    caster: str
+    spell: str
+    incarnation: str
+    mana_value: int
+
+    def __post_init__(self):
+        if (any(type(value) is not str or not value or value.startswith("$")
+                for value in (self.caster, self.spell, self.incarnation))
+                or type(self.mana_value) not in (int, float)
+                or self.mana_value < 0
+                or type(self.mana_value) is float and not self.mana_value.is_integer()):
+            raise ValueError("The top cast requires its original committed opponent spell")
+
+    def to_dict(self):
+        return {field: getattr(self, field) for field in MATCHED_TOP_CAST_FACTS}
+
+    @classmethod
+    def from_dict(cls, value):
+        if not isinstance(value, Mapping) or set(value) != set(MATCHED_TOP_CAST_FACTS):
+            raise ValueError("The opposed spell snapshot fields are closed")
+        return cls(**value)
+
+    @classmethod
+    def from_trigger(cls, item):
+        if (item.context.get("event") != "spell.cast"
+                or type(item.context.get("schema_version")) is not int
+                or item.context["schema_version"] not in (3, 4, 5, 6, 7, 8)
+                or item.context.get("player") != item.context.get("controller")
+                or item.context.get("to") != "stack"):
+            raise ValueError("The top cast requires its normalized opponent cast occurrence")
+        return cls.from_dict({key: item.context.get(field) for key, field in MATCHED_TOP_CAST_FACTS.items()})
+
+
+def uses_matching_top_cast(effect):
+    return isinstance(effect, Mapping) and MATCHED_TOP_CAST_FIELD in effect
+
+
+def matching_top_cast_instruction(*, actor="$controller", snapshot=None):
+    facts = {key: f"$context.{field}" for key, field in MATCHED_TOP_CAST_FACTS.items()}
+    return {"op": "choose_objects", "player": actor, MATCHED_TOP_CAST_FIELD: MATCHED_TOP_CAST_VERSION,
+            "cast_snapshot": facts if snapshot is None else snapshot.to_dict()}
+
+
+def decode_matching_top_cast(effect, *, actor, allow_symbolic):
+    if (not uses_matching_top_cast(effect)
+            or type(effect[MATCHED_TOP_CAST_FIELD]) is not int or effect[MATCHED_TOP_CAST_FIELD] != MATCHED_TOP_CAST_VERSION):
+        raise ValueError("The matching top cast requires its dedicated version")
+    snapshot = None if allow_symbolic else MatchingTopCastSnapshot.from_dict(effect.get("cast_snapshot"))
+    if FrozenMap(effect) != FrozenMap(matching_top_cast_instruction(actor=actor, snapshot=snapshot)):
+        raise ValueError("The matching top cast changed its original actor or opposing cast facts")
+    return snapshot
+
+
+def matching_top_cast_dependencies(program):
+    if (len(program.effects) != 1 or program.target_schema is not None or program.cost_schema is not None
+            or (program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or MATCHED_TOP_CAST_CONDITION != FrozenMap(program.event_condition or {})
+            or program.handlers or program.trigger_limit is not None):
+        raise ValueError("The matching top cast requires one untargeted opponent-cast trigger")
+    decode_matching_top_cast(program.effects[0], actor="$controller", allow_symbolic=True)
+    return (MATCHED_TOP_CAST_CAPABILITY, *DEPENDENCIES[1:])
+
+
 ATTACK_POWER_LOOK_VERSION = 2
 ATTACK_POWER_LOOK_CAPABILITY = "library.look.cast_one_at_current_attacking_power"
 ATTACK_POWER_LOOK_COUNT = 6

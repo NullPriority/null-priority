@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..private_hand_entry_model import (
-    PRIVATE_HAND_COLLECTION_CAPABILITY, SELECTED_HAND_ENTRY_OPERATION, PrivateHandCollectionSpec,
+    PRIVATE_HAND_COLLECTION_CAPABILITY, SELECTED_HAND_ENTRY_OPERATION, collection_selection_from_dict,
 )
 from ..public_zone_moves import PublicBattlefieldController
 from ..replacement.immutable import FrozenMap
@@ -32,10 +32,10 @@ class SelectedHandEntryHandler:
                 or not isinstance(effect["selected"], Mapping) or not effect["selected"]):
             raise SemanticNodeError("Selected hand-entry effect is malformed")
         try:
-            spec = PrivateHandCollectionSpec.from_dict(effect["selection"])
+            spec = collection_selection_from_dict(effect["selection"])
             intent = PrivateHandEntryIntent(
                 actor=context.actor, object_refs=tuple(sorted(effect["selected"])),
-                expected_zones=("hand",), destination="battlefield", reason=context.default_reason,
+                expected_zones=spec.query.zones, destination="battlefield", reason=context.default_reason,
                 owned_only=True, battlefield_controller=PublicBattlefieldController.ACTOR,
                 battlefield_tapped=spec.tapped, selection=spec,
                 selected_identities=FrozenMap(effect["selected"]),

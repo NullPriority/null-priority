@@ -11,12 +11,14 @@ import unittest
 from unittest import mock
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.cleave_model import FixedManaCleaveSpec, CLEAVE_CAPABILITY
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.spell_text_variants import spell_body_fingerprint
@@ -27,6 +29,109 @@ import test_self_public_zone_casting as zone_actions
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-cleave-cards.json'
+
+
+class CommittedOriginStackCounterTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        cls.counter = "Lantern Quarantine"
+        cls.spell = "Creekside Reserve"
+        cls.copy = "Echo Basin"
+        commander, land = "Harbor Investigator", "Willow Bank"
+
+        def card(index, name, kind, cost, value, *, text="", color="", keywords=()):
+            return {
+                "oracle_id": f"40e88aa3-b89e-4435-bd31-{index:012d}",
+                "name": name, "type_line": kind, "mana_cost": cost, "cmc": value, "oracle_text": text,
+                "power": "1" if index == 1 else None, "toughness": "5" if index == 1 else None,
+                "colors": [color] if color and cost else [], "color_identity": [color] if color else [],
+                "produced_mana": ["G"] if index == 2 else [], "keywords": list(keywords),
+                "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            }
+
+        cards = [
+            card(1, commander, "Legendary Creature — Scout", "{1}", 1),
+            card(2, land, "Basic Land — Forest", "", 0, text="({T}: Add {G}.)", color="G"),
+            card(3, cls.counter, "Instant", "{2}{U}", 3,
+                 text="Cleave {4}{U}\nCounter target spell [that wasn’t cast from its owner’s hand].",
+                 color="U", keywords=("Cleave",)),
+            card(4, cls.spell, "Instant", "{G}", 1, text="You gain 2 life.\nFlashback {1}{G}",
+                 color="G", keywords=("Flashback",)),
+            card(5, cls.copy, "Instant", "{1}{U}", 2,
+                 text="Copy target instant or sorcery spell. You may choose new targets for the copy.", color="U"),
+        ]
+        fixture = folder / "original-stack-objects.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "source": "Original committed origin witnesses",
+            "fixture_kind": "public_exact-list_card_data", "cards": cards, "rulings": []}), encoding="utf-8")
+        database = folder / "original-stack-objects.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original stack witnesses",
+            [DeckEntry(commander, 1, "commander"), DeckEntry(land, 30)], [commander])
+
+    def test_ordinary_qualification_and_paid_target_schema_stay_distinct(self):
+        from quorune.stack_spell_targeting import StackSpellTargetPredicate
+
+        record = self.db.lookup(self.counter, fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        normal, paid = ir.faces[0].nodes
+        self.assertEqual(StackSpellTargetPredicate.NOT_OWNER_HAND.target_schema(), normal.target_schema)
+        self.assertIsNone(paid.target_schema.get("predicate"))
+        self.assertEqual(["spell"], paid.target_schema["categories"])
+
+    def cast_with(self, game, seat, card, *, cost, targets=()):
+        self.priority(game, seat)
+        action = self.action(game, seat, card)["id"]
+        result = game.act(f"pilot:{seat}", {"action_id": action, "cost_option": cost,
+                                          "targets": list(targets), "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_native_cast_receipts_copies_and_paid_relaxation_replay(self):
+        for i, mode in enumerate(("flashback", "copy", "cleave")):
+            with self.subTest(mode=mode):
+                game = self.session(70289511 + i)
+                game.state.config.semantic_policy = "trusted_only"
+                counter = self.add(game.engine, self.counter, zone="hand")
+                original = self.add(game.engine, self.spell, seat="B", zone="hand", ref="from-owner-hand")
+                flashback = self.add(game.engine, self.spell, seat="B", zone="graveyard", ref="from-graveyard")
+                copying = self.add(game.engine, self.copy, seat="C", zone="hand")
+                for card in (counter, original, flashback, copying):
+                    self.assert_closed(game, card)
+                self.prepare(game, active="B", actor="B", mana={"C": 1, "G": 2})
+                game.state.players["A"].mana_pool.update({"C": 4, "U": 1})
+                game.state.players["C"].mana_pool.update({"C": 1, "U": 1})
+                self.checkpoint(game)
+                self.cast_with(game, "B", original, cost="normal")
+                hand_ref = game.state.stack[-1].ref
+                self.assertEqual("hand", game.state.stack[-1].context["cast_origin"])
+                if mode == "flashback":
+                    self.cast_with(game, "B", flashback, cost="flashback")
+                    self.assertEqual("graveyard", game.state.stack[-1].context["cast_origin"])
+                    qualified_ref = game.state.stack[-1].ref
+                elif mode == "copy":
+                    self.cast_with(game, "C", copying, cost="normal", targets=[hand_ref])
+                    self.resolve_top(game)
+                    copy, = (item for item in game.state.stack if item.kind == "spell_copy")
+                    qualified_ref = copy.ref
+                else:
+                    qualified_ref = hand_ref
+                self.priority(game, "A")
+                before = authoritative_state_hash(game.state)
+                rejected = game.act("pilot:A", {"action_id": "cast:" + counter.ref, "cost_option": "normal",
+                                                "targets": [hand_ref], "pay": "auto"})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.cast_with(game, "A", counter, cost="cleave" if mode == "cleave" else "normal",
+                               targets=[qualified_ref])
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertFalse(any(item.ref == qualified_ref for item in game.state.stack))
+                self.assertEqual(mode != "cleave", any(item.ref == hand_ref for item in game.state.stack))
+                self.replay(game, load=True)
 
 
 class FixedCleaveModelCompilerTests(unittest.TestCase):
@@ -311,7 +416,7 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
 
     def test_all_original_cleave_sources_require_both_programs_and_normal_registration(self):
         expected = {'Winged Portent', 'Fierce Retribution', "Alchemist's Retrieval", 'Dig Up', 'Lunar Rejection',
-            'Parasitic Grasp', 'Dread Fugue', 'Path of Peril'}
+            'Parasitic Grasp', 'Dread Fugue', 'Path of Peril', 'Wash Away'}
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards'] if 'Cleave' in r.get('keywords', ())]
         self.assertEqual(12, len(rows))
         session = self.session(70214809)

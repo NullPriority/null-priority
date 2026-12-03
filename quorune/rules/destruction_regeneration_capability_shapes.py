@@ -84,6 +84,11 @@ def targeted_destruction_node_capabilities(
 ) -> tuple[str, ...]:
     """Return capabilities only for the closed direct destruction grammar."""
 
+    from .revolt_target_destruction import FIELD, revolt_destruction_node_capabilities
+
+    if any(FIELD in effect for effect in effects):
+        return (revolt_destruction_node_capabilities(effects, target_schema)
+                if {"destroy", "cr-115-targets"} <= set(mechanic_ids) else ())
     if _is_owned_permanent_target(target_schema):
         if len(effects) != 1 or set(effects[0]) - {"op", "card", "regeneration_prohibited"}:
             return ()
@@ -96,8 +101,14 @@ def targeted_destruction_node_capabilities(
         return (*ordinary, OWNED_TARGET_DESTRUCTION_CAPABILITY) if ordinary else ()
 
     from .aura_attachment_targets import aura_attachment_destruction_dependencies
+    from .damage_permanent_recipients import damaged_creature_destroy_node_capabilities
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    occurrence = damaged_creature_destroy_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+    )
+    if occurrence:
+        return occurrence
     try:
         attached = aura_attachment_destruction_dependencies(effects, target_schema)
     except ValueError:
@@ -302,8 +313,11 @@ def mass_destruction_node_capabilities(
         return KICKED_ENTRY_DESTRUCTION_CAPABILITIES
     from .qualified_destruction import (
         SOURCE_INCARNATION_EXCLUSION_FIELD, is_relative_power_destruction_set, source_incarnation_excluding_destruction,
-        is_combat_damaged_controller_destruction_set,
+        is_combat_damaged_controller_destruction_set, is_same_name_anchored_destruction_set,
+        same_name_anchored_destruction_node_capabilities,
     )
+    if is_same_name_anchored_destruction_set(effect.get("set")):
+        return same_name_anchored_destruction_node_capabilities(effects, target_schema, mechanics)
     if is_combat_damaged_controller_destruction_set(effect.get("set")):
         return ()
     if is_relative_power_destruction_set(effect.get("set")):

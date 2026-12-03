@@ -76,6 +76,10 @@ def decode_captured_counter_keyword_instruction(effect, *, player="$controller")
     ):
         raise ValueError("Captured counter placement requires its exact controlled creature set")
     version = effect["schema_version"]
+    from . import captured_creature_counter_keyword as fixed_set
+
+    if version == fixed_set.VERSION:
+        return fixed_set.decode(effect, player=player)
     if version == CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION:
         expected = captured_legendary_counter_keyword_instruction(effect.get("cast_color"), player=player)
     elif version in (1, CAPTURED_COUNTER_FLYING_VERSION):
@@ -88,6 +92,11 @@ def decode_captured_counter_keyword_instruction(effect, *, player="$controller")
 
 
 def captured_counter_keyword_node_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
+    from . import captured_creature_counter_keyword as fixed_set
+
+    if effects and fixed_set.marked(effects[0]):
+        return fixed_set.node_capabilities(effects=effects, target_schema=target_schema,
+                                           mechanic_ids=mechanic_ids, cost_schema=cost_schema)
     if len(effects) != 1 or target_schema is not None or cost_schema is not None:
         return ()
     effect, = effects
@@ -145,6 +154,12 @@ def captured_counter_keyword_modal_dependencies(program):
     if any(CAPTURED_COUNTER_KEYWORD_GRANT_FIELD in node for node in nodes):
         raise ValueError("The captured keyword grant can only be emitted during resolution")
     marked = tuple(node for node in nodes if node.get("op") == CAPTURED_COUNTER_KEYWORD_OPERATION)
+    from . import captured_creature_counter_keyword as fixed_set
+
+    if fixed_set.CAPABILITY in program.capability_dependencies or any(fixed_set.marked(node) for node in marked):
+        if len(marked) != 1 or not program.effects or marked[0] != program.effects[0]:
+            raise ValueError("The captured creature set must be its program's original result")
+        return fixed_set.program_dependencies(program)
     if any(node.get("schema_version") == CAPTURED_COUNTER_FLYING_VERSION for node in marked):
         from .loyalty_spell_results import loyalty_spell_result_runtime_dependencies
 

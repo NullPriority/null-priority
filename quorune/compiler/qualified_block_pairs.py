@@ -3,6 +3,7 @@ from . import regex_working_set as re
 from ..object_predicate import ObjectQuerySpec
 from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CONDITION,BLOCK_CHARACTERISTIC_CAPABILITY,block_counterpart_query
 from .direct_target import direct_permanent_target_spec
+from .public_event_binding_spec import FixedPublicEventBindingSpec, public_event_binding
 
 
 def qualified_block_pair_spec(text):
@@ -36,3 +37,24 @@ def qualified_block_pair_spec(text):
     return _spec(events[0],'source_block_pair_counterpart',match['body'],'fixed-source-block-pair-trigger-v1',
         'trigger-event-normalized-public-action',condition=condition,
         capabilities=(BLOCK_CHARACTERISTIC_CAPABILITY,'trigger.event.block_pair_counterpart',*(('trigger.subscription.fixed_multi_event',) if len(events)>1 else ())))
+
+
+def attached_block_pair_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    """Bind the equipped attacker to the opponent in a single block pair."""
+    blocked = re.fullmatch(
+        r"(?:When|Whenever) equipped creature becomes blocked by a creature, "
+        r"(?P<body>you may draw (?:a|one|two|three|[1-3]) cards?\.)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if blocked is not None:
+        return public_event_binding(
+            "creature.becomes_blocked_by",
+            "equipped_creature_blocked_by_creature_optional_draw",
+            blocked["body"],
+            "fixed-counter-public-block-trigger-v1",
+            "trigger-event-normalized-public-action",
+            condition={"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            capabilities=("attachment.reference.current_or_lki", "trigger.event.block_pair_counterpart"),
+        )
+    return None

@@ -8,11 +8,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks, add_fixture_permanent
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.affected_permanents import (
     AffectedPermanentSetSpec,
     PermanentControllerRelation,
 )
 from quorune.carddb import CardDatabase
+from quorune.counter_placement import place_counters
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.counter_placement_templates import (
     FixedCounterPlacementSetTemplate,
     fixed_counter_placement_set_effect_template,
@@ -966,6 +969,350 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(5, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
+
+
+class SourceInclusivePairedCounterTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixture = root / "paired-counter-probe.json"
+        role = "Whenever this creature attacks, put one +1/+1 counter on each creature you control"
+        loyalty = " and one loyalty counter on each {}planeswalker you control."
+        definitions = (
+            ("Beacon Mentor", "Legendary Creature — Scout", "", {"power": "2", "toughness": "4"}),
+            ("Lantern Territory", "Basic Land — Plains", "", {}),
+            ("Kite Cartographer", "Creature Planeswalker — Scout", role + loyalty.format(""), {"power": "2", "toughness": "4", "loyalty": "4"}),
+            ("Cloud Cartographer", "Creature Planeswalker — Scout", role + loyalty.format("other "), {"power": "2", "toughness": "4", "loyalty": "4"}),
+            ("Spyglass Artisan", "Creature — Scout", "", {"power": "1", "toughness": "3"}),
+            ("Pylon Tender", "Planeswalker — Scout", "", {"loyalty": "4"}),
+            ("Blind Signal", "Instant", "", {}),
+        )
+        cards = [
+            {
+                "name": name, "oracle_id": f"00000000-0000-4000-8000-0000002300{index:02}",
+                "type_line": type_line, "oracle_text": text, "keywords": [], "mana_cost": "{0}",
+                "cmc": 0, "legalities": {"commander": "legal"}, **stats,
+            }
+            for index, (name, type_line, text, stats) in enumerate(definitions, 1)
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = root / "paired-counter-probe.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Beacon Survey", [DeckEntry("Beacon Mentor", 1, "commander"), DeckEntry("Lantern Territory", 30)],
+            ["Beacon Mentor"],
+        )
+
+    def test_source_inclusive_paired_counters_require_their_exact_dependency(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.counter_placement_sets import (
+            PAIRED_PLANESWALKER_LOYALTY_CAPABILITY,
+            PAIRED_PLANESWALKER_LOYALTY_FIELD,
+            SOURCE_INCLUSIVE_PAIRED_LOYALTY_CAPABILITY,
+            paired_planeswalker_loyalty_dependencies,
+        )
+
+        session = self.session(230001)
+        current = self.add(session.engine, "Kite Cartographer")
+        legacy = self.add(session.engine, "Cloud Cartographer")
+        descriptors = []
+        for card, capability in (
+            (current, SOURCE_INCLUSIVE_PAIRED_LOYALTY_CAPABILITY),
+            (legacy, PAIRED_PLANESWALKER_LOYALTY_CAPABILITY),
+        ):
+            self.assert_closed(session, card)
+            program, = session.engine.semantics.programs_for_oracle(card.oracle_id)
+            descriptor, = program.effects
+            descriptors.append(descriptor)
+            self.assertIn(capability, paired_planeswalker_loyalty_dependencies(descriptor))
+            other, = {
+                PAIRED_PLANESWALKER_LOYALTY_CAPABILITY, SOURCE_INCLUSIVE_PAIRED_LOYALTY_CAPABILITY,
+            } - {capability}
+            self.assertNotIn(other, program.capability_dependencies)
+            remaining = tuple(key for key in program.capability_dependencies if key != capability)
+            fallback = replace(
+                program, capability_dependencies=remaining,
+                capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict(),
+            )
+            report = bind_semantic_program_runtime(fallback, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(report["strict"])
+            self.assertIn(f"capability:undeclared_runtime_dependency:{capability}", report["blockers"])
+        self.assertEqual([2, 1], [effect[PAIRED_PLANESWALKER_LOYALTY_FIELD] for effect in descriptors])
+        for marker in (True, 0, 3, "2"):
+            with self.subTest(marker=marker), self.assertRaises(CounterPlacementSetError):
+                paired_planeswalker_loyalty_dependencies({**descriptors[0], PAIRED_PLANESWALKER_LOYALTY_FIELD: marker})
+
+    def _attack_with_survey(self, name, seed):
+        session = self.session(seed)
+        crew = {
+            "source": self.add(session.engine, name, ref="survey-source"),
+            "overlap": self.add(session.engine, "Cloud Cartographer", ref="survey-overlap"),
+            "creature": self.add(session.engine, "Spyglass Artisan", ref="survey-creature"),
+            "walker": self.add(session.engine, "Pylon Tender", ref="survey-walker"),
+            "foreign": self.add(session.engine, "Cloud Cartographer", seat="C", ref="survey-foreign"),
+        }
+        hidden = self.add(session.engine, "Blind Signal", seat="D", zone="hand", ref="survey-hidden")
+        source = crew["source"]
+        for role in ("source", "overlap", "walker", "foreign"):
+            crew[role].counters["loyalty"] = 4
+        source.acquired_control_turn_count = -1
+        self.assert_closed(session, source)
+        self.prepare(session)
+        self.checkpoint(session)
+        self.attack(session, [(source, "B")])
+        self.assertEqual(1, self.trigger_count(session, source))
+        return session, {role: card.object_id for role, card in crew.items()}, hidden.ref
+
+    def test_source_inclusive_paired_counters_use_one_batch_and_replay(self):
+        for name, seed, source_loyalty in (("Kite Cartographer", 230002, 5), ("Cloud Cartographer", 230003, 4)):
+            with self.subTest(name=name):
+                session, crew, hidden = self._attack_with_survey(name, seed)
+                pending_hash = authoritative_state_hash(session.state)
+                session = self.replay(session, load=True)
+                self.assertEqual(pending_hash, authoritative_state_hash(session.state))
+                with patch("quorune.counter_placement_sets.place_counters",
+                           wraps=place_counters) as place:
+                    self.assertIsNone(self.resolve(session))
+                    place.assert_called_once()
+                    requests = place.call_args.args[1]
+                self.assertEqual(6 if source_loyalty == 5 else 5, len(requests))
+                self.assertEqual(
+                    {
+                        "source": {"+1/+1": 1, "loyalty": source_loyalty},
+                        "overlap": {"+1/+1": 1, "loyalty": 5},
+                        "creature": {"+1/+1": 1},
+                        "walker": {"loyalty": 5},
+                        "foreign": {"loyalty": 4},
+                    },
+                    {role: session.state.cards[object_id].counters for role, object_id in crew.items()},
+                )
+                for seat in "ABC":
+                    self.assertNotIn(hidden, _projected_string_values(session.packet("pilot:" + seat, full=True)))
+                self.replay(session, load=True)
+
+    def test_source_inclusive_paired_counter_source_exclusion_mutant_is_killed(self):
+        session, crew, _ = self._attack_with_survey("Kite Cartographer", 230004)
+        from quorune import counter_doubling
+
+        actual = counter_doubling.resolve_counter_placement_set
+
+        def exclude_original_source(*args, **kwargs):
+            return actual(*args, **{**kwargs, "paired_loyalty_include_source": False})
+
+        with patch.object(counter_doubling, "resolve_counter_placement_set", side_effect=exclude_original_source):
+            self.assertIsNone(self.resolve(session))
+        self.assertEqual({"+1/+1": 1, "loyalty": 4}, session.state.cards[crew["source"]].counters)
+        self.assertEqual({"+1/+1": 1, "loyalty": 5}, session.state.cards[crew["overlap"]].counters)
+
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class RecipientPowerExcessCounterTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Canopy Meter"
+    result_text = (
+        "Whenever this creature attacks, for each creature you control with power greater than its base power, "
+        "put +1/+1 counters on it equal to the difference."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from uuid import NAMESPACE_URL, uuid5
+
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        def card(name, line, text="", power=None, toughness=None):
+            return {
+                "name": name, "oracle_id": str(uuid5(NAMESPACE_URL, f"test:quorune:canopy-meter:{name}")),
+                "type_line": line, "oracle_text": text, "power": power, "toughness": toughness,
+                "layout": "normal", "legalities": {"commander": "legal"},
+                "mana_cost": "", "cmc": 0, "colors": [], "color_identity": [],
+            }
+
+        def amplifier(name, quantity):
+            return card(name, "Enchantment", (
+                "If one or more +1/+1 counters would be put on a creature you control, "
+                f"{quantity} +1/+1 counters are put on that creature instead."
+            ))
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        definition = directory / "power-fixtures.json"
+        definition.write_text(json.dumps({"schema_version": 1, "cards": [
+            card("Meter Pilot", "Legendary Creature - Construct", power="1", toughness="5"),
+            {**card("Meter Ground", "Basic Land - Wastes"), "produced_mana": ["C"]},
+            card(cls.source_name, "Creature - Construct", cls.result_text, "2", "5"),
+            *(card(f"Meter {kind}", "Creature - Construct", power="2", toughness="5")
+              for kind in ("Base", "Raised", "Borrowed", "Foreign", "Decreased")),
+            amplifier("Meter Doubler", "twice that many"),
+            amplifier("Meter Increment", "that many plus one"),
+        ]}), encoding="utf-8")
+        database = directory / "power-fixtures.sqlite3"
+        build_fixture_database([definition], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Power meter", [DeckEntry("Meter Pilot", 1, "commander"), DeckEntry("Meter Ground", 30)],
+            ["Meter Pilot"],
+        )
+
+    def _prepared_game(self, *, replacements):
+        from quorune.continuous_effect_state import (
+            ContinuousOperation, Layer, ResolutionEffectSource, create_resolution_continuous_effect,
+        )
+
+        game = self.session(343420040)
+        source = self.add(game.engine, self.source_name)
+        changed_base = self.add(game.engine, "Meter Base")
+        raised = self.add(game.engine, "Meter Raised")
+        borrowed = self.add(game.engine, "Meter Borrowed", seat="B")
+        foreign = self.add(game.engine, "Meter Foreign", seat="C")
+        decreased = self.add(game.engine, "Meter Decreased")
+        game.engine.change_control(borrowed.object_id, "A", reason="Prepared ownership/control discriminator")
+        self.assert_closed(game, source)
+        if replacements:
+            for name in ("Meter Doubler", "Meter Increment"):
+                self.assert_closed(game, self.add(game.engine, name))
+        self.prepare(game, mana={})
+
+        for label, target, sublayer, op, value in (
+            ("base-only", changed_base, "7b", "set_power_toughness", (5, 6)),
+            ("raised-base", raised, "7b", "set_power_toughness", (4, 6)),
+            ("raised-late", raised, "7c", "modify_power_toughness", (3, 0)),
+            ("borrowed", borrowed, "7c", "modify_power_toughness", (1, 0)),
+            ("foreign", foreign, "7c", "modify_power_toughness", (4, 0)),
+            ("decreased", decreased, "7c", "modify_power_toughness", (-1, 0)),
+        ):
+            applied = create_resolution_continuous_effect(
+                game.engine, source=ResolutionEffectSource(f"prepared-{label}"), targets=(target,),
+                layer=Layer.POWER_TOUGHNESS, sublayer=sublayer, operations=(ContinuousOperation(op, value),),
+            )
+            self.assertIsNotNone(applied)
+        self.checkpoint(game)
+        return game, source, (changed_base, raised, borrowed, foreign, decreased)
+
+    def test_recipient_power_excess_batch_survives_native_pending_replacement_replay(self):
+        game, source, recipients = self._prepared_game(replacements=True)
+        changed_base, raised, borrowed, foreign, decreased = recipients
+        self.assertEqual("B", borrowed.owner)
+        self.assertEqual("A", game.state.cards[borrowed.object_id].controller)
+        self.assertEqual(7, game.engine._numeric_stat(raised.object_id, "power"))
+        base = game.engine._effective_card_data(raised, include_base_power=True)
+        self.assertEqual(4, base["base_power"])
+        self.attack(game, [(source, "D")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.resolve(game)
+        self.assertIsNotNone(game.state.pending_decision)
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        for card in (source, *recipients):
+            self.assertEqual({}, game.state.cards[card.object_id].counters)
+        snapshot = game.state.pending_decision.continuation["effect"]["_named_counter_input_snapshot"]
+        self.assertEqual(
+            {source.object_id: 0, changed_base.object_id: 0, raised.object_id: 3,
+             borrowed.object_id: 1, decreased.object_id: 0},
+            {row["object_id"]: row["amount"] for row in snapshot},
+        )
+        stale = self.replay(game, load=True)
+        stale.state.cards[raised.object_id].counters["+1/+1"] = 1
+        decision = StateProjector(self.db, stale.state)._decision("pilot:A")
+        command = {
+            "action_id": "choose", "replacement": decision["ctx"]["options"][0]["id"],
+            "plan": "ORDER_REPLACEMENTS",
+        }
+        changed_hash = authoritative_state_hash(stale.state)
+        self.assertFalse(stale.act("pilot:A", command).ok)
+        self.assertEqual(changed_hash, authoritative_state_hash(stale.state))
+        game = self.replay(game, load=True)
+
+        for _ in range(6):
+            if game.state.pending_decision.kind != "replacement.order":
+                break
+            decision = StateProjector(self.db, game.state)._decision("pilot:A")
+            command = {
+                "action_id": "choose", "replacement": decision["ctx"]["options"][0]["id"],
+                "plan": "ORDER_REPLACEMENTS",
+            }
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:C", command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            result = game.act("pilot:A", command)
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        self.assertFalse(game.state.stack)
+        for card in (source, changed_base, foreign, decreased):
+            self.assertEqual({}, game.state.cards[card.object_id].counters)
+        self.assertIn(game.state.cards[raised.object_id].counters.get("+1/+1"), (7, 8))
+        self.assertIn(game.state.cards[borrowed.object_id].counters.get("+1/+1"), (3, 4))
+        self.replay(game, load=True)
+
+    def test_recipient_power_excess_rejects_wrong_occurrence_version_and_missing_dependency(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.counter_placement_sets import (
+            RECIPIENT_POWER_EXCESS_CAPABILITY, controlled_power_excess_counter_effect,
+            recipient_power_excess_payload_dependencies,
+        )
+
+        for value in (True, 0, 2, "1"):
+            instruction = controlled_power_excess_counter_effect()
+            instruction["amount"]["schema_version"] = value
+            with self.subTest(version=value), self.assertRaises(CounterPlacementSetError):
+                recipient_power_excess_payload_dependencies(instruction)
+
+        record = self.db.lookup(self.source_name, fuzzy=False)
+        wrong_events = (
+            self.result_text.replace("this creature attacks", "a creature you control attacks"),
+            self.result_text.replace("attacks,", "attacks alone,"),
+        )
+        for text in wrong_events:
+            ir = compile_oracle_card(replace(record, oracle_text=text), capability_registry=self.registry)
+            self.assertNotEqual("exact", ir.status, text)
+
+        game, source, _ = self._prepared_game(replacements=False)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        dependencies = tuple(cap for cap in program.capability_dependencies if cap != RECIPIENT_POWER_EXCESS_CAPABILITY)
+        narrowed = replace(
+            program, capability_dependencies=dependencies,
+            capability_closure=self.registry.closure(dependencies, profile="commander_review").to_dict(),
+        )
+        binding = bind_semantic_program_runtime(narrowed, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(binding["strict"])
+        self.assertIn(f"capability:undeclared_runtime_dependency:{RECIPIENT_POWER_EXCESS_CAPABILITY}", binding["blockers"])
+
+    def test_recipient_power_excess_printed_power_substitution_mutant_is_killed(self):
+        def witness(*, mutant=False):
+            game, source, (changed_base, raised, borrowed, foreign, decreased) = self._prepared_game(replacements=False)
+            if mutant:
+                original = game.engine._effective_card_data
+
+                def printed_power(card, **options):
+                    values = original(card, **options)
+                    if options.get("include_base_power"):
+                        return {**values, "base_power": 2}
+                    return values
+
+                with patch.object(game.engine, "_effective_card_data", side_effect=printed_power):
+                    self.attack(game, [(source, "B")])
+                    self.resolve(game)
+            else:
+                self.attack(game, [(source, "B")])
+                self.resolve(game)
+            expected = (0, 3, 1, 0, 0)
+            actual = tuple(game.state.cards[card.object_id].counters.get("+1/+1", 0)
+                           for card in (changed_base, raised, borrowed, foreign, decreased))
+            self.assertEqual(expected, actual)
+
+        witness()
+        with self.assertRaisesRegex(AssertionError, r"\(3, 5, 1, 0, 0\)"):
+            witness(mutant=True)
 
 
 if __name__ == "__main__":

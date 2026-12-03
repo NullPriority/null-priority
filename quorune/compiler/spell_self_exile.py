@@ -11,6 +11,7 @@ from ..rules.spell_self_exile import (
     terminal_spell_move,
 )
 from .closed_effect_programs import _top_level_positions
+from .miracle_nodes import fixed_miracle_declaration
 from .oracle_source_text import without_parenthetical_reminder
 
 
@@ -37,7 +38,14 @@ def _terminal_body(text, *, source_name, instruction_pattern, allow_spell_refere
 
 
 def terminal_self_exile_body(text, *, source_name):
-    return _terminal_body(text, source_name=source_name, instruction_pattern=_SELF_EXILE)
+    body = _terminal_body(text, source_name=source_name, instruction_pattern=_SELF_EXILE)
+    if body is not None or not isinstance(source_name, str):
+        return body
+    full_name = " ".join(source_name.split())
+    if not full_name.endswith(("!", "?")):
+        return None
+    punctuated = re.compile(rf"Exile (?P<source>{re.escape(full_name)})", re.IGNORECASE)
+    return _terminal_body(text, source_name=source_name, instruction_pattern=punctuated)
 
 
 def terminal_self_shuffle_body(text, *, source_name):
@@ -95,6 +103,11 @@ def _parse_terminal_spell_move(text, source_name):
 
 def terminal_spell_move_effect_compiler(compile_effect, *, source_name, oracle_text, ordinary_spell):
     expected = _parse_terminal_spell_move(oracle_text, source_name) if ordinary_spell else None
+    if expected is None and ordinary_spell:
+        rows = tuple(line for line in oracle_text.splitlines() if line.strip())
+        if len(rows) == 2 and fixed_miracle_declaration(rows[1]) is not None:
+            # The separate as-drawn declaration is not a spell resolution instruction.
+            expected = _parse_terminal_spell_move(rows[0], source_name)
     if expected is None:
         return compile_effect
     _, move = expected
@@ -107,11 +120,48 @@ def terminal_spell_move_effect_compiler(compile_effect, *, source_name, oracle_t
         if parsed is None or parsed[1] != move:
             return existing
         compiled = compile_effect(parsed[0],**kwargs)
+        if compiled[0] is None and move is SELF_EXILE:
+            compiled = _closed_whole_hand_draw_opponent_damage(parsed[0], source_name=source_name) or compiled
         if compiled[0] is None or not compiled[1] or not compiled[3]:
             return existing
         return (move.template+'+'+compiled[0],compiled[1],compiled[2],
                 tuple(dict.fromkeys((*compiled[3],move.mechanic))))
     return compile_spell
+
+
+def _closed_whole_hand_draw_opponent_damage(text, *, source_name):
+    from ..whole_hand_discard_model import WHOLE_HAND_DISCARD_OPERATION
+    from .closed_effect_programs import ClosedEffectProgramTemplate
+    from .damage_templates import fixed_damage_effect_template
+    from .whole_hand_discard_templates import whole_hand_discard_draw_sequence_template
+
+    positions = _top_level_positions(text, ". ")
+    if positions is None or len(positions) != 1:
+        return None
+    boundary, = positions
+    redraw = text[:boundary + 1]
+    if ", then " not in redraw.casefold():
+        return None
+    hand = whole_hand_discard_draw_sequence_template(redraw)
+    if hand is None or hand[2] is not None:
+        return None
+    discard, draw = hand[1]
+    if (discard != {"op": WHOLE_HAND_DISCARD_OPERATION, "actor": "$controller", "players": ["$controller"]}
+            or draw.get("op") != "draw" or draw.get("player") != "$controller" or draw.get("private") is not True):
+        return None
+    damage = fixed_damage_effect_template(text[boundary + 2:], card_name=source_name)
+    if damage is None:
+        return None
+    damage_id, damage_effects, damage_targets, damage_mechanics = damage.compiled()
+    if damage_id != "damage-each-opponent-v1" or damage_targets is not None:
+        return None
+    return ClosedEffectProgramTemplate(
+        component_template_ids=(hand[0], damage_id),
+        component_effect_counts=(2, 1),
+        _effects=(*hand[1], *damage_effects),
+        _target_schema=None,
+        mechanic_ids=tuple(dict.fromkeys((*hand[3], *damage_mechanics))),
+    ).compiled()
 
 
 def closed_terminal_spell_move_program(program, *, body_is_closed, price_is_closed):

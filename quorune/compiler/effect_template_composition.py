@@ -97,8 +97,19 @@ def _spell_only_result(text: str, compile_atomic: EffectCompiler, compile_paymen
     from .discard_result_templates import selected_opponent_discard_draw_template
     from .delayed_draw_templates import watched_combat_damage_draw_template
     from .token_templates import announced_token_sweep_template
-    from ..rules.apnap_type_return import TYPE_RETURN_MECHANIC, type_return_effect
+    from ..rules.apnap_type_return import (
+        APNAP_OWN_CREATURE_RETURN_MECHANIC, TYPE_RETURN_MECHANIC,
+        apnap_own_creature_return_effect, type_return_effect,
+    )
 
+    normalized = " ".join(text.split()).casefold().replace("’", "'")
+    if normalized in (
+        "each player puts a creature card from their graveyard onto the battlefield.",
+        "starting with the active player, each player chooses a creature card from their own graveyard. "
+        "put the chosen cards onto the battlefield under their owners' control.",
+    ):
+        return ("apnap-own-creature-graveyard-return-v1", (apnap_own_creature_return_effect(),),
+                None, (APNAP_OWN_CREATURE_RETURN_MECHANIC,))
     if " ".join(text.split()).casefold() == (
         "each player chooses a creature type. each player returns all creature cards of a type chosen this way "
         "from their graveyard to the battlefield."
@@ -112,9 +123,11 @@ def _spell_only_result(text: str, compile_atomic: EffectCompiler, compile_paymen
     from .token_creation_reflexive_templates import token_creation_reflexive_template
     from .targeted_turn_target_prohibition import targeted_turn_prohibition_template
     from .loyalty_damage_templates import turn_creature_combat_multiplier_template
+    from .destruction_templates import revolt_target_destruction_template
 
     return (
-        controller_graveyard_mana_target_template(text)
+        revolt_target_destruction_template(text)
+        or controller_graveyard_mana_target_template(text)
         or private_look_land_or_hand_template(text)
         or turn_creature_combat_multiplier_template(text)
         or exile_until_same_name_template(text)
@@ -139,19 +152,21 @@ def _whole_contextual_effect_template(text, *, card_name, cast_x_available):
     from .opponents_graveyards_exile_cast import opponents_graveyards_exile_cast_template
     from .owned_graveyard_turn_play import owned_graveyard_turn_play_template
     from .damage_templates import excess_damage_tapped_treasure_template
+    from ..time_travel_model import TIME_TRAVEL_INSTRUCTION, TIME_TRAVEL_MECHANIC, TIME_TRAVEL_TEMPLATE
+    from ..replacement.immutable import thaw_value
 
     from .reveal_until_library_selection_templates import chosen_name_reveal_template
     from .scheduled_turn_skip_templates import target_player_untap_skip_tap_template
 
+    if text.strip().casefold() == "time travel.":
+        return TIME_TRAVEL_TEMPLATE, (thaw_value(TIME_TRAVEL_INSTRUCTION),), None, (TIME_TRAVEL_MECHANIC,)
     result = (fixed_end_turn_effect_template(text) or targeted_escape_template(text)
             or chosen_name_reveal_template(text) or target_player_untap_skip_tap_template(text)
             or targeted_graveyard_flashback_template(text)
             or graveyard_flashback_set_template(text)
             or opponents_graveyards_exile_cast_template(text)
             or owned_graveyard_turn_play_template(text))
-    if result is None and cast_x_available:
-        return excess_damage_tapped_treasure_template(text, source_name=card_name)
-    return result
+    return result or excess_damage_tapped_treasure_template(text, source_name=card_name, cast_x_available=cast_x_available)
 
 
 def _contextual_library_result(
@@ -233,6 +248,10 @@ def reviewed_contextual_effect_template(
     if whole is not None:
         return whole
     if source_context.get("source_is_permanent") is False:
+        from .impulse_access_templates import shuffled_top_free_play_spell_template
+
+        if free_play := shuffled_top_free_play_spell_template(text):
+            return free_play
         from .event_optional_draw_results import tempting_draw_token_template
 
         if offer := tempting_draw_token_template(text):
@@ -447,10 +466,12 @@ def reviewed_effect_template_composition(
     from ..rules.vehicle_dwarf_equipment import compiled_result as vehicle_dwarf_equipment_result
     from ..rules.paid_vehicle_equipment_search import compiled_search as paid_equipment_search_result
     from ..rules.linked_power_toughness_exile import compiled_result as linked_characteristic_exile_result
+    from .captured_counter_keyword_mode import captured_creature_set_spell_result
 
     return (named or reanimation_allocation_template(text) or creature_control_draw_wipe_template(text)
             or reviewed_target_artifact_animation(text) or vehicle_dwarf_equipment_result(text)
             or paid_equipment_search_result(text) or linked_characteristic_exile_result(text)
+              or captured_creature_set_spell_result(text)
               or _reviewed_effect_template_composition(text, **context))
 
 

@@ -22,6 +22,8 @@ from ..continuous_conditions import (
     FixedPublicStateConditionSpec,
 )
 from ..continuous_effect_model import ContinuousObjectIdentity
+from ..extra_combat_model import LATER_MAIN_PHASE_FIELD
+from ..hand_entry_queries import permanent_hand_entry_query
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..replacement.immutable import FrozenMap
 from .optional_counter_capability_shapes import opponent_damage_to_controller_condition
@@ -128,6 +130,8 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     result = entry_x_graveyard_trigger_context(program, source, stack_context)
     result.update(linked_graveyard_mana_source_context(source, program, event))
     result.update(committed_mill_target_context(program, event, occurrence_context))
+    from .draw_ordinal_stat_set import capture_draw_ordinal_stat_source
+    result.update(capture_draw_ordinal_stat_source(source, program, event, occurrence_context))
     result.update(capture_cast_name_graveyard_return(host, program, event, stack_context))
     result.update(kicked_artifact_entry_trigger_context(program, source, stack_context))
     result.update(death_counter_shuffle_context(source, program, event, occurrence_context))
@@ -220,7 +224,7 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     result.update(combat_damage_entry_trigger_context(program, event, occurrence_context))
     # A dealt occurrence's source is the dealer. Stack source identity names the observing permanent.
     dealer_context = occurrence_context if event == "damage.dealt" else {**stack_context, **result}
-    result.update(event_damage_source_context(host, program, event, dealer_context))
+    result.update(event_damage_source_context(host, program, event, dealer_context, ability_source=source))
     from ..token_copy_references import copy_source_context
     result.update(copy_source_context(host, source, program.effects))
     from .source_charge_life_totals import source_charge_life_trigger_context
@@ -345,6 +349,37 @@ def tapped_draw_source_condition():
     )
 
 
+_TAPPED_SECOND_MAIN_CONDITION = FrozenMap({"all": [
+    {"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "main"},
+        {"field": "phase", "op": "eq", "value": "postcombat_main"},
+        {"field": LATER_MAIN_PHASE_FIELD, "op": "ne", "value": True},
+    ]},
+    {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy", "value": True,
+     "condition": tapped_draw_source_condition().to_dict()},
+]})
+
+
+_PERMANENT_HAND_ENTRY_EFFECT = FrozenMap({
+    "op": "put_card_from_hand",
+    "player": "$controller",
+    "query": permanent_hand_entry_query().canonical_dict(),
+    "tapped": False,
+})
+
+
+def _is_tapped_second_main_permanent_entry(program):
+    return (
+        (program.event, program.active_zone) == ("step.begin", "battlefield")
+        and FIXED_PUBLIC_STATE_INTERVENING_COVERAGE in program.coverage
+        and isinstance(program.event_condition, Mapping)
+        and FrozenMap(program.event_condition) == _TAPPED_SECOND_MAIN_CONDITION
+        and len(program.effects) == 1
+        and FrozenMap(program.effects[0]) == _PERMANENT_HAND_ENTRY_EFFECT
+    )
+
+
 def tapped_draw_damage_condition():
     return {"all": [
         {"all": [
@@ -384,9 +419,15 @@ def tapped_draw_damage_runtime_dependencies(program):
 
 
 def original_source_tap_expectation(state, program) -> bool | None:
+    from .event_player_result_shapes import entry_controller_token_source_is_guarded
+
+    if entry_controller_token_source_is_guarded(program):
+        return False
     if uses_untapped_damage_source(program):
         return False
     if _tapped_draw_damage_shape(program):
+        return True
+    if retains_original_source_tap_status(state) and _is_tapped_second_main_permanent_entry(program):
         return True
     if (
         program.event == "step.begin"
@@ -444,12 +485,29 @@ def pin_untapped_damage_source_departures(host, cards, *, error_type):
         raise error_type(str(exc)) from exc
 
 
-def recheck_original_source_tap(host, context, *, event, controller, source_object_id, expected_tapped):
+def recheck_original_source_tap(host, context, *, event, controller, source_object_id, expected_tapped, program=None):
     value, identity = _read_source_status(context, _source_status_field(host.state))
-    if (identity.object_id != source_object_id or context.get("event") != event
-            or context.get("intervening_condition_controller") != controller
-            or event == "step.begin" and context.get("step") != "draw"
-            or expected_tapped and context.get("player") != controller):
+    original_controller = context.get("intervening_condition_controller")
+    if identity.object_id != source_object_id or context.get("event") != event:
+        raise ValueError("A source tap condition changed its original occurrence or source")
+    if program is not None and _is_tapped_second_main_permanent_entry(program):
+        copied_from = context.get("copied_from_stack")
+        if (
+            expected_tapped is not True
+            or not retains_original_source_tap_status(host.state)
+            or original_controller not in host.state.players
+            or context.get("player") != original_controller
+            or context.get("step") != "main"
+            or context.get("phase") != "postcombat_main"
+            or LATER_MAIN_PHASE_FIELD in context
+            or controller != original_controller and (type(copied_from) is not str or not copied_from)
+        ):
+            raise ValueError("The second-main tap condition lost its original occurrence")
+    elif (
+        original_controller != controller
+        or event == "step.begin" and context.get("step") != "draw"
+        or expected_tapped and context.get("player") != controller
+    ):
         raise ValueError("A source tap condition changed its original occurrence or controller")
     source = host.state.cards.get(identity.object_id)
     if source is not None and source.zone == "battlefield" and source.logical_object_id == identity.logical_object_id:

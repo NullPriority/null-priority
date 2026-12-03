@@ -126,6 +126,41 @@ def _chosen_subtype_template(text, *, source_is_permanent, source_attachment_rel
     return "chosen-creature-type-setting-v1", (effect,), schema, mechanics
 
 
+def attached_stat_choice_template(text, *, source_attachment_relation):
+    from ..rules.attached_stat_choice import AttachedStatChoice, MECHANIC, STAT_MECHANIC, TEMPLATE
+
+    if source_attachment_relation is not AttachmentReferenceKind.ENCHANTED:
+        return None
+    match = re.fullmatch(
+        r"Enchanted creature gets (?:either )?([+-]\d{1,2})/([+-]\d{1,2}) or "
+        r"([+-]\d{1,2})/([+-]\d{1,2}) until end of turn\.", " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    first_power, first_toughness, second_power, second_toughness = map(int, match.groups())
+    try:
+        choice = AttachedStatChoice(((first_power, first_toughness), (second_power, second_toughness)))
+    except ValueError:
+        return None
+    return TEMPLATE, (choice.to_instruction(),), None, (STAT_MECHANIC, MECHANIC)
+
+
+def attached_stat_choice_activation_gate(
+    *, effects, target_schema, mechanics, active_zone, cost_schema, capability_registry, capability_profile,
+):
+    from ..rules.attached_stat_choice import CAPABILITY, MECHANIC, attached_stat_choice_capabilities
+    from .dependency_gate import DependencyGate, explicit_capabilities_gate
+
+    if MECHANIC not in mechanics:
+        return None
+    dependencies = attached_stat_choice_capabilities(effects, target_schema, mechanics, cost_schema)
+    if active_zone != "battlefield" or not dependencies:
+        return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
+    return explicit_capabilities_gate(
+        dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+
+
 def fixed_attached_stat_effect_template(text: str, *, source_attachment_relation: AttachmentReferenceKind | None):
     subject = {
         AttachmentReferenceKind.ENCHANTED: "enchanted creature",
@@ -232,7 +267,8 @@ def _derived_target_animation(body: str, *, cast_x_available: bool):
 
 _INDEFINITE_SOURCE_ANIMATION = re.compile(
     r"(?P<subject>.+?) becomes a (?P<p>[0-9]{1,2})/(?P<t>[0-9]{1,2}) "
-    r"(?P<description>[^.]+?) creature(?: with (?P<abilities>[^.]+))?", re.I,
+    r"(?P<description>[^.]+?) creature"
+    r"(?:(?P<retain> in addition to its other types)| with (?P<abilities>[^.]+))?", re.I,
 )
 _ADDITIVE_CARD_TYPE = re.compile(
     r"(?P<subject>(?:another )?target .+?) "
@@ -264,7 +300,9 @@ def _indefinite_source_animation(text, *, source_name, source_is_permanent, sour
     keywords = _keyword_list(abilities, extended=True) if abilities else ()
     if keywords is None:
         return None
+    retain_types = match["retain"] is not None
     settings = FixedResolutionCharacteristicsSpec(card_types=("Creature",), creature_subtypes=parsed[1],
+        retain_types=retain_types, retain_creature_subtypes=retain_types,
         keywords=keywords, base_power=int(match["p"]), base_toughness=int(match["t"]))
     spec = IndefiniteSourceAnimationSpec(settings, color)
     effect = {"op": CHARACTERISTIC_OPERATION, "schema_version": INDEFINITE_SOURCE_ANIMATION_VERSION,
@@ -345,6 +383,39 @@ def _untap_then_animate_land_template(text):
         next_turn_target_land_animation_schema(),
         NEXT_TURN_TARGET_LAND_ANIMATION_MECHANICS,
     )
+
+
+_CONTROLLED_SUBTYPE_MODIFIER = re.compile(
+    r"(?P<subtype>[a-z][a-z'’ -]*?) creatures you control "
+    r"(?:get (?P<power>[+-]\d{1,2})/(?P<toughness>[+-]\d{1,2})|gain (?P<keywords>[^.]+)) "
+    r"until end of turn\.", re.I,
+)
+
+
+def controlled_subtype_fixed_modifier(text):
+    match = _CONTROLLED_SUBTYPE_MODIFIER.fullmatch(" ".join(text.split()))
+    if match is None:
+        return None
+    subtype = canonical_creature_subtype(match["subtype"])
+    if subtype is None:
+        return None
+    if match["keywords"] is not None:
+        keywords = _keyword_list(match["keywords"])
+        if not keywords:
+            return None
+        power, toughness = 0, 0
+    else:
+        keywords = ()
+        power, toughness = int(match["power"]), int(match["toughness"])
+        if not (power or toughness):
+            return None
+    query = controlled_subtype_creature_query(subtype)
+    effect = {"op": "modify_all_matching_permanents_until_end_of_turn",
+              "predicate": query.to_dict(), "power": power, "toughness": toughness}
+    if keywords:
+        effect["keywords"] = list(keywords)
+    return ("controlled-subtype-fixed-modifier-v1", (effect,), None,
+            ("cr-611-continuous-effects", *(keyword.casefold() for keyword in keywords)))
 
 
 def fixed_resolution_characteristics_effect_template(

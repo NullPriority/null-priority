@@ -729,5 +729,147 @@ class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
 
+class OwnedDepartureThresholdTests(InheritedNativeFixture, unittest.TestCase):
+    spell_name = "Close the Floodgate"
+    departure_name = "Millstone Relay"
+    depart_spell_name = "Pull the Keystone"
+    blink_name = "Brief Transit"
+    threshold_rules = (
+        "Destroy target creature if it has mana value 1 or less.\n"
+        "Revolt — Destroy that creature if it has mana value 6 or less instead "
+        "if a permanent left the battlefield under your control this turn."
+    )
+    targets = {1: "Ferry Attendant", 4: "Trestle Builder", 7: "Cargo Sentinel"}
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        home = Path(cls.temporary.name)
+        specs = [
+            ("Eastbank Convenor", "Legendary Creature — Scout", "", "", 0),
+            ("Cloudlit Strand", "Basic Land — Plains", "", "", 0),
+            (cls.departure_name, "Artifact", "", "{0}", 0),
+            (cls.spell_name, "Instant", cls.threshold_rules, "{0}", 0),
+            (cls.depart_spell_name, "Instant", "Destroy target artifact.", "{0}", 0),
+            (cls.blink_name, "Instant",
+             "Exile target creature. Return it to the battlefield under its owner's control.", "{0}", 0),
+            *((name, "Creature — Scout", "", f"{{{value}}}", value)
+              for value, name in cls.targets.items()),
+        ]
+        cards = []
+        for index, (name, type_line, text, mana_cost, value) in enumerate(specs, 1):
+            card = {
+                "oracle_id": f"4932a777-710e-4b2e-8dc6-13a0eed1{index:04d}",
+                "name": name, "type_line": type_line, "oracle_text": text or None,
+                "mana_cost": mana_cost, "cmc": value, "layout": "normal", "color_identity": [],
+                "colors": [], "keywords": [], "legalities": {"commander": "legal"},
+            }
+            if "Creature" in type_line:
+                card.update(power="2", toughness="5")
+            if "Land" in type_line:
+                card["produced_mana"] = ["W"]
+            cards.append(card)
+        fixture = home / "original-threshold-destruction.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+        output = home / "original-threshold-destruction.sqlite3"
+        build_fixture_database(fixture, output)
+        cls.db = CardDatabase(output)
+        cls.registry = load_default_capability_registry()
+        commander = "Eastbank Convenor"
+        cls.deck = DeckDefinition("Threshold destruction witnesses", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Cloudlit Strand", 30),
+        ], [commander])
+
+    def _play_threshold_case(self, value, *, former_controller=None, blink=False, destroys=False):
+        from quorune.public_history_query_model import PublicHistoryQuerySpec, public_history_query_value
+
+        game = self.session(343179231)
+        engine = game.engine
+        source = self.add(engine, self.spell_name, zone="hand", ref="close-gate")
+        target = self.add(engine, self.targets[value], seat="B", ref="first-target")
+        other = self.add(engine, self.targets[1], seat="C", ref="independent-target")
+        original = target.logical_object_id
+        if former_controller is not None:
+            departure = self.add(engine, self.departure_name, seat="C", ref="borrowed-relay")
+            engine.change_control(departure.object_id, former_controller, reason="Original setup custody")
+            remove = self.add(engine, self.depart_spell_name, seat="B", zone="hand", ref="pull-keystone")
+            self.assert_closed(game, remove)
+        if blink:
+            transit = self.add(engine, self.blink_name, seat="B", zone="hand", ref="short-transit")
+            self.assert_closed(game, transit)
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, actor="A", active="A")
+        self.checkpoint(game)
+
+        departure_query = PublicHistoryQuerySpec("permanent_left")
+        self.assertFalse(public_history_query_value(game.state, "A", departure_query))
+        self.cast_for(game, "A", source, [target.ref])
+        self.assertEqual([target.ref], game.state.stack[-1].targets)
+        if former_controller is not None:
+            self.cast_for(game, "B", remove, [departure.ref])
+            self.resolve_top(game)
+            self.assertEqual("graveyard", game.state.cards[departure.object_id].zone)
+            self.assertTrue(public_history_query_value(game.state, former_controller, departure_query))
+            self.assertEqual(former_controller == "A", bool(public_history_query_value(game.state, "A", departure_query)))
+        if blink:
+            self.cast_for(game, "B", transit, [target.ref])
+            self.resolve_top(game)
+            returned = game.state.cards[target.object_id]
+            self.assertEqual("battlefield", returned.zone)
+            self.assertNotEqual(original, returned.logical_object_id)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        result = game.state.cards[target.object_id]
+        expected = "graveyard" if destroys else "battlefield"
+        self.assertEqual(expected, result.zone, "The resolving spell must use the locked target and live controller's departure.")
+        self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.replay(game)
+
+    def test_owned_departure_threshold_reads_live_public_controller_at_resolution(self):
+        for value, former_controller, destroys in (
+            (1, None, True), (4, None, False), (4, "C", False), (4, "A", True), (7, "A", False),
+        ):
+            with self.subTest(value=value, former_controller=former_controller):
+                self._play_threshold_case(value, former_controller=former_controller, destroys=destroys)
+
+    def test_owned_departure_threshold_keeps_reentered_sole_target_ineligible(self):
+        self._play_threshold_case(4, former_controller="A", blink=True)
+
+    def test_owned_departure_threshold_rejects_unbound_target_schema_and_bounds(self):
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.revolt_target_destruction import CAPABILITY, TEMPLATE, target_schema
+
+        record = self.db.lookup(self.spell_name)
+        for text in (
+            self.threshold_rules.replace("target creature", "target artifact"),
+            self.threshold_rules.replace("mana value 6", "mana value 1"),
+            self.threshold_rules.replace("mana value 6", "mana value 21"),
+            self.threshold_rules.removesuffix(".") + " and lose 1 life.",
+        ):
+            with self.subTest(text=text):
+                ir = compile_oracle_card(replace(record, oracle_text=text), capability_registry=self.registry,
+                                         capability_profile="commander_review")
+                self.assertFalse(any(node.template_id == TEMPLATE for node in ir.faces[0].nodes))
+        game = self.session(343179232)
+        spell = self.add(game.engine, self.spell_name, zone="hand", ref="schema-witness")
+        program, = (row for row in game.engine.semantics.programs_for_oracle(spell.oracle_id)
+                    if CAPABILITY in row.capability_dependencies)
+        self.assertEqual(target_schema(), thaw_value(program.target_schema))
+        invalid_program = replace(program, target_schema={**target_schema(), "count": 2})
+        self.assertFalse(bind_semantic_program_runtime(
+            invalid_program, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+
+    def test_owned_departure_threshold_false_history_mutant_is_killed(self):
+        with patch("quorune.rules.revolt_target_destruction.public_history_query_value", return_value=0):
+            with self.assertRaisesRegex(AssertionError, "locked target and live controller"):
+                self._play_threshold_case(4, former_controller="A", destroys=True)
+
+
 if __name__ == "__main__":
     unittest.main()

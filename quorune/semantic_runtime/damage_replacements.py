@@ -1,7 +1,9 @@
 from __future__ import annotations
+from ..counter_names import normalized_counter_name
 from ..entry_copy import copiable_oracle_id
 
 from dataclasses import dataclass, field, replace
+from ..replacement.immutable import thaw_value
 from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -13,8 +15,13 @@ from ..replacement_effects import (
 )
 from ..replacement.operations import HALF_ROUNDED_UP_PREVENTION_VERSION, amount_modifier_operations
 from ..damage_modifier_state import DamageModifierError, DamagePreventionScope
+from ..creature_subtypes import canonical_creature_subtype
 from ..entry_designations import (
     LINKED_PLAYER_DAMAGE_CAPABILITIES, LINKED_PLAYER_DAMAGE_HANDLER_ID, linked_player_damage_descriptor,
+)
+from ..linked_card_type import (
+    SUBTYPE_DAMAGE_CAPABILITIES, SUBTYPE_DAMAGE_HANDLER, bound_creature_subtype,
+    linked_creature_subtype_damage_descriptor,
 )
 from ..rules.capabilities import load_default_capability_registry
 from ..damage_prevention_permission import StaticUnpreventableDamageSpec
@@ -52,8 +59,21 @@ _ALL_PREVENTION_HANDLER_ID = "prevention.damage.all.v1"
 STATIC_INCARNATION_PREVENTION_HANDLER = "prevention.damage.static-source-incarnation-counter.v1"
 STATIC_INCARNATION_PREVENTION_CAPABILITY = "damage.prevention.static_source_incarnation_counter"
 _STATIC_REDIRECTION_HANDLER_ID = "replacement.damage.redirect-to-source.v1"
+STATIC_ATTACHMENT_REDIRECTION_HANDLER_ID = "replacement.damage.redirect-to-attachment.v1"
+STATIC_ATTACHMENT_REDIRECTION_CAPABILITY = "damage.redirection.static_to_attachment"
+
+
+def static_attachment_redirection_descriptor():
+    return {
+        "handler_id": STATIC_ATTACHMENT_REDIRECTION_HANDLER_ID, "schema_version": 1, "event": "damage",
+        "condition": {"source_controller_relation": "any", "target_controller_relation": "source_controller",
+                      "target_kinds": ["player"], "source_types_all": [], "target_types_all": [], "combat": None},
+        "modification": {"destination": "enchanted_creature"},
+    }
 _RELATIONS = {"any", "source_controller", "opponent"}
 _TARGET_KINDS = {"player", "permanent"}
+STATIC_EQUIPPED_REDIRECTION_HANDLER_ID = "replacement.damage.redirect-to-equipped-creature.v1"
+STATIC_EQUIPPED_REDIRECTION_CAPABILITY = "damage.redirection.static_to_equipped_creature"
 
 
 class DamageReplacementHost(Protocol):
@@ -88,6 +108,7 @@ class DamageQuantityReplacementNode:
     condition: DamageReplacementCondition
     multiplier: int
     additional: int
+    source_counter: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +143,7 @@ class StaticDamageRedirectionNode:
 class DamageReplacementSourceContext:
     source_ref: str
     source_controller: str
+    linked_creature_subtype: str | None = field(default=None, kw_only=True)
     component_id: str = ""
     source_destination: RedirectDamage | None = None
     attached_ref: str | None = None
@@ -129,6 +151,7 @@ class DamageReplacementSourceContext:
     source_identity: tuple[str, str, int] | None = None
     source_tapped: bool | None = None
     linked_player: str | None = None
+    source_counters: Mapping[str, int] | None = None
 
     def __post_init__(self) -> None:
         if not self.source_ref or not self.source_controller:
@@ -413,7 +436,9 @@ class DamageQuantityReplacementHandler:
         descriptor: Mapping[str, Any],
         context: DamageReplacementSourceContext,
     ) -> ReplacementEffect:
-        node = self.validate(descriptor)
+        return self._replacement_for_node(self.validate(descriptor), context)
+
+    def _replacement_for_node(self, node, context) -> ReplacementEffect:
         component_id = context.component_id or (
             f"{node.multiplier}x+{node.additional}"
         )
@@ -476,6 +501,36 @@ class RedOrArtifactDamageBonusHandler(DamageQuantityReplacementHandler):
 
 
 @dataclass(frozen=True, slots=True)
+class LinkedCreatureSubtypeDamageQuantityHandler(DamageQuantityReplacementHandler):
+    handler_id: str = SUBTYPE_DAMAGE_HANDLER
+    rule_references: tuple[str, ...] = ("109.2", "120.4b", "607.2d", "614.1", "616.1")
+    capability_dependencies: tuple[str, ...] = SUBTYPE_DAMAGE_CAPABILITIES
+
+    def validate(self, descriptor):
+        from ..replacement.immutable import FrozenMap
+
+        if (FrozenMap(descriptor) != FrozenMap(linked_creature_subtype_damage_descriptor())
+                or type(descriptor["schema_version"]) is not int
+                or type(descriptor["modification"]["multiplier"]) is not int
+                or type(descriptor["modification"]["additional"]) is not int):
+            raise SemanticNodeError("Linked subtype damage requires its exact controlled-source scope and doubling")
+        return DamageQuantityReplacementNode(DamageReplacementCondition(
+            source_controller_relation="source_controller", target_controller_relation="any", target_kinds=(),
+            source_types_all=(), target_types_all=(), combat=None,
+        ), multiplier=2, additional=0)
+
+    def replacement_effect(self, descriptor, context):
+        subtype = context.linked_creature_subtype
+        if subtype is None or canonical_creature_subtype(subtype) != subtype:
+            raise SemanticNodeError("Linked damage requires its current source's chosen creature subtype")
+        effect = DamageQuantityReplacementHandler.replacement_effect(self, descriptor, context)
+        return replace(effect, conditions={
+            **effect.conditions,
+            "source_subtypes": {"contains_all": [subtype]},
+        })
+
+
+@dataclass(frozen=True, slots=True)
 class LinkedPlayerDamageQuantityHandler(DamageQuantityReplacementHandler):
     handler_id: str = LINKED_PLAYER_DAMAGE_HANDLER_ID
     schema_version: int = 3
@@ -503,9 +558,46 @@ class LinkedPlayerDamageQuantityHandler(DamageQuantityReplacementHandler):
         })
 
 
+_SOURCE_COUNTER_BONUS_KIND = "source_named_counter_damage_bonus"
+_SOURCE_COUNTER_CONDITION = DamageReplacementCondition(
+    source_controller_relation="source_controller", target_controller_relation="opponent",
+    target_kinds=(), source_types_all=(), target_types_all=(), combat=None,
+)
+
+
+def source_counter_damage_bonus_descriptor(counter_name):
+    return {
+        "handler_id": _QUANTITY_V2_HANDLER_ID,
+        "schema_version": 2,
+        "event": "damage",
+        "condition": {
+            "source_controller_relation": "source_controller", "target_controller_relation": "opponent",
+            "target_kinds": [], "source_types_all": [], "source_types_any": [], "source_colors_all": [],
+            "target_types_all": [], "combat": None, "exclude_source_ref": False,
+        },
+        "modification": {
+            "multiplier": 1,
+            "additional": {"kind": _SOURCE_COUNTER_BONUS_KIND, "schema_version": 1, "name": counter_name},
+        },
+    }
+
+
+def _validated_counter_damage_bonus(additional, *, condition, multiplier):
+    exact_fields(additional, {"kind", "schema_version", "name"}, field="counter damage bonus")
+    counter = additional["name"]
+    if (
+        additional["kind"] != _SOURCE_COUNTER_BONUS_KIND
+        or type(additional["schema_version"]) is not int or additional["schema_version"] != 1
+        or type(counter) is not str or not counter.strip() or normalized_counter_name(counter) != counter
+        or multiplier != 1 or condition != _SOURCE_COUNTER_CONDITION
+    ):
+        raise SemanticNodeError("A source counter bonus requires one named counter and the original opponent scope")
+    return counter
+
+
 @dataclass(frozen=True, slots=True)
 class DamageQuantityReplacementV2Handler(DamageQuantityReplacementHandler):
-    """Fixed additive damage with typed color, OR-type, and self exclusions."""
+    """Additive damage with typed event conditions and a bounded source operand."""
 
     handler_id: str = _QUANTITY_V2_HANDLER_ID
     schema_version: int = 2
@@ -534,6 +626,10 @@ class DamageQuantityReplacementV2Handler(DamageQuantityReplacementHandler):
             raise SemanticNodeError(
                 "Damage multiplier must be a positive integer"
             )
+        if isinstance(additional, Mapping):
+            condition = _condition_v2(descriptor["condition"])
+            name = _validated_counter_damage_bonus(additional, condition=condition, multiplier=multiplier)
+            return DamageQuantityReplacementNode(condition, multiplier, 0, source_counter=name)
         if type(additional) is not int or additional < 1:
             raise SemanticNodeError(
                 "V2 additive damage must be a positive integer"
@@ -543,6 +639,27 @@ class DamageQuantityReplacementV2Handler(DamageQuantityReplacementHandler):
             multiplier=multiplier,
             additional=additional,
         )
+
+    def _bound_node(self, descriptor, context) -> DamageQuantityReplacementNode | None:
+        node = self.validate(descriptor)
+        if node.source_counter is None:
+            return node
+        if context.source_counters is None:
+            raise SemanticNodeError("A damage bonus must read counters from its active modifier source")
+        count = context.source_counters.get(node.source_counter, 0)
+        if type(count) is not int or count < 0:
+            raise SemanticNodeError("The modifier source counter count is malformed")
+        return replace(node, additional=count) if count else None
+
+    def replacement_effect(self, descriptor, context) -> ReplacementEffect:
+        node = self._bound_node(descriptor, context)
+        if node is None:
+            raise SemanticNodeError("A zero source counter bonus does not modify damage")
+        return self._replacement_for_node(node, context)
+
+    def lower(self, descriptor, context) -> tuple[ReplacementEffect, ...]:
+        node = self._bound_node(descriptor, context)
+        return (self._replacement_for_node(node, context),) if node is not None else ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1048,6 +1165,10 @@ class StaticDamageRedirectionHandler:
         self, descriptor: Mapping[str, Any]
     ) -> StaticDamageRedirectionNode:
         _validate_envelope(descriptor, handler_id=self.handler_id)
+        if self.handler_id == STATIC_ATTACHMENT_REDIRECTION_HANDLER_ID:
+            if type(descriptor["schema_version"]) is not int or thaw_value(descriptor) != static_attachment_redirection_descriptor():
+                raise SemanticNodeError("Static attachment redirection requires its exact Aura controller scope")
+            return StaticDamageRedirectionNode(condition=_condition(descriptor["condition"]))
         modification = descriptor["modification"]
         if not isinstance(modification, Mapping):
             raise SemanticNodeError(
@@ -1081,7 +1202,9 @@ class StaticDamageRedirectionHandler:
         conditions = _event_conditions(node.condition, context)
         # "You and other permanents you control" never replaces damage that
         # was already headed for the redirection source itself.
-        conditions["target"] = {"not_in": [context.source_ref]}
+        to_attachment = self.handler_id == STATIC_ATTACHMENT_REDIRECTION_HANDLER_ID
+        if not to_attachment:
+            conditions["target"] = {"not_in": [context.source_ref]}
         return ReplacementEffect(
             effect_id=(
                 f"{self.handler_id}:{context.source_ref}:{component_id}"
@@ -1091,7 +1214,9 @@ class StaticDamageRedirectionHandler:
             replacement_class=ReplacementClass.OTHER,
             conditions=conditions,
             operations=(context.source_destination,),
-            label=f"{context.source_ref}: redirect damage to this source",
+            label=f"{context.source_ref}: redirect damage to " + (
+                "enchanted creature" if to_attachment else "this source"
+            ),
         )
 
     def lower(
@@ -1116,6 +1241,43 @@ class DamageReplacementRegistry(
         return self._compile_replacement_effect(descriptor, context)
 
 
+def static_equipped_redirection_descriptor():
+    return {
+        "handler_id": STATIC_EQUIPPED_REDIRECTION_HANDLER_ID,
+        "schema_version": 1,
+        "event": "damage",
+        "condition": {
+            "source_controller_relation": "any",
+            "target_controller_relation": "source_controller",
+            "target_kinds": ["player"],
+            "source_types_all": [],
+            "target_types_all": [],
+            "combat": None,
+        },
+        "modification": {"destination": "equipped_creature"},
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class StaticEquippedDamageRedirectionHandler(StaticDamageRedirectionHandler):
+    handler_id: str = STATIC_EQUIPPED_REDIRECTION_HANDLER_ID
+    capability_dependencies: tuple[str, ...] = (STATIC_EQUIPPED_REDIRECTION_CAPABILITY,)
+    rule_references: tuple[str, ...] = ("109.5", "301.5d", "614.1", "614.9", "616.1", "616.1f")
+
+    def validate(self, descriptor: Mapping[str, Any]) -> StaticDamageRedirectionNode:
+        from ..replacement.immutable import FrozenMap
+
+        _validate_envelope(descriptor, handler_id=self.handler_id)
+        if (type(descriptor["schema_version"]) is not int
+                or FrozenMap(descriptor) != FrozenMap(static_equipped_redirection_descriptor())):
+            raise SemanticNodeError("Static Equipment redirection requires its exact controller and recipient roles")
+        return StaticDamageRedirectionNode(condition=_condition(descriptor["condition"]))
+
+    def replacement_effect(self, descriptor, context):
+        effect = StaticDamageRedirectionHandler.replacement_effect(self, descriptor, context)
+        return replace(effect, label=f"{context.source_ref}: redirect damage to equipped creature")
+
+
 @lru_cache(maxsize=1)
 def default_damage_replacement_registry() -> DamageReplacementRegistry:
     from .damage_permissions import StaticUnpreventableDamageHandler
@@ -1123,6 +1285,7 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
         (
             DamageQuantityReplacementHandler(),
             DamageQuantityReplacementV2Handler(),
+            LinkedCreatureSubtypeDamageQuantityHandler(),
             RedOrArtifactDamageBonusHandler(),
             LinkedPlayerDamageQuantityHandler(),
             FixedDamagePreventionHandler(),
@@ -1136,7 +1299,12 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
             FixedDamageRemainderHandler(),
             HalfDamagePreventionHandler(),
             StaticDamageRedirectionHandler(),
+            StaticDamageRedirectionHandler(
+                handler_id=STATIC_ATTACHMENT_REDIRECTION_HANDLER_ID,
+                capability_dependencies=(STATIC_ATTACHMENT_REDIRECTION_CAPABILITY,),
+            ),
             FixedCounterPreventionHandler(),
+            StaticEquippedDamageRedirectionHandler(),
             StaticUnpreventableDamageHandler(),
         )
     )
@@ -1155,6 +1323,43 @@ def _damage_replacement_programs_for_current_source(host, source, zone):
     return tuple(program for program in command_emblem_programs(
         host.semantics, source, program_is_trusted=host.semantic_program_is_current_trusted,
     ) if program.event == "damage")
+
+
+def _equipped_damage_recipient(host, source):
+    from ..attachments import attached_object_identity
+    from ..damage import DamageError, recipient_snapshot
+
+    types, subtypes, _ = host._type_parts(str(host._effective_card_data(source).get("type_line") or ""))
+    if "artifact" not in types or "equipment" not in subtypes:
+        return None
+    identity = attached_object_identity(host.state.cards, source)
+    if identity is None or identity.object_id == source.object_id:
+        return None
+    target = host.state.cards[identity.object_id]
+    try:
+        recipient = recipient_snapshot(host, target.ref, actor=source.controller)
+    except DamageError:
+        return None
+    if "creature" not in recipient.types or recipient.logical_object_id != identity.logical_object_id:
+        return None
+    return recipient
+
+
+def _redirect_to_damage_recipient(destination):
+    return RedirectDamage(
+        target=destination.ref,
+        target_kind=destination.kind,
+        target_controller=destination.controller,
+        target_object_id=destination.object_id,
+        target_logical_object_id=destination.logical_object_id,
+        target_owner=destination.owner,
+        target_types=destination.types,
+        target_subtypes=destination.subtypes,
+        target_scope_facts=destination.scope_facts,
+        target_combat_partners=destination.combat_partners,
+        target_colors=destination.colors,
+        target_supertypes=destination.supertypes,
+    )
 
 
 def collect_damage_replacement_effects(
@@ -1200,6 +1405,11 @@ def collect_damage_replacement_effects(
             ):
                 continue
             for descriptor_index, descriptor in enumerate(program.handlers):
+                linked_creature_subtype = None
+                if descriptor.get("handler_id") == SUBTYPE_DAMAGE_HANDLER:
+                    linked_creature_subtype = bound_creature_subtype(source, program.key)
+                    if linked_creature_subtype is None:
+                        continue
                 linked_player = None
                 if descriptor.get("handler_id") == LINKED_PLAYER_DAMAGE_HANDLER_ID:
                     from ..rules.linked_entry_opponent import current_linked_entry_player
@@ -1208,16 +1418,30 @@ def collect_damage_replacement_effects(
                     if linked_player is None:
                         continue
                 source_destination = None
-                if (
-                    descriptor.get("handler_id")
-                    == _STATIC_REDIRECTION_HANDLER_ID
-                ):
+                handler_id = descriptor.get("handler_id")
+                if handler_id in {_STATIC_REDIRECTION_HANDLER_ID, STATIC_ATTACHMENT_REDIRECTION_HANDLER_ID}:
                     from ..damage import DamageError, recipient_snapshot
 
+                    destination_ref = source.ref
+                    if handler_id == STATIC_ATTACHMENT_REDIRECTION_HANDLER_ID:
+                        from ..attachments import attached_object_identity
+
+                        source_data = host._effective_card_data(source)
+                        source_types, source_subtypes, _ = host._type_parts(str(source_data.get("type_line") or ""))
+                        if "enchantment" not in source_types or "aura" not in source_subtypes:
+                            continue
+                        identity = attached_object_identity(host.state.cards, source)
+                        if identity is None:
+                            continue
+                        enchanted = host.state.cards[identity.object_id]
+                        data = host._effective_card_data(enchanted)
+                        if "creature" not in host._type_parts(str(data.get("type_line") or ""))[0]:
+                            continue
+                        destination_ref = enchanted.ref
                     try:
                         destination = recipient_snapshot(
                             host,
-                            source.ref,
+                            destination_ref,
                             actor=source.controller,
                         )
                     except DamageError as exc:
@@ -1225,22 +1449,12 @@ def collect_damage_replacement_effects(
                             "A static damage-redirection source is not "
                             "currently damageable"
                         ) from exc
-                    source_destination = RedirectDamage(
-                        target=destination.ref,
-                        target_kind=destination.kind,
-                        target_controller=destination.controller,
-                        target_object_id=destination.object_id,
-                        target_logical_object_id=(
-                            destination.logical_object_id
-                        ),
-                        target_owner=destination.owner,
-                        target_types=destination.types,
-                        target_subtypes=destination.subtypes,
-                        target_scope_facts=destination.scope_facts,
-                        target_combat_partners=destination.combat_partners,
-                        target_colors=destination.colors,
-                        target_supertypes=destination.supertypes,
-                    )
+                    source_destination = _redirect_to_damage_recipient(destination)
+                if descriptor.get("handler_id") == STATIC_EQUIPPED_REDIRECTION_HANDLER_ID:
+                    destination = _equipped_damage_recipient(host, source)
+                    if destination is None:
+                        continue
+                    source_destination = _redirect_to_damage_recipient(destination)
                 attached = host.state.cards.get(
                     getattr(source, "attached_to", None) or ""
                 )
@@ -1252,6 +1466,7 @@ def collect_damage_replacement_effects(
                             source_controller=source.controller,
                             component_id=f"{program.key}:{descriptor_index}",
                             source_destination=source_destination,
+                            linked_creature_subtype=linked_creature_subtype,
                             attached_ref=(
                                 attached.ref
                                 if attached is not None
@@ -1262,6 +1477,7 @@ def collect_damage_replacement_effects(
                             active_player=host.state.active_player,
                             source_tapped=getattr(source, "tapped", None),
                             linked_player=linked_player,
+                            source_counters=source.counters if descriptor.get("handler_id") == _QUANTITY_V2_HANDLER_ID else None,
                             source_identity=(source.object_id, source.logical_object_id,
                                 source.counters.get('+1/+1', 0))
                                 if descriptor.get('handler_id') in {COUNTER_PREVENTION_HANDLER, STATIC_INCARNATION_PREVENTION_HANDLER} else None,

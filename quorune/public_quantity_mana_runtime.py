@@ -13,7 +13,8 @@ from .public_quantity_mana_model import (
     CHOSEN_DEVOTION_MANA_VERSION, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, CONTROLLED_CREATURE_POWER_MANA_VERSION,
     ControlledCreatureThresholdManaAmount, ControlledLandSubtypePairManaAmount,
     PAID_ACTIVATION_MANA_VALUE_CONTEXT, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
-    PUBLIC_QUANTITY_MANA_KIND, TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput,
+    PUBLIC_QUANTITY_MANA_KIND, TAP_DEVOTION_MANA_VERSION, TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION,
+    PublicQuantityManaOutput,
 )
 from .rules.chosen_type_events import chosen_type_event_value
 from .scalar_effect_amounts import resolve_scalar_effect_amount, scalar_source_context
@@ -83,6 +84,14 @@ def public_quantity_mana_amount(host, seat, source, output, *, source_informatio
                 return 0
             query = replace(output.amount.query, subtypes_all=(chosen,))
             amount = query_characteristic_count(host, locked, replace(output.amount, query=query))
+        elif output.schema_version == TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION:
+            from .continuous_effect_model import ContinuousObjectIdentity
+            from .public_characteristic_aggregates import current_public_characteristic_aggregate
+
+            amount = current_public_characteristic_aggregate(
+                host, seat, output.amount,
+                excluded_source=ContinuousObjectIdentity(locked.object_id, locked.logical_object_id),
+            )
         elif isinstance(output.amount, ControlledLandSubtypePairManaAmount):
             amount = output.amount.enhanced_amount if all(
                 query_characteristic_count(host, locked, query) for query in output.amount.queries

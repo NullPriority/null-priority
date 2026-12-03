@@ -42,6 +42,7 @@ from .one_revealed_card_placement import ONE_REVEALED_CARD_PLACEMENT_HANDLERS
 from .revealed_creature_statistics import RevealedCreatureStatisticsHandler
 from .extort import ExtortChoiceHandler
 from .mana_contribution_draw import ManaContributionDrawHandler
+from .resolution_mana import CommittedChargeManaHandler
 from .secret_number import SecretNumberExtremesHandler
 from .announced_permanent_reveal import AnnouncedPermanentRevealHandler
 from .target_permanent_shuffle_reveal import TargetPermanentShuffleRevealHandler
@@ -104,6 +105,7 @@ from .modular import MODULAR_CHOICE_HANDLERS
 from .fixed_counter_movement import FixedCounterMovementHandler
 from .departure_counter_transfer import DepartureCounterTransferHandler
 from .controlled_arrival_proliferate import ControlledArrivalProliferateHandler
+from .time_travel import TimeTravelChoiceHandler
 from .source_counter_distribution import SourceCounterDistributionHandler
 from .player_counter_allocation import PlayerCounterAllocationHandler
 from .voyage_exile import VoyageExileChoiceHandler
@@ -167,6 +169,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
         (
             ExtortChoiceHandler(),
             ManaContributionDrawHandler(),
+            CommittedChargeManaHandler(),
             SecretNumberExtremesHandler(),
             AnnouncedPermanentRevealHandler(),
             FixedAttackingTokenDestinationHandler(),
@@ -289,6 +292,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             FixedCounterMovementHandler(),
             DepartureCounterTransferHandler(),
             ControlledArrivalProliferateHandler(),
+            TimeTravelChoiceHandler(),
             SourceCounterDistributionHandler(),
             PlayerCounterAllocationHandler(),
             VoyageExileChoiceHandler(),

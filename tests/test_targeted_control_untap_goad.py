@@ -1,9 +1,12 @@
 """One announced creature receives temporary control and a separate goad duration."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
@@ -120,3 +123,111 @@ class TargetedControlUntapGoadTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", compile_oracle_card(
                     modified, capability_registry=self.registry, capability_profile="commander_review",
                 ).status)
+
+
+class AnnouncedEntryControlBindingTests(unittest.TestCase):
+    def test_source_entry_control_requires_owned_trigger_and_per_opponent_plan(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.rules.targeted_control_set import (
+            TARGETED_CONTROL_SET_CAPABILITY, TARGETED_CONTROL_SET_MECHANICS,
+            targeted_control_set_effect, targeted_control_set_runtime_dependencies,
+            targeted_control_set_schema,
+        )
+
+        program = {
+            "ability_id": "trigger:front:archive", "event": "permanent.enter.self",
+            "active_zone": "battlefield", "event_condition": None, "cost_schema": None,
+            "handlers": (), "trigger_limit": None, "effects": (targeted_control_set_effect(),),
+            "target_schema": targeted_control_set_schema(per_opponent=True),
+            "coverage": (*TARGETED_CONTROL_SET_MECHANICS, CURRENT_ABILITY_FRAGMENT_COVERAGE,
+                         "triggered_ability", "trigger-event-normalized-zone-change", "fixed-per-player-target-set"),
+        }
+        required = targeted_control_set_runtime_dependencies(SimpleNamespace(**program))
+        self.assertLessEqual({TARGETED_CONTROL_SET_CAPABILITY, "target.set.one_per_player",
+                              "target.revalidate_resolution", "trigger.event.normalized_zone_change",
+                              "trigger.placement.apnap"}, set(required))
+        ordinary = {**program, "active_zone": "stack", "event": "resolve", "ability_id": "spell:front"}
+        self.assertIn(TARGETED_CONTROL_SET_CAPABILITY,
+                      targeted_control_set_runtime_dependencies(SimpleNamespace(**ordinary)))
+        for changed in (
+            {"event": "permanent.enter"}, {"event": "creature.attacks"}, {"ability_id": "spell:front"},
+            {"cost_schema": {}}, {"trigger_limit": {}}, {"event_condition": {}}, {"handlers": ({},)},
+            {"coverage": TARGETED_CONTROL_SET_MECHANICS}, {"target_schema": targeted_control_set_schema()},
+            {"target_schema": {**program["target_schema"], "retain_controller": False}},
+            {"effects": ({**program["effects"][0], "controller": "$target.0"},)},
+            {"effects": (*program["effects"], {"op": "draw", "count": 1})},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                targeted_control_set_runtime_dependencies(SimpleNamespace(**{**program, **changed}))
+
+
+class SyntheticAnnouncedEntryControlNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "synthetic-entry-control.sqlite3"
+        fixture = path.with_suffix(".json")
+        records = [
+            {"oracle_id": "00000000-0000-4000-8000-000000794221", "name": "Archive Relay Prototype",
+             "mana_cost": "{1}", "cmc": 1, "type_line": "Artifact", "oracle_text": "When this artifact enters, perform an archive relay.",
+             "colors": [], "color_identity": []},
+            {"oracle_id": "00000000-0000-4000-8000-000000794222", "name": "Archive Relay Interruption",
+             "mana_cost": "{U}", "cmc": 1, "type_line": "Instant",
+             "oracle_text": "Return target creature to its owner's hand. You gain 1 life.",
+             "colors": ["U"], "color_identity": ["U"]},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [
+            {**record, "layout": "normal", "legalities": {"commander": "legal"}} for record in records
+        ]}), encoding="utf-8")
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic source entry", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_entry_transfer_uses_still_legal_refs_and_preserves_ownership_through_replay(self):
+        from quorune.compiler import effect_template_composition as templates
+        from quorune.rules.targeted_control_set import (
+            TARGETED_CONTROL_SET_MECHANICS, targeted_control_set_effect, targeted_control_set_schema,
+        )
+
+        original = templates._whole_contextual_effect_template
+
+        def compile_synthetic_body(text, **kwargs):
+            if text.strip().casefold().rstrip(".") == "perform an archive relay":
+                return ("fixture-archive-relay", (targeted_control_set_effect(),),
+                        targeted_control_set_schema(per_opponent=True),
+                        (*TARGETED_CONTROL_SET_MECHANICS, "fixed-per-player-target-set"))
+            return original(text, **kwargs)
+
+        with patch.object(templates, "_whole_contextual_effect_template", side_effect=compile_synthetic_body):
+            game = self.session(794221)
+            engine = game.engine
+            source = self.add(engine, "Archive Relay Prototype", zone="hand")
+            response = self.add(engine, "Archive Relay Interruption", seat="B", zone="hand")
+            retained = self.add(engine, "Generic Bound Body", seat="D", zone="hand", ref="archive-retained")
+            engine.move_card(retained.object_id, "battlefield", controller="B", log=False)
+            retained.tapped = True
+            duplicate = self.add(engine, "Generic Bound Body", seat="B", ref="archive-duplicate-controller")
+            departed = self.add(engine, "Generic Bound Body", seat="C", ref="archive-departed")
+            self.assert_closed(game, source)
+            self.assert_closed(game, response)
+            self.prepare(game, mana={"W": 1})
+            game.state.players["B"].mana_pool["U"] = 1
+            self.checkpoint(game)
+            self.cast_for(game, "A", source)
+            self.assertEqual("semantic.target", self.resolve(game).kind)
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [retained.ref, duplicate.ref]}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            self.target(game, "A", [retained.ref, departed.ref])
+            self.cast_for(game, "B", response, [departed.ref])
+            game = self.replay(game, load=True)
+            self.assertIsNone(self.resolve(game))
+            current = game.state.cards[retained.object_id]
+            self.assertEqual(("A", "D", False), (current.controller, current.owner, current.tapped))
+            self.assertIn("haste", {key.casefold() for key in game.engine._combat_keywords(current)})
+            self.assertEqual("B", game.state.cards[duplicate.object_id].controller)
+            self.assertEqual("hand", game.state.cards[departed.object_id].zone)
+            self.replay(game, load=True)

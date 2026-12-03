@@ -159,7 +159,7 @@ class DungeonProgressTests(unittest.TestCase):
         self.assertEqual(full, exact.faces[0].nodes[0].text)
         self.assertEqual({"schema_version": 1, "kind": "once_per_turn"}, exact.faces[0].nodes[0].trigger_limit)
         self.assertNotEqual("exact", compile_line(group + body).status)
-        self.assertNotEqual("exact", compile_line(group + "draw a card." + limit).status)
+        self.assertNotEqual("exact", compile_line(group + "target player draws a card." + limit).status)
         with patch("quorune.compiler.trigger_limit_nodes._CREATURE_CARD_GRAVEYARD_GROUP") as omitted:
             omitted.fullmatch.return_value = None
             self.assertNotEqual("exact", compile_line(full).status)

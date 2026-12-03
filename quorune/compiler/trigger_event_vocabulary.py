@@ -11,7 +11,7 @@ from ..rules.attacking_opponent_library_exile import ATTACKED_PLAYER_OR_WALKER_E
 from ..dungeon_progress import DUNGEON_COMPLETED_EVENT
 from ..rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT, LAND_PLAY_EVENT, OWNED_ZONE_EXILE_EVENT
 from ..rules.monarch_transition import MONARCH_BECAME_EVENT
-from ..rules.committed_nonland_mill import MILL_EVENT
+from ..rules.committed_nonland_mill import MILL_EVENT, MILL_CREATURE_EVENT
 from ..life_change import FIRST_LIFE_GAIN_EVENT, LIFE_LOSS_EVENT
 from ..rules.first_own_turn_life_loss import EVENT as FIRST_OWN_TURN_LIFE_LOSS_EVENT
 from ..shared_type_doors import DOOR_UNLOCKED_EVENT
@@ -62,6 +62,7 @@ class FixedCounterTriggerEvent(str, Enum):
     CONTROLLER_SECOND_DRAW = "card.second_draw"
     PERMANENT_ENTER = "permanent.enter"
     COMMITTED_NONLAND_MILL = MILL_EVENT
+    COMMITTED_CREATURE_MILL = MILL_CREATURE_EVENT
     ROOM_DOOR_UNLOCKED = DOOR_UNLOCKED_EVENT
     FINAL_SAGA_CHAPTER_RESOLVED = FINAL_SAGA_CHAPTER_RESOLVED_EVENT
     PERMANENT_TRANSFORMS = TRANSFORM_EVENT
@@ -118,6 +119,7 @@ class FixedCounterTriggerEvent(str, Enum):
     PERMANENT_UNTAPPED = "permanent.untap"
     ATTACHMENT_UNATTACHED = UNATTACHMENT_EVENT
     COUNTER_PLACED = 'counter.put'
+    FIRST_COUNTER_RECEIPT = 'counter.first_receipt'
     SINGLE_COUNTER_PLACED = 'counter.single_put'
     RECIPIENT_COUNTER_PLACED = RECIPIENT_COUNTER_EVENT
     CREATURE_EXPLOITS = 'creature.exploits'

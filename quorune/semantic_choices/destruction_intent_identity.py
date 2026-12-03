@@ -64,11 +64,19 @@ def validate_destruction_intent_identity(kind: str, value: Mapping[str, Any]) ->
                 data["followup"] = decode_announced_destruction_followup(data["followup"], resolved=True)
             intent = DestroyPermanentTargetsIntent(**data)
         else:
-            from ..rules.qualified_destruction import RelativePowerDestructionSetSpec, is_relative_power_destruction_set
+            from ..rules.qualified_destruction import (
+                RelativePowerDestructionSetSpec, SameNameAnchoredDestructionSetSpec,
+                is_relative_power_destruction_set, is_same_name_anchored_destruction_set,
+            )
 
             raw = value["spec"]
-            spec = (RelativePowerDestructionSetSpec.from_dict(raw) if is_relative_power_destruction_set(raw)
-                    else AffectedPermanentSetSpec.from_dict(raw))
+            if is_same_name_anchored_destruction_set(raw):
+                spec = SameNameAnchoredDestructionSetSpec.from_dict(raw)
+                if any(ref.startswith("$") for ref in (spec.stack_ref, spec.target_ref)):
+                    raise ValueError("Same-name destruction continuation requires its resolved stack and target")
+            else:
+                spec = (RelativePowerDestructionSetSpec.from_dict(raw) if is_relative_power_destruction_set(raw)
+                        else AffectedPermanentSetSpec.from_dict(raw))
             if isinstance(spec, RelativePowerDestructionSetSpec) and spec.target_ref.startswith("$"):
                 raise ValueError("Relative-power destruction continuation requires its resolved target")
             from ..ordered_incarnation_exclusion import OrderedIncarnationExclusion

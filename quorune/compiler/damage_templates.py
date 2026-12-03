@@ -49,27 +49,36 @@ def fixed_damage_dealt_life_template(text, *, source_name, source_is_permanent):
     return "damage-fixed-set-dealt-life-v1", (effect,), None, ("cr-120-damage", "cr-119-life")
 
 
-def excess_damage_tapped_treasure_template(text, *, source_name):
+def excess_damage_tapped_treasure_template(text, *, source_name, cast_x_available=True):
     from ..rules.excess_damage_treasure import (
         EXCESS_TREASURE_MECHANIC, excess_treasure_effect, excess_treasure_target_schema,
     )
     from .declared_effect_amounts import DECLARED_EFFECT_AMOUNT_MECHANIC
     from .token_templates import fixed_token_creation_effect_template
 
-    match = re.fullmatch(
-        r"(?P<source>.+?) deals X damage to target creature\. Create a number of tapped Treasure tokens "
-        r"equal to the amount of excess damage dealt to that creature this way\.",
-        " ".join(text.split()), re.I,
+    normalized = " ".join(text.split())
+    fixed = re.fullmatch(
+        r"(?P<source>.+?) deals (?P<amount>[1-9][0-9]*) damage to any target[.] "
+        r"(?:If excess damage was dealt to a permanent this way, create that many tapped Treasure tokens"
+        r"|Create a tapped Treasure token for each point of excess damage dealt to a permanent this way)[.]?",
+        normalized, re.IGNORECASE,
     )
+    match = fixed or (re.fullmatch(
+        r"(?P<source>.+?) deals X damage to target creature\. Create a number of tapped Treasure tokens "
+        r"equal to the amount of excess damage dealt to that creature this way\.", normalized, re.IGNORECASE,
+    ) if cast_x_available else None)
     if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
         return None
     token = fixed_token_creation_effect_template("Create a tapped Treasure token.")
     if token is None:
         return None
+    mechanics = ("cr-120-damage", "cr-115-targets", EXCESS_TREASURE_MECHANIC)
+    if fixed is not None:
+        return ("fixed-damage-committed-excess-tapped-treasure-v2",
+                (excess_treasure_effect(token.effect, amount=int(fixed["amount"])),),
+                excess_treasure_target_schema(fixed_amount=True), mechanics)
     return ("announced-damage-excess-tapped-treasure-v1", (excess_treasure_effect(token.effect),),
-            excess_treasure_target_schema(), (
-                "cr-120-damage", "cr-115-targets", DECLARED_EFFECT_AMOUNT_MECHANIC, EXCESS_TREASURE_MECHANIC,
-            ))
+            excess_treasure_target_schema(), (*mechanics[:2], DECLARED_EFFECT_AMOUNT_MECHANIC, EXCESS_TREASURE_MECHANIC))
 
 
 def upkeep_other_controlled_creatures_damage_template(text):
@@ -149,6 +158,12 @@ _DAMAGE_ADDITIVE_REPLACEMENT = re.compile(
     r"(?P<additional>[1-9][0-9]*)"
     r"(?: to (?:that permanent or player|that player|that player or permanent))? "
     r"instead\.?$",
+    re.IGNORECASE,
+)
+_SOURCE_COUNTER_DAMAGE_BONUS = re.compile(
+    r"^If a source you control would deal damage to an opponent or a permanent an opponent controls, "
+    r"(?:it|that source) deals that much damage plus an amount(?: of damage)? equal to the number of "
+    r"(?P<counter>[a-z]+(?:[ -][a-z]+)*) counters on this (?:artifact|creature|enchantment|permanent) instead\.?$",
     re.IGNORECASE,
 )
 _FIXED_DAMAGE_PREVENTION = re.compile(
@@ -975,6 +990,16 @@ def _target_condition(
 def _additive_damage_handler(
     text: str,
 ) -> tuple[str, dict[str, Any], str] | None:
+    counter = _SOURCE_COUNTER_DAMAGE_BONUS.fullmatch(text)
+    if counter is not None:
+        from ..counter_names import normalized_counter_name
+        from ..semantic_runtime.damage_replacements import source_counter_damage_bonus_descriptor
+
+        return (
+            "damage-quantity-source-counter-bonus-static-v1",
+            source_counter_damage_bonus_descriptor(normalized_counter_name(counter["counter"])),
+            "damage.replacement.static_quantity",
+        )
     match = _DAMAGE_ADDITIVE_REPLACEMENT.fullmatch(text)
     if match is None:
         return None
@@ -1107,6 +1132,23 @@ def linked_player_damage_quantity_template(text):
     return LINKED_PLAYER_DAMAGE_TEMPLATE, linked_player_damage_descriptor(), LINKED_PLAYER_DAMAGE_CAPABILITIES
 
 
+def static_enchanted_damage_redirection_handler(text):
+    pattern = (
+        r"(?:All damage|Damage) that would be dealt to you is dealt to "
+        r"(?:enchanted creature|the creature enchanted by this Aura) instead[.]"
+    )
+    if re.fullmatch(pattern, text.strip(), re.I) is None:
+        return None
+    from ..semantic_runtime.damage_replacements import (
+        STATIC_ATTACHMENT_REDIRECTION_CAPABILITY, static_attachment_redirection_descriptor,
+    )
+
+    return (
+        "damage-redirection-static-to-attachment-v1", static_attachment_redirection_descriptor(),
+        STATIC_ATTACHMENT_REDIRECTION_CAPABILITY,
+    )
+
+
 def _static_redirect_to_source_handler(normalized):
     redirection = _REDIRECT_TO_SOURCE.fullmatch(normalized)
     if redirection is not None:
@@ -1131,6 +1173,20 @@ def _static_redirect_to_source_handler(normalized):
             },
             "damage.redirection.static_to_source",
         )
+
+
+def static_equipped_damage_redirection_handler(text):
+    if re.fullmatch(
+        r"All damage that would be dealt to you is dealt to (?:the )?equipped creature instead\.",
+        " ".join(text.split()), re.I,
+    ) is None:
+        return None
+    from ..semantic_runtime.damage_replacements import (
+        STATIC_EQUIPPED_REDIRECTION_CAPABILITY, static_equipped_redirection_descriptor,
+    )
+
+    return ("damage-redirection-static-to-equipped-v1", static_equipped_redirection_descriptor(),
+            STATIC_EQUIPPED_REDIRECTION_CAPABILITY)
 
 
 def _special_static_prevention_handler(normalized):

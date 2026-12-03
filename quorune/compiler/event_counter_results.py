@@ -16,6 +16,50 @@ PUBLIC_SOURCE_COUNTER_MECHANIC='fixed-public-event-source-counter'
 PUBLIC_TARGET_COUNTER_MECHANIC='fixed-public-event-target-counter'
 
 
+def attached_creature_subtype_counter_node(binding, *, node_id, line, span, capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..creature_subtypes import canonical_creature_subtype
+    from ..replacement.immutable import FrozenMap
+    from ..rules.attached_creature_counter_amount import (
+        DEPENDENCIES, EVENT, EVENT_CONDITION, MECHANIC, TEMPLATE, VARIANT, attached_creature_subtype_counter_effect,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    if ((binding.event.value, binding.active_zone, binding.variant) != (EVENT, "battlefield", VARIANT)
+            or not isinstance(binding.event_condition, dict) or FrozenMap(binding.event_condition) != EVENT_CONDITION):
+        return None
+    match = re.fullmatch(
+        r"Put (?:a|one|1) \+1/\+1 counter on (?:the )?equipped creature\. "
+        r"If (?:that creature is|it is|it['’]s|(?:the )?equipped creature is) (?:a|an) (?P<subtype>[a-z][a-z '\-’]*), "
+        r"put (?:two|2) \+1/\+1 counters on (?:it|that creature) instead\.",
+        " ".join(binding.body.split()), re.I,
+    )
+    subtype = canonical_creature_subtype(match["subtype"]) if match is not None else None
+    if subtype is None:
+        return None
+    gate = explicit_capabilities_gate(
+        DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Equipped creature subtype counter amounts require a separate resolution authority",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=EVENT, event_condition=binding.event_condition, lowerable=not blocked, exact=not blocked,
+        template_id=TEMPLATE, effects=(attached_creature_subtype_counter_effect(subtype),),
+        mechanics=("cr-603-handling-triggered-abilities", "fixed-counter-event-trigger", "cr-122-counters",
+                   *binding.event_mechanics, MECHANIC), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
 def counter_placement_blocking_result(binding, body):
     from ..counter_placement_event_model import COUNTER_PLACEMENT_EVENT
     from ..replacement.immutable import FrozenMap
@@ -226,6 +270,17 @@ def entry_event_counter_result(binding,body,*,effect_template,card_name):
     }
     if not (entry or action or tap or transform or turn_up):return None
     if binding.variant.startswith('one_or_more') or binding.variant in {'aggregated_zone_event','independent_dual_event'}:return None
+    if entry and re.fullmatch(r"Put X \+1/\+1 counters on it, where X is its power\.", body, re.I):
+        from .scalar_effect_amounts import scalar_effect_amount_template
+
+        computed = scalar_effect_amount_template(
+            "Put X +1/+1 counters on this creature, where X is its power.", source_name=card_name,
+            event=binding.event.value, compile_fixed=lambda text: effect_template(text, card_name=card_name),
+        )
+        if computed is not None:
+            return ("fixed-entry-event-object-power-counters-v1",
+                    ({**computed[1][0], "card": EVENT_ENTRY_OBJECT},), None,
+                    (*computed[3], EVENT_COUNTER_MECHANIC)), True
     operation = r'Put .+? counters? on'
     if binding.variant in ATTACHED_CREATURE_ATTACK_VARIANTS:
         operation += r'|Double the number of .+? counters on'
@@ -263,11 +318,78 @@ def entry_event_counter_result(binding,body,*,effect_template,card_name):
     return ("fixed-entry-event-object-counter-v1", (counter,), None, counter_mechanics), True
 
 
+_PAID_ENTRANT_SUBTYPE_COUNTERS = re.compile(
+    r"You may (?P<cost>pay \{[^{}]+\})\. If you do, (?P<base>put [^.]+ counters? on (?:it|that creature)\.) "
+    r"If it(?:['’]s| is) (?:a|an) (?P<subtype>[^.]+), (?P<bonus>put [^.]+ counters? on (?:it|that creature)) instead\.",
+    re.I,
+)
+
+
+def paid_entrant_subtype_counter_result(binding, body, *, effect_template, card_name):
+    from ..creature_subtypes import canonical_creature_subtype_surface
+    from ..fixed_effect_payment import FIXED_EFFECT_PAYMENT_MECHANIC
+    from ..replacement.immutable import FrozenMap
+    from ..rules.hybrid_resolution_payment import HYBRID_RESOLUTION_PAYMENT_KIND
+    from ..rules.paid_entrant_subtype_counters import (
+        FIELD, MECHANICS, OTHER_CONTROLLED_CREATURE_ENTRY, entrant_subtype_counter_capabilities,
+    )
+    from .fixed_effect_payment_templates import fixed_effect_payment_spec
+
+    if ((binding.event.value, binding.active_zone) != ("creature.enter", "battlefield")
+            or body != binding.body or FrozenMap(binding.event_condition or {}) != OTHER_CONTROLLED_CREATURE_ENTRY):
+        return None
+    match = _PAID_ENTRANT_SUBTYPE_COUNTERS.fullmatch(" ".join(body.split()))
+    if match is None:
+        return None
+    subtype = canonical_creature_subtype_surface(match["subtype"])
+    payment = fixed_effect_payment_spec(match["cost"], allow_hybrid_mana=True)
+    if (subtype is None or payment is None or payment.kind != HYBRID_RESOLUTION_PAYMENT_KIND
+            or len(payment.hybrid_symbols) != 1 or any(payment.requirements.values())):
+        return None
+    fixed, bonus = (entry_event_counter_result(binding, text, effect_template=effect_template, card_name=card_name)
+                    for text in (match["base"], match["bonus"] + "."))
+    if fixed is None or bonus is None:
+        return None
+    original, = fixed[0][1]
+    increased, = bonus[0][1]
+    if {**original, "amount": increased["amount"]} != increased:
+        return None
+    result = {**original, FIELD: {"schema_version": 1, "subtype": subtype, "matched_amount": increased["amount"]}}
+    if not entrant_subtype_counter_capabilities(result, None, MECHANICS):
+        return None
+    wrapper = {"op": "offer_optional_mana_payment", "schema_version": 2, "player": "$controller",
+               "payment": payment.to_dict(), "effects": [result]}
+    return ("paid-entrant-subtype-counter-v1", (wrapper,), None, (FIXED_EFFECT_PAYMENT_MECHANIC, *MECHANICS)), True
+
+
 def bound_public_event_counter_result(
     binding, body, *, effect_template, card_name, accepted_variants=(),
     allow_source_pronoun=False,
 ):
     """Lower grouped, source, target, or entry counters in dispatch order."""
+    from ..counter_placement_sets import controlled_toughness_counter_effect, controlled_toughness_upkeep
+
+    from ..counter_placement_sets import _SOURCE_ATTACKS_CONDITION, controlled_power_excess_counter_effect
+    if (
+        (binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "source_attacks", "battlefield")
+        and binding.event_condition == _SOURCE_ATTACKS_CONDITION and body == binding.body
+        and re.fullmatch(
+            r"For each creature you control with power greater than (?:its|that creature['’]s) base power, "
+            r"put (?:a number of )?\+1/\+1 counters on (?:it|that creature) equal to the difference\.?",
+            " ".join(body.split()), re.I,
+        )
+    ):
+        return ("source-attack-recipient-excess-power-counters-v1", (controlled_power_excess_counter_effect(),),
+                None, ("cr-122-counters",)), False
+    if (binding.active_zone == "battlefield" and controlled_toughness_upkeep(binding.event.value, binding.event_condition)
+            and " ".join(body.casefold().replace("’", "'").split()) == (
+                "put a number of +1/+1 counters on each other creature you control equal to that creature's toughness."
+            )):
+        return ("fixed-other-creature-toughness-counters-v1", (controlled_toughness_counter_effect(),), None,
+                ("cr-122-counters",)), True
+    paid = paid_entrant_subtype_counter_result(binding, body, effect_template=effect_template, card_name=card_name)
+    if paid is not None:
+        return paid
     counter_set = public_event_counter_set_result(
         binding, body, effect_template=effect_template, card_name=card_name,
         accepted_variants=accepted_variants,

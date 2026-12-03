@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Iterable, Mapping
+from typing import Any, Collection, Iterable, Mapping
 
 from ..util import stable_json
 from .activated_abilities import (
@@ -46,6 +46,7 @@ from .color_set_mana_abilities import (
 from .mana_abilities import default_fixed_mana_ability_registry
 from .maximum_hand_size import default_no_maximum_hand_size_registry
 from .step_mana_retention import step_mana_retention_registry
+from .opponent_creature_target_permission import opponent_creature_target_permission_registry
 from .transform_opponent_designation import transform_opponent_designation_registry
 from .morph import default_fixed_mana_morph_registry
 from .bestow import default_fixed_mana_bestow_registry
@@ -74,14 +75,24 @@ from .entry_admission import default_entry_admission_registry
 from .spell_copy_components import default_spell_copy_replacement_components
 
 
-def runtime_component_registries() -> tuple[Any, ...]:
+def runtime_component_registries(
+    *, requested_handler_ids: Collection[str] | None = None,
+) -> tuple[Any, ...]:
     from ..rules.evidence import _capability_validation_snapshot
 
     with _capability_validation_snapshot():
-        return _runtime_component_registries()
+        return _runtime_component_registries(requested_handler_ids)
 
 
-def _runtime_component_registries() -> tuple[Any, ...]:
+def _runtime_component_registries(
+    requested_handler_ids: Collection[str] | None = None,
+) -> tuple[Any, ...]:
+    from ..rules.capabilities import load_default_capability_registry
+    from ..rules.opponent_creature_target_permission import (
+        CAPABILITY as OPPONENT_CREATURE_TARGET_PERMISSION,
+        HANDLER as OPPONENT_CREATURE_TARGET_PERMISSION_HANDLER,
+    )
+
     return (
         default_activated_ability_catalog_registry(),
         default_activation_restriction_registry(),
@@ -116,6 +127,9 @@ def _runtime_component_registries() -> tuple[Any, ...]:
         default_fixed_mana_ability_registry(),
         default_no_maximum_hand_size_registry(),
         step_mana_retention_registry(),
+        *((opponent_creature_target_permission_registry(),)
+          if (requested_handler_ids is None or OPPONENT_CREATURE_TARGET_PERMISSION_HANDLER in requested_handler_ids)
+          and load_default_capability_registry().capability(OPPONENT_CREATURE_TARGET_PERMISSION) is not None else ()),
         transform_opponent_designation_registry(),
         default_fixed_mana_morph_registry(),
         default_fixed_mana_bestow_registry(),
@@ -163,22 +177,30 @@ def describe_runtime_handler(handler_id: str) -> dict[str, Any] | None:
 def validate_runtime_handler_descriptors(
     descriptors: Iterable[Mapping[str, Any]],
 ) -> None:
-    registries = runtime_component_registries()
-    for descriptor in descriptors:
-        handler_id = str(descriptor.get("handler_id") or "")
-        registry = next(
-            (
-                value
-                for value in registries
-                if value.describe(handler_id) is not None
-            ),
-            None,
-        )
-        if registry is None:
-            raise SemanticNodeError(
-                f"Unknown runtime handler ID {handler_id!r}"
+    from ..rules.evidence import _capability_validation_snapshot
+    from ..rules.opponent_creature_target_permission import HANDLER as OPPONENT_CREATURE_TARGET_PERMISSION_HANDLER
+
+    with _capability_validation_snapshot():
+        registries = _runtime_component_registries(())
+        checked_permission_handler = False
+        for descriptor in descriptors:
+            handler_id = str(descriptor.get("handler_id") or "")
+            if handler_id == OPPONENT_CREATURE_TARGET_PERMISSION_HANDLER and not checked_permission_handler:
+                registries = _runtime_component_registries((handler_id,))
+                checked_permission_handler = True
+            registry = next(
+                (
+                    value
+                    for value in registries
+                    if value.describe(handler_id) is not None
+                ),
+                None,
             )
-        registry.validate(descriptor)
+            if registry is None:
+                raise SemanticNodeError(
+                    f"Unknown runtime handler ID {handler_id!r}"
+                )
+            registry.validate(descriptor)
 
 
 def runtime_component_registry_fingerprint() -> str:

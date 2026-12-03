@@ -55,6 +55,11 @@ def unowned_replacement_node(*,node_id,line,material_line,span,source_name,
 
         if chosen_controller_damage_redirection_template(line) or targeted_controller_damage_redirection_template(line):
             return None
+    if spell and material_line.casefold().startswith("destroy target creature if it has mana value "):
+        from .destruction_templates import revolt_target_destruction_template
+
+        if revolt_target_destruction_template(material_line) is not None:
+            return None
     if spell and printed_bargain_spec(record) is not None and compile_effect(material_line,card_name=source_name,bargain_available=True)[0] in {'linked-bargain-same-target-v1','linked-bargain-procedure-replacement-v1'}:
         return None
     if spell and is_fixed_spell_self_replacement(material_line,source_name,

@@ -12,6 +12,7 @@ from .combat_damage_library_exile import (
 from .errors import GameRuleError
 from .fractional_quantity_model import HalfQuantitySpec
 from .impulse_access_model import (
+    CONTROLLED_NONCOMBAT_EXILE_INCARNATION, CONTROLLED_NONCOMBAT_IMPULSE_VERSION,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, SPAWN_IMPULSE_INCARNATION_FIELD,
     POWER_COUNTED_IMPULSE_VERSION, POWER_COUNTED_IMPULSE_INCARNATION_FIELD,
     LOYALTY_REMOVAL_IMPULSE_VERSION, LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
@@ -25,7 +26,7 @@ from .impulse_access_model import (
     impulse_access_play_policy_is_legal,
 )
 from .model import CardInstance, GameState
-from .opponent_library_top_model import OPPONENT_TOP_EXILE_VERSION
+from .opponent_library_top_model import BOUNDED_OPPONENT_TOP_PLAY_VERSION, OPPONENT_TOP_EXILE_VERSION
 from .zone_transitions import ZoneTransitionOwner
 
 
@@ -65,7 +66,8 @@ class ImpulseAccessRequest:
     @property
     def beneficiary(self) -> str:
         if self.schema_version in {
-            OPPONENT_TOP_EXILE_VERSION, COMBAT_DAMAGE_EXILE_VERSION, COMBAT_DAMAGE_CAST_EXILE_VERSION,
+            BOUNDED_OPPONENT_TOP_PLAY_VERSION, OPPONENT_TOP_EXILE_VERSION,
+            COMBAT_DAMAGE_EXILE_VERSION, COMBAT_DAMAGE_CAST_EXILE_VERSION,
             COMBAT_DAMAGE_COLOR_CAST_EXILE_VERSION,
         }:
             return self.actor
@@ -173,6 +175,9 @@ def _validate_plan(
     host._require_seat(request.player, in_game=True)
     object_ids = tuple(identity.object_id for identity in plan.top_first)
     library = host.state.players[request.player].zones["library"]
+    if (request.schema_version == BOUNDED_OPPONENT_TOP_PLAY_VERSION
+            and len(object_ids) != min(request.count_for(len(library)), len(library))):
+        raise GameRuleError("The original opponent top set changed before bounded play committed")
     if isinstance(request.count, HalfQuantitySpec) and len(object_ids) != request.count_for(len(library)):
         raise GameRuleError("The rounded half of the library changed before exile committed")
     current_top = (
@@ -252,8 +257,13 @@ def commit_fixed_impulse_access(
         if object_ids
         else ()
     )
+    if plan.request.schema_version == BOUNDED_OPPONENT_TOP_PLAY_VERSION:
+        return _commit_bounded_opponent_top_play(host, plan, moved)
     permission = _play_permission(host, plan.request)
     exiled: list[CardInstance] = []
+    scoped = plan.request.schema_version == CONTROLLED_NONCOMBAT_IMPULSE_VERSION
+    original = {identity.object_id: identity.logical_object_id for identity in plan.top_first} if scoped else {}
+    playable: list[CardInstance] = []
     for card in moved:
         if card.zone != "exile":
             continue
@@ -262,9 +272,14 @@ def commit_fixed_impulse_access(
             SPAWN_SETTLEMENT_IMPULSE_VERSION: SPAWN_IMPULSE_INCARNATION_FIELD,
             POWER_COUNTED_IMPULSE_VERSION: POWER_COUNTED_IMPULSE_INCARNATION_FIELD,
             LOYALTY_REMOVAL_IMPULSE_VERSION: LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
+            CONTROLLED_NONCOMBAT_IMPULSE_VERSION: CONTROLLED_NONCOMBAT_EXILE_INCARNATION,
         }.get(plan.request.schema_version)
         needs_visible_incarnation = color_cast or incarnation_field is not None
-        if permission is not None and (not needs_visible_incarnation or not card.face_down):
+        valid_scoped_exile = not scoped or (
+            card.is_card_object and card.owner == plan.request.player
+            and card.object_id in original and card.logical_object_id != original[card.object_id]
+        )
+        if permission is not None and valid_scoped_exile and (not needs_visible_incarnation or not card.face_down):
             card.annotations["temporary_play_permission"] = {
                 **({incarnation_field: card.logical_object_id} if incarnation_field else {}),
                 **permission,
@@ -272,22 +287,27 @@ def commit_fixed_impulse_access(
                    if plan.request.schema_version == TOP_FREE_INSTANT_SORCERY_VERSION else {}),
                 **({COMBAT_DAMAGE_COLOR_CAST_INCARNATION_FIELD: card.logical_object_id} if color_cast else {}),
             }
+            if scoped:
+                playable.append(card)
         exiled.append(card)
     changed_players = [plan.request.player]
     if exiled and permission is not None and plan.request.beneficiary != plan.request.player:
         changed_players.append(plan.request.beneficiary)
+    public_rows = playable if scoped else exiled
+    if scoped:
+        description = f"{plan.request.actor} may play {len(public_rows)} exiled card(s) this turn."
+    elif permission is not None:
+        description = f"{plan.request.player} exiled {len(public_rows)} card(s) with temporary play permission."
+    else:
+        description = f"{plan.request.player} exiled {len(public_rows)} card(s) from their library."
     host._log(
         plan.request.actor,
         "library.impulse_access",
-        (
-            f"{plan.request.player} exiled {len(exiled)} card(s) with temporary play permission."
-            if permission is not None else
-            f"{plan.request.player} exiled {len(exiled)} card(s) from their library."
-        ),
+        description,
         {
             "player": plan.request.player,
-            "count": len(exiled),
-            "objects": [card.ref for card in exiled],
+            "count": len(public_rows),
+            "objects": [card.ref for card in public_rows],
             **({"duration": plan.request.duration.value} if plan.request.duration is not None else {}),
             "reason": plan.request.reason,
         },
@@ -302,6 +322,26 @@ def commit_fixed_impulse_access(
         moved_refs=tuple(card.ref for card in moved),
         schema_version=plan.request.schema_version,
     )
+
+
+def _commit_bounded_opponent_top_play(host, plan, moved):
+    from .opponent_library_exile import grant_bounded_opponent_play
+
+    request = plan.request
+    original = {identity.object_id: identity.logical_object_id for identity in plan.top_first}
+    public = [card for card in moved if card.zone == "exile" and card.owner == request.player
+              and card.is_card_object and not card.face_down
+              and original.get(card.object_id) == f"{card.object_id}@{card.zone_change_counter - 1}"]
+    for card in public:
+        grant_bounded_opponent_play(host, card, request.beneficiary)
+    host._log(request.actor, "library.impulse_access",
+        f"{request.player} exiled {len(public)} card(s) with temporary play permission.",
+        {"player": request.player, "count": len(public), "objects": [card.ref for card in public],
+         "duration": request.duration.value, "reason": request.reason}, importance=2,
+        changed_objects=[card.object_id for card in public], changed_players=[request.player, request.beneficiary])
+    public_refs = tuple(card.ref for card in public)
+    return ImpulseAccessResult(player=request.player, requested_count=request.count,
+        exiled_refs=public_refs, moved_refs=public_refs, schema_version=request.schema_version)
 
 
 def link_power_counted_play_permissions(cards, trigger):
@@ -354,6 +394,25 @@ def apply_chosen_impulse_access(host, effect, *, actor, reason):
     return card.ref
 
 
+def _current_superseding_play_identity(card, permission):
+    from .continuous_effect_model import ContinuousObjectIdentity
+    from .impulse_access_model import SOURCE_SUPERSEDING_PLAY_FIELD
+
+    if (
+        permission.get("linked_play_incarnation") != card.logical_object_id
+        or card.owner != permission.get("player") or card.zone != "exile"
+        or card.face_down or not card.is_card_object
+        or permission.get("duration") != ImpulseAccessDuration.UNTIL_USED.value
+        or permission.get("allow_land") is not True or permission.get("allow_spell") is not True
+        or permission.get("without_mana_cost") is not False
+    ):
+        return None
+    try:
+        return ContinuousObjectIdentity.from_dict(permission[SOURCE_SUPERSEDING_PLAY_FIELD])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def grant_linked_normal_play(host, *, card, actor):
     """Allow normal play of one actual public exile incarnation until used."""
     if actor not in host.active_seats or card.zone != "exile" or card.face_down or not card.is_card_object:
@@ -364,6 +423,76 @@ def grant_linked_normal_play(host, *, card, actor):
         "not_before_turn_sequence": host.state.turn_sequence,
         "linked_play_incarnation": card.logical_object_id,
     }
+
+
+def grant_source_superseding_normal_play(host, *, card, actor, source, reason):
+    """Replace only this player's older grants from the same physical source incarnation."""
+    from .continuous_effect_model import ContinuousObjectIdentity
+    from .impulse_access_model import SOURCE_SUPERSEDING_PLAY_FIELD
+
+    if not isinstance(source, ContinuousObjectIdentity) or card.owner != actor:
+        raise GameRuleError("Superseding normal play requires its committed source and owned exile")
+    grant_linked_normal_play(host, card=card, actor=actor)
+    card.annotations["temporary_play_permission"][SOURCE_SUPERSEDING_PLAY_FIELD] = source.to_dict()
+    changed = [card.object_id]
+    for object_id in host.state.players[actor].zones["exile"]:
+        if object_id == card.object_id:
+            continue
+        other = host.state.cards[object_id]
+        permission = other.annotations.get("temporary_play_permission")
+        if (isinstance(permission, Mapping) and permission.get("player") == actor
+                and _current_superseding_play_identity(other, permission) == source):
+            other.annotations.pop("temporary_play_permission")
+            changed.append(other.object_id)
+    host._log(
+        actor, "permission.play", f"{actor} may play the card exiled by the resolving ability.",
+        {"player": actor, "object": card.ref, "reason": reason},
+        importance=2, changed_objects=changed, changed_players=[actor],
+    )
+
+
+OWNER_EXILE_CAST_PERMISSION_FIELD = "owner_exile_cast_permission"
+_OWNER_EXILE_CAST_INCARNATION = "owner_exile_cast_incarnation"
+
+
+def _owner_exile_cast_wire(card, *, owner):
+    return {
+        "schema_version": 1,
+        "player": owner,
+        "zone": "exile",
+        "allow_land": False,
+        "allow_spell": True,
+        "without_mana_cost": False,
+        "duration": ImpulseAccessDuration.UNTIL_USED.value,
+        _OWNER_EXILE_CAST_INCARNATION: card.logical_object_id,
+    }
+
+
+def _owner_exile_cast_incarnation_is_current(card, permission):
+    return permission.get(_OWNER_EXILE_CAST_INCARNATION) == card.logical_object_id
+
+
+def current_owner_exile_cast_permission(seat, card):
+    permission = card.annotations.get(OWNER_EXILE_CAST_PERMISSION_FIELD)
+    if (seat != card.owner or card.zone != "exile" or card.face_down or not card.is_card_object
+            or not isinstance(permission, Mapping)):
+        return None
+    expected = _owner_exile_cast_wire(card, owner=seat)
+    # The incarnation is checked independently of the fixed cast policy.
+    expected[_OWNER_EXILE_CAST_INCARNATION] = permission.get(_OWNER_EXILE_CAST_INCARNATION)
+    if (permission != expected or type(permission["schema_version"]) is not int
+            or permission["allow_land"] is not False or permission["allow_spell"] is not True
+            or permission["without_mana_cost"] is not False
+            or not _owner_exile_cast_incarnation_is_current(card, permission)):
+        return None
+    return permission
+
+
+def grant_owner_exile_cast_permission(card):
+    """Grant ordinary spell casting to this physical exile card's owner."""
+    if card.zone != "exile" or card.face_down or not card.is_card_object:
+        raise GameRuleError("Owner casting requires a face-up physical exile card")
+    card.annotations[OWNER_EXILE_CAST_PERMISSION_FIELD] = _owner_exile_cast_wire(card, owner=card.owner)
 
 
 OWNED_NEXT_TURN_EXILE_INCARNATION = "owned_next_turn_exile_incarnation"
@@ -574,6 +703,8 @@ def current_temporary_play_permission(state, seat, card):
     permission = card.annotations.get("temporary_play_permission")
     if isinstance(permission, Mapping) and temporary_play_permission_is_current(state, seat, card, permission):
         return permission
+    if owner_permission := current_owner_exile_cast_permission(seat, card):
+        return owner_permission
     from .rules.loyalty_graveyard_cast import current_loyalty_graveyard_cast_permission
 
     return current_loyalty_graveyard_cast_permission(state, seat, card)
@@ -618,7 +749,8 @@ def temporary_play_permission_is_current(
         or str(permission.get("zone") or "") != card.zone
     ):
         return False
-    exact_exile_fields = (SPAWN_IMPULSE_INCARNATION_FIELD, LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD)
+    exact_exile_fields = (SPAWN_IMPULSE_INCARNATION_FIELD, LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
+                         CONTROLLED_NONCOMBAT_EXILE_INCARNATION)
     if any(field in permission and (
         permission[field] != card.logical_object_id
         or card.zone != "exile" or card.face_down or not card.is_card_object
@@ -626,6 +758,8 @@ def temporary_play_permission_is_current(
         or permission.get("without_mana_cost") is not False
         or permission.get("duration") != ImpulseAccessDuration.END_OF_TURN.value
     ) for field in exact_exile_fields):
+        return False
+    if CONTROLLED_NONCOMBAT_EXILE_INCARNATION in permission and card.owner != seat:
         return False
     if POWER_COUNTED_IMPULSE_INCARNATION_FIELD in permission:
         end_step_ref = permission.get("power_counted_impulse_event")
@@ -685,6 +819,9 @@ def temporary_play_permission_is_current(
             type(turn_sequence) is int
             and turn_sequence == state.turn_sequence
         )
+    from .impulse_access_model import SOURCE_SUPERSEDING_PLAY_FIELD
+    if SOURCE_SUPERSEDING_PLAY_FIELD in permission and _current_superseding_play_identity(card, permission) is None:
+        return False
     if duration == ImpulseAccessDuration.UNTIL_USED.value:
         if "linked_play_incarnation" in permission and (
             permission["linked_play_incarnation"] != card.logical_object_id or card.zone != "exile" or card.face_down

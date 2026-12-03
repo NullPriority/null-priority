@@ -3756,19 +3756,6 @@
     },
     {
       "card_names": [
-        "The Legend of Kyoshi // Avatar Kyoshi"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/batched-support-assurance-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "A constructed control Saga retains an unowned chapter; the original Kyoshi Saga retains the independent quantity-mana chapter boundary.",
-      "source": "tests/test_high_risk_interaction_assurance.py",
-      "symbol": "HighRiskInteractionAssuranceTests.test_original_transform_carriers_retain_control_and_quantity_replacement_boundaries"
-    },
-    {
-      "card_names": [
         "Purity"
       ],
       "deck_files": [],

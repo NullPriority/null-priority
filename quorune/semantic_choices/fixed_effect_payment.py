@@ -139,7 +139,17 @@ def _validated(
         if (spec.kind == RETURN_PAYMENT_KIND and nested.get("op") == "grant_declaration_restriction_until_end_of_turn"
                 and "card" in nested and nested["card"] is None):
             continue
-        _represented_effect(nested, actor=actor, query=query, allow_event_player_results=True)
+        from ..rules.paid_entrant_subtype_counters import entrant_subtype_counter_parts, uses_paid_entrant_subtype_counters
+
+        if uses_paid_entrant_subtype_counters(nested):
+            if spec.kind != HYBRID_RESOLUTION_PAYMENT_KIND or len(effects) != 1 or "declined_effects" in effect:
+                raise SemanticChoiceError("The original entrant result requires its single hybrid payment")
+            try:
+                entrant_subtype_counter_parts(nested)
+            except (TypeError, ValueError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+        else:
+            _represented_effect(nested, actor=actor, query=query, allow_event_player_results=True)
         consequences.append(FrozenMap(nested))
     return spec, tuple(consequences)
 
@@ -163,6 +173,23 @@ def _prepare_opponent_event_payment(effect, context):
     return replace(prepared, request=request)
 
 
+def prepare_upkeep_sacrifice_damage(effect, context):
+    from ..rules.opponent_upkeep_sacrifice_damage import resolved_payment
+
+    try:
+        cost, declined = resolved_payment(effect, context.actor)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    if context.actor not in context.query.active_seats:
+        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+            auto_continue=AutoContinue("The original upkeep player left the game"))
+    prepared = prepare_fixed_payment_cost(cost, effect, context)
+    if not prepared.request.public_context["payable"]:
+        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+            auto_continue=AutoContinue("No eligible creature can pay", prepend_effects=declined))
+    return prepared
+
+
 def prepare_fixed_effect_payment(
     effect: Mapping[str, Any], context: SemanticChoiceContext,
 ) -> SemanticChoicePreparation:
@@ -176,6 +203,10 @@ def prepare_fixed_effect_payment(
 
     if uses_opponent_event_mana_payment(effect):
         return _prepare_opponent_event_payment(effect, context)
+    from ..rules import opponent_upkeep_sacrifice_damage
+
+    if opponent_upkeep_sacrifice_damage.uses_instruction(effect):
+        return prepare_upkeep_sacrifice_damage(effect, context)
     if uses_entry_player_counter_payment(effect):
         try:
             spec, declined = resolved_entry_player_payment(effect, context.actor)
@@ -362,6 +393,17 @@ def complete_fixed_effect_payment(
                 effect, effect.get("_choice_actor"), continuation.semantic_frame.controller, continuation=True,
             )
         except (ValueError, TypeError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        completion = complete_fixed_payment_cost(spec, effect, response, query)
+        return completion if completion.intents else SemanticChoiceCompletion(prepend_effects=declined)
+    from ..rules import opponent_upkeep_sacrifice_damage
+
+    if opponent_upkeep_sacrifice_damage.uses_instruction(effect):
+        try:
+            spec, declined = opponent_upkeep_sacrifice_damage.resolved_payment(
+                effect, effect.get("_choice_actor"), continuation=True,
+            )
+        except (ValueError, TypeError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         completion = complete_fixed_payment_cost(spec, effect, response, query)
         return completion if completion.intents else SemanticChoiceCompletion(prepend_effects=declined)

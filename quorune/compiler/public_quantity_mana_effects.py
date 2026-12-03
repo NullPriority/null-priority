@@ -36,6 +36,15 @@ def first_main_source_counter_mana_template(text, *, source_name):
     from ..counter_names import normalized_counter_name
     from ..rules.public_quantity_mana_shapes import source_counter_mana_effect
 
+    from ..rules.committed_charge_mana import COMPILED_EFFECT
+    from ..rules.source_references import SourceReferenceSpec
+
+    source = SourceReferenceSpec(source_name).regex_pattern
+    if re.fullmatch(
+        rf"Remove all charge counters from (?:this artifact|this permanent|{source})\. "
+        r"Add one mana of any color for each charge counter removed this way\.", text.strip(), re.I,
+    ):
+        return "first-main-committed-charge-mana-v1", (COMPILED_EFFECT,), None, ("public-quantity-mana",)
     output = public_quantity_mana_template(text, source_name=source_name)
     if (output is None or output.selection != "fixed" or output.restriction is not None
             or not isinstance(output.amount, CharacteristicQuantitySpec)

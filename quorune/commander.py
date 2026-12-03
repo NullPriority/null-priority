@@ -375,7 +375,7 @@ def initial_commander_state(
             permanent_counter_receipt_history_version=1, draw_identity_history_version=1,
             exert_occurrence_history_version=1,
             equip_activation_history_version=1, loyalty_permission_history_version=1, crew_history_version=1,
-            permanent_entry_token_history_version=1),
+            permanent_entry_token_history_version=1, combat_phases_started=0),
         active_player=None,
         phase="setup",
         step="mulligan",

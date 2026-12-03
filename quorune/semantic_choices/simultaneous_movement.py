@@ -65,23 +65,30 @@ def _graveyard_creature_front_faces(host, cards) -> dict[str, str]:
 
 def _prepare_private_hand_entry(host, intent, cards, entry):
     from ..errors import GameRuleError
-    from ..hand_entry_move import private_hand_entry_characteristics
-    from ..object_query import object_matches_query, object_query_result
+    from ..hand_entry_move import entry_front_face, private_hand_entry_characteristics
+    from ..object_query import object_query_result
+    from ..private_hand_entry_model import AnnouncedLandEntryCollection, entry_collection_matches
     from ..zone_transitions import ZoneTransitionOwner
     move_batch = ZoneTransitionOwner(host).move_cards_simultaneously
     selected_rows = []
+    front_faces = {}
+    land_entry = isinstance(intent.selection, AnnouncedLandEntryCollection)
     for card in cards:
-        effective = private_hand_entry_characteristics(host, card)
+        effective = private_hand_entry_characteristics(host, card, require_front=land_entry)
         row = object_query_result(card, effective,
             type_parts=host._type_parts(str(effective.get('type_line') or '')),
             known_to_actor=True, attached_to_ref=None)
         if (card.logical_object_id != intent.selected_identities[card.ref]
-                or not object_matches_query(row, intent.selection.query)):
+                or not entry_collection_matches(row, intent.selection)):
             raise GameRuleError('Selected hand entry changed its incarnation or predicate')
         selected_rows.append(row)
+        if land_entry and (face := entry_front_face(host, card)) is not None:
+            front_faces[card.object_id] = face
     if any(len(group["refs"]) > group["maximum"] for group in intent.selection.card_type_limits(selected_rows)):
         raise GameRuleError("Selected hand cards no longer fit distinct creature and land slots")
     entry['aura_target_refs'] = dict(intent.aura_target_refs)
+    if front_faces:
+        entry["entry_faces"] = front_faces
     return move_batch
 
 

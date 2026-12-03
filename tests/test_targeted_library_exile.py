@@ -1,4 +1,6 @@
 """Targeted search primitive contracts; no runtime admission or native proof claim."""
+from common import fixture_card_named
+
 import unittest
 from dataclasses import FrozenInstanceError
 from quorune.rules.targeted_library_exile import TargetLibraryExileSpec
@@ -668,3 +670,348 @@ class HiddenLibraryExplanationTests(unittest.TestCase):
                     row=projected_action_explanations(host,'B')[card.ref]
                 self.assertEqual('unavailable',row['status'])
                 self.assertEqual('unsupported_face_or_zone_permission',row['reason'])
+
+
+class TargetedCreatureEntryContractTests(unittest.TestCase):
+    capability = "library.search.targeted_creature_entry"
+    profile = "commander_review"
+    source_name = "Borrow the Weather Vane"
+
+    def original_game(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from quorune.carddb import CardDatabase
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.compiler.program_generation import register_generated_programs
+        from quorune.engine import CommanderEngine
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.record import checkpoint_envelope
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.semantics import SemanticRegistry
+        from quorune.session import CommanderSession, _state_projector
+        from scripts.build_test_database import build_fixture_database
+
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        fixture = root / "clifftop-search.json"
+        records = (
+            (self.source_name, "Sorcery", "{3}{G}",
+             "Search target opponent's library for a creature card. Put it onto the battlefield under your control."
+             " Then that opponent shuffles.", {}),
+            ("Fog Loom Keeper", "Creature — Scout", "{1}", "", {"power": "2", "toughness": "1"}),
+            ("Cinder Gnomon", "Artifact", "{1}", "", {}),
+        )
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "cards": [{
+                "oracle_id": f"1cebb8c3-f27c-4089-8b13-ef87cd6ed{index:03}",
+                "name": name, "type_line": kind, "oracle_text": oracle, "mana_cost": cost,
+                "cmc": 4 if index == 1 else 1, "layout": "normal",
+                "legalities": {"commander": "legal"}, **extra,
+            } for index, (name, kind, cost, oracle, extra) in enumerate(records, 1)],
+            "rulings": [],
+        }), encoding="utf-8")
+        db_path = root / "clifftop-search.sqlite3"
+        build_fixture_database(fixture, db_path)
+        db = CardDatabase(db_path)
+        self.addCleanup(db.close)
+        registry = load_default_capability_registry()
+        spell = db.lookup(self.source_name, fuzzy=False)
+        compiled = compile_card_program(db, spell, capability_registry=registry,
+                                       capability_profile=self.profile, trust_level="trusted")
+        bound = bind_card_program_runtime(compiled, capability_registry=registry, profile=self.profile)
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(
+            db, semantics, (spell,), trust_level="provisional", capability_registry=registry,
+            capability_profile=self.profile, promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True, promote_exact_effect_programs=True,
+            promote_exact_capability_declarations=True,
+        )
+        seats = ["A", "B", "C"]
+        game = GameState(
+            game_id="clifftop-original", config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in seats}, cards={}, deck_names={},
+            commander_oracle_ids={}, turn_order=seats, turn_sequence=6, last_normal_turn_player="A",
+            active_player="A", current_turn=TurnEntry("clifftop-six", "A", False),
+            started=True, phase="precombat_main", step="main",
+        )
+        engine = CommanderEngine(db, game, semantics)
+
+        fixture_cards = {record.name: record for record in db.iter_cards()}
+
+        def seed(name, ref, owner, zone):
+            record = fixture_cards[name]
+            card = CardInstance(
+                object_id=ref + ":object", ref=ref, oracle_id=record.oracle_id, printed_name=name,
+                owner=owner, controller=owner, zone=zone, zone_timestamp=engine._next_zone_timestamp(),
+                known_to=[owner] if zone == "hand" else [], revealed_to=[],
+            )
+            game.cards[card.object_id] = card
+            game.players[owner].zones[zone].append(card.object_id)
+            return card
+
+        source = seed(spell.name, "clifftop-source", "A", "hand")
+        creature = seed("Fog Loom Keeper", "clifftop-chosen", "B", "library")
+        excluded = seed("Cinder Gnomon", "clifftop-ineligible", "B", "library")
+        reserve = seed("Fog Loom Keeper", "clifftop-reserve", "B", "library")
+        foreign = seed("Fog Loom Keeper", "clifftop-foreign", "C", "library")
+        game.players["A"].mana_pool.update({"G": 1, "C": 3})
+        engine._grant_priority("A")
+        engine.pump()
+        session = CommanderSession(db, engine, _state_projector(db, engine), initial_checkpoint=checkpoint_envelope(game))
+        return root, db, session, source, creature, excluded, reserve, foreign
+
+    def pass_until_search(self, session):
+        from quorune.record import authoritative_state_hash
+
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast, = (row["id"] for row in actions if row.get("card") == "clifftop-source")
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:A", {"action_id": cast, "pay": "auto", "targets": ["A"]}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", {"action_id": cast, "pay": "auto", "targets": ["B"]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(any(session.state.players["A"].mana_pool.values()))
+        for _ in range(8):
+            if session.state.pending_decision.kind == "semantic.search":
+                return
+            principal, = session.pending_principals()
+            result = session.act(principal, {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        self.fail("Targeted search never issued")
+
+    def test_original_private_qualified_target_search_enters_then_shuffles_and_replays(self):
+        import json
+
+        from quorune.record import authoritative_state_hash, replay_record
+        from quorune.session import CommanderSession
+
+        for selected in (True, False):
+            with self.subTest(selected=selected):
+                root, db, session, source, creature, excluded, reserve, foreign = self.original_game()
+                self.pass_until_search(session)
+                context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertEqual({creature.ref, reserve.ref}, {row["id"] for row in context["search_cards"]})
+                schema = context["legal_actions"][0]["choice_schema"]
+                self.assertEqual((0, 1), (schema["minimum"], schema["maximum"]))
+                for principal in ("pilot:B", "pilot:C"):
+                    packet = session.packet(principal, full=True)
+                    self.assertIsNone(packet["decision"])
+                    for card in (creature, excluded, reserve):
+                        self.assertNotIn(card.ref, json.dumps(packet))
+
+                pending = root / "pending"
+                session.save(pending, include_review=False)
+                session = CommanderSession.load(db, pending, verify_rules=True)
+                old_identity = session.state.cards[creature.object_id].logical_object_id
+                choice = {"action_id": "choose", "search_cards": [creature.ref] if selected else []}
+                result = session.act("pilot:A", choice)
+                self.assertTrue(result.ok, result.summary)
+                entry = session.state.cards[creature.object_id]
+                if selected:
+                    self.assertEqual(("battlefield", "B", "A"), (entry.zone, entry.owner, entry.controller))
+                    self.assertNotEqual(old_identity, entry.logical_object_id)
+                else:
+                    self.assertEqual("library", entry.zone)
+                    self.assertEqual(old_identity, entry.logical_object_id)
+                shuffles = [event for event in session.state.events if event.code == "library.shuffle"]
+                shuffle, = shuffles
+                self.assertEqual(["B"], shuffle.changed_players)
+                self.assertEqual([foreign.object_id], session.state.players["C"].zones["library"])
+                recorded = root / "finished"
+                session.save(recorded, include_review=False)
+                replay = replay_record(recorded, db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def test_original_empty_wrong_kind_foreign_and_stale_choices_fail_closed(self):
+        import json
+        from pathlib import Path
+
+        from dataclasses import replace
+
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+        from quorune.rules.targeted_library_exile import (
+            TARGETED_CREATURE_ENTRY_FIELD, TargetLibraryCreatureEntrySpec,
+            targeted_library_exile_payload_dependencies,
+        )
+
+        _root, db, session, _source, creature, excluded, reserve, foreign = self.original_game()
+        spell = fixture_card_named(db, self.source_name)
+        raw_path = Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json"
+        raw = json.loads(raw_path.read_text(encoding="utf-8"))
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != self.capability]
+        withheld = CapabilityRegistry(raw)
+        ir = compile_oracle_card(spell, capability_registry=withheld, capability_profile=self.profile)
+        self.assertTrue(any(f"capability:missing:{self.capability}" in residual.blockers
+                            for residual in ir.material_residuals))
+
+        registry = load_default_capability_registry()
+        genuine_program, = compile_card_program(
+            db, spell, capability_registry=registry, capability_profile=self.profile, trust_level="trusted",
+        ).abilities
+        for event, printed in (
+            ("activate", "{T}: " + spell.oracle_text),
+            ("step.begin", "At the beginning of your upkeep, " + spell.oracle_text[0].lower() + spell.oracle_text[1:]),
+        ):
+            with self.subTest(event=event):
+                unrelated = replace(spell, type_line="Artifact", oracle_text=printed)
+                denied = compile_oracle_card(unrelated, capability_registry=registry, capability_profile=self.profile)
+                self.assertTrue(denied.material_residuals)
+                self.assertFalse(any(self.capability in node.capability_dependencies
+                                     for face in denied.faces for node in face.nodes))
+                forged = replace(genuine_program, event=event, active_zone="battlefield")
+                bound = bind_semantic_program_runtime(forged, capability_registry=registry, profile=self.profile)
+                self.assertFalse(bound["strict"], bound["blockers"])
+                self.assertTrue(any("runtime_targeted_library_creature_entry:invalid:" in blocker
+                                    for blocker in bound["blockers"]), bound["blockers"])
+
+        grafted = replace(genuine_program, cost_schema={"test_graft": dict(genuine_program.effects[0])})
+        bound = bind_semantic_program_runtime(grafted, capability_registry=registry, profile=self.profile)
+        self.assertFalse(bound["strict"], bound["blockers"])
+        self.assertTrue(any("runtime_targeted_library_creature_entry:invalid:" in blocker
+                            for blocker in bound["blockers"]), bound["blockers"])
+
+        spec = TargetLibraryCreatureEntrySpec()
+        for invalid in (
+            {TARGETED_CREATURE_ENTRY_FIELD: True}, {"schema_version": 8},
+            {"selector": {"types": ["artifact"]}}, {"destination": "hand"},
+            {"library_player": "$controller"}, {"count": {"minimum": 0, "maximum": 2}},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                targeted_library_exile_payload_dependencies({**spec.effect(), **invalid})
+
+        self.pass_until_search(session)
+        before = authoritative_state_hash(session.state)
+        for principal, refs in (
+            ("pilot:B", [creature.ref]), ("pilot:C", [creature.ref]),
+            ("pilot:A", [excluded.ref]), ("pilot:A", [foreign.ref]),
+            ("pilot:A", [creature.ref, creature.ref]), ("pilot:A", [creature.ref, reserve.ref]),
+        ):
+            with self.subTest(principal=principal, refs=refs):
+                self.assertFalse(session.act(principal, {"action_id": "choose", "search_cards": refs}).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+        session.state.cards[creature.object_id].zone_change_counter += 1
+        stale = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:A", {"action_id": "choose", "search_cards": [creature.ref]}).ok)
+        self.assertEqual(stale, authoritative_state_hash(session.state))
+        self.assertFalse(any(event.code == "library.shuffle" for event in session.state.events))
+
+    def test_original_redirect_reporting_hides_private_destination_identities(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from quorune.rules.targeted_library_exile import TargetLibraryCreatureEntrySpec
+        from quorune.selection.search_result_reporting import log_semantic_search_result
+
+        effect = TargetLibraryCreatureEntrySpec().effect(searching_player="A", library_player="B")
+        for zone, face_down, visible in (("battlefield", False, True), ("hand", False, False), ("exile", True, False)):
+            with self.subTest(zone=zone, face_down=face_down):
+                host = SimpleNamespace(_log=Mock())
+                card = SimpleNamespace(object_id="clifftop-moved-object", ref="clifftop-moved", zone=zone, face_down=face_down)
+                log_semantic_search_result(host, "A", SimpleNamespace(ref="clifftop-stack"), effect,
+                                           destination_spec="battlefield", destination="battlefield", moved=[card])
+                public, private = host._log.call_args_list
+                self.assertEqual([card.ref] if visible else [], public.args[3]["objects"])
+                self.assertEqual([card.object_id] if visible else [], public.kwargs["changed_objects"])
+                self.assertEqual(int(visible), public.args[3]["count"])
+                self.assertEqual([card.ref], private.args[3]["objects"])
+                self.assertEqual(["A", "analyst"], private.kwargs["visibility"])
+
+
+    def test_original_native_replacement_journal_uses_committed_visibility(self):
+        import json
+        from unittest.mock import patch
+
+        from quorune.record import authoritative_state_hash, replay_record
+        from quorune.replacement.model import ReplacementClass, ReplacementEffect
+        from quorune.replacement.operations import SetField
+        from quorune.semantic_runtime import zone_replacements
+
+        for destination in ("hand", "graveyard"):
+            with self.subTest(destination=destination):
+                output, db, session, _, chosen, _, _, _ = self.original_game()
+                self.pass_until_search(session)
+                conditions = {
+                    "origin": {"eq": "library"},
+                    "destination": {"eq": "battlefield"},
+                    "logical_object_id": {"eq": chosen.logical_object_id},
+                }
+                replacements = tuple(
+                    ReplacementEffect(
+                        effect_id=f"original-clifftop:{zone}",
+                        source_id=f"original-clifftop:{zone}",
+                        label=f"Original clifftop redirect to {zone}",
+                        event_kind="zone.change",
+                        replacement_class=ReplacementClass.OTHER,
+                        conditions=conditions,
+                        operations=(SetField("destination", zone),),
+                    )
+                    for zone in ("hand", "graveyard")
+                )
+                collect = zone_replacements.collect_zone_change_replacement_effects
+
+                def original_replacements(host, **kwargs):
+                    return (*collect(host, **kwargs), *replacements)
+
+                with patch.object(zone_replacements, "collect_zone_change_replacement_effects", original_replacements):
+                    selection = session.act("pilot:A", {"action_id": "choose", "search_cards": [chosen.ref]})
+                    self.assertTrue(selection.ok, selection.summary)
+                    self.assertEqual(("replacement.order", ["A"]),
+                                     (session.state.pending_decision.kind, session.state.pending_decision.actors))
+                    self.assertFalse(any(event.code == "library.shuffle" for event in session.state.events))
+                    for viewer in ("pilot:B", "pilot:C"):
+                        pending = session.packet(viewer, full=True)
+                        self.assertIsNone(pending["decision"])
+                        self.assertNotIn(chosen.ref, json.dumps(pending))
+
+                    options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    replacement, = (row["id"] for row in options if destination in row["label"])
+                    choice = {"action_id": "choose", "replacement": replacement}
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act("pilot:C", choice).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    result = session.act("pilot:A", choice)
+                    self.assertTrue(result.ok, result.summary)
+
+                    card = session.state.cards[chosen.object_id]
+                    self.assertEqual((destination, "B", "B"), (card.zone, card.owner, card.controller))
+                    shuffle, = (event for event in session.state.events if event.code == "library.shuffle")
+                    self.assertEqual(["B"], shuffle.changed_players)
+                    journal, = (event for event in session.state.events if event.code == "replacement.apply")
+                    self.assertEqual(chosen.ref, journal.details["object"])
+                    self.assertEqual([chosen.object_id], journal.changed_objects)
+                    private, = (event for event in session.state.events if event.code == "library.search.private")
+                    self.assertEqual([chosen.ref], private.details["objects"])
+                    self.assertEqual(["A", "analyst"], private.visibility)
+                    actor = session.packet("pilot:A", full=True)
+                    observer = session.packet("pilot:C", full=True)
+                    self.assertTrue(any(chosen.ref in row["s"] for row in actor["events"]))
+                    public, = (event for event in session.state.events if event.code == "library.search")
+                    if destination == "hand":
+                        self.assertEqual(["A", "analyst"], journal.visibility)
+                        self.assertEqual([], public.details["objects"])
+                        self.assertEqual([], public.changed_objects)
+                        self.assertNotIn(chosen.ref, json.dumps(observer))
+                    else:
+                        self.assertIn("C", journal.visibility)
+                        self.assertEqual([chosen.ref], public.details["objects"])
+                        self.assertEqual([chosen.object_id], public.changed_objects)
+                        self.assertTrue(any(chosen.ref in row["s"] for row in observer["events"]))
+
+                    tape = output / "clifftop-replacement"
+                    session.save(tape, include_review=False)
+                    replay = replay_record(tape, db, verify=True)
+                    self.assertTrue(replay["ok"], replay)
+                    self.assertEqual(6, replay["commands"])
+                    self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])

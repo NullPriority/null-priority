@@ -5,11 +5,13 @@ from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_COVERAGE, Fix
 from ..rules.upkeep_game_win import (
     SOURCE_COUNTER_UPKEEP_WIN_COVERAGES,
     UPKEEP_GAME_WIN_TEMPLATE, artifact_count_win_condition, creature_count_win_condition,
-    exact_controller_quantity_win_condition, treasure_count_win_condition, upkeep_game_win_capabilities,
+    distinct_subtype_names_win_condition, exact_controller_quantity_win_condition,
+    treasure_count_win_condition, upkeep_game_win_capabilities,
     upkeep_game_win_condition, upkeep_game_win_effect,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .fixed_numbers import fixed_number
+from .creature_subtypes import canonical_creature_subtype_surface
+from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .ir_model import OracleNode, append_residual
 from .oracle_source_text import without_ability_word_label
 from .public_state_queries import fixed_public_state_condition
@@ -20,6 +22,9 @@ _CREATURE_COUNT = re.compile(r"you control (?P<count>twenty|[1-9][0-9]*) or more
 _ARTIFACT_COUNT = re.compile(r"you control (?P<count>twenty|thirty|[1-9][0-9]*) or more artifacts", re.I)
 _GRAVE_COUNT = re.compile(
     r"(?P<count>twenty|[1-9][0-9]*) or more creature cards are in your graveyard", re.I,
+)
+_DISTINCT_SUBTYPE_NAMES = re.compile(
+    rf"you control (?P<count>{FIXED_COUNT_PATTERN}) or more (?P<subtype>.+?) with different names", re.I,
 )
 _EXACT_QUANTITY = re.compile(
     r"you have exactly (?P<count>one|thirteen|[1-9][0-9]*) (?P<resource>life|cards in your hand)", re.I,
@@ -35,6 +40,11 @@ def _current_win_condition(text, card_name):
         return artifact_count_win_condition(fixed_number(match["count"]))
     if match := _GRAVE_COUNT.fullmatch(text):
         return creature_count_win_condition("graveyard", fixed_number(match["count"]))
+    if match := _DISTINCT_SUBTYPE_NAMES.fullmatch(text):
+        count = fixed_number(match["count"])
+        subtype = canonical_creature_subtype_surface(match["subtype"])
+        if subtype is not None and 2 <= count <= 10:
+            return distinct_subtype_names_win_condition(subtype, count)
     if match := _EXACT_QUANTITY.fullmatch(text):
         count = 13 if match["count"].casefold() == "thirteen" else fixed_number(match["count"])
         return exact_controller_quantity_win_condition(match["resource"].casefold(), count)

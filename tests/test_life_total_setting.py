@@ -7,6 +7,20 @@ from quorune.life_total_setting_model import LifeTotalValueSpec,plan_life_total_
 
 
 class LifeTotalSettingModelTests(unittest.TestCase):
+    def test_original_signed_life_doubling_uses_only_one_live_recipient(self):
+        from quorune.life_total_setting_model import DOUBLE_RECIPIENT_LIFE_KIND
+
+        value = LifeTotalValueSpec(DOUBLE_RECIPIENT_LIFE_KIND)
+        for before in (-7, 0, 19):
+            with self.subTest(before=before):
+                transition, = plan_life_total_setting(
+                    value, ("C",), {"A": 31, "B": 4, "C": before, "D": 12}, starting_life=40,
+                )
+                self.assertEqual(("C", before, 2 * before, before),
+                    (transition.player, transition.before, transition.requested_total, transition.delta))
+        with self.assertRaises(ValueError):
+            plan_life_total_setting(value, ("A", "C"), {"A": 31, "C": 19}, starting_life=40)
+
     def test_fixed_total_requests_required_gain_loss_and_no_change(self):
         plan=plan_life_total_setting(LifeTotalValueSpec('fixed',20),tuple('ABCD'),
             {'A':5,'B':40,'C':20,'D':-3},starting_life=40)
@@ -132,6 +146,43 @@ class LifeTotalSettingRuntimeTests(unittest.TestCase):
 
 
 class LifeTotalSettingCompilerTests(unittest.TestCase):
+    def test_original_doubling_has_closed_target_schema_and_own_dependency(self):
+        from quorune.compiler.life_total_setting_templates import life_total_setting_template
+        from quorune.life_total_setting_model import DOUBLE_TARGET_LIFE_CAPABILITY
+        from quorune.rules.life_total_setting_shapes import life_total_setting_capabilities
+        from quorune.semantic_runtime.effect_handlers import effect_descriptor_capability_dependencies
+
+        result = life_total_setting_template("Double target player’s life total.")
+        effect = result.effect
+        target = result.target_schema
+        shape = {"effects": (effect,), "target_schema": target, "mechanic_ids": result.mechanic_ids}
+        self.assertIn(DOUBLE_TARGET_LIFE_CAPABILITY, life_total_setting_capabilities(**shape))
+        self.assertIn(DOUBLE_TARGET_LIFE_CAPABILITY, effect_descriptor_capability_dependencies(
+            effect, {"operation": "set_life_total", "capability_dependencies": ("life.change.set_total",)},
+        ))
+        for target_override in (None, [], {**target, "count": True}, {**target, "count": 2},
+                                {**target, "player_relation": "opponent"}):
+            with self.subTest(target=target_override):
+                self.assertEqual((), life_total_setting_capabilities(**{**shape, "target_schema": target_override}))
+        self.assertEqual((), life_total_setting_capabilities(**{**shape, "effects": ({**effect, "player": "$controller"},)}))
+        self.assertIsNone(life_total_setting_template("Double each player's life total."))
+
+        from types import SimpleNamespace
+        from quorune.effect_runtime.life_total_setting import apply_set_life_total
+        from quorune.errors import GameRuleError
+        from quorune.semantic_runtime.context import semantic_source_context
+
+        stack = SimpleNamespace(ref="scoped-stack", controller="A", targets=("B",), semantic_key="fixed",
+            source_object_id=None, card_object_id=None, context={"currently_resolving": True, "targets_revalidated": True})
+        legacy_program = SimpleNamespace(capability_dependencies=("life.change.set_total",))
+        host = SimpleNamespace(
+            active_seats=("A", "B"), state=SimpleNamespace(stack=(stack,), cards={}),
+            semantics={"fixed": legacy_program}, semantic_program_is_current_trusted=lambda program: True,
+        )
+        bound = {**effect, "player": "B", "_runtime_source": semantic_source_context(stack, {}).to_dict()}
+        with self.assertRaisesRegex(GameRuleError, "currently trusted targeted instruction"):
+            apply_set_life_total(host, bound, actor="A", operation="set_life_total", reason="original scope test")
+
     def test_capability_withdrawal_and_setting_producer_mutations_fail_closed(self):
         from copy import deepcopy
         from dataclasses import replace

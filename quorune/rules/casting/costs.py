@@ -429,9 +429,15 @@ def _printed_or_fixed_cast_base(host, seat, card, program, *, x_value, hint, cas
             host, seat, card, program, suppress_source_costs=suppress_source_costs):
         return None
     if alternative_base is not None:
-        return [copy.deepcopy(dict(alternative_base))], False
-    return [{"id": "without_mana_cost", "kind": "alternate", "label": "Cast without paying its mana cost",
-             "requirements": host._mana_vector({})}], False
+        option = copy.deepcopy(dict(alternative_base))
+    else:
+        option = {"id": "without_mana_cost", "kind": "alternate", "label": "Cast without paying its mana cost",
+                  "requirements": host._mana_vector({})}
+    from ...rad_counter_model import uses_announced_rad_sweep
+
+    if program is not None and uses_announced_rad_sweep(program.effects):
+        option["x_value_policy"] = "zero"
+    return [option], False
 
 
 def _initial_options(

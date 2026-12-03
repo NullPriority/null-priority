@@ -83,12 +83,9 @@ def _term_predicates(term: str) -> tuple[dict[str, Any], ...] | None:
     if normalized == "permanent":
         return (_query(types_any=_PERMANENT_TYPES),)
     if normalized == "nonland permanent":
-        return (
-            _query(
-                types_any=_PERMANENT_TYPES,
-                excluded_types=("land",),
-            ),
-        )
+        from ..rules.library_selection_capability_shapes import NONLAND_PERMANENT_LIBRARY_QUERY
+
+        return (NONLAND_PERMANENT_LIBRARY_QUERY.to_dict(),)
     if normalized == "colorless":
         return (_query(colorless=True),)
     if normalized in _COLORS:

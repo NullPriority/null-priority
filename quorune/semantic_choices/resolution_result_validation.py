@@ -35,7 +35,12 @@ def validate_resolution_result_children(effect, effects, otherwise, context):
     from .optional_effect import _represented_effect, _represented_targeted_player_discard
 
     from ..cast_origin_replacement import MAIN_PHASE_OPTIONAL_EXILE_VERSION
+    from ..rules.transform_capability_shapes import uses_post_surveil_transform
 
+    if uses_post_surveil_transform(effect):
+        # The closed decoder returned the original symbolic optional child.
+        # Its source-transform owner will rebind before any prompt is offered.
+        return
     if effect.get("schema_version") == MAIN_PHASE_OPTIONAL_EXILE_VERSION:
         for child in (*effects, *otherwise):
             exile = child["effects"][0] if child["op"] == "offer_optional_effect" else child

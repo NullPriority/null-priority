@@ -291,8 +291,10 @@ def dispatch_life_loss_records(
 def player_result_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
     """Bind the committed draw and life results used by a typed program."""
     from .rules.opponent_off_turn_draw import opponent_off_turn_draw_dependencies
+    from .rules.draw_ordinal_stat_set import draw_ordinal_stat_runtime_dependencies
 
     required = (
+        *draw_ordinal_stat_runtime_dependencies(program),
         *first_life_gain_runtime_dependencies(program, subscriptions),
         *first_own_turn_life_loss_runtime_dependencies(program, subscriptions),
         *opponent_off_turn_draw_dependencies(program),

@@ -68,10 +68,12 @@ def random_result_node_capabilities(effects, target_schema, mechanics, cost_sche
     from .die_roll_draw import declared_die_draw_node_capabilities
     from .die_roll_token_count import die_token_count_node_capabilities
 
-    from .rolled_graveyard_reanimation import die_graveyard_reanimation_node_capabilities
+    from .rolled_graveyard_reanimation import (
+        die_graveyard_reanimation_node_capabilities, rolled_creature_counter_node_capabilities,
+    )
 
     for resolver in (coin_node_capabilities, declared_die_draw_node_capabilities, die_token_count_node_capabilities,
-                     die_graveyard_reanimation_node_capabilities):
+                     die_graveyard_reanimation_node_capabilities, rolled_creature_counter_node_capabilities):
         result = resolver(effects, target_schema, mechanics, cost_schema)
         if result is not None:
             return result

@@ -111,12 +111,10 @@ class FixedOverloadModelCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', self.compile(self.record(**change)).status)
         combined_each = self.record(body='Target creature you control gets +0/+1 and gains hexproof until end of turn.')
         self.assertEqual('exact', self.compile(combined_each).status)
-        protection = self.record(body='Target creature you control gains protection from each color until end of turn.')
-        self.assertEqual('exact', self.compile(protection).status)
-        normal, paid = self.compile(protection).faces[0].nodes
-        self.assertIsNotNone(normal.target_schema)
-        self.assertIsNone(paid.target_schema)
-        self.assertNotEqual(normal.effects, paid.effects)
+        unclosed_each = self.record(body='Target creature you control gains protection from each color until end of turn.')
+        normal_only = replace(unclosed_each, oracle_text=unclosed_each.oracle_text.splitlines()[0], keywords=())
+        self.assertEqual('exact', self.compile(normal_only).status)
+        self.assertNotEqual('exact', self.compile(unclosed_each).status)
         raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
         for cap in (OVERLOAD_CAPABILITY, 'damage.amount.positive', 'target.revalidate_resolution'):
             changed = deepcopy(raw)

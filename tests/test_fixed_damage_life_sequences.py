@@ -24,6 +24,49 @@ NAMES=('Lavabelly Sliver','Fear of Lost Teeth','Ill-Gotten Inheritance','Snapdax
     'Boomerang, Blade Flinger','Gastal Thrillseeker','Momo, Rambunctious Rascal','The Wasp, Janet Van Dyne')
 
 
+class HistoricEntryDamageLifeTests(unittest.TestCase):
+    def test_source_or_other_historic_entry_closes_ordinary_damage_life(self):
+        from dataclasses import replace
+
+        from quorune.card_programs import bind_card_program_runtime, compile_card_program
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+        from test_granted_skulk import record
+
+        text = ('Whenever this creature or another nontoken historic permanent you control enters, '
+                'this creature deals 1 damage to each opponent and you gain 1 life.')
+        card = replace(record(text, 'Creature — Scout'), name='Reed Archivist')
+        registry = load_default_capability_registry()
+        options = {'capability_registry': registry, 'capability_profile': 'commander_review'}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual('permanent.enter', node.event)
+        self.assertIsNone(node.target_schema)
+        self.assertEqual(2, len(node.effects))
+        damage, life = node.effects
+        self.assertIn(damage['op'], {'damage_each_opponent', 'damage_fixed_set'})
+        self.assertEqual(1, damage['amount'])
+        self.assertEqual(('life', '$controller', 1), (life['op'], life['player'], life['delta']))
+        program = compile_card_program(_NoRulingsDatabase(), card, trust_level='trusted', **options)
+        binding = bind_card_program_runtime(program, capability_registry=registry, profile='commander_review')
+        self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
+
+    def test_historic_binding_distinguishes_source_controller_and_entrant_kind(self):
+        from quorune.compiler.qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
+
+        text = ('Whenever Reed Archivist or another nontoken historic permanent you control enters, '
+                'Reed Archivist deals 1 damage to each opponent and you gain 1 life.')
+        binding = qualified_public_zone_event_binding_spec(text, card_name='Reed Archivist')
+        direct, other = binding.condition['any']
+        self.assertEqual({'field': 'card', 'op': 'eq', 'value': '$source.ref'}, direct)
+        card, controller, token, membership = other['all']
+        self.assertEqual({'field': 'card', 'op': 'ne', 'value': '$source.ref'}, card)
+        self.assertEqual({'field': 'controller', 'op': 'eq', 'value': '$source.controller'}, controller)
+        self.assertEqual({'field': 'token', 'op': 'eq', 'value': False}, token)
+        self.assertEqual({('types', 'artifact'), ('supertypes', 'legendary'), ('subtypes', 'saga')},
+                         {(clause['field'], clause['value'][0]) for clause in membership['any']})
+
+
 class DamageLifeCompilerTests(unittest.TestCase):
     def test_literal_conjunction_keeps_two_closed_instructions_and_source_pronouns_stay_bound(self):
         reg=load_default_capability_registry()
@@ -211,3 +254,48 @@ class DamageLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class CombatDealerToughnessLifeTests(unittest.TestCase):
+    def test_original_result_reuses_the_exact_untargeted_combat_occurrence(self):
+        from dataclasses import replace
+
+        from quorune.card_programs import compile_card_program
+        from quorune.rules.event_damage_sources import combat_dealer_toughness_condition, combat_dealer_toughness_effect
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+
+        text = ('Whenever a creature you control deals combat damage to a player, '
+                'you gain life equal to the toughness of that creature.')
+        record = replace(records.record(text, 'Enchantment'), name='Reefwarden Standard')
+        registry = load_default_capability_registry()
+        options = {'capability_registry': registry, 'capability_profile': 'commander_review'}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(combat_dealer_toughness_condition(), node.event_condition)
+        self.assertEqual((combat_dealer_toughness_effect(),), node.effects)
+        self.assertIsNone(node.target_schema)
+        program = compile_card_program(_NoRulingsDatabase(), record, trust_level='trusted', **options)
+        binding = bind_card_program_runtime(program, capability_registry=registry, profile='commander_review')
+        self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
+        for altered in (text.replace('combat damage', 'damage'), text.replace('a player', 'a planeswalker')):
+            with self.subTest(altered=altered):
+                self.assertNotEqual('exact', compile_oracle_card(replace(record, oracle_text=altered), **options).status)
+
+    def test_dealer_toughness_is_versioned_and_legacy_damage_wire_is_unchanged(self):
+        from dataclasses import replace
+
+        from quorune.damage_source import DamageSourceSnapshot
+        from quorune.event_damage_source_model import EventDamageSourceInformation
+
+        source = DamageSourceSnapshot('C1', 'reef-body', 'reef-body@1', 'A', 'A', 'battlefield', types=('creature',))
+        legacy = EventDamageSourceInformation('damage.dealt', source, event_id='combat:1', dealt_amount=1, damaged_player='B')
+        raw = legacy.to_dict()
+        self.assertNotIn('dealer_toughness', raw)
+        self.assertEqual(raw, EventDamageSourceInformation.from_dict(raw).to_dict())
+        current = replace(legacy, schema_version=2, dealer_toughness=7)
+        self.assertEqual(current, EventDamageSourceInformation.from_dict(current.to_dict()))
+        for malformed in ({**raw, 'dealer_toughness': 7}, {**raw, 'schema_version': 2},
+                          {**current.to_dict(), 'dealer_toughness': True}, {**current.to_dict(), 'dealt_amount': 0}):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                EventDamageSourceInformation.from_dict(malformed)

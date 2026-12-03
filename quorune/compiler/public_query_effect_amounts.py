@@ -34,7 +34,9 @@ from ..scalar_effect_amount_model import (
 from ..scalar_effect_amount_model import TARGET_HAND_COUNT_MECHANIC,TARGET_HAND_COUNT_CAPABILITY
 from ..multikicker_result_amounts import MULTIKICKER_AMOUNT_MECHANIC, MULTIKICKER_AMOUNT_CAPABILITY
 from ..mana_spent_amounts import MANA_COLOR_AMOUNT_MECHANIC, MANA_COLOR_AMOUNT_CAPABILITY
-from ..cast_event_amounts import CAST_MANA_VALUE_MECHANIC,CAST_MANA_VALUE_CAPABILITY
+from ..cast_event_amounts import (
+    CAST_COLOR_COUNT_CAPABILITY, CAST_COLOR_COUNT_MECHANIC, CAST_MANA_VALUE_CAPABILITY, CAST_MANA_VALUE_MECHANIC,
+)
 from ..mana_value_filter import CAST_SPELL_MANA_VALUE_FILTER_CAPABILITY, CAST_SPELL_MANA_VALUE_FILTER_MECHANIC
 
 
@@ -47,6 +49,7 @@ AMOUNT_MECHANIC_CAPABILITIES = {PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC: (PUBLIC_QUE
                                MULTIKICKER_AMOUNT_MECHANIC:(MULTIKICKER_AMOUNT_CAPABILITY,'casting.multikicker.fixed_mana'),
                                MANA_COLOR_AMOUNT_MECHANIC:(MANA_COLOR_AMOUNT_CAPABILITY,)}
 AMOUNT_MECHANIC_CAPABILITIES[CAST_MANA_VALUE_MECHANIC]=(CAST_MANA_VALUE_CAPABILITY,)
+AMOUNT_MECHANIC_CAPABILITIES[CAST_COLOR_COUNT_MECHANIC] = (CAST_COLOR_COUNT_CAPABILITY,)
 AMOUNT_MECHANIC_CAPABILITIES[CAST_SPELL_MANA_VALUE_FILTER_MECHANIC] = (CAST_SPELL_MANA_VALUE_FILTER_CAPABILITY,)
 from ..activation_paid_characteristic_model import ACTIVATION_PAID_STAT_CAPABILITY, ACTIVATION_PAID_STAT_MECHANIC
 from .effect_template_result import CompiledEffectTemplate
@@ -529,6 +532,44 @@ def public_query_effect_amount_template(
     )
 
 
+def source_entry_union_counter_amount_template(text: str, *, source_name: str):
+    """Put a live, distinct union count on the original entering object."""
+    from ..characteristic_fragments import CharacteristicQuantityScope
+    from ..rules.source_references import source_self_permanent_type
+    from .counter_placement_templates import fixed_counter_placement_effect_template
+
+    match = _COUNTER_FOR_EACH.fullmatch(text.strip())
+    if match is None:
+        return None
+    subject = match["subject"]
+    if (subject.casefold() not in {"it", "him", "her"} and source_self_permanent_type(subject) is None
+            and not SourceReferenceSpec(source_name).matches(subject)):
+        return None
+    quantity = query_characteristic_quantity(
+        match["quantity"], source_name=source_name, definition_extensions=True,
+    )
+    if (quantity is None or quantity.schema_version != 1
+            or quantity.scope is not CharacteristicQuantityScope.CONTROLLER_ZONE
+            or not quantity.exclude_source or quantity.exclude_attached_object
+            or quantity.query is None or not quantity.query.any_of):
+        return None
+    fixed = fixed_counter_placement_effect_template(
+        f"Put two {match['counter']} counters on this permanent.", card_name=source_name,
+    )
+    if fixed is None:
+        return None
+    template_id, effects, target_schema, mechanics = fixed.compiled()
+    effect, = effects
+    amount = PublicQueryAmountSpec(
+        LiveBattlefieldQuantitySpec("source_controller", quantity.query, exclude_source=True),
+        coefficient=_coefficient(match["coefficient"]),
+    )
+    return (
+        template_id, ({**effect, "amount": amount.to_dict()},), target_schema,
+        (PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC, *mechanics),
+    )
+
+
 def contains_public_query_effect_amount(value: Any) -> bool:
     """Return whether nested semantic data contains this scalar descriptor."""
 
@@ -595,7 +636,7 @@ def _fixed_shape_effects(
             for effect in projected
             if effect.get("op") in _CHARACTERISTIC_RESULT_OPERATIONS
         )
-        references = {
+        references = tuple(
             effect.get("card")
             for effect in projected
             if effect.get("op")
@@ -603,11 +644,12 @@ def _fixed_shape_effects(
                 "grant_keyword_until_end_of_turn",
                 *_CHARACTERISTIC_RESULT_OPERATIONS,
             }
-        }
+        )
         if (
             not 1 <= len(projected) <= 3
             or len(modifiers) != 1
-            or len(references) != 1
+            or not references
+            or any(reference != references[0] for reference in references[1:])
             or any(
                 effect.get("op")
                 not in {
@@ -836,7 +878,7 @@ def public_query_amount_shape_context(
     from ..rules.target_hand_count_shapes import target_hand_count_dependencies
     from ..multikicker_result_amounts import multikicker_amount_dependencies
     from ..mana_spent_amounts import mana_color_amount_dependencies
-    from ..cast_event_amounts import cast_mana_value_amount_dependencies
+    from ..cast_event_amounts import cast_color_count_amount_dependencies, cast_mana_value_amount_dependencies
     from ..fixed_token_production import SEQUENTIAL_INVESTIGATE_OPERATION, sequential_investigate_count
     try:
         for effect in effects:
@@ -846,6 +888,7 @@ def public_query_amount_shape_context(
         multikicker_amount_dependencies(effects,mechanics)
         mana_color_amount_dependencies(effects,mechanics)
         cast_mana_value_amount_dependencies(effects,mechanics)
+        cast_color_count_amount_dependencies(effects, mechanics)
     except (TypeError,ValueError):return None
 
     if SCALAR_AMOUNT_MECHANIC in mechanics:

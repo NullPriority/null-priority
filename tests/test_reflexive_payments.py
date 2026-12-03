@@ -28,6 +28,201 @@ INTI_DISCARD = ('Whenever you discard one or more cards, exile the top card of y
     'You may play that card until your next end step.')
 
 
+class GroupedDiscardDamageShapeTests(unittest.TestCase):
+    effect_text = (
+        "Whenever you discard one or more cards, this creature deals that much damage to each opponent."
+    )
+
+    def test_grouped_discard_damage_requires_its_exact_player_and_untargeted_result(self):
+        from dataclasses import replace
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.discard_effect_origin import DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_EVENT
+        from quorune.oracle_ir import generated_programs
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.discarded_card_exile import (
+            discard_batch_damage_effect, discarded_card_exile_runtime_dependencies, read_controller_discard_count,
+        )
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+
+        registry = load_default_capability_registry()
+        card = replace(record(self.effect_text, "Creature — Scout"), name="Quarry Herald")
+        options = {"capability_registry": registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        spell, = generated_programs(_NoRulingsDatabase(), card, trust_level="trusted", **options)
+        self.assertEqual(DISCARD_BATCH_EVENT, spell.event)
+        self.assertEqual((discard_batch_damage_effect(),), tuple(thaw_value(spell.effects)))
+        self.assertIn(DISCARD_BATCH_CAPABILITY, discarded_card_exile_runtime_dependencies(spell))
+        bound = bind_semantic_program_runtime(spell, capability_registry=registry, profile="commander_review")
+        self.assertTrue(bound["strict"], bound)
+        for changes in (
+            {"event": "card.discarded"},
+            {"event_condition": {"field": "previous_controller", "op": "ne", "value": "$source.controller"}},
+            {"target_schema": {"count": 1}},
+            {"effects": [{**discard_batch_damage_effect(), "op": "damage"}]},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                discarded_card_exile_runtime_dependencies(replace(spell, **changes))
+        for invalid in (
+            {"previous_controller": "B"}, {"discard_count": True}, {"discard_count": 0},
+            {"event": "card.discarded"},
+        ):
+            attempt = SimpleNamespace(controller="A", context={
+                "previous_controller": "A", "event": DISCARD_BATCH_EVENT, "discard_count": 2, **invalid,
+            })
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                read_controller_discard_count(attempt)
+
+
+class GroupedDiscardDamageNativeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        folder = Path(cls.temporary.name)
+        raw = folder / "original-grouped-discard.json"
+        rows = (
+            ("Quarry Herald", "Creature — Scout", GroupedDiscardDamageShapeTests.effect_text,
+                {"power": "1", "toughness": "4"}),
+            ("Stilled Ledger", "Instant", "Target player discards two cards.", {}),
+            ("Quiet Archive", "Artifact", "", {}),
+        )
+        raw.write_text(json.dumps({
+            "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+            "source": "Original grouped discard damage and affected player witnesses", "rulings": [],
+            "cards": [dict(oracle_id=f"00000000-aaaa-4000-8000-{233800 + index:012d}", name=name,
+                type_line=kind, oracle_text=rules, mana_cost="{0}", cmc=0, layout="normal",
+                released_at="2026-01-01", legalities={"commander": "legal"}, **extra)
+                for index, (name, kind, rules, extra) in enumerate(rows)],
+        }), encoding="utf-8")
+        db_path = folder / "original-grouped-discard.sqlite3"
+        build_fixture_database(raw, db_path)
+        cls.db = CardDatabase(db_path)
+        cls.addClassCleanup(cls.db.close)
+        registry = load_default_capability_registry()
+        cls.semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(cls.db, cls.semantics, tuple(cls.db.iter_cards()), trust_level="provisional",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+            capability_registry=registry, capability_profile="commander_review")
+
+    def _game(self, scenario, *, own_hand=3):
+        from quorune.engine import CommanderEngine, TURN_STEPS
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.projection import StateProjector
+        from quorune.record import checkpoint_envelope
+        from quorune.session import CommanderSession
+        from quorune.turn_history_model import TurnHistory
+
+        seats = ["A", "B", "C"]
+        state = GameState(game_id="original-grouped-discard-" + scenario,
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in seats}, cards={}, deck_names={},
+            commander_oracle_ids={}, turn_order=seats, current_turn=TurnEntry("group-turn", "A", False),
+            last_normal_turn_player="A", turn_sequence=1, turn_history=TurnHistory(turn_sequence=1),
+            started=True, active_player="A", phase="precombat_main", step="main",
+            phase_index=TURN_STEPS.index(("precombat_main", "main")))
+        engine = CommanderEngine(self.db, state, self.semantics)
+
+        def add(name, ref, seat, zone):
+            row = self.db.lookup(name, fuzzy=False)
+            card = CardInstance(object_id=ref + "-physical", ref=ref, oracle_id=row.oracle_id,
+                printed_name=row.name, owner=seat, controller=seat, zone=zone,
+                zone_timestamp=engine._next_zone_timestamp(), known_to=seats[:] if zone == "battlefield" else [seat])
+            state.cards[card.object_id] = card
+            state.players[seat].zones[zone].append(card.object_id)
+            return card
+
+        observer = add("Quarry Herald", "observer", "A", "battlefield")
+        for i in range(2):
+            add("Stilled Ledger", f"discard-spell-{i}", "C", "hand")
+        for seat, size in (("A", own_hand), ("B", 3)):
+            for i in range(size):
+                add("Quiet Archive", f"hand-{seat}-{i}", seat, "hand")
+        engine._grant_priority("A")
+        engine.pump()
+        return CommanderSession(self.db, engine, StateProjector(self.db, state),
+                                initial_checkpoint=checkpoint_envelope(state)), observer
+
+    def _act(self, game, seat, **command):
+        result = game.act(f"pilot:{seat}", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def _until(self, game, condition):
+        for _ in range(24):
+            pending = game.state.pending_decision
+            if condition(pending):
+                return pending
+            self.assertEqual("priority", pending.kind, pending.kind)
+            self._act(game, pending.actors[0], action_id="pass")
+        self.fail("The original discard did not reach its expected boundary")
+
+    def _discard(self, game, target, index, count, *, reject_foreign=False):
+        self._until(game, lambda pending: pending.actors == ["C"])
+        self._act(game, "C", action_id=f"cast:discard-spell-{index}", targets=[target], pay="auto")
+        origin = game.state.stack[-1].ref
+        pending = self._until(game, lambda decision: decision.kind != "priority"
+                              or not any(row.ref == origin for row in game.state.stack))
+        if pending.kind != "priority":
+            self.assertEqual([target], pending.actors)
+            command = {"action_id": "choose", "cards": [f"hand-{target}-{i}" for i in range(count)]}
+            if reject_foreign:
+                before = authoritative_state_hash(game.state)
+                rejected = game.act("pilot:C", command)
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+            self._act(game, target, **command)
+        self.assertEqual(count, len(game.state.players[target].zones["graveyard"]))
+
+    def _assert_life(self, game, count):
+        self.assertEqual([40, 40-count, 40-count], [game.state.players[seat].life for seat in "ABC"])
+
+    def _replay(self, game, name):
+        from quorune.record import replay_record
+
+        location = Path(self.temporary.name) / name
+        game.save(location)
+        result = replay_record(location, self.db, verify=True)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(authoritative_state_hash(game.state), result["final_state_hash"])
+
+    def test_grouped_discard_damage_counts_actual_card_departures_rejects_other_player_and_replays(self):
+        from quorune.discard_effect_origin import DISCARD_BATCH_EVENT
+
+        for requested, actual in ((3, 2), (1, 1)):
+            with self.subTest(cards_in_hand=requested):
+                game, observer = self._game(f"committed-{actual}", own_hand=requested)
+                self._discard(game, "A", 0, actual, reject_foreign=True)
+                trigger, = (item for item in game.state.stack if item.source_object_id == observer.object_id)
+                self.assertEqual((DISCARD_BATCH_EVENT, "A", actual),
+                                 (trigger.context["event"], trigger.context["previous_controller"],
+                                  trigger.context["discard_count"]))
+                self.assertNotIn("hand-A-", json.dumps(trigger.context))
+                self._replay(game, f"queued-{actual}")
+                self._until(game, lambda pending: not game.state.stack)
+                self._assert_life(game, actual)
+                self._discard(game, "B", 1, 2)
+                self._until(game, lambda pending: not game.state.stack)
+                self._assert_life(game, actual)
+                self._replay(game, f"completed-{actual}")
+
+    def test_grouped_discard_damage_native_witness_kills_wrong_committed_amount(self):
+        from unittest.mock import patch
+
+        game, _ = self._game("wrong-amount")
+        self._discard(game, "A", 0, 2)
+        with patch("quorune.rules.discarded_card_exile.read_controller_discard_count", return_value=1) as mutant:
+            self._until(game, lambda pending: not game.state.stack)
+        self.assertTrue(mutant.called)
+        self._assert_life(game, 1)
+        with self.assertRaises(AssertionError):
+            self._assert_life(game, 2)
+
+
 class ReflexivePaymentCompilerTests(unittest.TestCase):
     def test_inti_binds_the_paid_attack_and_grouped_discard_to_independent_authority(self):
         from copy import deepcopy
@@ -61,8 +256,7 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reflexive_payment_runtime_dependencies(attack_program)
         impulse_program = SimpleNamespace(event=impulse.event, event_condition=impulse.event_condition,
-            active_zone='battlefield', target_schema=None, cost_schema=None, handlers=(), effects=impulse.effects,
-            coverage=impulse.mechanics)
+            active_zone='battlefield', target_schema=None, cost_schema=None, handlers=(), effects=impulse.effects)
         self.assertEqual((DISCARD_BATCH_CAPABILITY,), discarded_card_exile_runtime_dependencies(impulse_program))
         impulse_program.effects = ({**impulse.effects[0], 'count': True},)
         with self.assertRaises(ValueError):

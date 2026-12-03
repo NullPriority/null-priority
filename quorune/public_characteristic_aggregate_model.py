@@ -8,6 +8,9 @@ from typing import Any,Mapping
 from .object_predicate import ObjectQuerySpec
 
 
+OTHER_CREATURE_MAXIMUM_VERSION = 5
+OTHER_CREATURE_MAXIMUM_CAPABILITY = "quantity_expression.other_controlled_creature_maximum_stat"
+
 PUBLIC_STAT_AGGREGATE_CAPABILITY='quantity_expression.public_characteristic_aggregate'
 DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY = 'quantity_expression.distinct_public_characteristic_count'
 OTHER_PERMANENT_MANA_VALUE_SUM_CAPABILITY = "quantity_expression.other_controlled_permanent_mana_value_sum"
@@ -47,6 +50,13 @@ class PublicCharacteristicAggregateSpec:
             return
         if self.minimum_value is not None:
             raise ValueError("This public stat aggregate does not support a minimum value")
+        if type(self.schema_version) is int and self.schema_version == OTHER_CREATURE_MAXIMUM_VERSION:
+            if (self.characteristic not in {"power", "toughness"}
+                    or (self.reduction, self.controller_relation, self.query) != (
+                        "maximum", "source_controller", CONTROLLED_CREATURES_POWER_QUERY,
+                    )):
+                raise ValueError("Other creature maximum requires the exact controlled battlefield creature set")
+            return
         if type(self.schema_version) is int and self.schema_version == 3:
             if (self.characteristic, self.reduction, self.controller_relation, self.query) != (
                 "mana_value", "sum", "source_controller", ObjectQuerySpec(zones=("battlefield",)),
@@ -73,7 +83,13 @@ class PublicCharacteristicAggregateSpec:
             raise ValueError('Public stat aggregates require a fixed public battlefield query')
 
     @property
+    def excludes_source(self) -> bool:
+        return self.schema_version in {3, OTHER_CREATURE_MAXIMUM_VERSION}
+
+    @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.schema_version == OTHER_CREATURE_MAXIMUM_VERSION:
+            return (PUBLIC_STAT_AGGREGATE_CAPABILITY, OTHER_CREATURE_MAXIMUM_CAPABILITY)
         if self.schema_version == 4:
             return (PUBLIC_STAT_AGGREGATE_CAPABILITY, CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY)
         if self.schema_version == 3:

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from test_qualified_zone_event_queries import query_record
 import test_qualified_attack_subjects as native
 from quorune.attack_batch_model import (QualifiedAttackBatchSpec,ATTACK_BATCH_CONDITION,
@@ -23,6 +24,144 @@ from quorune.rules.attack_batches import qualified_attack_match_count,attack_bat
 from quorune.rules.qualified_attacks import attack_characteristic_context
 from quorune.object_query import ObjectQueryResult
 from scripts.build_test_database import build_fixture_database
+
+
+_THRESHOLD_TEST_FRONT = "Mooring Relay"
+_THRESHOLD_TEST_BACK = "The Open Basin"
+_THRESHOLD_TEST_CARD = _THRESHOLD_TEST_FRONT + " // " + _THRESHOLD_TEST_BACK
+_THRESHOLD_TEST_BOUNCE = "Recoil the Rigging"
+_THRESHOLD_TEST_TRIGGER = "When you attack with three or more creatures, transform Mooring Relay."
+
+
+def _threshold_transform_record(trigger=_THRESHOLD_TEST_TRIGGER):
+    from test_bound_effect_programs import record
+
+    rules = f"Flash\n{trigger}"
+    return replace(
+        record(rules, "Artifact"), name=_THRESHOLD_TEST_CARD,
+        oracle_id="00000000-0000-4000-8000-000000325501", mana_cost="{0}", mana_value=0,
+        layout="transform", faces=(
+            {"name": _THRESHOLD_TEST_FRONT, "type_line": "Artifact", "mana_cost": "{0}",
+             "oracle_text": rules, "colors": [], "keywords": ["Flash"]},
+            {"name": _THRESHOLD_TEST_BACK, "type_line": "Land", "mana_cost": "",
+             "oracle_text": "{T}: Add {C}.", "colors": []},
+        ),
+    )
+
+
+class ControllerAttackTransformTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_test_database import _card_payload
+        from test_bound_effect_programs import record
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        path = folder / "controller-attack-transform.sqlite3"
+        source = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        selected = {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}
+        rows = [row for row in source["cards"] if row["name"] in selected]
+        bounce = replace(record("Return target artifact to its owner's hand.", "Instant"),
+                         name=_THRESHOLD_TEST_BOUNCE, oracle_id="00000000-0000-4000-8000-000000325502",
+                         mana_cost="{0}", mana_value=0)
+        rows.extend(_card_payload(row) for row in (_threshold_transform_record(), bounce))
+        fixture = folder / "controller-attack-transform.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": rows}), encoding="utf-8")
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Declaration threshold transform", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def test_controller_threshold_alias_compiles_the_same_closed_declaration_as_existing_wording(self):
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        kept = []
+        for body in (_THRESHOLD_TEST_TRIGGER, _THRESHOLD_TEST_TRIGGER.replace("When", "Whenever", 1)):
+            ir = compile_oracle_card(_threshold_transform_record(body), **args)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = (node for node in ir.faces[0].nodes if node.kind == "triggered_ability")
+            self.assertEqual("creature.attacks", node.event)
+            self.assertEqual({"all": [
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "attacker_count", "op": "gte", "value": 3},
+            ]}, node.event_condition)
+            self.assertTrue({"one_or_more_event_batch", "source_transform_count_snapshot",
+                             "current_ability_fragment_required"} <= set(node.runtime_coverage))
+            self.assertEqual(({"op": "transform", "card": "$source.zone_object",
+                               "expected_transform_count": "$source.transform_count"},), node.effects)
+            kept.append(node.capability_dependencies)
+        self.assertEqual(*kept)
+        for old, new in (("three", "two"), ("you attack", "an opponent attacks"),
+                         ("transform Mooring Relay", "draw a card"),
+                         ("transform Mooring Relay", "transform target artifact")):
+            with self.subTest(new=new):
+                ir = compile_oracle_card(_threshold_transform_record(_THRESHOLD_TEST_TRIGGER.replace(old, new)), **args)
+                self.assertNotEqual("exact", ir.status)
+
+    def declare(self, game, attackers):
+        self.attack(game, [(body, seat) for body, seat in zip(attackers, "BCD", strict=False)])
+
+    def scene(self, seed, *, observer="A", count=3, bounce=False):
+        game = self.session(seed)
+        source = self.add(game.engine, _THRESHOLD_TEST_CARD, seat=observer)
+        bodies = [self.add(game.engine, "Generic Bound Body", ref=f"threshold-attacker-{i}") for i in range(count)]
+        for body in bodies:
+            body.acquired_control_turn_count = -1
+        response = self.add(game.engine, _THRESHOLD_TEST_BOUNCE, seat="B", zone="hand") if bounce else None
+        self.assert_closed(game, source)
+        if response is not None:
+            self.assert_closed(game, response)
+        self.prepare(game)
+        self.checkpoint(game)
+        return game, source, bodies, response
+
+    def test_three_declared_across_defenders_queue_once_for_controller_and_replay(self):
+        for index, (observer, count, queued) in enumerate((("A", 2, 0), ("B", 3, 0), ("A", 3, 1))):
+            with self.subTest(observer=observer, count=count):
+                game, source, bodies, _ = self.scene(325510 + index, observer=observer, count=count)
+                self.declare(game, bodies)
+                self.assertEqual(queued, self.trigger_count(game, source))
+                if queued:
+                    item, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+                    self.assertEqual(("A", 3, 0, source.logical_object_id),
+                        (item.controller, item.context["attacker_count"], item.context["source_transform_count"],
+                         item.context["source_logical_object_id"]))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertEqual(queued, current.transform_count)
+                if queued:
+                    self.assertEqual(_THRESHOLD_TEST_BACK, current.active_face)
+                self.replay(game, load=True)
+
+    def test_old_declaration_does_not_transform_the_returned_source_incarnation(self):
+        game, source, bodies, bounce = self.scene(325520, bounce=True)
+        self.declare(game, bodies)
+        original, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+        starting_identity = game.state.cards[source.object_id].logical_object_id
+        self.assertEqual(starting_identity, original.context["source_logical_object_id"])
+        self.cast(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        in_hand = game.state.cards[source.object_id]
+        self.assertEqual("hand", in_hand.zone)
+        self.cast(game, "A", in_hand)
+        self.resolve_top(game)
+        returned = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", returned.zone)
+        self.assertNotEqual(starting_identity, returned.logical_object_id)
+        self.assertEqual(1, self.trigger_count(game, source))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        self.assertEqual(0, current.transform_count)
+        self.assertNotEqual(_THRESHOLD_TEST_BACK, current.active_face)
+        self.replay(game, load=True)
 
 
 class QualifiedAttackBatchCompilerTests(unittest.TestCase):

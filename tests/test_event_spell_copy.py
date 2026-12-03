@@ -2278,3 +2278,214 @@ class ActiveTurnSecondActionNativeTests(InheritedNativeFixture, unittest.TestCas
                               capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
             self.assertFalse(bind_semantic_program_runtime(missing, capability_registry=self.registry,
                                                           profile="commander_review")["strict"])
+
+
+class OpponentOffTurnCastTokenTests(InheritedNativeFixture, unittest.TestCase):
+    register_fixture_cards_on_add = False
+    profile = "commander_review"
+    capability = "trigger.condition.opponent_off_turn_cast"
+    captain = "Saffron Watch Steward"
+    land = "Saffron Steps"
+    observer = "Saffron Relay"
+    calm = "Saffron Moment"
+    counterfoil = "Saffron Double"
+    custody = "Saffron Custody"
+    removal = "Saffron Unthreading"
+    hidden = "Saffron Sealed Letter"
+    observer_rules = (
+        "Creatures you control get +1/+2.\n"
+        "Whenever an opponent casts a spell, if that player isn't the active player, "
+        "create a 1/2 blue Crab creature token."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = (
+            (cls.captain, "Legendary Creature — Advisor", "{1}", "", "1", "4"),
+            (cls.land, "Basic Land — Plains", "", "", None, None),
+            (cls.observer, "Enchantment", "{1}", cls.observer_rules, None, None),
+            (cls.calm, "Instant", "{1}", "You gain 1 life.", None, None),
+            (cls.counterfoil, "Instant", "{1}", "Copy target instant or sorcery spell. You may choose new targets for the copy.", None, None),
+            (cls.custody, "Instant", "{1}", "", None, None),
+            (cls.removal, "Instant", "{1}", "", None, None),
+            (cls.hidden, "Instant", "{1}", "", None, None),
+        )
+        cards = [{
+            "oracle_id": f"3ddabc29-6a75-43d5-a2a9-409dc58ec5f{index}",
+            "name": name, "type_line": kind, "mana_cost": cost, "oracle_text": text,
+            "cmc": 1 if cost else 0, "layout": "normal", "colors": [],
+            "color_identity": ["W"], "legalities": {"commander": "legal"},
+            **({"power": power, "toughness": toughness} if power is not None else {}),
+        } for index, (name, kind, cost, text, power, toughness) in enumerate(original)]
+        location = folder / "saffron-off-turn.json"
+        location.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        database = folder / "saffron-off-turn.sqlite3"
+        build_fixture_database(location, database)
+        cls.db = CardDatabase(database)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        if not any(row["id"] == cls.capability for row in raw["capabilities"]):
+            donor = next(row for row in raw["capabilities"] if row["id"] == "trigger.event.normalized_spell_cast")
+            raw["capabilities"].append({**donor, "id": cls.capability})
+        cls.registry = CapabilityRegistry(raw)
+        cls.registry.mark_evidence_verified("0" * 64)
+        cls.deck = DeckDefinition("Synthetic Saffron Watch", [
+            DeckEntry(cls.captain, 1, "commander"), DeckEntry(cls.land, 30),
+        ], [cls.captain])
+
+    def _program(self, game=None):
+        from test_controller_creature_keyword_absence import register_card
+
+        checked, semantics = register_card(self.db, self.registry, self.observer)
+        self.assertTrue(checked["strict_capability_ready"], checked["blockers"])
+        card = self.db.lookup(self.observer, fuzzy=False)
+        programs = semantics.programs_for_oracle(card.oracle_id)
+        trigger, = [p for p in programs if self.capability in p.capability_dependencies]
+        if game is not None:
+            for program in programs:
+                game.engine.semantics.put(program)
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        return trigger
+
+    def _ordinary_replies(self, game):
+        from quorune.semantics import SemanticProgram
+
+        for name, effects in (
+            (self.custody, [{"op": "gain_control", "card": "$target.0", "controller": "$controller",
+                             "duration": "until_end_of_turn", "source": "$source"}]),
+            (self.removal, [{"op": "destroy", "card": "$target.0"}]),
+        ):
+            row = self.db.lookup(name, fuzzy=False)
+            game.engine.semantics.put(SemanticProgram(
+                key=f"{row.oracle_id}:spell:front", label=f"Synthetic {name}",
+                oracle_id=row.oracle_id, ability_id="spell:front", effects=effects,
+                target_schema={"zones": ["battlefield"], "categories": ["permanent"], "count": 1},
+            ))
+
+    def _active(self, game, seat):
+        game.state.current_turn = replace(game.state.current_turn, player=seat)
+        game.state.last_normal_turn_player = seat
+        for player in "ABC":
+            game.state.players[player].mana_pool["C"] = 2
+        self.prepare(game, active=seat, actor=seat)
+
+    def _pending(self, game, program):
+        return [item for item in game.state.stack if item.semantic_key == program.key]
+
+    def _tokens(self, game):
+        return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+
+    def test_off_turn_cast_uses_sealed_caster_and_held_trigger_controller(self):
+        from quorune.rules import opponent_off_turn_cast as clock
+
+        for index, name in enumerate((self.custody, self.removal)):
+            with self.subTest(reply=name):
+                game = self.session(33472601 + index)
+                source = self.add(game.engine, self.observer)
+                pending_cast = self.add(game.engine, self.calm, seat="B", zone="hand")
+                reply = self.add(game.engine, name, seat="C", zone="hand")
+                hidden = self.add(game.engine, self.hidden, seat="D", zone="hand")
+                trigger = self._program(game)
+                self._ordinary_replies(game)
+                self._active(game, "C")
+                self.checkpoint(game)
+                self.cast(game, "B", pending_cast)
+                item, = self._pending(game, trigger)
+                self.assertEqual(("A", "B", "C"), (item.controller, item.context["controller"],
+                                                   item.context["active_player"]))
+                self.assertFalse(item.targets)
+                self.cast(game, "C", reply, [source.ref])
+                self.resolve_top(game)
+                current = game.state.cards[source.object_id]
+                self.assertEqual(("battlefield", "C") if name == self.custody else ("graveyard", "A"),
+                                 (current.zone, current.controller))
+                live, = self._pending(game, trigger)
+                self.assertEqual(("A", item.ref), (live.controller, live.ref))
+                for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+                    packet = json.dumps(game.packet(viewer, full=True))
+                    self.assertTrue(hidden.ref not in packet and hidden.printed_name not in packet)
+
+                if index == 0:
+                    mutant = self.replay(game, load=True)
+                    with patch.object(clock, "recheck_off_turn_cast", return_value=False):
+                        self.resolve_top(mutant)
+                    self.assertFalse(self._tokens(mutant))
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                created, = self._tokens(game)
+                self.assertEqual(("A", "A"), (created.owner, created.controller))
+                facts = game.engine._effective_card_data(created)
+                self.assertEqual(("Creature — Crab", ["U"]), (facts["type_line"], facts["colors"]))
+                self.assertEqual((1, 2), tuple(game.engine._numeric_stat(created.object_id, stat)
+                                               for stat in ("power", "toughness")))
+                self.assertIsNone(self.resolve(game))
+                self.replay(game, load=True)
+
+    def test_own_turn_controller_and_uncast_copy_do_not_trigger(self):
+        game = self.session(33472603)
+        self.add(game.engine, self.observer)
+        b_spell = self.add(game.engine, self.calm, seat="B", zone="hand", ref="saffron-b-own-turn")
+        a_spell = self.add(game.engine, self.calm, zone="hand", ref="saffron-a-source-controller")
+        response = self.add(game.engine, self.counterfoil, seat="C", zone="hand")
+        trigger = self._program(game)
+        self.assert_closed(game, response)
+        self._active(game, "B")
+        self.checkpoint(game)
+
+        self.cast(game, "B", b_spell)
+        self.assertFalse(self._pending(game, trigger))
+        original, = game.state.stack
+        self.cast(game, "A", a_spell)
+        self.assertFalse(self._pending(game, trigger))
+        self.resolve_top(game)
+        self.assertFalse(self._tokens(game))
+        self.cast(game, "C", response, [original.ref])
+        observed, = self._pending(game, trigger)
+        self.assertEqual(("C", "B"), (observed.context["controller"], observed.context["active_player"]))
+        self.resolve_top(game)
+        self.assertEqual(1, len(self._tokens(game)))
+        self.resolve_top(game)
+        copied, = [row for row in game.state.stack if row.kind == "spell_copy"]
+        self.assertEqual("C", copied.controller)
+        self.assertFalse(self._pending(game, trigger))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, len(self._tokens(game)))
+        self.replay(game, load=True)
+
+    def test_clock_scope_rejects_missing_malformed_and_changed_turn_facts(self):
+        from quorune.rules import opponent_off_turn_cast as clock
+        from quorune.rules.spell_cast_events import SpellCastEvent
+
+        game = self.session(33472604)
+        self.add(game.engine, self.observer)
+        spell = self.add(game.engine, self.calm, seat="B", zone="hand")
+        trigger = self._program(game)
+        self._active(game, "C")
+        self.checkpoint(game)
+        with patch.object(clock, "committed_off_turn_cast_holds",
+                          wraps=clock.committed_off_turn_cast_holds) as committed:
+            self.cast(game, "B", spell)
+        item, = self._pending(game, trigger)
+        checked, = committed.call_args_list
+        context = dict(checked.args[1])
+        self.assertTrue(clock.committed_off_turn_cast_holds(game.state, context))
+        self.assertTrue(clock.recheck_off_turn_cast(game.state, trigger, item.context))
+        changed_clock = replace(game.state, active_player="B")
+        self.assertFalse(clock.recheck_off_turn_cast(changed_clock, trigger, item.context))
+
+        sealed = SpellCastEvent.from_context(context)
+        legacy = SpellCastEvent(
+            card_ref=sealed.card_ref, object_id=sealed.object_id, logical_object_id=sealed.logical_object_id,
+            controller=sealed.controller, origin=sealed.origin, stack_ref=sealed.stack_ref,
+            types=sealed.types, subtypes=sealed.subtypes, supertypes=sealed.supertypes, colors=sealed.colors,
+            schema_version=2,
+        ).to_context()
+        invalid = (legacy, {key: value for key, value in context.items() if key != "active_player"},
+                   {**context, "schema_version": True}, {**context, "active_player": "A"},
+                   {**context, "player": "A"})
+        for changed in invalid:
+            with self.subTest(schema_version=changed.get("schema_version"), active=changed.get("active_player")):
+                self.assertFalse(clock.committed_off_turn_cast_holds(game.state, changed))

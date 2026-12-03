@@ -4,9 +4,18 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from ..stack_spell_copy_model import FixedStackSpellCopySpec, PermanentSpellCopySpec
+from ..stack_target_change_model import stack_retarget_then_copy_effects
 
 
 def fixed_stack_spell_copy_template(text):
+    if re.fullmatch(
+        r"You may choose new targets for target instant or sorcery spell\. "
+        r"Then copy that spell\. You may choose new targets for (?:the|that) copy\.",
+        " ".join(text.split()), re.I,
+    ):
+        copy = FixedStackSpellCopySpec()
+        return ("fixed-stack-retarget-then-copy-v1", stack_retarget_then_copy_effects(),
+                copy.target_schema, copy.mechanics)
     if re.fullmatch(
         r"Copy target creature spell you control, except it isn't legendary if the spell is legendary\."
         r"(?: \(A copy of a creature spell becomes a token\.\))?", text.strip(), re.I,

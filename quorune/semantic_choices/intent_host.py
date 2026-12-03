@@ -34,7 +34,7 @@ from ..counter_removal import (
     AllPermanentCountersThenTokenExileIntent,
     commit_all_counter_removal_effect,
     commit_counter_removal_effect,
-    AllCounterRemovalResult,
+    AllCounterRemovalResult, RemoveSourceChargeForManaIntent,
     CounterRemoval,
     CounterRemovalError,
     CounterRemovalResult,
@@ -1126,7 +1126,7 @@ class SemanticChoiceIntentHostMixin:
     def remove_all_counters_intent(
         self,
         intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent,
-    ) -> AllCounterRemovalResult | tuple[AllCounterRemovalResult, ...]:
+    ) -> AllCounterRemovalResult | tuple[AllCounterRemovalResult, ...] | int:
         if isinstance(intent, AllPermanentCountersThenTokenExileIntent):
             from ..counter_removal import commit_all_permanent_counter_removals
 
@@ -1157,14 +1157,15 @@ class SemanticChoiceIntentHostMixin:
                     self,
                     object_id=card.object_id,
                     expected_zone="battlefield",
-                    expected_logical_object_id=card.logical_object_id,
+                    expected_logical_object_id=(intent.source_incarnation
+                        if isinstance(intent, RemoveSourceChargeForManaIntent) else card.logical_object_id),
                     counter_name=intent.counter_name,
                 ),
             )
         except CounterRemovalError as exc:
             raise GameRuleError(str(exc)) from exc
         self._record_all_removed_counters(result, card, actor=intent.actor, source_ref=intent.source_ref)
-        return result
+        return intent.committed_amount(result) if isinstance(intent, RemoveSourceChargeForManaIntent) else result
 
     def _record_all_removed_counters(self, result, card, *, actor, source_ref):
         removed = dict(result.removed)
@@ -1198,8 +1199,10 @@ class SemanticChoiceIntentHostMixin:
                 reason=intent.reason,
                 source_ref=intent.source_ref,
                 paired_loyalty_source=intent.paired_loyalty_source,
+                paired_loyalty_include_source=intent.paired_loyalty_include_source,
                 source_and_subtype_identity=intent.source_and_subtype_identity,
                 declared_attack_members=intent.declared_attack_members,
+                toughness_source=intent.toughness_source,
                 replacement_selections=tuple(
                     thaw_value(value)
                     for value in intent.replacement_selections

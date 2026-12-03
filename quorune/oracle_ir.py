@@ -9,6 +9,7 @@ import re
 from functools import partial
 from typing import Any, Iterable, Mapping, Sequence
 
+from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .attachment_references import AttachmentReferenceKind
 from .aura import keyword_target_schema
 from .carddb import CardDatabase, CardRecord
@@ -177,7 +178,7 @@ from .util import stable_json
 
 
 ORACLE_IR_SCHEMA_VERSION = 1
-ORACLE_COMPILER_VERSION = "oracle-ir-v1244"
+ORACLE_COMPILER_VERSION = "oracle-ir-v1253"
 ORACLE_OPERATIONS = {"parse", "explain", "residuals", "coverage"}
 _TRIGGER_PREFIX = re.compile(
     r"^(when|whenever|at the beginning of|at end of combat)\b",
@@ -851,6 +852,8 @@ def _trigger_node(
         if diagnostic_binding is not None:
             event = diagnostic_binding.event.value
             event_condition = diagnostic_binding.event_condition
+    from .targeted_graveyard_cast_model import SELF_ENTRY_INSTANT_CAST_TEMPLATE
+
     diagnostic_body = trigger.group("body") if trigger is not None else diagnostic_binding.body if diagnostic_binding is not None else ""
     event_known = (recognized or diagnostic_binding is not None) and not re.match(r"or\b", diagnostic_body, re.IGNORECASE)
     dependencies = (
@@ -919,7 +922,10 @@ def _trigger_node(
         effects=effects,
         target_schema=target_schema,
         event_condition=event_condition,
-        runtime_coverage=source_entry_cast_runtime_coverage(event_condition),
+        runtime_coverage=(
+            *source_entry_cast_runtime_coverage(event_condition),
+            *((CURRENT_ABILITY_FRAGMENT_COVERAGE,) if template == SELF_ENTRY_INSTANT_CAST_TEMPLATE else ()),
+        ),
         mechanics=dependencies,
         residual_ids=residual_ids,
         capability_dependencies=gate.capabilities,
@@ -1038,6 +1044,7 @@ def _activated_or_fixed_event_trigger_node(
     if triggered_mana is not None:
         return triggered_mana
     from .compiler.room_bindings import own_door_binding
+    source_types, source_subtypes, _ = type_parts(type_line)
     return fixed_typed_or_controlled_spell_counter_trigger_node(
         node_id=node_id, line=line, material_line=trigger_ability_word_material_line(material_line), span=span,
         card_name=card_name, trusted_mechanics=trusted_mechanics,
@@ -1045,6 +1052,7 @@ def _activated_or_fixed_event_trigger_node(
         capability_profile=capability_profile, residuals=residuals,
         effect_template=trigger_effect_template or effect_template,
         binding=own_door_binding(material_line, room_door_face),
+        printed_source_is_aura="enchantment" in source_types and "aura" in source_subtypes,
     )
 
 
@@ -1125,6 +1133,8 @@ def _prepare_face_source(record, face_id, type_line, oracle_text, *, check_besto
         compile_inner = partial(compile_inner, room_door_face=face_id)
     rows, station_context, cipher_context = spell_lifecycle_context_owner.contextual_source_rows(record, rows)
     compile_inner = entry_x_typed_event_compiler(record, cast_x_half_life_draw_trigger_compiler(record, compile_inner))
+    from .compiler.announced_permanent_reveal_templates import self_cast_reveal_trigger_compiler
+    compile_inner = self_cast_reveal_trigger_compiler(record, compile_inner)
     bestow_grant_context = check_bestow and face_has_fixed_bestow(rows)
     class_context = _class_context.parse_class_context(layout=record.layout, type_line=type_line, material_rows=rows)
     return (rows, leveler_context, station_context, cipher_context, compile_inner,
@@ -1307,6 +1317,9 @@ def _compile_face(
             card_name=face_name or record.name,
         )
         if spell and template is not None:
+            from .rules.search_shuffle_discard_damage import TEMPLATE as SEARCH_DISCARD_TEMPLATE
+            from .opponent_library_top_model import BOUNDED_OPPONENT_TOP_PLAY_TEMPLATE
+
             dependency_gate = _dependency_gate(
                 mechanics=mechanics,
                 effects=effects,
@@ -1341,7 +1354,7 @@ def _compile_face(
                     span=span,
                     active_zone="stack",
                     event="resolve",
-                    lowerable=True,
+                    lowerable=not missing or template not in {SEARCH_DISCARD_TEMPLATE, BOUNDED_OPPONENT_TOP_PLAY_TEMPLATE},
                     exact=not missing,
                     template_id=template,
                     effects=effects,

@@ -21,6 +21,8 @@ from .death_controller_opponents import (
 from ..fractional_quantity_model import HALF_LIFE_CAPABILITY,HALF_LIFE_MECHANIC
 from collections.abc import Mapping
 
+from ..replacement.immutable import thaw_value
+
 from ..scalar_effect_amount_model import (
     SCALAR_AMOUNT_CAPABILITY,
     SCALAR_AMOUNT_KIND,
@@ -116,6 +118,156 @@ def require_opponent_creature_entry_loss_choice(host, item, actor, effect):
             raise ValueError("Optional entry life loss lost its resolving controller or original affected player")
     except (KeyError, TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
+
+
+ENTRY_CONTROLLER_TOKEN_CAPABILITY = "token.creation.committed_entry_controller"
+ENTRY_CONTROLLER_TOKEN_FIELD = "committed_entry_token_receiver"
+ENTRY_CONTROLLER_TOKEN_RECEIPT = "committed_entry_token_receipt"
+NONTOKEN_CREATURE_ENTRY_CONDITION = FrozenMap({"field": "token", "op": "eq", "value": False})
+
+
+def entry_controller_token_node_capabilities(effects, target_schema, mechanic_ids):
+    from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+    if target_schema is not None or len(effects) != 1:
+        return ()
+    effect, = effects
+    fields = {"op", "controller", "name", "quantity", "characteristics", ENTRY_CONTROLLER_TOKEN_FIELD}
+    if (set(effect) != fields or effect.get("op") != "create_token"
+            or effect.get("controller") != "$context.controller"
+            or type(effect.get(ENTRY_CONTROLLER_TOKEN_FIELD)) is not int
+            or effect[ENTRY_CONTROLLER_TOKEN_FIELD] != 1):
+        return ()
+    ordinary = {key: value for key, value in effect.items() if key != ENTRY_CONTROLLER_TOKEN_FIELD}
+    ordinary["controller"] = "$controller"
+    owned = fixed_token_creation_node_capabilities(
+        effects=(ordinary,), target_schema=None, mechanic_ids=mechanic_ids,
+    )
+    if "token.creation.fixed_definition" not in owned:
+        return ()
+    return (*owned, ENTRY_CONTROLLER_TOKEN_CAPABILITY, "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap", "trigger.effect.fixed_event")
+
+
+def entry_controller_token_source_condition():
+    from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD
+    from .trigger_source_information import untapped_damage_source_condition
+
+    return {
+        "all": [
+            dict(NONTOKEN_CREATURE_ENTRY_CONDITION),
+            {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy", "value": True,
+             "condition": untapped_damage_source_condition().to_dict()},
+        ],
+    }
+
+
+def entry_controller_token_source_is_guarded(program):
+    from ..replacement.immutable import immutable_fingerprint
+
+    return (ENTRY_CONTROLLER_TOKEN_CAPABILITY in program.capability_dependencies
+            and immutable_fingerprint(program.event_condition)
+            == immutable_fingerprint(entry_controller_token_source_condition()))
+
+
+def recheck_entry_controller_token_source(host, context, *, controller, source_object_id):
+    from .trigger_source_information import recheck_original_source_tap
+
+    original = context.get("intervening_condition_controller")
+    copied_from = context.get("copied_from_stack")
+    if (type(original) is not str or original not in host.state.players
+            or original != controller and (type(copied_from) is not str or not copied_from)):
+        raise ValueError("Entry-controller tokens lost the original condition controller")
+    return recheck_original_source_tap(
+        host, context, event="creature.enter", controller=original, source_object_id=source_object_id,
+        expected_tapped=False,
+    )
+
+
+def entry_controller_token_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_COVERAGE
+    from .effect_shape_walkers import contains_nested_key
+    from ..replacement.immutable import immutable_fingerprint
+
+    if (not contains_nested_key((program.effects, program.handlers), ENTRY_CONTROLLER_TOKEN_FIELD)
+            and ENTRY_CONTROLLER_TOKEN_CAPABILITY not in program.capability_dependencies):
+        return ()
+    coverage = set(program.coverage)
+    state_coverage = {FIXED_PUBLIC_STATE_INTERVENING_COVERAGE, "intervening_condition"}
+    guarded = entry_controller_token_source_is_guarded(program)
+    covered_state = state_coverage if guarded else set()
+    required = entry_controller_token_node_capabilities(
+        program.effects, program.target_schema, coverage - {CURRENT_ABILITY_FRAGMENT_COVERAGE, *covered_state},
+    )
+    if (not required or (program.event, program.active_zone) != ("creature.enter", "battlefield")
+            or not program.ability_id.startswith("trigger:") or program.handlers
+            or program.cost_schema is not None or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in coverage or "one_or_more_event_batch" in coverage
+            or coverage.intersection(state_coverage) != covered_state
+            or not guarded and immutable_fingerprint(program.event_condition) != immutable_fingerprint(NONTOKEN_CREATURE_ENTRY_CONDITION)):
+        raise ValueError("Entry-controller tokens require the original singular nontoken creature entry")
+    return (*required, "trigger.condition.fixed_public_state") if guarded else required
+
+
+def _entry_controller_token_observation(event, context):
+    controller, reference = context.get("controller"), context.get("card")
+    identity = context.get("card_object_identity")
+    origin, types = context.get("from"), context.get("types")
+    if ((event, context.get("to")) != ("creature.enter", "battlefield")
+            or type(origin) is not str or not origin or origin == "battlefield"
+            or context.get("token") is not False
+            or not isinstance(types, (list, tuple)) or "creature" not in types
+            or any(type(value) is not str or not value for value in (controller, reference, identity))
+            or not identity.rpartition("@")[0] or not identity.rpartition("@")[2].isascii()
+            or not identity.rpartition("@")[2].isdecimal()):
+        raise ValueError("Entry-controller tokens require a committed public entry and controller")
+    return FrozenMap({
+        "schema_version": 1, "controller": controller,
+        "reference": reference, "logical_object_id": identity,
+    })
+
+
+def entry_controller_token_context(host, program, event, context):
+    if ENTRY_CONTROLLER_TOKEN_CAPABILITY not in program.capability_dependencies:
+        return {}
+    entry_controller_token_runtime_dependencies(program)
+    receipt = _entry_controller_token_observation(event, context)
+    entrant = host.state.cards.get(receipt["logical_object_id"].rpartition("@")[0])
+    if (entrant is None or entrant.zone != "battlefield"
+            or entrant.logical_object_id != receipt["logical_object_id"]
+            or entrant.ref != receipt["reference"] or receipt["controller"] not in host.state.players):
+        raise ValueError("Entry-controller tokens require the original public entrant")
+    return {ENTRY_CONTROLLER_TOKEN_RECEIPT: dict(receipt)}
+
+
+def bind_entry_controller_token(host, item, effect):
+    if ENTRY_CONTROLLER_TOKEN_FIELD not in effect:
+        return effect
+    program = host.semantics.get(item.semantic_key)
+    required = entry_controller_token_runtime_dependencies(program) if program is not None else ()
+    context = item.context
+    receipt = _entry_controller_token_observation(context.get("event"), context)
+    supplied = context.get(ENTRY_CONTROLLER_TOKEN_RECEIPT)
+    if (not required or not set(required) <= set(program.capability_dependencies)
+            or not host.semantic_program_is_current_trusted(program)
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or context.get("currently_resolving") is not True or item.targets or item.modes
+            or FrozenMap(effect) != FrozenMap(program.effects[0])
+            or type(effect.get(ENTRY_CONTROLLER_TOKEN_FIELD)) is not int
+            or not isinstance(supplied, Mapping) or type(supplied.get("schema_version")) is not int
+            or FrozenMap(supplied) != receipt
+            or receipt["controller"] not in host.state.players):
+        raise ValueError("Entry-controller tokens require their original resolving entry receipt")
+    if receipt["controller"] not in host.active_seats or (
+        entry_controller_token_source_is_guarded(program)
+        and not recheck_entry_controller_token_source(
+            host, context, controller=item.controller, source_object_id=item.source_object_id,
+        )
+    ):
+        return None
+    return {**{key: value for key, value in effect.items() if key != ENTRY_CONTROLLER_TOKEN_FIELD},
+            "controller": receipt["controller"]}
 
 
 def unblocked_defender_poison_node_capabilities(effects, target_schema):
@@ -668,6 +820,7 @@ def _equipped_combat_hand_count_runtime_dependencies(program):
 
 def event_player_damage_runtime_dependencies(program):
     from .artifact_mana_tap_control import artifact_mana_tap_control_program_dependencies
+    from .nonmana_activation_copy import opponent_nonmana_damage_runtime_dependencies
     from ..land_entry_condition_model import OTHER_LAND_ARRIVAL_COVERAGE, uses_other_land_arrival_condition
     from ..triggered_mana_model import (
         LAND_MANA_TAP_EVENT,
@@ -678,6 +831,14 @@ def event_player_damage_runtime_dependencies(program):
         SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE,
     )
 
+    if opponent_activation := opponent_nonmana_damage_runtime_dependencies(program):
+        required = fixed_event_player_damage_node_capabilities(
+            effects=program.effects, target_schema=None,
+            mechanic_ids={EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC},
+        )
+        if not required:
+            raise ValueError("Opponent activation damage requires the original event-player leaf")
+        return (*opponent_activation, *required)
     if artifact_control := artifact_mana_tap_control_program_dependencies(program):
         return artifact_control
     if (program.provenance.get("template_id") == SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE
@@ -906,6 +1067,55 @@ def combat_damage_energy_effect():
 
 
 COMBAT_DAMAGE_POISON_CAPABILITY = "counter.producer.combat_damage_recipient_poison"
+CONTROLLED_DEATHTOUCH_POISON_FIELD = "controlled_deathtouch_combat_poison"
+
+
+def controlled_deathtouch_combat_condition():
+    return {"all": [
+        {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+        {"field": "source_zone", "op": "eq", "value": "battlefield"},
+        {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+        {"field": "source_keywords", "op": "contains_any", "value": ["deathtouch"]},
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "combat", "op": "truthy", "value": True},
+    ]}
+
+
+def controlled_deathtouch_poison_effect(amount):
+    if type(amount) is not int or amount <= 0:
+        raise ValueError("Qualified combat poison requires a fixed positive counter quantity")
+    return {**combat_damage_poison_effect(), "amount": amount, CONTROLLED_DEATHTOUCH_POISON_FIELD: 1}
+
+
+def _closed_fixed_deathtouch_poison_effect(effect):
+    amount = effect.get("amount")
+    return (type(effect.get(CONTROLLED_DEATHTOUCH_POISON_FIELD)) is int
+            and type(amount) is int and amount > 0 and thaw_value(effect) == controlled_deathtouch_poison_effect(amount))
+
+
+def _bind_fixed_deathtouch_poison(state, item, effect):
+    context = item.context
+    victim = context.get("target")
+    player = state.players.get(victim) if type(victim) is str else None
+    dealt, dealer = context.get("amount"), context.get("source_object_id")
+    identity = context.get("source_identity_key")
+    keywords, types = context.get("source_keywords"), context.get("source_types")
+    if (not _closed_fixed_deathtouch_poison_effect(effect) or item.targets
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"} or context.get("event") != "damage.dealt"
+            or player is None or context.get("player") != victim or context.get("target_kind") != "player"
+            or context.get("combat") is not True or context.get("source_zone") != "battlefield"
+            or not isinstance(keywords, (tuple, list)) or "deathtouch" not in keywords
+            or not isinstance(types, (tuple, list)) or "creature" not in types
+            or type(dealt) is not int or dealt <= 0 or type(dealer) is not str or not dealer
+            or type(identity) is not str or not identity.endswith("|battlefield")
+            or identity.removesuffix("|battlefield").rpartition("@")[0] != dealer
+            or item.kind == "triggered_ability" and context.get("source_controller") != item.controller):
+        raise ValueError("Fixed poison requires its original player's positive deathtouch combat damage occurrence")
+    if not player.in_game:
+        return None
+    return {key: value for key, value in effect.items() if key != CONTROLLED_DEATHTOUCH_POISON_FIELD}
+
+
 
 
 def combat_damage_poison_effect():
@@ -915,10 +1125,16 @@ def combat_damage_poison_effect():
 
 
 def uses_combat_damage_poison(effect):
-    return _is_scalar_player_counter(effect) and effect.get("counter") == "poison"
+    return (CONTROLLED_DEATHTOUCH_POISON_FIELD in effect
+            or _is_scalar_player_counter(effect) and effect.get("counter") == "poison")
 
 
 def combat_damage_poison_node_capabilities(effects, target_schema):
+    if len(effects) == 1 and CONTROLLED_DEATHTOUCH_POISON_FIELD in effects[0]:
+        if target_schema is not None or not _closed_fixed_deathtouch_poison_effect(effects[0]):
+            return ()
+        return (COMBAT_DAMAGE_POISON_CAPABILITY, "counter.producer.fixed_player_effect",
+                "counter.producer.fixed_event_trigger", "trigger.event.normalized_damage", "trigger.placement.apnap")
     if target_schema is not None or tuple(effects) != (combat_damage_poison_effect(),):
         return ()
     try:
@@ -931,6 +1147,8 @@ def combat_damage_poison_node_capabilities(effects, target_schema):
 
 
 def bind_combat_damage_poison(state, item, effect):
+    if CONTROLLED_DEATHTOUCH_POISON_FIELD in effect:
+        return _bind_fixed_deathtouch_poison(state, item, effect)
     context = item.context
     player_id = context.get("target")
     player = state.players.get(player_id) if type(player_id) is str else None
@@ -971,6 +1189,14 @@ def combat_damage_energy_fixed_projection(effect):
 
 def combat_damage_energy_runtime_dependencies(program):
     """Independently require the source incarnation and actual player damage event."""
+    if any(CONTROLLED_DEATHTOUCH_POISON_FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
+        required = combat_damage_poison_node_capabilities(program.effects, program.target_schema)
+        if (not required or (program.event, program.active_zone) != ("damage.dealt", "battlefield")
+                or thaw_value(program.event_condition) != controlled_deathtouch_combat_condition()
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or "one_or_more_event_batch" in program.coverage):
+            raise ValueError("Fixed deathtouch poison requires its single closed controlled-creature combat event")
+        return required
     poison = (COMBAT_DAMAGE_POISON_CAPABILITY in program.capability_dependencies
               or any(uses_combat_damage_poison(effect) for effect in nested_effects(program.effects)))
     if not poison and not _has_scalar_player_counter(program.effects):

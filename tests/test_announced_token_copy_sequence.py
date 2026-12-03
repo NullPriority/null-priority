@@ -1,6 +1,7 @@
 """Announced token copies and the ordered protection and life follow-ups."""
 
 from dataclasses import replace
+import inspect
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,6 +17,7 @@ from quorune.next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY, NEXT_TURN_EFFE
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import CastXAmountSpec, PublicQueryAmountSpec
 from quorune.record import authoritative_state_hash
+from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules import closed_effect_program_shapes as ordered
 from scripts.build_test_database import build_fixture_database
@@ -30,6 +32,146 @@ SUPPORT = {
     "bargain-cards.json": {"Raise the Alarm", "Vedalken Orrery"},
     "counter-doubling-cards.json": {"Mossborn Hydra"},
 }
+
+_SKYWELL_MUSTER = (
+    "Create X 1/3 blue Illusion creature tokens with vigilance. "
+    "If X is 3 or more, also create X 3/2 red Lizard creature tokens with haste."
+)
+
+
+class AnnouncedThresholdTokenCohortModelTests(unittest.TestCase):
+    @staticmethod
+    def _effect():
+        from quorune.compiler.announced_x_token_bonus import announced_x_token_bonus_template
+
+        template, effects, schema, _ = announced_x_token_bonus_template(_SKYWELL_MUSTER)
+        effect, = effects
+        return template, effect, schema
+
+    @staticmethod
+    def _bound(effect, x):
+        return {**thaw_value(effect), "player": "A", "cast_fact": x,
+                "effects": [{**child, "controller": "A", "quantity": x} for child in effect["effects"]]}
+
+    def test_announced_threshold_token_cohorts_preserve_counts_and_threshold(self):
+        from quorune.rules.announced_x_token_bonus import bound_token_bonus_children, token_bonus_payload_dependencies
+
+        template, effect, schema = self._effect()
+        self.assertEqual("announced-x-creature-token-threshold-bonus-v1", template)
+        self.assertIsNone(schema)
+        self.assertEqual(("$x", 3, ("$x", "$x")),
+                         (effect["cast_fact"], effect["minimum"], tuple(row["quantity"] for row in effect["effects"])))
+        self.assertIn("token.creation.announced_x_threshold_bonus", token_bonus_payload_dependencies(effect))
+        for x in range(9):
+            with self.subTest(x=x):
+                children = bound_token_bonus_children(self._bound(effect, x), "A", "A")
+                expected = ("Token Creature — Illusion", "Token Creature — Lizard") if x >= 3 else ("Token Creature — Illusion",)
+                self.assertEqual(expected, tuple(child["characteristics"]["type_line"] for child in children))
+                self.assertEqual((x,) * len(expected), tuple(child["quantity"] for child in children))
+
+        for x in (-1, True, "3", None):
+            with self.subTest(x=x), self.assertRaises(ValueError):
+                bound_token_bonus_children(self._bound(effect, x), "A", "A")
+        bound = self._bound(effect, 3)
+        first, second = bound["effects"]
+        for malformed in (
+            {**bound, "effects": [first, {**second, "quantity": 2}]},
+            {**bound, "effects": [first, first]},
+            {**bound, "effects": [first, {**second, "controller": "B"}]},
+            {**bound, "minimum": True},
+        ):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                bound_token_bonus_children(malformed, "A", "A")
+        with self.assertRaises(ValueError):
+            bound_token_bonus_children(bound, "A", "B")
+
+    def test_omitting_the_announced_threshold_is_detected(self):
+        from quorune.rules import announced_x_token_bonus as owner
+
+        _, effect, _ = self._effect()
+        bound = self._bound(effect, 2)
+        source = inspect.getsource(owner.bound_token_bonus_children)
+        threshold = 'effect["cast_fact"] >= effect["minimum"]'
+        self.assertEqual(1, source.count(threshold))
+        namespace = vars(owner).copy()
+        exec(compile(source.replace(threshold, "True"), __file__, "exec"), namespace)
+        mutant = namespace["bound_token_bonus_children"]
+
+        def witness():
+            self.assertEqual([2], [child["quantity"] for child in owner.bound_token_bonus_children(bound, "A", "A")])
+
+        witness()
+        self.assertEqual([2, 2], [child["quantity"] for child in mutant(bound, "A", "A")])
+        with patch.object(owner, "bound_token_bonus_children", mutant), self.assertRaises(AssertionError):
+            witness()
+
+
+class AnnouncedThresholdTokenCohortNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "skywell-muster-originals.json"
+        cards = []
+        for index, name, kind, mana, value, colors, text in (
+            (2389, "Skywell Muster", "Sorcery", "{X}{1}{U}", 2, ["U"], _SKYWELL_MUSTER),
+            (2390, "Reflection Loom", "Enchantment", "{3}{G}", 4, ["G"],
+             "If one or more tokens would be created under your control, twice that many of those tokens are created instead."),
+        ):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{index:012d}", "name": name, "type_line": kind,
+                "mana_cost": mana, "cmc": value, "colors": colors, "color_identity": colors,
+                "oracle_text": text, "layout": "normal", "released_at": "2024-01-01",
+                "legalities": {"commander": "legal"},
+            })
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = directory / "skywell-muster.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Skywell muster", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_announced_threshold_token_cohorts_apply_replacements_and_replay(self):
+        game = self.session(2389103)
+        spell = self.add(game.engine, "Skywell Muster", zone="hand")
+        replacement = self.add(game.engine, "Reflection Loom")
+        self.assert_closed(game, spell)
+        self.assert_closed(game, replacement)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 4, "U": 1})
+        self.checkpoint(game)
+        offer = self.action(game, "A", spell)
+        expected_commands = len(game.commands) + 1
+        accepted = game.act("pilot:A", {"action_id": offer["id"], "x": 3, "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        item, = game.state.stack
+        self.assertEqual((3, [], "A"), (item.x_value, item.targets, item.controller))
+        self.assertEqual(expected_commands, len(game.commands))
+        game = self.replay(game, load=True)
+        self.assertEqual(3, game.state.stack[-1].x_value)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+
+        tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertTrue(all(card.controller == "A" for card in tokens))
+        groups = {}
+        for card in tokens:
+            data = game.engine._effective_card_data(card.object_id)
+            types, subtypes, _ = game.engine._type_parts(data["type_line"])
+            self.assertEqual({"creature"}, set(types))
+            subtype, = subtypes
+            groups.setdefault(subtype, []).append(card)
+            self.assertEqual({"U"} if subtype == "illusion" else {"R"}, set(data["colors"]))
+            self.assertEqual((1, 3) if subtype == "illusion" else (3, 2),
+                             tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness")))
+            self.assertIn("vigilance" if subtype == "illusion" else "haste", game.engine._combat_keywords(card))
+        self.assertEqual({"illusion": 6, "lizard": 6}, {subtype: len(group) for subtype, group in groups.items()})
+        self.assertLess(max(card.zone_timestamp for card in groups["illusion"]),
+                        min(card.zone_timestamp for card in groups["lizard"]))
+        self.replay(game, load=True)
 
 
 class AnnouncedTokenCopySequenceTests(InheritedNativeFixture, unittest.TestCase):

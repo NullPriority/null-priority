@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from .counter_names import is_existing_counter_amount, normalized_counter_name
 from .object_predicate import ObjectQuerySpec
 from .replacement.immutable import FrozenMap, thaw_value
 
@@ -19,6 +20,11 @@ THIRD_ABILITY_RESULT_CONDITION = {"kind": "ability_resolution_ordinal", "schema_
 SECOND_ABILITY_REVEAL_VERSION = 31
 SECOND_ABILITY_SCRY_REPLACEMENT_VERSION = 42
 SECOND_LAND_ENTRY_REVEAL_CAPABILITY = "resolution.effect.second_land_entry_reveal_until_subtype"
+TARGET_COUNTER_ORDINAL_VERSION = 62
+TARGET_COUNTER_ORDINAL_CONDITION = {
+    "kind": "ability_resolution_ordinal", "schema_version": 1, "ordinal": 2,
+}
+_COUNTER_MECHANICS = ("cr-122-counters", "cr-115-targets")
 _FIELDS = frozenset({
     "op", "schema_version", "player", "condition", "resolution_ordinal",
     "effects", "mechanic_ids", "prefix_mechanic_ids",
@@ -114,6 +120,70 @@ def validate_second_ability_draw(effect, *, bound=False):
             raise ValueError("The ability-resolution draw requires its complete fixed component mechanics")
     return tuple(results)
 
+def is_target_counter_ordinal(effect):
+    return (
+        isinstance(effect, Mapping) and effect.get("op") == "apply_if_public_condition"
+        and effect.get("schema_version") == TARGET_COUNTER_ORDINAL_VERSION
+    )
+
+
+def target_counter_ordinal(fixed, doubling):
+    return {
+        "op": "apply_if_public_condition",
+        "schema_version": TARGET_COUNTER_ORDINAL_VERSION,
+        "player": "$controller",
+        "condition": dict(TARGET_COUNTER_ORDINAL_CONDITION),
+        "resolution_ordinal": None,
+        "effects": [doubling],
+        "otherwise_effects": [fixed],
+        "mechanic_ids": ["named-counter-doubling", *_COUNTER_MECHANICS],
+        "otherwise_mechanic_ids": list(_COUNTER_MECHANICS),
+        "prefix_mechanic_ids": [],
+    }
+
+
+def validate_target_counter_ordinal(effect, *, bound=False):
+    _validate_triggered_ordinal_frame(
+        effect, expected=is_target_counter_ordinal(effect),
+        condition_spec=TARGET_COUNTER_ORDINAL_CONDITION,
+        ordinal_name="second", result="target counter branch", bound=bound,
+        fields=_FIELDS | {"otherwise_effects", "otherwise_mechanic_ids"},
+    )
+    for field, expected in (
+        ("mechanic_ids", ("named-counter-doubling", *_COUNTER_MECHANICS)),
+        ("otherwise_mechanic_ids", _COUNTER_MECHANICS),
+        ("prefix_mechanic_ids", ()),
+    ):
+        actual = effect[field]
+        if not isinstance(actual, (tuple, list)) or tuple(actual) != expected:
+            raise ValueError("The ordinal counter branch requires both original counter mechanics")
+    children = []
+    for field in ("effects", "otherwise_effects"):
+        branch = effect[field]
+        if not isinstance(branch, (tuple, list)) or len(branch) != 1 or not isinstance(branch[0], Mapping):
+            raise ValueError("Each ordinal branch requires one counter instruction")
+        children.append(branch[0])
+    doubling, fixed = children
+    counter = fixed.get("counter")
+    source, card = fixed.get("source"), fixed.get("card")
+    fields = {"op", "source", "card", "counter", "amount"}
+    if (
+        set(doubling) != fields or set(fixed) != fields
+        or doubling["op"] != "place_counters" or fixed["op"] != "place_counters"
+        or type(counter) is not str or not counter or normalized_counter_name(counter) != counter
+        or (doubling["card"], doubling["counter"], doubling["source"]) != (card, counter, source)
+        or type(fixed["amount"]) is not int or fixed["amount"] <= 0
+        or not is_existing_counter_amount(doubling["amount"])
+    ):
+        raise ValueError("Both ordinal branches must use the same target and named counter")
+    if bound:
+        if any(type(ref) is not str or not ref or ref.startswith("$") for ref in (card, source)):
+            raise ValueError("The ordinal counter branch requires its revalidated target and original source")
+    elif (card, source) != ("$target.0", "$source"):
+        raise ValueError("The ordinal counter branch must use the original target binding")
+    return (doubling,)
+
+
 def second_ability_scry_replacement():
     return {
         "op": "apply_if_public_condition", "schema_version": SECOND_ABILITY_SCRY_REPLACEMENT_VERSION,
@@ -183,7 +253,7 @@ def is_third_ability_result(effect) -> bool:
 def is_triggered_ability_resolution_ordinal(effect) -> bool:
     return (
         is_first_ability_counter(effect) or is_second_ability_draw(effect) or is_second_ability_reveal(effect)
-        or is_second_ability_scry_replacement(effect)
+        or is_second_ability_scry_replacement(effect) or is_target_counter_ordinal(effect)
     )
 
 
@@ -269,4 +339,6 @@ def validate_ability_resolution_ordinal(effect, *, bound=False):
         return validate_second_ability_reveal(effect, bound=bound)
     if is_second_ability_scry_replacement(effect):
         return validate_second_ability_scry_replacement(effect, bound=bound)
+    if is_target_counter_ordinal(effect):
+        return validate_target_counter_ordinal(effect, bound=bound)
     return validate_third_ability_result(effect, bound=bound)

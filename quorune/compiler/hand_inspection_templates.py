@@ -394,3 +394,28 @@ __all__ = [
     "HandInspectionMode",
     "fixed_hand_inspection_effect_template",
 ]
+
+
+_TARGET_RANDOM_LOOK = re.compile(
+    r"Look at (?:a card at random in|one random card from) target player['’]s hand[.] (?P<after>.+)",
+    re.IGNORECASE,
+)
+
+
+def random_target_hand_then_draw_activation(ability, text, *, public_timing):
+    from .activated_costs import activated_ability_cost
+    from .delayed_draw_templates import fixed_next_turn_upkeep_draw_effect_template
+    from ..rules import target_random_hand_observation as observation
+
+    candidate = _TARGET_RANDOM_LOOK.fullmatch(" ".join(text.strip().split()))
+    if (candidate is None or public_timing is not None or ability.mana_ability or ability.sorcery_speed
+            or ability.activation_conditions or ability.activation_limit is not None
+            or ability.zones != ("battlefield",) or not observation.closed_price(activated_ability_cost(ability))):
+        return None
+    followup = re.sub(r"^you ", "", candidate["after"].replace("’", "'"), flags=re.IGNORECASE)
+    if fixed_next_turn_upkeep_draw_effect_template(followup) is None:
+        return None
+    return (
+        "random-target-hand-then-next-turn-draw-v1", observation.composition(),
+        observation.player_target_schema(), observation.mechanics(),
+    )

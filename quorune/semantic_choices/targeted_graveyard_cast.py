@@ -24,9 +24,10 @@ from ..selection.target_query import target_identity_matches_snapshot
 from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_FIELDS, GRAVEYARD_CAST_OPERATION,
     GRAVEYARD_CAST_MAXIMUM, GraveyardCastIntent, graveyard_cast_options_fingerprint,
+    SELF_ENTRY_INSTANT_CAST_FIELD, self_entry_instant_cast,
     is_bounded_graveyard_cast, validate_graveyard_cast_effect,
     FIRST_PAID_GRAVEYARD_CAST_FIELD, first_paid_graveyard_cast,
-    ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, any_type_paid_graveyard_cast,
+    ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, any_type_paid_graveyard_cast, damaged_player_paid_graveyard_cast,
 )
 from .model import (
     AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
@@ -41,6 +42,20 @@ def _instruction(effect):
     return {key: value for key, value in effect.items() if key not in _CONTINUATION_FIELDS}
 
 
+def _damage_graveyard_owner_is_current(item, card):
+    context = item.context
+    damage = context.get("amount")
+    return (
+        item.kind in {"triggered_ability", "triggered_ability_copy"}
+        and context.get("targets_revalidated") is True
+        and context.get("event") == "damage.dealt"
+        and type(damage) is int and damage > 0
+        and context.get("target_kind") == "player"
+        and context.get("combat") is True
+        and context.get("target") == card.owner
+    )
+
+
 def _live_target(host, *, item, actor, effect):
     validate_graveyard_cast_effect(effect, resolved=True)
     ref = effect["card"]
@@ -48,6 +63,8 @@ def _live_target(host, *, item, actor, effect):
             or actor not in host.active_seats or not item.context.get("currently_resolving")
             or tuple(item.targets) != (ref,)):
         raise GameRuleError("The graveyard cast lost its resolving target or controller")
+    if self_entry_instant_cast(effect) and item.context.get("targets_revalidated") is not True:
+        raise GameRuleError("The owned instant cast requires its revalidated target")
     snapshot = item.context.get("target_snapshots", {}).get(ref, {})
     if not isinstance(snapshot, Mapping) or type(snapshot.get("zone_change_counter")) is not int:
         raise GameRuleError("The graveyard cast lacks the announced target incarnation")
@@ -58,6 +75,8 @@ def _live_target(host, *, item, actor, effect):
             or effect["owner_relation"] == "you" and card.owner != actor
             or not target_identity_matches_snapshot(host, ref, snapshot)):
         raise GameRuleError("The graveyard cast target incarnation changed")
+    if damaged_player_paid_graveyard_cast(effect) and not _damage_graveyard_owner_is_current(item, card):
+        raise GameRuleError("The paid graveyard cast lost its original combat-damaged player")
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or not any(row == {**effect, "card": "$target.0", "player": "$controller"} for row in program.effects)):
@@ -70,6 +89,8 @@ def _instant_or_sorcery(type_line):
 
 
 def _option_pairs(host, *, actor, card, effect):
+    if self_entry_instant_cast(effect):
+        return _entry_instant_options(host, actor=actor, card=card)
     first_paid = first_paid_graveyard_cast(effect)
     any_type = any_type_paid_graveyard_cast(effect)
     if first_paid and public_history_query_value(host.state, actor, PublicHistoryQuerySpec("spell_cast")) != 0:
@@ -80,26 +101,52 @@ def _option_pairs(host, *, actor, card, effect):
     options = []
     for face in host._cast_faces(record, required_face=None):
         face_name = face.get("name") if face else None
-        if not first_paid and not _instant_or_sorcery(face.get("type_line", "") if face else record.type_line):
-            continue
-        with (resolving_assist_scope(host, actor, card) if any_type else nullcontext()), (
-            resolving_graveyard_mana_permission(host, actor, card) if any_type else nullcontext()
-        ):
-            result = build_cast_offer(host, actor, card, face_name=face_name,
-                                      resolving_payment="paid" if first_paid or any_type else "free",
-                                      resolving_origin="graveyard")
-        if result.offer is None:
-            continue
-        offered = result.offer.to_dict(include_fingerprint=False)
-        for price in offered["cost_options"]:
-            if any_type and card.owner != actor and price.get("source_zone") == "graveyard":
-                # A cast permission does not let another player use costs restricted to their own graveyard.
+        type_line = face.get("type_line", "") if face else record.type_line
+        if damaged_player_paid_graveyard_cast(effect):
+            if type_line_has_card_type(type_line, "land"):
                 continue
-            canonical = {**price, "face": offered.get("face")}
-            public_id = "graveyard-cast:" + graveyard_cast_options_fingerprint((canonical,))
-            options.append(({**canonical, "id": public_id}, canonical))
+        elif not first_paid and not _instant_or_sorcery(type_line):
+            continue
+        options.extend(_priced_graveyard_face_options(
+            host, actor=actor, card=card, face_name=face_name,
+            paid=first_paid or any_type, any_type=any_type,
+        ))
     return tuple(options)
 
+
+def _priced_graveyard_face_options(host, *, actor, card, face_name, paid, any_type):
+    with (resolving_assist_scope(host, actor, card) if any_type else nullcontext()), (
+        resolving_graveyard_mana_permission(host, actor, card) if any_type else nullcontext()
+    ):
+        result = build_cast_offer(host, actor, card, face_name=face_name,
+                                  resolving_payment="paid" if paid else "free", resolving_origin="graveyard")
+    if result.offer is None:
+        return
+    offered = result.offer.to_dict(include_fingerprint=False)
+    for price in offered["cost_options"]:
+        if any_type and card.owner != actor and price.get("source_zone") == "graveyard":
+            # Casting a foreign card does not grant costs restricted to your own graveyard.
+            continue
+        canonical = {**price, "face": offered.get("face")}
+        public_id = "graveyard-cast:" + graveyard_cast_options_fingerprint((canonical,))
+        yield {**canonical, "id": public_id}, canonical
+
+
+def _entry_instant_options(host, *, actor, card):
+    record = host.card_record(card)
+    if record is None:
+        return ()
+    options = []
+    # The target is one physical instant card. The cast can use a legal spell face.
+    for face in host._cast_faces(record, required_face=None):
+        type_line = face.get("type_line", "") if face else record.type_line
+        if type_line_has_card_type(type_line, "land"):
+            continue
+        options.extend(_priced_graveyard_face_options(
+            host, actor=actor, card=card, face_name=face.get("name") if face else None,
+            paid=False, any_type=False,
+        ))
+    return tuple(options)
 
 def _bounded_candidates(host, *, item, actor, effect):
     validate_graveyard_cast_effect(effect, resolved=True)
@@ -274,7 +321,8 @@ class TargetedGraveyardCastChoiceHandler:
     capability_dependencies: tuple[str, ...] = (GRAVEYARD_CAST_CAPABILITY,)
     continuation_fields: tuple[str, ...] = ("player", "card", "owner_relation", "exile_on_graveyard",
                                             GRAVEYARD_CAST_MAXIMUM, FIRST_PAID_GRAVEYARD_CAST_FIELD,
-                                            ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, *_CONTINUATION_FIELDS)
+                                            ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, SELF_ENTRY_INSTANT_CAST_FIELD,
+                                            *_CONTINUATION_FIELDS)
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "card", "cast_options", "legal_actions.choice_schema")
     mutation_path: tuple[str, ...] = ("GraveyardCastIntent", "commit_resolving_cast")
@@ -314,6 +362,8 @@ class TargetedGraveyardCastChoiceHandler:
         expected = (GRAVEYARD_CAST_FIELDS - {"card"}) | {GRAVEYARD_CAST_MAXIMUM, "_options_fingerprint"} if bounded else (
             GRAVEYARD_CAST_FIELDS | set(_CONTINUATION_FIELDS)
         )
+        if self_entry_instant_cast(effect):
+            expected = expected | {SELF_ENTRY_INSTANT_CAST_FIELD}
         if not bounded and first_paid_graveyard_cast(effect):
             expected = expected | {FIRST_PAID_GRAVEYARD_CAST_FIELD}
         if not bounded and any_type_paid_graveyard_cast(effect):

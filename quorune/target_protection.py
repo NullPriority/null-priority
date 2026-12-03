@@ -61,6 +61,7 @@ class TargetProtectionSnapshot:
     player_protection_from_everything: bool = False
     protection_verdict: ProtectionVerdict = ProtectionVerdict.ALLOWED
     source_qualities: TargetingSource | None = None
+    ignore_permanent_hexproof: bool = False
 
     def __post_init__(self) -> None:
         if self.source_qualities is not None:
@@ -75,6 +76,8 @@ class TargetProtectionSnapshot:
             raise TargetProtectionError("protected_controller must be nonempty")
         if type(self.target_is_player) is not bool:
             raise TargetProtectionError("target_is_player must be boolean")
+        if type(self.ignore_permanent_hexproof) is not bool or self.target_is_player and self.ignore_permanent_hexproof:
+            raise TargetProtectionError("Hexproof bypass requires a permanent target")
         if type(self.player_protection_from_everything) is not bool:
             raise TargetProtectionError(
                 "player_protection_from_everything must be boolean"
@@ -121,7 +124,9 @@ def target_protection_verdict(
     if "shroud" in snapshot.target_keywords:
         return TargetProtectionVerdict.SHROUD
     if (
-        ("hexproof" in snapshot.target_keywords or qualified_hexproof_prohibits(snapshot.target_keywords,snapshot.source_qualities))
+        not snapshot.ignore_permanent_hexproof
+        and ("hexproof" in snapshot.target_keywords
+             or qualified_hexproof_prohibits(snapshot.target_keywords, snapshot.source_qualities))
         and snapshot.acting_controller != snapshot.protected_controller
     ):
         return TargetProtectionVerdict.HEXPROOF

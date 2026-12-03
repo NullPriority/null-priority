@@ -229,7 +229,9 @@ class IndefiniteSourceAnimationSpec:
         settings = self.settings
         if (not isinstance(settings, FixedResolutionCharacteristicsSpec)
                 or settings.card_types != ("Creature",) or not settings.creature_subtypes
-                or settings.retain_types or settings.remove_all_abilities or settings.colors is not None):
+                or settings.retain_types != settings.retain_creature_subtypes
+                or settings.retain_types and (settings.keywords or self.protection_color is not None)
+                or settings.remove_all_abilities or settings.colors is not None):
             raise ValueError("Indefinite source animation requires a closed creature form")
         if self.protection_color is not None and (
             type(self.protection_color) is not str or self.protection_color not in tuple("WUBRG")

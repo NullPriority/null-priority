@@ -295,3 +295,360 @@ class PrivateSearchRandomDiscardTests(InheritedNativeFixture, TestCase):
         self.assertTrue(any(f"status:{RANDOM_DISCARD_CAPABILITY}:blocked" in blocker for blocker in blockers), blockers)
         self.assertFalse(any("evidence_index:unverified" in blocker for blocker in blockers), blockers)
         self.assertEqual("exact", compile_oracle_card(record, capability_registry=self.registry).status)
+
+
+class QualifiedRandomDiscardDamageTests(InheritedNativeFixture, TestCase):
+    register_fixture_cards_on_add = False
+    profile = "commander_review"
+    captain = "Lamplit Expedition Steward"
+    land = "Lamplit Commons"
+    spell = "Lamplit Expedition Ledger"
+    first = "Lamplit Clifftop Scout"
+    second = "Lamplit Ridge Scout"
+    unrelated = "Lamplit Shieldwright"
+    old_match = "Lamplit Archive Scout"
+    old_other = "Lamplit Innkeeper"
+    capability = "resolution.effect.search_shuffle_random_discard_damage"
+    spell_rules = (
+        "Search your library for a creature card, reveal that card and put it into your hand, then shuffle. "
+        "After that, discard one card at random. If you discarded a creature card this way, "
+        "this spell deals 3 damage to each opponent."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = (
+            (cls.captain, "Legendary Creature — Advisor", "", "2", "4"),
+            (cls.land, "Basic Land — Plains", "", None, None),
+            (cls.spell, "Sorcery", cls.spell_rules, None, None),
+            (cls.first, "Creature — Scout", "", "2", "3"),
+            (cls.second, "Creature — Scout", "", "1", "4"),
+            (cls.unrelated, "Artifact", "", None, None),
+            (cls.old_match, "Creature — Scout", "", "3", "4"),
+            (cls.old_other, "Enchantment", "", None, None),
+        )
+        rows = [{
+            "oracle_id": f"53eb1b22-5f18-4569-927a-0752a746122{index}",
+            "name": name, "type_line": kind, "oracle_text": rules,
+            "mana_cost": "" if name == cls.land else "{1}", "cmc": 0 if name == cls.land else 1,
+            "layout": "normal", "colors": [], "color_identity": ["W"], "legalities": {"commander": "legal"},
+            **({"power": power, "toughness": toughness} if power is not None else {}),
+        } for index, (name, kind, rules, power, toughness) in enumerate(original)]
+        source = folder / "lamplit-random-discard.json"
+        source.write_text(json.dumps({"schema_version": 1, "cards": rows}), encoding="utf-8")
+        database = folder / "lamplit-random-discard.sqlite3"
+        build_fixture_database(source, database)
+        cls.db = CardDatabase(database)
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        if not any(row["id"] == cls.capability for row in raw["capabilities"]):
+            donor = next(row for row in raw["capabilities"] if row["id"] == PRIVATE_SEARCH_RANDOM_DISCARD_CAPABILITY)
+            raw["capabilities"].append({**donor, "id": cls.capability})
+        cls.registry = CapabilityRegistry(raw)
+        cls.registry.mark_evidence_verified("0" * 64)
+        cls.deck = DeckDefinition("Original Lamplit fixture", [
+            DeckEntry(cls.captain, 1, "commander"), DeckEntry(cls.land, 30),
+        ], [cls.captain])
+
+    def _scene(self, seed, *, library_names, old_name=None):
+        game = self.session(seed)
+        engine = game.engine
+        for zone in ("hand", "library"):
+            for object_id in tuple(game.state.players["A"].zones[zone]):
+                engine.move_card(object_id, "outside", log=False, semantic_events=False)
+        library = []
+        for name, order in zip(library_names, ("a", "m", "z")):
+            card = self.add(engine, name, zone="library", ref=f"lamplit-{order}-library")
+            card.known_to.clear()
+            card.revealed_to.clear()
+            library.append(card)
+        old = self.add(engine, old_name, zone="hand", ref="lamplit-n-existing-hand") if old_name else None
+        spell = self.add(engine, self.spell, zone="hand", ref="lamplit-cast")
+        self.prepare(game, mana={"C": 1})
+        return game, spell, library, old
+
+    def _assert_not_projected(self, game, cards):
+        for observer in OBSERVERS:
+            packet = json.dumps(game.packet(observer, full=True))
+            for card in cards:
+                self.assertTrue(card.ref not in packet, "unselected original reference appears in observer packet")
+                self.assertTrue(card.printed_name not in packet, "unselected original name appears in observer packet")
+
+    def _reject_change(self, game, principal, request):
+        before = authoritative_state_hash(game.state)
+        command_count = len(game.commands)
+        self.assertFalse(game.act(principal, request).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual(command_count, len(game.commands))
+
+    def _program(self, game=None):
+        from test_controller_creature_keyword_absence import register_card
+
+        scoped, semantics = register_card(self.db, self.registry, self.spell)
+        self.assertTrue(scoped["strict_capability_ready"], scoped["blockers"])
+        card = self.db.lookup(self.spell, fuzzy=False)
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        self.assertIn(self.capability, program.capability_dependencies)
+        if game is not None:
+            game.engine.semantics.put(program)
+            self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        return program
+
+    def _open_search(self, game, spell, all_cards, legal_cards):
+        self._program(game)
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        stack, = game.state.stack
+        self.assertFalse(stack.targets)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.search", ["A"]), (pending.kind, pending.actors))
+        context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        schema = context["legal_actions"][0]["choice_schema"]
+        self.assertEqual({card.ref for card in legal_cards}, set(schema["legal_refs"]))
+        self.assertTrue(schema["rules_may_fail_to_find"])
+        self.assertEqual("hand", context["search_spec"]["destination"])
+        self.assertTrue(context["search_spec"]["reveal"])
+        self.assertTrue(context["search_spec"]["shuffle_after"])
+        self.assertEqual({40}, {player.life for player in game.state.players.values()})
+        for observer in OBSERVERS:
+            self.assertIsNone(game.packet(observer, full=True)["decision"])
+        self._assert_not_projected(game, all_cards)
+        return stack.ref
+
+    def _choose(self, game, card):
+        result = game.act("pilot:A", {"action_id": "choose", "search_cards": [card.ref] if card else []})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+
+    def _expected_sample(self, game, stack_ref, hand):
+        rng = Random(f"{game.state.config.seed}|{stack_ref}|1|random-discard|A")
+        identities = sorted(card.object_id for card in hand)
+        return rng.sample(identities, min(1, len(identities)))
+
+    def _commit_with_observations(self, game, stack_ref, *, selected, old):
+        import quorune.random_discard as random_owner
+
+        observations = []
+        sampled = random_owner.sample_identity_rows
+        shuffled = ZoneTransitionOwner.shuffle_library
+
+        def observe_shuffle(owner, seat, **options):
+            observations.append(("shuffle", seat, tuple(sorted(owner.state.players[seat].zones["hand"]))))
+            return shuffled(owner, seat, **options)
+
+        def observe_sample(rows, count, **options):
+            result = sampled(rows, count, **options)
+            observations.append(("sample", options["instruction_key"],
+                                 tuple(row["object_id"] for row in rows),
+                                 tuple(row["object_id"] for row in result)))
+            return result
+
+        hand = tuple(card for card in (selected, old) if card is not None)
+        hand_ids = tuple(sorted(card.object_id for card in hand))
+        expected = tuple(self._expected_sample(game, stack_ref, hand))
+        with (patch.object(ZoneTransitionOwner, "shuffle_library", new=observe_shuffle),
+              patch.object(random_owner, "sample_identity_rows", side_effect=observe_sample)):
+            self._choose(game, selected)
+        self.assertEqual([("shuffle", "A", hand_ids), ("sample", stack_ref + "|1", hand_ids, expected)],
+                         observations)
+        return expected[0] if expected else None
+
+    def _life(self, game):
+        return tuple(game.state.players[seat].life for seat in "ABCD")
+
+    def test_private_search_reveals_only_selection_and_samples_live_hand_once(self):
+        game, spell, library, old = self._scene(
+            22132601, library_names=[self.first, self.unrelated, self.second], old_name=self.old_other,
+        )
+        first, excluded, second = library
+        self.assertLess(first.object_id, old.object_id)
+        self.assertLess(old.object_id, second.object_id)
+        stack_ref = self._open_search(game, spell, [*library, old], [first, second])
+        for actor, refs in (("pilot:B", [first.ref]), ("pilot:A", [excluded.ref]),
+                            ("pilot:A", [first.ref, second.ref])):
+            self._reject_change(game, actor, {"action_id": "choose", "search_cards": refs})
+        samples = {row.object_id: self._expected_sample(game, stack_ref, (old, row))[0] for row in (first, second)}
+        self.assertEqual({True, False}, {sample == object_id for object_id, sample in samples.items()})
+        for selected in (first, second):
+            with self.subTest(found_is_sampled=samples[selected.object_id] == selected.object_id):
+                fork = self.replay(game, load=True)
+                sample = self._commit_with_observations(fork, stack_ref, selected=selected, old=old)
+                self.assertEqual(samples[selected.object_id], sample)
+                self.assertEqual("graveyard", fork.state.cards[sample].zone)
+                matching = sample == selected.object_id
+                self.assertEqual((40, 37, 37, 37) if matching else (40, 40, 40, 40), self._life(fork))
+                self._assert_not_projected(fork, [row for row in library if row != selected])
+                reveal, = [event for event in fork.state.events if event.code == "library.search"]
+                self.assertTrue(reveal.details["revealed"])
+                self.assertEqual([selected.ref], reveal.details["objects"])
+                self.assertTrue({"A", "B", "C", "D"} <= set(reveal.visibility))
+                self.replay(fork, load=True)
+
+    def test_hidden_discard_destination_cannot_authorize_damage(self):
+        from quorune import zone_transitions
+        from quorune.replacement_effects import ReplacementClass, ReplacementEffect
+        from quorune.self_graveyard_exile_model import RevealForOwnerLibraryShuffle
+        from quorune.semantic_runtime import zone_replacements
+
+        game, spell, library, old = self._scene(22132602, library_names=[self.unrelated], old_name=self.old_match)
+        stack_ref = self._open_search(game, spell, [*library, old], [])
+        public = self.replay(game, load=True)
+        self.assertEqual(old.object_id, self._commit_with_observations(public, stack_ref, selected=None, old=old))
+        self.assertEqual("graveyard", public.state.cards[old.object_id].zone)
+        self.assertEqual((40, 37, 37, 37), self._life(public))
+        self.replay(public, load=True)
+
+        from quorune.semantic_runtime import random_discard as runtime
+
+        followup = runtime.random_discard_damage_followup
+
+        def omit_committed_match(observation):
+            self.assertTrue(observation.seen)
+            self.assertTrue(observation.matching)
+            observation.matching = False
+            return followup(observation)
+
+        mutant = self.replay(game, load=True)
+        with patch.object(runtime, "random_discard_damage_followup", side_effect=omit_committed_match):
+            self.assertEqual(old.object_id, self._commit_with_observations(mutant, stack_ref, selected=None, old=old))
+        self.assertEqual("graveyard", mutant.state.cards[old.object_id].zone)
+        self.assertEqual((40, 40, 40, 40), self._life(mutant))
+
+        replacements = tuple(ReplacementEffect(
+            f"fixture:lamplit-discard-to-{destination}", f"fixture:lamplit-{destination}",
+            "zone.change", ReplacementClass.OTHER,
+            conditions={"object_ref": {"eq": old.ref}, "origin": {"eq": "hand"},
+                        "destination": {"eq": "graveyard"}},
+            operations=({"op": "set", "field": "destination", "value": destination},),
+        ) for destination in ("library", "exile"))
+        move_hidden, move_public = replacements
+        move_revealed = ReplacementEffect(
+            "fixture:lamplit-reveal-and-shuffle", "fixture:lamplit-revealed-library",
+            "zone.change", ReplacementClass.OTHER, conditions=move_hidden.conditions,
+            operations=(
+                {"op": "set", "field": "destination", "value": "library"},
+                RevealForOwnerLibraryShuffle(
+                    old.object_id, old.logical_object_id, old.ref, old.owner, old.is_commander,
+                ).to_dict(),
+            ),
+        )
+        replacements = (*replacements, move_revealed)
+        collect = zone_replacements.collect_zone_change_replacement_effects
+
+        def with_destination_choices(host, **options):
+            return (*collect(host, **options), *replacements)
+
+        library_position = zone_transitions.replacement_library_position
+
+        def place_at_hidden_bottom(prepared, position):
+            if (prepared.object_id == old.object_id and prepared.origin == "hand"
+                    and prepared.destination == "library"
+                    and move_hidden.effect_id in prepared.event.applied_effects):
+                return "bottom"
+            return library_position(prepared, position)
+
+        def with_only_hidden_destination(host, **options):
+            return (*collect(host, **options), move_hidden)
+
+        def assert_anonymous_hidden_commit(candidate):
+            self.assertEqual("library", candidate.state.cards[old.object_id].zone)
+            self.assertEqual((40, 40, 40, 40), self._life(candidate))
+            applied, = [event for event in candidate.state.events if event.code == "replacement.apply"
+                        and event.details.get("destination") == "library"]
+            self.assertEqual({"replaced_destination": "graveyard", "destination": "library"},
+                             applied.details)
+            self._assert_not_projected(candidate, [*library, old])
+
+        immediate = self.replay(game, load=True)
+        with (patch.object(zone_replacements, "collect_zone_change_replacement_effects",
+                           side_effect=with_only_hidden_destination),
+              patch.object(zone_transitions, "replacement_library_position", side_effect=place_at_hidden_bottom)):
+            self.assertEqual(old.object_id, self._commit_with_observations(immediate, stack_ref, selected=None, old=old))
+            assert_anonymous_hidden_commit(immediate)
+            self.replay(immediate, load=True)
+
+        choosing = self.replay(game, load=True)
+        with (patch.object(zone_replacements, "collect_zone_change_replacement_effects",
+                           side_effect=with_destination_choices),
+              patch.object(zone_transitions, "replacement_library_position", side_effect=place_at_hidden_bottom)):
+            response = choosing.act("pilot:A", {"action_id": "choose", "search_cards": []})
+            self.assertTrue(response.ok, response.summary)
+            pending = choosing.state.pending_decision
+            self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+            self.assertEqual("hand", choosing.state.cards[old.object_id].zone)
+            self.assertEqual((40, 40, 40, 40), self._life(choosing))
+            chooser = choosing.packet("pilot:A", full=True)["decision"]["ctx"]
+            self.assertEqual({effect.effect_id for effect in replacements}, {row["id"] for row in chooser["options"]})
+            for observer in OBSERVERS:
+                self.assertIsNone(choosing.packet(observer, full=True)["decision"])
+            self._assert_not_projected(choosing, [*library, old])
+            self._reject_change(choosing, "pilot:B", {"action_id": "choose", "replacement": move_hidden.effect_id})
+
+            for effect, destination, public, expected_life in (
+                (move_hidden, "library", False, (40, 40, 40, 40)),
+                (move_public, "exile", True, (40, 37, 37, 37)),
+                (move_revealed, "library", True, (40, 37, 37, 37)),
+            ):
+                with self.subTest(replacement=effect.effect_id):
+                    resumed = self.replay(choosing, load=True)
+                    resolution = resumed.act("pilot:A", {"action_id": "choose", "replacement": effect.effect_id})
+                    self.assertTrue(resolution.ok, resolution.summary)
+                    self.assertIsNone(self.resolve(resumed))
+                    self.assertEqual(destination, resumed.state.cards[old.object_id].zone)
+                    self.assertEqual(expected_life, self._life(resumed))
+                    self._assert_not_projected(resumed, library)
+                    applied, = [event for event in resumed.state.events if event.code == "replacement.apply"
+                                and event.details.get("destination") == destination]
+                    if not public:
+                        assert_anonymous_hidden_commit(resumed)
+                    else:
+                        self.assertEqual(old.ref, applied.details["object"])
+                        if effect is move_public:
+                            for observer in OBSERVERS:
+                                packet = json.dumps(resumed.packet(observer, full=True))
+                                self.assertTrue(old.ref in packet and old.printed_name in packet,
+                                                "public exile absent from observer packet")
+                    if effect is move_revealed:
+                        reveal, = [event for event in resumed.state.events if event.code == "card.reveal"
+                                   and event.details.get("object") == old.ref]
+                        self.assertEqual(old.printed_name, reveal.details["card"])
+                        self.assertTrue({"B", "C", "D", "spectator"} <= set(reveal.visibility))
+                    self.replay(resumed, load=True)
+
+    def test_no_match_and_empty_hand_still_shuffle_without_damage(self):
+        game, spell, library, _ = self._scene(22132603, library_names=[self.unrelated])
+        stack_ref = self._open_search(game, spell, library, [])
+        self.assertEqual([], game.state.players["A"].zones["hand"])
+        self.assertIsNone(self._commit_with_observations(game, stack_ref, selected=None, old=None))
+        self.assertEqual((40, 40, 40, 40), self._life(game))
+        self.assertEqual([library[0].object_id], game.state.players["A"].zones["library"])
+        self._assert_not_projected(game, library)
+        self.replay(game, load=True)
+
+    def test_scoped_recipe_rejects_wrong_order_and_result(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import thaw_value
+
+        program = self._program()
+        search, random = thaw_value(program.effects)
+        self.assertEqual(("search", "discard_random_cards"), (search["op"], random["op"]))
+        self.assertTrue(search["shuffle_after"])
+        self.assertIn("committed_random_discard_damage", random)
+        self.assertIsNone(program.target_schema)
+        variants = [
+            [random, search],
+            [{**search, "shuffle_after": False}, random],
+            [search, {**random, "count": 2}],
+            [search, {**random, "committed_random_discard_damage": {
+                **random["committed_random_discard_damage"], "schema_version": True,
+            }}],
+        ]
+        for altered in variants:
+            with self.subTest(effects=altered):
+                binding = bind_semantic_program_runtime(
+                    replace(program, effects=altered), capability_registry=self.registry, profile=self.profile,
+                )
+                self.assertFalse(binding["strict"])

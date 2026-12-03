@@ -13,6 +13,23 @@ from ..rules.targeted_opponent_library_top import (
 )
 
 
+def bounded_opponent_top_play_template(text):
+    from . import regex_working_set as re
+    from ..opponent_library_top_model import BOUNDED_OPPONENT_TOP_PLAY_TEMPLATE, bounded_opponent_top_play_effect
+
+    if re.fullmatch(
+        r"Target opponent exiles the top (?:three|3) cards of their library\. "
+        r"(?:Until the end of your next turn, you may play those cards|"
+        r"You may play those cards until the end of your next turn)\. "
+        r"(?:If you cast a spell this way, mana of any type can be spent to cast it|"
+        r"You may spend mana of any type to cast spells this way)\.",
+        " ".join(text.split()), re.I,
+    ) is None:
+        return None
+    return (BOUNDED_OPPONENT_TOP_PLAY_TEMPLATE, (bounded_opponent_top_play_effect(),),
+            opponent_top_exile_target_schema(), OPPONENT_TOP_EXILE_MECHANICS)
+
+
 _EXILE = "target opponent exiles the top card of their library."
 _PLAY_BODIES = frozenset({
     _EXILE + " you may play that card this turn.",

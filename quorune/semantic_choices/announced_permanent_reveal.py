@@ -7,11 +7,12 @@ from ..graveyard_arrival_order_model import GraveyardArrivalOrders
 from ..public_zone_moves import PublicBattlefieldController
 from ..replacement.immutable import FrozenMap
 from ..rules.announced_permanent_reveal import (
-    CAPABILITY, DEPENDENCIES, OPERATION, PERMANENT_TYPES, validate_announced_permanent_reveal,
+    CAPABILITY, DEPENDENCIES, OPERATION, PERMANENT_TYPES, SELF_CAST_NONLAND_VERSION, uses_self_cast_reveal,
+    validate_announced_permanent_reveal,
 )
 from ..rules.library_partition import partition_refs
 from ..rules.library_selection import LibrarySelectionObjectIdentity
-from ..semantic_runtime.intents import RevealLibraryCardsIntent
+from ..semantic_runtime.intents import RevealLibraryCardsIntent, ShuffleLibraryIntent
 from ..semantic_runtime.revealed_remainder_intent import RevealedBattlefieldMoveIntent, RevealedRemainderMoveIntent
 from .revealed_entry_choices import (
     ENTRY_INPUTS, PENDING_ENTRY_CHOICE, complete_revealed_entry_choice, revealed_entry_inputs,
@@ -40,16 +41,32 @@ def _snapshot(query, actor, count):
     return rows
 
 
-def _eligible(rows, count):
-    return tuple(row.ref for row in rows if PERMANENT_TYPES.intersection(row.types) and row.mana_value <= count)
+def _eligible(rows, effect):
+    if effect["schema_version"] == SELF_CAST_NONLAND_VERSION:
+        from ..object_query import object_matches_query
+        from ..rules.library_selection_capability_shapes import NONLAND_PERMANENT_LIBRARY_QUERY
+
+        return tuple(row.ref for row in rows if object_matches_query(row, NONLAND_PERMANENT_LIBRARY_QUERY)
+                     and row.mana_value <= effect["amount"])
+    quality = effect.get("quality", "permanent")
+    types = PERMANENT_TYPES if quality == "permanent" else {quality}
+    return tuple(row.ref for row in rows if types.intersection(row.types) and row.mana_value <= effect["amount"])
+
+
+def _base_fields(effect):
+    return _BASE_FIELDS | {"quality"} if uses_self_cast_reveal(effect) else _BASE_FIELDS
 
 
 def _state(effect, *, actor):
-    base = {key: value for key, value in effect.items() if key in _BASE_FIELDS}
+    fields = _base_fields(effect)
+    base = {key: value for key, value in effect.items() if key in fields}
     validate_announced_permanent_reveal(base, actor=actor)
-    if set(effect) == _BASE_FIELDS:
+    if set(effect) == fields:
         return None, (), ()
-    if set(effect) - _BASE_FIELDS - {_STATE, _ORDER, ENTRY_INPUTS, PENDING_ENTRY_CHOICE}:
+    continuation_fields = {_STATE, ENTRY_INPUTS, PENDING_ENTRY_CHOICE}
+    if not uses_self_cast_reveal(effect):
+        continuation_fields.add(_ORDER)
+    if set(effect) - fields - continuation_fields:
         raise SemanticChoiceError("Reveal continuation fields are outside the closed instruction")
     raw = effect.get(_STATE)
     if not isinstance(raw, Mapping) or set(raw) != {"phase", "looked", "selected"}:
@@ -66,19 +83,21 @@ def _state(effect, *, actor):
     selected = partition_refs(raw["selected"], field="selected revealed cards")
     if any(ref not in refs for ref in selected) or phase == "select" and selected:
         raise SemanticChoiceError("The selected entry set must belong to the original reveal")
+    if uses_self_cast_reveal(effect) and len(selected) > 1:
+        raise SemanticChoiceError("Select at most one eligible revealed card")
     return phase, looked, selected
 
 
 def _next(effect, phase, looked, selected=()):
     return FrozenMap({
-        **{key: effect[key] for key in _BASE_FIELDS},
+        **{key: effect[key] for key in _base_fields(effect)},
         _STATE: {"phase": phase, "looked": tuple(row.to_dict() for row in looked), "selected": selected},
     })
 
 
 def _validate_entry_selection(effect, query, actor, looked, selected):
     rows = _snapshot(query, actor, effect["amount"])
-    if tuple(_identity(row) for row in rows) != looked or set(selected) - set(_eligible(rows, effect["amount"])):
+    if tuple(_identity(row) for row in rows) != looked or set(selected) - set(_eligible(rows, effect)):
         raise SemanticChoiceError("Selected revealed cards no longer match their locked value or incarnation")
 
 
@@ -114,13 +133,27 @@ def _remainder_intent(query, actor, looked, selected, reason, *, orders=None, re
     ) if refs else None
 
 
-def _choose_entry_request(rows, eligible, context):
+def _choose_entry_request(rows, eligible, context, *, single=False):
     return SemanticChoiceRequest(
-        "Choose any number of eligible revealed permanent cards to put onto the battlefield.",
+        ("Choose up to one eligible revealed card to put onto the battlefield." if single
+         else "Choose any number of eligible revealed permanent cards to put onto the battlefield."),
         ObjectChoice(field_name="cards", legal_refs=eligible, zones=("library",), minimum=0,
-                     maximum=len(eligible), optional=True, visibility="public", owner_relation="actor"),
+                     maximum=1 if single else len(eligible), optional=True, visibility="public", owner_relation="actor"),
         FrozenMap({"stack": context.stack_ref, "operation": OPERATION, "revealed": tuple(row.ref for row in rows),
                    "objects": tuple({"id": row.ref, "name": row.printed_name} for row in rows)}),
+    )
+
+
+def _shuffle_revealed_remainder(effect, context, looked, selected=()):
+    actor = context.actor
+    for identity in looked:
+        if identity.ref not in selected:
+            row = context.query.object(identity.ref, zones=("library",))
+            if row is None or row.owner != actor or _identity(row) != identity:
+                raise SemanticChoiceError("An unselected revealed card no longer belongs to the original library")
+    return SemanticChoicePreparation(
+        None, FrozenMap(effect), preparation_intents=(ShuffleLibraryIntent(actor, actor, context.stack_label),),
+        auto_continue=AutoContinue("Finish the original library shuffle."),
     )
 
 
@@ -162,11 +195,12 @@ class AnnouncedPermanentRevealHandler:
         "107.3a", "110.4a", "202.3e", "303.4f", "303.4g", "310.12a", "400.7j", "608.2c", "608.2f", "614.6", "701.20a",
     )
     capability_dependencies: tuple[str, ...] = DEPENDENCIES
-    continuation_fields: tuple[str, ...] = ("player", "amount", _STATE, _ORDER, ENTRY_INPUTS, PENDING_ENTRY_CHOICE)
+    continuation_fields: tuple[str, ...] = ("player", "amount", "quality", _STATE, _ORDER, ENTRY_INPUTS, PENDING_ENTRY_CHOICE)
     private_data: tuple[str, ...] = (_STATE, _ORDER)
     projected_fields: tuple[str, ...] = ("stack", "operation", "revealed", "objects", "legal_actions")
     mutation_path: tuple[str, ...] = (
         "RevealLibraryCardsIntent", "MoveObjectsSimultaneouslyIntent", "RevealedRemainderMoveIntent",
+        "ShuffleLibraryIntent",
     )
     replay_fixture: str = "announced-permanent-reveal"
     test_modules: tuple[str, ...] = ("tests.test_announced_permanent_reveal",)
@@ -175,6 +209,7 @@ class AnnouncedPermanentRevealHandler:
         actor = context.actor
         if actor != context.stack_controller:
             raise SemanticChoiceError("Only the current resolving spell controller can make these choices")
+        self_cast = uses_self_cast_reveal(effect)
         phase, looked, selected = _state(effect, actor=actor)
         if phase == "enter":
             intent = _entry_intent(effect, context.query, actor, looked, selected, context.stack_label)
@@ -184,6 +219,8 @@ class AnnouncedPermanentRevealHandler:
                                            (_next(effect, "remainder", looked, selected),)),
             )
         if phase == "remainder":
+            if self_cast:
+                return _shuffle_revealed_remainder(effect, context, looked, selected)
             intent = _remainder_intent(context.query, actor, looked, selected, context.stack_label)
             return SemanticChoicePreparation(
                 None, FrozenMap(effect), preparation_intents=(intent,) if intent is not None else (),
@@ -193,9 +230,11 @@ class AnnouncedPermanentRevealHandler:
             raise SemanticChoiceError("The original public reveal cannot be issued twice")
         rows = _snapshot(context.query, actor, effect["amount"])
         if not rows:
+            if self_cast:
+                return _shuffle_revealed_remainder(effect, context, ())
             return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No cards to reveal."))
         looked = tuple(_identity(row) for row in rows)
-        eligible = _eligible(rows, effect["amount"])
+        eligible = _eligible(rows, effect)
         reveal = RevealLibraryCardsIntent(
             actor, actor, actor, tuple(row.ref for row in rows), context.stack_label, public=True, announce_public_prefix=True,
         )
@@ -206,7 +245,8 @@ class AnnouncedPermanentRevealHandler:
                                            (_next(effect, "remainder", looked),)),
             )
         return SemanticChoicePreparation(
-            _choose_entry_request(rows, eligible, context), _next(effect, "select", looked), preparation_intents=(reveal,),
+            _choose_entry_request(rows, eligible, context, single=self_cast), _next(effect, "select", looked),
+            preparation_intents=(reveal,),
         )
 
     def complete(self, continuation, response, query):
@@ -235,7 +275,9 @@ class AnnouncedPermanentRevealHandler:
         if phase != "select":
             raise SemanticChoiceError("The revealed permanent selection is not current")
         selected = partition_refs(response["cards"], field="selected revealed cards")
-        if selected:
+        if uses_self_cast_reveal(effect) and len(selected) > 1:
+            raise SemanticChoiceError("Select at most one eligible revealed card")
+        if selected or uses_self_cast_reveal(effect):
             _validate_entry_selection(effect, query, actor, looked, selected)
         return SemanticChoiceCompletion(prepend_effects=(
             _next(effect, "enter" if selected else "remainder", looked, selected),

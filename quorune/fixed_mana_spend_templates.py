@@ -2,7 +2,9 @@ from __future__ import annotations
 
 """Closed production grammar for fixed-output mana with typed spend rules."""
 
-from .mana_spend_rules import ManaSpendRule, ManaSpendRuleKind
+import re
+
+from .mana_spend_rules import DRAGON_CAST_LIFE_SPEND_RULE, ManaSpendRule, ManaSpendRuleKind
 
 
 _TAILS = {
@@ -21,9 +23,54 @@ _TAILS = {
 }
 
 
+_COPY_MANA_OUTPUT = re.compile(r"Add (?P<symbol>\{[WUBRG]\})", re.I)
+_COPY_MANA_CAST = re.compile(
+    r"(?:When|Whenever) (?:(?:this|that) mana is spent|you spend (?:this|that) mana) to cast "
+    r"(?P<spell>[^.,]+), copy (?:it|that spell)", re.I,
+)
+_COPY_MANA_TARGETS = re.compile(
+    r"You may (?:choose|select) new targets for (?:the|that) copy", re.I,
+)
+_RED_INSTANT_OR_SORCERY = frozenset((
+    "a red instant or sorcery spell",
+    "an instant or sorcery spell that's red",
+))
+
+
+def fixed_red_spell_copy_output(effect_text):
+    """Recognize fixed production, the paid cast predicate, and independent retargeting."""
+    parts = " ".join(effect_text.strip().replace("’", "'").split()).removesuffix(".").split(". ")
+    if len(parts) == 2:
+        output, joined = parts
+        parts = [output, *re.split(r" and (?=you may )", joined, maxsplit=1, flags=re.I)]
+    if len(parts) != 3:
+        return None
+    output, cast, targets = parts
+    mana = _COPY_MANA_OUTPUT.fullmatch(output)
+    paid_cast = _COPY_MANA_CAST.fullmatch(cast)
+    if (
+        mana is None or mana["symbol"].upper() != "{R}" or paid_cast is None
+        or paid_cast["spell"].casefold() not in _RED_INSTANT_OR_SORCERY
+        or _COPY_MANA_TARGETS.fullmatch(targets) is None
+    ):
+        return None
+    return "Add {R}."
+
+
+_DRAGON_CAST_LIFE_TAILS = frozenset({
+    "when you spend this mana to cast a dragon creature spell, you gain 2 life",
+    "when you use this mana to cast a dragon creature spell, gain 2 life",
+})
+
+
 def fixed_mana_spend_rule_template(effect_text):
+    if (copy_output := fixed_red_spell_copy_output(effect_text)) is not None:
+        return copy_output, ManaSpendRule(ManaSpendRuleKind.RED_SPELL_COPY).encode()
     output, separator, tail = effect_text.partition(". ")
     if not separator:
         return None
-    kind = _TAILS.get(tail.casefold().replace("’", "'").removesuffix("."))
+    normalized = tail.casefold().replace("’", "'").removesuffix(".")
+    if output == "Add {G}" and normalized in _DRAGON_CAST_LIFE_TAILS:
+        return output + ".", DRAGON_CAST_LIFE_SPEND_RULE
+    kind = _TAILS.get(normalized)
     return (output + ".", ManaSpendRule(kind).encode()) if kind is not None else None

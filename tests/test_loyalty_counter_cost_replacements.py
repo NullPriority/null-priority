@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from common import DB_PATH, ROOT, keep_all, make_session, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.counter_replacement_templates import (
@@ -722,6 +723,63 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
             replay = replay_record(record_dir, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(expected_hash, replay["final_state_hash"])
+
+
+class OtherCreatureCounterReplacementReplayTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        scratch = Path(cls.temporary.name)
+        fixture = scratch / "orchard-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"},
+                    "colors": ["G"], "color_identity": ["G"]}
+        creatures = {"type_line": "Creature", "power": "2", "toughness": "2", "mana_cost": "{G}", "cmc": 1}
+        cards = [
+            defaults | creatures | {"name": "Orchard Curator", "oracle_id": "a51fa743-cea8-443f-ac1f-18b67760a406",
+                "oracle_text": "This creature enters with two +1/+1 counters on it.\n"
+                               "If one or more +1/+1 counters would be put on another creature you control, "
+                               "that many plus one of each of those kinds of counters are put on that creature instead."},
+            defaults | creatures | {"name": "Orchard Finch", "oracle_id": "2af09a03-b796-44f5-a061-7787ef539115",
+                "oracle_text": "This creature enters with a +1/+1 counter on it."},
+            defaults | {"name": "Orchard Feeding", "oracle_id": "d2816fa0-28a3-45e7-a191-a87419acac11",
+                "type_line": "Sorcery", "mana_cost": "{1}{G}", "cmc": 2,
+                "oracle_text": "Put two +1/+1 counters on target creature you control."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = scratch / "orchard.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Orchard witness", [DeckEntry(commander, 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def test_source_exclusion_applies_to_entry_and_ordinary_placement_through_replay(self):
+        game = self.session(234800614)
+        curator = self.add(game.engine, "Orchard Curator", zone="hand")
+        finch = self.add(game.engine, "Orchard Finch", zone="hand")
+        own_feeding = self.add(game.engine, "Orchard Feeding", zone="hand", ref="curator-feeding")
+        other_feeding = self.add(game.engine, "Orchard Feeding", zone="hand", ref="finch-feeding")
+        self.assert_closed(game, curator)
+        self.prepare(game, mana={"G": 4, "C": 2})
+        self.checkpoint(game)
+
+        self.cast(game, "A", curator)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[curator.object_id].counters["+1/+1"])
+        self.cast(game, "A", finch)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[finch.object_id].counters["+1/+1"])
+        self.cast(game, "A", own_feeding, [curator.ref])
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "A", other_feeding, [finch.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 5), tuple(game.state.cards[card.object_id].counters["+1/+1"]
+                                      for card in (curator, finch)))
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":

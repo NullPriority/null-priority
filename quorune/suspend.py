@@ -132,6 +132,12 @@ def _exile_suspend_spec(host: SuspendHost, card: CardInstance):
     return marker if marker is not None and marker.grants_suspend else None
 
 
+def is_publicly_suspended_card(host, card):
+    """A public owned card can have printed or canonically granted Suspend."""
+    return (card.zone == "exile" and card.object_kind == "card" and not card.face_down
+            and card.counters.get("time", 0) > 0 and _exile_suspend_spec(host, card) is not None)
+
+
 def _suspend_timing_is_legal(
     host: SuspendHost,
     seat: str,

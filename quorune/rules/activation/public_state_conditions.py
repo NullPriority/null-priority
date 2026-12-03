@@ -10,6 +10,7 @@ from ...dynamic_characteristics import query_characteristic_count
 def activation_public_state_dependencies(conditions):
     from ...object_predicate import object_query_capabilities
     from ...characteristic_fragments import characteristic_quantity_capabilities
+    from ...conditional_recipient_model import conditional_recipient_capabilities
     from ...public_history_query_model import public_history_query_dependencies
     from ...public_zone_condition_model import public_zone_condition_capabilities
     required=set()
@@ -17,7 +18,8 @@ def activation_public_state_dependencies(conditions):
         if condition.kind is not ActivationConditionKind.FIXED_PUBLIC_STATE:continue
         raw=condition.public_state.to_dict()
         required.update((ACTIVATION_PUBLIC_STATE_CAPABILITY,*object_query_capabilities(raw),*characteristic_quantity_capabilities(raw),
-            *public_history_query_dependencies(raw),*public_zone_condition_capabilities(raw)))
+            *public_history_query_dependencies(raw),*public_zone_condition_capabilities(raw),
+            *conditional_recipient_capabilities(raw)))
     return tuple(sorted(required))
 
 

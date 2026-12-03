@@ -339,6 +339,25 @@ def _counted_search_selector(match, *, destination):
     return selector
 
 
+def search_shuffle_discard_damage_template(text, *, card_name):
+    from ..rules.search_shuffle_discard_damage import MECHANIC, TEMPLATE, SearchShuffleDiscardDamage
+    from ..rules.source_references import SourceReferenceSpec
+
+    match = re.fullmatch(
+        r"Search your library for an? (?P<type>artifact|creature) card, reveal (?:it|that card)"
+        r"(?:,| and) put (?:it|that card) into your hand(?:, (?:then )?| and )shuffle"
+        r"(?:, then |\. (?:Then |After that, )?)discard (?:a|one|1) card at random\. "
+        r"If (?:an? (?P=type) card (?:is|was) discarded|you discarded an? (?P=type) card) this way, "
+        r"(?P<source>.+?) deals (?P<damage>[1-5]) damage to each opponent\.",
+        " ".join(text.split()), re.I,
+    )
+    if match is None or not (match["source"].casefold() == "this spell"
+                             or card_name and SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    spec = SearchShuffleDiscardDamage(match["type"].casefold(), int(match["damage"]))
+    return TEMPLATE, spec.effects(), None, (MECHANIC,)
+
+
 def private_search_random_discard_effect_template(text: str):
     if " ".join(text.split()).casefold() != (
         "search your library for a card, put that card into your hand, discard a card at random, then shuffle."
@@ -353,6 +372,13 @@ def private_search_random_discard_effect_template(text: str):
     )
 
 
+_DISTINCT_NAMED_LAND_UNION_TAPPED = re.compile(
+    r"Search your library for up to two basic land cards (?:and/or|or) "
+    r"(?P<subtype>[A-Za-z]+) cards with (?:different|distinct) names(?:, |\. )"
+    r"put (?:them|those cards) onto the battlefield tapped, then shuffle\.", re.I,
+)
+
+
 def fixed_counted_library_search_effect_template(
     text: str,
 ) -> FixedCountedLibrarySearchTemplate | None:
@@ -361,6 +387,13 @@ def fixed_counted_library_search_effect_template(
         "search your library for an artifact or dragon card, put that card onto the battlefield, then shuffle."
     ):
         return artifact_or_dragon_battlefield_search()
+    if distinct_lands := _DISTINCT_NAMED_LAND_UNION_TAPPED.fullmatch(normalized):
+        subtype = distinct_lands["subtype"].casefold()
+        if subtype in SEARCH_LAND_SUBTYPES:
+            from ..library_search_model import distinct_named_land_union_tapped_search
+
+            return distinct_named_land_union_tapped_search(subtype)
+        return None
     if normalized.casefold() == ("search your library for up to two creature cards with different names, "
                                   "reveal them, put them into your hand, then shuffle."):
         return FixedCountedLibrarySearchTemplate(

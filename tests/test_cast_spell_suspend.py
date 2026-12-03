@@ -1,5 +1,6 @@
 """Native spell copies and counters suspend only the original cards they exile."""
 
+from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -342,3 +343,364 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.effect_runtime.cast_spell_suspend.record_cast_suspension"):
             with self.assertRaises(AssertionError):
                 self.test_delay_counters_and_suspends_the_exact_physical_spell()
+
+
+
+TIME_TRAVEL_DRAW = "Reset the Pendulum"
+TIME_TRAVEL_STORM = "Borrowed Midnights"
+TIME_TRAVEL_PRIOR = "Wind the Springs"
+TIME_TRAVEL_BODY = "Sprocket Bearer"
+TIME_TRAVEL_SUSPENDED = "Unfinished Automaton"
+TIME_TRAVEL_DOUBLER = "Counterweight Press"
+TIME_TRAVEL_INCREMENT = "Counterweight Index"
+TIME_TRAVEL_COURIER = "Hourwheel Courier"
+TIME_TRAVEL_WALKER = "Dawn Mechanician"
+
+
+def _time_travel_fixture_rows():
+    def card(index, name, oracle, *, kind="Sorcery", keywords=()):
+        return {
+            "oracle_id": f"00000000-0000-4000-8000-{0x814 + index:012x}",
+            "name": name, "mana_cost": "{W}", "cmc": 1, "type_line": kind,
+            "oracle_text": oracle, "keywords": list(keywords), "colors": ["W"], "color_identity": ["W"],
+            "power": "2" if "Creature" in kind else None,
+            "toughness": "4" if "Creature" in kind else None,
+            "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+        }
+
+    return [
+        card(0, TIME_TRAVEL_DRAW, "Time travel.\nDraw a card.", keywords=("Time Travel",)),
+        card(1, TIME_TRAVEL_STORM, "Time travel.\nStorm", keywords=("Time Travel", "Storm")),
+        card(2, TIME_TRAVEL_PRIOR, "You gain 1 life.", kind="Instant"),
+        card(3, TIME_TRAVEL_BODY, "Vigilance", kind="Creature \u2014 Construct", keywords=("Vigilance",)),
+        card(4, TIME_TRAVEL_SUSPENDED, "Suspend 2\u2014{W}", kind="Creature \u2014 Construct", keywords=("Suspend",)),
+        card(5, TIME_TRAVEL_DOUBLER, "If an effect would put one or more counters on a permanent you control, "
+             "it puts twice that many of those counters on that permanent instead.", kind="Enchantment"),
+        card(6, TIME_TRAVEL_INCREMENT, "If an effect would put one or more counters on a permanent you control, "
+             "it puts that many plus one of those counters on that permanent instead.", kind="Enchantment"),
+        card(7, TIME_TRAVEL_COURIER, "Vigilance\nWhenever this creature deals combat damage to a player, time travel.\n"
+             "{T}: This creature deals 1 damage to target player.", kind="Creature — Construct", keywords=("Vigilance",)),
+        {**card(8, TIME_TRAVEL_WALKER, "+1: You gain 1 life.", kind="Planeswalker"), "loyalty": "4"},
+    ]
+
+
+class TimeTravelNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "original-time-travel.json"
+        generic = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        fixture.write_text(json.dumps({**generic, "cards": [*generic["cards"][:2], *_time_travel_fixture_rows()],
+                                      "rulings": []}), encoding="utf-8")
+        database = folder / "original-time-travel.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original time counter witnesses", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _cast_travel(self, game, spell):
+        self.assert_closed(game, spell)
+        self.cast(game, "A", spell)
+        return self.resolve(game)
+
+    def _options(self, game):
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        return tuple(row["id"] for row in ctx["objects"])
+
+    def _command(self, game, choices):
+        return game.act("pilot:A", {"action_id": "choose", "changes": choices})
+
+    def _time_subject(self, game, name, *, ref, seat="A", zone="battlefield", count=1, grant=False):
+        from quorune.suspend import record_cast_suspension
+
+        obj = self.add(game.engine, name, seat=seat, zone=zone, ref=ref)
+        obj.counters["time"] = count
+        if grant:
+            record_cast_suspension(game.engine, obj)
+        return obj
+
+    def _scene(self, seed):
+        game = self.session(seed)
+        spell = self.add(game.engine, TIME_TRAVEL_DRAW, zone="hand", ref="travel-spell")
+        add_to = self._time_subject(game, TIME_TRAVEL_BODY, ref="add_time", count=2)
+        remove_from = self._time_subject(game, TIME_TRAVEL_BODY, ref="remove_time", count=3)
+        printed = self._time_subject(game, TIME_TRAVEL_SUSPENDED, ref="printed_suspend", zone="exile")
+        granted = self._time_subject(game, TIME_TRAVEL_BODY, ref="granted_suspend", zone="exile", grant=True)
+        self._time_subject(game, TIME_TRAVEL_BODY, ref="own_non_suspend", zone="exile")
+        self._time_subject(game, TIME_TRAVEL_SUSPENDED, ref="foreign_suspend", seat="B", zone="exile")
+        self._time_subject(game, TIME_TRAVEL_BODY, ref="foreign_permanent", seat="C")
+        face_down = self._time_subject(game, TIME_TRAVEL_SUSPENDED, ref="face_down_exile", zone="exile")
+        face_down.face_down = True
+        face_down.known_to = []
+        face_down.revealed_to = []
+        return game, spell, add_to, remove_from, printed, granted
+
+    def _count(self, game, card):
+        return game.state.cards[card.object_id].counters.get("time", 0)
+
+    def test_time_travel_shape_keeps_owned_storm_and_draw_siblings(self):
+        from quorune.rules.time_travel import time_travel_node_capabilities
+        from quorune.time_travel_model import TIME_TRAVEL_CAPABILITY, TIME_TRAVEL_MECHANIC
+
+        for name in (TIME_TRAVEL_DRAW, TIME_TRAVEL_STORM):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                result = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", result.status, result.material_residuals)
+                first, second = result.faces[0].nodes
+                self.assertIn(TIME_TRAVEL_CAPABILITY, first.capability_dependencies)
+                self.assertEqual("time_travel", first.effects[0]["op"])
+                self.assertEqual("draw" if name == TIME_TRAVEL_DRAW else "spell.cast",
+                                 second.effects[0]["op"] if name == TIME_TRAVEL_DRAW else second.event)
+                bad = ({**first.effects[0], "schema_version": True},)
+                self.assertFalse(time_travel_node_capabilities(bad, None, (TIME_TRAVEL_MECHANIC,)))
+                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                for entry in raw["capabilities"]:
+                    if entry["id"] == TIME_TRAVEL_CAPABILITY:
+                        entry.update(status="blocked", blockers=["time-travel authority withdrawn"])
+                withdrawn = CapabilityRegistry(raw)
+                withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+                self.assertNotEqual("exact", compile_oracle_card(
+                    card, capability_registry=withdrawn, capability_profile="commander_review",
+                ).status)
+
+    def test_combat_trigger_time_travel_withdrawal_leaves_original_spell_authority(self):
+        from quorune.rules import capabilities
+        from quorune.time_travel_model import COMBAT_TIME_TRAVEL_CAPABILITY
+
+        raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        row, = [row for row in raw["capabilities"] if row["id"] == COMBAT_TIME_TRAVEL_CAPABILITY]
+        row.update(status="blocked", blockers=["combat time-travel authority withdrawn"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        source = self.db.lookup(TIME_TRAVEL_COURIER, fuzzy=False)
+        retained = self.db.lookup(TIME_TRAVEL_DRAW, fuzzy=False)
+        result = compile_oracle_card(source, capability_registry=withdrawn, capability_profile="commander_review")
+        self.assertEqual("partial", result.status)
+        self.assertEqual([2], [residual.span.line for residual in result.material_residuals])
+        self.assertEqual("exact", compile_oracle_card(
+            retained, capability_registry=withdrawn, capability_profile="commander_review").status)
+
+    def test_combat_trigger_time_travel_preserves_original_controller_through_replacement_and_replay(self):
+        game = self.session(83365621)
+        source = self.add(game.engine, TIME_TRAVEL_COURIER, ref="hourwheel-courier")
+        source.acquired_control_turn_count = -1
+        add_to = self._time_subject(game, TIME_TRAVEL_BODY, ref="travel-counter-add", count=2)
+        remove_from = self._time_subject(game, TIME_TRAVEL_BODY, ref="travel-counter-remove", count=3)
+        self._time_subject(game, TIME_TRAVEL_BODY, ref="foreign-travel-counter", seat="C")
+        first = self.add(game.engine, TIME_TRAVEL_DOUBLER, ref="travel-doubler")
+        second = self.add(game.engine, TIME_TRAVEL_INCREMENT, ref="travel-increment")
+        for card in (source, first, second):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda current: self.trigger_count(current, source) == 1)
+        trigger = game.state.stack[-1]
+        self.assertEqual(("A", "damage.dealt", "player", True, source.object_id),
+                         (trigger.controller, trigger.context["event"], trigger.context["target_kind"],
+                          trigger.context["combat"], trigger.context["source_object_id"]))
+        self.assertTrue(trigger.context["event_id"])
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        self.assertEqual({add_to.ref, remove_from.ref}, set(self._options(game)))
+        command = {"action_id": "choose", "changes": {add_to.ref: "add", remove_from.ref: "remove"}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        pending = game.state.pending_decision
+        self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+        self.assertEqual((2, 3), (self._count(game, add_to), self._count(game, remove_from)))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        selected, = [row["id"] for row in options if row["source"] == first.ref]
+        result = game.act("pilot:A", {"action_id": "choose", "replacement": selected})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((5, 2), (self._count(game, add_to), self._count(game, remove_from)))
+        self.replay(game, load=True)
+
+    def test_combat_trigger_time_travel_rejects_forged_damage_frame(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.time_travel import bind_time_travel_choice
+        from quorune.time_travel_model import TIME_TRAVEL_INSTRUCTION
+
+        game = self.session(83365623)
+        source = self.add(game.engine, TIME_TRAVEL_COURIER, ref="hourwheel-courier")
+        source.acquired_control_turn_count = -1
+        self._time_subject(game, TIME_TRAVEL_BODY, ref="held-time-counter", count=2)
+        self.prepare(game)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda current: self.trigger_count(current, source) == 1)
+        valid = deepcopy(game.state.stack[-1])
+        valid.context["currently_resolving"] = True
+        self.assertEqual("A", bind_time_travel_choice(game.engine, valid, TIME_TRAVEL_INSTRUCTION)["player"])
+        for field, value in (("combat", False), ("target_kind", "planeswalker"),
+                             ("source_object_id", "foreign"), ("source_controller", "C"),
+                             ("event_id", ""), ("amount", 0), ("source_logical_object_id", "wrong-incarnation")):
+            with self.subTest(field=field):
+                forged = deepcopy(valid)
+                forged.context[field] = value
+                with self.assertRaisesRegex(GameRuleError, "original committed combat-damage trigger"):
+                    bind_time_travel_choice(game.engine, forged, TIME_TRAVEL_INSTRUCTION)
+
+    def test_combat_trigger_time_travel_ignores_noncombat_planeswalker_and_other_source_damage(self):
+        game = self.session(83365622)
+        source = self.add(game.engine, TIME_TRAVEL_COURIER, ref="hourwheel-courier")
+        source.acquired_control_turn_count = -1
+        self._time_subject(game, TIME_TRAVEL_BODY, ref="held-time-counter", count=2)
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        result = game.act("pilot:A", {"action_id": activation["id"], "targets": ["B"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertEqual(39, game.state.players["B"].life)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game, load=True)
+
+        game = self.session(83365624)
+        source = self.add(game.engine, TIME_TRAVEL_COURIER, ref="hourwheel-courier")
+        other = self.add(game.engine, TIME_TRAVEL_BODY, ref="other-attacker")
+        walker = self.add(game.engine, TIME_TRAVEL_WALKER, ref="walker", seat="B")
+        held = self._time_subject(game, TIME_TRAVEL_BODY, ref="held-time-counter", count=2)
+        source.acquired_control_turn_count = -1
+        other.acquired_control_turn_count = -1
+        walker.counters["loyalty"] = 4
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, walker.ref), (other, "B")])
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.assertEqual(2, game.state.cards[walker.object_id].counters["loyalty"])
+        self.assertEqual(38, game.state.players["B"].life)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertEqual(2, self._count(game, held))
+        self.replay(game, load=True)
+
+    def test_time_travel_mixed_commit_uses_both_suspend_sources_before_the_draw(self):
+        game, spell, add_to, remove_from, printed, granted = self._scene(83365601)
+        self.prepare(game, mana={"W": 3})
+        self.checkpoint(game)
+        before_draw = len(game.state.players["A"].draw_history)
+        pending = self._cast_travel(game, spell)
+        self.assertEqual("semantic.choice", pending.kind)
+        self.assertEqual({"add_time", "remove_time", "printed_suspend", "granted_suspend"}, set(self._options(game)))
+        before = authoritative_state_hash(game.state)
+        for principal, choices in (
+            ("pilot:B", {"add_time": "add"}),
+            ("pilot:A", {"foreign_suspend": "remove"}),
+            ("pilot:A", {"own_non_suspend": "add"}),
+            ("pilot:A", {"add_time": ["add", "remove"]}),
+        ):
+            with self.subTest(principal=principal, choices=choices):
+                bad = game.act(principal, {"action_id": "choose", "changes": choices})
+                self.assertFalse(bad.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+
+        game = self.replay(game, load=True)
+        chosen = {add_to.ref: "add", remove_from.ref: "remove", printed.ref: "remove", granted.ref: "remove"}
+        import quorune.rules.time_travel as owner
+
+        finish = owner.finish_counter_placement_commit
+        observed = []
+
+        def observe(host, plan, transitions, **options):
+            observed.append(tuple(self._count(game, card) for card in (add_to, remove_from, printed, granted)))
+            return finish(host, plan, transitions, **options)
+
+        with patch.object(owner, "finish_counter_placement_commit", side_effect=observe):
+            accepted = self._command(game, chosen)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual([(3, 2, 0, 0)], observed)
+        self.assertEqual(before_draw + 1, len(game.state.players["A"].draw_history))
+        pending_items = (
+            *game.state.stack,
+            *(item for batch in game.state.pending_trigger_batches for item in batch.items),
+        )
+        suspended_sources = {
+            data["source_object_id"] for item in pending_items
+            if (data := item.to_dict()).get("semantic_key") == SUSPEND_CAST_SEMANTIC_KEY
+        }
+        self.assertEqual({printed.object_id, granted.object_id}, suspended_sources)
+        self.replay(game, load=True)
+
+    def test_time_travel_replacement_resume_keeps_both_deltas_uncommitted(self):
+        game, spell, add_to, remove_from, _printed, _granted = self._scene(83365602)
+        first = self.add(game.engine, TIME_TRAVEL_DOUBLER, ref="first-travel-doubler")
+        second = self.add(game.engine, TIME_TRAVEL_INCREMENT, ref="travel-increment")
+        for modifier in (first, second):
+            self.assert_closed(game, modifier)
+        self.prepare(game, mana={"W": 3})
+        self.checkpoint(game)
+        self.assertEqual("semantic.choice", self._cast_travel(game, spell).kind)
+        before_draw = len(game.state.players["A"].draw_history)
+        accepted = self._command(game, {add_to.ref: "add", remove_from.ref: "remove"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        pending = game.state.pending_decision
+        self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+        self.assertEqual((2, 3), (self._count(game, add_to), self._count(game, remove_from)))
+        self.assertEqual(before_draw, len(game.state.players["A"].draw_history))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        selected, = [row["id"] for row in options if row["source"] == first.ref]
+        result = game.act("pilot:A", {"action_id": "choose", "replacement": selected})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((5, 2), (self._count(game, add_to), self._count(game, remove_from)))
+        self.assertEqual(before_draw + 1, len(game.state.players["A"].draw_history))
+        self.replay(game, load=True)
+
+    def test_time_travel_storm_copy_recomputes_the_original_eligible_set(self):
+        game = self.session(83365603)
+        spell = self.add(game.engine, TIME_TRAVEL_STORM, zone="hand", ref="copy-travel")
+        primer = self.add(game.engine, TIME_TRAVEL_PRIOR, zone="hand", ref="first-spell")
+        marker = self._time_subject(game, TIME_TRAVEL_BODY, ref="only-timed-permanent")
+        self.prepare(game, mana={"W": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", primer)
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "A", spell)
+        held = self.resolve(game)
+        self.assertIsNotNone(held)
+        if held.kind == "semantic.storm":
+            finished = game.act("pilot:A", {"action_id": "choose", "copy_targets": [[]]})
+            self.assertTrue(finished.ok, finished.summary)
+            held = self.resolve(game)
+        self.assertEqual("semantic.choice", held.kind)
+        self.assertEqual("spell_copy", game.state.stack[-1].kind)
+        self.assertEqual((marker.ref,), self._options(game))
+        result = self._command(game, {marker.ref: "remove"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, self._count(game, marker))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([], game.state.stack)
+        self.replay(game, load=True)
+
+    def test_time_travel_unsigned_exile_mutant_is_killed_by_native_eligibility(self):
+        import quorune.rules.time_travel as owner
+
+        game, spell, _add_to, _remove_from, _printed, _granted = self._scene(83365604)
+        self.prepare(game, mana={"W": 3})
+        self.checkpoint(game)
+
+        def native_eligible_only():
+            self.assertEqual("semantic.choice", self._cast_travel(game, spell).kind)
+            self.assertNotIn("own_non_suspend", self._options(game), "unrelated exile cannot time travel")
+
+        original = owner.is_publicly_suspended_card
+
+        def includes_unrelated_exile(host, card):
+            return card.ref == "own_non_suspend" or original(host, card)
+
+        with patch.object(owner, "is_publicly_suspended_card", includes_unrelated_exile):
+            with self.assertRaisesRegex(AssertionError, "unrelated exile cannot time travel"):
+                native_eligible_only()

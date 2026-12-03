@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import hashlib
 from itertools import combinations
 from . import regex_working_set as re
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..card_programs.adapters import _compile_best_available_card_program_from_ir
-from ..carddb import CardDatabase
+from ..card_programs.model import CardProgram
+from ..carddb import CardDatabase, CardRecord
 from ..oracle_ir import compile_oracle_card
 from ..rules.capabilities import CapabilityRegistry
 from ..semantics import SemanticRegistry
@@ -856,6 +857,14 @@ def _aggregate_candidates(
     return candidates, bundles[:100], evaluated
 
 
+@dataclass(frozen=True, slots=True)
+class CatalogCardCompilation:
+    record: CardRecord
+    ir: OracleCardIR
+    program: CardProgram | None
+    program_error: str | None
+
+
 def build_card_unlock_frontier(
     db: CardDatabase,
     *,
@@ -865,6 +874,36 @@ def build_card_unlock_frontier(
     profile: str = "commander_review",
     limit: int | None = None,
 ) -> dict[str, Any]:
+    def observations() -> Iterable[CatalogCardCompilation]:
+        for record in db.iter_cards(commander_legal_only=True, limit=limit):
+            ir = compile_oracle_card(record, capability_registry=capabilities, capability_profile=profile)
+            try:
+                program = _compile_best_available_card_program_from_ir(
+                    db, record, ir, semantic_registry=registry,
+                    capability_profile=profile, capability_registry=capabilities,
+                )
+            except (KeyError, ValueError) as exc:
+                yield CatalogCardCompilation(record, ir, None, str(exc))
+            else:
+                yield CatalogCardCompilation(record, ir, program, None)
+
+    return build_card_unlock_frontier_from_compiled(
+        db, observations(), registry=registry, capabilities=capabilities,
+        mechanic_contracts=mechanic_contracts, profile=profile, limit=limit,
+    )
+
+
+def build_card_unlock_frontier_from_compiled(
+    db: CardDatabase,
+    observations: Iterable[CatalogCardCompilation],
+    *,
+    registry: SemanticRegistry,
+    capabilities: CapabilityRegistry,
+    mechanic_contracts: Iterable[Mapping[str, Any]] = (),
+    profile: str = "commander_review",
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """Consume the ordered Commander results from a pinned compiler invocation."""
     contract_map = {
         str(contract["mechanic_id"]): dict(contract)
         for contract in mechanic_contracts
@@ -873,41 +912,23 @@ def build_card_unlock_frontier(
     oracle_statuses: Counter[str] = Counter()
     program_statuses: Counter[str] = Counter()
     hard_failures = []
-    for record in db.iter_cards(commander_legal_only=True, limit=limit):
-        ir = compile_oracle_card(
-            record,
-            capability_registry=capabilities,
-            capability_profile=profile,
-        )
-        program = None
-        program_error = None
-        try:
-            program = _compile_best_available_card_program_from_ir(
-                db,
-                record,
-                ir,
-                semantic_registry=registry,
-                capability_profile=profile,
-                capability_registry=capabilities,
-            )
-        except (KeyError, ValueError) as exc:
-            program_error = str(exc)
+    for result in observations:
         row = analyze_card_unlocks(
-            ir,
-            program=program,
-            program_error=program_error,
+            result.ir,
+            program=result.program,
+            program_error=result.program_error,
             capabilities=capabilities,
             profile=profile,
         )
         cards.append(row)
         oracle_statuses[row["oracle_ir_status"]] += 1
         program_statuses[row["card_program_status"]] += 1
-        if program_error is not None:
+        if result.program_error is not None:
             hard_failures.append(
                 {
-                    "oracle_id": record.oracle_id,
-                    "card_name": record.name,
-                    _ERROR_FIELD: program_error,
+                    "oracle_id": result.record.oracle_id,
+                    "card_name": result.record.name,
+                    _ERROR_FIELD: result.program_error,
                 }
             )
     candidates, bundles, evaluated = _aggregate_candidates(

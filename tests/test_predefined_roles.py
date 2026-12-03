@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardRecord
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
@@ -161,8 +162,21 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'roles.sqlite3'
+        import json
+        fixture = path.with_name('thorn-veil-witnesses.json')
+        defaults = {'layout': 'normal', 'type_line': 'Instant', 'legalities': {'commander': 'legal'}}
+        cards = [
+            defaults | {'name': 'Thorn Veil', 'oracle_id': '778b3a09-99ea-4c20-91d7-1ea160fe8d2a',
+                'mana_cost': '{1}{G}', 'cmc': 2, 'colors': ['G'], 'color_identity': ['G'],
+                'oracle_text': 'Target creature you control gains hexproof until end of turn. '
+                               'Create a Monster Role token attached to that creature.'},
+            defaults | {'name': 'Vanishing Chime', 'oracle_id': 'f7536a55-ac16-4fb7-b40b-72d287a32b71',
+                'mana_cost': '{W}', 'cmc': 1, 'colors': ['W'], 'color_identity': ['W'],
+                'oracle_text': 'Exile target creature.'},
+        ]
+        fixture.write_text(json.dumps({'schema_version': 1, 'cards': cards, 'rulings': []}), encoding='utf-8')
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/predefined-role-cards.json'], path)
+            ROOT / 'tests/fixtures/predefined-role-cards.json', fixture], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Roles', [DeckEntry('Generic Bound Commander', 1, 'commander'),
@@ -394,6 +408,226 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         self.resolve(session)
         self.assertEqual(1, session.state.cards[body.object_id].counters.get('+1/+1', 0))
         self.replay(session)
+
+
+    def test_shared_protection_and_role_binding_rejects_changed_order_and_targets(self):
+        from dataclasses import replace
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import generated_programs
+
+        profile = 'commander_review'
+        card = self.db.lookup('Thorn Veil', fuzzy=False)
+        program = next(program for program in generated_programs(
+            self.db, card, capability_registry=self.registry, capability_profile=profile,
+        ) if program.event == 'resolve')
+        grant, role = program.effects
+        context = {'capability_registry': self.registry, 'profile': profile}
+        binding = bind_semantic_program_runtime(program, **context)
+        self.assertTrue(binding['strict'], binding['blockers'])
+        variants = {
+            'reversed order': replace(program, effects=[role, grant]),
+            'foreign target': replace(program, target_schema={**program.target_schema, 'controller_relation': 'opponent'}),
+            'different attachment target': replace(program, effects=[grant, {**role, 'aura_target_ref': '$target.1'}]),
+        }
+        for description, variant in variants.items():
+            with self.subTest(description=description):
+                binding = bind_semantic_program_runtime(variant, **context)
+                self.assertFalse(binding['strict'])
+                self.assertTrue(binding['blockers'])
+
+    def test_shared_protection_and_role_target_is_revalidated_through_replay(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+        from quorune.record import authoritative_state_hash
+
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                game = self.session(24250116 + stale)
+                spell = self.add(game.engine, 'Thorn Veil', zone='hand')
+                subject = self.add(game.engine, 'Generic Bound Body', ref='veil-subject')
+                foreign = self.add(game.engine, 'Generic Bound Body', seat='B', ref='veil-foreign')
+                response = self.add(game.engine, 'Vanishing Chime', seat='B', zone='hand')
+                game.state.players['B'].mana_pool['W'] = 1
+                self.assert_strict(game, spell)
+                offered = self.ready(game, spell, {'C': 1, 'G': 1})
+                self.assertIn(subject.ref, offered['target_schema']['legal_refs'])
+                self.assertNotIn(foreign.ref, offered['target_schema']['legal_refs'])
+                self.checkpoint(game)
+                before = authoritative_state_hash(game.state)
+                command = {'action_id': offered['id'], 'pay': 'auto'}
+                rejected = game.act('pilot:A', {**command, 'targets': [foreign.ref]})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                accepted = game.act('pilot:A', {**command, 'targets': [subject.ref]})
+                self.assertTrue(accepted.ok, accepted.summary)
+                if stale:
+                    InheritedNativeFixture.cast(self, game, 'B', response, [subject.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                body = game.state.cards[subject.object_id]
+                roles = [card for card in game.state.cards.values() if card.is_token and card.zone == 'battlefield']
+                keywords = {keyword.casefold() for keyword in game.engine._effective_card_data(body)['keywords']}
+                if stale:
+                    self.assertEqual('exile', body.zone)
+                    self.assertEqual([], roles)
+                    self.assertNotIn('hexproof', keywords)
+                else:
+                    role, = roles
+                    self.assertEqual(('A', subject.object_id), (role.controller, role.attached_to))
+                    self.assertIn('hexproof', keywords)
+                    self.assertIn('trample', keywords)
+                self.replay(game, load=True)
+
+
+class FixedStatsAndRoleTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 115, 303.4, 608.2b–c, 611.2c, and 613.4."""
+
+    NAME = "Rimeglass Masquerade"
+    ORACLE_ID = "c13c28b4-46c3-4168-adbb-0ba862cc0f33"
+    COST = "{2}{U}"
+    STATS = "Target creature gets +3/+2 until end of turn."
+    ROLE = "Create a Cursed Role token attached to that creature."
+    BODY = f"{STATS} {ROLE}"
+    TEMPLATE = "fixed-target-stats-and-predefined-role-v1"
+    PROFILE = "commander_review"
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "rimeglass-witnesses.json"
+        defaults = {"layout": "normal", "legalities": {"commander": "legal"}, "mana_cost": "{0}", "cmc": 0}
+        cards = [
+            {"name": cls.NAME, "oracle_id": cls.ORACLE_ID, "type_line": "Instant", "oracle_text": cls.BODY,
+             "mana_cost": cls.COST, "cmc": 3, "colors": ["U"], "color_identity": ["U"]},
+            {"name": "Glasswater Skimmer", "oracle_id": "342bf731-b64f-4c60-91f6-144593e09c31",
+             "type_line": "Creature — Wurm", "power": "6", "toughness": "5", "oracle_text": "Flash",
+             "keywords": ["Flash"]},
+            {"name": "Rimeglass Recall", "oracle_id": "24de9b5b-800e-441e-bca5-7abfd5232217",
+             "type_line": "Instant", "oracle_text": "Return target creature to its owner's hand."},
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [defaults | card for card in cards],
+                                      "rulings": []}), encoding="utf-8")
+        path = folder / "rimeglass.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Rimeglass contract", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_exact_stat_then_role_pair_binds_and_rejects_altered_order_scope_and_slots(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import generated_programs
+        from quorune.targets import target_plan
+
+        record = replace(role_creator(self.BODY), oracle_id=self.ORACLE_ID, name=self.NAME, type_line="Instant",
+                         mana_cost=self.COST, mana_value=3, colors=("U",), color_identity=("U",))
+        settings = {"capability_registry": self.registry, "capability_profile": self.PROFILE}
+        ir = compile_oracle_card(record, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        parent, = [node for node in ir.faces[0].nodes if node.event == "resolve"]
+        self.assertEqual(self.BODY, self.BODY[parent.span.start:parent.span.end])
+        group, = target_plan(parent.target_schema).groups
+        self.assertEqual((1, 1, ("battlefield",), ("permanent",)),
+                         (group.min_targets, group.max_targets, group.zones, group.categories))
+        self.assertEqual("any", group.controller_relation)
+        compiled = generated_programs(SimpleNamespace(rulings=lambda _: ()), record, **settings)
+        program, = [ability for ability in compiled if ability.event == "resolve"]
+        self.assertEqual(self.TEMPLATE, program.provenance["template_id"])
+        stats, role = program.effects
+        self.assertEqual(("modify_stats_until_end_of_turn", "$target.0", 3, 2),
+                         (stats["op"], stats["card"], stats["power"], stats["toughness"]))
+        self.assertEqual(("create_role_token", "$target.0", "Cursed"),
+                         (role["op"], role["aura_target_ref"], role["name"]))
+        bind = {"capability_registry": self.registry, "profile": self.PROFILE}
+        verdict = bind_semantic_program_runtime(program, **bind)
+        self.assertTrue(verdict["strict"], verdict["blockers"])
+        for mutation in (
+            {"effects": [role, stats]},
+            {"effects": [{**stats, "card": "$target.1"}, role]},
+            {"effects": [stats, {**role, "aura_target_ref": "$target.1"}]},
+            {"target_schema": {**program.target_schema, "controller_relation": "you"}},
+            {"provenance": {key: value for key, value in program.provenance.items() if key != "template_id"}},
+        ):
+            with self.subTest(mutation=mutation):
+                self.assertFalse(bind_semantic_program_runtime(replace(program, **mutation), **bind)["strict"])
+        for body in (f"{self.ROLE} {self.STATS}", self.BODY.replace("that creature", "target creature you control")):
+            with self.subTest(body=body):
+                altered = compile_oracle_card(replace(record, oracle_text=body), **settings)
+                self.assertFalse(any(node.template_id == self.TEMPLATE for node in altered.faces[0].nodes))
+        standalone = replace(record, oracle_text="Create a Cursed Role token attached to target creature.")
+        old, = [ability for ability in generated_programs(SimpleNamespace(rulings=lambda _: ()), standalone, **settings)
+                if ability.event == "resolve"]
+        self.assertEqual(("create_role_token",), tuple(effect["op"] for effect in old.effects))
+        self.assertTrue(bind_semantic_program_runtime(old, **bind)["strict"])
+
+    @staticmethod
+    def stats(game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+
+    def test_opposing_target_gets_both_effects_but_returned_incarnation_gets_neither(self):
+        from quorune.record import authoritative_state_hash
+
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                game = self.session(613272201 + stale)
+                spell = self.add(game.engine, self.NAME, zone="hand")
+                target = self.add(game.engine, "Glasswater Skimmer", seat="B", ref="rimeglass-target")
+                innocent = self.add(game.engine, "Glasswater Skimmer", seat="D", ref="rimeglass-other")
+                land = self.add(game.engine, "Generic Bound Plains", seat="B", ref="rimeglass-noncreature")
+                reply = self.add(game.engine, "Rimeglass Recall", seat="B", zone="hand")
+                self.assert_closed(game, spell)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 2, "U": 1})
+                self.checkpoint(game)
+                offered = self.action(game, "A", spell)
+                self.assertIn(target.ref, offered["target_schema"]["legal_refs"])
+                self.assertNotIn(land.ref, offered["target_schema"]["legal_refs"])
+                command = {"action_id": offered["id"], "pay": "auto"}
+                before = authoritative_state_hash(game.state)
+                for refs in ([], [land.ref], [target.ref, innocent.ref]):
+                    self.assertFalse(game.act("pilot:A", {**command, "targets": refs}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                outcome = game.act("pilot:A", {**command, "targets": [target.ref]})
+                self.assertTrue(outcome.ok, outcome.summary)
+                original = game.state.cards[target.object_id].logical_object_id
+                if stale:
+                    self.cast_for(game, "B", reply, [target.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                    self.cast_for(game, "B", target)
+                    self.resolve_top(game)
+                    self.assertNotEqual(original, game.state.cards[target.object_id].logical_object_id)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                roles = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+                self.assertEqual((6, 5), self.stats(game, innocent))
+                if stale:
+                    self.assertEqual([], roles)
+                    self.assertEqual((6, 5), self.stats(game, target))
+                else:
+                    role, = roles
+                    self.assertEqual(("A", target.object_id), (role.controller, role.attached_to))
+                    self.assertEqual((4, 3), self.stats(game, target))
+                    self.until(game, lambda current: current.state.active_player == "B")
+                    self.assertEqual((1, 1), self.stats(game, target))
+                    self.assertEqual(target.object_id, game.state.cards[role.object_id].attached_to)
+                self.replay(game, load=True)
 
 
 if __name__ == '__main__':

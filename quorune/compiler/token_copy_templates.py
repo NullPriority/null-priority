@@ -83,7 +83,9 @@ def _fixed_exception(text: str) -> TokenCopyExceptionSpec | None:
         creature_subtypes=(subtype,) if subtype is not None else None)
 
 
-def _token_copy_batch_template(text: str) -> FixedTokenCreationTemplate | None:
+def _token_copy_batch_template(
+    text: str, *, paid_creature_token_activation: bool = False,
+) -> FixedTokenCreationTemplate | None:
     from ..token_copy_recipes import TOKEN_COPY_BATCH_MECHANIC, TokenCopyBatchKind, TokenCopyBatchSpec
 
     kinds = {
@@ -104,6 +106,13 @@ def _token_copy_batch_template(text: str) -> FixedTokenCreationTemplate | None:
          "that creature, except it has haste. exile those tokens at the beginning of the next end step."):
             TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES,
     }
+    if paid_creature_token_activation:
+        loop_prefix = "for each creature token you control, create a token that's a copy of "
+        loop_forms = tuple(loop_prefix + referent + "." for referent in ("it", "that token", "that creature"))
+        kinds = dict.fromkeys(
+            (*loop_forms, "create a token that's a copy of each creature token you control."),
+            TokenCopyBatchKind.CONTROLLER_CREATURE_TOKENS,
+        )
     kind = kinds.get(text.casefold())
     if kind is None:
         return None
@@ -126,6 +135,35 @@ def _token_copy_batch_template(text: str) -> FixedTokenCreationTemplate | None:
         template_id="create-current-battlefield-copy-batch-v1", effect=spec.to_effect(),
         mechanics=mechanics, target_schema=spec.target_schema,
     )
+
+
+_CREATURE_TOKEN_COPY_PAID_PRICE = re.compile(
+    r"(?P<mana>(?:\{(?:0|[1-9][0-9]*|[WUBRGC]|[WUBRG]/[WUBRG])\})+)\s*,\s*\{T\}", re.I,
+)
+
+
+def controller_creature_token_copy_activation_template(ability, material, *, public_timing):
+    from ..activation_mana_cost import fixed_complex_activation_mana_options
+    from ..util import mana_cost_to_vector
+    from .activated_costs import activated_ability_cost
+    from ..rules.token_creation_capability_shapes import (
+        controller_creature_token_copy_activation_has_closed_catalog,
+        controller_creature_token_copy_activation_has_closed_price,
+    )
+
+    template = _token_copy_batch_template(material, paid_creature_token_activation=True)
+    if template is None or not controller_creature_token_copy_activation_has_closed_catalog(ability):
+        return None
+    price = _CREATURE_TOKEN_COPY_PAID_PRICE.fullmatch(ability.cost_text.strip())
+    if price is None or not controller_creature_token_copy_activation_has_closed_price(
+        activated_ability_cost(ability, public_timing=public_timing),
+    ):
+        return None
+    mana, complex_symbols = mana_cost_to_vector(price["mana"])
+    options = fixed_complex_activation_mana_options(mana, complex_symbols)
+    if mana != ability.mana or options != ability.mana_cost_options or (complex_symbols and not options):
+        return None
+    return template
 
 
 def chosen_entry_token_copy_trigger_template(binding, body: str) -> FixedTokenCreationTemplate | None:
@@ -293,11 +331,24 @@ def token_copy_recipe_template(text: str, *, source_name: str,
     )
 
 
+_ADDITIVE_DEPARTURE_COPY = re.compile(
+    r"Whenever another legendary creature you control dies, "
+    r"create a token that['’]s a copy of (?:it|that creature), except "
+    r"(?:it['’]s not|it isn['’]t) legendary and it['’]s a "
+    r"(?P<power>[0-9]{1,3})/(?P<toughness>[0-9]{1,3}) "
+    r"(?P<color>white|blue|black|red|green) (?P<subtype>[A-Za-z][A-Za-z'-]*) "
+    r"in addition to its other colors and types[.]",
+    re.I,
+)
+
+
 def source_death_copy_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.linked_death_token_copy import (
+        DEATH_EVENT, DEPARTURE_CHARACTERISTIC_COPY_DEPENDENCIES, DEPARTURE_CHARACTERISTIC_COPY_TEMPLATE,
         SOURCE_DEATH_COPY_DEPENDENCIES, SOURCE_DEATH_COPY_EVENT, SOURCE_DEATH_COPY_TEMPLATE,
+        departure_characteristic_copy_condition, departure_characteristic_copy_effect,
         source_death_copy_condition, source_death_copy_effect,
     )
     from .dependency_gate import explicit_capabilities_gate
@@ -308,20 +359,37 @@ def source_death_copy_node(*, node_id, line, material_line, span, card_name,
         r"except it['’]s an artifact in addition to its other types[.]",
         material_line, re.I,
     )
-    if match is None or (match["source"].casefold() != "this creature"
-                         and not SourceReferenceSpec(card_name).matches(match["source"])):
+    if match is not None and (match["source"].casefold() == "this creature"
+                              or SourceReferenceSpec(card_name).matches(match["source"])):
+        event, template, dependencies = (
+            SOURCE_DEATH_COPY_EVENT, SOURCE_DEATH_COPY_TEMPLATE, SOURCE_DEATH_COPY_DEPENDENCIES,
+        )
+        condition, effect = source_death_copy_condition(), source_death_copy_effect()
+        reason = "Nontoken source death copying requires its sealed departure and token creation"
+    elif parts := _ADDITIVE_DEPARTURE_COPY.fullmatch(material_line):
+        subtype = canonical_creature_subtype(parts["subtype"])
+        if subtype is None:
+            return None
+        event, template, dependencies = (
+            DEATH_EVENT, DEPARTURE_CHARACTERISTIC_COPY_TEMPLATE, DEPARTURE_CHARACTERISTIC_COPY_DEPENDENCIES,
+        )
+        condition = departure_characteristic_copy_condition()
+        effect = departure_characteristic_copy_effect(
+            (_COLORS[parts["color"].casefold()],), subtype, int(parts["power"]), int(parts["toughness"]),
+        )
+        reason = "Additive death copying requires its sealed departure and token creation"
+    else:
         return None
-    gate = explicit_capabilities_gate(SOURCE_DEATH_COPY_DEPENDENCIES,
-        capability_registry=capability_registry, capability_profile=capability_profile)
+    gate = explicit_capabilities_gate(
+        dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
     blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Nontoken source death copying requires its sealed departure and token creation",
-        blockers=gate.blockers),) if gate.blockers else ()
+        reason=reason, blockers=gate.blockers),) if gate.blockers else ()
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=SOURCE_DEATH_COPY_EVENT, event_condition=source_death_copy_condition(),
-        effects=(source_death_copy_effect(),), lowerable=True, exact=not blocked,
-        template_id=SOURCE_DEATH_COPY_TEMPLATE, residual_ids=blocked,
+        event=event, event_condition=condition, effects=(effect,), lowerable=True, exact=not blocked,
+        template_id=template, residual_ids=blocked,
         mechanics=(FIXED_TOKEN_PRODUCTION_MECHANIC_ID, "fixed-token-copy", "cr-111-tokens", "cr-707-copying-objects"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,

@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +13,12 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.public_zone_move_templates import public_zone_move_effect_template
+from quorune.continuous_effect_model import ContinuousOperation, Layer
+from quorune.continuous_effect_state import (
+    ResolutionContinuousComponent,
+    create_resolution_continuous_effect_components,
+    resolution_effect_source,
+)
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.public_zone_moves import PUBLIC_SAME_NAME_MOVE_VERSION, PublicZoneMoveSetSpec
 from quorune.record import authoritative_state_hash
@@ -31,6 +38,268 @@ EXILE = "Sever the Bloodline"
 TRUTH = "Echoing Truth"
 RATS = "Relentless Rats"
 MORPH = "Lumithread Field"
+_QUARRY_SIGNAL_RULE = "Destroy target nonland permanent along with every other permanent that shares a name with it."
+
+
+class SameNameDestructionModelTests(unittest.TestCase):
+    def test_same_name_destruction_requires_one_legal_nonland_anchor(self):
+        from quorune.compiler.destruction_templates import destruction_effect_template
+        from quorune.rules.qualified_destruction import (
+            SameNameAnchoredDestructionSetSpec,
+            same_name_anchored_destruction_effect,
+            same_name_anchored_destruction_instruction,
+            same_name_anchored_destruction_node_capabilities,
+        )
+
+        template = destruction_effect_template(_QUARRY_SIGNAL_RULE)
+        self.assertIsNotNone(template)
+        template_id, effects, schema, mechanics = template.compiled()
+        self.assertEqual("same-name-anchored-destruction-v1", template_id)
+        effect, = effects
+        self.assertEqual(same_name_anchored_destruction_effect(), effect)
+        self.assertEqual("destroy_all", effect["op"])
+        marker = effect["set"]
+        self.assertEqual({
+            "selection_kind": "same_name_anchored_destruction", "schema_version": 1,
+            "target_ref": "$target.0", "stack_ref": "$stack",
+        }, marker)
+        self.assertEqual(marker, SameNameAnchoredDestructionSetSpec.from_dict(marker).to_dict())
+        self.assertEqual(SameNameZoneMoveScope.RETURN_BATTLEFIELD_PERMANENTS.target_schema(), schema)
+        self.assertEqual(("permanent.destroy.same_name_anchored_set", "permanent.destroy.fixed_set", "target.revalidate_resolution"),
+                         same_name_anchored_destruction_node_capabilities(effects, schema, mechanics))
+        for changes in (
+            {"schema_version": True}, {"target_ref": "$target.1"},
+            {"stack_ref": "$source"}, {"selection_kind": "other"}, {"controller_relation": "opponents"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                same_name_anchored_destruction_instruction({**effect, "set": {**marker, **changes}})
+        self.assertEqual((), same_name_anchored_destruction_node_capabilities(effects, {**schema, "count": 2}, mechanics))
+        for material in (
+            _QUARRY_SIGNAL_RULE.replace("nonland permanent", "creature", 1),
+            _QUARRY_SIGNAL_RULE.replace("every other permanent", "every other nonland permanent"),
+            _QUARRY_SIGNAL_RULE.replace("with it", "with this spell"),
+            _QUARRY_SIGNAL_RULE + " Draw a card.",
+        ):
+            with self.subTest(material=material):
+                self.assertIsNone(destruction_effect_template(material))
+
+    def test_omitting_rules_name_membership_is_detected(self):
+        from quorune.affected_permanents import AffectedPermanentSetError
+        from quorune.rules import same_name_zone_moves
+        from quorune.rules.qualified_destruction import (
+            SameNameAnchoredDestructionSetSpec,
+            same_name_anchored_destruction_effect,
+            same_name_anchored_destruction_target_schema,
+            select_same_name_anchored_destruction_rows,
+        )
+
+        anchor = SimpleNamespace(ref="anchor", object_id="physical-anchor", types=("artifact",),
+                                 zone_change_counter=2, printed_name="First Name")
+        copying = SimpleNamespace(ref="copied", types=("land",), printed_name="Second Name")
+        renamed = SimpleNamespace(ref="renamed", types=("artifact",), printed_name="First Name")
+        hidden = SimpleNamespace(ref="nameless", object_id="physical-hidden", types=("creature",),
+                                 zone_change_counter=1, printed_name="First Name")
+        names = {"anchor": ("Current Name",), "copied": ("Current Name",), "renamed": ("Other Name",), "nameless": ()}
+        program = SimpleNamespace(
+            effects=(same_name_anchored_destruction_effect(),), handlers=(), capability_dependencies=(),
+            target_schema=same_name_anchored_destruction_target_schema(), coverage=("cr-115-targets",),
+            event="resolve", active_zone="stack", ability_id="spell:quarry", cost_schema=None, event_condition=None,
+        )
+        resolving = SimpleNamespace(ref="S1", kind="spell", controller="A", semantic_key="quarry")
+        query = SimpleNamespace(
+            state=SimpleNamespace(stack=(resolving,), cards={row.object_id: row for row in (anchor, hidden)}),
+            semantics=SimpleNamespace(get=lambda key: program if key == "quarry" else None),
+            semantic_program_is_current_trusted=lambda row: row is program,
+            public_zone_move_rules_names=lambda row: names[row.ref],
+        )
+        rows = (copying, hidden, anchor, renamed)
+
+        def select(card, *, announced_counter=None):
+            announced = card.zone_change_counter if announced_counter is None else announced_counter
+            resolving.targets = [card.ref]
+            resolving.context = {
+                "currently_resolving": True, "targets_revalidated": True,
+                "target_snapshots": {card.ref: {"object_id": card.object_id, "zone_change_counter": announced}},
+            }
+            return select_same_name_anchored_destruction_rows(
+                query, rows, SameNameAnchoredDestructionSetSpec(card.ref, resolving.ref), actor="A",
+            )
+
+        def check_membership():
+            self.assertEqual((copying, anchor), select(anchor))
+            self.assertEqual((hidden,), select(hidden))
+
+        check_membership()
+        with self.assertRaises(AffectedPermanentSetError):
+            select(anchor, announced_counter=1)
+        with patch.object(same_name_zone_moves, "select_rows_sharing_rules_names", side_effect=lambda _query, _anchor, rows: rows):
+            with self.assertRaises(AssertionError):
+                check_membership()
+
+
+class SameNameDestructionNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "quarry-signal-cards.json"
+        cards = []
+        for number, name, type_line, price, colors, value, text, power, toughness in (
+            (3086, "Quarry Signal", "Sorcery", "{2}{R}", ["R"], 3, _QUARRY_SIGNAL_RULE, None, None),
+            (3087, "Etched Bracket", "Artifact Creature — Construct", "{3}", [], 3, "", "2", "3"),
+            (3088, "Cinder Disguise", "Artifact", "{1}{U}", ["U"], 2,
+             "{1}{U}: This artifact becomes a copy of target artifact, creature, enchantment, or land until end of turn.",
+             None, None),
+            (3089, "Pearl-Crusted Foil", "Artifact", "{1}", [], 1, "", None, None),
+            (3090, "Siltway Keeper", "Creature — Human Scout", "{3}{B}", ["B"], 4, "Morph {4}", "3", "3"),
+            (3091, "Recall to Wharf", "Instant", "{2}{U}", ["U"], 3,
+             "Return target creature to its owner’s hand.", None, None),
+        ):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{number:012d}", "name": name, "type_line": type_line,
+                "mana_cost": price, "cmc": value, "colors": colors, "color_identity": colors,
+                "oracle_text": text, "power": power, "toughness": toughness,
+                "keywords": ["Morph"] if name == "Siltway Keeper" else [],
+                "layout": "normal", "released_at": "2024-01-01", "legalities": {"commander": "legal"},
+            })
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = folder / "quarry-signal.sqlite3"
+        build_fixture_database([FIXTURES / "bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Quarry signal", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def _prepare_signal(self, game, mana):
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana=mana)
+
+    def _commit_fixture_effect(self, game, source, card, layer, sublayer, operation):
+        create_resolution_continuous_effect_components(
+            game.engine, source=resolution_effect_source(game.engine, {}, fallback_card=source), targets=(card,),
+            components=(ResolutionContinuousComponent(layer, sublayer, (operation,)),),
+        )
+
+    def test_same_name_destruction_uses_public_names_and_canonical_replacements(self):
+        game = self.session(3086101)
+        spell = self.add(game.engine, "Quarry Signal", zone="hand")
+        anchor = self.add(game.engine, "Etched Bracket", seat="B", ref="quarry-anchor")
+        land = self.add(game.engine, "Etched Bracket", ref="quarry-land-peer")
+        shielded = self.add(game.engine, "Etched Bracket", seat="C", ref="quarry-replacement-peer")
+        protected = self.add(game.engine, "Etched Bracket", seat="D", ref="quarry-hexproof-peer")
+        copying = self.add(game.engine, "Cinder Disguise", seat="B", ref="quarry-copying-peer")
+        unrelated = self.add(game.engine, "Pearl-Crusted Foil", ref="quarry-unrelated")
+        self.assert_closed(game, spell)
+        self.assert_closed(game, copying)
+        self._commit_fixture_effect(game, unrelated, land, Layer.TYPE, "4", ContinuousOperation(
+            "set_types", ["Land"], field="card_types",
+        ))
+        for card, keyword in ((anchor, "Indestructible"), (protected, "Hexproof")):
+            self._commit_fixture_effect(game, unrelated, card, Layer.ABILITY, "6", ContinuousOperation("add_ability", keyword))
+        shielded.counters["shield"] = 1
+        shielded.regeneration_shields = 1
+        self._prepare_signal(game, {"C": 2, "R": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+        self.checkpoint(game)
+
+        refs = self.action(game, "A", spell)["target_schema"]["legal_refs"]
+        self.assertIn(anchor.ref, refs)
+        self.assertTrue({land.ref, protected.ref}.isdisjoint(refs))
+        self.cast(game, "A", spell, [anchor.ref])
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (row for row in actions if row["id"].startswith(f"activate:{copying.ref}:"))
+        result = game.act("pilot:B", {"action_id": activation["id"], "targets": [anchor.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertNotEqual(anchor.printed_name, copying.printed_name)
+        self.assertEqual(anchor.printed_name, game.engine._effective_card_data(copying.object_id)["name"])
+        cursor = game.state.event_sequence
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["C"]), (pending.kind, pending.actors))
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "battlefield" for card in
+                            (anchor, land, shielded, protected, copying)))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:C", full=True)["decision"]["ctx"]["options"]
+        replacement, = (row["id"] for row in options if row["id"].endswith(":shield"))
+        command = {"action_id": "choose", "replacement": replacement}
+        before = authoritative_state_hash(game.state)
+        for actor, selection in (("B", command), ("C", {**command, "replacement": "unoffered"})):
+            self.assertFalse(game.act("pilot:" + actor, selection).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:C", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+
+        event, = (event for event in game.state.events
+                  if event.event_id > cursor and event.code == "effect.permanent.destroy_set")
+        self.assertEqual((5, 3, 1, 1), tuple(event.details[field] for field in
+                                           ("affected_count", "destroyed_count", "shielded_count", "indestructible_count")))
+        self.assertEqual({card.object_id for card in (land, protected, copying)}, set(event.changed_objects))
+        destroyed = [game.state.cards[card.object_id] for card in (land, protected, copying)]
+        self.assertEqual(1, len({card.zone_timestamp for card in destroyed}))
+        self.assertTrue(all(card.zone == "graveyard" for card in destroyed))
+        shielded = game.state.cards[shielded.object_id]
+        self.assertEqual(("battlefield", 0, 1), (shielded.zone, shielded.counters.get("shield", 0), shielded.regeneration_shields))
+        for card in (anchor, unrelated):
+            self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_same_name_destruction_nameless_anchor_and_stale_target_replay(self):
+        game = self.session(3086102)
+        spell = self.add(game.engine, "Quarry Signal", zone="hand")
+        first = self.add(game.engine, "Siltway Keeper", zone="hand", ref="quarry-hidden-anchor")
+        second = self.add(game.engine, "Siltway Keeper", zone="hand", ref="quarry-hidden-peer")
+        face_up = self.add(game.engine, "Siltway Keeper", ref="quarry-face-up")
+        self.assert_closed(game, spell)
+        self.assert_closed(game, first)
+        self._prepare_signal(game, {"C": 8, "R": 1})
+        self.checkpoint(game)
+        for card in (first, second):
+            self.priority(game, "A")
+            result = game.act("pilot:A", {"action_id": f"cast-morph:{card.ref}", "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertTrue(game.state.cards[card.object_id].face_down)
+        self.cast(game, "A", spell, [first.ref])
+        cursor = game.state.event_sequence
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        event, = (event for event in game.state.events
+                  if event.event_id > cursor and event.code == "effect.permanent.destroy_set")
+        self.assertEqual((1, 1), (event.details["affected_count"], event.details["destroyed_count"]))
+        self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[face_up.object_id].zone)
+        remaining = game.state.cards[second.object_id]
+        self.assertEqual(("battlefield", True), (remaining.zone, remaining.face_down))
+        packet = game.packet("pilot:C", full=True)["state"]
+        covered, = (card for card in packet["players"]["A"]["bf"] if card.get("id") == second.ref)
+        self.assertNotEqual(remaining.printed_name, covered.get("n"))
+        self.assertNotEqual(remaining.oracle_id[:8], covered.get("cid"))
+        self.replay(game, load=True)
+
+        game = self.session(3086103)
+        spell = self.add(game.engine, "Quarry Signal", zone="hand")
+        response = self.add(game.engine, "Recall to Wharf", seat="B", zone="hand")
+        anchor = self.add(game.engine, "Etched Bracket", seat="B", ref="quarry-departing-anchor")
+        peer = self.add(game.engine, "Etched Bracket", seat="C", ref="quarry-safe-peer")
+        self.assert_closed(game, spell)
+        self.assert_closed(game, response)
+        self._prepare_signal(game, {"C": 2, "R": 1})
+        game.state.players["B"].mana_pool.update({"C": 2, "U": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", spell, [anchor.ref])
+        self.cast(game, "B", response, [anchor.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[anchor.object_id].zone)
+        game = self.replay(game, load=True)
+        cursor = len(game.state.events)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[peer.object_id].zone)
+        self.assertFalse(any(event.code == "effect.permanent.destroy_set" for event in game.state.events[cursor:]))
+        self.replay(game, load=True)
 
 
 class SameNameZoneMoveTests(InheritedNativeFixture, unittest.TestCase):

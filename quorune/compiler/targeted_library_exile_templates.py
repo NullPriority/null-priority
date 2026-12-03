@@ -1,9 +1,11 @@
-"""Consume one complete mandatory search/exile/shuffle targeted-player clause."""
+"""Consume one complete targeted library search and its exact result."""
 from . import regex_working_set as re
 from ..library_search_model import (
     TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION, TARGET_OPPONENT_PRIVATE_PLAY_SEARCH_VERSION,
 )
-from ..rules.targeted_library_exile import TargetLibraryExileSpec, TargetNameMultizoneExileSpec
+from ..rules.targeted_library_exile import (
+    TargetLibraryCreatureEntrySpec, TargetLibraryExileSpec, TargetNameMultizoneExileSpec,
+)
 from .fixed_numbers import fixed_number
 
 _TARGET_NAME_MULTIZONE = re.compile(
@@ -16,6 +18,12 @@ _TARGET_NAME_MULTIZONE = re.compile(
 _TARGETED = re.compile(
     r"Search target player['’]s library for (?P<count>a|one|two|three|four|five|six|seven|eight|nine|[1-9][0-9]*) "
     r"card(?P<plural>s)? and exile (?P<pronoun>it|them)\. Then that player shuffles\.", re.I)
+
+_CREATURE_ENTRY = re.compile(
+    r"Search target opponent['’]s library for a creature card(?: and |\. )"
+    r"put (?:it|that card) onto the battlefield under your control\. "
+    r"Then that (?:opponent|player) shuffles\.", re.I,
+)
 
 _PRIVATE_PLAY = re.compile(
     r"Search target opponent['’]s library for a card and exile it face down\. Then that player shuffles\. "
@@ -53,6 +61,11 @@ class TargetedLibraryExileTemplate:
 
     def compiled(self):
         from ..rules.targeted_library_exile import TARGET_LIBRARY_EXILE_MECHANIC
+        if isinstance(self.spec, TargetLibraryCreatureEntrySpec):
+            from ..rules.targeted_library_exile import TARGETED_CREATURE_ENTRY_MECHANIC
+
+            return ("targeted-library-creature-entry-v1", (self.spec.effect(),),
+                    self.spec.target_schema(), (TARGETED_CREATURE_ENTRY_MECHANIC,))
         template = {
             TARGET_OPPONENT_PRIVATE_PLAY_SEARCH_VERSION: 'targeted-private-library-exile-play-v1',
             TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION: 'targeted-library-exile-mana-value-life-v1',
@@ -72,7 +85,8 @@ class TargetNameMultizoneExileTemplate:
 
 
 def targeted_library_exile_template(text):
-    match = _TARGET_NAME_MULTIZONE.fullmatch(" ".join(text.strip().split()))
+    normalized = " ".join(text.strip().split())
+    match = _TARGET_NAME_MULTIZONE.fullmatch(normalized)
     if match is not None:
         qualifier = match["qualifier"].casefold()
         if qualifier.split()[-1] == match["subject"].casefold():
@@ -82,6 +96,12 @@ def targeted_library_exile_template(text):
     if spec is None or spec.schema_version == TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION:
         return None
     return TargetedLibraryExileTemplate(spec)
+
+
+def targeted_library_creature_entry_spell_template(text):
+    if _CREATURE_ENTRY.fullmatch(" ".join(text.strip().split())):
+        return TargetedLibraryExileTemplate(TargetLibraryCreatureEntrySpec()).compiled()
+    return None
 
 
 def targeted_library_exile_life_spell_template(text):

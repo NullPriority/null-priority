@@ -1,4 +1,6 @@
 """Resolved attack-if-able requirements apply to each combat of this turn."""
+from common import fixture_card_named
+
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -736,3 +738,195 @@ class LegionWarbossNativeTests(InheritedNativeFixture, unittest.TestCase):
                 result = game.act('pilot:A', {'action_id': 'attack', 'attackers': {}})
                 self.assertTrue(result.ok, result.summary)
             self.assertFalse(game.state.combat.attackers)
+
+
+class CurrentCombatTokenVersionTests(unittest.TestCase):
+    def test_current_combat_versions_keep_the_haste_dependency_separate(self):
+        from quorune.compiler.token_templates import fixed_token_creation_effect_template
+        from quorune.fixed_token_production import CREATED_TOKEN_HASTE_CAPABILITY, CREATED_TOKEN_HASTE_FIELD
+        from quorune.rules.token_creation_capability_shapes import created_token_haste_closure
+        from quorune.temporary_attack_requirement_model import (
+            CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, CREATED_TOKEN_COMBAT_ATTACK_FIELD,
+        )
+
+        template = fixed_token_creation_effect_template("Create a 1/2 blue Bird creature token.")
+        self.assertIsNotNone(template)
+        legacy = {
+            **template.effect,
+            CREATED_TOKEN_COMBAT_ATTACK_FIELD: 1,
+            CREATED_TOKEN_HASTE_FIELD: 1,
+        }
+        current = {**template.effect, CREATED_TOKEN_COMBAT_ATTACK_FIELD: 2}
+        old_required, _ = created_token_haste_closure(legacy)
+        new_required, _ = created_token_haste_closure(current)
+        self.assertIn(CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, new_required)
+        self.assertIn(CREATED_TOKEN_HASTE_CAPABILITY, old_required)
+        self.assertNotIn(CREATED_TOKEN_HASTE_CAPABILITY, new_required)
+        self.assertNotIn("continuous.resolution.fixed_keyword_zone_object", new_required)
+        self.assertIn("token.creation.fixed_definition", new_required)
+        for malformed in (
+            {**current, CREATED_TOKEN_HASTE_FIELD: 1},
+            {**current, CREATED_TOKEN_HASTE_FIELD: None},
+            {**current, CREATED_TOKEN_COMBAT_ATTACK_FIELD: 1},
+            {**current, CREATED_TOKEN_COMBAT_ATTACK_FIELD: True},
+            {**current, "quantity": 2},
+        ):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                created_token_haste_closure(malformed)
+
+
+class OriginalCurrentCombatTokenTests(unittest.TestCase):
+    profile = "commander_review"
+    source_name = "Copperwind Relay"
+    haste_name = "Farfield Signal"
+    old_name = "Bentwood Surveyor"
+    legacy_name = "Cerulean Bellframe"
+
+    def test_current_combat_token_requires_attack_only_when_independently_eligible_and_replays(self):
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.compiler.program_generation import register_generated_programs
+        from quorune.fixed_token_production import CREATED_TOKEN_HASTE_FIELD
+        from quorune.semantics import SemanticRegistry
+        from quorune.temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
+
+        original_records = (
+            (self.source_name, "Artifact",
+             "At the beginning of combat on your turn, create a 2/3 green Badger creature token. "
+             "That token attacks this combat if able."),
+            (self.haste_name, "Enchantment", "Creatures you control have haste."),
+            (self.old_name, "Creature - Elk", ""),
+            (self.legacy_name, "Artifact",
+             "At the beginning of combat on your turn, create a 1/4 blue Bird creature token. "
+             "That token gains haste until end of turn and attacks this combat if able."),
+        )
+        cards = [
+            {"oracle_id": f"d72d39eb-df6f-4852-a5ac-6bd7642c8ee{index}", "name": name,
+             "type_line": types, "oracle_text": body, "mana_cost": "{2}", "cmc": 2,
+             "power": "1" if "Creature" in types else None,
+             "toughness": "2" if "Creature" in types else None,
+             "legalities": {"commander": "legal"}, "layout": "normal"}
+            for index, (name, types, body) in enumerate(original_records)
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = root / "original-current-combat.json"
+            fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+            path = root / "original-current-combat.sqlite3"
+            build_fixture_database(fixture, path)
+            with CardDatabase(path) as db:
+                registry = load_default_capability_registry()
+                for name, version in ((self.source_name, 2), (self.legacy_name, 1), (self.haste_name, None)):
+                    record = fixture_card_named(db, name)
+                    ir = compile_oracle_card(record, capability_registry=registry, capability_profile=self.profile)
+                    self.assertEqual("exact", ir.status, ir.material_residuals)
+                    program = compile_card_program(db, record, capability_registry=registry,
+                                                   capability_profile=self.profile, trust_level="trusted")
+                    runtime = bind_card_program_runtime(program, capability_registry=registry, profile=self.profile)
+                    self.assertTrue(runtime["strict_capability_ready"], runtime["blockers"])
+                    if version is not None:
+                        effect, = (effect for ability in program.abilities for effect in ability.effects
+                                   if CREATED_TOKEN_COMBAT_ATTACK_FIELD in effect)
+                        self.assertEqual(version, effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD])
+                        self.assertEqual(version == 1, CREATED_TOKEN_HASTE_FIELD in effect)
+                semantics = SemanticRegistry(include_builtin_packs=False)
+                register_generated_programs(
+                    db, semantics, tuple(db.iter_cards()), trust_level="provisional",
+                    capability_registry=registry, capability_profile=self.profile,
+                    promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+                    promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+                )
+                for with_haste in (False, True):
+                    with self.subTest(with_haste=with_haste):
+                        self.verify_combat_branch(root, db, semantics, with_haste=with_haste)
+
+    def verify_combat_branch(self, root, db, semantics, *, with_haste):
+        from quorune.engine import CommanderEngine, TURN_STEPS
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.record import checkpoint_envelope, replay_record
+        from quorune.session import CommanderSession, _state_projector
+
+        label = "external-haste" if with_haste else "no-haste"
+        initial = ("precombat_main", "main")
+        state = GameState(
+            game_id="copperwind-" + label,
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False, semantic_policy="trusted_only"),
+            players={seat: PlayerState(seat, seat) for seat in "AB"},
+            cards={}, deck_names={}, commander_oracle_ids={}, turn_order=["A", "B"], turn_sequence=12,
+            last_normal_turn_player="A", active_player="A", current_turn=TurnEntry("copperwind-twelve", "A", False),
+            started=True, phase=initial[0], step=initial[1], phase_index=TURN_STEPS.index(initial),
+        )
+        engine = CommanderEngine(db, state, semantics)
+
+        fixture_cards = {record.name: record for record in db.iter_cards()}
+
+        def add(name, ref):
+            record = fixture_cards[name]
+            card = CardInstance(
+                object_id=ref + ":physical", ref=ref, oracle_id=record.oracle_id, printed_name=name,
+                owner="A", controller="A", zone="battlefield", acquired_control_turn_count=-1,
+                zone_timestamp=engine._next_zone_timestamp(), known_to=["A", "B"], revealed_to=["A", "B"],
+            )
+            state.cards[card.object_id] = card
+            state.players["A"].zones["battlefield"].append(card.object_id)
+            return card
+
+        source = add(self.source_name, "copperwind-relay")
+        old = add(self.old_name, "older-surveyor")
+        if with_haste:
+            add(self.haste_name, "external-signal")
+        self.assertFalse(state.combat.attack_requirements)
+        engine._grant_priority("A")
+        engine.pump()
+        session = CommanderSession(db, engine, _state_projector(db, engine),
+                                   initial_checkpoint=checkpoint_envelope(engine.state))
+
+        def advance(until, *, allow_block=False):
+            for _ in range(60):
+                if until():
+                    return
+                pending = session.state.pending_decision
+                self.assertIsNotNone(pending)
+                principal, = session.pending_principals()
+                if pending.kind == "priority":
+                    command = {"action_id": "pass"}
+                elif allow_block and pending.kind == "combat.blockers":
+                    command = {"action_id": "block", "blocks": {}}
+                else:
+                    self.fail(f"Unexpected declaration: {pending.kind}")
+                result = session.act(principal, command)
+                self.assertTrue(result.ok, result.summary)
+            self.fail("The original current-combat witness did not reach its next declaration")
+
+        advance(lambda: session.state.step == "beginning_combat"
+                and any(item.source_object_id == source.object_id for item in session.state.stack))
+        advance(lambda: session.state.pending_decision.kind == "combat.attackers")
+        token, = (card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield")
+        self.assertEqual({(token.object_id, token.logical_object_id)},
+                         {(row.object_id, row.logical_object_id) for row in session.state.combat.attack_requirements})
+        self.assertEqual(with_haste, "haste" in engine._combat_keywords(token))
+
+        observer = session.packet("pilot:B", full=True)
+        self.assertIsNone(observer["decision"])
+        self.assertIn(token.ref, json.dumps(observer))
+        self.assertEqual(["pilot:A"], list(session.pending_principals()))
+        frozen = authoritative_state_hash(session.state)
+        invalid = old if with_haste else token
+        attempted = {"action_id": "attack", "attackers": {invalid.ref: "B"}}
+        for principal in ("pilot:B", "pilot:A"):
+            self.assertFalse(session.act(principal, attempted).ok)
+            self.assertEqual(frozen, authoritative_state_hash(session.state))
+
+        eligible = token if with_haste else old
+        result = session.act("pilot:A", {"action_id": "attack", "attackers": {eligible.ref: "B"}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual({eligible.object_id: "B"}, dict(session.state.combat.attackers))
+        advance(lambda: session.state.phase == "postcombat_main"
+                and session.state.pending_decision.kind == "priority", allow_block=True)
+        self.assertFalse(session.state.combat.attack_requirements)
+        tape = root / ("original-current-combat-" + label)
+        session.save(tape, include_review=False)
+        replay = replay_record(tape, db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+        self.assertFalse(json.loads((tape / "semantics.json").read_bytes())["include_builtin_packs"])

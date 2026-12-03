@@ -64,6 +64,7 @@ class CreatureAbilityActivation:
     source_incarnation: str
     observes_creature: bool = True
     nonmana_source_types: tuple[str, ...] = ()
+    observes_opponent_damage: bool = False
 
     def __post_init__(self) -> None:
         if any(type(part) is not str or not part for part in (
@@ -81,7 +82,8 @@ def capture_creature_ability_activation(
     """Capture the acting source before an activation cost can change zones."""
     from .event_subscriptions import event_has_capability_subscriber
     from .nonmana_activation_copy import (
-        QUALIFIED_NONMANA_SOURCE_TYPES, observes_qualified_nonmana_activation,
+        OPPONENT_NONMANA_SOURCE_TYPES, QUALIFIED_NONMANA_SOURCE_TYPES,
+        observes_opponent_nonmana_damage, observes_qualified_nonmana_activation,
     )
 
     if source.zone != "battlefield" or source.phased_out:
@@ -90,14 +92,16 @@ def capture_creature_ability_activation(
         host, CREATURE_ABILITY_ACTIVATED, CREATURE_ABILITY_ACTIVATION_CAPABILITY,
     )
     observes_nonmana = nonmana and observes_qualified_nonmana_activation(host)
-    if not (observes_creature or observes_nonmana):
+    observes_damage = nonmana and observes_opponent_nonmana_damage(host)
+    if not (observes_creature or observes_nonmana or observes_damage):
         return None
     types, _, _ = host._type_parts(str(host._effective_card_data(source).get("type_line") or ""))
     creature = observes_creature and "creature" in types
     qualified = tuple(kind for kind in QUALIFIED_NONMANA_SOURCE_TYPES if kind in types) if observes_nonmana else ()
-    if not (creature or qualified):
+    qualified_damage = observes_damage and any(kind in types for kind in OPPONENT_NONMANA_SOURCE_TYPES)
+    if not (creature or qualified or qualified_damage):
         return None
-    return CreatureAbilityActivation(actor, source.ref, source.logical_object_id, creature, qualified)
+    return CreatureAbilityActivation(actor, source.ref, source.logical_object_id, creature, qualified, qualified_damage)
 
 
 def publish_creature_ability_activation(host: Any, activation: CreatureAbilityActivation | None) -> bool:

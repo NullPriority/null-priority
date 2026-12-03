@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .impulse_access_model import SOURCE_SUPERSEDING_PLAY_OPERATION
 from .rules.controller_private_top_exile_model import CONTROLLER_PRIVATE_TOP_EXILE_OPERATION
 from .opponent_library_exile_model import EACH_OPPONENT_TOP_EXILE_OPERATION, OPPONENT_LIBRARY_EXILE_PLAY_OPERATION
+
+from .rules.entry_creature_exchange_fallback import OPERATION as ENTRY_CREATURE_EXCHANGE_FALLBACK
+from .rules.target_random_hand_observation import OPERATION as PRIVATE_RANDOM_HAND_OBSERVATION
 
 REANIMATE_OPERATION = "".join(("re", "animate"))
 
@@ -44,6 +48,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "next_spell_improvise",
                 "next_spell_uncounterable",
                 "grant_next_spell_cost_reduction",
+                SOURCE_SUPERSEDING_PLAY_OPERATION,
                 "grant_target_graveyard_escape",
                 "grant_target_graveyard_flashback",
                 "grant_graveyard_spell_set_flashback",
@@ -71,6 +76,8 @@ EFFECT_FAMILY_CONTRACTS = (
                 "destroy_selected",
                 "discard",
                 "exchange_artifact_zones",
+                ENTRY_CREATURE_EXCHANGE_FALLBACK,
+                PRIVATE_RANDOM_HAND_OBSERVATION,
                 "exile",
                 "exile_all",
                 "exile_graveyard",

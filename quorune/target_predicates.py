@@ -177,6 +177,22 @@ def _spell_targets_matching_subject(
     )
     if not (spell or ability):
         return False
+    if predicate is StackSpellTargetPredicate.NOT_OWNER_HAND:
+        if item.kind == "spell_copy":
+            return True
+        from .rules.entry_cast_information import capture_stack_cast_receipt
+
+        card = host.state.cards.get(item.card_object_id)
+        if card is None:
+            return False
+        try:
+            receipt = capture_stack_cast_receipt(host, card)
+        except (TypeError, ValueError):
+            return False
+        return (
+            receipt is not None and receipt.stack_ref == item.ref
+            and (receipt.origin, receipt.origin_owner) != ("hand", card.owner)
+        )
     if predicate is StackSpellTargetPredicate.INSTANT_OR_AURA_CONTROLLED_PERMANENT and (
         "instant" not in types and not ("enchantment" in types and "aura" in row.get("subtypes", ()))
     ):
@@ -294,7 +310,8 @@ def _spell_or_ability_target_matches(predicate, row, *, types, supertypes, color
     from .stack_spell_copy_model import COPYABLE_STACK_ITEM_PREDICATE
 
     if predicate in {'triggered_ability_or_colorless_spell','ability_or_noncreature_spell',
-            'ability_or_legendary_spell','blue_instant_spell', COPYABLE_STACK_ITEM_PREDICATE}:
+            'ability_or_legendary_spell','blue_instant_spell', 'instant_sorcery_or_triggered_ability',
+            COPYABLE_STACK_ITEM_PREDICATE}:
         item = row.get('stack_item')
         if row.get('zone') != 'stack' or not isinstance(item, StackItem):
             return False
@@ -307,8 +324,9 @@ def _spell_or_ability_target_matches(predicate, row, *, types, supertypes, color
             return ability or spell and 'creature' not in types
         if predicate == 'ability_or_legendary_spell':
             return ability or spell and 'legendary' in supertypes
-        if predicate == COPYABLE_STACK_ITEM_PREDICATE:
-            return ability or spell and bool(types.intersection({'instant', 'sorcery'}))
+        if predicate in {COPYABLE_STACK_ITEM_PREDICATE, 'instant_sorcery_or_triggered_ability'}:
+            allowed_ability = ability if predicate == COPYABLE_STACK_ITEM_PREDICATE else triggered
+            return allowed_ability or spell and bool(types.intersection({'instant', 'sorcery'}))
         return spell and 'U' in colors and 'instant' in types
     return None
 

@@ -74,6 +74,39 @@ def _blocker_protection_template(text, *, source_name, compile_component):
     return BLOCKER_PROTECTION_TEMPLATE, effects, prefix[2], mechanics
 
 
+def _same_target_subtype_bonus_template(text, *, source_name, compile_component):
+    match = re.fullmatch(
+        r"(?P<prefix>Target creature gains trample until end of turn\.) "
+        r"It also (?P<bonus>gets \+[1-9][0-9]*/\+0 until end of turn) "
+        r"if (?P<condition>you control (?:a|an) [^.]+)\. (?P<draw>Draw a card\.)",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    from ..rules.same_target_subtype_bonus import (
+        SAME_TARGET_SUBTYPE_BONUS_TEMPLATE, same_target_subtype_bonus_capabilities,
+    )
+    from .fixed_target_effect_sequences import fixed_target_characteristics_effect_template
+
+    prefix = compile_component(match["prefix"])
+    drawn = compile_component(match["draw"])
+    bonus = fixed_target_characteristics_effect_template(f"It {match['bonus']}.", existing_target=True)
+    condition = fixed_public_state_condition(match["condition"], source_name=source_name)
+    if not prefix[0] or not drawn[0] or bonus is None or condition is None:
+        return None
+    _, children, _, bonus_mechanics = bonus.compiled()
+    wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION, "player": "$controller", "condition": condition.to_dict(),
+        "effects": list(children), "mechanic_ids": list(bonus_mechanics),
+        "prefix_mechanic_ids": list(prefix[3]),
+    }
+    effects = (*prefix[1], wrapper, *drawn[1])
+    mechanics = tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *prefix[3], *bonus_mechanics, *drawn[3])))
+    if same_target_subtype_bonus_capabilities(effects=effects, target_schema=prefix[2], mechanic_ids=mechanics):
+        return SAME_TARGET_SUBTYPE_BONUS_TEMPLATE, effects, prefix[2], mechanics
+    return None
+
+
 def _leading_condition_parts(text: str) -> tuple[tuple[str, str, str], ...]:
     if "If " not in text and "Then if " not in text:
         return ()
@@ -209,8 +242,49 @@ def second_ability_reveal_trigger_result(binding, body):
     return None
 
 
-def second_ability_trigger_result(binding, body):
-    return second_ability_scry_replacement_trigger_result(binding, body) or second_ability_reveal_trigger_result(binding, body)
+_TARGET_COUNTER_ORDINAL = re.compile(
+    r"(?P<fixed>put [^.]+ on target creature you control\.) "
+    r"If this is the second time this ability has resolved this turn, "
+    r"(?P<doubling>double the number of [^.]+ counters) on that creature instead\.",
+    re.I,
+)
+
+
+def target_counter_ordinal_trigger_result(binding, body, *, source_name):
+    from ..ability_resolution_ordinal import target_counter_ordinal
+    from ..rules.ability_resolution_ordinal_shapes import CONTROLLED_LAND_ENTRY, target_counter_ordinal_node_capabilities
+    from .counter_doubling_templates import named_counter_doubling_effect_template
+    from .counter_placement_templates import fixed_counter_placement_effect_template
+
+    if ((binding.event.value, binding.variant, binding.active_zone) != ("land.enter", "controlled_land", "battlefield")
+            or body != binding.body or binding.event_condition != CONTROLLED_LAND_ENTRY):
+        return None
+    match = _TARGET_COUNTER_ORDINAL.fullmatch(" ".join(body.split()))
+    if match is None:
+        return None
+    fixed = fixed_counter_placement_effect_template(match["fixed"], card_name=source_name)
+    doubling = named_counter_doubling_effect_template(
+        f"{match['doubling']} on target creature you control.", card_name=source_name,
+    )
+    if fixed is None or doubling is None:
+        return None
+    _, fixed_effects, schema, _ = fixed.compiled()
+    _, double_effects, double_schema, _ = doubling
+    if schema != double_schema or len(fixed_effects) != 1 or len(double_effects) != 1:
+        return None
+    wrapper = target_counter_ordinal(fixed_effects[0], double_effects[0])
+    mechanics = (RESOLUTION_CONDITION_MECHANIC, *wrapper["mechanic_ids"])
+    if not target_counter_ordinal_node_capabilities(
+        effects=(wrapper,), target_schema=schema, mechanic_ids=mechanics,
+    ):
+        return None
+    return "target-counter-resolution-ordinal-v1", (wrapper,), schema, mechanics
+
+
+def second_ability_trigger_result(binding, body, *, source_name):
+    return (second_ability_scry_replacement_trigger_result(binding, body)
+            or second_ability_reveal_trigger_result(binding, body)
+            or target_counter_ordinal_trigger_result(binding, body, source_name=source_name))
 
 
 def third_ability_result_template(text, *, compile_component, cost_schema):
@@ -319,6 +393,11 @@ def resolution_condition_template(
     if blocker := _blocker_protection_template(text, source_name=source_name, compile_component=compile_component):
         return blocker
 
+    if subtype_bonus := _same_target_subtype_bonus_template(
+        text, source_name=source_name, compile_component=compile_component,
+    ):
+        return subtype_bonus
+
     from .ferocious_keyword_append import ferocious_keyword_append_template
 
     if ferocious := ferocious_keyword_append_template(text, source_name=source_name, compile_component=compile_component):
@@ -326,6 +405,10 @@ def resolution_condition_template(
     normalized = re.sub(r"^[A-Z][A-Za-z' ]{0,80} — ", "", text.strip())
     if attack_discard := _ATTACK_HISTORY_DRAW_DISCARD.fullmatch(normalized):
         normalized = f"{attack_discard['draw']} If you haven't attacked this turn, discard a card."
+    elif normalized.casefold() == (
+        "draw a card. then discard a card unless there are seven or more cards in your graveyard."
+    ):
+        normalized = "Draw a card. If there are six or fewer cards in your graveyard, discard a card."
     if ordinal := _second_ability_draw_template(normalized, compile_component):
         return ordinal
     from .public_self_replacement_templates import fixed_public_self_replacement_template

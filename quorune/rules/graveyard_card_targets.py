@@ -672,17 +672,27 @@ def targeted_graveyard_cast_instruction_schema(owner_relation, *, first_paid=Fal
     return schema
 
 
+def damaged_player_paid_graveyard_cast_schema():
+    kind = GraveyardCardTargetKind.NONLAND_PERMANENT_CARD
+    return {"zones": ["graveyard"], "categories": ["card"], "owner_relation": "any",
+            "owner_seat": "$context.target", "count": 1, "types_any": list(kind.types_any),
+            "types_none": list(kind.types_none)}
+
+
 def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechanic_ids):
     from ..replacement.immutable import FrozenMap, thaw_value
     from ..targeted_graveyard_cast_model import (
         FIRST_PAID_GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_MECHANIC,
         ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY, any_type_paid_graveyard_cast,
+        DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_CAPABILITY, damaged_player_paid_graveyard_cast,
         first_paid_graveyard_cast, is_bounded_graveyard_cast,
         surveil_graveyard_cast_effects, validate_graveyard_cast_effect,
     )
 
     if GRAVEYARD_CAST_MECHANIC not in mechanic_ids:
         return ()
+    if entry_cast := _self_entry_instant_cast_node_capabilities(effects, target_schema):
+        return entry_cast
     if effects and is_bounded_graveyard_cast(effects[-1]):
         try:
             validate_graveyard_cast_effect(effects[-1])
@@ -698,10 +708,18 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
         effect = effects[0]
         validate_graveyard_cast_effect(effect)
         paid = first_paid_graveyard_cast(effect)
-        if thaw_value(FrozenMap(target_schema)) != targeted_graveyard_cast_instruction_schema(effect["owner_relation"], first_paid=paid):
+        damaged_player = damaged_player_paid_graveyard_cast(effect)
+        expected = (damaged_player_paid_graveyard_cast_schema() if damaged_player else
+                    targeted_graveyard_cast_instruction_schema(effect["owner_relation"], first_paid=paid))
+        if (thaw_value(FrozenMap(target_schema)) != expected
+                or damaged_player and type(target_schema["count"]) is not int):
             return ()
     except (ValueError, TypeError):
         return ()
+    if damaged_player:
+        return (GRAVEYARD_CAST_CAPABILITY, DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_CAPABILITY,
+                "mana.spending.as_though", "target.revalidate_resolution",
+                "casting.payment.assist.resolving_targeted_graveyard")
     if paid:
         from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
         from ..temporary_cast_rule_model import CAPABILITY as TURN_CAST_PROHIBITION_CAPABILITY
@@ -719,15 +737,30 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
     )
 
 
+def _require_damaged_player_paid_graveyard_cast(program, effects):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..targeted_graveyard_cast_model import damaged_player_paid_graveyard_cast
+    from .event_player_targets import is_source_combat_damage_player_binding
+
+    if (len(program.effects) != 1 or len(effects) != 1 or not damaged_player_paid_graveyard_cast(effects[0])
+            or not is_source_combat_damage_player_binding(program.event, program.event_condition)
+            or program.active_zone != "battlefield" or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise GraveyardCardTargetError("Damage-linked paid casting requires its exact original source combat trigger")
+
+
 def targeted_graveyard_cast_runtime_dependencies(program):
     from ..targeted_graveyard_cast_model import (
         FIRST_PAID_GRAVEYARD_CAST_CAPABILITY, FIRST_PAID_GRAVEYARD_CAST_FIELD,
         ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY, ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, any_type_paid_graveyard_cast,
+        DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_CAPABILITY, damaged_player_paid_graveyard_cast,
         GRAVEYARD_CAST_MECHANIC, GRAVEYARD_CAST_OPERATION, first_paid_graveyard_cast,
         is_bounded_graveyard_cast,
     )
     from .effect_shape_walkers import contains_nested_key
 
+    if required := _self_entry_instant_cast_runtime_dependencies(program):
+        return required
     effects = tuple(effect for effect in program.effects if effect.get("op") == GRAVEYARD_CAST_OPERATION)
     marked_paid = (FIRST_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
                    or contains_nested_key((program.effects, getattr(program, "handlers", ())), FIRST_PAID_GRAVEYARD_CAST_FIELD))
@@ -737,7 +770,11 @@ def targeted_graveyard_cast_runtime_dependencies(program):
         ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
         or contains_nested_key((program.effects, getattr(program, "handlers", ())), ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD)
     )
-    if marked_any_type and (
+    damaged_player = (DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
+                      or any(damaged_player_paid_graveyard_cast(effect) for effect in effects))
+    if damaged_player:
+        _require_damaged_player_paid_graveyard_cast(program, effects)
+    elif marked_any_type and (
             len(program.effects) != 1 or len(effects) != 1 or not any_type_paid_graveyard_cast(effects[0])
             or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
             or program.event_condition is not None or program.cost_schema is not None or program.handlers):
@@ -757,6 +794,42 @@ def targeted_graveyard_cast_runtime_dependencies(program):
         require_first_paid_graveyard_activation(program)
     elif effects[0]["owner_relation"] == "you":
         _require_relative_graveyard_attack(program)
+    return required
+
+
+def self_entry_instant_cast_target_schema():
+    return PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.INSTANT_CARD, "you").to_target_schema()
+
+
+def _self_entry_instant_cast_node_capabilities(effects, target_schema):
+    from ..replacement.immutable import thaw_value
+    from ..targeted_graveyard_cast_model import (
+        GRAVEYARD_CAST_CAPABILITY, self_entry_instant_cast, validate_graveyard_cast_effect,
+    )
+
+    if (len(effects) != 1 or not self_entry_instant_cast(effects[0])
+            or thaw_value(target_schema) != self_entry_instant_cast_target_schema()
+            or type(target_schema["count"]) is not int):
+        return ()
+    try:
+        validate_graveyard_cast_effect(effects[0])
+    except (TypeError, ValueError):
+        return ()
+    return (GRAVEYARD_CAST_CAPABILITY, "target.revalidate_resolution")
+
+
+def _self_entry_instant_cast_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..targeted_graveyard_cast_model import SELF_ENTRY_INSTANT_CAST_FIELD
+    from .effect_shape_walkers import contains_nested_key
+
+    if not contains_nested_key((program.effects, program.handlers), SELF_ENTRY_INSTANT_CAST_FIELD):
+        return ()
+    required = _self_entry_instant_cast_node_capabilities(program.effects, program.target_schema)
+    if (not required or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.event_condition is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise GraveyardCardTargetError("The free instant cast requires its original self-entry and exact owned target")
     return required
 
 

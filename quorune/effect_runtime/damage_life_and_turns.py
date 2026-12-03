@@ -111,6 +111,10 @@ def _apply_damage(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.first_cast_other_player_damage import FIELD as FIRST_CAST_DAMAGE_FIELD
+
+    if FIRST_CAST_DAMAGE_FIELD in effect:
+        raise GameRuleError("First-cast damage requires its trusted resolving cast-event trigger")
     from ..life_gain_permission import has_dealt_damage_life_gain_prohibition
     from ..semantic_runtime.life_prohibitions import (
         commit_dealt_damage_life_gain_prohibition, dealt_damage_life_prohibition_source,
@@ -132,12 +136,14 @@ def _apply_damage(
 
         return apply_turn_match_outcome_protection(host, actor, effect)
     from ..rules.excess_damage_treasure import (
-        EXCESS_TREASURE_FIELD, committed_creature_lethal_threshold, excess_treasure_after_damage, excess_treasure_recipe,
+        COMMITTED_RECIPIENT_TREASURE_VERSION, EXCESS_TREASURE_FIELD, committed_creature_lethal_threshold,
+        excess_treasure_after_damage, excess_treasure_recipe,
     )
     from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
-    recipe = (excess_treasure_recipe(effect[EXCESS_TREASURE_FIELD], actor=actor)
-              if EXCESS_TREASURE_FIELD in effect else None)
+    excess_marker = effect.get(EXCESS_TREASURE_FIELD)
+    recipe = excess_treasure_recipe(excess_marker, actor=actor) if EXCESS_TREASURE_FIELD in effect else None
+    final_recipient_excess = recipe is not None and excess_marker["schema_version"] == COMMITTED_RECIPIENT_TREASURE_VERSION
     gain_life = DEALT_LIFE_GAIN_FIELD in effect
     if gain_life and recipe is not None:
         raise GameRuleError("Damage cannot use two separate committed-result recipes")
@@ -211,14 +217,15 @@ def _apply_damage(
             unpreventable=bool(effect.get("unpreventable", False)),
             source_override=pinned_source,
         )
-        lethal_threshold = committed_creature_lethal_threshold(host, proposal) if recipe is not None else None
+        lethal_threshold = (committed_creature_lethal_threshold(host, proposal)
+                            if recipe is not None and not final_recipient_excess else None)
         result = resolve_damage_batch(
             host,
             (proposal,),
             replacement_selections=tuple(
                 effect.get("_replacement_selections") or ()
             ),
-            collect_excess=grant_trample,
+            collect_excess=grant_trample or final_recipient_excess,
         )
     except DamageError as exc:
         raise GameRuleError(str(exc)) from exc

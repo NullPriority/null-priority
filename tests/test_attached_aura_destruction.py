@@ -128,3 +128,137 @@ class AttachedAuraDestructionTests(InheritedNativeFixture, unittest.TestCase):
         with patch.object(aura_target, "aura_attachment_target_matches", return_value=True):
             with self.assertRaisesRegex(AssertionError, "the attached creature must be controlled"):
                 self.test_actual_miracle_worker_uses_the_enchanted_creatures_controller()
+
+
+class SyntheticModalAuraBindingTests(InheritedNativeFixture, unittest.TestCase):
+    spell_name = "Fixture Lantern Survey"
+    spell_text = "Choose one —\n• Destroy target Aura attached to a land.\n• You gain 3 life."
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+
+        cls.temporary = TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixture = root / "modal-aura.json"
+        records = [
+            (cls.spell_name, "Instant", "{W}", cls.spell_text, None, None),
+            ("Fixture Landing Signal", "Enchantment — Aura", "{W}", "Enchant land", None, None),
+            ("Fixture Kite Signal", "Enchantment — Aura", "{W}", "Enchant creature", None, None),
+            ("Fixture Quiet Shoal", "Land", "", "", None, None),
+            ("Fixture Lantern Kite", "Creature — Bird", "{W}", "", "1", "2"),
+            ("Fixture Retrieve Signal", "Instant", "{W}", "Return target enchantment to its owner's hand.", None, None),
+        ]
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [
+            {
+                "oracle_id": f"00000000-0000-4000-8000-{9000 + index:012d}",
+                "name": name, "type_line": kind, "mana_cost": mana, "cmc": int(bool(mana)),
+                "oracle_text": text, "power": power, "toughness": toughness, "layout": "normal",
+                "colors": ["W"] if mana else [], "color_identity": ["W"] if mana else [],
+                "legalities": {"commander": "legal"},
+            }
+            for index, (name, kind, mana, text, power, toughness) in enumerate(records)
+        ]}), encoding="utf-8")
+        db_path = root / "aura-proof.sqlite3"
+        build_fixture_database([fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+
+    def compile_synthetic_modal(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.semantics import SemanticRegistry
+
+        return compile_best_available_card_program(
+            self.db, self.db.lookup(self.spell_name),
+            capability_registry=self.registry, capability_profile="commander_review",
+            semantic_registry=SemanticRegistry(),
+        )
+
+    def test_synthetic_modal_aura_binding_keeps_direct_and_outer_shapes_closed(self):
+        from copy import deepcopy
+        from dataclasses import replace
+
+        from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
+        from quorune.rules.aura_attachment_targets import aura_attachment_destruction_dependencies
+
+        card = self.compile_synthetic_modal()
+        profile = "commander_review"
+        result = bind_card_program_runtime(card, capability_registry=self.registry, profile=profile)
+        self.assertTrue(result["strict_capability_ready"], result["blockers"])
+        program, = card.abilities
+
+        with self.assertRaisesRegex(ValueError, "one direct target"):
+            aura_attachment_destruction_dependencies(program.effects, program.target_schema)
+
+        for patch_branch in (
+            {"count": 2},
+            {"effects": [{"op": "destroy", "card": "$source"}]},
+        ):
+            with self.subTest(patch_branch=patch_branch):
+                schema = deepcopy(program.target_schema)
+                schema["modes"]["mode_1"].update(patch_branch)
+                denied = bind_semantic_program_runtime(
+                    replace(program, target_schema=schema), capability_registry=self.registry, profile=profile,
+                )
+                self.assertFalse(denied["strict"])
+                self.assertTrue(any("runtime_aura_attachment_target:invalid:" in blocker
+                                    for blocker in denied["blockers"]), denied["blockers"])
+
+        denied = bind_semantic_program_runtime(
+            replace(program, effects=[{"op": "life", "player": "$controller", "delta": 1}]),
+            capability_registry=self.registry, profile=profile,
+        )
+        self.assertFalse(denied["strict"])
+        self.assertTrue(any("runtime_aura_attachment_target:invalid:" in blocker
+                            for blocker in denied["blockers"]), denied["blockers"])
+
+    def test_synthetic_modal_aura_cast_revalidates_its_chosen_branch_and_replays(self):
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.record import checkpoint_envelope
+        from quorune.session import CommanderSession, _state_projector
+
+        for invalidate in (False, True):
+            with self.subTest(invalidate=invalidate):
+                state = GameState(
+                    game_id="fixture-modal-aura", config=GameConfig(seed=91310, auto_pass_empty_priority=False),
+                    players={seat: PlayerState(seat, "Fixture " + seat) for seat in "AB"}, cards={},
+                    deck_names={seat: "Synthetic" for seat in "AB"}, commander_oracle_ids={seat: [] for seat in "AB"},
+                    turn_order=list("AB"), current_turn=TurnEntry("fixture-turn", "A"), last_normal_turn_player="A",
+                    active_player="A", turn_sequence=1, started=True, phase="precombat_main", step="main",
+                )
+                engine = CommanderEngine(self.db, state)
+                relay = self.add(engine, self.spell_name, zone="hand", ref="survey")
+                response = self.add(engine, "Fixture Retrieve Signal", seat="B", zone="hand", ref="recall")
+                land = self.add(engine, "Fixture Quiet Shoal", seat="B", ref="shoal")
+                creature = self.add(engine, "Fixture Lantern Kite", seat="B", ref="kite")
+                legal = self.add(engine, "Fixture Landing Signal", seat="B", ref="landing-signal")
+                wrong = self.add(engine, "Fixture Kite Signal", seat="B", ref="kite-signal")
+                for aura, bearer in ((legal, land), (wrong, creature)):
+                    attach_objects(state.cards, aura, bearer, source_timestamp=aura.zone_timestamp, players=state.players)
+                for seat in "AB":
+                    state.players[seat].mana_pool["W"] = 1
+                engine._grant_priority("A")
+                engine.pump()
+                game = CommanderSession(self.db, engine, _state_projector(self.db, engine),
+                                        initial_checkpoint=checkpoint_envelope(state))
+                self.assert_closed(game, relay)
+                action = self.action(game, "A", relay)
+                mode_schema = action["target_schema"]["mode_schemas"]["mode_1"]
+                self.assertEqual([legal.ref], mode_schema["groups"][0]["legal_refs"])
+                before = authoritative_state_hash(game.state)
+                attempt = {"action_id": action["id"], "modes": ["mode_1"], "pay": "auto"}
+                self.assertFalse(game.act("pilot:A", {**attempt, "targets": [wrong.ref]}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", {**attempt, "targets": [legal.ref]})
+                self.assertTrue(result.ok, result.summary)
+
+                if invalidate:
+                    self.priority(game, "B")
+                    self.cast_for(game, "B", response, [legal.ref])
+                    self.resolve_top(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand" if invalidate else "graveyard", game.state.cards[legal.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[wrong.object_id].zone)
+                self.assertEqual(40, game.state.players["A"].life)
+                self.replay(game, load=True)

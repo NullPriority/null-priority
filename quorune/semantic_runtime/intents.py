@@ -28,6 +28,7 @@ from ..dungeon_progress import VentureProgressIntent
 from ..initiative_model import TakeInitiativeIntent
 from ..random_discard import RandomDiscardIntent
 from ..rules.graveyard_card_targets import GraveyardReturnScope
+from ..rules.entry_reclaim_or_unlock import EntryRoomUnlockIntent
 from ..rules.random_graveyard_returns import RandomGraveyardReturnIntent
 from .graveyard_recycling import GraveyardRecyclingIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
@@ -142,9 +143,9 @@ class ImpulseAccessIntent:
             raise ValueError("Impulse-access intent count is invalid for its version")
         if not impulse_access_play_policy_is_legal(self.actor, self.player, self.duration, self.schema_version):
             raise ValueError("Impulse-access intents require their typed supplier and play policy")
-        from ..impulse_access_model import REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
+        from ..impulse_access_model import impulse_access_replacement_selections_are_legal
 
-        if self.replacement_selections and self.schema_version not in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS:
+        if self.replacement_selections and not impulse_access_replacement_selections_are_legal(self.schema_version):
             raise ValueError("Impulse replacements require their supported continuation")
         object.__setattr__(self, "replacement_selections",
                            _freeze_replacement_selections(self.replacement_selections, family="Impulse access"))
@@ -1048,13 +1049,15 @@ class PlaceCountersOnSetIntent:
     actor: str
     spec: AffectedPermanentSetSpec
     counter_name: str
-    amount: int | Literal["existing_named_counter_count"]
+    amount: int | Literal["existing_named_counter_count", "current_recipient_toughness", "current_recipient_power_excess"]
     reason: str
     source_ref: str | None = None
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     paired_loyalty_source: tuple[str, str] | None = None
     source_and_subtype_identity: tuple[str, str] | None = None
     declared_attack_members: tuple[tuple[str, str], ...] | None = None
+    toughness_source: tuple[str, str] | None = None
+    paired_loyalty_include_source: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         normalized = (
@@ -1072,10 +1075,6 @@ class PlaceCountersOnSetIntent:
         if not isinstance(self.spec, AffectedPermanentSetSpec):
             raise ValueError(
                 "Counter-set intents require a typed affected set"
-            )
-        if self.amount != "existing_named_counter_count" and (type(self.amount) is not int or self.amount <= 0):
-            raise ValueError(
-                "Counter-set intent amount must be a positive exact integer"
             )
         if self.source_ref is not None and (
             type(self.source_ref) is not str or not self.source_ref
@@ -1527,6 +1526,7 @@ class FlipSourcePermanentIntent:
 
 
 SemanticIntent: TypeAlias = (
+    EntryRoomUnlockIntent |
     FlipSourcePermanentIntent |
     DrawCardsIntent | ControlIntent
     | QueueReflexiveTriggerIntent

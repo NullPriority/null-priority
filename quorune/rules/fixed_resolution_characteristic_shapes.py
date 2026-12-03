@@ -449,8 +449,17 @@ def fixed_resolution_characteristics_runtime_dependencies(program):
     if any(effect.get("op") == CHARACTERISTIC_OPERATION
            and effect.get("schema_version") == FIXED_TARGET_LAND_TYPE_VERSION
            for effect in nested_effects((program.effects, program.handlers))):
+        from ..earthbend_model import EARTHBEND_OPERATION
+        from .earthbend_shapes import earthbend_node_capabilities
         from .resolution_characteristic_shapes import fixed_resolution_characteristic_capabilities
 
+        if len(program.effects) == 2 and program.effects[0].get("op") == EARTHBEND_OPERATION:
+            required = earthbend_node_capabilities(
+                effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+            )
+            if not required or program.handlers:
+                raise ValueError("An added basic land type must retain its exact Earthbend target")
+            return required
         required = fixed_resolution_characteristic_capabilities(
             effects=program.effects, target_schema=program.target_schema,
             mechanic_ids=(FIXED_TARGET_LAND_TYPE_MECHANIC, "cr-611-continuous-effects", "cr-115-targets"),
@@ -464,6 +473,41 @@ def fixed_resolution_characteristics_runtime_dependencies(program):
             raise ValueError("Source-duration land setting requires a battlefield source")
         return required
     return _fixed_characteristic_effect_dependencies(program)
+
+
+def _project_announced_x_attached_stat(program, effect):
+    fields = tuple(stat for stat in ("power", "toughness") if isinstance(effect.get(stat), Mapping))
+    if not fields or not is_equipped_stat_mode_effect(effect):
+        return effect, ()
+
+    from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY, exact_mana_only_x_activation_cost
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..compiler.declared_effect_amounts import DECLARED_EFFECT_AMOUNT_MECHANIC
+    from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
+    from ..semantic_runtime.activated_abilities import (
+        ACTIVATED_ABILITY_CATALOG_HANDLER_ID, activated_abilities_from_descriptors,
+    )
+
+    if (len(fields) != 1 or len(program.effects) != 1 or len(program.handlers) != 1
+            or program.handlers[0].get("handler_id") != ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+            or program.handlers[0].get("requires_complete_card_program") is not True
+            or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.event_condition is not None or program.trigger_limit is not None
+            or DECLARED_EFFECT_AMOUNT_MECHANIC not in program.coverage
+            or not exact_mana_only_x_activation_cost(program.cost_schema)):
+        raise ValueError("Equipped stat X requires one untargeted ordinary announced-X activation")
+    ability, = activated_abilities_from_descriptors(program.handlers)
+    if (ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
+            or ability.activation_conditions or ability.target_schema is not None
+            or ability.builtin_semantic_key != program.key
+            or not exact_mana_only_x_activation_cost(activated_ability_cost(ability))):
+        raise ValueError("Equipped stat X must match its original untargeted activation catalog")
+    field, = fields
+    amount = CastXAmountSpec.from_dict(effect[field])
+    if amount.schema_version != 1:
+        raise ValueError("Equipped stat X requires an unscaled announced amount")
+    projected = {**effect, field: 2 * amount.coefficient}
+    return projected, (ANNOUNCED_ACTIVATION_X_CAPABILITY, DECLARED_AMOUNT_CAPABILITY)
 
 
 def _fixed_characteristic_effect_dependencies(program):
@@ -496,12 +540,13 @@ def _fixed_characteristic_effect_dependencies(program):
             required.update(owners)
             continue
         if is_attached_characteristic_effect(effect):
+            projected, amount_owners = _project_announced_x_attached_stat(program, effect)
             owners = fixed_attached_characteristic_node_capabilities(
-                effects=(effect,), target_schema=program.target_schema, mechanic_ids=("cr-611-continuous-effects",),
+                effects=(projected,), target_schema=program.target_schema, mechanic_ids=("cr-611-continuous-effects",),
             )
             if not owners:
                 raise ValueError("Attached characteristics require a closed untargeted attachment reference")
-            required.update(owners)
+            required.update((*owners, *amount_owners))
             continue
         if effect.get('op') != 'modify_all_matching_permanents_until_end_of_turn' or 'predicate' not in effect:
             continue

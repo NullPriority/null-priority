@@ -19,6 +19,7 @@ from ..stack_target_change_model import (
     SingleStackTargetChangeSpec,
     StackSpellControlSpec,
     is_stack_target_change_payment,
+    stack_retarget_then_copy_effects,
     stack_target_change_with_mana_value_loss_effects,
     stack_target_spell_mana_value_loss_amount,
     power_adjusted_retarget_roll,
@@ -26,6 +27,7 @@ from ..stack_target_change_model import (
     validate_stack_spell_control_effect,
     validate_stack_target_change_payment_effect,
 )
+from ..stack_spell_copy_model import FixedStackSpellCopySpec, STACK_SPELL_COPY_CAPABILITY
 from .effect_shape_walkers import nested_effects
 from .stack_spell_copy_shapes import fixed_stack_spell_copy_node_capabilities
 from .source_directed_redirect_shapes import (
@@ -79,6 +81,12 @@ def _stack_target_change_payment_capabilities(effect, target_schema):
 
 
 def single_stack_target_change_capabilities(*, effects, target_schema, mechanic_ids):
+    if (len(effects) == 2 and type(effects[0].get(OPTIONAL_STACK_TARGET_CHANGE_FIELD)) is int
+            and tuple(thaw_value(effects)) == stack_retarget_then_copy_effects()
+            and isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
+            and thaw_value(target_schema) == FixedStackSpellCopySpec().target_schema):
+        return (STACK_SPELL_COPY_CAPABILITY, "target.revalidate_resolution",
+                "trigger.event.normalized_target_announcement")
     if len(effects) == 2 and _uses_stack_target_mana_value_loss(effects[1]):
         amount = effects[1]["amount"]
         if (type(amount.get("schema_version")) is int

@@ -26,6 +26,11 @@ NAMES=('Aerial Formation',"Ajani's Presence",'Cruel Feeding','Desperate Stand','
     'Consign to Dust',"Kiora's Dismissal")
 
 
+SYNTHETIC_LIBRARY_ORDER = "Put any number of target artifact cards from your graveyard on top of your library in any order."
+SYNTHETIC_MANA_TAIL = "Add {C}{C}."
+SYNTHETIC_SEQUENCE_NAME = "Archive Beacon Trial"
+
+
 class AnyNumberTargetTests(unittest.TestCase):
     register_fixture_cards_on_add=True
     session=controls.AnnouncedTargetCardinalityRuntimeTests.session
@@ -42,7 +47,14 @@ class AnyNumberTargetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'any-number.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/any-number-target-cards.json'],path)
+        synthetic = path.with_name("synthetic-library-mana.json")
+        synthetic.write_text(json.dumps({"schema_version": 1, "cards": [{
+            "oracle_id": "00000000-0000-4000-8000-000000794210",
+            "name": SYNTHETIC_SEQUENCE_NAME, "mana_cost": "{W}", "cmc": 1,
+            "type_line": "Instant", "oracle_text": f"{SYNTHETIC_LIBRARY_ORDER} {SYNTHETIC_MANA_TAIL}",
+            "colors": ["W"], "color_identity": ["W"], "layout": "normal", "legalities": {"commander": "legal"},
+        }]}), encoding="utf-8")
+        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/any-number-target-cards.json',synthetic],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Any number and mandatory extra-target prices',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
@@ -142,6 +154,35 @@ class AnyNumberTargetTests(unittest.TestCase):
             s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))
             self.assertEqual(count,sum(s.state.cards[c.object_id].tapped for c in targets))
             self.private_replay(s,private)
+
+    def test_original_synthetic_library_order_then_mana_resumes_and_replays(self):
+        s = self.session(794210)
+        source = self.add(s.engine, SYNTHETIC_SEQUENCE_NAME, zone="hand")
+        first = self.add(s.engine, "Generic Bound Mentor", zone="graveyard", ref="archive-first")
+        second = self.add(s.engine, "Generic Bound Mentor", zone="graveyard", ref="archive-second")
+        foreign = self.add(s.engine, "Generic Bound Mentor", seat="B", zone="graveyard", ref="archive-foreign")
+        wrong_type = self.add(s.engine, "Generic Bound Body", zone="graveyard", ref="archive-wrong-type")
+        binding = self.binding(s, source)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.prepare(s, mana={"W": 1})
+        action = self.action(s, source)
+        self.checkpoint(s)
+        command = {"action_id": action["id"], "pay": "auto"}
+        for invalid in (foreign, wrong_type):
+            self.reject(s, {**command, "targets": [first.ref, invalid.ref]})
+        self.assertTrue(s.act("pilot:A", {**command, "targets": [first.ref, second.ref]}).ok)
+        self.assertEqual("semantic.choice", self.resolve(s).kind)
+        self.assertEqual(0, s.state.players["A"].mana_pool.get("C", 0))
+        s = self.replay(s, load=True)
+        self.reject(s, {"action_id": "choose", "cards": [first.ref, first.ref]})
+        self.assertTrue(s.act("pilot:A", {"action_id": "choose", "cards": [second.ref, first.ref]}).ok)
+        self.assertIsNone(self.resolve(s))
+        player = s.state.players["A"]
+        self.assertEqual([first.object_id, second.object_id], player.zones["library"][-2:])
+        self.assertEqual(2, player.mana_pool["C"])
+        self.assertEqual("graveyard", s.state.cards[foreign.object_id].zone)
+        self.assertEqual("graveyard", s.state.cards[wrong_type.object_id].zone)
+        self.replay(s, load=True)
 
     def test_strive_zero_one_and_nine_targets_use_the_same_base_and_per_extra_price(self):
         for count in (0,1,9):
@@ -357,6 +398,33 @@ class SelectedPlayerResultCompilerTests(unittest.TestCase):
         self.assertEqual((), typed_result_amount_runtime_dependencies(legacy))
         with self.assertRaisesRegex(ValueError, "Selected player result has an unowned payload"):
             typed_result_amount_runtime_dependencies({**legacy, "count": 2})
+
+    def test_synthetic_library_order_keeps_the_fixed_mana_tail_in_its_owned_sequence(self):
+        from quorune.compiler.fixed_resolution_mana import FIXED_RESOLUTION_MANA_CAPABILITY, fixed_resolution_mana_effect_template
+        from quorune.compiler.fixed_top_order_templates import fixed_top_order_template
+        from quorune.library_order_model import GRAVEYARD_LIBRARY_ORDER_CAPABILITY
+        from quorune.rules.any_number_target_shapes import any_number_target_node_capabilities
+        from quorune.rules.fixed_effect_clause_shapes import (
+            FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC,
+        )
+
+        _, (order,), schema, first_mechanics = fixed_top_order_template(SYNTHETIC_LIBRARY_ORDER)
+        _, (mana,), _, second_mechanics = fixed_resolution_mana_effect_template(SYNTHETIC_MANA_TAIL)
+        mechanics = (*first_mechanics, *second_mechanics, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC)
+
+        def required(effects, target_schema=schema, mechanic_ids=mechanics):
+            return set(any_number_target_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+            ))
+
+        self.assertLessEqual({CAP, GRAVEYARD_LIBRARY_ORDER_CAPABILITY, FIXED_RESOLUTION_MANA_CAPABILITY,
+                              FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY}, required((order, mana)))
+        self.assertEqual(set(), required((order, mana), mechanic_ids=mechanics[:-1]))
+        self.assertEqual(set(), required((order, mana), target_schema={**schema, "owner_relation": "opponent"}))
+        for effects in ((order, {**mana, "amount": True}), (order, {**mana, "player": "$target.0"}),
+                        (order, {**mana, "retain_until": "end_of_turn"}), (order, mana, mana), (mana, order)):
+            with self.subTest(effects=effects):
+                self.assertEqual(set(), required(effects))
 
     def test_selected_player_shapes_infer_cardinality_and_leaf_authority(self):
         from quorune.compiler.any_number_target_sets import any_number_player_result_template

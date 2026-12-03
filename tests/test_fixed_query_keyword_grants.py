@@ -8,15 +8,18 @@ import unittest
 from unittest import mock
 
 from common import (
+    ROOT,
     change_permanent_counter,
     keep_all,
     load_assets,
     make_session,
 )
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.ability_fragments import ToxicSpec, ability_fragment_to_dict
 from quorune.aerial_blocking import aerial_block_verdict
 from quorune.attachments import attach_objects
 from quorune.card_programs import compile_card_program
-from quorune.carddb import CardRecord
+from quorune.carddb import CardDatabase, CardRecord
 from quorune.combat import (
     assigns_in_damage_step,
     first_strike_step_required,
@@ -56,6 +59,8 @@ from quorune.counter_placement import (
     CounterPlacementRequest,
     place_counters,
 )
+from quorune.damage_source import represented_toxic_value
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.haste import (
     is_summoning_sick,
     summoning_sickness_prohibits_attack,
@@ -76,6 +81,7 @@ from quorune.semantic_runtime import (
     SemanticNodeError,
 )
 from quorune.tap_state import tap_declared_attackers
+from scripts.build_test_database import build_fixture_database
 
 
 HANDLER_ID = "continuous.ability.fixed-query-keyword-grant.v1"
@@ -88,6 +94,153 @@ CHARACTERISTIC_TEMPLATE_ID = (
 )
 BASE_CAPABILITY = "continuous.ability.fixed_query_keyword_grant"
 ANTHEM_HANDLER_ID = "continuous.anthem.fixed-query.v2"
+_TOXIC_GRANT_TEXT = "Other Birds you control have toxic 2."
+_TOXIC_GRANT_HANDLER = "continuous.ability.fixed-query-subtype-toxic-grant.v1"
+_TOXIC_GRANT_CAPABILITY = "continuous.ability.fixed_subtype_toxic_grant"
+
+
+class QueriedToxicGrantModelTests(unittest.TestCase):
+    def test_queried_toxic_grant_requires_one_matching_typed_fragment(self):
+        from quorune.semantic_runtime.continuous_components import FixedQuerySubtypeToxicGrantHandler
+
+        self.assertIsNone(fixed_query_keyword_grant_handler(_TOXIC_GRANT_TEXT))
+        compiled = fixed_query_keyword_grant_handler(_TOXIC_GRANT_TEXT, allow_subtype_toxic=True)
+        self.assertIsNotNone(compiled)
+        _, descriptor, dependencies = compiled
+        self.assertEqual((_TOXIC_GRANT_HANDLER, 1), (descriptor["handler_id"], descriptor["schema_version"]))
+        self.assertTrue({_TOXIC_GRANT_CAPABILITY, BASE_CAPABILITY, "damage.result.toxic"} <= set(dependencies))
+        predicate = ObjectQuerySpec(zones=("battlefield",), subtypes_all=("bird",))
+        self.assertEqual({"target_controller": "source_controller", "predicate": predicate.to_dict(), "exclude_source": True},
+                         descriptor["condition"])
+        fragment = ability_fragment_to_dict(ToxicSpec(value=2))
+        self.assertEqual({"add_abilities": ["Toxic 2"], "add_ability_fragments": [fragment]}, descriptor["modifier"])
+        handler = FixedQuerySubtypeToxicGrantHandler()
+        self.assertEqual((ToxicSpec(value=2),), handler.validate(descriptor).fragments)
+        for modifier in (
+            {"add_abilities": ["Toxic 2"]},
+            {"add_abilities": ["Toxic 3"], "add_ability_fragments": [fragment]},
+            {"add_abilities": ["Toxic 2"], "add_ability_fragments": [fragment, fragment]},
+            {"add_abilities": ["Toxic 2", "Flying"], "add_ability_fragments": [fragment]},
+        ):
+            with self.subTest(modifier=modifier), self.assertRaises(SemanticNodeError):
+                handler.validate({**descriptor, "modifier": modifier})
+        for condition in (
+            {**descriptor["condition"], "exclude_source": False},
+            {**descriptor["condition"], "target_controller": "any"},
+            {**descriptor["condition"], "predicate": ObjectQuerySpec(zones=("battlefield",), subtypes_any=("bird", "cat")).to_dict()},
+        ):
+            with self.subTest(condition=condition), self.assertRaises(SemanticNodeError):
+                handler.validate({**descriptor, "condition": condition})
+        for text in ("Birds you control have toxic 2.", "Other Birds have toxic 2.",
+                     "Other Birds you control have toxic X.", "Other Birds you control have toxic 2 and flying."):
+            with self.subTest(text=text):
+                self.assertIsNone(fixed_query_keyword_grant_handler(text, allow_subtype_toxic=True))
+        self.assertIsNone(fixed_query_characteristic_grant_handler("Other Birds you control get +1/+1 and have toxic 2."))
+        self.assertIsNotNone(fixed_query_keyword_grant_handler("Other Birds you control have flying."))
+
+    def test_omitting_queried_toxic_fragment_is_detected(self):
+        from dataclasses import replace
+        from quorune.semantic_runtime.continuous_components import FixedQuerySubtypeToxicGrantHandler
+
+        _, descriptor, _ = fixed_query_keyword_grant_handler(_TOXIC_GRANT_TEXT, allow_subtype_toxic=True)
+        context = ContinuousEffectSourceContext("rosin-aerie", "aerie", "A", 2, "aerie:grant")
+        handler = FixedQuerySubtypeToxicGrantHandler()
+
+        def result():
+            lowered, = handler.lower(descriptor, context)
+            data = {
+                "keywords": [op.value for op in lowered.operations if op.op == "add_ability"],
+                "ability_fragments": [op.value for op in lowered.operations if op.op == "add_ability_fragment"],
+            }
+            return represented_toxic_value(data)
+
+        self.assertEqual(2, result())
+        lowered, = handler.lower(descriptor, context)
+        mutant = replace(lowered, operations=tuple(op for op in lowered.operations if op.op != "add_ability_fragment"))
+        with mock.patch.object(FixedQuerySubtypeToxicGrantHandler, "lower", return_value=(mutant,)):
+            self.assertIsNone(result())
+
+
+class QueriedToxicGrantNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "rosin-aerie-originals.json"
+        cards = []
+        for index, name, type_line, mana, value, colors, text, keywords, power, toughness in (
+            (3455, "Rosin Aerie", "Creature — Bird", "{3}{G}", 4, ["G"], _TOXIC_GRANT_TEXT, [], "2", "3"),
+            (3456, "Briar Tern", "Creature — Bird", "{1}{G}", 2, ["G"], "Toxic 2", ["Toxic"], "2", "2"),
+            (3457, "Hollow Kite", "Creature — Bird", "{2}", 2, [], "", [], "1", "3"),
+            (3458, "Algaeward Wisp", "Creature — Frog", "{1}{G}", 2, ["G"], "", [], "2", "2"),
+            (3459, "Spun Feathers", "Kindred Enchantment — Bird", "{2}{G}", 3, ["G"], "", [], None, None),
+            (3460, "Varnish Wash", "Instant", "{3}{U}", 4, ["U"], "Return target creature to its owner’s hand.", [], None, None),
+        ):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{index:012d}", "name": name, "type_line": type_line,
+                "mana_cost": mana, "cmc": value, "colors": colors, "color_identity": colors,
+                "oracle_text": text, "keywords": keywords, "power": power, "toughness": toughness,
+                "layout": "normal", "released_at": "2024-01-01", "legalities": {"commander": "legal"},
+            })
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = directory / "rosin-aerie.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Rosin aerie", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_queried_toxic_grants_are_live_cumulative_and_replay_combat_poison(self):
+        def toxic(game, card):
+            return represented_toxic_value(game.engine._effective_card_data(card.object_id))
+
+        for depart in (False, True):
+            with self.subTest(provider_departs=depart):
+                game = self.session(3455101 + int(depart))
+                first = self.add(game.engine, "Rosin Aerie", ref="first-aerie")
+                second = self.add(game.engine, "Rosin Aerie", ref="second-aerie")
+                attacker = self.add(game.engine, "Briar Tern")
+                foreign = self.add(game.engine, "Hollow Kite", seat="B")
+                nonmember = self.add(game.engine, "Algaeward Wisp")
+                kindred = self.add(game.engine, "Spun Feathers")
+                response = self.add(game.engine, "Varnish Wash", zone="hand")
+                attacker.acquired_control_turn_count = -1
+                foreign.tapped = True
+                for fixture in (first, attacker, response):
+                    self.assert_closed(game, fixture)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 3, "U": 1})
+                self.checkpoint(game)
+                self.assertEqual((2, 2, 6, 0, 0, 4), tuple(toxic(game, card) for card in
+                                                          (first, second, attacker, foreign, nonmember, kindred)))
+                if depart:
+                    self.cast(game, "A", response, [second.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("hand", game.state.cards[second.object_id].zone)
+                    self.assertEqual((0, 4, 2), tuple(toxic(game, card) for card in (first, attacker, kindred)))
+
+                self.attack(game, [(attacker, "B")])
+                game = self.replay(game, load=True)
+                cutoff = game.state.event_sequence
+                self.until(game, lambda current: current.state.players["B"].life == 38
+                           or getattr(current.state.pending_decision, "kind", None) == "combat.damage")
+                if getattr(game.state.pending_decision, "kind", None) == "combat.damage":
+                    result = game.act(game.pending_principals()[0], {
+                        "action_id": "assign_damage", "assignments": [{"source": attacker.ref, "target": "B", "amount": 2}],
+                    })
+                    self.assertTrue(result.ok, result.summary)
+                expected = 4 if depart else 6
+                self.assertEqual(38, game.state.players["B"].life)
+                self.assertEqual({"A": 0, "B": expected, "C": 0, "D": 0},
+                                 {seat: player.poison for seat, player in game.state.players.items()})
+                combat, = (event for event in game.state.events if event.event_id > cutoff and event.code == "combat.damage")
+                damage, = combat.details["damage_events"]
+                self.assertEqual((attacker.ref, "B", 2, expected), (damage["source"], damage["target"],
+                                                                  damage["amount"], damage["source_toxic_value"]))
+                self.replay(game, load=True)
+
+
 SOURCE_NAMES = (
     "Aggressive Mammoth",
     "Cloudshredder Sliver",
@@ -189,6 +342,37 @@ def _permanent(
 
 
 class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
+    def test_legendaries_use_a_live_controlled_permanent_set_for_fixed_ward(self):
+        from quorune.compiler.public_state_queries import fixed_battlefield_query_subject
+        from quorune.semantic_runtime.continuous_components import FixedQueryKeywordGrantHandler
+        from quorune.trigger_participation import WardSpec
+
+        cases = (
+            ('Legendary permanents you control', 'have', (), False),
+            ('Each legendary permanent you control', 'has', (), False),
+            ('Each other legendary permanent you control', 'has', (), True),
+            ('Legendary creatures you control', 'have', ('creature',), False),
+        )
+        for subject, verb, card_types, exclude_source in cases:
+            with self.subTest(subject=subject):
+                compiled = fixed_query_keyword_grant_handler(f'{subject} {verb} ward {{3}}.')
+                self.assertIsNotNone(compiled)
+                template, descriptor, capabilities = compiled
+                self.assertEqual(TEMPLATE_ID, template)
+                self.assertIn('trigger.keyword.ward.fixed_generic', capabilities)
+                receiver = ObjectQuerySpec(zones=('battlefield',), types_all=card_types, supertypes_all=('legendary',))
+                self.assertEqual(('source_controller', receiver, exclude_source), fixed_battlefield_query_subject(subject))
+                self.assertEqual((WardSpec(generic_cost=3),), FixedQueryKeywordGrantHandler().validate(descriptor).fragments)
+
+        for rejected in (
+            'Legendary permanents your opponents control have ward {3}.',
+            'Legendary permanent cards you own have ward {3}.',
+            'Each legendary permanent you control with a counter on it has ward {3}.',
+            'Each legendary permanent you control has ward {X}.',
+        ):
+            with self.subTest(rejected=rejected):
+                self.assertIsNone(fixed_query_keyword_grant_handler(rejected))
+
     def test_singular_each_query_modifiers_keep_subtype_union_and_source_exclusion(self):
         import re
         from quorune.oracle_ir import compile_oracle_card

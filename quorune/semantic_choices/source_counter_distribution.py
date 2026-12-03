@@ -10,7 +10,7 @@ from ..rules.source_counter_distribution import (
 )
 from ..semantic_runtime.counter_movement_intent import CounterMovementShare, DistributeSourceCountersIntent
 from .model import (
-    AutoContinue, DistributionChoice, SemanticChoiceCompletion, SemanticChoiceError,
+    AutoContinue, DistributionChoice, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
 
@@ -127,3 +127,85 @@ class SourceCounterDistributionHandler:
             allocations=tuple(CounterMovementShare(ref, recipients[ref], allocation[ref]) for ref in sorted(allocation)),
             reason="Move existing +1/+1 counters", source_ref=continuation.stack_ref,
         ),))
+
+
+
+def _source_inheritance_resolved(effect, actor, query):
+    from ..rules.activation.paid_characteristic_results import SOURCE_INHERITANCE_FIELD
+
+    fields = {"op", SOURCE_INHERITANCE_FIELD, "phase", "player", "target", "target_identity"}
+    phase = effect.get("phase")
+    if (
+        phase not in {"counters", "equipment"} or set(effect) != fields | {phase}
+        # The first stage stores counters under the name of its phase.
+        or effect.get("op") != "choose_option" or effect.get("player") != actor or actor not in query.active_seats
+        or type(effect.get(SOURCE_INHERITANCE_FIELD)) is not int or effect[SOURCE_INHERITANCE_FIELD] != 1
+    ):
+        raise SemanticChoiceError("Source inheritance requires its bound original controller and phase")
+    target = query.object(effect["target"], zones=("battlefield",))
+    if (target is None or target.phased_out or target.controller != actor or "creature" not in target.types
+            or target.logical_object_id != effect["target_identity"]):
+        return None
+    return target
+
+
+def _source_inheritance_attach(ref, incarnation):
+    from ..rules.activation.paid_characteristic_results import SOURCE_EQUIPMENT_COMMIT
+
+    return FrozenMap({"op": "attach", SOURCE_EQUIPMENT_COMMIT: 1, "equipment": ref, "equipment_identity": incarnation})
+
+
+def prepare_source_inheritance(effect, context):
+    from ..rules.activation.paid_characteristic_results import source_inheritance_instruction
+    from ..semantic_runtime.intents import CounterPlacementAmount, PlaceCounterBatchIntent
+
+    target = _source_inheritance_resolved(effect, context.actor, context.query)
+    saved = FrozenMap(effect)
+    if target is None:
+        return SemanticChoicePreparation(request=None, continuation_effect=saved,
+            auto_continue=AutoContinue("The original creature is no longer available."))
+    if effect["phase"] == "counters":
+        snapshot = permanent_counter_snapshot(effect["counters"])
+        if snapshot != effect["counters"]:
+            raise SemanticChoiceError("Source inheritance requires its exact captured counters")
+        placements = tuple(CounterPlacementAmount(name, amount) for name, amount in snapshot.items())
+        intents = (PlaceCounterBatchIntent(
+            actor=context.actor, object_ref=target.ref, placements=placements, reason=context.stack_label,
+            source_ref=context.stack_ref, recipient_identity=target.logical_object_id,
+        ),) if placements else ()
+        return SemanticChoicePreparation(request=None, continuation_effect=saved, preparation_intents=intents,
+            auto_continue=AutoContinue("Place the sacrificed source counters.",
+                                       (FrozenMap(source_inheritance_instruction("equipment")),)))
+    equipment = effect["equipment"]
+    if not isinstance(equipment, Mapping):
+        raise SemanticChoiceError("Source inheritance requires sealed Equipment choices")
+    refs = tuple(sorted(equipment))
+    if len(refs) <= 1:
+        followup = (_source_inheritance_attach(refs[0], equipment[refs[0]]),) if refs else ()
+        return SemanticChoicePreparation(request=None, continuation_effect=saved,
+            auto_continue=AutoContinue("Resolve the surviving Equipment.", followup))
+    return SemanticChoicePreparation(request=SemanticChoiceRequest(
+        prompt="Choose an Equipment to attach to the creature.",
+        choice=ObjectChoice(field_name="objects", legal_refs=refs, zones=("battlefield",)),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]})), continuation_effect=saved)
+
+
+def complete_source_inheritance(continuation, response, query):
+    effect = continuation.effect
+    if (effect.get("phase") != "equipment"
+            or _source_inheritance_resolved(effect, continuation.semantic_frame.controller, query) is None):
+        raise SemanticChoiceError("Source inheritance lost the original recipient")
+    offered = effect["equipment"]
+    selected = response.get("objects")
+    permitted = {"objects", "action", "action_id", "choice_schema"}
+    if (
+        set(response) - permitted or not isinstance(offered, Mapping)
+        or not isinstance(selected, (list, tuple)) or len(selected) != 1
+        or type(selected[0]) is not str or selected[0] not in offered
+    ):
+        raise SemanticChoiceError("Choose one of the surviving Equipment")
+    ref = selected[0]
+    equipment = query.object(ref, zones=("battlefield",))
+    if equipment is None or equipment.phased_out or equipment.logical_object_id != offered[ref]:
+        raise SemanticChoiceError("The chosen Equipment changed before attachment")
+    return SemanticChoiceCompletion(prepend_effects=(_source_inheritance_attach(ref, offered[ref]),))

@@ -5,12 +5,60 @@ from __future__ import annotations
 from . import regex_working_set as re
 from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY
 from ..external_entry_counter_model import (
+    CONTROLLED_SUBTYPE_COUNT,
     EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_CAPABILITY, EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER,
     EXTERNAL_ENTRY_COUNTER_CAPABILITY, EXTERNAL_ENTRY_COUNTER_HANDLER, ExternalEntryCounterSpec,
     EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY, EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER,
+    EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER,
+    EXTERNAL_FIXED_BARE_SUBTYPE_ENTRY_COUNTER_CAPABILITY, EXTERNAL_FIXED_BARE_SUBTYPE_ENTRY_COUNTER_HANDLER,
+    FIXED_BARE_SUBTYPE_ENTRY_COUNTER_SPEC_VERSION,
 )
 from ..rules.source_references import SourceReferenceSpec
 from .creature_subtypes import canonical_creature_subtype
+
+
+_COUNTED_SUBTYPE = re.compile(
+    r"Each other (?P<entrant>[^.]+?) you control enters with (?:an|one) additional \+1/\+1 counter"
+    r"(?: on it)? for each (?P<counted>[^.]+?) you already control",
+    re.IGNORECASE,
+)
+
+
+def _counted_subtype_external_counter_handler(material):
+    match = _COUNTED_SUBTYPE.fullmatch(material)
+    if match is None:
+        return None
+    subtype = canonical_creature_subtype(match["entrant"])
+    if subtype is None or subtype != canonical_creature_subtype(match["counted"]):
+        return None
+    spec = ExternalEntryCounterSpec(
+        amount_source=CONTROLLED_SUBTYPE_COUNT, required_subtype=subtype, schema_version=2,
+    )
+    return "external-controlled-subtype-count-entry-v4", {
+        "handler_id": EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER,
+        "schema_version": 4, "event": "zone.change", "entry_counter": spec.to_dict(),
+    }, (EXTERNAL_ENTRY_COUNTER_CAPABILITY, "counter.placement.quantity_replacement",
+        EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY)
+
+
+_FIXED_BARE_SUBTYPE = re.compile(
+    r"Each (?P<subtype>[^.]+?) you control enters with (?:an|one) additional \+1/\+1 counter(?: on it)?",
+    re.IGNORECASE,
+)
+
+
+def _fixed_bare_subtype_external_counter_handler(material):
+    match = _FIXED_BARE_SUBTYPE.fullmatch(material)
+    if match is None or (subtype := canonical_creature_subtype(match["subtype"])) is None:
+        return None
+    spec = ExternalEntryCounterSpec(
+        required_subtype=subtype, schema_version=FIXED_BARE_SUBTYPE_ENTRY_COUNTER_SPEC_VERSION,
+    )
+    return "external-fixed-bare-subtype-entry-v5", {
+        "handler_id": EXTERNAL_FIXED_BARE_SUBTYPE_ENTRY_COUNTER_HANDLER,
+        "schema_version": 5, "event": "zone.change", "entry_counter": spec.to_dict(),
+    }, (EXTERNAL_ENTRY_COUNTER_CAPABILITY, "counter.placement.quantity_replacement",
+        EXTERNAL_FIXED_BARE_SUBTYPE_ENTRY_COUNTER_CAPABILITY)
 
 
 def _chosen_subtype_external_counter_handler(material):
@@ -27,6 +75,10 @@ def _chosen_subtype_external_counter_handler(material):
 
 def external_entry_counter_handler(text,*,source_name):
     material=' '.join(text.strip().split()).rstrip('.')
+    if counted := _counted_subtype_external_counter_handler(material):
+        return counted
+    if bare_subtype := _fixed_bare_subtype_external_counter_handler(material):
+        return bare_subtype
     if chosen := _chosen_subtype_external_counter_handler(material):
         return chosen
     if material.casefold() == "each other nontoken creature you control enters with an additional +1/+1 counter on it":

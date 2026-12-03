@@ -368,14 +368,15 @@ class TriggerProcessingOwner:
                 continue
             if permanent.controller == targeted_item.controller:
                 continue
-            fragments = canonical_ability_fragments(
-                self.host._effective_card_data(permanent).get(
-                    "ability_fragments", ()
-                )
-            )
-            for ward_spec in fragments:
-                if not isinstance(ward_spec, WardSpec):
+            characteristics = self.host._effective_card_data(permanent)
+            wards = tuple(fragment for fragment in canonical_ability_fragments(characteristics.get("ability_fragments", ()))
+                          if isinstance(fragment, WardSpec))
+            if wards:
+                from .rules.opponent_creature_target_permission import opposing_creature_permission_applies
+
+                if opposing_creature_permission_applies(self.host, permanent, characteristics):
                     continue
+            for ward_spec in wards:
                 ref = self.host._next_ref("S")
                 occurrences.append(
                     StackItem(
@@ -621,11 +622,12 @@ def trigger_occurrence_observations(host, program, event, context):
     from .rules.entrant_power_branch import entrant_power_trigger_context
     from .rules.entrant_name_absence import entrant_name_trigger_context
     from .rules.defended_attack_draw import defended_attack_draw_trigger_context
+    from .rules.attack_batches import monarch_attack_hand_damage_context
     from .rules.entry_control_exchange import entry_exchange_trigger_context
     from .rules.discarded_card_exile import discarded_card_exile_trigger_context
     from .saga_lifecycle import final_saga_life_drain_context
     from .rules.combat_receiving_life import combat_receiving_life_trigger_context
-    from .rules.event_player_result_shapes import damaged_player_artifact_treasure_context
+    from .rules.event_player_result_shapes import damaged_player_artifact_treasure_context, entry_controller_token_context
     from .rules.combat_damaged_player_metrics import trigger_context as combat_damage_metric_context
 
     try:
@@ -638,11 +640,13 @@ def trigger_occurrence_observations(host, program, event, context):
             **entrant_power_trigger_context(program, event, context),
             **entrant_name_trigger_context(program, event, context),
             **defended_attack_draw_trigger_context(program, event, context),
+            **monarch_attack_hand_damage_context(host, program, event, context),
             **entry_exchange_trigger_context(program, event, context),
             **discarded_card_exile_trigger_context(program, event),
             **final_saga_life_drain_context(program, event, context, host.state.cards.values()),
             **combat_receiving_life_trigger_context(host, program, event, context),
             **damaged_player_artifact_treasure_context(program, event, context),
+            **entry_controller_token_context(host, program, event, context),
             **combat_damage_metric_context(program, event, context),
         }
     except (TypeError, ValueError, KeyError) as exc:

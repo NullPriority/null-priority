@@ -5,6 +5,10 @@ from __future__ import annotations
 import copy
 from typing import Any
 from ...announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+from ...cast_event_amounts import (
+    CAST_LOCKED_AMOUNT_FIELD, CAST_LOCKED_COPY_FIELD, CAST_LOCKED_RESULT_FIELD, CAST_LOCKED_TEMPLATE,
+    CastLockedAmount, cast_locked_node_dependencies, decode_cast_locked_result,
+)
 from ..action_proposals import thaw_json
 from ...evoke import EVOKE_PAYMENT_FIELD
 from ...kicker import KICKER_MECHANIC_ID
@@ -196,3 +200,85 @@ def declared_spell_context(proposal,details,selected_option,costs,*,provenance,l
             else {}
         ),
     }
+
+
+def cast_locked_program_dependencies(program, *, require_admission=True):
+    from ..effect_shape_walkers import contains_nested_key
+
+    template = getattr(program, "provenance", {}).get("template_id")
+    if template != CAST_LOCKED_TEMPLATE and not contains_nested_key((program.effects, program.handlers), CAST_LOCKED_RESULT_FIELD):
+        return ()
+    if (template != CAST_LOCKED_TEMPLATE or program.event != "resolve" or program.active_zone != "stack"
+            or not program.ability_id.startswith("spell:") or program.handlers or program.cost_schema is not None
+            or getattr(program, "event_condition", None) is not None or getattr(program, "trigger_limit", None) is not None):
+        raise ValueError("A cast-locked amount requires its original ordinary untargeted spell")
+    if require_admission:
+        from ...card_programs.admission import program_has_declared_complete_source_admission
+
+        if not program_has_declared_complete_source_admission(program):
+            raise ValueError("A cast-locked amount requires declared complete source admission")
+    required = cast_locked_node_dependencies(effects=program.effects, target_schema=program.target_schema,
+                                             mechanic_ids=program.coverage)
+    if not required:
+        raise ValueError("A cast-locked amount is missing its complete independently closed result pair")
+    return required
+
+
+def capture_cast_locked_amount(host, program, item, card):
+    if program is None or program.provenance.get("template_id") != CAST_LOCKED_TEMPLATE:
+        return
+    cast_locked_program_dependencies(program)
+    if (not host.semantic_program_is_current_trusted(program) or item.kind != "spell"
+            or item.card_object_id != card.object_id or card.zone != "stack"
+            or CAST_LOCKED_AMOUNT_FIELD in item.context or CAST_LOCKED_COPY_FIELD in item.context):
+        raise ValueError("A cast-locked amount requires the newly committed original spell")
+    from ...public_characteristic_aggregates import current_public_characteristic_aggregate
+
+    aggregate, _multiplier = decode_cast_locked_result(program.effects)
+    value = current_public_characteristic_aggregate(host, item.controller, aggregate)
+    fact = CastLockedAmount(item.ref, card.logical_object_id, item.semantic_key,
+                            item.controller, item.context.get("cast_origin"), max(0, value))
+    item.context[CAST_LOCKED_AMOUNT_FIELD] = fact.to_dict()
+
+
+def _read_cast_locked_amount(host, item):
+    context = item.context
+    fact = CastLockedAmount.from_dict(context.get(CAST_LOCKED_AMOUNT_FIELD))
+    card = host.state.cards.get(item.card_object_id)
+    if card is None or card.zone != "stack" or fact.program != item.semantic_key:
+        raise ValueError("The cast-locked public amount lost its spell and program identity")
+    if item.kind == "spell":
+        if (card.is_spell_copy or fact.original_stack != item.ref or fact.original_object != card.logical_object_id
+                or fact.caster != item.controller or fact.origin != context.get("cast_origin")
+                or CAST_LOCKED_COPY_FIELD in context):
+            raise ValueError("The cast-locked public amount changed its original cast facts")
+    elif item.kind == "spell_copy" and card.is_spell_copy and fact.original_stack != item.ref:
+        root = context.get(CAST_LOCKED_COPY_FIELD)
+        parent = context.get("copied_from_stack")
+        if (root is not None and root != fact.original_stack
+                or root is None and parent is None
+                or parent is not None and (type(parent) is not str or not parent or parent == item.ref)):
+            raise ValueError("The cast-locked amount copy lost its authoritative lineage")
+        if parent is not None:
+            live = next((entry for entry in host.state.stack if entry.ref == parent), None)
+            if live is not None and (live.semantic_key != fact.program
+                    or live.context.get(CAST_LOCKED_AMOUNT_FIELD) != fact.to_dict()):
+                raise ValueError("The cast-locked amount contradicts its live parent spell")
+    else:
+        raise ValueError("The cast-locked amount requires the original cast or its spell copy")
+    return fact
+
+
+def bind_cast_locked_result(host, item, effect):
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not cast_locked_program_dependencies(program) or effect not in program.effects
+            or item.targets or item.context.get("currently_resolving") is not True):
+        raise ValueError("A cast-locked result requires its original trusted resolving spell")
+    fact = _read_cast_locked_amount(host, item)
+    if effect["op"] == "draw":
+        return {"op": "draw", "player": item.controller, "count": fact.amount, "private": True}
+    if item.kind != "spell" or fact.origin != "exile" or not fact.amount:
+        return None
+    multiplier = effect[CAST_LOCKED_RESULT_FIELD]["multiplier"]
+    return {"op": "life", "player": item.controller, "delta": multiplier * fact.amount}

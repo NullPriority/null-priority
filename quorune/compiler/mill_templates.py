@@ -128,8 +128,56 @@ def committed_milled_creature_token_template(text):
             (MILL_MECHANIC_ID, DECLARED_EFFECT_AMOUNT_MECHANIC, *token.mechanics))
 
 
+def _qualified_mill_to_hand_template(normalized):
+    from ..rules.qualified_mill_hand import GAIN_TWO, MECHANIC, SELECTORS, TEMPLATE, QualifiedMillHandToHand
+    from ..replacement.immutable import thaw_value
+
+    selectors = "|".join(re.escape(phrase) for phrase in SELECTORS)
+    match = re.fullmatch(
+        rf"mill (?P<count>{_MILL_COUNT_PATTERN}) (?P<number>cards?)(?:\. |, then )"
+        rf"you may (?:put|return) an? (?P<selector>{selectors}) "
+        r"(?:milled this way|from among (?:the cards milled this way|the milled cards|them|those cards)) "
+        r"(?:into|to) your hand\.(?P<life> you gain 2 life\.)?",
+        normalized,
+    )
+    if not match:
+        return None
+    count = _mill_count(match["count"])
+    if type(count) is not int or not 1 <= count <= 5 or (count == 1) != (match["number"] == "card"):
+        return None
+    effect = QualifiedMillHandToHand(count, SELECTORS[match["selector"]]).effect()
+    if match["life"]:
+        return TEMPLATE, (effect, thaw_value(GAIN_TWO)), None, (MILL_MECHANIC_ID, MECHANIC, "cr-119-life")
+    return TEMPLATE, (effect,), None, (MILL_MECHANIC_ID, MECHANIC)
+
+
+def _mill_hand_choice_fallback_template(text):
+    from ..rules.mill_hand_choice_fallback import MECHANIC, SELECTORS, TEMPLATE, MillHandChoiceWithFallback
+
+    options = "|".join(re.escape(value) for value in SELECTORS)
+    match = re.fullmatch(
+        rf"mill three cards\. you may put an? (?P<selector>{options}) "
+        r"from among (?:them|the milled cards|the cards milled this way) into your hand\. "
+        r"if you don't, put a \+1/\+1 counter on this creature\.", text,
+    )
+    if match:
+        spec = MillHandChoiceWithFallback(3, SELECTORS[match["selector"]], "counter")
+    elif text == (
+        "mill three cards. put a land card from among the milled cards into your hand. "
+        "if you can't, create a treasure token."
+    ):
+        spec = MillHandChoiceWithFallback(3, "land", "treasure")
+    else:
+        return None
+    return TEMPLATE, (spec.effect(),), None, (MILL_MECHANIC_ID, MECHANIC)
+
+
 def committed_mill_card_template(text):
-    normalized = " ".join(text.split()).casefold()
+    normalized = " ".join(text.split()).casefold().replace("’", "'")
+    if fallback := _mill_hand_choice_fallback_template(normalized):
+        return fallback
+    if qualified := _qualified_mill_to_hand_template(normalized):
+        return qualified
     paid = re.fullmatch(
         rf"mill (?P<count>{_MILL_COUNT_PATTERN}) (?P<card_word>cards?)\. then you may pay "
         r"\{(?P<generic>[1-9][0-9]?)\} and (?P<life>[1-9][0-9]?) life\. "

@@ -1,6 +1,8 @@
-"""Sequence the three canonical zone batches of a resolving graveyard exchange."""
+"""Resolve scoped exchanges through the canonical zone-movement owners."""
 
 from __future__ import annotations
+
+from typing import Any, Mapping
 
 from ..composition_ordering import resolve_ordered_sacrifice_batch
 from ..continuous_effect_state import matching_battlefield_objects
@@ -18,6 +20,7 @@ from ..public_zone_moves import (
     snapshot_public_zone_move_set,
 )
 from ..zone_transitions import ZoneTransitionOwner
+from ..zone_trigger_events import ZoneTransitionKind
 
 _EXILE_GRAVEYARD_CREATURES = PublicZoneMoveSetSpec(
     query=ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False),
@@ -111,3 +114,87 @@ def _sacrifice_creatures(host, zone_owner, journal, selections, actor, reason):
     )
     journal["next_phase"] = "return"
     return [card.ref for card in moved]
+
+
+def apply_artifact_zone_exchange(
+    host: Any,
+    effect: Mapping[str, Any],
+    *,
+    actor: str,
+    operation: str,
+    reason: str,
+) -> Any:
+    del operation
+    typed = "schema_version" in effect
+    if typed and (
+        type(effect["schema_version"]) is not int or effect["schema_version"] != 1
+        or set(effect) - {"op", "schema_version", "battlefield_card", "graveyard_card",
+                          "_replacement_selections", "reason", "_runtime_source"}
+        or not {"battlefield_card", "graveyard_card"} <= set(effect)
+        or any(effect[key] is not None and (type(effect[key]) is not str or not effect[key])
+               for key in ("battlefield_card", "graveyard_card"))
+    ):
+        raise GameRuleError("Artifact sacrifice and return requires both authorized target slots")
+    battlefield_ref = effect.get("battlefield_card")
+    graveyard_ref = effect.get("graveyard_card")
+    if not battlefield_ref or not graveyard_ref:
+        return None
+    try:
+        battlefield_card = host._resolve_object(
+            actor,
+            str(battlefield_ref),
+            zones={"battlefield"},
+        )
+        graveyard_card = host._resolve_object(
+            actor,
+            str(graveyard_ref),
+            zones={"graveyard"},
+        )
+    except GameRuleError:
+        return None
+    battlefield_types, _, _ = host._type_parts(
+        str(
+            host._effective_card_data(battlefield_card).get(
+                "type_line"
+            )
+            or ""
+        )
+    )
+    graveyard_types, _, _ = host._type_parts(
+        str(
+            host._effective_card_data(graveyard_card).get(
+                "type_line"
+            )
+            or ""
+        )
+    )
+    if (
+        "artifact" not in battlefield_types
+        or "artifact" not in graveyard_types
+        or battlefield_card.controller != graveyard_card.owner
+        or typed and (battlefield_card.phased_out or not graveyard_card.is_card_object
+                      or battlefield_card.controller not in host.active_seats)
+    ):
+        return None
+    movement = {}
+    if typed:
+        controller = battlefield_card.controller
+        selections = effect.get("_replacement_selections", ())
+        if not isinstance(selections, (list, tuple)):
+            raise GameRuleError("Artifact sacrifice and return replacement choices are malformed")
+        movement = {
+            "transition_kinds": {battlefield_card.object_id: ZoneTransitionKind.SACRIFICE},
+            "destination_controllers": {graveyard_card.object_id: controller},
+            "putting_players": {graveyard_card.object_id: controller},
+            "replacement_selections": tuple(selections),
+        }
+    host._move_cards_simultaneously(
+        [
+            (battlefield_card.object_id, "graveyard"),
+            (graveyard_card.object_id, "battlefield"),
+        ],
+        reason=reason,
+        log=True,
+        **movement,
+    )
+    return [battlefield_card.ref, graveyard_card.ref]

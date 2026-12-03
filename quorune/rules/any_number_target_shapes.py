@@ -232,6 +232,15 @@ def any_number_target_node_capabilities(*, effects, target_schema, mechanic_ids)
             return ()
         if len(effects) == 1:
             return owned
+        tail = effects[1]
+        if tail.get("op") == "mana":
+            from .fixed_effect_clause_shapes import fixed_effect_clause_sequence_node_capabilities
+
+            if set(tail) != {"op", "player", "color", "amount", "source"}:
+                return ()
+            return fixed_effect_clause_sequence_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+            )
         followup = dict(effects=effects[1:], target_schema=None, mechanic_ids=mechanic_ids)
         draw = fixed_draw_node_capabilities(**followup) or fixed_next_turn_draw_node_capabilities(**followup)
         return (*owned, *draw) if draw else ()

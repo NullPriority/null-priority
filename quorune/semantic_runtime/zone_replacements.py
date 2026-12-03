@@ -63,7 +63,7 @@ from .tribute import TributeEntryHandler
 from .entry_designations import (
     CountedCreatureTypeEntryDesignationHandler, EntryCardNameHandler, EntryDesignationHandler,
     EntryNumberDesignationHandler, LimitedCreatureTypeEntryDesignationHandler, LinkedCardTypeEntryHandler,
-    LinkedProtectionCardTypeEntryHandler,
+    LinkedCreatureSubtypeDamageEntryHandler, LinkedProtectionCardTypeEntryHandler,
     CountedEntryOpponentHandler, EntryOpponentDesignationHandler, EntryPlayerDesignationHandler,
     EntryControlOpponentHandler, SelfChosenSubtypeEntryHandler,
 )
@@ -97,6 +97,8 @@ from .entry_state import (
 from .external_entry_state import ExternalEntryStateHandler
 from .external_entry_counters import (
     ExternalChosenSubtypeEntryCounterHandler, ExternalEntryCounterHandler, ExternalNontokenEntryCounterHandler,
+    ExternalSubtypeCountEntryCounterHandler,
+    ExternalFixedBareSubtypeEntryCounterHandler,
 )
 from .qualified_entry_state import QualifiedEntryStateHandler
 from .zone_replacement_model import (
@@ -454,10 +456,13 @@ def default_zone_change_replacement_registry(
             ExternalEntryCounterHandler(),
             ExternalChosenSubtypeEntryCounterHandler(),
             ExternalNontokenEntryCounterHandler(),
+            ExternalSubtypeCountEntryCounterHandler(),
+            ExternalFixedBareSubtypeEntryCounterHandler(),
             FixedEntryConditionReplacementHandler(),
             EntryDesignationHandler(),
             EntryNumberDesignationHandler(),
             LinkedCardTypeEntryHandler(),
+            LinkedCreatureSubtypeDamageEntryHandler(),
             LinkedProtectionCardTypeEntryHandler(),
             EntryCardNameHandler(),
             EntryOpponentDesignationHandler(),

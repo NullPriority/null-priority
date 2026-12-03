@@ -2,7 +2,9 @@ from __future__ import annotations
 
 """CardProgram nodes for closed static runtime-handler productions."""
 
+from dataclasses import replace
 from typing import AbstractSet, Any, Mapping
+from . import regex_working_set as re
 
 from ..rules.capabilities import CapabilityRegistry
 from ..object_predicate import object_query_capabilities
@@ -101,6 +103,48 @@ def runtime_handler_node(
     )
 
 
+def _static_life_node(
+    *,
+    node_id: str,
+    line: str,
+    material_line: str,
+    span: SourceSpan,
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    residuals: list[OracleResidual],
+) -> OracleNode | None:
+    """Route static life permissions and replacements through their typed owners."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .life_templates import (
+        static_life_gain_prohibition_handler,
+        static_opponent_life_gain_to_loss_handler,
+        static_zero_life_gain_handler,
+    )
+    from ..life_gain_permission import LIFE_GAIN_PROHIBITION_EVENT
+    prohibition = static_life_gain_prohibition_handler(material_line)
+    if prohibition is not None:
+        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=prohibition,
+            kind='static_ability',event=LIFE_GAIN_PROHIBITION_EVENT,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason='Static life-change permission requires its typed rules owner',
+            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
+    life_replacement = static_opponent_life_gain_to_loss_handler(material_line) or static_zero_life_gain_handler(material_line)
+    if life_replacement is not None:
+        node = runtime_handler_node(
+            node_id=node_id, line=line, span=span, compiled=life_replacement,
+            kind="replacement_effect", event="life.change", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason=(
+                "Opposing life-gain conversion requires its typed current replacement owner"
+                if life_replacement[0] == "life-gain-to-equal-loss-opponent-static-v1"
+                else "All-player zero gain requires its typed current replacement owner"
+            ),
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+        if not node.exact and node.template_id == "life-gain-zero-all-players-static-v1":
+            return replace(node, lowerable=False)
+        return node
+    return None
+
+
 def static_runtime_node(
     *,
     node_id: str,
@@ -142,6 +186,21 @@ def static_runtime_node(
     from .devotion_templates import fixed_devotion_increase_handler
     from .token_templates import static_token_creation_replacement_handler
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.room_unlock import ROOM_UNLOCK_COST_CAPABILITY, ROOM_UNLOCK_COST_EVENT, room_unlock_cost_descriptor
+
+    if not source_is_class and card_types.intersection(permanent_card_types):
+        unlock = re.fullmatch(r"Unlock costs you pay cost \{(?P<amount>[1-9][0-9]*)\} less\.?",
+                              material_line.strip(), re.IGNORECASE)
+        if unlock is not None and 1 <= (amount := int(unlock["amount"])) <= 20:
+            return runtime_handler_node(
+                node_id=node_id, line=line, span=span,
+                compiled=("room-unlock-generic-reduction-v1", room_unlock_cost_descriptor(amount),
+                          ROOM_UNLOCK_COST_CAPABILITY),
+                kind="static_ability", event=ROOM_UNLOCK_COST_EVENT,
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                dependency_reason="Room unlock cost reductions require their current static and payment owners",
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            )
     from .legend_rule_templates import static_legend_rule_exemption_handler
     legend = (static_legend_rule_exemption_handler(material_line)
         if not source_is_class and card_types.intersection(permanent_card_types) else None)
@@ -179,29 +238,13 @@ def static_runtime_node(
             kind='static_ability',event=UNPREVENTABLE_EVENT,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             dependency_reason='Static unpreventable damage requires its typed permission owner',
             capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    from .life_templates import (
-        static_life_gain_prohibition_handler,
-        static_opponent_life_gain_to_loss_handler,
-    )
-    from ..life_gain_permission import LIFE_GAIN_PROHIBITION_EVENT
-    prohibition = (static_life_gain_prohibition_handler(material_line)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if prohibition is not None:
-        return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=prohibition,
-            kind='static_ability',event=LIFE_GAIN_PROHIBITION_EVENT,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason='Static life-change permission requires its typed rules owner',
-            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    life_conversion = (
-        static_opponent_life_gain_to_loss_handler(material_line)
-        if not source_is_class and card_types.intersection(permanent_card_types) else None
-    )
-    if life_conversion is not None:
-        return runtime_handler_node(
-            node_id=node_id, line=line, span=span, compiled=life_conversion,
-            kind="replacement_effect", event="life.change", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason="Opposing life-gain conversion requires its typed current replacement owner",
+    if not source_is_class and card_types.intersection(permanent_card_types):
+        life = _static_life_node(
+            node_id=node_id, line=line, material_line=material_line, span=span,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
         )
+        if life is not None:
+            return life
     devotion = (fixed_devotion_increase_handler(material_line)
         if not source_is_class and card_types.intersection(permanent_card_types) else None)
     if devotion is not None:

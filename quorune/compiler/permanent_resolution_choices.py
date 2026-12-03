@@ -2,7 +2,7 @@
 
 from ..counter_placement_targets import controlled_creature_vigilance_counter_choice_effect
 from ..rules.permanent_resolution_choices import (
-    COUNTER_KEYWORDS_MECHANICS, TYPE_DESTRUCTION_MECHANICS,
+    COUNTER_KEYWORDS_MECHANICS, TYPE_DESTRUCTION_MECHANICS, PowerThresholdDestructionChoice,
     controlled_counter_keywords_choice, permanent_type_destruction_choice,
     token_then_vigilance_counter_dependencies,
 )
@@ -11,6 +11,12 @@ from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
 from .token_templates import fixed_token_creation_effect_template
 
 
+_POWER_THRESHOLD_DESTRUCTION = re.compile(
+    r"choose a number between (?P<minimum>10|[0-9]) and (?P<maximum>10|[0-9])\.\s+"
+    r"destroy all creatures with power (?:greater than or equal to|at least) the chosen number\.",
+    re.IGNORECASE,
+)
+
 _TOKEN_THEN_VIGILANCE = re.compile(
     r"(?P<creation>Create .+? creature token), then put a vigilance counter on a creature you control\.",
     re.IGNORECASE,
@@ -18,6 +24,12 @@ _TOKEN_THEN_VIGILANCE = re.compile(
 
 
 def permanent_resolution_choice_template(text):
+    if threshold := _POWER_THRESHOLD_DESTRUCTION.fullmatch(text.strip()):
+        try:
+            spec = PowerThresholdDestructionChoice(int(threshold["minimum"]), int(threshold["maximum"]))
+        except ValueError:
+            return None
+        return "fixed-chosen-power-threshold-destruction-v1", (spec.effect(),), None, TYPE_DESTRUCTION_MECHANICS
     if match := _TOKEN_THEN_VIGILANCE.fullmatch(text.strip()):
         token = fixed_token_creation_effect_template(match["creation"] + ".")
         if token is None or token.target_schema is not None:

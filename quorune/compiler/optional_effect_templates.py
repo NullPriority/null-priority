@@ -267,7 +267,14 @@ def fixed_optional_effect_template(
     if match is None:
         return None
     body = match.group("body").strip()
-    if re.fullmatch(r"have your life total become the total toughness of creatures you control\.?", body, re.I):
+    if re.fullmatch(
+        r"discard (?:your (?:entire )?hand|all the cards in your hand)\. "
+        r"If you do, draw that many cards\.",
+        body,
+        re.I,
+    ):
+        body = "Discard your hand, then draw that many cards."
+    elif re.fullmatch(r"have your life total become the total toughness of creatures you control\.?", body, re.I):
         body = "Your life total becomes the total toughness of creatures you control."
     elif re.fullmatch(r"have your life total become the number of charge counters on this artifact\.?", body, re.I):
         body = "Your life total becomes the number of charge counters on this artifact."
@@ -285,7 +292,12 @@ def fixed_optional_effect_template(
         body = f"{have_result['subject']} {verb} {have_result['result']}"
     if body.casefold().startswith("you may "):
         return None
-    template_id, effects, target_schema, mechanics = compile_effect(body)
+    compiled = compile_effect(body)
+    if compiled[0] is None and body.casefold().startswith("have "):
+        from .fixed_resolution_characteristics import controlled_subtype_fixed_modifier
+
+        compiled = controlled_subtype_fixed_modifier(body[5:]) or compiled
+    template_id, effects, target_schema, mechanics = compiled
     if (
         template_id is None
         or (len(effects) != 1 and not _optional_source_departure_pair_is_closed(effects, target_schema, mechanics))

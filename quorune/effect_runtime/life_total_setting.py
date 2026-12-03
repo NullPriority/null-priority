@@ -2,8 +2,8 @@
 from collections.abc import Mapping
 from ..errors import GameRuleError
 from ..life_total_setting_model import (
-    CONTROLLED_TOUGHNESS_LIFE_KIND, COUNTED_LIFE_TOTAL_KINDS,
-    LifeTotalValueSpec, plan_life_total_setting,
+    CONTROLLED_TOUGHNESS_LIFE_KIND, COUNTED_LIFE_TOTAL_KINDS, DOUBLE_RECIPIENT_LIFE_KIND,
+    DOUBLE_TARGET_LIFE_CAPABILITY, LifeTotalValueSpec, plan_life_total_setting,
 )
 from ..life_state import LifeChange
 
@@ -33,6 +33,27 @@ def _counts(host,kind,players):
     return result
 
 
+def _require_doubling_source(host, effect, *, actor, source, value):
+    from ..replacement.immutable import thaw_value
+    from ..rules.life_total_setting_shapes import life_total_setting_capabilities
+    from ..semantic_runtime.context import semantic_source_context
+
+    item = None if source is None else next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True or tuple(item.targets) != (effect.get("player"),)
+            or semantic_source_context(item, host.state.cards).to_dict() != source.to_dict()):
+        raise GameRuleError("Doubling life requires its own resolving source and revalidated player target")
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    expected = {"op": "set_life_total", "schema_version": 1, "player": "$target.0", "value": value.to_dict()}
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or DOUBLE_TARGET_LIFE_CAPABILITY not in program.capability_dependencies
+            or expected not in thaw_value(program.effects)
+            or not life_total_setting_capabilities(
+                effects=(expected,), target_schema=thaw_value(program.target_schema), mechanic_ids=program.coverage,
+            )):
+        raise GameRuleError("Doubling life requires its own currently trusted targeted instruction")
+
+
 def apply_set_life_total(host,effect,*,actor,operation,reason):
     from .life_effects import _commit,_result
     allowed={'op','schema_version','value','player','scope','source','cause','reason','_replacement_selections','_runtime_source'}
@@ -42,6 +63,7 @@ def apply_set_life_total(host,effect,*,actor,operation,reason):
         raise GameRuleError('Life-total setting requires its closed current instruction')
     try:value=LifeTotalValueSpec.from_dict(effect['value'])
     except (ValueError,TypeError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
+    source = None
     if '_runtime_source' in effect:
         from ..semantic_runtime.context import SemanticSourceContext,SemanticNodeError
         raw=effect['_runtime_source']
@@ -53,12 +75,16 @@ def apply_set_life_total(host,effect,*,actor,operation,reason):
             raise GameRuleError('Life-total setting source contradicts its authoritative context')
         effect={**effect,'source':source.card_ref}
     if 'scope' in effect:
+        if value.kind == DOUBLE_RECIPIENT_LIFE_KIND:
+            raise GameRuleError("Doubling a life total requires one recipient")
         if effect['scope']!='all_active_players':raise GameRuleError('Life-total player scope is unsupported')
         players=tuple(host.apnap_order())
     else:
         if type(effect['player']) is not str or effect['player'] not in host.active_seats:
             raise GameRuleError('Life-total setting requires a surviving affected player')
         players=(effect['player'],)
+    if value.kind == DOUBLE_RECIPIENT_LIFE_KIND:
+        _require_doubling_source(host, effect, actor=actor, source=source, value=value)
     if value.kind == CONTROLLED_TOUGHNESS_LIFE_KIND and effect.get("player") != actor:
         raise GameRuleError("Total toughness can set the resolving controller's life only")
     lives={seat:host.state.players[seat].life for seat in host.active_seats}

@@ -300,6 +300,10 @@ class DrawEachPlayerHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        from ..rules.color_qualified_cast_draw import COLOR_QUALIFIED_CAST_DRAW_FIELD
+
+        if COLOR_QUALIFIED_CAST_DRAW_FIELD in effect:
+            raise SemanticNodeError("Color-qualified cast draw must bind its authenticated recipient set first")
         observers = ()
         observer_fields = {FACTION_DRAW_OBSERVER_FIELD, DISTINCT_DRAW_OBSERVER}.intersection(effect)
         if observer_fields:

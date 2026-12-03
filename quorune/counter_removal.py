@@ -98,6 +98,24 @@ class RemoveAllCountersIntent:
                 raise ValueError('Named-kind removal intent requires a canonical counter name')
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RemoveSourceChargeForManaIntent(RemoveAllCountersIntent):
+    source_incarnation: str
+
+    def __post_init__(self) -> None:
+        RemoveAllCountersIntent.__post_init__(self)
+        if (self.counter_name != "charge" or self.source_ref != self.object_ref
+                or type(self.source_incarnation) is not str or not self.source_incarnation):
+            raise ValueError("Charge mana requires its original source and only charge counters")
+
+    def committed_amount(self, result: AllCounterRemovalResult) -> int:
+        if (not isinstance(result, AllCounterRemovalResult)
+                or self.source_incarnation.rpartition("@")[0] != result.object_id
+                or any(counter != "charge" for counter, _ in result.removed)):
+            raise CounterRemovalError("Charge mana requires its own committed charge removal")
+        return dict(result.removed).get("charge", 0)
+
+
 @dataclass(frozen=True, slots=True)
 class CounterRemoval:
     object_id: str

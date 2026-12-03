@@ -204,7 +204,38 @@ def _scheduled_creature_return_result(binding, body):
     )
 
 
+_UPKEEP_UNLESS_SACRIFICED = re.compile(
+    r"(?P<source>.+?) deals (?P<amount>[1-9][0-9]*) damage to (?:that player|them) unless "
+    r"(?:they|that player) sacrifices? (?:a|one) creature(?: of their choice)?[.]", re.I,
+)
+_UPKEEP_OPTIONAL_SACRIFICE_FIRST = re.compile(
+    r"That player may sacrifice (?:a|one) creature[.] If they (?:don['’]t|do not), "
+    r"(?P<source>.+?) deals (?P<amount>[1-9][0-9]*) damage to (?:that player|them)[.]", re.I,
+)
+
+
+def _upkeep_sacrifice_damage_result(binding, body, *, card_name):
+    from ..fixed_effect_payment import FIXED_EFFECT_PAYMENT_MECHANIC
+    from ..replacement.immutable import FrozenMap
+    from ..rules.opponent_upkeep_sacrifice_damage import TEMPLATE, instruction, upkeep_condition
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+
+    if (binding.event.value, binding.variant, binding.active_zone) != ("step.begin", "each_opponent_upkeep", "battlefield"):
+        return None
+    if body != binding.body or FrozenMap(binding.event_condition) != FrozenMap(upkeep_condition()):
+        return None
+    text = " ".join(body.split())
+    match = _UPKEEP_UNLESS_SACRIFICED.fullmatch(text) or _UPKEEP_OPTIONAL_SACRIFICE_FIRST.fullmatch(text)
+    if match is None or (source_self_permanent_type(match["source"]) is None
+                         and not SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    return (TEMPLATE, (instruction(int(match["amount"])),), None,
+            (SCHEDULED_PLAYER_MECHANIC, FIXED_EFFECT_PAYMENT_MECHANIC, "cr-120-damage")), True
+
+
 def scheduled_player_result(binding, body, *, effect_template, card_name):
+    if unpaid_damage := _upkeep_sacrifice_damage_result(binding, body, card_name=card_name):
+        return unpaid_damage
     from ..rules.keep_three_sacrifice import (
         KEEP_UP_TO_TWO_TEMPLATE, KEEP_UP_TO_TWO_VARIANT, keep_up_to_two_sacrifice_effect,
     )

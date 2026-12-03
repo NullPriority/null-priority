@@ -67,10 +67,7 @@ class AttachedExileActivationCompilerTests(unittest.TestCase):
         self.assertEqual(required, set(fixed_source_characteristics_node_capabilities(
             effects=effects, target_schema=None, mechanic_ids=mechanics)))
         def runtime_dependencies(instructions, target_schema=None):
-            program = raw_semantic_program(
-                handlers=(), effects=instructions, target_schema=target_schema, coverage=(),
-                capability_dependencies=(),
-            )
+            program = raw_semantic_program(effects=instructions, target_schema=target_schema)
             return fixed_resolution_characteristics_runtime_dependencies(program)
 
         self.assertEqual(required, set(runtime_dependencies(effects)))
@@ -106,6 +103,64 @@ class AttachedExileActivationCompilerTests(unittest.TestCase):
             'Enchanted creature gets +1/+0 until end of turn if it blocked.',
         ):
             self.assertIsNone(fixed_attached_stat_effect_template(unsupported, source_attachment_relation=K.ENCHANTED))
+
+    def test_announced_x_equipped_stats_bind_only_the_original_untargeted_activation(self):
+        from quorune.compiler.activated_ability_catalog import compile_activated_ability_catalog
+        from quorune.rules.fixed_resolution_characteristic_shapes import (
+            fixed_resolution_characteristics_runtime_dependencies,
+        )
+        from quorune.semantic_runtime.activated_abilities import activated_ability_catalog_descriptor
+
+        record = replace(
+            query_record("{X}: Equipped creature gets +2/+X until end of turn.\nEquip {2}"),
+            name="Workshop Reinforcement Rig",
+            type_line="Artifact — Equipment",
+            keywords=("Equip",),
+            power=None,
+            toughness=None,
+        )
+        ir = compile_oracle_card(record, capability_registry=load_default_capability_registry())
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = [node for node in ir.faces[0].nodes if node.effects]
+        effect, = node.effects
+        self.assertEqual("cast_x_effect_amount", effect["toughness"]["kind"])
+        self.assertEqual(2, effect["power"])
+        self.assertIsNone(node.target_schema)
+
+        key = "synthetic:reinforce"
+        ability, = [
+            ability for ability in compile_activated_ability_catalog(record)["front"]
+            if ability.chooses_activation_x
+        ]
+        ability = replace(ability, builtin_semantic_key=key)
+        values = dict(
+            key=key, event=node.event, active_zone=node.active_zone,
+            event_condition=node.event_condition, effects=node.effects,
+            target_schema=node.target_schema, cost_schema=node.cost,
+            coverage=node.mechanics, handlers=(activated_ability_catalog_descriptor(ability),),
+        )
+        required = {
+            "activation.mana_cost.announced_x",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "object.reference.source_attachment_information",
+            "quantity_expression.declared_effect_amount",
+        }
+        self.assertEqual(required, set(fixed_resolution_characteristics_runtime_dependencies(
+            raw_semantic_program(**values),
+        )))
+        for changed in (
+            {"target_schema": {"count": 1}},
+            {"cost_schema": {**node.cost, "announced_x_symbols": True}},
+            {"event": "spell.cast"},
+            {"handlers": ()},
+            {"key": "synthetic:unrelated"},
+            {"effects": ({**effect, "card": {**effect["card"], "schema_version": 1}},)},
+            {"effects": ({**effect, "toughness": {**effect["toughness"], "coefficient": True}},)},
+        ):
+            with self.subTest(changed=changed):
+                program = raw_semantic_program(**{**values, **changed})
+                with self.assertRaises(ValueError):
+                    fixed_resolution_characteristics_runtime_dependencies(program)
 
     def test_attached_exile_requires_the_source_relation_and_versioned_information(self):
         template = attached_exile_effect_template('Exile enchanted creature.',source_attachment_relation=K.ENCHANTED)

@@ -1,4 +1,6 @@
-from ..replacement.immutable import thaw_value
+from collections.abc import Mapping
+
+from ..replacement.immutable import FrozenMap, thaw_value
 
 
 CAPABILITY = "mana.production.fixed_resolution_turn_retained"
@@ -11,6 +13,12 @@ EVENT_CONDITION = {"field": "controller", "op": "eq", "value": "$source.controll
 PRINTED_EFFECT = "add {r}. until end of turn, you don't lose this mana as steps and phases end."
 ATTACK_EVENT_CONDITION = {"field": "card", "op": "eq", "value": "$source.ref"}
 ATTACK_PRINTED_EFFECT = "add {r}{r}{r}{g}{g}{g}. until end of turn, you don't lose this mana as steps and phases end."
+_UPKEEP_CONDITION = FrozenMap({"all": [
+    {"field": "player", "op": "eq", "value": "$source.controller"},
+    {"field": "step", "op": "eq", "value": "upkeep"},
+]})
+_COUNTED_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
+_NONARTIFACT_SPELL_PROHIBITED = "nonartifact_spell_prohibited"
 
 
 def effect():
@@ -28,11 +36,53 @@ def attack_life_effects():
     return mana, life
 
 
+def upkeep_retained_quantity_effect(color, permanent_type):
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..object_predicate import ObjectQuerySpec
+    from ..query_effect_amount_model import PublicQueryAmountSpec
+
+    if type(color) is not str or color not in tuple("WUBRGC") or permanent_type not in _COUNTED_TYPES:
+        raise ValueError("Retained upkeep mana requires one color and one current controlled permanent type")
+    quantity = CharacteristicQuantitySpec(
+        CharacteristicQuantityScope.CONTROLLER_ZONE,
+        query=ObjectQuerySpec(zones=("battlefield",), types_all=(permanent_type,)),
+    )
+    return {
+        **effect(), "color": color, "amount": PublicQueryAmountSpec(quantity).to_dict(),
+        "spend_restriction": _NONARTIFACT_SPELL_PROHIBITED,
+    }
+
+
+def upkeep_retained_quantity_dependencies(instruction):
+    from ..characteristic_fragments import CharacteristicQuantitySpec
+    from ..public_quantity_mana_model import PUBLIC_QUANTITY_MANA_CAPABILITY
+    from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQueryAmountSpec
+
+    if not isinstance(instruction, Mapping) or instruction.get("retain_until") != RETENTION:
+        return ()
+    try:
+        quantity = PublicQueryAmountSpec.from_dict(instruction.get("amount")).quantity
+        if not isinstance(quantity, CharacteristicQuantitySpec) or quantity.query is None:
+            return ()
+        permanent_type, = quantity.query.types_all
+        expected = upkeep_retained_quantity_effect(instruction.get("color"), permanent_type)
+    except (TypeError, ValueError, KeyError):
+        return ()
+    if FrozenMap(instruction) != FrozenMap(expected):
+        return ()
+    return (CAPABILITY, "mana.production.fixed_resolution", PUBLIC_QUANTITY_MANA_CAPABILITY,
+            PUBLIC_QUERY_AMOUNT_CAPABILITY)
+
+
 def program_dependencies(program):
     if (getattr(program, "active_zone", None) != "battlefield" or program.target_schema is not None
             or program.cost_schema is not None or program.handlers):
         raise ValueError("Turn-retained mana requires its complete untargeted battlefield trigger")
     scope = (program.event, thaw_value(program.event_condition), thaw_value(program.effects))
+    if (program.event == "step.begin" and program.trigger_limit is None and len(program.effects) == 1
+            and program.ability_id.startswith("trigger:") and FrozenMap(program.event_condition or {}) == _UPKEEP_CONDITION
+            and (required := upkeep_retained_quantity_dependencies(program.effects[0]))):
+        return required
     if scope == ("spell.cast", EVENT_CONDITION, [effect()]):
         return (CAPABILITY, "mana.production.fixed_resolution")
     if scope == ("creature.attacks", ATTACK_EVENT_CONDITION, list(attack_effects())) and program.trigger_limit is None:
@@ -40,6 +90,28 @@ def program_dependencies(program):
     if scope == ("creature.attacks", ATTACK_EVENT_CONDITION, list(attack_life_effects())) and program.trigger_limit is None:
         return (ATTACK_LIFE_CAPABILITY, ATTACK_CAPABILITY, "mana.production.fixed_resolution", "life.change.effect")
     raise ValueError("Turn-retained mana requires an exact supported event and bundle")
+
+
+def _validate_upkeep_quantity_resolution(host, instruction, item, program, source, *, actor):
+    from ..semantic_runtime.context import semantic_source_context
+    from ..semantic_runtime.query_effect_amounts import resolve_public_query_amount
+
+    context = item.context
+    copied = item.kind == "triggered_ability_copy"
+    copy_ref = context.get("copied_from_stack")
+    if (not host.semantic_program_is_current_trusted(program) or not item.source_object_id
+            or context.get("event") != "step.begin" or context.get("step") != "upkeep"
+            or context.get("player") != host.state.active_player
+            or not copied and context.get("player") != actor
+            or copied and (type(copy_ref) is not str or not copy_ref)
+            or source.to_dict() != semantic_source_context(item, host.state.cards).to_dict()):
+        raise ValueError("Counted retained mana lost its original upkeep occurrence")
+    original = program.effects[0]
+    current_amount = resolve_public_query_amount(host, original["amount"], item)
+    if ((instruction.get("player"), instruction.get("source"), instruction.get("color"),
+         instruction.get("amount"), instruction.get("spend_restriction"))
+            != (actor, host._stack_source_ref(item), original["color"], current_amount, _NONARTIFACT_SPELL_PROHIBITED)):
+        raise ValueError("Counted retained mana changed its controller, public amount or spending rule")
 
 
 def validate_resolution(host, instruction, *, actor):
@@ -54,6 +126,9 @@ def validate_resolution(host, instruction, *, actor):
     if program is None:
         raise ValueError("Turn-retained mana requires its compiled trigger")
     required = program_dependencies(program)
+    if program.event == "step.begin":
+        _validate_upkeep_quantity_resolution(host, instruction, item, program, source, actor=actor)
+        return
     with_life = ATTACK_LIFE_CAPABILITY in required
     if item.kind != "triggered_ability" and not with_life:
         raise ValueError("Retained mana requires its original resolving trigger")

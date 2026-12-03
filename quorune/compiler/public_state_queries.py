@@ -375,7 +375,7 @@ def _public_query_primary_fields(text: str) -> dict[str, Any] | None:
         )
     elif (
         excluded_subtype_match := re.fullmatch(
-            r"non-(?P<subtype>[A-Za-z][A-Za-z'-]*) creatures",
+            r"non-(?P<subtype>[A-Za-z][A-Za-z'-]*) creatures?",
             text,
             re.IGNORECASE,
         )
@@ -514,6 +514,10 @@ def _extended_public_battlefield_query(
     if qualified is None:
         return None
     text, relation, exclude_source, keyword_fields, state_fields = qualified
+    if (relation == "source_controller" and not keyword_fields and not state_fields
+            and text.casefold() in {"legendary permanent", "legendary permanents"}):
+        predicate = ObjectQuerySpec(zones=("battlefield",), supertypes_all=("legendary",))
+        return relation, predicate, exclude_source
     from ..basic_land_types import LAND_SUBTYPES
     land_subtype = text.casefold()
     if land_subtype not in LAND_SUBTYPES and land_subtype.endswith('s'):
@@ -1271,6 +1275,12 @@ def _legacy_public_state_condition(
         return player_status
     if lower == "there are seven or more cards in your graveyard":
         return _graveyard_query_count_condition(normalized)
+    if lower == "there are six or fewer cards in your graveyard":
+        return _query_count_condition(
+            kind=FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST, amount=6,
+            scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+            query=ObjectQuerySpec(zones=("graveyard",), token=False),
+        )
     any_empty_hand = re.fullmatch(
         r"a player has (?P<count>no|[0-9]+) cards? in hand",
         lower,

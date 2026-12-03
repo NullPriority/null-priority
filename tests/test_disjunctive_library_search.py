@@ -4,12 +4,13 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 import inherited_composition_fixture as actions
-from quorune.carddb import CardDatabase
+from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.library_search_templates import fixed_counted_library_search_effect_template
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import (
@@ -21,6 +22,181 @@ from quorune.library_search_model import (
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+
+
+_DISTINCT_LAND_TEXT = (
+    "Search your library for up to two basic land cards or Gate cards with distinct names. "
+    "Put those cards onto the battlefield tapped, then shuffle."
+)
+_DISTINCT_LAND_CAPABILITY = "library.search.distinct_named_land_union_tapped"
+_VEY_LEVEE_ID = "00000000-0000-4000-8000-000000003494"
+
+
+class DistinctNamedLandSearchModelTests(unittest.TestCase):
+    def test_distinct_named_land_union_is_strictly_scoped(self):
+        template = fixed_counted_library_search_effect_template(_DISTINCT_LAND_TEXT)
+        self.assertIsNotNone(template)
+        effect = template.effect()
+        self.assertEqual(3, effect["schema_version"])
+        self.assertEqual({"minimum": 0, "maximum": 2}, effect["count"])
+        self.assertEqual({"alternatives": [
+            {"types": ["land"], "supertypes": ["basic"]},
+            {"types": ["land"], "subtypes_any": ["gate"]},
+        ]}, effect["selector"])
+        self.assertEqual(("library", "battlefield", False, True, True, True), (
+            effect["zone"], effect["destination"], effect["reveal"], effect["shuffle_after"],
+            effect["enters_tapped_override"], effect.get("different_names"),
+        ))
+        self.assertEqual(template, FixedCountedLibrarySearchTemplate.from_effect(effect))
+        self.assertEqual((
+            FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID,
+            DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID,
+            _DISTINCT_LAND_CAPABILITY,
+        ), counted_search_bound_dependencies(effect))
+        for changes in (
+            {"count": {"minimum": 0, "maximum": 3}},
+            {"count": {"minimum": 2, "maximum": 2}},
+            {"selector": {"alternatives": [effect["selector"]["alternatives"][0], {"types": ["artifact"]}]}},
+            {"enters_tapped_override": False},
+            {"destination": "hand"},
+            {"zone": "graveyard"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                counted_search_bound_dependencies({**effect, **changes})
+
+    def test_distinct_named_land_union_requires_its_runtime_capability(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import generated_programs
+
+        registry = load_default_capability_registry()
+        record = CardRecord(
+            oracle_id=_VEY_LEVEE_ID, name="Vey Levee Survey", mana_cost="{2}{W}", mana_value=3.0,
+            type_line="Sorcery", oracle_text=_DISTINCT_LAND_TEXT, power=None, toughness=None,
+            loyalty=None, defense=None, colors=("W",), color_identity=("W",), keywords=(),
+            produced_mana=(), layout="normal", released_at="2024-01-01",
+            legalities={"commander": "legal"}, faces=(), raw={},
+        )
+        profile = "commander_review"
+        programs = generated_programs(
+            SimpleNamespace(rulings=lambda _: ()), record, trust_level="trusted",
+            capability_registry=registry, capability_profile=profile,
+        )
+        program, = (row for row in programs if _DISTINCT_LAND_CAPABILITY in row.capability_dependencies)
+        self.assertTrue(bind_semantic_program_runtime(program, capability_registry=registry, profile=profile)["strict"])
+        dependencies = tuple(cap for cap in program.capability_dependencies if cap != _DISTINCT_LAND_CAPABILITY)
+        changed = replace(program, capability_dependencies=dependencies,
+                          capability_closure=registry.closure(dependencies, profile=profile).to_dict())
+        result = bind_semantic_program_runtime(changed, capability_registry=registry, profile=profile)
+        self.assertFalse(result["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + _DISTINCT_LAND_CAPABILITY, result["blockers"])
+
+    def test_omitting_name_filter_is_detected(self):
+        from quorune.library_search_model import distinct_named_land_union_tapped_search
+
+        def omit_names(subtype):
+            return replace(distinct_named_land_union_tapped_search(subtype), different_names=False)
+
+        with patch("quorune.library_search_model.distinct_named_land_union_tapped_search", side_effect=omit_names):
+            mutant = fixed_counted_library_search_effect_template(_DISTINCT_LAND_TEXT)
+            self.assertIsNotNone(mutant)
+            self.assertNotIn("different_names", mutant.effect())
+            self.assertNotIn(_DISTINCT_LAND_CAPABILITY, counted_search_bound_dependencies(mutant.effect()))
+            with self.assertRaises(AssertionError):
+                self.test_distinct_named_land_union_is_strictly_scoped()
+
+
+class DistinctNamedLandSearchTests(actions.InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixtures = directory / "original-search-cards.json"
+        cards = []
+        for suffix, name, type_line, text, mana in (
+            (3494, "Vey Levee Survey", "Sorcery", _DISTINCT_LAND_TEXT, "{2}{W}"),
+            (3495, "Inkfen Shelf", "Basic Land — Island", "", ""),
+            (3496, "Ironsill Landing", "Land — Gate", "", ""),
+            (3500, "Mosslatch Wharf", "Land — Gate", "", ""),
+            (3497, "Stippled Postern", "Basic Land — Gate", "", ""),
+            (3498, "Ashglass Crossing", "Land — Desert", "", ""),
+            (3499, "Surveyor's Dial", "Artifact", "", "{1}"),
+        ):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{suffix:012d}", "name": name, "type_line": type_line,
+                "oracle_text": text, "mana_cost": mana, "cmc": 3 if suffix == 3494 else (1 if mana else 0),
+                "colors": ["W"] if suffix == 3494 else [], "color_identity": ["W"] if suffix == 3494 else [],
+                "layout": "normal", "released_at": "2024-01-01", "legalities": {"commander": "legal"},
+            })
+        fixtures.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = directory / "original-search.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixtures], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Private survey", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_distinct_named_land_union_shuffles_and_replays_private_selection(self):
+        for count in (0, 1, 2):
+            with self.subTest(count=count):
+                game = self.session(3494811 + count)
+                spell = self.add(game.engine, "Vey Levee Survey", zone="hand")
+                first = self.add(game.engine, "Inkfen Shelf", zone="library", ref="survey-basic-first")
+                duplicate = self.add(game.engine, "Inkfen Shelf", zone="library", ref="survey-basic-second")
+                gate = self.add(game.engine, "Ironsill Landing", zone="library", ref="survey-private-gate")
+                overlap = self.add(game.engine, "Stippled Postern", zone="library", ref="survey-private-overlap")
+                off_type = self.add(game.engine, "Ashglass Crossing", zone="library", ref="survey-desert")
+                nonland = self.add(game.engine, "Surveyor's Dial", zone="library", ref="survey-nonland")
+                foreign = self.add(game.engine, "Mosslatch Wharf", seat="B", zone="library", ref="survey-foreign-gate")
+                self.assert_closed(game, spell)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 2, "W": 1})
+                shuffles = game.state.players["A"].stats.get("shuffle_count", 0)
+                self.checkpoint(game)
+                self.cast(game, "A", spell)
+                self.assertEqual("semantic.search", self.resolve(game).kind)
+                schema = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+                refs = schema["legal_refs"]
+                self.assertTrue({first.ref, duplicate.ref, gate.ref, overlap.ref}.issubset(refs))
+                self.assertEqual(1, refs.count(overlap.ref))
+                self.assertTrue({off_type.ref, nonland.ref, foreign.ref}.isdisjoint(refs))
+                for viewer in ("pilot:B", "pilot:C", "pilot:D"):
+                    visible = json.dumps(game.packet(viewer, full=True))
+                    for card in (first, duplicate, gate, overlap):
+                        self.assertNotIn(card.ref, visible)
+                        self.assertNotIn(card.printed_name, visible)
+                if count == 2:
+                    before = authoritative_state_hash(game.state)
+                    for principal, cards in (
+                        ("pilot:B", [gate.ref]), ("pilot:A", [off_type.ref]),
+                        ("pilot:A", [first.ref, gate.ref, overlap.ref]),
+                    ):
+                        decision = game.act(principal, {"action_id": "choose", "search_cards": cards})
+                        self.assertFalse(decision.ok)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                    decision = game.act("pilot:A", {
+                        "action_id": "choose", "search_cards": [first.ref, duplicate.ref],
+                    })
+                    self.assertFalse(decision.ok)
+                    self.assertIn("Choose land cards with different names", decision.summary)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                selected = (gate, first)[:count]
+                decision = game.act("pilot:A", {"action_id": "choose", "search_cards": [card.ref for card in selected]})
+                self.assertTrue(decision.ok, decision.summary)
+                self.settle(game)
+                self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
+                selected_ids = {card.object_id for card in selected}
+                for card in (first, duplicate, gate, overlap, off_type, nonland, foreign):
+                    live = game.state.cards[card.object_id]
+                    if card.object_id in selected_ids:
+                        self.assertEqual(("battlefield", "A", True), (live.zone, live.controller, live.tapped))
+                    else:
+                        self.assertEqual("library", live.zone)
+                if count == 2:
+                    self.assertEqual(game.state.cards[gate.object_id].zone_timestamp,
+                                     game.state.cards[first.object_id].zone_timestamp)
+                self.replay(game, load=True)
 
 
 class DisjunctiveLibrarySearchModelTests(unittest.TestCase):

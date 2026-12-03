@@ -274,12 +274,215 @@ class PermanentEventStateModelTests(unittest.TestCase):
 import json,tempfile
 from pathlib import Path
 from common import ROOT
+from types import SimpleNamespace
+from unittest.mock import patch
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.attachments import attach_objects
 from scripts.build_test_database import build_fixture_database
+
+
+_FERRY_BELL_TEXT = (
+    "Whenever another creature you control dies, draw two cards if that creature was attacking. "
+    "Otherwise, this creature deals 2 damage to each opponent."
+)
+
+
+class AttackingDeathBranchModelTests(unittest.TestCase):
+    @staticmethod
+    def _model(attacking):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.damage_source import DamageSourceSnapshot
+        from quorune.rules.death_controller_opponents import (
+            attacking_death_branch_effect,
+            attacking_death_condition,
+            death_opponents_program_dependencies,
+        )
+        from quorune.rules.stack_damage_sources import SOURCE_DAMAGE_CONTEXT
+
+        effect = attacking_death_branch_effect(2, 2)
+        program = SimpleNamespace(
+            effects=(effect,), target_schema=None, cost_schema=None, event="creature.dies", active_zone="battlefield",
+            handlers=(), trigger_limit=None, coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            event_condition=attacking_death_condition(), capability_dependencies=(),
+        )
+        program.capability_dependencies = death_opponents_program_dependencies(program)
+        source = DamageSourceSnapshot("ferry", "ferry-object", "ferry-object@4", "A", "A",
+                                      zone="battlefield", types=("creature",))
+        item = SimpleNamespace(
+            kind="triggered_ability", source_object_id=source.object_id, controller="A", ref="S1", targets=(),
+            semantic_key="ferry:death",
+            context={"event": "creature.dies", "from": "battlefield", "to": "graveyard", "types": ["creature"],
+                     "previous_controller": "A", "owner": "B", "card": "victim", "currently_resolving": True,
+                     "card_object_identity": "victim@2", "source_logical_object_id": source.logical_object_id,
+                     SOURCE_DAMAGE_CONTEXT: source.to_dict(),
+                     "permanent_state_version": 1, "permanent_state_attacking": attacking},
+        )
+        host = SimpleNamespace(
+            semantics=SimpleNamespace(get=lambda key: program if key == "ferry:death" else None),
+            semantic_program_is_current_trusted=lambda value: value is program,
+        )
+        return host, item, effect, program
+
+    def test_attacking_death_branch_requires_sealed_boolean_and_other_controlled_subject(self):
+        from quorune.compiler.event_player_results import attacking_death_branch_binding_parts
+        from quorune.rules.death_controller_opponents import bind_death_opponent_result, death_opponents_program_dependencies
+        from quorune.rules.stack_damage_sources import SOURCE_DAMAGE_CONTEXT
+
+        self.assertIsNotNone(attacking_death_branch_binding_parts(_FERRY_BELL_TEXT, card_name="Ferry Bell Courier"))
+        for text in (
+            _FERRY_BELL_TEXT.replace("another creature you control", "a creature you control"),
+            _FERRY_BELL_TEXT.replace("you control", "an opponent controls"),
+            _FERRY_BELL_TEXT.replace("this creature deals", "that creature deals"),
+            _FERRY_BELL_TEXT.replace("each opponent", "target opponent"),
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(attacking_death_branch_binding_parts(text, card_name="Ferry Bell Courier"))
+
+        host, item, effect, program = self._model(True)
+        self.assertIn("resolution.event_player.attacking_death_branch", program.capability_dependencies)
+        self.assertIn("trigger.event.state_qualified_zone_change", program.capability_dependencies)
+        self.assertEqual({"op": "draw", "player": "$controller", "count": 2, "private": True},
+                         bind_death_opponent_result(host, item, effect))
+        context = item.context.copy()
+        item.context["permanent_state_attacking"] = False
+        self.assertEqual({"op": "damage_each_opponent", "source": "$source", "amount": 2},
+                         bind_death_opponent_result(host, item, effect))
+        for changes in (
+            {"permanent_state_attacking": 0}, {"permanent_state_attacking": "false"},
+            {"permanent_state_version": True}, {"permanent_state_version": 2},
+            {"previous_controller": "B"}, {"card": "ferry"}, {"types": ["artifact"]},
+            {"to": "exile"}, {"event": "permanent.leave"}, {"currently_resolving": False},
+            {"card_object_identity": context["source_logical_object_id"]}, {"card_object_identity": None},
+            {"source_logical_object_id": "ferry-object@5"},
+            {SOURCE_DAMAGE_CONTEXT: {**context[SOURCE_DAMAGE_CONTEXT], "object_id": "unrelated-object"}},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                item.context = {**context, **changes}
+                bind_death_opponent_result(host, item, effect)
+        item.context = context
+        item.semantic_key = "retired-or-foreign-program"
+        with self.assertRaises(ValueError):
+            bind_death_opponent_result(host, item, effect)
+        program.event_condition = {"field": "permanent_state_version", "op": "eq", "value": 1}
+        with self.assertRaises(ValueError):
+            death_opponents_program_dependencies(program)
+
+    def test_omitting_attacking_death_seal_is_detected(self):
+        from quorune.rules import death_controller_opponents as owner
+
+        host, item, effect, _ = self._model(False)
+        item.context.pop("permanent_state_attacking")
+        item.context.pop("permanent_state_version")
+        with self.assertRaises(ValueError):
+            owner.bind_death_opponent_result(host, item, effect)
+        with patch.object(owner, "_sealed_attacking_death", return_value=False):
+            self.assertEqual({"op": "damage_each_opponent", "source": "$source", "amount": 2},
+                             owner.bind_death_opponent_result(host, item, effect))
+
+
+class AttackingDeathBranchNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "ferry-bell-originals.json"
+        cards = []
+        for index, name, kind, mana, value, colors, text, power, toughness, produced_mana in (
+            (3018, "Ferry Bell Courier", "Creature — Human Scout", "{3}{B}", 4, ["B"], _FERRY_BELL_TEXT, "3", "3", []),
+            (3019, "Chalkfin Runner", "Creature — Fish", "{2}", 2, [], "", "2", "2", []),
+            (3020, "Tarcloth Needle", "Instant", "{1}{B}", 2, ["B"], "Destroy target creature.", None, None, []),
+            (3021, "Deep Mire Shelf", "Basic Land — Swamp", "", 0, [], "", None, None, ["B"]),
+            (3022, "Brass Cachet", "Artifact", "{2}", 2, [], "", None, None, []),
+        ):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{index:012d}", "name": name, "type_line": kind,
+                "mana_cost": mana, "cmc": value, "colors": colors, "color_identity": colors,
+                "oracle_text": text, "power": power, "toughness": toughness, "produced_mana": produced_mana,
+                "layout": "normal", "released_at": "2024-01-01", "legalities": {"commander": "legal"},
+            })
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = directory / "ferry-bell.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Ferry Bell", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_attacking_and_nonattacking_deaths_route_distinct_results_and_replay(self):
+        for attacking in (False, True):
+            with self.subTest(attacking=attacking):
+                game = self.session(3018103 + int(attacking))
+                source = self.add(game.engine, "Ferry Bell Courier")
+                victim = self.add(game.engine, "Chalkfin Runner", seat="B", ref="ferry-victim")
+                foreign = self.add(game.engine, "Chalkfin Runner", seat="B", ref="ferry-foreign")
+                game.engine.change_control(victim.object_id, "A", reason="Original heterogeneous-owner death setup")
+                victim.acquired_control_turn_count = -1
+                kills = [self.add(game.engine, "Tarcloth Needle", seat="B", zone="hand", ref=f"ferry-removal-{index}")
+                         for index in range(3)]
+                for index in range(2):
+                    self.add(game.engine, "Deep Mire Shelf", seat="B", ref=f"ferry-mana-{index}")
+                private = [self.add(game.engine, "Brass Cachet", zone="library", ref=f"ferry-private-draw-{index}")
+                           for index in range(2)]
+                for card in private:
+                    card.known_to.clear()
+                    card.revealed_to.clear()
+                for card in (source, kills[0]):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={})
+                game.state.players["B"].mana_pool["B"] = 6
+                self.checkpoint(game)
+                source_identity = game.state.cards[source.object_id].logical_object_id
+                victim_identity = game.state.cards[victim.object_id].logical_object_id
+
+                if attacking:
+                    self.attack(game, [(victim, "B")])
+                    self.assertIn(victim.object_id, game.state.combat.attackers)
+                else:
+                    self.cast_for(game, "B", kills[0], [foreign.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                    self.assertFalse(game.state.stack)
+                self.cast_for(game, "B", kills[1], [victim.ref])
+                self.resolve_top(game)
+                trigger, = game.state.stack
+                self.assertEqual((source.object_id, "A"), (trigger.source_object_id, trigger.controller))
+                self.assertEqual((source_identity, victim_identity), (trigger.context["source_logical_object_id"],
+                                                                     trigger.context["card_object_identity"]))
+                self.assertEqual((1, attacking), (trigger.context["permanent_state_version"],
+                                                  trigger.context["permanent_state_attacking"]))
+                self.assertEqual(("A", "B"), (trigger.context["previous_controller"], trigger.context["owner"]))
+                if not attacking:
+                    self.cast_for(game, "B", kills[2], [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                    self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
+                game = self.replay(game, load=True)
+                cutoff = game.state.event_sequence
+                hand = len(game.state.players["A"].zones["hand"])
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(game.state.stack)
+                self.assertEqual(hand + (2 if attacking else 0), len(game.state.players["A"].zones["hand"]))
+                self.assertEqual([40] * 3 if attacking else [38] * 3, [game.state.players[seat].life for seat in "BCD"])
+                for card in private:
+                    self.assertEqual("hand" if attacking else "library", game.state.cards[card.object_id].zone)
+                    for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        self.assertNotIn(card.ref, json.dumps(game.packet(viewer, full=True)))
+                damage = [event for event in game.state.events if event.event_id > cutoff and event.code == "effect.damage"]
+                if attacking:
+                    self.assertEqual([], damage)
+                else:
+                    batch, = damage
+                    self.assertEqual("A", batch.actor)
+                    self.assertEqual({(seat, 2, source_identity) for seat in "BCD"}, {
+                        (event["target"], event["amount"], event["source_logical_object_id"])
+                        for event in batch.details["damage_events"]
+                    })
+                self.replay(game, load=True)
 
 
 class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):

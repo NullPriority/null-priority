@@ -86,7 +86,31 @@ def entry_permanent_result(binding, body):
         (ENTRY_PERMANENT_RESULT_MECHANIC,)), True
 
 
-def entry_aura_attachment_result(binding, body):
+def _attach_original_aura_to_creature_entry(binding, body, *, card_name):
+    from ..rules.entry_aura_attachment import (
+        ENTRY_AURA_ATTACHMENT_TEMPLATE, entry_aura_attachment_condition_matches, optional_entry_aura_attachment,
+    )
+
+    if ((binding.event.value, binding.active_zone) != ("creature.enter", "battlefield")
+            or not entry_aura_attachment_condition_matches(binding.event_condition)):
+        return None
+    match = re.fullmatch(r"You may attach (?P<source>.+?) to (?:it|that creature)\.", body, re.I)
+    if match is None:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+
+    source = match["source"]
+    if source.casefold() != "this aura" and not (card_name and SourceReferenceSpec(card_name).matches(source)):
+        return None
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
+
+    return (ENTRY_AURA_ATTACHMENT_TEMPLATE, (optional_entry_aura_attachment(),), None,
+            (FIXED_OPTIONAL_EFFECT_MECHANIC, "cr-701-3-attach")), True
+
+
+def entry_aura_attachment_result(binding, body, *, card_name):
+    if attachment := _attach_original_aura_to_creature_entry(binding, body, card_name=card_name):
+        return attachment
     from ..event_counter_reference import EVENT_ENTRY_OBJECT
     from ..rules.attachment_actions import (
         CREATE_AND_OFFER_ENTRY_AURA,
@@ -220,6 +244,13 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
         if binding.variant == "combat_damage_creature_destroy_token":
             mechanics = (*mechanics, "cr-111-tokens", "flying")
         return (DAMAGE_DEALER_RESULT_TEMPLATE, damage_dealer_result_effects(binding.variant), None, mechanics), True
+    if binding.variant == DAMAGE_PERMANENT_VARIANT and body.casefold() == "destroy that creature.":
+        from ..rules.damage_permanent_recipients import (
+            DAMAGED_CREATURE_DESTROY_TEMPLATE, damaged_creature_destroy_effect, is_source_combat_damage_to_creature,
+        )
+
+        if is_source_combat_damage_to_creature(binding.event_condition):
+            return (DAMAGED_CREATURE_DESTROY_TEMPLATE, (damaged_creature_destroy_effect(),), None, ("destroy",)), True
     if binding.variant == DAMAGE_PERMANENT_VARIANT and body.casefold() == "exile that creature.":
         from ..rules.damage_permanent_recipients import (
             DAMAGED_CREATURE_EXILE_TEMPLATE, damaged_creature_exile_effect, is_source_combat_damage_to_creature,

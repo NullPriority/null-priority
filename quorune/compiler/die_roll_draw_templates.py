@@ -47,6 +47,31 @@ def combat_die_graveyard_reanimation_result(binding, body):
     return TEMPLATE, (die_graveyard_reanimation_effect(),), None, (MECHANIC,)
 
 
+_ROLLED_CREATURE_COUNTERS = re.compile(
+    r"Roll a d20\. When you do, put X \+1/\+1 counters on each of up to "
+    r"(?:(?P<one>one) target creature|two target creatures), (?:where X is|with X equal to) the result\.",
+    re.IGNORECASE,
+)
+
+
+def combat_die_reflexive_result(binding, body):
+    from ..replacement.immutable import FrozenMap
+    from ..rules.rolled_graveyard_reanimation import (
+        ROLLED_COUNTER_MECHANIC, ROLLED_COUNTER_TEMPLATE, SOURCE_COMBAT_PLAYER_CONDITION,
+        rolled_creature_counter_effect,
+    )
+
+    counters = _ROLLED_CREATURE_COUNTERS.fullmatch(" ".join(body.split()))
+    if counters is None:
+        return combat_die_graveyard_reanimation_result(binding, body)
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            or body != binding.body or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_PLAYER_CONDITION):
+        return None
+    maximum = 1 if counters["one"] is not None else 2
+    return ROLLED_COUNTER_TEMPLATE, (rolled_creature_counter_effect(maximum),), None, (ROLLED_COUNTER_MECHANIC,)
+
+
 _BODY = re.compile(
     r"Roll a d20\. Draw (?:a number of )?cards equal to the result\. "
     r"You have no maximum hand size for the rest of the game\.", re.IGNORECASE,

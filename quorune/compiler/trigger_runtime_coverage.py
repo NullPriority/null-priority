@@ -29,13 +29,19 @@ from ..spell_history_transform_model import SPELL_HISTORY_TRANSFORM_COVERAGE
 
 def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..event_player_result_values import DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE
+    from ..rules.attacking_card_entry import ATTACKING_HAND_ENTRY_RETURN_TEMPLATE
     from ..rules.milled_creature_land_to_hand import MILL_ATTACK_LAND_TEMPLATE
 
-    if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE}:
+    if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE,
+                    ATTACKING_HAND_ENTRY_RETURN_TEMPLATE}:
         return True
     from .impulse_access_templates import UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE
 
     if template == UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE:
+        return True
+    from ..rules.nonmana_activation_copy import OPPONENT_NONMANA_DAMAGE_TEMPLATE
+
+    if template == OPPONENT_NONMANA_DAMAGE_TEMPLATE:
         return True
     from ..rules.reflexive_payment_shapes import BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE
 
@@ -44,7 +50,9 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..rules.keep_three_sacrifice import KEEP_UP_TO_TWO_TEMPLATE
     from ..rules.combat_keyword_share import TEMPLATE as COMBAT_KEYWORD_SHARE_TEMPLATE
     from ..entry_designations import LINKED_PLAYER_CAST_MILL_TEMPLATE, LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE
-    from ..rules.event_damage_sources import PAIRED_RECEIVING_DAMAGE_RESULT, TARGETED_RECEIVING_DAMAGE_RESULT
+    from ..rules.event_damage_sources import (
+        PAIRED_RECEIVING_DAMAGE_RESULT, SOURCE_COMBAT_DAMAGE_RESULT, TARGETED_RECEIVING_DAMAGE_RESULT,
+    )
     from ..rules.counter_placement_blocking import COUNTER_PLACEMENT_BLOCKING_TEMPLATE
     from ..rules.counter_recipient_control import COUNTER_RECIPIENT_CONTROL_TEMPLATE
     from ..rules.entrant_power_branch import ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, ENTRANT_STAT_GAP_LIFE_TEMPLATE
@@ -61,6 +69,7 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..rules.attached_copy_payment import TEMPLATE as ATTACHED_COPY_PAYMENT_TEMPLATE
     from ..rules.cast_coin_transform import TEMPLATE as CAST_COIN_TRANSFORM_TEMPLATE
     from ..rules.combat_receiving_life import COMBAT_RECEIVING_LIFE_TEMPLATE
+    from ..rules.attack_batches import MONARCH_ATTACK_HAND_TEMPLATE
     from ..rules.target_creature_power_results import TARGET_POWER_HASTE_TEMPLATE
     from ..rules.temporary_occurrence_copy import NAMED_LEGENDARY_OCCURRENCE_COPY_TEMPLATE
 
@@ -75,6 +84,7 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
             LEGENDARY_WIZARD_HAND_CAST_TEMPLATE, COUNTER_PLACEMENT_BLOCKING_TEMPLATE, COUNTER_RECIPIENT_CONTROL_TEMPLATE,
             SOURCE_POWER_OPPONENT_DAMAGE_TEMPLATE, CAST_COIN_TRANSFORM_TEMPLATE, COMBAT_RECEIVING_LIFE_TEMPLATE,
             EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE,
+            MONARCH_ATTACK_HAND_TEMPLATE,
             EXILE_ORIGIN_COUNTER_TEMPLATE,
             "scheduled-player-hand-difference-v1", "linked-entry-opponent-upkeep-damage-v1",
             "fixed-counter-upkeep-target-hand-life-v1", "upkeep-fixed-other-controlled-creature-damage-v1",
@@ -82,7 +92,7 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
             LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE, LINKED_PLAYER_CAST_MILL_TEMPLATE, ATTACHED_COPY_PAYMENT_TEMPLATE,
             COMBAT_KEYWORD_SHARE_TEMPLATE, OPPONENT_SACRIFICE_DISCARD_TEMPLATE,
             TARGETED_RECEIVING_DAMAGE_RESULT, NAMED_LEGENDARY_OCCURRENCE_COPY_TEMPLATE,
-            PAIRED_RECEIVING_DAMAGE_RESULT,
+            PAIRED_RECEIVING_DAMAGE_RESULT, SOURCE_COMBAT_DAMAGE_RESULT,
             KEEP_UP_TO_TWO_TEMPLATE,
         }
     )
@@ -122,14 +132,20 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     from ..rules.event_player_result_shapes import OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE
     from ..rules.combat_damaged_player_metrics import TEMPLATE as COMBAT_DAMAGE_METRICS_TEMPLATE
+    from ..targeted_graveyard_cast_model import DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_TEMPLATE
 
-    if result_template_id in {OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE, COMBAT_DAMAGE_METRICS_TEMPLATE}:
+    if result_template_id in {OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE, COMBAT_DAMAGE_METRICS_TEMPLATE,
+                               DAMAGED_PLAYER_PAID_GRAVEYARD_CAST_TEMPLATE}:
         current_ability = True
     if DRAW_STEP_SETTLEMENT_MECHANIC in effect_mechanics:
         current_ability = True
-    from ..rules.rolled_graveyard_reanimation import MECHANIC as DIE_GRAVEYARD_REANIMATION_MECHANIC
+    from ..rules.rolled_graveyard_reanimation import (
+        MECHANIC as DIE_GRAVEYARD_REANIMATION_MECHANIC, ROLLED_COUNTER_MECHANIC,
+    )
 
-    if {DIE_DRAW_HAND_SIZE_MECHANIC, DIE_TOKEN_COUNT_MECHANIC, DIE_GRAVEYARD_REANIMATION_MECHANIC}.intersection(effect_mechanics):
+    die_mechanics = {DIE_DRAW_HAND_SIZE_MECHANIC, DIE_TOKEN_COUNT_MECHANIC, DIE_GRAVEYARD_REANIMATION_MECHANIC,
+                     ROLLED_COUNTER_MECHANIC}
+    if die_mechanics.intersection(effect_mechanics):
         current_ability = True
     if SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY in binding.public_capabilities:
         current_ability = True
@@ -218,8 +234,11 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", advantage_coverage))
     if uses_entrant_land_advantage(binding.event_condition):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", ENTRANT_LAND_ADVANTAGE_COVERAGE))
-    from ..extra_combat_model import MAIN_PHASE_EXTRA_COMBAT_CAPABILITY, MAIN_PHASE_EXTRA_COMBAT_MECHANIC
+    from ..extra_combat_model import (FIRST_PHASE_ATTACK_COMBAT_CAPABILITY,
+                                     MAIN_PHASE_EXTRA_COMBAT_CAPABILITY, MAIN_PHASE_EXTRA_COMBAT_MECHANIC)
 
+    if FIRST_PHASE_ATTACK_COMBAT_CAPABILITY in binding.public_capabilities:
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     if MAIN_PHASE_EXTRA_COMBAT_CAPABILITY in binding.public_capabilities:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", MAIN_PHASE_EXTRA_COMBAT_MECHANIC))
     if binding.public_state_condition is not None:

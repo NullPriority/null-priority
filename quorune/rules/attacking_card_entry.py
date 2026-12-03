@@ -10,6 +10,16 @@ from ..errors import GameRuleError
 
 ATTACKING_CARD_ENTRY_CAPABILITY = "combat.entry.selected_card_attacking"
 ATTACKING_HAND_ENTRY_VERSION = 3
+ATTACKING_HAND_ENTRY_RETURN_VERSION = 6
+ATTACKING_HAND_ENTRY_RETURN_TEMPLATE = "attack-hand-entry-delayed-return-v1"
+ATTACKING_HAND_ENTRY_RETURN_CAPABILITY = "zone.move.attacking_hand_entry_delayed_return"
+ATTACKING_HAND_ENTRY_RETURN_DEPENDENCIES = (
+    ATTACKING_HAND_ENTRY_RETURN_CAPABILITY, "trigger.delayed.fixed_object_action",
+    "trigger.placement.apnap", "permanent.return.owner_hand",
+)
+ATTACKING_ENTRY_RETURN_FOLLOWUP = {"kind": "return_at_next_end_step"}
+ATTACKING_ENTRY_RETURN_CHOICE_VERSION = 2
+SOURCE_ATTACK_CONDITION = {"field": "card", "op": "eq", "value": "$source.ref"}
 SOURCE_GRAVEYARD_ATTACKING_ENTRY_MECHANIC = "source-graveyard-attacking-entry"
 SOURCE_GRAVEYARD_IDENTITY = "$context.source_logical_object_id"
 _MOVE_FIELDS = {"op", "card", "from", "destination", "controller", "tapped", "attacking_entry"}
@@ -38,11 +48,18 @@ class AttackingEntryRecipient:
 
 
 def decode_hand_attacking_entry(effect):
-    if "attacking_entry" not in effect and effect.get("schema_version") != ATTACKING_HAND_ENTRY_VERSION:
+    version = effect.get("schema_version")
+    if "attacking_entry" not in effect and version not in (
+        ATTACKING_HAND_ENTRY_VERSION, ATTACKING_HAND_ENTRY_RETURN_VERSION,
+    ):
         return False
-    if (type(effect.get("schema_version")) is not int or effect["schema_version"] != ATTACKING_HAND_ENTRY_VERSION
-        or effect.get("attacking_entry") is not True or effect.get("tapped") is not True or "followup" in effect):
-        raise ValueError("An attacking hand entry requires its complete tapped version-three instruction")
+    if (type(version) is not int or effect.get("attacking_entry") is not True or effect.get("tapped") is not True):
+        raise ValueError("An attacking hand entry requires its complete tapped instruction")
+    if version == ATTACKING_HAND_ENTRY_RETURN_VERSION and effect.get("followup") == ATTACKING_ENTRY_RETURN_FOLLOWUP:
+        validate_attacking_hand_return_query(effect.get("query"))
+        return True
+    if version != ATTACKING_HAND_ENTRY_VERSION or "followup" in effect:
+        raise ValueError("An attacking hand entry requires its original version and follow-up")
     validate_attacking_hand_query(effect.get("query"))
     return True
 
@@ -54,9 +71,32 @@ def validate_attacking_hand_query(query):
         raise ValueError("A private attacking entry must select a creature card")
 
 
-def attacking_entry_choice(move):
+def validate_attacking_hand_return_query(query):
+    from ..hand_entry_queries import decode_hand_entry_queries
+    from ..object_predicate import ObjectQuerySpec
+
+    choices = decode_hand_entry_queries(query)
+    if len(choices) != 1:
+        raise ValueError("Attacking entry return requires one creature query")
+    spec, = choices
+    if spec != ObjectQuerySpec(zones=("hand",), types_all=("creature",), subtypes_all=spec.subtypes_all):
+        raise ValueError("Attacking entry return requires a plain creature or one fixed creature subtype")
+
+
+def attacking_hand_entry_return_effect(query):
+    validate_attacking_hand_return_query(query)
+    return {"op": "put_card_from_hand", "player": "$controller", "query": query, "tapped": True,
+            "attacking_entry": True, "schema_version": ATTACKING_HAND_ENTRY_RETURN_VERSION,
+            "followup": dict(ATTACKING_ENTRY_RETURN_FOLLOWUP)}
+
+
+def attacking_entry_choice(move, *, delayed_return=False):
+    entry = {"schema_version": 1}
+    if delayed_return:
+        entry = {"schema_version": ATTACKING_ENTRY_RETURN_CHOICE_VERSION,
+                 "followup": dict(ATTACKING_ENTRY_RETURN_FOLLOWUP)}
     return {"op": "choose_option", "player": move["controller"],
-        "attacking_card_entry": {**move, "attacking_entry": {"schema_version": 1}}}
+        "attacking_card_entry": {**move, "attacking_entry": entry}}
 
 
 def validate_attacking_entry_move(move, *, actor, compiled=False, selected=False):
@@ -104,8 +144,15 @@ def validate_attacking_entry_move(move, *, actor, compiled=False, selected=False
             or type(subject["zone_change_counter"]) is not int or subject["zone_change_counter"] < 0):
             raise ValueError("Attacking entry requires its declared graveyard incarnation")
     entry = move["attacking_entry"]
-    if (not isinstance(entry, Mapping) or set(entry) != ({"schema_version", "recipient"} if selected else {"schema_version"})
-        or type(entry["schema_version"]) is not int or entry["schema_version"] != 1):
+    if not isinstance(entry, Mapping) or type(entry.get("schema_version")) is not int:
+        raise ValueError("Attacking entry requires its closed destination")
+    entry_fields = {"schema_version", "recipient"} if selected else {"schema_version"}
+    if entry["schema_version"] == ATTACKING_ENTRY_RETURN_CHOICE_VERSION:
+        if (compiled or origin != "hand" or set(entry) != entry_fields | {"followup"}
+                or entry["followup"] != ATTACKING_ENTRY_RETURN_FOLLOWUP):
+            raise ValueError("Attacking entry return requires its exact private hand move")
+        validate_attacking_hand_return_query(move["hand_entry_query"])
+    elif entry["schema_version"] != 1 or set(entry) != entry_fields:
         raise ValueError("Attacking entry requires its closed version-one destination")
     if selected and entry["recipient"] is not None:
         return AttackingEntryRecipient.from_dict(entry["recipient"])
@@ -196,11 +243,59 @@ def attacking_card_entry_choice_facts(host, actor, effect):
     return {"attacking_card_entry_status": "attacking" if can_attack else "ordinary"}
 
 
+def attacking_hand_entry_return_program_matches(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import FrozenMap
+
+    if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(SOURCE_ATTACK_CONDITION)
+            or not program.ability_id.startswith("trigger:") or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None or len(program.effects) != 1):
+        return False
+    effect, = program.effects
+    try:
+        return FrozenMap(effect) == FrozenMap(attacking_hand_entry_return_effect(effect["query"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+class _AttackingEntryReturn:
+    __slots__ = ()
+    end_step = "next"
+    departure = "bounce"
+
+
+def _attacking_entry_return_source(host, effect, actor):
+    from ..continuous_effect_state import ResolutionEffectSource
+    from ..replacement.immutable import FrozenMap
+    from ..semantic_runtime.context import semantic_source_context
+
+    source = ResolutionEffectSource.from_effect(effect)
+    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    if (item is None or item.kind != "triggered_ability" or item.controller != actor
+            or item.context.get("currently_resolving") is not True or program is None
+            or not host.semantic_program_is_current_trusted(program)
+            or ATTACKING_HAND_ENTRY_RETURN_CAPABILITY not in program.capability_dependencies
+            or not attacking_hand_entry_return_program_matches(program)
+            or FrozenMap(semantic_source_context(item, host.state.cards).to_dict()) != FrozenMap(source.to_dict())
+            or FrozenMap(effect["hand_entry_query"]) != FrozenMap(program.effects[0]["query"])):
+        raise ValueError("Attacking entry return requires its original resolving self-attack trigger")
+    logical = item.context.get("source_logical_object_id")
+    if not item.source_object_id or type(logical) is not str or not logical:
+        raise ValueError("Attacking entry return requires the original trigger source incarnation")
+    return ResolutionEffectSource(source.stack_ref, item.source_object_id, logical, source.card_ref)
+
+
 def apply_attacking_entry_move(host, effect, *, actor, reason):
     from ..zone_transitions import ZoneTransitionOwner
 
     try:
         recipient = validate_attacking_entry_move(effect, actor=actor, selected=True)
+        return_source = (_attacking_entry_return_source(host, effect, actor)
+                         if effect["attacking_entry"]["schema_version"] == ATTACKING_ENTRY_RETURN_CHOICE_VERSION
+                         else None)
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
     card = selected_attacking_entry_card(host, effect, actor=actor)
@@ -208,12 +303,22 @@ def apply_attacking_entry_move(host, effect, *, actor, reason):
         return None
     attacking_entries = {card.object_id: recipient} if recipient is not None else None
     counters = attacking_entry_counters(effect, actor)
-    ZoneTransitionOwner(host).move_cards_simultaneously(((card.object_id, "battlefield"),),
+    prior_object, prior_ref, prior_counter = card.object_id, card.ref, card.zone_change_counter
+    committed = ZoneTransitionOwner(host).move_cards_simultaneously(((card.object_id, "battlefield"),),
         reason=reason, log=True, tapped=True, destination_controllers={card.object_id: actor},
         putting_players={card.object_id: actor},
         aura_target_refs={card.object_id: effect["_aura_target_ref"]} if effect.get("_aura_target_ref") is not None else None,
         replacement_selections=tuple(effect.get("_replacement_selections", ())), attacking_entries=attacking_entries,
         effect_entry_counters={card.object_id: counters} if counters else None)
+    if return_source is not None and len(committed) == 1:
+        entered, = committed
+        if (entered.object_id, entered.ref, entered.zone, entered.zone_change_counter) == (
+            prior_object, prior_ref, "battlefield", prior_counter + 1,
+        ):
+            from .reanimation_followup import commit_battlefield_entry_followup
+
+            commit_battlefield_entry_followup(host, entered, previous_zone_counter=prior_counter,
+                actor=actor, source=return_source, followup=_AttackingEntryReturn())
     return card
 
 

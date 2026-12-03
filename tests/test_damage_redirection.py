@@ -10,7 +10,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from quorune.attachments import attach_objects, attached_object_identity
 from quorune.carddb import CardDatabase
+from quorune.card_programs.adapters import compile_card_program
+from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -29,13 +32,15 @@ from quorune.damage_prevention import (
     DamageRedirectionEffect,
     DamageSubject,
 )
-from quorune.model import StackItem
+from quorune.engine import CommanderEngine, TURN_STEPS
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
 from quorune.oracle_ir import register_generated_programs
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
-from quorune.semantics import SemanticProgram
+from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.session import CommanderSession, _state_projector
 
 
 class DamageRedirectionTests(DamageReplacementPipelineBase):
@@ -705,6 +710,225 @@ class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
                          (dealt["target_logical_object_id"], dealt["amount"]))
         self.replay(game, load=True)
 
+class EquipmentDamageRedirectionShapeTests(unittest.TestCase):
+    text = "All damage that would be dealt to you is dealt to the equipped creature instead."
+
+    def test_equipment_redirection_descriptor_closes_controller_and_recipient_roles(self):
+        from quorune.compiler.damage_templates import static_equipped_damage_redirection_handler
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime.damage_replacements import (
+            STATIC_EQUIPPED_REDIRECTION_CAPABILITY, StaticEquippedDamageRedirectionHandler,
+        )
+
+        _, descriptor, capability = static_equipped_damage_redirection_handler(self.text)
+        self.assertEqual(STATIC_EQUIPPED_REDIRECTION_CAPABILITY, capability)
+        handler = StaticEquippedDamageRedirectionHandler()
+        condition = handler.validate(descriptor).condition
+        self.assertEqual(("source_controller", ("player",), None),
+                         (condition.target_controller_relation, condition.target_kinds, condition.combat))
+        for altered in (
+            {**descriptor, "schema_version": True},
+            {**descriptor, "condition": {**descriptor["condition"], "target_kinds": ["player", "permanent"]}},
+            {**descriptor, "condition": {**descriptor["condition"], "target_controller_relation": "opponent"}},
+            {**descriptor, "modification": {"destination": "enchanted_creature"}},
+            {**descriptor, "modification": {"destination": "equipped_creature", "maximum_damage": 1}},
+        ):
+            with self.subTest(altered=altered), self.assertRaises(SemanticNodeError):
+                handler.validate(altered)
+        self.assertIsNone(static_equipped_damage_redirection_handler(
+            self.text.replace("equipped", "enchanted")))
+        self.assertIsNone(static_equipped_damage_redirection_handler(
+            self.text.replace("All damage", "All combat damage")))
+
+    def test_equipment_redirection_compiles_only_from_the_equipment_face(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.semantic_runtime.damage_replacements import STATIC_EQUIPPED_REDIRECTION_HANDLER_ID
+        from test_granted_skulk import record
+
+        registry = load_default_capability_registry()
+        options = {"capability_registry": registry, "capability_profile": "commander_review"}
+        for type_line in ("Artifact — Equipment", "Artifact", "Enchantment — Aura"):
+            with self.subTest(type_line=type_line):
+                ir = compile_oracle_card(replace(record(self.text, type_line), name="Harbor Harness"), **options)
+                matching = [node for face in ir.faces for node in face.nodes
+                            if any(h.get("handler_id") == STATIC_EQUIPPED_REDIRECTION_HANDLER_ID for h in node.handlers)]
+                if "Equipment" in type_line:
+                    node, = matching
+                    self.assertEqual("exact", ir.status, ir.material_residuals)
+                    self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, node.runtime_coverage)
+                else:
+                    self.assertEqual([], matching)
+
+
+class EquipmentDamageRedirectionNativeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.semantics import SemanticRegistry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        folder = Path(cls.temporary.name)
+        raw = folder / "equipment-synthetic.json"
+        rows = (
+            ("Harbor Harness", "Artifact — Equipment",
+             EquipmentDamageRedirectionShapeTests.text + "\nEquip {0}", {}),
+            ("Harbor Runner", "Creature — Scout", "", {"power": "1", "toughness": "12"}),
+            ("Cinder Notice", "Instant", "Cinder Notice deals 5 damage to target player.", {}),
+            ("Folding Screen", "Enchantment",
+             "If a source would deal damage to you or a permanent you control, prevent half that damage, rounded up.", {}),
+        )
+        raw.write_text(json.dumps({
+            "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+            "source": "Original equipment-controller redirection witnesses", "rulings": [],
+            "cards": [dict(oracle_id=f"00000000-aaaa-4000-8000-{309900 + i:012d}", name=name,
+                           type_line=kind, oracle_text=text, mana_cost="{0}", cmc=0,
+                           layout="normal", released_at="2026-01-01", legalities={"commander": "legal"}, **extra)
+                      for i, (name, kind, text, extra) in enumerate(rows)],
+        }), encoding="utf-8")
+        database = folder / "equipment-synthetic.sqlite3"
+        build_fixture_database(raw, database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        cls.semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(cls.db, cls.semantics, tuple(cls.db.iter_cards()), trust_level="provisional",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+            capability_registry=cls.registry, capability_profile="commander_review")
+
+    def _game(self, case, *, half=False, attached=True, phased=False):
+        from quorune.attachments import attach_objects
+        from quorune.engine import CommanderEngine, TURN_STEPS
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.projection import StateProjector
+        from quorune.session import CommanderSession
+        from quorune.turn_history_model import TurnHistory
+
+        seats = ["A", "B", "C"]
+        state = GameState(game_id="original-equipment-redirection-" + case,
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in seats}, cards={}, deck_names={},
+            commander_oracle_ids={}, turn_order=seats, current_turn=TurnEntry("equipment-turn", "A", False),
+            last_normal_turn_player="A", turn_sequence=1, turn_history=TurnHistory(turn_sequence=1),
+            started=True, active_player="A", phase="precombat_main", step="main",
+            phase_index=TURN_STEPS.index(("precombat_main", "main")))
+        engine = CommanderEngine(self.db, state, self.semantics)
+
+        def add(name, ref, seat, zone="battlefield"):
+            record = self.db.lookup(name, fuzzy=False)
+            card = CardInstance(object_id=ref + "-physical", ref=ref, oracle_id=record.oracle_id,
+                printed_name=record.name, owner=seat, controller=seat, zone=zone,
+                zone_timestamp=engine._next_zone_timestamp(), known_to=seats[:] if zone == "battlefield" else [seat])
+            state.cards[card.object_id] = card
+            state.players[seat].zones[zone].append(card.object_id)
+            return card
+
+        equipment = add("Harbor Harness", "harness", "A")
+        foreign = add("Harbor Runner", "foreign-runner", "C")
+        friendly = add("Harbor Runner", "friendly-runner", "A")
+        if attached:
+            attach_objects(state.cards, equipment, foreign, source_timestamp=engine._next_zone_timestamp(),
+                           players=state.players)
+        foreign.phased_out = phased
+        if half:
+            add("Folding Screen", "half-screen", "A")
+        for index in range(3):
+            add("Cinder Notice", f"notice-{index}", "B", "hand")
+        engine._grant_priority("A")
+        engine.pump()
+        game = CommanderSession(self.db, engine, StateProjector(self.db, state),
+                                initial_checkpoint=checkpoint_envelope(state))
+        return game, equipment, foreign, friendly
+
+    def _action(self, game, seat, **command):
+        result = game.act("pilot:" + seat, command)
+        self.assertTrue(result.ok, result.summary)
+
+    def _pass_until(self, game, predicate):
+        for _ in range(22):
+            pending = game.state.pending_decision
+            if predicate(pending):
+                return pending
+            self.assertEqual("priority", pending.kind)
+            self._action(game, pending.actors[0], action_id="pass")
+        self.fail("Equipment damage witness did not reach the expected boundary")
+
+    def _cast_notice(self, game, index, target="A"):
+        self._pass_until(game, lambda pending: pending.actors == ["B"])
+        self._action(game, "B", action_id=f"cast:notice-{index}", targets=[target], pay="auto")
+
+    def _finish(self, game):
+        self._pass_until(game, lambda pending: not game.state.stack)
+
+    def _replay_exact(self, game, case):
+        path = Path(self.temporary.name) / case
+        game.save(path)
+        replay = replay_record(path, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+
+    def _assert_first_notice_reaches_wearer(self, game, foreign):
+        self.assertEqual((40, 5), (game.state.players["A"].life, foreign.marked_damage))
+
+    def test_equipment_redirection_targets_the_current_wearer_and_follows_reattachment(self):
+        game, equipment, foreign, friendly = self._game("reattach")
+        self._cast_notice(game, 0)
+        self._finish(game)
+        self._assert_first_notice_reaches_wearer(game, foreign)
+        self._cast_notice(game, 1, "C")
+        self._finish(game)
+        self.assertEqual((35, 5), (game.state.players["C"].life, foreign.marked_damage))
+        self._pass_until(game, lambda pending: pending.actors == ["A"])
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        equip, = (entry for entry in offered if entry["id"].startswith("activate:" + equipment.ref + ":"))
+        self._action(game, "A", action_id=equip["id"], targets=[friendly.ref], pay="auto")
+        self._finish(game)
+        self.assertEqual(friendly.object_id, equipment.attached_to)
+        self._cast_notice(game, 2)
+        self._finish(game)
+        self.assertEqual((40, 5, 5), (game.state.players["A"].life, foreign.marked_damage, friendly.marked_damage))
+        self._replay_exact(game, "reattached")
+
+    def test_equipment_redirection_uses_affected_player_order_and_replays(self):
+        from quorune.semantic_runtime.damage_replacements import collect_damage_replacement_effects
+
+        game, _, foreign, _ = self._game("order", half=True)
+        self._cast_notice(game, 0)
+        pending = self._pass_until(game, lambda decision: decision.kind == "replacement.order")
+        self.assertEqual(["A"], pending.actors)
+        half, = (effect.effect_id for effect in collect_damage_replacement_effects(game.engine)
+                 if effect.source_id == "half-screen")
+        command = {"action_id": "choose", "replacement": half}
+        before = authoritative_state_hash(game.state)
+        denied = game.act("pilot:C", command)
+        self.assertFalse(denied.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self._replay_exact(game, "pending-order")
+        self._action(game, "A", **command)
+        self._finish(game)
+        self.assertEqual((40, 2), (game.state.players["A"].life, foreign.marked_damage))
+        self._replay_exact(game, "ordered-damage")
+
+    def test_equipment_redirection_requires_a_live_reciprocal_attachment(self):
+        for case, flags in (("unattached", {"attached": False}), ("phased", {"phased": True})):
+            with self.subTest(case=case):
+                game, _, foreign, _ = self._game(case, **flags)
+                self._cast_notice(game, 0)
+                self._finish(game)
+                self.assertEqual((35, 0), (game.state.players["A"].life, foreign.marked_damage))
+                self._replay_exact(game, case)
+
+    def test_equipment_redirection_native_witness_catches_missing_current_recipient(self):
+        game, _, foreign, _ = self._game("recipient-mutation")
+        with patch("quorune.semantic_runtime.damage_replacements._equipped_damage_recipient", return_value=None) as mutant:
+            self._cast_notice(game, 0)
+            self._finish(game)
+        self.assertTrue(mutant.called)
+        self.assertEqual((35, 0), (game.state.players["A"].life, foreign.marked_damage))
+        with self.assertRaises(AssertionError):
+            self._assert_first_notice_reaches_wearer(game, foreign)
+
+
 class ControllerDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1123,6 +1347,202 @@ class WatchedDeathRedirectionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=disabled).status)
         gideon = self.db.lookup("Gideon's Sacrifice", fuzzy=False)
         self.assertEqual("exact", compile_oracle_card(gideon, capability_registry=disabled).status)
+
+
+_PROFILE = "commander_review"
+_CAPABILITY = "damage.redirection.static_to_attachment"
+_AURA = "Rainsill Lattice"
+_DAMAGE = "Glasskiln Glint"
+_BOUNCE = "Leave the Lantern"
+_VESSEL = "Cedarwing Cartographer"
+_BYSTANDER = "Tideglass Surveyor"
+_PLAYERS = ("A", "B", "C")
+
+
+class OriginalAuraControllerRedirectNativeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.root = Path(temp.name)
+        original_cards = (
+            (_AURA, "Enchantment — Aura", "Enchant creature\n"
+             "Damage that would be dealt to you is dealt to the creature enchanted by this Aura instead."),
+            (_DAMAGE, "Instant", f"{_DAMAGE} deals 3 damage to any target."),
+            (_BOUNCE, "Instant", "Return target creature to its owner's hand."),
+            (_VESSEL, "Creature — Bird Scout", ""),
+            (_BYSTANDER, "Creature — Merfolk Scout", ""),
+        )
+        cards = []
+        for index, (name, types, body) in enumerate(original_cards, 1):
+            row = {
+                "oracle_id": f"42c3e523-a7b3-4ea5-9826-da2ff68f{index:04d}", "name": name,
+                "type_line": types, "oracle_text": body, "layout": "normal", "mana_cost": "{0}",
+                "cmc": 0, "legalities": {"commander": "legal"},
+            }
+            if name == _AURA:
+                row["keywords"] = ["Enchant"]
+            if types.startswith("Creature"):
+                row.update(power="1", toughness="8")
+            cards.append(row)
+        cls.fixture = cls.root / "fixture-original.json"
+        cls.fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}, indent=2) + "\n",
+                               encoding="utf-8")
+        database = cls.root / "fixture-original.sqlite3"
+        build_fixture_database(cls.fixture, database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+
+    def assert_compile_and_bind(self):
+        records = {name: self.db.lookup(name, fuzzy=False) for name in (_AURA, _DAMAGE, _BOUNCE)}
+        for name, printed in records.items():
+            ir = compile_oracle_card(printed, capability_registry=self.registry, capability_profile=_PROFILE)
+            owned = compile_card_program(self.db, printed, capability_registry=self.registry,
+                                         capability_profile=_PROFILE, trust_level="trusted")
+            result = bind_card_program_runtime(owned, capability_registry=self.registry, profile=_PROFILE)
+            self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+            self.assertTrue(result["strict_capability_ready"], (name, result["blockers"]))
+        return records
+
+    def test_foreign_creature_redirect_then_native_detachment_and_strict_replay(self):
+        records = self.assert_compile_and_bind()
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(
+            self.db, semantics, tuple(records.values()), trust_level="provisional",
+            capability_registry=self.registry, capability_profile=_PROFILE, promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True, promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+        )
+        self.assertTrue(any(_CAPABILITY in program.capability_dependencies
+                            for program in semantics.programs_for_oracle(records[_AURA].oracle_id)))
+        game = GameState(
+            game_id="original-aura-controller-redirection", config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in _PLAYERS}, cards={}, deck_names={}, commander_oracle_ids={},
+            turn_order=list(_PLAYERS), turn_sequence=11, last_normal_turn_player="A", active_player="A",
+            current_turn=TurnEntry("lattice-turn", "A", False), started=True,
+            phase="precombat_main", step="main", phase_index=TURN_STEPS.index(("precombat_main", "main")),
+        )
+        engine = CommanderEngine(self.db, game, semantics)
+
+        def add(name, ref, owner, controller, zone):
+            printed = self.db.lookup(name, fuzzy=False)
+            visible = list(_PLAYERS) if zone == "battlefield" else [owner]
+            card = CardInstance(
+                object_id=ref + ":object", ref=ref, oracle_id=printed.oracle_id, printed_name=printed.name,
+                owner=owner, controller=controller, zone=zone, zone_timestamp=engine._next_zone_timestamp(),
+                known_to=visible, revealed_to=visible if zone == "battlefield" else [],
+            )
+            game.cards[card.object_id] = card
+            game.players[controller if zone == "battlefield" else owner].zones[zone].append(card.object_id)
+            return card
+
+        aura = add(_AURA, "original-lattice", "A", "B", "battlefield")
+        target = add(_VESSEL, "original-foreign-vessel", "C", "C", "battlefield")
+        other = add(_BYSTANDER, "original-other-permanent", "B", "B", "battlefield")
+        shots = [add(_DAMAGE, f"original-glint-{n}", "A", "A", "hand") for n in range(1, 5)]
+        bounce = add(_BOUNCE, "original-exit", "A", "A", "hand")
+        attach_objects(game.cards, aura, target, source_timestamp=engine._next_zone_timestamp(), players=game.players)
+        identity = attached_object_identity(game.cards, aura)
+        self.assertIsNotNone(identity)
+        self.assertEqual(target.logical_object_id, identity.logical_object_id)
+        self.assertEqual(("A", "B", "C"), (aura.owner, aura.controller, target.controller))
+        starting = {seat: game.players[seat].life for seat in _PLAYERS}
+        engine._grant_priority("A")
+        engine.pump()
+        session = CommanderSession(self.db, engine, _state_projector(self.db, engine),
+                                   initial_checkpoint=checkpoint_envelope(game))
+
+        def act(seat, command):
+            result = session.act("pilot:" + seat, command)
+            self.assertTrue(result.ok, (seat, command, result.summary))
+
+        def cast_and_resolve(spell, recipient):
+            commands = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            cast = next(row["id"] for row in commands if row.get("card") == spell.ref)
+            act("A", {"action_id": cast, "pay": "auto", "targets": [recipient]})
+            for _ in range(12):
+                if not engine.state.stack:
+                    break
+                self.assertEqual("priority", engine.state.pending_decision.kind)
+                act(session.pending_principals()[0].removeprefix("pilot:"), {"action_id": "pass"})
+            else:
+                self.fail("Original spell did not resolve")
+            self.assertEqual("graveyard", engine.state.cards[spell.object_id].zone)
+
+        cast_and_resolve(shots[0], "B")
+        self.assertEqual(3, engine.state.cards[target.object_id].marked_damage,
+                         "the Aura redirects the controller hit to its current foreign creature")
+        self.assertEqual("battlefield", engine.state.cards[target.object_id].zone)
+        self.assertEqual(starting, {seat: engine.state.players[seat].life for seat in _PLAYERS})
+        self.assertEqual(0, engine.state.cards[other.object_id].marked_damage)
+
+        cast_and_resolve(shots[1], "C")
+        self.assertEqual(starting["C"] - 3, engine.state.players["C"].life)
+        self.assertEqual(3, engine.state.cards[target.object_id].marked_damage)
+        cast_and_resolve(shots[2], other.ref)
+        self.assertEqual(3, engine.state.cards[other.object_id].marked_damage)
+        self.assertEqual(3, engine.state.cards[target.object_id].marked_damage)
+        self.assertEqual(starting["B"], engine.state.players["B"].life)
+
+        cast_and_resolve(bounce, target.ref)
+        live_aura = engine.state.cards[aura.object_id]
+        departed_target = engine.state.cards[target.object_id]
+        self.assertEqual(("hand", "C"), (departed_target.zone, departed_target.owner))
+        self.assertNotEqual(identity.logical_object_id, departed_target.logical_object_id)
+        self.assertEqual("graveyard", live_aura.zone)
+        self.assertIsNone(live_aura.attached_to)
+        self.assertNotIn(aura.object_id, departed_target.attachments)
+
+        cast_and_resolve(shots[3], "B")
+        life_deltas = {seat: engine.state.players[seat].life - starting[seat] for seat in _PLAYERS}
+        self.assertEqual({"A": 0, "B": -3, "C": -3}, life_deltas)
+        self.assertEqual(3, engine.state.cards[other.object_id].marked_damage)
+        self.assertEqual(0, engine.state.cards[target.object_id].marked_damage)
+        tape = self.root / "original-aura-controller-record"
+        session.save(tape, include_review=False)
+        replay = replay_record(tape, self.db, verify=True)
+        self.assertTrue(replay["ok"])
+        self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
+        self.assertFalse(json.loads((tape / "semantics.json").read_bytes())["include_builtin_packs"])
+
+    def test_scope_denies_wrong_role_and_missing_authority(self):
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime.damage_replacements import (
+            STATIC_ATTACHMENT_REDIRECTION_HANDLER_ID,
+            StaticDamageRedirectionHandler,
+            static_attachment_redirection_descriptor,
+        )
+
+        printed = self.db.lookup(_AURA, fuzzy=False)
+        ir = compile_oracle_card(printed, capability_registry=self.registry, capability_profile=_PROFILE)
+        self.assertEqual("exact", ir.status)
+        equipment = replace(printed, type_line="Artifact — Equipment", keywords=(),
+                            oracle_text=printed.oracle_text.splitlines()[-1])
+        changed = compile_oracle_card(equipment, capability_registry=self.registry, capability_profile=_PROFILE)
+        self.assertNotEqual("exact", changed.status)
+        self.assertFalse(any(_CAPABILITY in node.capability_dependencies
+                             for face in changed.faces for node in face.nodes))
+
+        descriptor = static_attachment_redirection_descriptor()
+        handler = StaticDamageRedirectionHandler(handler_id=STATIC_ATTACHMENT_REDIRECTION_HANDLER_ID)
+        handler.validate(descriptor)
+        for change in (
+            {"schema_version": True},
+            {"modification": {"destination": "source"}},
+            {"condition": {**descriptor["condition"], "target_controller_relation": "any"}},
+        ):
+            with self.subTest(change=change), self.assertRaises(SemanticNodeError):
+                handler.validate({**descriptor, **change})
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != _CAPABILITY]
+        withdrawn = CapabilityRegistry(raw)
+        closure = withdrawn.closure((_CAPABILITY,), profile=_PROFILE)
+        self.assertTrue(any(_CAPABILITY in blocker for blocker in closure.blockers), closure.blockers)
+        blocked = compile_oracle_card(printed, capability_registry=withdrawn, capability_profile=_PROFILE)
+        self.assertNotEqual("exact", blocked.status)
+        self.assertTrue(any(_CAPABILITY in blocker for residual in blocked.material_residuals
+                            for blocker in residual.blockers), blocked.material_residuals)
 
 
 if __name__ == "__main__":

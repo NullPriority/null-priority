@@ -6,6 +6,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from ..cast_origin_replacement import (
     CREATURE_TARGET, CAST_REPLACEMENT_VERSIONS, GRAVEYARD_CAST_COPY_REPLACEMENT_VERSION,
+    EXILE_CAST_ADDITIVE_PREVENTION_VERSION, EXILE_CAST_ADDITIVE_SHIELD_MECHANICS,
     MAIN_PHASE_CAST_ADDITIVE_VERSION, MAIN_PHASE_CAST_DISCARD_VERSION, MAIN_PHASE_CAST_UNTAP_VERSION,
     is_main_phase_cast_replacement, validate_cast_origin_replacement, validate_main_phase_cast_replacement,
 )
@@ -29,6 +30,7 @@ from ..ability_resolution_ordinal import (
     is_first_ability_counter, is_second_ability_draw, is_second_ability_reveal, is_second_ability_scry_replacement,
     is_third_ability_result,
 )
+from ..ability_resolution_ordinal import is_target_counter_ordinal
 from ..other_spell_history_model import is_other_spell_draw
 from .other_spell_history_shapes import other_spell_draw_node_capabilities, other_spell_draw_runtime_dependencies
 from .ability_resolution_ordinal_shapes import (
@@ -36,6 +38,7 @@ from .ability_resolution_ordinal_shapes import (
     second_ability_draw_node_capabilities, second_ability_draw_runtime_dependencies,
     second_ability_reveal_node_capabilities, second_ability_reveal_runtime_dependencies,
     second_ability_scry_replacement_node_capabilities, second_ability_scry_replacement_runtime_dependencies,
+    target_counter_ordinal_node_capabilities, target_counter_ordinal_runtime_dependencies,
     third_ability_result_node_capabilities, third_ability_result_runtime_dependencies,
 )
 from ..replacement.immutable import thaw_value
@@ -166,16 +169,57 @@ def _paid_sacrifice_capability(condition, reference, prefix, children):
     return ACTIVATION_PAID_SUBTYPE_CAPABILITY
 
 
+def _hand_cast_token_capabilities(wrapper, target_schema, mechanics):
+    from .capabilities import capability_dependencies_for_node
+    from .token_creation_capability_shapes import token_creation_component_mechanics
+    from ..cast_origin_replacement import HAND_CAST_TOKEN_PREFIX_MECHANICS
+
+    try:
+        _condition, qualifying = validate_cast_origin_replacement(wrapper)
+        if target_schema is not None or not set(wrapper["mechanic_ids"]) <= set(mechanics):
+            return ()
+        loot = capability_dependencies_for_node(
+            effects=qualifying[:2], target_schema=None, mechanic_ids=HAND_CAST_TOKEN_PREFIX_MECHANICS,
+        )
+        life = capability_dependencies_for_node(
+            effects=qualifying[2:3], target_schema=None, mechanic_ids=("cr-119-life",),
+        )
+        token = capability_dependencies_for_node(
+            effects=qualifying[3:], target_schema=None,
+            mechanic_ids=token_creation_component_mechanics(qualifying[3:], mechanics),
+        )
+        return tuple(sorted({RESOLUTION_CONDITION_CAPABILITY, PUBLIC_SELF_REPLACEMENT_CAPABILITY,
+                             *loot, *life, *token})) if loot and life and token else ()
+    except (TypeError, ValueError, KeyError):
+        return ()
+
+
 def _cast_replacement_capabilities(effects, target_schema, mechanics):
     from .capabilities import capability_dependencies_for_node
 
     if len(effects) != 1 or RESOLUTION_CONDITION_MECHANIC not in mechanics:
         return ()
     wrapper = effects[0]
+    from ..cast_origin_replacement import HAND_CAST_TOKEN_VERSION
+
+    if wrapper.get("schema_version") == HAND_CAST_TOKEN_VERSION:
+        return _hand_cast_token_capabilities(wrapper, target_schema, mechanics)
     if is_main_phase_cast_replacement(wrapper):
         return _main_phase_cast_replacement_capabilities(wrapper, target_schema, mechanics)
     try:
         _condition, alternate = validate_cast_origin_replacement(wrapper)
+        if wrapper["schema_version"] == EXILE_CAST_ADDITIVE_PREVENTION_VERSION:
+            if target_schema is not None or not set(wrapper["mechanic_ids"]) <= set(mechanics):
+                return ()
+            base = capability_dependencies_for_node(
+                effects=tuple(wrapper["otherwise_effects"]), target_schema=None,
+                mechanic_ids=wrapper["otherwise_mechanic_ids"],
+            )
+            shield = capability_dependencies_for_node(
+                effects=alternate[1:], target_schema=None, mechanic_ids=EXILE_CAST_ADDITIVE_SHIELD_MECHANICS,
+            )
+            return tuple(sorted({RESOLUTION_CONDITION_CAPABILITY, PUBLIC_SELF_REPLACEMENT_CAPABILITY,
+                                 *base, *shield})) if base and shield else ()
         if wrapper["schema_version"] == GRAVEYARD_REANIMATION_COPY_VERSION:
             if not is_graveyard_reanimation_copy_target(target_schema) or not set(wrapper["mechanic_ids"]) <= set(mechanics):
                 return ()
@@ -290,6 +334,12 @@ def resolution_condition_node_capabilities(
 ) -> tuple[str, ...]:
     from .conditional_artifact_results import subtype_counter_entry_capabilities, uses_subtype_counter_branch
     from .effect_shape_walkers import nested_effects
+    from .transform_capability_shapes import post_surveil_transform_node_capabilities, uses_post_surveil_transform
+
+    if any(uses_post_surveil_transform(effect) for effect in nested_effects(effects)):
+        return post_surveil_transform_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids, cost_schema=cost_schema,
+        )
 
     if any(uses_subtype_counter_branch(effect) for effect in nested_effects(effects)):
         return subtype_counter_entry_capabilities(effects, target_schema, mechanic_ids, cost_schema)
@@ -298,6 +348,17 @@ def resolution_condition_node_capabilities(
     announced_draw = announced_x_draw_replacement_node_capabilities(effects, target_schema, cost_schema)
     if announced_draw is not None:
         return announced_draw
+    from .same_target_subtype_bonus import same_target_subtype_bonus_capabilities, uses_same_target_subtype_bonus
+
+    if uses_same_target_subtype_bonus(effects):
+        return same_target_subtype_bonus_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids, cost_schema=cost_schema,
+        )
+    from .announced_x_token_bonus import token_bonus_node_capabilities
+
+    token_bonus = token_bonus_node_capabilities(effects, target_schema, cost_schema)
+    if token_bonus is not None:
+        return token_bonus
     from .ferocious_keyword_append import ferocious_keyword_append_capabilities, uses_ferocious_keyword_append
 
     if uses_ferocious_keyword_append(effects):
@@ -388,6 +449,10 @@ def resolution_condition_node_capabilities(
         return third_ability_result_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if any(is_first_ability_counter(effect) for effect in effects):
         return first_ability_counter_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
+    if any(is_target_counter_ordinal(effect) for effect in effects):
+        return target_counter_ordinal_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
     if any(is_second_ability_scry_replacement(effect) for effect in effects):
         return second_ability_scry_replacement_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
@@ -613,11 +678,19 @@ def _ordinary_resolution_condition_node_capabilities(effects, target_schema, mec
 
 
 def bound_resolution_condition_runtime_dependencies(program):
+    from .announced_x_token_bonus import token_bonus_program_dependencies
+
+    if bonus := token_bonus_program_dependencies(program):
+        return bonus
     from .activation.bounded_type_sacrifice import paid_type_runtime_dependencies
 
     if paid_types := paid_type_runtime_dependencies(program):
         return paid_types
 
+    from .same_target_subtype_bonus import same_target_subtype_bonus_program_dependencies
+
+    if subtype_bonus := same_target_subtype_bonus_program_dependencies(program):
+        return subtype_bonus
     from .ferocious_keyword_append import ferocious_keyword_append_program_dependencies
 
     if ferocious := ferocious_keyword_append_program_dependencies(program):
@@ -653,6 +726,7 @@ def bound_resolution_condition_runtime_dependencies(program):
         return activation_characteristic
     ordinal = (first_ability_counter_runtime_dependencies(program) or second_ability_reveal_runtime_dependencies(program)
                or other_spell_draw_runtime_dependencies(program)
+               or target_counter_ordinal_runtime_dependencies(program)
                or second_ability_scry_replacement_runtime_dependencies(program)
                or second_ability_draw_runtime_dependencies(program)
                or third_ability_result_runtime_dependencies(program))

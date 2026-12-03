@@ -12,6 +12,9 @@ CARD_TYPES = (
     "artifact", "battle", "conspiracy", "creature", "dungeon", "enchantment", "instant",
     "kindred", "land", "phenomenon", "plane", "planeswalker", "scheme", "sorcery", "vanguard",
 )
+GRAVEYARD_CARD_TYPES = frozenset({
+    "artifact", "battle", "creature", "enchantment", "instant", "kindred", "land", "planeswalker", "sorcery",
+})
 CARD_SUPERTYPES = frozenset({"basic", "legendary", "ongoing", "snow", "world"})
 ARTIFACT_SUBTYPES=frozenset('attraction blood bobblehead book clue contraption equipment food fortification gold '
     'incubator infinity junk lander map mutagen powerstone spacecraft stone treasure vehicle vibranium'.split())

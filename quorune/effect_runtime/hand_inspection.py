@@ -130,6 +130,10 @@ def commit_hand_inspection(
         current_refs
     ):
         raise GameRuleError("The inspected hand changed")
+    return _publish_hand_inspection(host, intent, cards)
+
+
+def _publish_hand_inspection(host, intent, cards, *, random_card=False):
     viewers = set(host.seats) if intent.public else {intent.actor}
     for card in cards:
         card.known_to = sorted(set(card.known_to).union(viewers))
@@ -143,7 +147,8 @@ def commit_hand_inspection(
         (
             f"{intent.player} revealed their hand."
             if intent.public
-            else f"{intent.actor} looked at {intent.player}'s hand."
+            else f"{intent.actor} looked at one random card in {intent.player}'s hand."
+            if random_card else f"{intent.actor} looked at {intent.player}'s hand."
         ),
         {
             "player": intent.player,
@@ -155,10 +160,33 @@ def commit_hand_inspection(
         },
         visibility=(None if intent.public else [intent.actor, "analyst"]),
         importance=1,
-        changed_objects=hand_ids,
+        changed_objects=tuple(card.object_id for card in cards),
         changed_players=[intent.player],
     )
     return intent.refs
+
+
+def apply_random_hand_observation(host, effect, *, actor, operation, reason):
+    from ..rules.random_selection import sample_identity_rows
+    from ..rules.target_random_hand_observation import resolving_target
+
+    try:
+        stack_ref, player = resolving_target(host, effect, actor)
+        members = tuple(host.state.cards[object_id] for object_id in host.state.players[player].zones["hand"])
+        if any(card.zone != "hand" or card.owner != player or not card.is_card_object for card in members):
+            raise ValueError("Random hand observation lost the target's current physical membership")
+        if not members:
+            return
+        selected, = sample_identity_rows(
+            ({"object_id": card.object_id, "card": card} for card in members), 1,
+            seed=host.state.config.seed, instruction_key=f"{stack_ref}|0",
+            namespace="private-random-hand-observation", seat=player,
+        )
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    card = selected["card"]
+    intent = InspectHandIntent(actor, player, (card.ref,), reason, False, source_stack_ref=stack_ref)
+    _publish_hand_inspection(host, intent, (card,), random_card=True)
 
 
 def _hand_inspection_source(host, source_stack_ref):

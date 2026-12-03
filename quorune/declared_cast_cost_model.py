@@ -92,7 +92,9 @@ def declared_cost_copy_fields(context):
 
     from .paid_discard_model import PAID_DISCARD_CONTEXT, PaidDiscardSnapshot
 
-    fields = {}
+    from .cast_event_amounts import cast_locked_copy_fields
+
+    fields = cast_locked_copy_fields(context)
     if GIFT_CARD_PROMISE_FIELD in context:
         fields[GIFT_CARD_PROMISE_FIELD] = GiftCardPromise.from_dict(context[GIFT_CARD_PROMISE_FIELD]).to_dict()
     if PAID_DISCARD_CONTEXT in context:

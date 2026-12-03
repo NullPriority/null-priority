@@ -24,7 +24,7 @@ from ..impulse_access_model import (
     impulse_access_count_is_legal, shuffled_top_free_play_effect, validate_shuffled_top_free_play,
 )
 from ..query_effect_amount_model import CAST_X_AMOUNT_KIND, DECLARED_AMOUNT_CAPABILITY, CastXAmountSpec
-from ..library_order_model import SHUFFLE_CAPABILITY, fixed_shuffle_effect
+from ..library_order_model import SHUFFLE_CAPABILITY, SHUFFLE_MECHANIC, fixed_shuffle_effect
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
 from ..opponent_library_top_model import (
@@ -40,8 +40,15 @@ from ..compiler.impulse_access_templates import (
 
 SHUFFLED_TOP_FREE_PLAY_CAPABILITY = "activation.resolution.shuffled_top_free_play"
 SHUFFLED_TOP_FREE_PLAY_MECHANIC = "shuffled-top-free-play-activation"
+SHUFFLED_TOP_FREE_PLAY_SPELL_CAPABILITY = "resolution.spell.shuffled_top_free_play"
+SHUFFLED_TOP_FREE_PLAY_SPELL_TEMPLATE = "shuffle-top-free-play-spell-v1"
+_SHUFFLED_TOP_SPELL_MECHANICS = {SHUFFLE_MECHANIC, IMPULSE_ACCESS_MECHANIC_ID}
+_SHUFFLED_TOP_OPERATION_DEPENDENCIES = (SHUFFLE_CAPABILITY, IMPULSE_ACCESS_CAPABILITY_ID)
 SHUFFLED_TOP_FREE_PLAY_CAPABILITIES = (
-    SHUFFLED_TOP_FREE_PLAY_CAPABILITY, SHUFFLE_CAPABILITY, IMPULSE_ACCESS_CAPABILITY_ID,
+    SHUFFLED_TOP_FREE_PLAY_CAPABILITY, *_SHUFFLED_TOP_OPERATION_DEPENDENCIES,
+)
+_SHUFFLED_TOP_SPELL_CAPABILITIES = (
+    SHUFFLED_TOP_FREE_PLAY_SPELL_CAPABILITY, *_SHUFFLED_TOP_OPERATION_DEPENDENCIES,
 )
 _SHUFFLED_TOP_PRICE = {
     "text": "{5}", "mana": {"GENERIC": 5, **dict.fromkeys("WUBRGC", 0)},
@@ -89,10 +96,31 @@ def shuffled_top_free_play_activation_dependencies(effects, target_schema, activ
 
 
 def shuffled_top_free_play_runtime_dependencies(program):
+    has_shuffled_top = any(
+        _is_shuffled_top_free_play(effect) for effect in nested_effects((program.effects, program.handlers))
+    )
+    if (SHUFFLED_TOP_FREE_PLAY_SPELL_CAPABILITY in program.capability_dependencies
+            or program.event == "resolve" and has_shuffled_top):
+        from ..card_programs.admission import program_has_declared_complete_source_admission
+
+        if (
+            not _SHUFFLED_TOP_SPELL_MECHANICS.issubset(program.coverage)
+            or SHUFFLED_TOP_FREE_PLAY_MECHANIC in program.coverage
+            or SHUFFLED_TOP_FREE_PLAY_CAPABILITY in program.capability_dependencies
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or program.event_condition is not None or program.cost_schema is not None
+            or program.trigger_limit is not None or program.handlers
+            or program.provenance.get("granted_only")
+            or not program_has_declared_complete_source_admission(program)
+            or not _shuffled_top_free_play_is_closed(program.effects, program.target_schema)
+        ):
+            raise ValueError("Shuffled top free play requires its complete ordinary resolving spell")
+        return _SHUFFLED_TOP_SPELL_CAPABILITIES
+
     if (
         SHUFFLED_TOP_FREE_PLAY_CAPABILITY not in program.capability_dependencies
         and SHUFFLED_TOP_FREE_PLAY_MECHANIC not in program.coverage
-        and not any(_is_shuffled_top_free_play(effect) for effect in nested_effects((program.effects, program.handlers)))
+        and not has_shuffled_top
     ):
         return ()
 
@@ -124,9 +152,15 @@ def shuffled_top_free_play_runtime_dependencies(program):
 def declared_impulse_access_dependencies(effect):
     if effect.get("op") != "fixed_impulse_access":
         return ()
+    from .noncombat_damage_impulse import DEPENDENCIES, uses_leaf, validate_leaf
+
+    if uses_leaf(effect):
+        validate_leaf(effect)
+        return DEPENDENCIES
     if _is_shuffled_top_free_play(effect):
         validate_shuffled_top_free_play(effect)
-        return SHUFFLED_TOP_FREE_PLAY_CAPABILITIES
+        # The complete program gate authenticates the applicable source frame.
+        return _SHUFFLED_TOP_OPERATION_DEPENDENCIES
     if effect.get("schema_version") == POWER_COUNTED_IMPULSE_VERSION:
         from .power_counted_impulse import DEPENDENCIES, validate_effect
 
@@ -170,6 +204,12 @@ def declared_impulse_access_dependencies(effect):
     if is_land_entry_top_exile(effect):
         validate_land_entry_top_exile(effect)
         return LAND_ENTRY_TOP_EXILE_CAPABILITY, IMPULSE_ACCESS_CAPABILITY_ID
+    from ..opponent_library_top_model import is_bounded_opponent_top_play, validate_bounded_opponent_top_play
+    if is_bounded_opponent_top_play(effect):
+        from .targeted_opponent_library_top import bounded_opponent_top_play_dependencies
+
+        validate_bounded_opponent_top_play(effect)
+        return bounded_opponent_top_play_dependencies()
     if is_opponent_top_exile(effect):
         OpponentLibraryTopSpec.from_effect(effect)
         return OPPONENT_TOP_EXILE_CAPABILITY, IMPULSE_ACCESS_CAPABILITY_ID, "target.revalidate_resolution"
@@ -225,6 +265,9 @@ def fixed_impulse_access_node_capabilities(
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if SHUFFLED_TOP_FREE_PLAY_MECHANIC in mechanics:
         return SHUFFLED_TOP_FREE_PLAY_CAPABILITIES if _shuffled_top_free_play_is_closed(effects, target_schema) else ()
+    if any(_is_shuffled_top_free_play(effect) for effect in effects):
+        return (_SHUFFLED_TOP_SPELL_CAPABILITIES if mechanics == _SHUFFLED_TOP_SPELL_MECHANICS
+                and _shuffled_top_free_play_is_closed(effects, target_schema) else ())
     if len(effects) == 2:
         from .combat_damage_library_access import combat_damage_treasure_cast_node_capabilities
 
@@ -242,7 +285,10 @@ def fixed_impulse_access_node_capabilities(
         return defending_player_top_exile_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
-    if len(effects) == 1 and (is_opponent_top_exile(effects[0]) or is_opponent_half_top_exile(effects[0])):
+    from ..opponent_library_top_model import is_bounded_opponent_top_play
+
+    if len(effects) == 1 and (is_opponent_top_exile(effects[0]) or is_opponent_half_top_exile(effects[0])
+                              or is_bounded_opponent_top_play(effects[0])):
         from .targeted_opponent_library_top import opponent_top_exile_node_capabilities
 
         return opponent_top_exile_node_capabilities(
@@ -278,11 +324,14 @@ def is_closed_fixed_impulse_access_program(
 ) -> bool:
     """Recognize only fixed own-library temporary play-access programs."""
 
+    mechanics = program.coverage
+    if SHUFFLED_TOP_FREE_PLAY_SPELL_CAPABILITY in program.capability_dependencies:
+        mechanics = set(mechanics) - {"generated_oracle_ir", "spell_resolution"}
     required = set(
         fixed_impulse_access_node_capabilities(
             effects=program.effects,
             target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
+            mechanic_ids=mechanics,
         )
     )
     from .impulse_spawn_settlement import CAPABILITY as SPAWN_SETTLEMENT_CAPABILITY, spawn_program_dependencies
@@ -305,7 +354,7 @@ def is_closed_fixed_impulse_access_program(
             spawn_program_dependencies(program)
         except (KeyError, TypeError, ValueError):
             return False
-    if SHUFFLED_TOP_FREE_PLAY_CAPABILITY in required:
+    if required.intersection({SHUFFLED_TOP_FREE_PLAY_CAPABILITY, SHUFFLED_TOP_FREE_PLAY_SPELL_CAPABILITY}):
         try:
             shuffled_top_free_play_runtime_dependencies(program)
         except (KeyError, TypeError, ValueError):

@@ -13,6 +13,8 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler import cycling_nodes as cycling_nodes_module
 from quorune.cycling_abilities import (
     CyclingAbilityError,
+    HYBRID_CYCLING_CAPABILITY,
+    HYBRID_CYCLING_HANDLER_ID,
     OrdinaryCyclingAbilitySpec,
     compile_ordinary_cycling_ability,
 )
@@ -54,6 +56,26 @@ def cycling_record(
 
 
 class OrdinaryCyclingModelTests(unittest.TestCase):
+    def test_color_hybrid_price_round_trips_through_the_exact_handler(self):
+        from quorune.cycling_abilities import ordinary_cycling_handler_descriptor
+        from quorune.semantic_runtime.cycling_abilities import OrdinaryCyclingAbilityHandler
+
+        text = "Cycling {2}{W/U}{W/U}"
+        spec = compile_ordinary_cycling_ability(material_line=text, oracle_line=text, line_index=0)
+        self.assertIsNotNone(spec)
+        self.assertEqual(spec, OrdinaryCyclingAbilitySpec.from_dict(spec.to_dict()))
+        descriptor = ordinary_cycling_handler_descriptor(spec)
+        self.assertEqual(HYBRID_CYCLING_HANDLER_ID, descriptor["handler_id"])
+        self.assertEqual((spec,), ordinary_cycling_specs_from_descriptors([descriptor]))
+        with self.assertRaisesRegex(ValueError, "printed price versions"):
+            OrdinaryCyclingAbilityHandler().validate({
+                **descriptor, "handler_id": "ability.activated.cycling.v1", "schema_version": 1,
+            })
+        self.assertEqual({(2, 2, 0), (2, 1, 1), (2, 0, 2)}, {
+            (price.requirements["GENERIC"], price.requirements["W"], price.requirements["U"])
+            for price in spec.to_activated_ability().mana_cost_options
+        })
+
     def test_descriptor_is_strict_immutable_and_round_trips(self):
         spec = compile_ordinary_cycling_ability(
             material_line="Cycling {2}{U}",
@@ -141,7 +163,8 @@ class OrdinaryCyclingCompilerTests(unittest.TestCase):
     def test_unsupported_cycling_variants_remain_precise_residuals(self):
         for text in (
             "Cycling {X}{2}",
-            "Cycling {W/U}",
+            "Cycling {W/P}",
+            "Cycling {W/W}",
             "Cycling—Sacrifice a land.",
             "Cycling—Pay 2 life.",
         ):
@@ -546,6 +569,47 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
         return tuple(card for card in game.state.cards.values()
                      if card.zone == "battlefield" and card.is_token
                      and "shark" in game.engine._effective_type_parts(card)[1])
+
+    def test_printed_hybrid_cycling_pays_each_arm_before_the_draw_and_replays(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        for index, color in enumerate(("W", "U")):
+            with self.subTest(color=color):
+                game = self.session(70229050 + index)
+                source = self.add(game.engine, "Glassdust Hulk", zone="hand")
+                self.assert_closed(game, source)
+                program, = [row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                            if any(handler.get("handler_id") == HYBRID_CYCLING_HANDLER_ID for handler in row.handlers)]
+                self.assertIn(HYBRID_CYCLING_CAPABILITY, program.capability_dependencies)
+                if index == 0:
+                    remaining = tuple(dep for dep in program.capability_dependencies if dep != HYBRID_CYCLING_CAPABILITY)
+                    stripped = replace(program, capability_dependencies=remaining,
+                        capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
+                    self.assertFalse(bind_semantic_program_runtime(
+                        stripped, capability_registry=self.registry, profile="commander_review",
+                    )["strict"])
+                self.prepare(game, mana={"W": 1, "U": 1})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+                prices = {row["label"]: row["id"] for row in offer["cost_options"]}
+                self.assertEqual({"Pay {W}", "Pay {U}"}, set(prices))
+                self.assertNotIn(source.ref, json.dumps(game.packet("pilot:B", full=True)))
+                command = {"action_id": offer["id"], "cost_option": prices[f"Pay {{{color}}}"], "pay": "auto"}
+                self.reject(game, "B", command)
+                self.reject(game, "A", {**command, "cost_option": "not-a-printed-arm"})
+                before = len(game.state.players["A"].zones["hand"])
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual(before - 1, len(game.state.players["A"].zones["hand"]))
+                self.assertEqual(0, game.state.players["A"].mana_pool[color])
+                self.assertEqual(1, sum(game.state.players["A"].mana_pool.values()))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
+                self.replay(game, load=True)
 
     def register_for_profile(self, game, profile, *cards):
         records = tuple(self.db.by_oracle_id(card.oracle_id) for card in cards)

@@ -9,7 +9,8 @@ from .public_quantity_mana_model import (
     CHOSEN_DEVOTION_MANA_VERSION, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION,
     CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
     CONTROLLED_CREATURE_POWER_MANA_VERSION, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
-    TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput,
+    TAP_DEVOTION_MANA_VERSION, TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION, PublicQuantityManaOutput,
+    other_creature_maximum_has_plain_tap_cost,
 )
 from .replacement.immutable import FrozenMap
 from .sacrifice_union_model import COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, controlled_permanent_predicate
@@ -76,6 +77,9 @@ class PublicQuantityActivatedManaAbilitySpec:
             raise ValueError("The chosen quantity requires the exact generic-two tap activation")
         if self.output.schema_version == PAID_SACRIFICE_QUANTITY_MANA_VERSION and not _paid_sacrifice_mana_price(self.costs):
             raise ValueError("Paid mana value requires a tap and one exact selected sacrifice")
+        if (self.output.schema_version == TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION
+                and not other_creature_maximum_has_plain_tap_cost(self.costs.to_activated_ability())):
+            raise ValueError("Other creature maximum mana requires only the ordinary battlefield source tap")
         if self.output.schema_version in _SOURCE_TAP_MANA_VERSIONS:
             if not _ordinary_source_tap_mana_price(self.costs):
                 raise ValueError("This quantity mana output requires only the ordinary source tap")
@@ -99,6 +103,9 @@ def public_quantity_mana_handler_descriptor(spec):
 
 
 def compile_public_quantity_activated_mana_ability(ability,output):
+    if (output.schema_version == TAP_OTHER_CREATURE_MAXIMUM_MANA_VERSION
+            and not other_creature_maximum_has_plain_tap_cost(ability)):
+        return None
     costs = compile_mana_activation_costs(ability)
     if costs is None or (output.schema_version in {CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, CHOSEN_DEVOTION_MANA_VERSION}
                          and not _generic_two_tap_mana_price(costs)):

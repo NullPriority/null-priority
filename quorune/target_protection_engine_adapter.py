@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from .keyword_abilities import normalized_characteristic_keywords
+from .qualified_hexproof import QUALIFIED_HEXPROOF_KEYWORDS
+from .rules.opponent_creature_target_permission import opposing_creature_permission_applies
 from .semantic_runtime.player_target_protection import (
     current_player_protection_characteristics, current_player_target_keywords,
 )
@@ -80,12 +82,18 @@ def target_protection_verdict_for_row(
             if bound_source is not None
             else protection_verdict_for_ref(host, characteristics, source_ref, source_player=acting_controller)
         )
+    keywords = (current_player_target_keywords(host, protected_controller) if target_is_player
+                else normalized_characteristic_keywords(characteristics))
+    ignore_hexproof = (not target_is_player and acting_controller != protected_controller
+                       and bool(keywords.intersection({"hexproof", *QUALIFIED_HEXPROOF_KEYWORDS}))
+                       and opposing_creature_permission_applies(host, card, characteristics))
     snapshot = TargetProtectionSnapshot(
         acting_controller=acting_controller,
         protected_controller=protected_controller,
         target_is_player=target_is_player,
         source_qualities=acting_source,
-        target_keywords=(current_player_target_keywords(host,protected_controller) if target_is_player else normalized_characteristic_keywords(characteristics)),
+        target_keywords=keywords,
+        ignore_permanent_hexproof=ignore_hexproof,
         source_colors=(bound_source.colors if bound_source is not None else frozenset(host._source_colors_for_ref(source_ref))),
         controller_hexproof_colors=frozenset(
             str(value).strip().upper()

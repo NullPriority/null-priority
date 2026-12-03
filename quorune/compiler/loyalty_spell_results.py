@@ -14,11 +14,21 @@ from ..rules.loyalty_spell_results import (
     hand_count_counter_instructions, loyalty_hand_deployment_effects, loyalty_impulse_choice, loyalty_spell_result_capabilities,
 )
 from ..rules.source_references import SourceReferenceSpec
+from ..rules.next_cast_counter_protection import (
+    TURN_CREATURE_CAST_PROTECTION_TEMPLATE as TURN_CREATURE_CAST_TEMPLATE, turn_creature_cast_protection_effects,
+)
 from .activated_costs import activated_ability_cost
 from .announced_damage_templates import fixed_announced_damage_template
 from .dependency_gate import DependencyGate, explicit_capabilities_gate
 from .impulse_access_templates import IMPULSE_ACCESS_MECHANIC_ID
 from . import regex_working_set as re
+
+
+_TURN_CREATURE_CAST_MANA = re.compile(
+    r"Add \{(?P<first>[WUBRG])\} or \{(?P<second>[WUBRG])\}\. "
+    r"(?:Creature spells you cast this turn|This turn, creature spells you cast) can['’]t be countered\.",
+    re.I,
+)
 
 
 def fixed_loyalty_spell_result(ability, *, source_name, text, public_timing):
@@ -32,8 +42,14 @@ def fixed_loyalty_spell_result(ability, *, source_name, text, public_timing):
 
     delta = ability.loyalty_delta
     normalized = " ".join(text.strip().split())
+    mana = _TURN_CREATURE_CAST_MANA.fullmatch(normalized) if delta == 1 else None
     untap = untap_artifact_creature_result(normalized) if delta == 0 else None
-    if untap is not None:
+    if mana is not None:
+        colors = tuple(sorted({mana["first"].upper(), mana["second"].upper()}))
+        if len(colors) != 2:
+            return None
+        result = (TURN_CREATURE_CAST_TEMPLATE, turn_creature_cast_protection_effects(colors), None, (MECHANIC,))
+    elif untap is not None:
         effects, target_schema = untap
         result = ("loyalty-untap-artifact-creature-counter-v1", effects, target_schema, (MECHANIC, *UNTAP_MECHANICS))
     elif ability.loyalty_x and normalized.casefold() == COLORED_EXILE_TEXT.casefold():

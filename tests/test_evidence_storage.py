@@ -35,6 +35,8 @@ class EvidenceStorageTests(unittest.TestCase):
             stored['test_ids'])
         self.assertEqual(0, stored['groups'][0]['references'][0][2])
         self.assertEqual(0, stored['groups'][1]['references'][0][2])
+        self.assertEqual(['replay', 'negative', 'positive'], stored['evidence_classes'])
+        self.assertEqual([0, 2], [row[1] for row in stored['groups'][0]['references']])
         self.assertEqual(value, unpack_evidence_document(stored))
         self.assertEqual(before, value)
         self.assertEqual(stored, pack_evidence_document(stored))
@@ -90,7 +92,10 @@ class EvidenceStorageTests(unittest.TestCase):
         stored = pack_evidence_document(self.document())
         mutations = []
         for key, value in (('future', True), ('storage_schema_version', True),
-                ('storage_schema_version', 3), ('document', []), ('groups', {}),
+                ('storage_schema_version', 4), ('document', []), ('groups', {}),
+                ('evidence_classes', {}), ('evidence_classes', [False]),
+                ('evidence_classes', ['same', 'same']),
+                ('evidence_classes', [*stored['evidence_classes'], 'unreferenced']),
                 ('test_ids', {}), ('test_ids', [True]), ('test_ids', ['same', 'same']),
                 ('test_ids', [*stored['test_ids'], 'unreferenced'])):
             mutations.append({**deepcopy(stored), key: value})
@@ -101,6 +106,9 @@ class EvidenceStorageTests(unittest.TestCase):
                 ('references', [[0, 'positive']]), ('references', [[True, 'positive', 'test']]),
                 ('references', [[-1, 'positive', 'test']]), ('references', [[99, 'positive', 'test']]),
                 ('references', [[0, 'positive', False]]),
+                ('references', [[0, False, 0]]),
+                ('references', [[0, -1, 0]]),
+                ('references', [[0, len(stored['evidence_classes']), 0]]),
                 ('references', [[0, 'positive', 'a']]), ('references', [[0, 'positive', -1]]),
                 ('references', [[0, 'positive', len(stored['test_ids'])]]),
                 ('references', [[0, 'positive', 0], [0, 'replay', 1]])):
@@ -129,9 +137,15 @@ class EvidenceStorageTests(unittest.TestCase):
                 'evidence_class': 'positive', 'test_id': 'tests.test_example.Case.test_positive'}],
         }
         self.assertEqual(expanded, unpack_evidence_document(legacy))
+        legacy_two = deepcopy(legacy)
+        legacy_two['storage_schema_version'] = 2
+        legacy_two['test_ids'] = ['tests.test_example.Case.test_positive']
+        legacy_two['groups'][0]['references'] = [[0, 'positive', 0]]
+        self.assertEqual(expanded, unpack_evidence_document(legacy_two))
         current = json.loads(evidence_document_text(legacy))
-        self.assertEqual(2, current['storage_schema_version'])
+        self.assertEqual(3, current['storage_schema_version'])
         self.assertEqual(expanded, unpack_evidence_document(current))
+        self.assertEqual(current, json.loads(evidence_document_text(legacy_two)))
 
     def test_flat_and_grouped_utf8_files_share_the_existing_expanded_interface(self):
         value = self.document()
@@ -175,7 +189,7 @@ class EvidenceStorageTests(unittest.TestCase):
             self.assertEqual(before.st_size, path.stat().st_size)
             self.assertEqual(before.st_mtime_ns, path.stat().st_mtime_ns)
             self.assertEqual('Changed  scope', read_evidence_document(path)['declarations'][1]['applicability_note'])
-            path.write_text(text.replace('"storage_schema_version": 2', '"storage_schema_version": 9'), encoding='utf-8')
+            path.write_text(text.replace('"storage_schema_version": 3', '"storage_schema_version": 9'), encoding='utf-8')
             with self.assertRaises(EvidenceStorageError):
                 read_evidence_document(path)
 

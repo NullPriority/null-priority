@@ -50,7 +50,7 @@ from .evolve import EVOLVE_EVENT_CONDITION_FIELD
 from .rules.evolve_entrant import evolve_entrant_trigger_context
 from .soulbond_model import SOULBOND_PARTNER_LOGICAL_ID
 from .rules.target_announcements import TARGET_ANNOUNCEMENT_EVENT
-from .rules.trigger_source_information import trigger_attachment_context
+from .rules.enchanted_player_arrivals_mill import trigger_attachment_player_context
 from .rules.trigger_condition_values import (
     _extended_action_condition_actual,
     _keyword_intervening_condition_actual,
@@ -87,6 +87,7 @@ from .spell_history_transform import (
 )
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
 from .trigger_processing import enqueue_trigger_batch, trigger_occurrence_observations
+from .rules.trigger_participation_runtime import trigger_multiplier_participations
 from .trigger_participation import (
     StaticTriggerParticipation,
     TriggerMultiplierPredicate,
@@ -691,48 +692,6 @@ def _trigger_controller(
     return source.controller
 
 
-def trigger_multiplier_participations(
-    host: TriggerDiscoveryHost,
-    *,
-    controller: str,
-) -> tuple[StaticTriggerParticipation, ...]:
-    """Snapshot current typed multiplier sources for one trigger controller."""
-
-    values: list[StaticTriggerParticipation] = []
-    for permanent_id in host.state.players[controller].zones["battlefield"]:
-        permanent = host.state.cards[permanent_id]
-        if permanent.controller != controller or permanent.phased_out:
-            continue
-        fragments = canonical_ability_fragments(
-            host._effective_card_data(permanent).get("ability_fragments", ())
-        )
-        for spec in fragments:
-            if not isinstance(spec, TriggerMultiplierSpec):
-                continue
-            chosen_type = (
-                str(
-                    permanent.annotations.get("chosen_creature_type") or ""
-                ).strip()
-                or None
-            )
-            try:
-                values.append(
-                    StaticTriggerParticipation(
-                        source_object_id=permanent.object_id,
-                        source_logical_object_id=permanent.logical_object_id,
-                        source_controller=permanent.controller,
-                        active_zone="battlefield",
-                        spec=spec,
-                        chosen_creature_type=chosen_type,
-                    )
-                )
-            except ValueError as exc:
-                raise GameRuleError(str(exc)) from exc
-    return tuple(
-        sorted(values, key=lambda value: value.fingerprint)
-    )
-
-
 @characteristic_read_method
 def applicable_trigger_multipliers(
     host: TriggerDiscoveryHost,
@@ -934,7 +893,7 @@ def _semantic_trigger_context(
         **copy.deepcopy(dict(context)),
         **linked_receiving_player_context(host, source, program, event),
         **event_counter_recipient_context(program,event,context),
-        **trigger_attachment_context(host.state.cards, source, program),
+        **trigger_attachment_player_context(host, source, program, event),
         "source_zone": active_zone,
         "intervening_condition": (
             copy.deepcopy(dict(selected_condition))
@@ -965,9 +924,11 @@ def _semantic_trigger_context(
     }
     from .rules.departure_counter_copy import DEPARTURE_COUNTER_COPY_MECHANIC, DEPARTURE_COUNTERS, DEPARTURE_HAS_COUNTERS
     from .rules.departure_counter_transfer import DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_COVERAGE
+    from .rules.original_caster_discard import CAPABILITY as ORIGINAL_CASTER_DISCARD_CAPABILITY
     from .rules.treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY
 
-    if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies:
+    if (TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies
+            or ORIGINAL_CASTER_DISCARD_CAPABILITY in program.capability_dependencies and event == "spell.cast"):
         stack_context["event_context"] = copy.deepcopy(dict(context))
 
     if DEPARTURE_COUNTER_TRANSFER_COVERAGE not in program.coverage:
@@ -1250,6 +1211,12 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
         host, source=source, program=program, event=event, context=context,
         active_zone=active_zone, source_characteristics=characteristics,
     )
+    from .rules.noncombat_damage_impulse import capture_impulse_receipt
+
+    try:
+        stack_context.update(capture_impulse_receipt(host, source, program, event, context, trigger_ref=ref))
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
     if granting_attachment_payment is not None:
         stack_context[GRANTING_ATTACHMENT_PAYMENT_FIELD] = granting_attachment_payment.to_dict()
     if granted_attachment_trigger is not None:
@@ -1272,9 +1239,14 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
     from .relative_power_target import bind_relative_mana_value_trigger_schema
     from .rules.artifact_graveyard_departure import bind_departure_artifact_return_target
     from .rules.cast_x_half_life_draw import capture_cast_x_half_life_draw_amount
+    from .rules.announced_permanent_reveal import CAST_RECEIPT, capture_self_cast_reveal
     from .target_source import BOUND_TARGETING_SOURCE_VERSION, capture_targeting_source, TARGETING_SOURCE_CONTEXT
     try:
         cast_x = capture_cast_x_half_life_draw_amount(host, source, program, event, context)
+        reveal = capture_self_cast_reveal(host, source, program, event, context)
+        if reveal is not None:
+            cast_x = reveal["amount"]
+            stack_context[CAST_RECEIPT] = reveal
         stack_context.update(creature_role_trigger_context(program.target_schema, host, source))
         stack_context.update(opponent_graveyard_trigger_context(program.target_schema,
             controller=_trigger_controller(program, source, event, context), seats=host.active_seats))

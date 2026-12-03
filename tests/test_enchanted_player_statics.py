@@ -321,3 +321,181 @@ class EnchantedPlayerStaticNativeTests(unittest.TestCase):
         def activation_witness():self.assertTrue(current_activation_prohibitions(session.engine,body,ability,actor='B'))
         activation_witness()
         with patch('quorune.semantic_runtime.activation_restrictions.activation_prohibition_specs',return_value=()),self.assertRaises(AssertionError):activation_witness()
+
+
+class AttachedGraveyardArrivalTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = EnchantedPlayerStaticNativeTests.session
+    add = EnchantedPlayerStaticNativeTests.add
+    prepare = EnchantedPlayerStaticNativeTests.prepare
+    cast_for = EnchantedPlayerStaticNativeTests.cast_for
+    action = EnchantedPlayerStaticNativeTests.action
+    priority = EnchantedPlayerStaticNativeTests.priority
+    checkpoint = EnchantedPlayerStaticNativeTests.checkpoint
+    resolve = EnchantedPlayerStaticNativeTests.resolve
+    replay = EnchantedPlayerStaticNativeTests.replay
+    assert_closed = EnchantedPlayerStaticNativeTests.assert_closed
+    until = EnchantedPlayerStaticNativeTests.until
+
+    aura_name = "Ledger of Echoes"
+    entry_name = "Dune Runner"
+    destroy_creature_name = "Unmake the Scout"
+    remove_graveyard_name = "Carry Off the Memento"
+    destroy_enchantment_name = "Unbind the Ledger"
+    timed_rule = (
+        "At the start of every end step, the enchanted player mills Y cards, "
+        "where Y is the number of cards that entered their graveyard this turn."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        folder = Path(cls.temporary.name)
+        rows = []
+        for index, (name, card_type, rule) in enumerate((
+            ("Highwater Envoy", "Legendary Creature — Scout", ""),
+            ("Glasswater Valley", "Basic Land — Plains", ""),
+            (cls.aura_name, "Enchantment — Aura", "Enchant player\n" + cls.timed_rule),
+            (cls.entry_name, "Creature — Scout", ""),
+            (cls.destroy_creature_name, "Instant", "Destroy target creature."),
+            (cls.remove_graveyard_name, "Instant", "Exile target card from a graveyard."),
+            (cls.destroy_enchantment_name, "Instant", "Destroy target enchantment."),
+        ), 1):
+            row = {
+                "oracle_id": f"68991094-cf5a-4d7d-9310-b1c72306{index:04d}", "name": name,
+                "type_line": card_type, "oracle_text": rule or None, "layout": "normal",
+                "mana_cost": "" if "Land" in card_type else "{0}", "cmc": 0,
+                "colors": [], "color_identity": [], "keywords": [], "legalities": {"commander": "legal"},
+            }
+            if "Creature" in card_type:
+                row.update(power="2", toughness="3")
+            if "Land" in card_type:
+                row["produced_mana"] = ["W"]
+            if "Aura" in card_type:
+                row["keywords"] = ["Enchant"]
+            rows.append(row)
+        fixture = folder / "original-attached-arrivals.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": rows, "rulings": []}), encoding="utf-8")
+        database = folder / "original-attached-arrivals.sqlite3"
+        build_fixture_database(fixture, database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Highwater Envoy"
+        cls.deck = DeckDefinition("Original attached history", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Glasswater Valley", 30),
+        ], [commander])
+
+    def _cast_and_leave_trigger(self, game, seat, spell, target):
+        self.cast_for(game, seat, spell, [target])
+        stack_ref = game.state.stack[-1].ref
+        self.until(game, lambda session: all(item.ref != stack_ref for item in session.state.stack))
+
+    def _scene(self, mode):
+        from quorune.public_history_query_model import PublicHistoryQuerySpec, public_history_query_value
+        from quorune.rules.enchanted_player_arrivals_mill import CONTEXT
+
+        game = self.session(711324095)
+        aura = self.add(game.engine, self.aura_name, zone="hand", ref="arrivals-aura")
+        exiler = self.add(game.engine, self.remove_graveyard_name, zone="hand", ref="exile-previous")
+        destroy_enchantment = self.add(game.engine, self.destroy_enchantment_name, seat="C", zone="hand", ref="aura-response")
+        b_previous = self.add(game.engine, self.entry_name, seat="B", ref="b-previous")
+        b_late = self.add(game.engine, self.entry_name, seat="B", ref="b-late")
+        c_previous = self.add(game.engine, self.entry_name, seat="C", ref="c-previous")
+        prior_b = self.add(game.engine, self.destroy_creature_name, seat="A", zone="hand", ref="b-prior-response")
+        prior_c = self.add(game.engine, self.destroy_creature_name, seat="A", zone="hand", ref="c-prior-response")
+        late = self.add(game.engine, self.destroy_creature_name, seat="C", zone="hand", ref="b-late-response")
+        for source in (aura, exiler, destroy_enchantment, prior_b, prior_c, late):
+            self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, actor="A", active="A")
+        self.checkpoint(game)
+        self._cast_and_leave_trigger(game, "A", aura, "B")
+        current = game.state.cards[aura.object_id]
+        self.assertEqual("B", current_attached_player_seat(current, game.state.players))
+
+        self._cast_and_leave_trigger(game, "A", prior_c, c_previous.ref)
+        if mode != "empty":
+            self._cast_and_leave_trigger(game, "A", prior_b, b_previous.ref)
+            moved = game.state.cards[b_previous.object_id]
+            self._cast_and_leave_trigger(game, "A", exiler, moved.ref)
+            self.assertEqual("exile", game.state.cards[b_previous.object_id].zone)
+
+        def is_queued(session):
+            return any(CONTEXT in item.context and item.source_object_id == aura.object_id
+                       for item in session.state.stack)
+
+        self.until(game, is_queued)
+        trigger, = (item for item in game.state.stack if CONTEXT in item.context)
+        self.assertEqual("B", trigger.context[CONTEXT]["player"])
+        self.assertEqual(current.logical_object_id, trigger.context[CONTEXT]["logical_object_id"])
+        query = PublicHistoryQuerySpec("card_arrived_graveyard")
+        self.assertEqual(1, public_history_query_value(game.state, "C", query))
+        self.assertEqual(0 if mode == "empty" else 1, public_history_query_value(game.state, "B", query))
+
+        current = game.state.cards[aura.object_id]
+        if mode == "moved_departed":
+            # Reattachment has a prepared starting snapshot. The source then leaves via an ordinary response.
+            attach_to_player(game.state.cards, game.state.players, current, "C",
+                             source_timestamp=game.engine._next_zone_timestamp())
+            self.assertEqual("C", current_attached_player_seat(current, game.state.players))
+            self.checkpoint(game)
+        if mode in {"departed", "moved_departed"}:
+            self._cast_and_leave_trigger(game, "C", destroy_enchantment, current.ref)
+            departing, = (item for item in game.state.stack if item.ref == trigger.ref)
+            self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+            self.assertEqual("C" if mode == "moved_departed" else "B", departing.context[CONTEXT]["player"])
+        if mode == "departed":
+            self._cast_and_leave_trigger(game, "C", late, b_late.ref)
+            self.assertEqual(2, public_history_query_value(game.state, "B", query))
+        elif mode == "moved_departed":
+            self.assertEqual(2, public_history_query_value(game.state, "C", query))
+
+        counts = {seat: len(game.state.players[seat].zones["library"]) for seat in "ABC"}
+        game = self.replay(game, load=True)
+        self.until(game, lambda session: all(item.ref != trigger.ref for item in session.state.stack))
+        after = {seat: len(game.state.players[seat].zones["library"]) for seat in counts}
+        expected = dict(counts)
+        if mode == "departed":
+            expected["B"] -= 2
+        elif mode == "moved_departed":
+            expected["C"] -= 2
+        self.assertEqual(expected, after, "Mill must use the bound seat and committed current-turn arrival count.")
+        self.replay(game)
+
+    def test_attached_arrivals_include_late_and_previously_departed_graveyard_cards(self):
+        self._scene("departed")
+
+    def test_attached_arrivals_pin_current_binding_at_source_departure(self):
+        self._scene("moved_departed")
+
+    def test_attached_arrivals_zero_ignores_other_seats_and_does_not_mill(self):
+        self._scene("empty")
+
+    def test_attached_arrivals_fail_closed_without_original_step_and_sole_result(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.enchanted_player_arrivals_mill import CAPABILITY, TEMPLATE
+
+        record = self.db.lookup(self.aura_name)
+        valid = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", valid.status, valid.material_residuals)
+        for sentence in (self.timed_rule.replace("end step", "upkeep"),
+                         self.timed_rule.replace("this turn", "last turn"),
+                         self.timed_rule.replace("mills Y", "mills X")):
+            changed = replace(record, oracle_text="Enchant player\n" + sentence)
+            ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertFalse(any(node.template_id == TEMPLATE for node in ir.faces[0].nodes))
+        game = self.session(711324096)
+        source = self.add(game.engine, self.aura_name, zone="hand", ref="original-mill")
+        program, = (item for item in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if CAPABILITY in item.capability_dependencies)
+        wrong_step = replace(program, event_condition={"field": "step", "op": "eq", "value": "upkeep"})
+        self.assertFalse(bind_semantic_program_runtime(
+            wrong_step, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+
+    def test_attached_arrivals_force_zero_history_mutant_is_killed(self):
+        with patch("quorune.rules.enchanted_player_arrivals_mill.public_history_query_value", return_value=0):
+            with self.assertRaisesRegex(AssertionError, "bound seat and committed current-turn arrival count"):
+                self._scene("departed")

@@ -10,6 +10,85 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
+class DistinctOpponentNonlandDestructionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "optional-opponent-synthetic.json"
+        spells = (
+            ("Synthetic Kiln Collapse", "Sorcery",
+             "For any number of opponents, destroy target nonland permanent that opponent controls."),
+            ("Synthetic Kiln Lease", "Instant", "Gain control of target artifact until end of turn."),
+            ("Synthetic Ceramic Chassis", "Artifact", ""),
+            ("Synthetic Quartz Array", "Enchantment", ""),
+            ("Synthetic Clay Scout", "Creature — Scout", ""),
+            ("Synthetic Abandoned Kiln", "Land", ""),
+        )
+        records = []
+        for index, (name, type_line, oracle_text) in enumerate(spells, 1):
+            row = {"oracle_id": f"00000000-0000-4000-8000-0000002617{index:02}", "name": name,
+                   "type_line": type_line, "oracle_text": oracle_text, "mana_cost": "{0}",
+                   "cmc": 0, "legalities": {"commander": "legal"}}
+            if type_line.startswith("Creature"):
+                row.update(power="1", toughness="3")
+            if type_line == "Land":
+                row["mana_cost"] = ""
+            records.append(row)
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": records}), encoding="utf-8")
+        db_path = folder / "distinct-opponent.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic kiln",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"])
+
+    def test_optional_nonland_spell_keeps_announced_slots_and_partial_resolution_in_replay(self):
+        for choose_targets in (False, True):
+            with self.subTest(choose_targets=choose_targets):
+                game = self.session(938_261_700 + int(choose_targets))
+                spell = self.add(game.engine, "Synthetic Kiln Collapse", zone="hand")
+                lease = self.add(game.engine, "Synthetic Kiln Lease", seat="D", zone="hand")
+                own = self.add(game.engine, "Synthetic Clay Scout", ref="kiln-own-scout")
+                first = self.add(game.engine, "Synthetic Ceramic Chassis", seat="B")
+                second = self.add(game.engine, "Synthetic Clay Scout", seat="B", ref="kiln-b-scout")
+                enchantment = self.add(game.engine, "Synthetic Quartz Array", seat="C")
+                scout = self.add(game.engine, "Synthetic Clay Scout", seat="D", ref="kiln-d-scout")
+                land = self.add(game.engine, "Synthetic Abandoned Kiln", seat="D")
+                self.assert_closed(game, spell)
+                self.assert_closed(game, lease)
+                self.prepare(game)
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action = next(row for row in actions if row["id"] == "cast:" + spell.ref)
+                group, = action["target_schema"]["groups"]
+                self.assertTrue(group["distinct_controllers"])
+                self.assertTrue(group["retain_controller"])
+                self.assertEqual({card.ref for card in (first, second, enchantment, scout)},
+                                 set(group["legal_refs"]))
+                for bad in ([first.ref, second.ref], [own.ref], [land.ref]):
+                    before = authoritative_state_hash(game.state)
+                    result = game.act("pilot:A", {"action_id": action["id"], "targets": bad, "pay": "auto"})
+                    self.assertFalse(result.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                selected = [first.ref, enchantment.ref, scout.ref] if choose_targets else []
+                self.cast(game, "A", spell, selected)
+                if choose_targets:
+                    self.cast(game, "D", lease, [first.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("D", game.state.cards[first.object_id].controller)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                for card in (own, first, second, land):
+                    self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                for card in (enchantment, scout):
+                    self.assertEqual("graveyard" if choose_targets else "battlefield",
+                                     game.state.cards[card.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.replay(game, load=True)
+
+
 class PerPlayerTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):

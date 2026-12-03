@@ -6,7 +6,10 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..emblem_program_model import CompiledEmblemSpec, EmblemAbilityProgram, EMBLEM_CHILD_COVERAGE, EMBLEM_PROGRAM_CAPABILITY
-from ..emblem_program_model import EMBLEM_LAND_MANA_CAPABILITY, EMBLEM_LAND_MANA_COVERAGE, EMBLEM_THEN_LAND_SEARCH_MECHANIC
+from ..emblem_program_model import (
+    EMBLEM_LAND_MANA_CAPABILITY, EMBLEM_LAND_MANA_COVERAGE, EMBLEM_RECOVERY_HAND_SIZE_CAPABILITY,
+    EMBLEM_THEN_LAND_SEARCH_MECHANIC, is_exact_permanent_recovery_for_emblem,
+)
 from ..received_damage_model import is_command_fixed_damage_remainder
 from .dependency_gate import explicit_capabilities_gate, dependency_gate
 from .generated_program_identity import generated_ability_id
@@ -17,7 +20,7 @@ from .fixed_counter_trigger_nodes import fixed_typed_event_effect_trigger_node
 from .ir_model import OracleNode
 
 
-def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_mechanics):
+def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_mechanics, command_hand_size=False):
     residuals = []
     command_cast = command_graveyard_cast_grant_handler(body)
     command_step = _command_emblem_step_template(body)
@@ -30,7 +33,17 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
             compiled=command_cast, kind='static_ability', event=command_cast[1]['event'],
             dependency_reason='The command graveyard grant requires its exact casting authority',
         )
-    if template is not None and (
+    if command_hand_size:
+        from .maximum_hand_size_nodes import no_maximum_hand_size_node
+
+        child = no_maximum_hand_size_node(
+            node_id=node_id, line=body, material_line=" ".join(body.split()), span=span,
+            capability_registry=registry, capability_profile=profile, residuals=residuals,
+        )
+        if child is not None:
+            child = replace(child, kind="granted_static_ability", active_zone="command",
+                            runtime_coverage=(*child.runtime_coverage, EMBLEM_CHILD_COVERAGE))
+    elif template is not None and (
         template.kind == 'static_ability' and (
             template.event == 'characteristics.evaluate' or command_cast is not None or command_step is not None
         )
@@ -61,7 +74,14 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
         return value == '$source.zone_object'
     if battlefield_reference(child.effects):
         return None
-    gate = explicit_capabilities_gate((*child.capability_dependencies, EMBLEM_PROGRAM_CAPABILITY),
+    if command_hand_size:
+        from ..maximum_hand_size import no_maximum_hand_size_handler_descriptor
+
+        if (child.event != "characteristics.evaluate" or child.effects
+                or tuple(child.handlers) != (no_maximum_hand_size_handler_descriptor(),)):
+            return None
+    gate = explicit_capabilities_gate((*child.capability_dependencies, EMBLEM_PROGRAM_CAPABILITY,
+        *((EMBLEM_RECOVERY_HAND_SIZE_CAPABILITY,) if command_hand_size else ())),
         capability_registry=registry, capability_profile=profile)
     if gate.blockers or gate.closure is None:
         return None
@@ -209,6 +229,24 @@ def _emblem_land_mana_nodes(body, *, record, face_id, node_id, slot, span, regis
     )
 
 
+def _emblem_permanent_recovery_prefix(prefix, quoted_bodies):
+    from .public_zone_move_templates import public_zone_move_effect_template
+
+    if len(quoted_bodies) != 1 or " ".join(quoted_bodies[0].casefold().split()).rstrip(".") != "you have no maximum hand size":
+        return None
+    priced = re.fullmatch(r"[-−][1-9][0-9]*:\s+(?P<body>.+\.)", prefix.strip(), re.IGNORECASE)
+    if priced is None:
+        return None
+    body = priced["body"]
+    return_clause = public_zone_move_effect_template(body)
+    if return_clause is None:
+        return None
+    _, effects, target_schema, mechanics = return_clause.compiled()
+    if target_schema is not None or len(effects) != 1 or not is_exact_permanent_recovery_for_emblem(effects[0]):
+        return None
+    return body, effects, mechanics
+
+
 def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span, source_name,
                          effect_template, keywords, printed_card_types, source_attachment_relation,
                          trusted_mechanics, capability_registry, capability_profile,
@@ -226,6 +264,9 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
         if continuation is None:
             return None
     bodies = re.findall(r'"([^\"]+)"', match['quote'])
+    recovery = _emblem_permanent_recovery_prefix(material_line[:match.start()], bodies) if following is None else None
+    if recovery is not None:
+        instruction = recovery[0] + " " + instruction
     source_effects, _ = grant_effect_templates(False, (), None)
     def emblem_atomic_effect(text, **kwargs):
         from .damage_templates import source_pronoun_damage_effect_template
@@ -262,7 +303,7 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
         else:
             child = _emblem_child(body, node_id=child_id, span=span,
                 registry=capability_registry, profile=capability_profile, effects=emblem_effect,
-                trusted_mechanics=trusted_mechanics)
+                trusted_mechanics=trusted_mechanics, command_hand_size=recovery is not None)
             if child is None:
                 return None
         children.append(child)
@@ -274,6 +315,11 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
     spec = CompiledEmblemSpec(record.oracle_id, references)
     compiled = ('create-compiled-emblem-v1', ({'op': 'create_compiled_emblem', 'controller': '$controller',
         'emblem': spec.to_dict()},), None, ())
+    if recovery is not None:
+        from ..rules.fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+
+        compiled = ("recover-permanents-then-hand-size-emblem-v1", (*recovery[1], *compiled[1]), None,
+                    (FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, *recovery[2]))
     if following is not None:
         compiled = ("emblem-then-tapped-land-type-search-v1", (*compiled[1], *continuation[1]), None,
                     (EMBLEM_THEN_LAND_SEARCH_MECHANIC, *continuation[3]))
@@ -302,7 +348,7 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
         return None
     closed = []
     for parent in parents:
-        if following is not None:
+        if following is not None or recovery is not None:
             cost = (parent.cost or {}).get("loyalty_delta")
             if parent.event != "activate" or type(cost) is not int or cost >= 0:
                 return None

@@ -6,7 +6,12 @@ from . import regex_working_set as re
 from ..creature_subtypes import canonical_creature_subtype_surface
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..counter_placement_sets import SOURCE_AND_CONTROLLED_SUBTYPE_FIELD, controlled_counter_subtype_subjects
-from ..counter_placement_sets import PAIRED_PLANESWALKER_LOYALTY_FIELD, controlled_counter_subjects
+from ..counter_placement_sets import (
+    PAIRED_PLANESWALKER_EXCLUDE_SOURCE,
+    PAIRED_PLANESWALKER_INCLUDE_SOURCE,
+    PAIRED_PLANESWALKER_LOYALTY_FIELD,
+    controlled_counter_subjects,
+)
 from .counter_doubling_templates import named_counter_doubling_effect_template
 from .counter_placement_group_templates import fixed_counter_placement_group_effect_template
 from .counter_placement_templates import (fixed_counter_placement_batch_effect_template,
@@ -15,7 +20,8 @@ from .counter_placement_templates import (fixed_counter_placement_batch_effect_t
 
 
 _PAIRED_PLANESWALKER_LOYALTY = re.compile(
-    r"Put a \+1/\+1 counter on each creature you control and a loyalty counter on each other planeswalker you control\.?",
+    r"Put (?:a|one) \+1/\+1 counter on each creature you control"
+    r" and (?:a|one) loyalty counter on each (?P<other>other )?planeswalker you control\.?",
     re.IGNORECASE,
 )
 
@@ -61,11 +67,12 @@ def chosen_counter_placement_activation_result(ability, text):
 
 
 def counter_resolution_effect_template(text, *, card_name, source_is_permanent, source_attachment_relation):
-    if source_is_permanent and _PAIRED_PLANESWALKER_LOYALTY.fullmatch(" ".join(text.split())):
+    if source_is_permanent and (paired := _PAIRED_PLANESWALKER_LOYALTY.fullmatch(" ".join(text.split()))):
+        version = PAIRED_PLANESWALKER_EXCLUDE_SOURCE if paired["other"] else PAIRED_PLANESWALKER_INCLUDE_SOURCE
         effect = {"op": "place_counters_on_set", "source": "$source",
                   "set": controlled_counter_subjects("creature").to_dict(),
-                  "counter": "+1/+1", "amount": 1, PAIRED_PLANESWALKER_LOYALTY_FIELD: 1}
-        return "fixed-paired-creature-planeswalker-counter-placement-v1", (effect,), None, ("cr-122-counters",)
+                  "counter": "+1/+1", "amount": 1, PAIRED_PLANESWALKER_LOYALTY_FIELD: version}
+        return f"fixed-paired-creature-planeswalker-counter-placement-v{version}", (effect,), None, ("cr-122-counters",)
 
     from .all_kind_counter_doubling import all_kind_counter_doubling_template
     all_kinds=all_kind_counter_doubling_template(text)

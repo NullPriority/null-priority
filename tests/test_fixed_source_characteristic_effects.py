@@ -2787,3 +2787,105 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         with patch.object(owner.re, "fullmatch", side_effect=without_prefix):
             self.assertNotEqual("exact", compiled(row).status)
+
+
+class RetainingIndefiniteSourceAnimationTests(InheritedNativeFixture, unittest.TestCase):
+    TEXT = "{1}: This permanent becomes a 4/7 Spider creature in addition to its other types."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixture = root / "retaining-animation.json"
+        definitions = (
+            ("Lantern Tender", "Legendary Creature — Scout", ""),
+            ("Oxbow Mooring", "Basic Land — Plains", ""),
+            ("Wicker Surveyor", "Artifact Creature — Golem", cls.TEXT),
+        )
+        payload = []
+        for index, (name, type_line, text) in enumerate(definitions, 1):
+            card = {
+                "oracle_id": f"00000000-0000-4000-8000-0000002794{index:02}",
+                "name": name, "type_line": type_line, "oracle_text": text, "keywords": [],
+                "cmc": 0, "mana_cost": "{0}", "legalities": {"commander": "legal"},
+            }
+            if "Creature" in type_line:
+                card.update(power="2", toughness="5")
+            payload.append(card)
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": payload}), encoding="utf-8")
+        database = root / "retaining-animation.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Oxbow survey", [DeckEntry("Lantern Tender", 1, "commander"), DeckEntry("Oxbow Mooring", 30)],
+            ["Lantern Tender"],
+        )
+
+    def _assert_form(self, session, object_id, *, animated):
+        card = session.state.cards[object_id]
+        effective = session.engine._effective_card_data(card)
+        types, subtypes, _ = session.engine._type_parts(effective["type_line"])
+        self.assertEqual({"artifact", "creature"}, types)
+        self.assertEqual({"golem", "spider"} if animated else {"golem"}, subtypes)
+        observed = tuple(session.engine._numeric_stat(object_id, name) for name in ("power", "toughness"))
+        self.assertEqual((4, 7) if animated else (2, 5), observed)
+
+    def test_retaining_indefinite_source_animation_survives_turn_and_replays(self):
+        session = self.session(279401)
+        source = self.add(session.engine, "Wicker Surveyor", ref="synthetic-surveyor")
+        self.assert_closed(session, source)
+        self.prepare(session, mana={"C": 1})
+        for player in session.state.players.values():
+            player.max_hand_size = 20
+        self.checkpoint(session)
+        identity = source.logical_object_id
+        self._assert_form(session, source.object_id, animated=False)
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row["id"] for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        self.assertTrue(session.act("pilot:A", {"action_id": offer, "pay": "auto"}).ok)
+        self.assertIsNone(self.resolve(session))
+        self._assert_form(session, source.object_id, animated=True)
+        origin = session.state.turn_sequence
+        self.until(session, lambda active: active.state.turn_sequence > origin)
+        self.assertEqual(identity, session.state.cards[source.object_id].logical_object_id)
+        self._assert_form(session, source.object_id, animated=True)
+        session = self.replay(session, load=True)
+        self._assert_form(session, source.object_id, animated=True)
+
+        # Use ordinary zone-transition authority to prepare a later incarnation.
+        session.engine.move_card(source.object_id, "hand", reason="Prepared departure")
+        session.engine.move_card(source.object_id, "battlefield", controller="A", reason="Prepared reentry")
+        self.assertNotEqual(identity, session.state.cards[source.object_id].logical_object_id)
+        self._assert_form(session, source.object_id, animated=False)
+
+    def test_retaining_indefinite_source_animation_rejects_unowned_mixed_settings(self):
+        from quorune.resolution_characteristic_model import IndefiniteSourceAnimationSpec
+
+        source = self.db.lookup("Wicker Surveyor")
+        ir = compile_oracle_card(source, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status)
+        node, = (candidate for candidate in ir.faces[0].nodes if candidate.kind == "activated_ability")
+        spec = IndefiniteSourceAnimationSpec.from_dict(node.effects[0]["characteristics"])
+        self.assertTrue(spec.settings.retain_types and spec.settings.retain_creature_subtypes)
+        for edit in (
+            {"retain_creature_subtypes": False},
+            {"keywords": ["Reach"]},
+            {"colors": ["G"]},
+            {"remove_all_abilities": True},
+        ):
+            raw = spec.to_dict()
+            raw["settings"].update(edit)
+            with self.subTest(fields=list(edit)), self.assertRaises(ValueError):
+                IndefiniteSourceAnimationSpec.from_dict(raw)
+        with self.assertRaises(ValueError):
+            IndefiniteSourceAnimationSpec.from_dict({**spec.to_dict(), "protection_color": "R"})
+
+        old_form = record("{1}: This permanent becomes a 3/5 Spider creature with reach.", type_line="Artifact")
+        old = compile_oracle_card(old_form, capability_registry=self.registry)
+        self.assertEqual("exact", old.status)
+        old_node, = (candidate for candidate in old.faces[0].nodes if candidate.kind == "activated_ability")
+        old_spec = IndefiniteSourceAnimationSpec.from_dict(old_node.effects[0]["characteristics"])
+        self.assertEqual((False, False, ("Reach",)), (
+            old_spec.settings.retain_types, old_spec.settings.retain_creature_subtypes, old_spec.settings.keywords,
+        ))

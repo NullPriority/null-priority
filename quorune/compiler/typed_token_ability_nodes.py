@@ -755,6 +755,26 @@ def _empower_jace_token_nodes(
     return (outer, *children)
 
 
+def _spell_token_shell_compiler(record, printed_card_types, source_name, material_line, shell, compile_effect):
+    if record.faces or not _SPELL_CARD_TYPES.intersection(printed_card_types):
+        return shell, compile_effect
+    if "{X}" in record.mana_cost and re.search(r"\bX\b", shell):
+        from .declared_effect_amounts import declared_spell_effect_compiler
+
+        compile_effect = declared_spell_effect_compiler(
+            record, is_spell=True, oracle_text=record.oracle_text, compile_effect=compile_effect,
+        )
+    elif re.search(r"\bif this spell was cast from your hand,\s+create\b", shell, re.I):
+        from .graveyard_cast_replacement import cast_origin_spell_compiler
+
+        compile_effect = cast_origin_spell_compiler(compile_effect, source_name=source_name)
+    else:
+        return shell, compile_effect
+    if material_line.rstrip().endswith('."') and not shell.endswith("."):
+        shell += "."
+    return shell, compile_effect
+
+
 def typed_token_ability_nodes(
     *,
     record: Any,
@@ -810,17 +830,9 @@ def typed_token_ability_nodes(
     if parsed is None or capability_registry is None:
         return None
     shell, quoted_abilities = parsed
-    if (
-        not record.faces and "{X}" in record.mana_cost
-        and _SPELL_CARD_TYPES.intersection(printed_card_types) and re.search(r"\bX\b", shell)
-    ):
-        from .declared_effect_amounts import declared_spell_effect_compiler
-
-        effect_template = declared_spell_effect_compiler(
-            record, is_spell=True, oracle_text=record.oracle_text, compile_effect=effect_template,
-        )
-        if material_line.rstrip().endswith('."') and not shell.endswith("."):
-            shell += "."
+    shell, effect_template = _spell_token_shell_compiler(
+        record, printed_card_types, source_name, material_line, shell, effect_template,
+    )
     # Reuse the fixed creature parser for color, subtype and keyword spelling.
     # The temporary pair is replaced only after both intrinsic stats are proven.
     shell, missing_stats = _CREATURE_TOKEN_WITHOUT_STATS.subn(r"\g<1>0/0 ", shell, count=1)

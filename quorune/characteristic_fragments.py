@@ -105,6 +105,19 @@ _LINKED_OPPONENT_DEFINITION_QUERIES = (
 )
 
 
+def distinct_battlefield_subtype_names_query(subtype: str) -> ObjectQuerySpec:
+    if canonical_creature_subtype(subtype) != subtype or not subtype:
+        raise CharacteristicFragmentError("Distinct subtype names require one canonical creature subtype")
+    return ObjectQuerySpec(zones=("battlefield",), subtypes_all=(subtype,))
+
+
+def _is_distinct_battlefield_subtype_names_query(query: ObjectQuerySpec | None) -> bool:
+    if not isinstance(query, ObjectQuerySpec) or len(query.subtypes_all) != 1:
+        return False
+    subtype, = query.subtypes_all
+    return canonical_creature_subtype(subtype) == subtype and query == distinct_battlefield_subtype_names_query(subtype)
+
+
 @dataclass(frozen=True, slots=True)
 class CharacteristicQuantitySpec:
     """One cycle-safe public quantity used by a later-layer modifier."""
@@ -282,9 +295,12 @@ class CharacteristicQuantitySpec:
             raise CharacteristicFragmentError('Zone maxima require their explicit zone-cardinality version')
         if self.reduction is CharacteristicQuantityReduction.DISTINCT_PUBLIC_NAMES and (
             self.schema_version != 2 or self.scope is not CharacteristicQuantityScope.CONTROLLER_ZONE
-            or self.query != DISTINCT_LAND_NAMES_QUERY or self.exclude_source or self.exclude_attached_object
+            or self.exclude_source or self.exclude_attached_object
+            or (self.query != DISTINCT_LAND_NAMES_QUERY and (
+                not _is_distinct_battlefield_subtype_names_query(self.query) or self.multiplier != 1 or self.offset != 0
+            ))
         ):
-            raise CharacteristicFragmentError("Distinct names require the complete controlled battlefield land query")
+            raise CharacteristicFragmentError("Distinct names require a closed controlled battlefield land or subtype query")
         if type(self.multiplier) is not int or self.multiplier < 1 or type(self.offset) is not int or self.offset < 0:
             raise CharacteristicFragmentError("Characteristic reduction arithmetic requires positive multiplier and nonnegative fixed offset")
         if self.reduction in {CharacteristicQuantityReduction.COLORED_MANA_SYMBOLS, CharacteristicQuantityReduction.DEVOTION}:

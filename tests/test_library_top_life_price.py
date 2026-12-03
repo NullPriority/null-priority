@@ -479,3 +479,244 @@ class MysticForgeNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(any(game.state.players["A"].mana_pool.values()))
                     self.resolve_top(game)
                     self.assertEqual("battlefield", game.state.cards[top.object_id].zone)
+
+
+class ResolvedAttackTopLifeTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Canyon Cartographer"
+    source_text = (
+        "Whenever Canyon Cartographer attacks, until end of turn, you may look at the top card of your library at any time. "
+        "You may play lands and cast spells from the top of your library this turn. "
+        "If you cast a spell this way, pay life equal to its mana value rather than paying its mana cost."
+    )
+    add_top = fixtures.QualifiedLibraryTopNativeTests.add_top
+    actions = fixtures.QualifiedLibraryTopNativeTests.actions
+    offer = fixtures.QualifiedLibraryTopNativeTests.offer
+    known_top = fixtures.QualifiedLibraryTopNativeTests.known_top
+    take = fixtures.QualifiedLibraryTopNativeTests.take
+    life_option = LibraryTopLifePriceNativeTests.life_option
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+
+        def fixture_card(identifier, name, type_line, *, rules="", stats=None, mana="{1}", basic=False, keywords=()):
+            return {
+                "oracle_id": f"713df400-a1fe-445f-8ff8-{identifier:012d}",
+                "name": name, "type_line": type_line, "oracle_text": rules, "mana_cost": mana,
+                "cmc": int(bool(mana)), "power": stats[0] if stats else None,
+                "toughness": stats[1] if stats else None,
+                "colors": [], "color_identity": ["W"] if basic else [], "keywords": list(keywords),
+                "produced_mana": ["W"] if basic else [], "layout": "normal", "released_at": "2026-01-01",
+                "legalities": {"commander": "legal"},
+            }
+
+        cards = [
+            fixture_card(1, "Dunecrest Overseer", "Legendary Creature — Scout", stats=("2", "9")),
+            fixture_card(2, "Sunset Fallow", "Basic Land — Plains", rules="({T}: Add {W}.)", mana="", basic=True),
+            fixture_card(3, cls.source_name, "Creature — Scout", stats=("2", "7"), rules=cls.source_text),
+            fixture_card(4, "Ridgetop Signal", "Instant", rules="Return target creature you control to its owner's hand."),
+            fixture_card(5, "Zenith Recalibration", "Sorcery", rules="You gain 1 life.", mana="{X}{W}{W}"),
+            fixture_card(6, "Spare Beam", "Instant", mana="{3}{W}",
+                         rules="As an additional cost to cast this spell, sacrifice an artifact.\nYou gain 1 life."),
+            fixture_card(7, "Cracked Winch", "Artifact"),
+            fixture_card(8, "Trailway Lift", "Instant", mana="{3}{W}", keywords=("Assist",),
+                         rules="Assist\nYou gain 2 life."),
+            fixture_card(9, "Canyon Toll", "Artifact", rules="Spells cost {1} more to cast."),
+        ]
+        fixture = folder / "original-canyon-objects.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "source": "Original canyon test objects",
+                                      "fixture_kind": "public_exact-list_card_data", "cards": cards, "rulings": []},
+                                     ensure_ascii=False), encoding="utf-8")
+        database = folder / "canyon.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original canyon test deck", [
+            DeckEntry("Dunecrest Overseer", 1, "commander"), DeckEntry("Sunset Fallow", 30),
+        ], ["Dunecrest Overseer"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def original_source(self, game):
+        source = self.add(game.engine, self.source_name, ref="original-canyon-source")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        return source
+
+    def stage(self, game, *, cleanup_priority=False):
+        if cleanup_priority:
+            from quorune.trigger_processing import schedule_delayed_trigger
+
+            schedule_delayed_trigger(
+                game.engine, controller="A", label="Original synthetic cleanup witness", event_kind="step.begin",
+                condition={"phase": "ending", "step": "cleanup"},
+                stack_template={"context": {"dynamic_effects": []}}, once=True,
+            )
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+        self.assertEqual([], self.known_top(game))
+
+    def resolve_grant(self, game, source, *, response=None):
+        source_frame = game.state.cards[source.object_id].logical_object_id
+        self.attack(game, [(source, "B")])
+        self.assertEqual([], self.known_top(game))
+        if response is not None:
+            self.cast_for(game, "A", response, [source.ref])
+            self.resolve_top(game)
+            self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        from quorune.rules.resolved_library_top_life import STATS_FIELD
+
+        grant, = game.state.players["A"].stats[STATS_FIELD]
+        self.assertEqual(source_frame, grant["source"]["logical_object_id"])
+        return grant
+
+    def test_exact_attack_program_rejects_wrong_linkage_and_withdrawn_authority(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.resolved_library_top_life import CAPABILITY, instruction
+
+        game = self.session(2276101)
+        source = self.original_source(game)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertEqual([instruction()], thaw_value(program.effects))
+        self.assertIsNone(program.target_schema)
+        rest = tuple(value for value in program.capability_dependencies if value != CAPABILITY)
+        changed = replace(program, capability_dependencies=rest,
+                          capability_closure=self.registry.closure(rest, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                       profile="commander_review")["strict"])
+        record = self.db.lookup(self.source_name)
+        for old, new in (
+            ("attacks", "blocks"), ("until end of turn", "until your next turn"),
+            ("paying its mana cost", "paying its additional costs"),
+        ):
+            result = compile_oracle_card(replace(record, oracle_text=self.source_text.replace(old, new)),
+                                         capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotIn(CAPABILITY, {dep for face in result.faces for node in face.nodes
+                                          for dep in node.capability_dependencies})
+
+    def test_source_independent_private_peek_timing_x_land_quota_and_cleanup_replay(self):
+        from quorune.rules.resolved_library_top_life import STATS_FIELD
+
+        game = self.session(2276102)
+        source = self.original_source(game)
+        response = self.add(game.engine, "Ridgetop Signal", zone="hand", ref="original-source-departure")
+        self.add(game.engine, "Sunset Fallow", ref="response-mana")
+        after_land = self.add_top(game, "Sunset Fallow", "unused-second-land")
+        first_land = self.add_top(game, "Sunset Fallow", "ordinary-land-slot")
+        chosen = self.add_top(game, "Zenith Recalibration", "first-x-spell")
+        for subject in (response, chosen):
+            self.assert_closed(game, subject)
+        self.stage(game, cleanup_priority=True)
+        self.resolve_grant(game, source, response=response)
+        self.assertEqual([chosen.ref], self.known_top(game))
+        self.assertIsNone(self.offer(game, chosen, "cast"))
+        self.priority(game, "B")
+        self.assertEqual([chosen.ref], self.known_top(game))
+        self.assertEqual([], self.known_top(game, "B"))
+        game = self.replay(game, load=True)
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.priority(game, "A")
+        action, option = self.life_option(game, chosen, 2)
+        self.assertEqual([option], action["cost_options"])
+        command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "x": 1}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", {**command, "x": 0})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual((38, 0), (game.state.players["A"].life, game.state.stack[-1].x_value))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(39, game.state.players["A"].life)
+        self.assertEqual([first_land.ref], self.known_top(game))
+        self.take(game, self.offer(game, first_land, "play_land"))
+        self.assertEqual("battlefield", game.state.cards[first_land.object_id].zone)
+        self.assertEqual([after_land.ref], self.known_top(game))
+        self.assertIsNone(self.offer(game, after_land, "play_land"))
+
+        self.until(game, lambda s: s.state.pending_decision.kind == "cleanup.discard")
+        self.assertEqual([after_land.ref], self.known_top(game))
+        self.assertIn(STATS_FIELD, game.state.players["A"].stats)
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        cards = [row["id"] for row in ctx["hand"][:ctx["count"]]]
+        self.assertTrue(game.act("pilot:A", {"action_id": "discard", "cards": cards}).ok)
+        self.assertEqual("cleanup", game.state.step)
+        self.assertTrue(game.state.stack)
+        self.assertNotIn(STATS_FIELD, game.state.players["A"].stats)
+        self.assertEqual([], self.known_top(game))
+        self.assertEqual([], self.known_top(game, "B"))
+        self.replay(game, load=True)
+
+    def test_life_alternative_preserves_mandatory_sacrifice_and_replay(self):
+        game = self.session(2276103)
+        source = self.original_source(game)
+        artifact = self.add(game.engine, "Cracked Winch", ref="own-additional-payment")
+        opposing = self.add(game.engine, "Cracked Winch", seat="B", ref="wrong-additional-payment")
+        top = self.add_top(game, "Spare Beam", "additional-cost-top")
+        self.assert_closed(game, top)
+        self.stage(game)
+        self.resolve_grant(game, source)
+        action, option = self.life_option(game, top, 4)
+        command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "cost_cards": [opposing.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "cost_cards": [artifact.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual((36, "graveyard", "battlefield"),
+                         (game.state.players["A"].life, game.state.cards[artifact.object_id].zone,
+                          game.state.cards[opposing.object_id].zone))
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_private_next_top_is_hidden_until_assisted_life_cast_is_committed(self):
+        game = self.session(2276104)
+        source = self.original_source(game)
+        tax = self.add(game.engine, "Canyon Toll", ref="additional-generic-tax")
+        later = self.add_top(game, "Sunset Fallow", "next-top-not-yet-visible")
+        top = self.add_top(game, "Trailway Lift", "current-assist-spell")
+        self.assert_closed(game, tax)
+        self.assert_closed(game, top)
+        self.stage(game)
+        self.resolve_grant(game, source)
+        game.state.players["B"].mana_pool["C"] = 1
+        game.engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        game.engine._grant_priority("A")
+        game.engine.pump()
+        self.checkpoint(game)
+        action, option = self.life_option(game, top, 4)
+        self.assertIn("B", option["choice_schema"]["assist_helper"]["legal_values"])
+        self.take(game, action, cost_option=option["id"], pay="auto", assist_helper="B")
+        self.assertFalse(game.state.stack)
+        self.assertEqual([top.ref], self.known_top(game))
+        self.assertEqual([], self.known_top(game, "B"))
+        self.assertEqual(40, game.state.players["A"].life)
+        game = self.replay(game, load=True)
+        for seat, response in (
+            ("B", {"action_id": "assist:finish-mana"}),
+            ("A", {"action_id": "assist:finish-mana"}),
+            ("B", {"action_id": "assist:contribute", "assist_amount": 1}),
+        ):
+            answer = game.act("pilot:" + seat, response)
+            self.assertTrue(answer.ok, answer.summary)
+            self.assertEqual([top.ref], self.known_top(game))
+            self.assertEqual([], self.known_top(game, "B"))
+        paid = game.act("pilot:A", {"action_id": "assist:pay"})
+        self.assertTrue(paid.ok, paid.summary)
+        self.assertEqual(36, game.state.players["A"].life)
+        self.assertEqual([later.ref], self.known_top(game))
+        self.assertEqual([], self.known_top(game, "B"))
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_omitting_the_resolved_permission_is_detected(self):
+        with patch("quorune.rules.resolved_library_top_life.resolved_top_library_permissions", return_value=()):
+            with self.assertRaises(AssertionError):
+                self.test_life_alternative_preserves_mandatory_sacrifice_and_replay()

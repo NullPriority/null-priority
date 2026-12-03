@@ -8,7 +8,10 @@ from typing import Any, Mapping
 from ..library_order_model import HAND_TOP_APNAP_EVENT
 from ..rules.opponent_blight import OPPONENT_BLIGHT_BATCH_KIND, OpponentBlightBatchIntent
 from ..replacement.immutable import FrozenMap
-from ..apnap_object_payment import DECLINED_LIFE_LOSS, ORDER_GRAVEYARD_ARRIVALS
+from ..apnap_object_payment import (
+    DECLINED_LIFE_LOSS, ORDER_GRAVEYARD_ARRIVALS, counted_decline_loss,
+    uses_counted_decline_loss, validate_counted_decline_loss,
+)
 from ..rules.counted_sacrifice_tokens import COUNTED_SACRIFICE_TOKEN_FIELD
 from ..semantic_runtime.counted_sacrifice_token_intent import CountedSacrificeQuantityIntent, CountedSacrificeTokenIntent
 from ..rules.any_number_sacrifice import ANY_NUMBER_SACRIFICE_FIELD
@@ -240,7 +243,19 @@ class ApnapObjectCommitHandler:
                 auto_continue=AutoContinue(reason="Opposing-player Blight choices are complete."),
             )
 
-        intents = _intents(effect, source_ref=context.source_ref,
+        intent_effect = effect
+        if uses_counted_decline_loss(effect):
+            try:
+                amount = validate_counted_decline_loss(effect[DECLINED_LIFE_LOSS], bound=False)
+                if not context.stack_ref or effect.get("event_code") != "choice.sacrifice":
+                    raise ValueError("Counted decline loss requires its original sacrifice continuation")
+                # Only the intent is bound. Replacement resume prepares the same unbound continuation again.
+                intent_effect = {**effect, DECLINED_LIFE_LOSS: counted_decline_loss(
+                    amount["coefficient"], stack_ref=context.stack_ref,
+                )}
+            except (TypeError, ValueError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+        intents = _intents(intent_effect, source_ref=context.source_ref,
             discard_effect_origin=getattr(context.query, "discard_effect_origin", None))
         if effect.get("actor") != context.stack_controller:
             raise SemanticChoiceError("APNAP commit controller changed")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..private_hand_entry_model import PrivateHandCollectionSpec
+from ..private_hand_entry_model import AnnouncedLandEntryCollection, PrivateHandCollectionSpec
 from ..public_zone_moves import PublicBattlefieldController
 from ..replacement.immutable import FrozenMap
 from .intents import MoveObjectsSimultaneouslyIntent
@@ -12,14 +12,14 @@ from .intents import MoveObjectsSimultaneouslyIntent
 
 @dataclass(frozen=True, slots=True)
 class PrivateHandEntryIntent(MoveObjectsSimultaneouslyIntent):
-    selection: PrivateHandCollectionSpec | None = None
+    selection: PrivateHandCollectionSpec | AnnouncedLandEntryCollection | None = None
     selected_identities: FrozenMap = FrozenMap()
     aura_target_refs: FrozenMap = FrozenMap()
 
     def __post_init__(self):
         super(PrivateHandEntryIntent, self).__post_init__()
-        if (not isinstance(self.selection, PrivateHandCollectionSpec)
-                or self.expected_zones != ("hand",) or self.destination != "battlefield"
+        if (not isinstance(self.selection, (PrivateHandCollectionSpec, AnnouncedLandEntryCollection))
+                or self.expected_zones != self.selection.query.zones or self.destination != "battlefield"
                 or not self.owned_only or self.controlled_only
                 or self.battlefield_controller is not PublicBattlefieldController.ACTOR
                 or self.battlefield_tapped != self.selection.tapped

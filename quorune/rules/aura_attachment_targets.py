@@ -92,3 +92,37 @@ def aura_attachment_destruction_dependencies(effects, schema):
     if thaw_value(schema) != spec.to_target_schema() or thaw_value(effects) != [{"op": "destroy", "card": "$target.0"}]:
         raise ValueError("Aura attachment targeting requires its exact destruction and target")
     return AURA_ATTACHMENT_DESTRUCTION_DEPENDENCIES
+
+
+def aura_attachment_program_dependencies(program):
+    """Bind Aura qualification inside the existing fixed choose-one spell shape."""
+    schema = program.target_schema
+    if not isinstance(schema, Mapping) or "modes" not in schema or not _has_aura_attachment_target(schema):
+        return aura_attachment_destruction_dependencies(program.effects, schema)
+
+    from .modal_capability_shapes import FIXED_CHOOSE_ONE_MODAL_MECHANIC, fixed_choose_one_modal_branches
+
+    modes = schema["modes"]
+    if (
+        (program.event, program.active_zone) != ("resolve", "stack")
+        or program.effects or program.handlers or program.cost_schema is not None
+        or program.event_condition is not None
+        or FIXED_CHOOSE_ONE_MODAL_MECHANIC not in program.coverage
+        or not isinstance(modes, Mapping)
+        or any(not isinstance(mode, Mapping) or not isinstance(mode.get("mechanics"), (list, tuple))
+               for mode in modes.values())
+    ):
+        raise ValueError("Modal Aura targeting requires a closed choose-one resolving spell")
+
+    mechanics = tuple(dict.fromkeys((
+        FIXED_CHOOSE_ONE_MODAL_MECHANIC,
+        *(mechanic for mode in modes.values() for mechanic in mode["mechanics"]),
+    )))
+    branches = fixed_choose_one_modal_branches(effects=(), target_schema=schema, mechanic_ids=mechanics)
+    if branches is None:
+        raise ValueError("Modal Aura targeting requires closed mode-local targets")
+    return tuple(dict.fromkeys(
+        dependency
+        for branch in branches
+        for dependency in aura_attachment_destruction_dependencies(branch.effects, branch.target_schema)
+    ))

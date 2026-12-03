@@ -32,9 +32,42 @@ from scripts.build_test_database import build_fixture_database
 
 CAPABILITY = "continuous.ability.fixed_public_state_grant"
 FIXTURE = ROOT / "tests/fixtures/typed-grant-carrier-cards.json"
+_QUARRY_GRANT = ('Until end of turn, target creature you control gains first strike and '
+                 '"Whenever this creature is dealt damage, put that many charge counters on it."')
 
 
 class TemporaryQuotedGrantCompilerTests(unittest.TestCase):
+    def test_one_fixed_keyword_and_received_damage_child_have_independent_authority(self):
+        from quorune.keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+        from quorune.rules.temporary_ability_grant import temporary_quoted_grant_node_capabilities
+        from test_bound_effect_programs import record
+
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(record(_QUARRY_GRANT, "Instant"), capability_registry=registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        outer, child = ir.faces[0].nodes
+        effect, = outer.effects
+        fragment, = effect["ability_fragments"]
+        self.assertEqual(("First Strike",), tuple(effect["keywords"]))
+        self.assertEqual(("granted_triggered", "damage.received"), (fragment["kind"], child.event))
+        self.assertEqual("charge", child.effects[0]["counter"])
+        self.assertLess(child.span.start, child.span.end)
+        self.assertIn("charge counters", _QUARRY_GRANT[child.span.start:child.span.end])
+        self.assertLessEqual(set(FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["First Strike"])
+                             | set(child.capability_dependencies), set(outer.capability_dependencies))
+        for change in ({"keywords": ["First Strike", "Haste"]}, {"exclude_source": True},
+                       {"ability_fragments": [{**fragment, "value": {**fragment["value"], "event": "creature.attacks"}}]}):
+            with self.subTest(change=change):
+                self.assertEqual((), temporary_quoted_grant_node_capabilities(
+                    effects=({**effect, **change},), target_schema=outer.target_schema, mechanic_ids=outer.mechanics,
+                ))
+        for text in (_QUARRY_GRANT.replace("you control", "an opponent controls"),
+                     _QUARRY_GRANT.replace("first strike", "an unknown gift"),
+                     _QUARRY_GRANT.replace("this creature is dealt damage, put that many charge counters on it",
+                                           "this creature dies, draw a card")):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(record(text, "Instant"), capability_registry=registry).status)
+
     def test_temporary_quoted_activation_retains_independent_child_and_duration(self):
         # CR 611.2a/c, 613.1f and 113.7: the recipient gains the stated
         # ability until cleanup; that recipient is the later ability source.
@@ -169,7 +202,19 @@ class TemporaryQuotedGrantRuntimeTests(unittest.TestCase):
         from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'temporary-grant.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json'], path)
+        synthetic = path.with_suffix(".json")
+        cards = (
+            ("00000000-0000-4000-8000-000000794230", "Quarry Signal Trial", "W", _QUARRY_GRANT),
+            ("00000000-0000-4000-8000-000000794231", "Quarry Probe Trial", "R",
+             "Quarry Probe Trial deals 2 damage to target creature."),
+        )
+        synthetic.write_text(json.dumps({"schema_version": 1, "cards": [
+            {"oracle_id": oracle_id, "name": name, "mana_cost": f"{{{color}}}", "cmc": 1,
+             "type_line": "Instant", "oracle_text": text, "colors": [color], "color_identity": [color],
+             "layout": "normal", "legalities": {"commander": "legal"}}
+            for oracle_id, name, color, text in cards
+        ]}), encoding="utf-8")
+        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', synthetic], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Temporary grant', [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
@@ -186,6 +231,35 @@ class TemporaryQuotedGrantRuntimeTests(unittest.TestCase):
     checkpoint = _witnesses.checkpoint
     resolve = _witnesses.resolve
     replay = _witnesses.replay
+
+    def test_synthetic_keyword_and_live_recipient_damage_counters_replay(self):
+        game = self.session(794230)
+        signal = self.add(game.engine, "Quarry Signal Trial", zone="hand")
+        probe = self.add(game.engine, "Quarry Probe Trial", zone="hand")
+        recipient = self.add(game.engine, "Generic Bound Body", ref="quarry-recipient")
+        bystander = self.add(game.engine, "Generic Bound Body", ref="quarry-unwatched")
+        foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="quarry-foreign")
+        action = self.ready(game, signal, {"W": 1, "R": 1})
+        self.checkpoint(game)
+        command = {"action_id": action["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "targets": [foreign.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "targets": [recipient.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("first strike", {key.casefold() for key in game.engine._combat_keywords(recipient)})
+        game = self.replay(game, load=True)
+        while game.pending_principals()[0] != "pilot:A":
+            self.assertTrue(game.act(game.pending_principals()[0], {"action_id": "pass"}).ok)
+        action = next(a for a in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                      if a.get("card") == probe.ref)
+        result = game.act("pilot:A", {"action_id": action["id"], "targets": [recipient.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[recipient.object_id].counters["charge"])
+        self.assertEqual(0, game.state.cards[bystander.object_id].counters.get("charge", 0))
+        self.replay(game, load=True)
 
     def test_original_retraction_helix_grants_recipient_activation_authority_and_replay(self):
         from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
