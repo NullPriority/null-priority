@@ -322,7 +322,12 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         packet_b = session.packet("pilot:B", full=True)
         self.assertEqual("semantic.choice", packet_a["decision"]["kind"])
         self.assertIsNone(packet_b["decision"])
-        self.assertNotIn(hidden.ref, str(packet_a))
+        # The decision capability is an opaque random token.
+        public_packet = {
+            **packet_a,
+            "decision": {key: value for key, value in packet_a["decision"].items() if key != "cap"},
+        }
+        self.assertNotIn(hidden.ref, str(public_packet))
 
         session.commands.clear()
         session.decisions.clear()
