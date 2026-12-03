@@ -124,6 +124,50 @@ def linked_loyalty_activation_capabilities(*, effects, target_schema, active_zon
     )
 
 
+def fixed_announced_loyalty_result_capabilities(*, effects, target_schema, active_zone, cost_schema, mechanics):
+    if (len(effects) != 1 or not isinstance(effects[0], Mapping) or active_zone != "battlefield"
+            or not _linked_loyalty_cost_is_closed(cost_schema, "choose")):
+        return ()
+    effect, = effects
+    amount = CastXAmountSpec()
+    if effect.get("op") == "damage_fixed_set" and target_schema is None:
+        from ..fixed_damage_set_model import PermanentDamageGroup
+        from ..object_predicate import ObjectQuerySpec
+        from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
+        from .damage_capability_shapes import fixed_damage_node_capabilities
+
+        group = PermanentDamageGroup(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)))
+        if FrozenMap(effect) != FrozenMap({
+            "op": "damage_fixed_set", "source": "$source", "amount": amount.to_dict(), "groups": [group.to_dict()],
+        }):
+            return ()
+        try:
+            if CastXAmountSpec.from_dict(effect["amount"]) != amount:
+                return ()
+        except (TypeError, ValueError):
+            return ()
+        fixed = {**thaw_value(effect), "amount": 1}
+        required = fixed_damage_node_capabilities(effects=(fixed,), target_schema=None, mechanic_ids=mechanics)
+        return (LOYALTY_X_CAPABILITY, DECLARED_AMOUNT_CAPABILITY, *required) if required else ()
+    if effect.get("op") != "untap_targets" or not isinstance(target_schema, Mapping):
+        return ()
+    from ..target_cardinality import AnnouncedTargetCardinality
+    from .fixed_homogeneous_target_set_capability_shapes import announced_target_set_node_capabilities
+
+    if FrozenMap(effect) != FrozenMap({
+        "op": "untap_targets", "cards": "$targets", "maximum_targets": amount.to_dict(),
+        "announced_target_count": True,
+    }) or FrozenMap(target_schema) != FrozenMap({
+        "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["artifact"],
+        "count_parameter": AnnouncedTargetCardinality().to_dict(),
+    }):
+        return ()
+    required = announced_target_set_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+    )
+    return (LOYALTY_X_CAPABILITY, *required) if required else ()
+
+
 def linked_loyalty_exile_runtime_dependencies(program):
     from .loyalty_damage import LOYALTY_X_DAMAGE_FIELD, loyalty_damage_runtime_dependencies
     from .loyalty_stun import announced_stun_runtime_dependencies
@@ -156,9 +200,14 @@ def linked_loyalty_exile_runtime_dependencies(program):
         linked_loyalty_activation_capabilities(**scope)
         or loyalty_artifact_search_activation_capabilities(**scope)
     )
-    if not required or not has_plain_loyalty_catalog(program):
-        raise ValueError("Linked loyalty requires one ordinary battlefield activation and its original price")
-    return required
+    if required:
+        if not has_plain_loyalty_catalog(program):
+            raise ValueError("Linked loyalty requires one ordinary battlefield activation and its original price")
+        return required
+    fixed = fixed_announced_loyalty_result_capabilities(**scope, mechanics=program.coverage)
+    if fixed and has_plain_loyalty_catalog(program, require_semantic_key=True):
+        return fixed
+    raise ValueError("Linked loyalty requires one ordinary battlefield activation and its original price")
 
 
 def has_plain_loyalty_catalog(program, *, require_semantic_key=False):

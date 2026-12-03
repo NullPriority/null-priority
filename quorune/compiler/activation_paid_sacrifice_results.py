@@ -832,8 +832,8 @@ def linked_loyalty_activation_gate(
 ):
     from ..rules.linked_loyalty_exile_model import LOYALTY_X_CAPABILITY
     from ..rules.linked_loyalty_exile_shapes import (
-        linked_loyalty_activation_capabilities, loyalty_artifact_search_activation_capabilities,
-        uses_linked_loyalty_activation,
+        fixed_announced_loyalty_result_capabilities, linked_loyalty_activation_capabilities,
+        loyalty_artifact_search_activation_capabilities, uses_linked_loyalty_activation,
     )
 
     if not uses_linked_loyalty_activation(effects, cost_schema):
@@ -844,6 +844,7 @@ def linked_loyalty_activation_gate(
     required = (
         linked_loyalty_activation_capabilities(**scope)
         or loyalty_artifact_search_activation_capabilities(**scope)
+        or fixed_announced_loyalty_result_capabilities(**scope, mechanics=mechanics)
     )
     if not required:
         return DependencyGate(blockers=(f"capability:{LOYALTY_X_CAPABILITY}",))

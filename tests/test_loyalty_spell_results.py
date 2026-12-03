@@ -1106,3 +1106,128 @@ class WayOfThePyromancerTests(InheritedNativeFixture, unittest.TestCase):
                                ("composite_grant_nodes", "_compiled_loyalty_quotes")):
             with patch(f"quorune.compiler.{module}.{method}",return_value=None):
                 self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+
+
+
+class FixedAnnouncedLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase):
+    damage_source = "Synthetic Gale Surveyor"
+    untap_source = "Synthetic Alloy Pilot"
+    damage_text = "−X: Synthetic Gale Surveyor deals X damage to each creature."
+    untap_text = "−X: Untap X target artifacts."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        cards = []
+        for number, (name, type_line, text, characteristics) in enumerate((
+            ("Synthetic Reach Captain", "Legendary Creature — Human", "", {"power": "2", "toughness": "4"}),
+            ("Synthetic Reach Country", "Basic Land — Plains", "", {"produced_mana": ["W"]}),
+            (cls.damage_source, "Legendary Planeswalker — Surveyor", cls.damage_text, {"loyalty": "3"}),
+            (cls.untap_source, "Legendary Planeswalker — Pilot", cls.untap_text, {"loyalty": "4"}),
+            ("Synthetic Harbor Runner", "Creature — Otter", "", {"power": "2", "toughness": "5"}),
+            ("Synthetic Reed Scout", "Creature — Bird", "", {"power": "1", "toughness": "2"}),
+            ("Synthetic Harbor Beacon", "Artifact", "", {}),
+        ), 1):
+            cards.append({
+                "oracle_id": f"e9274d11-b6cb-403e-8daa-986e2b25{number:04d}",
+                "name": name, "layout": "normal", "type_line": type_line, "oracle_text": text,
+                "mana_cost": "" if "Land" in type_line else "{W}", "cmc": 0 if "Land" in type_line else 1,
+                "legalities": {"commander": "legal"}, **characteristics,
+            })
+        fixture = directory / "loyalty-x-results.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = directory / "loyalty-x-results.sqlite3"
+        build_fixture_database(fixture, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Original reach loyalty witnesses",
+            [DeckEntry("Synthetic Reach Captain", 1, "commander"), DeckEntry("Synthetic Reach Country", 30)],
+            ["Synthetic Reach Captain"],
+        )
+
+    def _loyalty_source(self, game, name, count):
+        source = self.add(game.engine, name)
+        source.counters["loyalty"] = count
+        self.assert_closed(game, source)
+        return source
+
+    def _activation(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
+        return action["id"]
+
+    def test_loyalty_x_fixed_results_keep_exact_effect_and_price(self):
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.linked_loyalty_exile_model import LOYALTY_X_CAPABILITY
+
+        for name, op, text in (
+            (self.damage_source, "damage_fixed_set", self.damage_text.replace("each creature", "each player")),
+            (self.untap_source, "untap_targets", self.untap_text.replace("X target", "up to X target")),
+        ):
+            with self.subTest(name=name):
+                source = self.db.lookup(name, fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                self.assertEqual("exact", compile_oracle_card(source, **options).status)
+                unsupported = compile_oracle_card(replace(source, oracle_text=text), **options)
+                self.assertNotEqual("exact", unsupported.status)
+                program = compile_card_program(self.db, source, trust_level="trusted", **options)
+                ability, = (entry for entry in program.abilities if any(effect["op"] == op for effect in entry.effects))
+                self.assertIn(LOYALTY_X_CAPABILITY, ability.capability_dependencies)
+                self.assertEqual(op, ability.effects[0]["op"])
+                self.assertTrue(ability.cost_schema["loyalty_x"])
+                altered = replace(ability, cost_schema={**dict(ability.cost_schema), "tap_source": True})
+                self.assertFalse(bind_semantic_program_runtime(
+                    altered, capability_registry=self.registry, profile="commander_review",
+                )["strict"])
+
+    def test_loyalty_x_creature_damage_uses_paid_amount_after_source_leaves_and_replays(self):
+        game = self.session(880820601)
+        source = self._loyalty_source(game, self.damage_source, 3)
+        own = self.add(game.engine, "Synthetic Harbor Runner", ref="all-creature-own")
+        other = self.add(game.engine, "Synthetic Harbor Runner", seat="B", ref="all-creature-other")
+        scout = self.add(game.engine, "Synthetic Reed Scout", seat="C")
+        artifact = self.add(game.engine, "Synthetic Harbor Beacon", seat="D")
+        self.prepare(game)
+        self.checkpoint(game)
+        action = self._activation(game, source)
+        result = game.act("pilot:A", {"action_id": action, "x": 3})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(3, game.state.stack[-1].x_value)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([3, 3], [game.state.cards[card.object_id].marked_damage for card in (own, other)])
+        self.assertEqual("graveyard", game.state.cards[scout.object_id].zone)
+        self.assertEqual(0, game.state.cards[artifact.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_loyalty_x_untap_binds_exact_artifact_targets_and_replays(self):
+        game = self.session(880820602)
+        source = self._loyalty_source(game, self.untap_source, 4)
+        first = self.add(game.engine, "Synthetic Harbor Beacon", ref="untap-artifact-first")
+        second = self.add(game.engine, "Synthetic Harbor Beacon", seat="B", ref="untap-artifact-second")
+        not_selected = self.add(game.engine, "Synthetic Harbor Beacon", seat="C", ref="untap-artifact-not-selected")
+        wrong_type = self.add(game.engine, "Synthetic Reed Scout", seat="D")
+        self.prepare(game)
+        for card in (first, second, not_selected, wrong_type):
+            game.state.cards[card.object_id].tapped = True
+        self.checkpoint(game)
+        action = self._activation(game, source)
+        before = authoritative_state_hash(game.state)
+        for refs in ([first.ref], [first.ref, wrong_type.ref]):
+            rejected = game.act("pilot:A", {"action_id": action, "x": 2, "targets": refs})
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": action, "x": 2, "targets": [first.ref, second.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(2, game.state.cards[source.object_id].counters["loyalty"])
+        self.assertEqual(2, game.state.stack[-1].x_value)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([False, False, True, True],
+                         [game.state.cards[card.object_id].tapped for card in (first, second, not_selected, wrong_type)])
+        self.replay(game, load=True)

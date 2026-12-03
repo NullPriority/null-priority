@@ -914,7 +914,7 @@ def _target_source_next_damage_life_result(text):
     from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
 
     schema = direct_permanent_target_spec("target creature").to_target_schema()
-    return "target-source-next-damage-life-v1", target_source_next_damage_effects(), schema, (
+    return "target-source-next-damage-life-v2", target_source_next_damage_effects(), schema, (
         *_rules(schema), "cr-119-life", SCALAR_AMOUNT_MECHANIC,
     )
 

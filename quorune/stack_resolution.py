@@ -225,6 +225,9 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     from .rules.target_entry_draw import uses_target_entry_draw
     from .rules.targeted_return_spell_copy import LAND_PAYMENT_FIELD, RETURN_TARGET_FIELD
     from .rules.temporary_target_interactions import CHOSEN_CARD_TYPE_PROTECTION_FIELD
+    from .damage_modifier_state import (
+        SOURCE_NEXT_INSTANCE_BATCH_FIELD, SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION,
+    )
 
     effects = [dict(effect) for effect in raw or ()]
     for effect in nested_effects(effects):
@@ -260,6 +263,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("Discarded-card play requires a bound card program")
         if effect["op"] == COUNTER_TRUCE_COMMIT or COUNTER_TRUCE_FIELD in effect:
             raise GameRuleError("This resolution requires server-issued APNAP counter choices")
+        if effect.get(SOURCE_NEXT_INSTANCE_BATCH_FIELD) == SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION:
+            raise GameRuleError("Ordered source next-instance prevention requires its original targeted spell")
     if contains_nested_key(effects, CHOSEN_CARD_TYPE_PROTECTION_FIELD):
         raise GameRuleError("Chosen card-type protection requires its registered tap activation")
     return effects

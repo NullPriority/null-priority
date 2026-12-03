@@ -3,7 +3,9 @@ from __future__ import annotations
 """Closed fixed all-damage shield as one ordered resolution component."""
 
 from collections.abc import Mapping
-from ..damage_modifier_state import DamagePreventionScope, SOURCE_NEXT_INSTANCE_BATCH_FIELD
+from ..damage_modifier_state import (
+    DamagePreventionScope, SOURCE_NEXT_INSTANCE_BATCH_FIELD, SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION,
+)
 from ..replacement.immutable import thaw_value
 from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed
 
@@ -266,7 +268,7 @@ def _target_source_next_damage_shield():
     return {
         "op": "create_damage_prevention_shield", "source": "$source", "subject": "*",
         "chosen_source": "$target.0", "mode": "next_instance", "duration": "until_end_of_turn",
-        "source_predicate": _source_predicate(None).to_dict(), TARGET_SOURCE_NEXT_DAMAGE_FIELD: 1,
+        "source_predicate": _source_predicate(None).to_dict(),
     }
 
 
@@ -276,15 +278,17 @@ def target_source_next_damage_effects():
     return (
         {"op": "life", "player": "$controller",
          "delta": ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET, characteristic="power").to_dict()},
-        _target_source_next_damage_shield(),
+        {
+            **_target_source_next_damage_shield(),
+            TARGET_SOURCE_NEXT_DAMAGE_FIELD: 1,
+            SOURCE_NEXT_INSTANCE_BATCH_FIELD: SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION,
+        },
     )
 
 
 def target_source_next_damage_life_aftermath_effect():
-    shield = _target_source_next_damage_shield()
-    del shield[TARGET_SOURCE_NEXT_DAMAGE_FIELD]
     return {
-        **shield,
+        **_target_source_next_damage_shield(),
         SOURCE_NEXT_INSTANCE_BATCH_FIELD: 1,
         "aftermath": [
             {"kind": "gain_life", "player": "$controller", "per_prevented": 1, "fixed_amount": 0},
