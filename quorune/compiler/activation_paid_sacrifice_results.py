@@ -94,6 +94,10 @@ def _controlled_attachment_activation_result(ability, text, *, public_timing):
 
 
 def _early_activation_result(ability, text, *, public_timing):
+    from .owned_graveyard_turn_play import activated_owned_graveyard_turn_play_template
+
+    if graveyard := activated_owned_graveyard_turn_play_template(ability, text, public_timing=public_timing):
+        return graveyard
     if public_timing is None and ability.boast:
         from .fixed_library_selection_templates import target_player_private_top_search_template
 
@@ -441,6 +445,10 @@ def _combat_damaged_controller_destruction_gate(**scope):
 
 def activation_result_dependency_gate(**scope):
     """Resolve explicit activation result gates that inspect the original price."""
+    from .owned_graveyard_turn_play import activated_owned_graveyard_turn_play_gate
+
+    if graveyard := activated_owned_graveyard_turn_play_gate(**scope):
+        return graveyard
     from .selected_untap_gate import selected_untap_win_gate
     from .target_artifact_animation import target_artifact_animation_gate
     from .bounded_hand_cast_templates import counter_artifact_hand_cast_activation_gate

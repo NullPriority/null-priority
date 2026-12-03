@@ -844,3 +844,214 @@ class WalkInClosetNativeTests(InheritedNativeFixture, unittest.TestCase):
                        replace(program, provenance={**program.provenance, "face_id": self.CLOSET})):
             with self.assertRaises(ValueError):
                 graveyard_turn_play_runtime_dependencies(mutant)
+
+
+GRAVEYARD_PERMIT_SOURCE = "Vault Emberkeeper"
+GRAVEYARD_PERMIT_SPELL = "Measure the Drift"
+GRAVEYARD_PERMIT_BODY = (
+    "Until end of turn, you may play lands and cast spells from your graveyard. "
+    "If a card would be put into your graveyard from anywhere this turn, exile that card instead."
+)
+GRAVEYARD_PERMIT_COST = "{1}{W}{W}, {T}, Exile Vault Emberkeeper"
+
+
+class ActivatedGraveyardPermitShapeTests(unittest.TestCase):
+    def test_paid_source_exile_grants_require_the_complete_exact_body_and_cost(self):
+        from test_granted_skulk import record
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.owned_graveyard_turn_play import (
+            ACTIVATED_CAPABILITY, activated_graveyard_turn_play_node_capabilities,
+        )
+
+        registry = load_default_capability_registry()
+        source = replace(
+            record(GRAVEYARD_PERMIT_COST + ": " + GRAVEYARD_PERMIT_BODY, "Creature \u2014 Construct"),
+            name=GRAVEYARD_PERMIT_SOURCE,
+        )
+        ir = compile_oracle_card(source, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(("activate", "battlefield", True, True, 3),
+                         (node.event, node.active_zone, node.cost["tap_source"],
+                          node.cost["exile_source"], node.effects[0]["schema_version"]))
+        self.assertIn(ACTIVATED_CAPABILITY, node.capability_dependencies)
+        shape = dict(effects=node.effects, target_schema=node.target_schema, mechanics=node.mechanics,
+                     active_zone=node.active_zone, cost_schema=node.cost)
+        for invalid in (
+            {"effects": ({**node.effects[0], "schema_version": 3.0},)},
+            {"target_schema": {"count": 1}},
+            {"cost_schema": {**node.cost, "exile_source": False}},
+            {"cost_schema": {**node.cost, "tap_source": False}},
+            {"cost_schema": {**node.cost, "life_payment": 1}},
+            {"effects": ({**node.effects[0], "player": "$target.0"},)},
+        ):
+            with self.subTest(fields=tuple(invalid)):
+                self.assertFalse(activated_graveyard_turn_play_node_capabilities(**{**shape, **invalid}))
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        for row in raw["capabilities"]:
+            if row["id"] == ACTIVATED_CAPABILITY:
+                row.update(status="blocked", blockers=["new activation authority removed"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(registry.evidence_fingerprint)
+        self.assertNotEqual("exact", compile_oracle_card(
+            source, capability_registry=withdrawn, capability_profile="commander_review").status)
+        for near in (
+            replace(source, oracle_text=source.oracle_text.replace("{T}, ", "")),
+            replace(source, oracle_text=source.oracle_text.replace("Exile Vault Emberkeeper", "Sacrifice Vault Emberkeeper")),
+            replace(source, oracle_text=source.oracle_text.replace("from anywhere this turn", "from the battlefield this turn")),
+            replace(source, oracle_text=source.oracle_text.split(" If a card", 1)[0]),
+        ):
+            with self.subTest(text=near.oracle_text):
+                self.assertNotEqual("exact", compile_oracle_card(
+                    near, capability_registry=registry, capability_profile="commander_review").status)
+
+
+class ActivatedGraveyardPermitNativeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = TurnCastGrantTests.session
+    add = TurnCastGrantTests.add
+    prepare = TurnCastGrantTests.prepare
+    checkpoint = TurnCastGrantTests.checkpoint
+    resolve = TurnCastGrantTests.resolve
+    replay = TurnCastGrantTests.replay
+    binding = TurnCastGrantTests.binding
+    actions = TurnCastGrantTests.actions
+    priority = TurnCastGrantTests.priority
+    advance = TurnCastGrantTests.advance
+    options = TurnCastGrantTests.options
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        directory = Path(cls.temp.name)
+        original = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        fixture = directory / "original-activated-graveyard-permit.json"
+        rows = [
+            dict(oracle_id="00000000-0000-4000-8000-000000000798", name=GRAVEYARD_PERMIT_SOURCE,
+                 mana_cost="{2}{W}", cmc=3, type_line="Creature \u2014 Construct", power="2", toughness="3",
+                 oracle_text=GRAVEYARD_PERMIT_COST + ": " + GRAVEYARD_PERMIT_BODY),
+            dict(oracle_id="00000000-0000-4000-8000-000000000799", name=GRAVEYARD_PERMIT_SPELL,
+                 mana_cost="{W}", cmc=1, type_line="Instant", oracle_text="You gain 1 life."),
+        ]
+        for row in rows:
+            row.update(colors=["W"], color_identity=["W"], layout="normal", released_at="2026-01-01",
+                       legalities={"commander": "legal"})
+        fixture.write_text(json.dumps({**original, "cards": [*original["cards"][:2], *rows], "rulings": []}),
+                           encoding="utf-8")
+        database = directory / "original-activated-graveyard-permit.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original activated permission witnesses", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temp.cleanup()
+
+    def _world(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, GRAVEYARD_PERMIT_SOURCE, ref="paid-graveyard-origin")
+        source.acquired_control_turn_count = -1
+        spell = self.add(game.engine, GRAVEYARD_PERMIT_SPELL, zone="graveyard", ref="granted-own-spell")
+        other = self.add(game.engine, GRAVEYARD_PERMIT_SPELL, zone="hand", seat="B", ref="foreign-card")
+        land = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="owned-land")
+        later = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="second-owned-land")
+        self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 4, "W": 5})
+        game.state.players["B"].mana_pool["W"] = 1
+        self.checkpoint(game)
+        return game, source, spell, other, land, later
+
+    def _activate(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        command = {"action_id": offer["id"], "pay": "auto"}
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertFalse(game.act("pilot:A", {**command, "pay": "manual", "payment": {"C": 3}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        return game.state.stack[-1]
+
+    def test_original_paid_source_survives_exile_replays_and_keeps_ordinary_plays(self):
+        from quorune.flashback import FLASHBACK_CAST_ANNOTATION
+        from quorune.rules.owned_graveyard_turn_play import current_graveyard_turn_play_grants
+
+        game, source, spell, other, land, later = self._world(3516671)
+        self.assertFalse(self.options(game, spell))
+        initial = source.logical_object_id
+        item = self._activate(game, source)
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertNotEqual(initial, game.state.cards[source.object_id].logical_object_id)
+        self.assertEqual(initial, item.context["source_logical_object_id"])
+        self.assertFalse(current_graveyard_turn_play_grants(game.engine, "A"))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        grant, = current_graveyard_turn_play_grants(game.engine, "A")
+        self.assertEqual((source.object_id, initial), (grant.source.object_id, grant.source.logical_object_id))
+        self.assertFalse(current_graveyard_turn_play_grants(game.engine, "B"))
+        played = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
+        self.assertTrue(played.ok, played.summary)
+        self.assertFalse(game.act("pilot:A", {"action_id": f"play-land:{later.ref}"}).ok)
+        option, = self.options(game, spell)
+        self.assertEqual("normal", option["id"])
+        cast = game.act("pilot:A", {"action_id": f"cast:{spell.ref}", "cost_option": "normal", "pay": "auto"})
+        self.assertTrue(cast.ok, cast.summary)
+        self.assertNotIn(FLASHBACK_CAST_ANNOTATION, game.state.cards[spell.object_id].annotations)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+        self.priority(game, "B")
+        result = game.act("pilot:B", {"action_id": f"cast:{other.ref}", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_activated_permission_expires_with_its_original_turn(self):
+        from quorune.rules.owned_graveyard_turn_play import (
+            STATS_FIELD, current_graveyard_turn_play_grants, owned_graveyard_turn_play_permission,
+        )
+
+        game, source, spell, _, land, _ = self._world(3516672)
+        origin_turn = game.state.turn_sequence
+        self._activate(game, source)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(owned_graveyard_turn_play_permission(game.engine, "A", game.state.cards[spell.object_id]))
+        self.advance(game, lambda session: session.state.turn_sequence > origin_turn)
+        self.assertFalse(current_graveyard_turn_play_grants(game.engine, "A"))
+        self.assertNotIn(STATS_FIELD, game.state.players["A"].stats)
+        self.assertFalse(owned_graveyard_turn_play_permission(
+            game.engine, "A", game.state.cards[land.object_id], for_land=True))
+        self.replay(game, load=True)
+
+
+    def test_activated_permission_kills_a_cast_only_grant_mutant(self):
+        from quorune.rules import owned_graveyard_turn_play as owner
+
+        game, source, _, _, land, _ = self._world(3516673)
+        self._activate(game, source)
+        self.assertIsNone(self.resolve(game))
+        original = owner.current_graveyard_turn_play_grants
+
+        def cast_only(host, seat, *, for_land=False):
+            return () if for_land else original(host, seat)
+
+        def expect_land_play():
+            response = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
+            self.assertTrue(response.ok, "the paid graveyard grant must permit an ordinary land play")
+
+        with patch.object(owner, "current_graveyard_turn_play_grants", cast_only):
+            with self.assertRaisesRegex(AssertionError, "the paid graveyard grant must permit"):
+                expect_land_play()
+        expect_land_play()
+        self.replay(game, load=True)

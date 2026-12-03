@@ -9,6 +9,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..replacement.model import ReplacementClass, ReplacementEffect
 from ..replacement.operations import SetField
 from ..shared_type_doors import DOOR_UNLOCKED_EVENT, ROOM_UNLOCK_EVENT_CAPABILITY, SHARED_TYPE_FORM_CAPABILITY
+from .activation.paid_characteristic_price import source_tap_exile_price_is_closed
 from .effect_shape_walkers import nested_effect_operations
 
 
@@ -23,6 +24,11 @@ ROOM_CAST_TEMPLATE = "room-door-graveyard-cast-exile-turn-v1"
 ROOM_CAST_INSTRUCTION = FrozenMap({"op": OPERATION, "schema_version": 2, "player": "$controller"})
 ROOM_CAST_DEPENDENCIES = (ROOM_CAST_CAPABILITY, CAPABILITY, ROOM_UNLOCK_EVENT_CAPABILITY,
                          SHARED_TYPE_FORM_CAPABILITY, "zone.change.destination_replacement")
+ACTIVATED_CAPABILITY = "casting.permission.activated_self_exile_graveyard_until_cleanup"
+ACTIVATED_TEMPLATE = "activated-self-exile-graveyard-play-turn-v3"
+ACTIVATED_INSTRUCTION = FrozenMap({"op": OPERATION, "schema_version": 3, "player": "$controller"})
+ACTIVATED_DEPENDENCIES = (ACTIVATED_CAPABILITY, CAPABILITY, "activation.source_zone_change.fixed",
+                          "zone.change.destination_replacement")
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,9 +70,11 @@ class GraveyardTurnPlay:
 
 def validate_graveyard_turn_instruction(effect, *, actor="$controller"):
     version = effect.get("schema_version") if isinstance(effect, Mapping) else None
-    instruction = ROOM_CAST_INSTRUCTION if version == 2 else INSTRUCTION
+    if type(version) is not int:
+        raise ValueError("Graveyard turn play requires its exact player and coupled replacement")
+    instruction = {2: ROOM_CAST_INSTRUCTION, 3: ACTIVATED_INSTRUCTION}.get(version, INSTRUCTION)
     expected = {**instruction, "player": actor}
-    if type(version) is not int or FrozenMap(effect) != FrozenMap(expected):
+    if FrozenMap(effect) != FrozenMap(expected):
         raise ValueError("Graveyard turn play requires its exact player and coupled replacement")
     return version
 
@@ -80,12 +88,52 @@ def graveyard_turn_play_node_capabilities(effects, target_schema, mechanics):
         return ()
     if version == 2:
         return ROOM_CAST_DEPENDENCIES
+    if version == 3:
+        return ()
     return (CAPABILITY, "zone.change.destination_replacement")
+
+
+def activated_graveyard_turn_play_node_capabilities(
+    *, effects, target_schema, mechanics, active_zone, cost_schema,
+):
+    if (
+        tuple(effects) != (ACTIVATED_INSTRUCTION,) or type(effects[0]["schema_version"]) is not int
+        or target_schema is not None or MECHANIC not in mechanics or active_zone != "battlefield"
+        or not source_tap_exile_price_is_closed(cost_schema)
+    ):
+        return ()
+    return ACTIVATED_DEPENDENCIES
+
+
+def _activated_graveyard_turn_play_program(program):
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    required = activated_graveyard_turn_play_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanics=program.coverage,
+        active_zone=program.active_zone, cost_schema=program.cost_schema,
+    )
+    if (
+        not required or program.event != "activate" or program.destination is not None
+        or program.event_condition is not None or program.trigger_limit is not None
+        or len(program.handlers) != 1
+    ):
+        raise ValueError("Graveyard play needs its one paid tap-and-self-exile activation")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    if (
+        program.ability_id != f"ability:{ability.ability_id}" or not ability.compiled_cost
+        or ability.mana_ability or ability.sorcery_speed or ability.zones != ("battlefield",)
+        or not ability.tap_source or not ability.exile_source or ability.target_schema is not None
+        or ability.cost_text != program.cost_schema["text"] or dict(ability.mana) != program.cost_schema["mana"]
+    ):
+        raise ValueError("Graveyard play lost its original verified activation catalog")
+    return required
 
 
 def graveyard_turn_play_runtime_dependencies(program):
     if OPERATION not in nested_effect_operations((program.effects, program.handlers)):
         return ()
+    if program.effects and program.effects[0].get("schema_version") == 3:
+        return _activated_graveyard_turn_play_program(program)
     required = graveyard_turn_play_node_capabilities(program.effects, program.target_schema, program.coverage)
     if not required or program.handlers or program.cost_schema is not None or program.trigger_limit is not None:
         raise ValueError("Graveyard turn play requires its original complete resolving program")
@@ -126,7 +174,7 @@ def current_graveyard_turn_play_grants(host, seat, *, for_land=False):
             program = host.semantics.get(grant.program_key)
             if (program is not None and host.semantic_program_is_current_trusted(program)
                     and is_closed_graveyard_turn_play_program(program)
-                    and (not for_land or program.effects[0]["schema_version"] == 1)):
+                    and (not for_land or program.effects[0]["schema_version"] in {1, 3})):
                 grants.append(grant)
     return tuple(grants)
 
@@ -149,6 +197,21 @@ def _is_bound_room_unlock(item, program):
             and context["logical_object_id"] == context.get("source_logical_object_id"))
 
 
+def _paid_graveyard_activation_source(item, source):
+    # The committed ability retains its pre-payment source even when that
+    # object has already left the battlefield or a token source has ceased.
+    logical = item.context.get("source_logical_object_id")
+    if (
+        item.kind != "activated_ability" or item.card_object_id is not None
+        or type(item.source_object_id) is not str or not item.source_object_id
+        or type(logical) is not str or not logical
+        or source.object_id not in {None, item.source_object_id}
+        or source.logical_object_id not in {None, logical}
+    ):
+        raise ValueError("Graveyard play lost its committed activation source")
+    return ResolutionEffectSource(source.stack_ref, item.source_object_id, logical, source.card_ref)
+
+
 def apply_owned_graveyard_turn_play(host, effect, *, actor, operation, reason):
     try:
         visible = {key: value for key, value in thaw_value(effect).items() if key not in {"reason", "_runtime_source"}}
@@ -166,6 +229,8 @@ def apply_owned_graveyard_turn_play(host, effect, *, actor, operation, reason):
             raise ValueError("Graveyard casting lost its original Room unlock occurrence")
         if version == 1 and item.kind not in {"spell", "spell_copy"}:
             raise ValueError("Graveyard play requires its original resolving spell")
+        if version == 3:
+            source = _paid_graveyard_activation_source(item, source)
         grant = GraveyardTurnPlay(source, program.key, actor, host.state.turn_sequence)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
