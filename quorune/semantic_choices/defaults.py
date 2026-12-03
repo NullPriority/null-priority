@@ -118,6 +118,7 @@ from .fixed_attacking_tokens import FixedAttackingTokenDestinationHandler
 from .targeted_attack_die_copy import TargetedAttackDieCopyHandler
 from .hand_inspection import HAND_INSPECTION_CHOICE_HANDLERS
 from .connive import FixedConniveChoiceHandler
+from .recruit import FixedRecruitChoiceHandler
 from .exploit import ExploitChoiceHandler
 from .soulbond import SoulbondPairChoiceHandler
 from .ring import RingTemptationChoiceHandler
@@ -299,7 +300,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             MiracleCastChoiceHandler(),
             *ATTACKING_TOKEN_CHOICE_HANDLERS,
             *HAND_INSPECTION_CHOICE_HANDLERS,
-            FixedConniveChoiceHandler(),
+            FixedConniveChoiceHandler(), FixedRecruitChoiceHandler(),
             ExploitChoiceHandler(),
             SoulbondPairChoiceHandler(),
             RingTemptationChoiceHandler(),

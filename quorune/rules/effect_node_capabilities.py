@@ -23,6 +23,7 @@ from .scheduled_turn_skip_shapes import scheduled_turn_skip_node_capabilities
 from .combat_removal_shapes import combat_removal_node_capabilities
 from .whole_hand_discard_shapes import unchosen_hand_discard_node_capabilities
 from .connive_capability_shapes import fixed_connive_node_capabilities
+from .recruit import recruit_node_capabilities
 from .endure_shapes import fixed_endure_node_capabilities
 from .earthbend_shapes import earthbend_node_capabilities
 from .suspect_shapes import suspect_node_capabilities
@@ -221,7 +222,7 @@ def _effect_node_resolvers():
         public_event_counter_set_node_capabilities,
         unchosen_hand_discard_node_capabilities,
         fixed_connive_node_capabilities, fixed_goad_node_capabilities, exploit_instruction_node_capabilities,
-        fixed_endure_node_capabilities,
+        fixed_endure_node_capabilities, recruit_node_capabilities,
         earthbend_node_capabilities,
         suspect_node_capabilities,
         fixed_blight_node_capabilities,

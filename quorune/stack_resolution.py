@@ -210,6 +210,7 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     from .creature_power_damage_model import uses_trample_bite
     from .rules.announced_x_damage_sets import SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD
     from .rules.secret_number_choices import OPERATION as PRIVATE_NUMBER_OPERATION
+    from .rules.recruit import OPERATION as RECRUIT_OPERATION
     from .rules.announced_permanent_reveal import OPERATION as ANNOUNCED_REVEAL_OPERATION
     from .rules.artifact_mana_tap_control import FIELD as ARTIFACT_MANA_TAP_CONTROL
     from .rules.discarded_card_exile import DISCARD_PLAY_VERSION
@@ -253,6 +254,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("This resolution requires server-issued optional draw choices")
         if LAND_PAYMENT_FIELD in effect or RETURN_TARGET_FIELD in effect:
             raise GameRuleError("A return and copy resolution requires a bound card program")
+        if effect["op"].casefold() == RECRUIT_OPERATION:
+            raise GameRuleError("Recruit requires its registered self-entry occurrence")
         if effect["op"] == PRIVATE_NUMBER_OPERATION:
             raise GameRuleError("Secret numbers require an exact registered spell instruction")
         if effect["op"] == ANNOUNCED_REVEAL_OPERATION:

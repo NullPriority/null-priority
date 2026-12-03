@@ -26,6 +26,7 @@ from ..counter_state import player_counter_snapshot
 from ..rules.name_stickers import choice_facts as name_sticker_choice_facts
 from ..model import StackItem
 from ..connive import connive_discard_characteristic_ids, bind_connive_instruction
+from ..rules.recruit import OPERATION as RECRUIT_OPERATION, bind_recruit_instruction
 from .endure import bind_endure_instruction
 from .mana_contribution_draw import bind_mana_contribution_draw
 from .mana_contribution_steps import complete_contribution_mana_choice
@@ -1058,11 +1059,11 @@ class SemanticChoiceCoordinationMixin:
             committed_discard_ids=(
                 tuple(event.object_incarnation for event in self._current_turn_history('card_discarded')
                       if event.actor == actor and event.object_incarnation)
-                if choice_effect.get('op') == 'connive' else ()
+                if choice_effect.get('op') in {'connive', RECRUIT_OPERATION} else ()
             ),
             defined_discard_characteristic_ids=(
                 connive_discard_characteristic_ids(self, actor, choice_effect)
-                if choice_effect.get('op') == 'connive' else ()
+                if choice_effect.get('op') in {'connive', RECRUIT_OPERATION} else ()
             ),
             resolution_condition_facts=self._semantic_choice_resolution_condition_facts(actor,choice_effect,stack_item),
             name_sticker_facts=name_sticker_choice_facts(self,stack_item,choice_effect),
@@ -1133,6 +1134,8 @@ class SemanticChoiceCoordinationMixin:
 
             effect = bind_graveyard_copy_choice(self, item, effect)
             effect = bind_gravestorm_instruction(self,item,effect)
+            if effect.get('op') == RECRUIT_OPERATION:
+                effect = bind_recruit_instruction(item, effect, self.semantics.get(item.semantic_key))
             effect = bind_connive_instruction(self, item, effect)
             effect = bind_endure_instruction(self, item, effect)
             from ..rules.granted_attack_attachment_counters import bind_attachment_count_counter_instruction

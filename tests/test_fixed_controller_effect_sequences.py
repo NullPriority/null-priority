@@ -44,6 +44,166 @@ from quorune.semantics import SemanticProgram
 SEQUENCE_CAPABILITY = "resolution.effect_sequence.fixed_controller"
 
 
+
+class FixedRecruitRuntimeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        directory = Path(cls.temporary.name)
+        generic = json.loads((Path(__file__).parent / "fixtures/bound-effect-program-cards.json").read_bytes())
+        names = {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}
+        cards = [row for row in generic["cards"] if row["name"] in names]
+        scout = next(row for row in cards if row["name"] == "Generic Bound Body")
+        cards.extend((
+            {**scout, "oracle_id": "00000000-0000-4000-8000-000000011701", "name": "Surveyor of the Reed Banks",
+             "oracle_text": "When Surveyor of the Reed Banks enters, recruit.", "keywords": []},
+            {**scout, "oracle_id": "00000000-0000-4000-8000-000000011702", "name": "Mire Salvager",
+             "oracle_text": "Dredge 1", "keywords": ["Dredge"]},
+        ))
+        fixture = directory / "recruit.json"
+        fixture.write_text(json.dumps({**generic, "cards": cards}), encoding="utf-8")
+        path = directory / "recruit.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic Recruit Deck", [DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def start(self, seed, *, selected_name=None, dredge=False, empty=False):
+        harness = FixedConniveRuntimeTests
+        session = harness.session(self, seed)
+        engine = session.engine
+        source = harness.add(self, engine, "Surveyor of the Reed Banks", zone="hand")
+        if empty:
+            for zone in ("hand", "library"):
+                player = engine.state.players["A"]
+                for object_id in tuple(player.zones[zone]):
+                    if object_id != source.object_id:
+                        player.zones[zone].remove(object_id)
+                        player.zones["exile"].append(object_id)
+                        engine.state.cards[object_id].zone = "exile"
+        selected = harness.add(self, engine, selected_name, zone="hand", ref="private-recruit-discard") if selected_name else None
+        if dredge:
+            selected = harness.add(self, engine, "Mire Salvager", zone="graveyard", ref="private-dredge-discard")
+        action = harness.ready(self, session, source, {"W": 1})
+        harness.checkpoint(self, session)
+        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        return session, selected, harness.resolve(self, session)
+
+    def assert_token_count(self, session, expected):
+        tokens = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(expected, len(tokens), "Recruit granted the wrong number of tokens")
+        if tokens:
+            token = tokens[0]
+            self.assertEqual(("A", "Human Soldier Token"), (token.controller, token.printed_name))
+            characteristics = session.engine._effective_card_data(token)
+            types, subtypes, _ = session.engine._type_parts(characteristics["type_line"])
+            self.assertIn("creature", types)
+            self.assertEqual({"human", "soldier"}, {value.casefold() for value in subtypes})
+            self.assertEqual({"W"}, set(characteristics["colors"]))
+            self.assertEqual(("1", "1"), (characteristics["power"], characteristics["toughness"]))
+
+    def test_recruit_commits_only_the_actor_private_nonland_and_replays(self):
+        for seed, name, expected in ((11701, "Generic Bound Body", 1), (11702, "Generic Bound Plains", 0)):
+            with self.subTest(card_type=name):
+                session, selected, decision = self.start(seed, selected_name=name)
+                self.assertEqual(("semantic.choice", ["A"]), (decision.kind, list(decision.actors)))
+                legal = session.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+                self.assertIn(selected.ref, legal["legal_refs"])
+                for seat in "BCD":
+                    self.assertNotIn(selected.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
+                self.assertFalse(session.act("pilot:B", {"action_id": "choose", "cards": [selected.ref]}).ok)
+                self.assert_token_count(session, 0)
+                session = FixedConniveRuntimeTests.replay(self, session, load=True)
+                result = session.act("pilot:A", {"action_id": "choose", "cards": [selected.ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("graveyard", session.state.cards[selected.object_id].zone)
+                self.assert_token_count(session, expected)
+                FixedConniveRuntimeTests.replay(self, session)
+
+    def test_recruit_resumes_replaced_draw_and_still_requires_committed_discard(self):
+        session, selected, decision = self.start(11703, dredge=True)
+        self.assertEqual("draw.replacement", decision.kind)
+        replay = FixedConniveRuntimeTests.replay
+        session = replay(self, session, load=True)
+        options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        action = {"action_id": "choose", "choice": next(option["id"] for option in options if "Dredge" in option["label"])}
+        result = session.act("pilot:A", action)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("semantic.choice", session.state.pending_decision.kind)
+        result = session.act("pilot:A", {"action_id": "choose", "cards": [selected.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", session.state.cards[selected.object_id].zone)
+        self.assert_token_count(session, 1)
+        replay(self, session)
+
+    def test_recruit_empty_or_undefined_discard_cannot_create_a_token(self):
+        session, _, decision = self.start(11704, empty=True)
+        self.assertTrue(decision is None or decision.kind != "semantic.choice")
+        self.assert_token_count(session, 0)
+        FixedConniveRuntimeTests.replay(self, session)
+
+        session, selected, _ = self.start(11705, selected_name="Generic Bound Body")
+        with patch("quorune.semantic_choices.engine_coordination.connive_discard_characteristic_ids", return_value=()):
+            result = session.act("pilot:A", {"action_id": "choose", "cards": [selected.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", session.state.cards[selected.object_id].zone)
+        self.assert_token_count(session, 0)
+
+    def test_recruit_requires_complete_entry_shape_and_trusted_authority(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.recruit import CAPABILITY, COMPILED_EFFECT, MECHANIC, recruit_node_capabilities
+        from quorune.stack_resolution import arbiter_resolution_effects
+        from quorune.errors import GameRuleError
+
+        row = self.db.lookup("Surveyor of the Reed Banks")
+        raw = json.loads((Path(__file__).parents[1] / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [capability for capability in raw["capabilities"] if capability["id"] != CAPABILITY]
+        raw["aggregates"] = [aggregate for aggregate in raw["aggregates"] if CAPABILITY not in aggregate["capabilities"]]
+        unavailable = CapabilityRegistry(raw)
+        compile_row = lambda record, registry: compile_oracle_card(
+            record, capability_registry=registry, capability_profile="commander_review",
+        )
+        exact = compile_row(row, self.registry)
+        self.assertEqual("exact", exact.status, exact.to_dict())
+        self.assertNotEqual("exact", compile_row(row, unavailable).status)
+        for text in ("When this creature dies, recruit.", "When this creature enters, you may recruit.",
+                     "When this creature enters, recruit. Then draw a card."):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_row(replace(row, oracle_text=text), self.registry).status)
+        for effect in ({**COMPILED_EFFECT, "version": True}, {**COMPILED_EFFECT, "_recruit_stage": "token"}):
+            self.assertEqual((), recruit_node_capabilities(effects=(effect,), target_schema=None, mechanic_ids=(MECHANIC,)))
+        granted_closure = self.registry.closure((CAPABILITY,), profile="commander_review").to_dict()
+        forged = SemanticProgram(key="forged-recruit", label="Wrong event", effects=[dict(COMPILED_EFFECT)],
+                                 coverage=[MECHANIC], capability_dependencies=[CAPABILITY],
+                                 capability_closure=granted_closure)
+        binding = bind_semantic_program_runtime(forged, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(any(code.startswith("runtime_recruit:invalid:") for code in binding["blockers"]))
+        with self.assertRaises(GameRuleError):
+            arbiter_resolution_effects([dict(COMPILED_EFFECT)])
+        with self.assertRaises(GameRuleError):
+            arbiter_resolution_effects([{"op": "optional", "effects": [dict(COMPILED_EFFECT)]}])
+
+    def test_recruit_committed_discard_witness_kills_missing_token_mutation(self):
+        from quorune.semantic_choices.recruit import _automatic
+        session, selected, _ = self.start(11706, selected_name="Generic Bound Body")
+        with patch("quorune.semantic_choices.recruit._earned_token",
+                   side_effect=lambda effect, context: _automatic(effect, "Omit reward mutation")):
+            result = session.act("pilot:A", {"action_id": "choose", "cards": [selected.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", session.state.cards[selected.object_id].zone)
+        with self.assertRaisesRegex(AssertionError, "wrong number of tokens"):
+            self.assert_token_count(session, 1)
+
+
 class FixedConniveRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -11029,7 +11029,7 @@
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "Verify the exact resolving-owned-zone and cycling source on the established pinned catalog transition.",
+      "non_harvest_reason": "Verify source-owned zone, combat-band, cycling and Recruit behavior across the established pinned catalog transition.",
       "catalog_snapshot_change": {
         "base": {
           "oracle_source_sha256": "9d44ab29ff15a239d48f190ec59adb8046049d9a18e8010b793a96361749295d",

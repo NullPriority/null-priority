@@ -1241,6 +1241,7 @@ def capability_dependencies_for_node(
 
 def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
     from .special_node_shapes import special_node_covered_mechanics
+    from .recruit import CAPABILITY as recruit_capability, MECHANIC as recruit_mechanic
     from .target_library_shuffle import shuffle_covered_mechanics
     from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_CAPABILITY, DAMAGE_DEATH_EXILE_MECHANIC
     from ..resolution_conditions import CAST_FACT_CONDITION_MECHANICS
@@ -1252,6 +1253,7 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
 
     mapping = {
         DAMAGE_DEATH_EXILE_CAPABILITY: DAMAGE_DEATH_EXILE_MECHANIC,
+        recruit_capability: recruit_mechanic,
         DEATH_LAND_EXILE_CAPABILITY: DEATH_LAND_EXILE_MECHANIC,
         DESTRUCTION_RESULT_CAPABILITY: DESTRUCTION_RESULT_MECHANIC,
         PUBLIC_EXILE_RESULT_CAPABILITY: PUBLIC_EXILE_RESULT_MECHANIC,

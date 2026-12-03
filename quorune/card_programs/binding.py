@@ -234,6 +234,11 @@ def bind_semantic_program_runtime(
     component_identities: list[dict[str, Any]] = []
     required, blockers = _semantic_program_requirements(program)
     _add_program_specific_dependencies(program, required, blockers)
+    from ..rules.recruit import recruit_program_dependencies
+    try:
+        required.update(recruit_program_dependencies(program))
+    except ValueError as exc:
+        blockers.add(f"runtime_recruit:invalid:{exc}")
     unregistered_operations: set[str] = set()
     for effect in program.effects:
         operation = str(effect.get("op") or "")

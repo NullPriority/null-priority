@@ -194,6 +194,10 @@ def _unconditional_entry_mill_or_discard(body):
 
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+    if event_phrase == "enters" and body.strip().casefold() == "recruit.":
+        from ..rules.recruit import COMPILED_EFFECT, MECHANIC, TEMPLATE
+
+        return TEMPLATE, (COMPILED_EFFECT,), None, (MECHANIC,), None
     if event_phrase == "dies" and re.fullmatch(
         r"you may pay any amount of \{r\}\. when you do, it deals that much damage to any target\.",
         " ".join(body.casefold().split()),

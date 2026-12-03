@@ -14,6 +14,7 @@ from ..rules.earthbend_shapes import is_closed_earthbend_program
 from ..rules.suspect_shapes import is_closed_permanent_designation_program
 from ..rules.combat_removal_shapes import is_closed_combat_removal_program
 from ..rules.connive_capability_shapes import is_closed_fixed_connive_program
+from ..rules.recruit import is_closed_recruit_program
 from ..rules.endure_shapes import is_closed_fixed_endure_program
 from ..rules.blight_shapes import is_closed_fixed_blight_program
 from ..rules.goad_capability_shapes import is_closed_fixed_goad_program
@@ -251,7 +252,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_private_land_hand_program,
         is_closed_type_return_program,
         is_closed_fixed_extra_turn_program, is_closed_fixed_connive_program, is_closed_fixed_goad_program,
-        is_closed_scheduled_turn_skip_program,
+        is_closed_scheduled_turn_skip_program, is_closed_recruit_program,
         is_closed_earthbend_program,
         is_closed_permanent_designation_program,
         is_closed_combat_removal_program,
