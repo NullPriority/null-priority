@@ -6,16 +6,19 @@ from ..rules.opponent_spell_or_permanent_return import (
     COPY_RETURN_FIELD,
     ENTRY_FIELD,
     FIELD,
+    MIXED_ORDINAL_FIELD,
     OPPOSING_SPELL_FIELD,
     OWNER_HAND_RETURN_FIELDS,
     SPELL_FIELD,
+    mixed_ordinal_effect,
+    mixed_ordinal_program_dependencies,
     opponent_spell_or_permanent_return_runtime_dependencies,
 )
 from ..zone_transition_model import ZoneTransitionKind
 from .linked_zone_movement import commit_resolved_zone_movement
 
 
-def _target_card(host, ref, actor, *, opponent_only, spell_only=False, stack_only=False):
+def _target_card(host, ref, actor, *, opponent_only, spell_only=False, stack_only=False, nonland_only=False):
     target_item = next((item for item in host.state.stack if item.ref == ref), None)
     if target_item is not None:
         card = host.state.cards.get(target_item.card_object_id)
@@ -29,9 +32,43 @@ def _target_card(host, ref, actor, *, opponent_only, spell_only=False, stack_onl
         raise GameRuleError("Copy and return needs the original live stack object")
     card = host._resolve_object(actor, ref, zones={"battlefield"})
     types, _, _ = host._type_parts(host._effective_card_data(card).get("type_line", ""))
+    if nonland_only and "land" in types:
+        raise GameRuleError("Mixed ordinal movement requires a nonland battlefield permanent")
     if card.ref != ref or card.phased_out or opponent_only and (card.controller == actor or "land" in types):
         raise GameRuleError("Owner-hand battlefield movement needs its current opposing nonland permanent")
     return card
+
+
+def apply_mixed_ordinal_owner_move(host, effect, *, actor, reason):
+    expected = mixed_ordinal_effect()
+    ref = effect.get("card")
+    resolved = {key: value for key, value in effect.items()
+                if key not in {"reason", "_runtime_source", "_replacement_selections"}}
+    if (
+        type(ref) is not str
+        or type(resolved.get(MIXED_ORDINAL_FIELD)) is not int
+        or type(resolved.get("position")) is not int
+        or resolved != {**expected, "card": ref}
+    ):
+        raise GameRuleError("Mixed ordinal movement requires its closed move fields")
+    try:
+        source = ResolutionEffectSource.from_effect(effect)
+        item = next((candidate for candidate in host.state.stack if candidate.ref == source.stack_ref), None)
+        if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
+                or item.context.get("currently_resolving") is not True
+                or item.context.get("targets_revalidated") is not True
+                or ref == source.stack_ref or tuple(item.targets) != (ref,)):
+            raise ValueError("Mixed ordinal movement lost its original revalidated target")
+        program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+        required = mixed_ordinal_program_dependencies(program) if program else ()
+        if (not required or not host.semantic_program_is_current_trusted(program)
+                or not set(required).issubset(program.capability_dependencies)):
+            raise ValueError("Mixed ordinal movement lost its original trusted spell program")
+    except (KeyError, TypeError, ValueError, ContinuousEffectStateError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    card = _target_card(host, ref, actor, opponent_only=False, nonland_only=True)
+    return commit_resolved_zone_movement(host, card, effect, destination="library", reason=reason,
+                                        transition_kind=ZoneTransitionKind.ORDINARY)
 
 
 def apply_opponent_spell_or_permanent_return(host, effect, *, actor, reason):

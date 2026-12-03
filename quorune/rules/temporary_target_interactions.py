@@ -46,6 +46,54 @@ def chosen_color_target_grant_effect(*, player="$controller", card="$target.0"):
     }
 
 
+CHOSEN_CARD_TYPE_PROTECTION_CAPABILITY = "continuous.resolution.chosen_card_type_target_protection"
+CHOSEN_CARD_TYPE_PROTECTION_FIELD = "chosen_card_type_target_protection_version"
+
+
+def chosen_card_type_target_protection_effect(*, player="$controller", card="$target.0"):
+    from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, ability_fragment_to_dict
+    from ..type_subtype_vocabulary import CARD_TYPES
+
+    return {
+        "op": "choose_option", CHOSEN_CARD_TYPE_PROTECTION_FIELD: 1, "player": player,
+        "prompt": "Choose a card type for protection.",
+        "options": [{"id": card_type, "label": card_type.title()} for card_type in CARD_TYPES],
+        "then_by_choice": {
+            card_type: [{
+                "op": "grant_keyword_until_end_of_turn", "card": card, "keyword": "Protection",
+                "ability_fragment": ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.CARD_TYPE, card_type)),
+            }]
+            for card_type in CARD_TYPES
+        },
+    }
+
+
+def chosen_card_type_protection_target_result(value, *, stack, actor, controller, choices, selected, query):
+    from ..replacement.immutable import FrozenMap
+    from ..type_subtype_vocabulary import CARD_TYPES
+
+    if (stack is None or stack.controller != actor or actor != controller or actor not in query.active_seats
+            or stack.kind not in {"activated_ability", "activated_ability_copy"}
+            or len(stack.targets) != 1 or type(stack.targets[0]) is not str):
+        raise ValueError("The card type choice lost its original resolving activation or target")
+    target, = stack.targets
+    expected = chosen_card_type_target_protection_effect(player=actor, card=target)
+    if (type(value.get(CHOSEN_CARD_TYPE_PROTECTION_FIELD)) is not int or choices != set(CARD_TYPES)
+            or selected not in CARD_TYPES or FrozenMap(value) != FrozenMap(expected)):
+        raise ValueError("Choose one canonical card type for the original creature")
+    snapshot = stack.target_snapshots.get(target)
+    if (not isinstance(snapshot, Mapping) or type(snapshot.get("object_id")) is not str
+            or not snapshot["object_id"] or type(snapshot.get("zone_change_counter")) is not int
+            or snapshot["zone_change_counter"] < 0):
+        raise ValueError("The card type choice requires its original target incarnation")
+    row = query.object(target, zones=("battlefield",))
+    identity = f"{snapshot['object_id']}@{snapshot['zone_change_counter']}"
+    if (row is None or row.phased_out or row.logical_object_id != identity
+            or row.controller != actor or "creature" not in row.types):
+        return ()
+    return tuple(expected["then_by_choice"][selected])
+
+
 LAND_COUNT_SIGN_FIELD = "chosen_land_count_modifier_version"
 LAND_COUNT_SIGN_MECHANIC = "chosen-land-count-target-modifier"
 LAND_COUNT_SIGN_CAPABILITY = "continuous.resolution.chosen_land_count_target_modifier"

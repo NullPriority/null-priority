@@ -45,6 +45,7 @@ from ..rules.prevention_component_shapes import (
 
 _QUANTITY_HANDLER_ID = "replacement.damage.quantity.v1"
 _QUANTITY_V2_HANDLER_ID = "replacement.damage.quantity.v2"
+_RED_OR_ARTIFACT_BONUS_HANDLER_ID = "replacement.damage.red-or-artifact-bonus.v1"
 _FIXED_PREVENTION_HANDLER_ID = "prevention.damage.fixed.v1"
 _UNTAPPED_PREVENTION_HANDLER_ID = "prevention.damage.fixed.untapped.v3"
 _ALL_PREVENTION_HANDLER_ID = "prevention.damage.all.v1"
@@ -434,6 +435,44 @@ class DamageQuantityReplacementHandler:
         context: DamageReplacementSourceContext,
     ) -> tuple[ReplacementEffect, ...]:
         return (self.replacement_effect(descriptor, context),)
+
+
+def red_or_artifact_damage_bonus_descriptor():
+    return {
+        "handler_id": _RED_OR_ARTIFACT_BONUS_HANDLER_ID,
+        "schema_version": 1,
+        "event": "damage",
+        "condition": {
+            "source_controller_relation": "source_controller",
+            "target_controller_relation": "opponent",
+            "target_kinds": ["player", "permanent"],
+            "source_types_all": [],
+            "target_types_all": [],
+            "combat": None,
+        },
+        "modification": {"multiplier": 1, "additional": 1},
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class RedOrArtifactDamageBonusHandler(DamageQuantityReplacementHandler):
+    handler_id: str = _RED_OR_ARTIFACT_BONUS_HANDLER_ID
+
+    def validate(self, descriptor):
+        from ..replacement.immutable import FrozenMap
+
+        if (FrozenMap(descriptor) != FrozenMap(red_or_artifact_damage_bonus_descriptor())
+                or type(descriptor["schema_version"]) is not int
+                or type(descriptor["modification"]["multiplier"]) is not int
+                or type(descriptor["modification"]["additional"]) is not int):
+            raise SemanticNodeError("The red-or-artifact damage bonus requires its exact source and recipient scope")
+        return DamageQuantityReplacementHandler.validate(self, descriptor)
+
+    def replacement_effect(self, descriptor, context):
+        from ..replacement.applicability import DAMAGE_SOURCE_RED_OR_ARTIFACT_FIELD
+
+        effect = DamageQuantityReplacementHandler.replacement_effect(self, descriptor, context)
+        return replace(effect, conditions={**effect.conditions, DAMAGE_SOURCE_RED_OR_ARTIFACT_FIELD: {"eq": True}})
 
 
 @dataclass(frozen=True, slots=True)
@@ -1084,6 +1123,7 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
         (
             DamageQuantityReplacementHandler(),
             DamageQuantityReplacementV2Handler(),
+            RedOrArtifactDamageBonusHandler(),
             LinkedPlayerDamageQuantityHandler(),
             FixedDamagePreventionHandler(),
             FixedDamagePreventionV2Handler(),

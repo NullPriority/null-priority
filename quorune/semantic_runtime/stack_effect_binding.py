@@ -88,7 +88,40 @@ def _prepare_available_optional_effect(host, item, raw_effect, effect):
         raise SemanticNodeError(str(exc)) from exc
 
 
-def _is_zero_declared_result(effect, raw_effect, item):
+def _is_zero_cast_mana_value_haste(host, effect, raw_effect, item):
+    from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD
+
+    if (effect.get("op") != "create_token" or type(effect.get("quantity")) is not int or effect["quantity"] != 0
+            or raw_effect.get(CREATED_TOKEN_HASTE_FIELD) != 1):
+        return False
+    from ..cast_event_amounts import committed_cast_mana_value_facts
+    from ..compiler.scalar_effect_amounts import _CONTROLLER_NONCREATURE_CAST, is_scoped_cast_mana_value_haste_amount
+    from ..replacement.immutable import FrozenMap
+    from ..rules.token_creation_capability_shapes import created_token_haste_closure
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or (program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(_CONTROLLER_NONCREATURE_CAST)
+            or program.handlers or program.target_schema is not None or program.cost_schema is not None
+            or program.trigger_limit is not None or item.context.get("currently_resolving") is not True
+            or len(program.effects) != 1 or raw_effect != program.effects[0]
+            or type(program.provenance.get("face_id")) is not str
+            or not is_scoped_cast_mana_value_haste_amount(
+                raw_effect.get("quantity"), face_id=program.provenance["face_id"],
+            )
+            or CREATED_TOKEN_COMBAT_ATTACK_FIELD in raw_effect
+            or effect.get("controller") != item.controller):
+        return False
+    try:
+        created_token_haste_closure({**raw_effect, "quantity": 1})
+        return committed_cast_mana_value_facts(item)["mana_value"] == 0
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+def _is_zero_declared_result(host, effect, raw_effect, item):
     from ..entry_x_amount_model import is_zero_entry_x_token_batch
     from ..rules.source_counter_attacking_tokens import uses_source_counter_attacking_tokens
 
@@ -96,6 +129,8 @@ def _is_zero_declared_result(effect, raw_effect, item):
             and type(effect.get("quantity")) is int and effect["quantity"] == 0):
         return True
     if is_zero_announced_x_player_round(raw_effect, effect) or is_zero_entry_x_token_batch(raw_effect, effect):
+        return True
+    if _is_zero_cast_mana_value_haste(host, effect, raw_effect, item):
         return True
     if type(effect.get("amount")) is not int or effect["amount"] != 0:
         return False
@@ -292,7 +327,7 @@ def _finalize_stack_resolution_effect(host, item, scoped_item, raw_effect, effec
             from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND
             if amount.get("kind") == PUBLIC_QUERY_AMOUNT_KIND:
                 return None
-    if _is_zero_declared_result(effect, raw_effect, scoped_item):
+    if _is_zero_declared_result(host, effect, raw_effect, scoped_item):
         return None
     if _bound_recipient_has_left(host, item, raw_effect, effect):
         return None

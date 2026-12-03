@@ -916,6 +916,7 @@ class WardPaymentChoiceHandler:
     capability_dependencies: tuple[str, ...] = (
         "trigger.keyword.ward.fixed_generic",
         "trigger.keyword.ward.fixed_nonmana",
+        "trigger.keyword.ward.fixed_mana_and_life",
     )
     continuation_fields: tuple[str, ...] = (
         "player",
@@ -1013,8 +1014,15 @@ class WardPaymentChoiceHandler:
                 legal_values=(True, False) if payable else (False,),
             )
             continuation["_requirements"] = requirements
-            public.update({"cost": requirements, "payable": payable})
             prompt = "Pay the Ward mana cost to prevent the stack item from being countered."
+            if spec.life_payment is not None:
+                amount = spec.life_payment
+                payable = payable and context.query.player_life_for_payment(context.actor) >= amount
+                choice = ScalarChoice(field_name="pay", legal_values=(True, False) if payable else (False,))
+                continuation["_life_payment"] = amount
+                public["life_payment"] = amount
+                prompt = f"Pay {{{spec.generic_cost}}} and {amount} life to prevent the stack item from being countered."
+            public.update({"cost": requirements, "payable": payable})
         elif spec.life_payment is not None:
             payable = (
                 context.query.player_life_for_payment(context.actor)
@@ -1147,6 +1155,15 @@ class WardPaymentChoiceHandler:
             pay = _payment_choice(response)
             if pay and not query.cost_is_affordable(actor, requirements):
                 raise SemanticChoiceError("The Ward mana cost is no longer payable")
+            life_intents = ()
+            if spec.life_payment is not None:
+                amount = effect.get("_life_payment")
+                if (requirements != _requirements({"GENERIC": spec.generic_cost})
+                        or type(amount) is not int or amount != spec.life_payment):
+                    raise SemanticChoiceError("The complete Ward cost changed")
+                if pay and query.player_life_for_payment(actor) < amount:
+                    raise SemanticChoiceError("The Ward life cost is no longer payable")
+                life_intents = (PayLifeIntent(actor=actor, player=actor, amount=amount, reason=label),)
             if pay:
                 return SemanticChoiceCompletion(
                     intents=(
@@ -1161,6 +1178,7 @@ class WardPaymentChoiceHandler:
                                 {"cost": requirements, "stack": target}
                             ),
                         ),
+                        *life_intents,
                     )
                 )
             return self._counter_completion(

@@ -315,9 +315,12 @@ def fixed_owner_zone_move_node_capabilities(
         return ()
     effect = effects[0]
     from .opponent_spell_or_permanent_return import (
-        ENTRY_FIELD, FIELD, OPPOSING_SPELL_FIELD, SPELL_FIELD, opponent_spell_or_permanent_return_capabilities,
+        ENTRY_FIELD, FIELD, MIXED_ORDINAL_FIELD, OPPOSING_SPELL_FIELD, SPELL_FIELD,
+        mixed_ordinal_capabilities, opponent_spell_or_permanent_return_capabilities,
     )
 
+    if MIXED_ORDINAL_FIELD in effect:
+        return mixed_ordinal_capabilities(effect, target_schema)
     if {FIELD, ENTRY_FIELD, SPELL_FIELD, OPPOSING_SPELL_FIELD}.intersection(effect):
         return opponent_spell_or_permanent_return_capabilities(effect, target_schema)
     if target_schema == owned_permanent_library_bottom_target_schema():

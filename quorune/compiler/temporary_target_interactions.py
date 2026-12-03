@@ -16,6 +16,7 @@ from ..ability_fragments import (
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..rules.temporary_target_interactions import (
     TEMPORARY_TARGET_INTERACTION_CAPABILITY, CHOSEN_COLOR_TARGET_GRANT_MECHANIC,
+    CHOSEN_CARD_TYPE_PROTECTION_FIELD, chosen_card_type_target_protection_effect,
     LAND_COUNT_SIGN_MECHANIC, TargetConditionSpec, chosen_color_target_grant_effect, land_count_sign_effect,
 )
 from ..rules.temporary_declaration_restrictions import (
@@ -164,6 +165,22 @@ def _chosen_color_target_grants_template(text):
         _target_schema=target.to_target_schema(),
         _mechanics=(TEMPORARY_TARGET_INTERACTION_MECHANIC, CHOSEN_COLOR_TARGET_GRANT_MECHANIC,
                     "cr-115-targets", "cr-611-continuous-effects", "cr-509-declare-blockers-step"),
+    )
+
+
+def _chosen_card_type_protection_template(text: str) -> TemporaryTargetInteractionTemplate | None:
+    subject = r"Another target creature you control gains protection from "
+    duration = r" until end of turn[.]?"
+    printed_choice = subject + r"(?:a|the) card type of your choice" + duration
+    preceding_choice = r"Choose a card type[.] " + subject + r"that type" + duration
+    if re.fullmatch(printed_choice, text, re.I) is None and re.fullmatch(preceding_choice, text, re.I) is None:
+        return None
+    target = direct_permanent_target_spec("another target creature you control")
+    return TemporaryTargetInteractionTemplate(
+        _effects=(chosen_card_type_target_protection_effect(),),
+        _target_schema=target.to_target_schema(),
+        _mechanics=(TEMPORARY_TARGET_INTERACTION_MECHANIC,
+                    "cr-115-targets", "cr-611-continuous-effects", "protection"),
     )
 
 
@@ -514,6 +531,7 @@ def temporary_target_interaction_effect_template(
     for parser in (
         _fixed_protection_template,
         _chosen_color_target_grants_template,
+        _chosen_card_type_protection_template,
         _land_count_sign_template,
         _chosen_protection_template,
         _chosen_keyword_template,
@@ -541,7 +559,8 @@ def restrict_temporary_interaction_context(
     nodes: list[OracleNode],
     residuals: list[OracleResidual],
 ) -> list[OracleNode]:
-    """Require an independently represented X price for a temporary result."""
+    """Require the represented activation price or spell-bound X for marked temporary results."""
+    from .activated_costs import plain_tap_activation_price_is_closed
     from ..rules.announced_subtype_sacrifice import is_announced_subtype_cost_schema
 
     mana_cost = record.mana_cost
@@ -553,6 +572,16 @@ def restrict_temporary_interaction_context(
         )
     result = []
     for node in nodes:
+        if any(CHOSEN_CARD_TYPE_PROTECTION_FIELD in effect for effect in node.effects) and (
+            (node.kind, node.active_zone) != ("activated_ability", "battlefield")
+            or not plain_tap_activation_price_is_closed(node.cost)
+        ):
+            residual = append_residual(
+                residuals, kind="dependency_contract", text=node.text, span=node.span,
+                reason="Chosen card-type protection requires its tap-only battlefield activation",
+                blockers=("unsupported chosen card-type protection price or source",),
+            )
+            node = replace(node, lowerable=False, exact=False, residual_ids=(*node.residual_ids, residual))
         if TEMPORARY_TARGET_INTERACTION_MECHANIC in node.mechanics and _uses_cost_x(node.effects) and (
             (node.kind != "spell_ability" or "{X}" not in mana_cost.upper())
             and not (node.kind == "activated_ability" and is_announced_subtype_cost_schema(node.cost))

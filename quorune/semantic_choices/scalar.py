@@ -35,7 +35,10 @@ from ..semantic_runtime.intents import (
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from ..rules.opponent_graveyard_trigger_return import FIELD as OPPONENT_GRAVEYARD_RETURN_FIELD, is_opponent_graveyard_return
 from .opponent_graveyard_trigger_return import SNAPSHOT_FIELD as OPPONENT_GRAVEYARD_RETURN_SNAPSHOT
-from ..rules.temporary_target_interactions import LAND_COUNT_SIGN_FIELD, land_count_signed_target_result
+from ..rules.temporary_target_interactions import (
+    CHOSEN_CARD_TYPE_PROTECTION_FIELD, LAND_COUNT_SIGN_FIELD,
+    chosen_card_type_protection_target_result, land_count_signed_target_result,
+)
 from ..rules.permanent_resolution_choices import (
     TYPE_DESTRUCTION_FIELD, TYPE_DESTRUCTION_TYPES, permanent_type_destruction_result,
 )
@@ -578,6 +581,7 @@ class ChooseOptionHandler:
         "_energy_price",
         "source",
         "target",
+        CHOSEN_CARD_TYPE_PROTECTION_FIELD,
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -831,11 +835,14 @@ class ChooseOptionHandler:
             if row is None or row.phased_out or row.logical_object_id != identity:
                 selected_effects = ()
 
-        if LAND_COUNT_SIGN_FIELD in continuation.effect:
+        if CHOSEN_CARD_TYPE_PROTECTION_FIELD in continuation.effect or LAND_COUNT_SIGN_FIELD in continuation.effect:
+            resolve_target = (chosen_card_type_protection_target_result
+                              if CHOSEN_CARD_TYPE_PROTECTION_FIELD in continuation.effect
+                              else land_count_signed_target_result)
             value = {key: item for key, item in continuation.effect.items()
                      if key not in {"_choice_actor", "_source_ref", "_legal_values", "_stack_label"}}
             try:
-                selected_effects = land_count_signed_target_result(
+                selected_effects = resolve_target(
                     value, stack=query.stack_object(continuation.stack_ref), actor=actor,
                     controller=continuation.semantic_frame.controller, choices=legal_values,
                     selected=choice, query=query,

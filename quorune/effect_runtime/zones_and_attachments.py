@@ -91,8 +91,12 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
         from .cast_spell_suspend import apply_cast_spell_suspend
 
         return apply_cast_spell_suspend(host, effect, actor=actor, reason=reason)
-    from ..rules.opponent_spell_or_permanent_return import OWNER_HAND_RETURN_FIELDS
+    from ..rules.opponent_spell_or_permanent_return import MIXED_ORDINAL_FIELD, OWNER_HAND_RETURN_FIELDS
 
+    if op == "move" and MIXED_ORDINAL_FIELD in effect:
+        from .opponent_spell_or_permanent_return import apply_mixed_ordinal_owner_move
+
+        return apply_mixed_ordinal_owner_move(host, effect, actor=actor, reason=reason)
     if op == "move" and OWNER_HAND_RETURN_FIELDS.intersection(effect):
         from .opponent_spell_or_permanent_return import apply_opponent_spell_or_permanent_return
 

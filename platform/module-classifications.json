@@ -28964,6 +28964,20 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/rules/controller_end_step_hand_refill.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/rules/controller_graveyard_mana_targets.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
@@ -34535,6 +34549,20 @@
     },
     {
       "file": "quorune/rules/opponent_draw_result.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
+      "file": "quorune/rules/opponent_end_step_zero_life_counter.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
       "allowed_dependency_layers": [
@@ -52047,5 +52075,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "720f2637b85846c09ad9afb897e885b421ddcfcb99461e0ec1c64cd295bfb17e"
+  "fingerprint": "eeff0a006cb74c2bf8a2932539b8b8b97d2fed69aebb2a04c6cde7cac5c832ec"
 }

@@ -12,6 +12,7 @@ from .model import (
 )
 from .damage_redirection import DAMAGE_RECIPIENT_TYPES_FIELD
 
+DAMAGE_SOURCE_RED_OR_ARTIFACT_FIELD = "damage_source_red_or_artifact_v1"
 COUNTER_RECIPIENT_TYPES_FIELD = "counter_recipient_types_v1"
 _RECIPIENT_TYPE_EVENTS = {COUNTER_RECIPIENT_TYPES_FIELD: "counter.place", DAMAGE_RECIPIENT_TYPES_FIELD: "damage"}
 
@@ -40,6 +41,17 @@ def canonical_effects(
 
 
 def event_field(event: ReplaceableEvent, field_name: str) -> Any:
+    if field_name == DAMAGE_SOURCE_RED_OR_ARTIFACT_FIELD:
+        if event.kind != "damage":
+            return False
+        colors = event.payload.get("source_colors")
+        types = event.payload.get("source_types")
+        return (
+            isinstance(colors, (list, tuple))
+            and isinstance(types, (list, tuple))
+            and all(type(value) is str for value in (*colors, *types))
+            and ("R" in colors or "artifact" in types)
+        )
     if field_name == 'zone_object_qualifications_v1':
         from ..zone_object_qualifications import zone_object_qualifications_v1
         try:return zone_object_qualifications_v1(event)

@@ -230,6 +230,18 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
             from .created_token_cleanup_shapes import created_token_cleanup_closure
 
             return created_token_cleanup_closure(value)[0]
+        if (value.get("op") == "create_token" and type(value.get(CREATED_TOKEN_HASTE_FIELD)) is int
+                and value[CREATED_TOKEN_HASTE_FIELD] == 1 and isinstance(value.get("quantity"), Mapping)):
+            from ..cast_event_amounts import CAST_MANA_VALUE_MECHANIC
+            from ..compiler.scalar_effect_amounts import is_scoped_cast_mana_value_haste_amount
+            from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
+            from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
+
+            if (CREATED_TOKEN_COMBAT_ATTACK_FIELD not in value
+                    and {CAST_MANA_VALUE_MECHANIC, SCALAR_AMOUNT_MECHANIC} <= set(mechanics)
+                    and is_scoped_cast_mana_value_haste_amount(value["quantity"])):
+                # Check the fixed definition separately from the committed cast quantity.
+                return created_token_haste_closure({**value, "quantity": 1})[0]
         return created_token_haste_closure(value)[0]
     if isinstance(value, Mapping) and value.get('op')=='choose_option':
         from .fixed_token_choices import fixed_token_choice_payload_dependencies

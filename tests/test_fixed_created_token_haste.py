@@ -288,3 +288,160 @@ class FixedCreatedTokenHasteTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 record, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
+
+
+class CastManaValueCreatedHasteTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Trial Ring Announcer"
+    positive_spell = "Trial Cairn"
+    zero_spell = "Trial Pebble"
+    creature_spell = "Trial Runner"
+    counter_spell = "Pause the Signal"
+    source_rules = (
+        "Whenever you cast a noncreature spell, create X 2/3 blue Drake Illusion creature tokens, "
+        "where X is that spell's mana value. They gain haste until end of turn."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+
+        cls.temporary = TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        path = Path(cls.temporary.name)
+        rows = []
+        for position, (name, types, cost, value, text) in enumerate((
+            ("Trial Envoy", "Legendary Creature — Scout", "", 0, ""),
+            ("Trial Valley", "Basic Land — Plains", "", 0, ""),
+            (cls.source_name, "Enchantment", "{0}", 0, cls.source_rules),
+            (cls.positive_spell, "Artifact", "{2}", 2, ""),
+            (cls.zero_spell, "Artifact", "{0}", 0, ""),
+            (cls.creature_spell, "Creature — Scout", "{2}", 2, ""),
+            (cls.counter_spell, "Instant", "{0}", 0, "Counter target spell."),
+        ), 1):
+            card = {
+                "oracle_id": f"c2215b4c-c885-409d-8f0e-f11d466a{position:04d}", "name": name,
+                "type_line": types, "oracle_text": text or None, "mana_cost": cost,
+                "cmc": value, "colors": [], "color_identity": [], "keywords": [], "layout": "normal",
+                "legalities": {"commander": "legal"},
+            }
+            if "Creature" in types:
+                card.update(power="1", toughness="3")
+            if "Land" in types:
+                card["produced_mana"] = ["W"]
+            rows.append(card)
+        definition = path / "original-cast-value-haste.json"
+        definition.write_text(json.dumps({"schema_version": 1, "cards": rows, "rulings": []}), encoding="utf-8")
+        database = path / "original-cast-value-haste.sqlite3"
+        build_fixture_database(definition, database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Trial Envoy"
+        cls.deck = DeckDefinition("Original cast value token results", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Trial Valley", 30),
+        ], [commander])
+
+    def _cast_scene(self, spell_name, *, actor="A", matching_cast=True):
+        game = self.session(91921107)
+        engine = game.engine
+        observer = self.add(engine, self.source_name, ref="announcer")
+        spell = self.add(engine, spell_name, seat=actor, zone="hand", ref="trial-spell")
+        counter = self.add(engine, self.counter_spell, seat="B", zone="hand", ref="trial-counter")
+        engine.create_token("A", name="Existing Drake Illusion", characteristics={
+            "type_line": "Token Creature — Drake Illusion", "power": "2", "toughness": "3", "colors": ["U"],
+        })
+        prior, = (card.object_id for card in game.state.cards.values() if card.is_token)
+        game.state.config.semantic_policy = "trusted_only"
+        self.assert_closed(game, observer)
+        self.assert_closed(game, counter)
+        self.prepare(game, actor=actor, active=actor, mana={"C": 2})
+        self.checkpoint(game)
+        self.cast_for(game, actor, spell)
+        from quorune.cast_event_amounts import committed_cast_mana_value_facts
+
+        triggers = [item for item in game.state.stack if item.source_object_id == observer.object_id]
+        self.assertEqual(int(matching_cast), len(triggers))
+        spell_item, = (item for item in game.state.stack if item.card_object_id == spell.object_id)
+        if matching_cast:
+            trigger, = triggers
+            self.assertEqual("spell.cast", trigger.context["event"])
+            committed = committed_cast_mana_value_facts(trigger)
+            self.assertEqual(spell_item.ref, committed["stack"])
+            self.assertEqual(0 if spell_name == self.zero_spell else 2, committed["mana_value"])
+        return game, spell, spell_item.ref, counter, prior
+
+    def test_cast_value_haste_uses_original_countered_spell_and_replays_until_end_of_turn(self):
+        game, spell, stack_ref, counter, prior = self._cast_scene(self.positive_spell)
+        self.cast_for(game, "B", counter, [stack_ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        tokens = [card for card in game.state.cards.values() if card.is_token and card.object_id != prior]
+        self.assertEqual(2, len(tokens))
+        self.assertTrue(all(has_effective_haste(game.engine, card) for card in tokens))
+        self.assertFalse(has_effective_haste(game.engine, game.state.cards[prior]))
+        self.until(game, lambda session: session.state.active_player == "B" and session.state.step == "upkeep")
+        for token in tokens:
+            current = game.state.cards[token.object_id]
+            self.assertEqual("battlefield", current.zone)
+            self.assertFalse(has_effective_haste(game.engine, current))
+        self.replay(game, load=True)
+
+    def test_authenticated_zero_cast_has_no_publication_and_replays(self):
+        game, _, _, _, prior = self._cast_scene(self.zero_spell)
+        game = self.replay(game, load=True)
+        with patch.object(game.engine, "create_token", wraps=game.engine.create_token) as publish:
+            self.assertIsNone(self.resolve(game))
+            publish.assert_not_called()
+        self.assertEqual([prior], [card.object_id for card in game.state.cards.values() if card.is_token])
+        self.assertFalse(has_effective_haste(game.engine, game.state.cards[prior]))
+        self.replay(game, load=True)
+
+    def test_creature_and_foreign_noncreature_cast_are_excluded(self):
+        for spell, actor in ((self.creature_spell, "A"), (self.positive_spell, "B")):
+            with self.subTest(spell=spell, actor=actor):
+                game, _, _, _, prior = self._cast_scene(spell, actor=actor, matching_cast=False)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual([prior], [card.object_id for card in game.state.cards.values() if card.is_token])
+                self.replay(game, load=True)
+
+    def test_cast_mana_value_prepositional_alias_uses_the_same_closed_effect(self):
+        record = self.db.lookup(self.source_name)
+        text = record.oracle_text.replace("that spell's mana value", "the mana value of that spell")
+        reference = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        alias = compile_oracle_card(replace(record, oracle_text=text),
+                                   capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", reference.status, reference.material_residuals)
+        self.assertEqual("exact", alias.status, alias.material_residuals)
+        original, = reference.faces[0].nodes
+        alternate, = alias.faces[0].nodes
+        self.assertEqual(original.effects, alternate.effects)
+        self.assertEqual(original.event_condition, alternate.event_condition)
+        self.assertEqual(original.capability_dependencies, alternate.capability_dependencies)
+
+        for invalid_text in (
+            text.replace("you cast a noncreature spell", "an opponent casts a noncreature spell"),
+            text.replace("the mana value of that spell", "the mana spent to cast that spell"),
+        ):
+            with self.subTest(invalid_text=invalid_text):
+                rejected = compile_oracle_card(replace(record, oracle_text=invalid_text),
+                                               capability_registry=self.registry, capability_profile=PROFILE)
+                self.assertNotEqual("exact", rejected.status)
+
+    def test_zero_skip_requires_exact_result_and_authenticated_event(self):
+        from quorune.replacement.immutable import thaw_value
+        from quorune.semantic_runtime.stack_effect_binding import _is_zero_cast_mana_value_haste
+
+        game, _, _, _, _ = self._cast_scene(self.zero_spell)
+        item = game.state.stack[-1]
+        program = game.engine.semantics.get(item.semantic_key)
+        raw, = program.effects
+        bound = {**thaw_value(raw), "controller": "A", "quantity": 0}
+        self.assertFalse(_is_zero_cast_mana_value_haste(game.engine, bound, raw, item))
+        with patch.dict(item.context, {"currently_resolving": True}):
+            self.assertTrue(_is_zero_cast_mana_value_haste(game.engine, bound, raw, item))
+            missing = {key: value for key, value in raw.items() if key != CREATED_TOKEN_HASTE_FIELD}
+            self.assertFalse(_is_zero_cast_mana_value_haste(game.engine, bound, missing, item))
+            self.assertFalse(_is_zero_cast_mana_value_haste(game.engine, {**bound, "quantity": False}, raw, item))
+            self.assertFalse(_is_zero_cast_mana_value_haste(game.engine, {**bound, "controller": "B"}, raw, item))

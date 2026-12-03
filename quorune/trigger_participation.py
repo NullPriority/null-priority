@@ -171,6 +171,10 @@ class WardSacrificeScope(str, Enum):
     PERMANENT_WITH_POSITIVE_MANA_VALUE = "permanent_with_positive_mana_value"
 
 
+WARD_MANA_AND_LIFE_VERSION = 5
+WARD_MANA_AND_LIFE_CAPABILITY = "trigger.keyword.ward.fixed_mana_and_life"
+
+
 @dataclass(frozen=True, slots=True)
 class WardSpec:
     """One represented fixed public Ward ability (CR 702.21)."""
@@ -182,6 +186,13 @@ class WardSpec:
     sacrifice_scope: WardSacrificeScope | None = None
     blight_amount: int | None = None
 
+    def mana_payment_validation_error(self, *, requires_life: bool) -> str | None:
+        if self.generic_cost is not None and (self.life_payment is not None) == requires_life:
+            return None
+        if requires_life:
+            return "Combined Ward requires its fixed mana and life prices"
+        return "Fixed-generic Ward handler requires only its mana cost"
+
     def __post_init__(self) -> None:
         kinds = sum(
             (
@@ -192,11 +203,15 @@ class WardSpec:
                 self.blight_amount is not None,
             )
         )
-        if kinds != 1:
+        schema_version = self.schema_version
+        combined = schema_version == WARD_MANA_AND_LIFE_VERSION
+        if combined:
+            if kinds != 2 or type(self.generic_cost) is not int or self.generic_cost <= 0 or self.life_payment is None:
+                raise TriggerParticipationError("Combined Ward requires both fixed positive amounts")
+        elif kinds != 1:
             raise TriggerParticipationError(
                 "Ward requires exactly one represented payment kind"
             )
-        schema_version = self.schema_version
         if schema_version is None:
             if self.blight_amount is not None:
                 schema_version = 4
@@ -205,7 +220,7 @@ class WardSpec:
             else:
                 schema_version = 1 if self.generic_cost is not None else 2
             object.__setattr__(self, "schema_version", schema_version)
-        if type(schema_version) is not int or schema_version not in {1, 2, 3, 4}:
+        if type(schema_version) is not int or schema_version not in {1, 2, 3, 4, WARD_MANA_AND_LIFE_VERSION}:
             raise TriggerParticipationError("Unsupported Ward schema version")
         if schema_version == 3 and not isinstance(self.sacrifice_scope, WardSacrificeScope):
             raise TriggerParticipationError("Ward schema version 3 requires a typed sacrifice scope")
@@ -249,6 +264,8 @@ class WardSpec:
 
     @property
     def payment_kind(self) -> str:
+        if self.schema_version == WARD_MANA_AND_LIFE_VERSION:
+            return "mana_life"
         if self.blight_amount is not None:
             return "blight"
         if self.sacrifice_scope is not None:
@@ -261,6 +278,8 @@ class WardSpec:
 
     @property
     def fixed_query_grant_label(self) -> str | None:
+        if self.schema_version == WARD_MANA_AND_LIFE_VERSION:
+            return None
         if self.generic_cost is not None:
             return f"Ward {{{self.generic_cost}}}"
         if self.life_payment is not None:
@@ -269,6 +288,8 @@ class WardSpec:
 
     @property
     def capability_id(self) -> str:
+        if self.schema_version == WARD_MANA_AND_LIFE_VERSION:
+            return WARD_MANA_AND_LIFE_CAPABILITY
         if self.blight_amount is not None:
             return "trigger.keyword.ward.fixed_blight"
         if self.sacrifice_scope is WardSacrificeScope.TWO_PERMANENTS:
@@ -288,6 +309,9 @@ class WardSpec:
         return ("603.3", "702.21", "702.21a")
 
     def to_dict(self) -> dict[str, Any]:
+        if self.schema_version == WARD_MANA_AND_LIFE_VERSION:
+            return {"schema_version": WARD_MANA_AND_LIFE_VERSION,
+                    "generic_cost": self.generic_cost, "life_payment": self.life_payment}
         if self.blight_amount is not None:
             return {"schema_version": 4, "blight_amount": self.blight_amount}
         if self.sacrifice_scope is not None:
@@ -336,6 +360,11 @@ class WardSpec:
             except (TypeError, ValueError) as exc:
                 raise TriggerParticipationError("Ward sacrifice scope is unsupported") from exc
             return cls(schema_version=3, sacrifice_scope=scope)
+        if (type(value.get("schema_version")) is int
+                and value["schema_version"] == WARD_MANA_AND_LIFE_VERSION
+                and set(value) == {"schema_version", "generic_cost", "life_payment"}):
+            return cls(schema_version=WARD_MANA_AND_LIFE_VERSION,
+                       generic_cost=value["generic_cost"], life_payment=value["life_payment"])
         if (type(value.get("schema_version")) is int and value["schema_version"] == 4
                 and set(value) == {"schema_version", "blight_amount"}):
             return cls(schema_version=4, blight_amount=value["blight_amount"])

@@ -61,6 +61,27 @@ def _artifact_copy_upkeep_win_result(binding, body):
     return None
 
 
+def _controller_end_step_hand_refill_result(binding, body):
+    if (binding.event.value, binding.active_zone, body.casefold()) != (
+            "step.begin", "battlefield", "draw cards equal to the difference."):
+        return None
+    from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+    from ..rules import controller_end_step_hand_refill as refill
+    from ..replacement.immutable import immutable_fingerprint
+
+    condition = binding.public_state_condition
+    if (not isinstance(condition, FixedPublicStateConditionSpec)
+            or condition.kind is not FixedPublicStateConditionKind.CONTROLLER_HAND_COUNT_AT_MOST):
+        return None
+    limit = condition.amount + 1
+    try:
+        if immutable_fingerprint(binding.event_condition) == immutable_fingerprint(refill.event_condition(limit)):
+            return refill.TEMPLATE, (refill.effect(limit),), None, ("cr-121-drawing-a-card",)
+    except ValueError:
+        return None
+    return None
+
+
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
     from .aggregated_zone_event_bindings import artifact_arrival_damage_result
     from .attack_event_results import other_attack_draw_result
@@ -77,6 +98,8 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
             and binding.public_state_condition == cast_hand_refill.CONDITION
             and body.casefold() == "draw cards equal to the difference."):
         return (cast_hand_refill.TEMPLATE, (cast_hand_refill.EFFECT,), None, ("cr-121-drawing-a-card",)), True
+    if refill := _controller_end_step_hand_refill_result(binding, body):
+        return refill, True
     if damage := artifact_arrival_damage_result(binding, body):
         return damage, True
     from .token_creation_reflexive_templates import optional_upkeep_treasure_reflexive_template

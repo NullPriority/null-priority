@@ -13,11 +13,13 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session
 from inherited_composition_fixture import InheritedNativeFixture
+from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.ability_fragments import protection_specs
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
@@ -48,6 +50,9 @@ from scripts.build_test_database import build_fixture_database
 
 FIXTURE_PATH = ROOT / "tests/fixtures/temporary-target-interaction-cards.json"
 REGISTRY_PATH = ROOT / "quorune/rules/capability-registry.json"
+_MARSHGLASS_TEXT = (
+    "{T}: Choose a card type. Another target creature you control gains protection from that type until end of turn."
+)
 
 
 def record(text: str, *, type_line="Instant", mana_cost="{G}") -> CardRecord:
@@ -861,6 +866,211 @@ class FixedTargetColorTests(InheritedNativeFixture, unittest.TestCase):
         packet = session.packet("pilot:C", full=True)
         self.assertIn('"colors": ["U"]', json.dumps(packet))
         self.replay(session, load=True)
+
+
+class CardTypeProtectionCompilerTests(unittest.TestCase):
+    def test_card_type_protection_uses_only_closed_activation_and_choices(self):
+        from quorune.ability_fragments import ProtectionQualityKind, ProtectionSpec, ability_fragment_from_dict
+        from quorune.compiler.direct_target import direct_permanent_target_spec
+        from quorune.errors import GameRuleError
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.temporary_target_interactions import (
+            chosen_card_type_protection_target_result,
+            chosen_card_type_target_protection_effect,
+        )
+        from quorune.stack_resolution import arbiter_resolution_effects
+        from quorune.type_subtype_vocabulary import CARD_TYPES
+
+        capabilities = load_default_capability_registry()
+
+        def compile_text(text):
+            return compile_oracle_card(record(text, type_line="Creature — Human Cleric", mana_cost="{2}{G}"),
+                                       capability_registry=capabilities, capability_profile="commander_review")
+
+        compiled = compile_text(_MARSHGLASS_TEXT)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertEqual(("activate", "battlefield"), (node.event, node.active_zone))
+        self.assertIs(node.cost["tap_source"], True)
+        self.assertIn("continuous.resolution.chosen_card_type_target_protection", node.capability_dependencies)
+        schema = direct_permanent_target_spec("another target creature you control").to_target_schema()
+        self.assertEqual(schema, node.target_schema)
+        effect, = node.effects
+        self.assertEqual(chosen_card_type_target_protection_effect(), effect)
+        self.assertEqual(1, effect["chosen_card_type_target_protection_version"])
+        self.assertEqual(set(CARD_TYPES), {row["id"] for row in effect["options"]})
+        raw_marker = thaw_value(effect)
+        for raw in (raw_marker, {"op": "offer_optional_effect", "player": "A", "effects": [raw_marker]}):
+            with self.assertRaisesRegex(GameRuleError, "requires its registered tap activation"):
+                arbiter_resolution_effects([raw])
+        ordinary_grant = {"op": "grant_keyword_until_end_of_turn", "card": "recipient", "keyword": "Flying"}
+        self.assertEqual([ordinary_grant], arbiter_resolution_effects([ordinary_grant]))
+        ref = "marsh-recipient"
+        row = SimpleNamespace(logical_object_id="recipient-object@2", phased_out=False, controller="A", types=("creature",))
+        stack = SimpleNamespace(controller="A", kind="activated_ability", targets=(ref,),
+                                target_snapshots={ref: {"object_id": "recipient-object", "zone_change_counter": 2}})
+        query = SimpleNamespace(active_seats=("A", "B"), object=lambda _ref, *, zones: row)
+        materialized = chosen_card_type_target_protection_effect(player="A", card=ref)
+        for card_type in CARD_TYPES:
+            with self.subTest(card_type=card_type):
+                grant, = chosen_card_type_protection_target_result(materialized, stack=stack, actor="A", controller="A",
+                                                                 choices=set(CARD_TYPES), selected=card_type, query=query)
+                self.assertEqual(("grant_keyword_until_end_of_turn", ref), (grant["op"], grant["card"]))
+                self.assertEqual(ProtectionSpec(ProtectionQualityKind.CARD_TYPE, card_type),
+                                 ability_fragment_from_dict(grant["ability_fragment"]))
+        row.logical_object_id = "recipient-object@3"
+        self.assertEqual((), chosen_card_type_protection_target_result(
+            materialized, stack=stack, actor="A", controller="A", choices=set(CARD_TYPES), selected="artifact", query=query,
+        ))
+        row.logical_object_id = "recipient-object@2"
+        row.controller = "B"
+        self.assertEqual((), chosen_card_type_protection_target_result(
+            materialized, stack=stack, actor="A", controller="A", choices=set(CARD_TYPES), selected="artifact", query=query,
+        ))
+        for text in (
+            _MARSHGLASS_TEXT.replace("{T}:", "{1}:"),
+            _MARSHGLASS_TEXT.replace("Another target", "Target"),
+            _MARSHGLASS_TEXT.replace("you control", "an opponent controls"),
+            _MARSHGLASS_TEXT.replace("card type", "creature type"),
+            _MARSHGLASS_TEXT.replace("until end of turn", "until your next turn"),
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(any(other.exact and other.effects == node.effects
+                                     for face in compile_text(text).faces for other in face.nodes))
+
+    def test_omitting_typed_card_type_protection_is_detected(self):
+        from quorune.compiler import temporary_target_interactions as compiler
+
+        body = _MARSHGLASS_TEXT.split(": ", 1)[1]
+
+        def witness():
+            template = compiler.temporary_target_interaction_effect_template(body)
+            self.assertIsNotNone(template)
+            effect, = template.compiled()[1]
+            self.assertEqual(1, effect["chosen_card_type_target_protection_version"])
+
+        witness()
+        with patch.object(compiler, "_chosen_card_type_protection_template", return_value=None):
+            with self.assertRaises(AssertionError):
+                witness()
+
+
+class CardTypeProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
+
+    finish_turn = OptionalResultFollowupFixture.finish_turn
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "marshglass-originals.json"
+        cards = []
+        for index, name, kind, mana, value, colors, text, power, toughness in (
+            (2699, "Marshglass Devotee", "Creature — Human Cleric", "{2}{G}", 3, ["G"], _MARSHGLASS_TEXT, "1", "3"),
+            (2700, "Siltreed Runner", "Creature — Lizard", "{1}{U}", 2, ["U"], "", "2", "3"),
+            (2701, "Sable Clasp", "Artifact — Equipment", "{R}", 1, ["R"], "Equip {1}", None, None),
+            (2702, "Plainspoken Spark", "Instant", "{R}", 1, ["R"], "Target creature gets +1/+1 until end of turn.", None, None),
+            (2703, "Slipgate Reprise", "Instant", "{1}{W}", 2, ["W"],
+             "Exile target creature you control, then return that card to the battlefield under its owner's control.", None, None),
+        ):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{index:012d}", "name": name, "type_line": kind,
+                "mana_cost": mana, "cmc": value, "colors": colors, "color_identity": colors,
+                "oracle_text": text, "power": power, "toughness": toughness,
+                "keywords": ["Equip"] if name == "Sable Clasp" else [], "layout": "normal",
+                "released_at": "2024-01-01", "legalities": {"commander": "legal"},
+            })
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = directory / "marshglass.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Marshglass", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def _offer(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
+        return action
+
+    def _reject_without_mutation(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_card_type_protection_activates_revalidates_and_replays(self):
+        from quorune.ability_fragments import ProtectionQualityKind, ProtectionSpec
+        from quorune.type_subtype_vocabulary import CARD_TYPES
+
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                game = self.session(2699103 + int(stale))
+                source = self.add(game.engine, "Marshglass Devotee")
+                target = self.add(game.engine, "Siltreed Runner", ref="marsh-own-recipient")
+                foreign = self.add(game.engine, "Siltreed Runner", seat="B", ref="marsh-foreign-creature")
+                equipment = self.add(game.engine, "Sable Clasp")
+                same_color_spell = self.add(game.engine, "Plainspoken Spark", zone="hand")
+                blink = self.add(game.engine, "Slipgate Reprise", zone="hand")
+                source.acquired_control_turn_count = -1
+                for card in (source, equipment, same_color_spell, blink):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 1, "W": 1, "R": 1})
+                self.checkpoint(game)
+                self.assertIn(target.ref, self._offer(game, equipment)["target_schema"]["legal_refs"])
+                action = self._offer(game, source)
+                self.assertEqual({target.ref}, set(action["target_schema"]["legal_refs"]))
+                command = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
+                for bad in (source, foreign, equipment):
+                    self._reject_without_mutation(game, "A", {**command, "targets": [bad.ref]})
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+
+                if stale:
+                    old_identity = game.state.cards[target.object_id].logical_object_id
+                    self.cast_for(game, "A", blink, [target.ref])
+                    self.resolve_top(game)
+                    new_target = game.state.cards[target.object_id]
+                    self.assertEqual("battlefield", new_target.zone)
+                    self.assertNotEqual(old_identity, new_target.logical_object_id)
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual((), protection_specs(game.engine._effective_ability_fragments(game.state.cards[target.object_id])))
+                    self.assertTrue(game.state.cards[source.object_id].tapped)
+                    self.replay(game, load=True)
+                    continue
+
+                pending = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                for seat in "BCD":
+                    self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+                schema = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+                self.assertEqual(set(CARD_TYPES), set(schema["legal_values"]))
+                game = self.replay(game, load=True)
+                choice = {"action_id": "choose", schema["field"]: "artifact"}
+                self._reject_without_mutation(game, "B", choice)
+                for invalid in ("legendary", "lizard", "red", "artifact creature"):
+                    self._reject_without_mutation(game, "A", {**choice, schema["field"]: invalid})
+                accepted = game.act("pilot:A", choice)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNone(self.resolve(game))
+                target_card = game.state.cards[target.object_id]
+                self.assertEqual((ProtectionSpec(ProtectionQualityKind.CARD_TYPE, "artifact"),),
+                                 protection_specs(game.engine._effective_ability_fragments(target_card)))
+                equip = self._offer(game, equipment)
+                self.assertNotIn(target.ref, equip["target_schema"]["legal_refs"])
+                self._reject_without_mutation(game, "A", {"action_id": equip["id"], "targets": [target.ref], "pay": "auto"})
+                self.cast_for(game, "A", same_color_spell, [target.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(3, game.engine._numeric_stat(target.object_id, "power"))
+                self.finish_turn(game)
+                target_card = game.state.cards[target.object_id]
+                self.assertEqual((), protection_specs(game.engine._effective_ability_fragments(target_card)))
+                self.assertEqual(2, game.engine._numeric_stat(target.object_id, "power"))
+                self.replay(game, load=True)
 
 
 if __name__ == "__main__":

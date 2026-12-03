@@ -213,7 +213,7 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     from .rules.announced_permanent_reveal import OPERATION as ANNOUNCED_REVEAL_OPERATION
     from .rules.artifact_mana_tap_control import FIELD as ARTIFACT_MANA_TAP_CONTROL
     from .rules.discarded_card_exile import DISCARD_PLAY_VERSION
-    from .rules.effect_shape_walkers import nested_effects
+    from .rules.effect_shape_walkers import contains_nested_key, nested_effects
     from .chosen_attack_turn_model import (
         CHOOSE as CHOSEN_ATTACK_CHOICE, COMMIT as CHOSEN_ATTACK_COMMIT, DESTROY as CHOSEN_ATTACK_DESTROY,
     )
@@ -224,6 +224,7 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     )
     from .rules.target_entry_draw import uses_target_entry_draw
     from .rules.targeted_return_spell_copy import LAND_PAYMENT_FIELD, RETURN_TARGET_FIELD
+    from .rules.temporary_target_interactions import CHOSEN_CARD_TYPE_PROTECTION_FIELD
 
     effects = [dict(effect) for effect in raw or ()]
     for effect in nested_effects(effects):
@@ -259,6 +260,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("Discarded-card play requires a bound card program")
         if effect["op"] == COUNTER_TRUCE_COMMIT or COUNTER_TRUCE_FIELD in effect:
             raise GameRuleError("This resolution requires server-issued APNAP counter choices")
+    if contains_nested_key(effects, CHOSEN_CARD_TYPE_PROTECTION_FIELD):
+        raise GameRuleError("Chosen card-type protection requires its registered tap activation")
     return effects
 
 

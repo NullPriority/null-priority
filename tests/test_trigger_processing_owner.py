@@ -17,7 +17,7 @@ from quorune.compiler.ability_keyword_fragments import (
 from quorune.compiler.trigger_participation_templates import (
     static_trigger_multiplier_handler,
 )
-from quorune.carddb import CardRecord
+from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -28,8 +28,10 @@ from quorune.continuous_effects import (
     Layer,
 )
 from quorune.object_predicate import ObjectQuerySpec
-from quorune.model import StackItem
-from quorune.oracle_ir import compile_oracle_card
+from quorune.engine import CommanderEngine, TURN_STEPS
+from quorune.errors import GameRuleError
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
+from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
@@ -47,10 +49,14 @@ from quorune.trigger_participation import (
     TriggerMultiplierPredicate,
     TriggerMultiplierSpec,
     TriggerParticipationError,
+    WARD_MANA_AND_LIFE_CAPABILITY,
     WardSpec,
 )
 from quorune.trigger_discovery import applicable_trigger_multipliers
 from quorune.trigger_processing import collect_ward_occurrences
+from quorune.semantics import SemanticRegistry
+from quorune.session import CommanderSession
+from scripts.build_test_database import build_fixture_database
 
 
 class StaticTriggerParticipationTests(unittest.TestCase):
@@ -1151,6 +1157,181 @@ class TriggerOccurrenceTests(unittest.TestCase):
                 payload["context"].update(update)
                 with self.assertRaises(TriggerBatchError):
                     TriggerOccurrence.from_dict(payload)
+
+
+class WardManaAndLifeNativeTests(unittest.TestCase):
+    ward_name = "Quartz Mill Guardian"
+    answer_name = "Break the Slab"
+    ward_body = "Ward—{1}, Pay three life."
+
+    @classmethod
+    def setUpClass(cls):
+        isolated = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(isolated.cleanup)
+        cls.folder = Path(isolated.name)
+        rows = []
+        for index, (name, typeline, body, keywords) in enumerate((
+            (cls.ward_name, "Creature — Golem", cls.ward_body, ["Ward"]),
+            (cls.answer_name, "Instant", "Destroy target creature.", []),
+        ), 1):
+            stats = {"power": "2", "toughness": "3"} if keywords else {}
+            rows.append({"oracle_id": f"15edd4aa-3ea5-49e6-b6ae-65705e29{index:04d}", "name": name,
+                         "type_line": typeline, "oracle_text": body, "keywords": keywords,
+                         "colors": [], "color_identity": [], "mana_cost": "{0}", "cmc": 0, "layout": "normal",
+                         "legalities": {"commander": "legal"}, **stats})
+        catalog = cls.folder / "original-ward-fixture.json"
+        catalog.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": rows}, ensure_ascii=False),
+                           encoding="utf-8")
+        database = cls.folder / "original-ward-fixture.sqlite3"
+        build_fixture_database(catalog, database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+
+    def _game(self, tag, *, mana=1, life=6):
+        semantic = SemanticRegistry(include_builtin_packs=False)
+        ward, answer = (self.db.lookup(name) for name in (self.ward_name, self.answer_name))
+        register_generated_programs(
+            self.db, semantic, (ward, answer), capability_registry=self.registry, capability_profile="commander_review",
+            trust_level="provisional", promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True, promote_exact_effect_programs=True,
+            promote_exact_capability_declarations=True,
+        )
+        players = {seat: PlayerState(seat, seat) for seat in "ABC"}
+        players["A"].life = life
+        players["A"].mana_pool["C"] = mana
+        cards = {
+            "warded": CardInstance("warded", "R1", ward.oracle_id, ward.name, "C", "B", "battlefield"),
+            "answer": CardInstance("answer", "R2", answer.oracle_id, answer.name, "A", "A", "hand"),
+        }
+        players["B"].zones["battlefield"] = ["warded"]
+        players["A"].zones["hand"] = ["answer"]
+        state = GameState(
+            game_id=f"original-atomic-mixed-ward-{tag}",
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False, semantic_policy="trusted_only",
+                              review_profile="commander_review"),
+            players=players, cards=cards, deck_names={}, commander_oracle_ids={}, turn_order=list(players),
+            current_turn=TurnEntry("original-turn", "A", False), active_player="A", last_normal_turn_player="A",
+            turn_sequence=1, started=True, phase="precombat_main", step="main",
+            phase_index=TURN_STEPS.index(("precombat_main", "main")),
+        )
+        engine = CommanderEngine(self.db, state, semantic)
+        assert any(engine.semantic_program_is_current_trusted(program)
+                   for program in semantic.programs_for_oracle(ward.oracle_id)
+                   if WARD_MANA_AND_LIFE_CAPABILITY in program.capability_dependencies)
+        engine._grant_priority("A")
+        engine.pump()
+        game = CommanderSession(self.db, engine, StateProjector(self.db, state),
+                                initial_checkpoint=checkpoint_envelope(state))
+        self._accept(game, "A", {"action_id": "cast:R2", "pay": "auto", "targets": ["R1"]})
+        assert len(state.stack) == 2
+        spell, ward_occurrence = state.stack
+        assert ward_occurrence.semantic_key == "builtin:ward"
+        assert (ward_occurrence.controller, ward_occurrence.context["payer"]) == ("B", "A")
+        assert ward_occurrence.context["target_stack"] == spell.ref
+        self._advance(game, lambda current: current.pending_decision.kind == "semantic.choice")
+        assert game.pending_principals() == ("pilot:A",) or list(game.pending_principals()) == ["pilot:A"]
+        assert all(game.packet(f"pilot:{seat}", full=True)["decision"] is None for seat in "BC")
+        payload = state.pending_decision.payload_by_actor["A"]
+        assert payload["target_stack"] == spell.ref
+        assert (payload["payment_kind"], payload["cost"], payload["life_payment"]) == ("mana_life", {"GENERIC": 1}, 3)
+        assert payload["payable"] == (mana >= 1 and life >= 3)
+        assert payload["legal_actions"][0]["choice_schema"]["legal_values"] == (
+            [True, False] if payload["payable"] else [False]
+        )
+        before = authoritative_state_hash(state)
+        pending = self.folder / (tag + "-pending")
+        game.save(pending, include_review=False)
+        loaded = CommanderSession.load(self.db, pending, verify_rules=True)
+        assert authoritative_state_hash(loaded.state) == before
+        return loaded
+
+    def _accept(self, game, seat, payload):
+        result = game.act(f"pilot:{seat}", payload)
+        self.assertTrue(result.ok, result.summary)
+
+    def _advance(self, game, until):
+        for _ in range(24):
+            if until(game.state):
+                return
+            self.assertEqual("priority", game.state.pending_decision.kind)
+            principal, = game.pending_principals()
+            self._accept(game, principal.rsplit(":", 1)[-1], {"action_id": "pass"})
+        self.fail("The expected Ward boundary was never reached")
+
+    def _denied(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        rejected = game.act(f"pilot:{seat}", command)
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        return rejected.summary
+
+    def _finish(self, game, tag, *, paid, mana, life):
+        self._advance(game, lambda current: not current.stack)
+        self.assertEqual("graveyard" if paid else "battlefield", game.state.cards["warded"].zone)
+        self.assertEqual("graveyard", game.state.cards["answer"].zone)
+        self.assertEqual((mana, life), (game.state.players["A"].mana_pool.get("C", 0), game.state.players["A"].life))
+        self.assertEqual(40, game.state.players["B"].life)
+        bundle = self.folder / tag
+        game.save(bundle, include_review=False)
+        replay = replay_record(bundle, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+
+    def test_ward_one_fixed_mana_and_life_payment_is_atomic_and_replays(self):
+        game = self._game("paid")
+        pay = {"action_id": "choose", "pay": True, "plan": "auto"}
+        self._denied(game, "B", pay)
+        called = []
+
+        def fail_life_after_mana(host, intent):
+            self.assertEqual(0, host.state.players["A"].mana_pool.get("C", 0))
+            self.assertEqual(("A", 3), (intent.actor, intent.amount))
+            called.append(True)
+            raise GameRuleError("Original Ward witness rejected the second debit")
+
+        with patch.object(CommanderEngine, "pay_life_intent", fail_life_after_mana):
+            self.assertIn("Original Ward witness rejected the second debit", self._denied(game, "A", pay))
+        self.assertEqual([True], called)
+        self.assertEqual((1, 6), (game.state.players["A"].mana_pool["C"], game.state.players["A"].life))
+        self._accept(game, "A", pay)
+        self._finish(game, "paid", paid=True, mana=0, life=3)
+
+    def test_ward_decline_and_either_unavailable_component_preserve_both_balances(self):
+        for tag, mana, life in (("decline", 1, 6), ("no_mana", 0, 6), ("low_life", 1, 2)):
+            with self.subTest(tag=tag):
+                game = self._game(tag, mana=mana, life=life)
+                if tag != "decline":
+                    self._denied(game, "A", {"action_id": "choose", "pay": True, "plan": "auto"})
+                self._accept(game, "A", {"action_id": "choose", "pay": False})
+                self._finish(game, tag, paid=False, mana=mana, life=life)
+
+    def test_fixed_mana_and_life_ward_requires_the_exact_closed_compound_version(self):
+        from dataclasses import replace
+        from quorune.compiler.ward_cost_templates import fixed_ward_spec
+
+        card = self.db.lookup(self.ward_name)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status)
+        node, = ir.faces[0].nodes
+        self.assertIn(WARD_MANA_AND_LIFE_CAPABILITY, node.capability_dependencies)
+        self.assertEqual(1, len(node.handlers))
+        spec = fixed_ward_spec(self.ward_body)
+        self.assertEqual(WardSpec.from_dict(spec.to_dict()), spec)
+        self.assertIsNone(spec.fixed_query_grant_label)
+        for body in ("Ward—{0}, Pay 3 life.", "Ward—{1}, Pay 0 life.", "Ward—{U}, Pay 3 life.",
+                     "Ward—{1}, Pay 3 life, Discard a card.", "Ward—{1}, or Pay 3 life."):
+            with self.subTest(body=body):
+                self.assertIsNone(fixed_ward_spec(body))
+                self.assertNotEqual(
+                    "exact", compile_oracle_card(replace(card, oracle_text=body), capability_registry=self.registry,
+                                                 capability_profile="commander_review").status,
+                )
+        for malformed in ({**spec.to_dict(), "life_payment": True},
+                          {**spec.to_dict(), "discard_cards": 1},
+                          {**spec.to_dict(), "schema_version": 1}):
+            with self.subTest(malformed=malformed), self.assertRaises(TriggerParticipationError):
+                WardSpec.from_dict(malformed)
 
 
 if __name__ == "__main__":

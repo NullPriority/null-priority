@@ -18,6 +18,8 @@ from ..rules.permanent_predicate_capability_shapes import (
 from .temporary_target_interactions import (
     TEMPORARY_TARGET_INTERACTION_CAPABILITY, CHOSEN_COLOR_TARGET_GRANT_CAPABILITY,
     CHOSEN_COLOR_TARGET_GRANT_FIELD, CHOSEN_COLOR_TARGET_GRANT_MECHANIC,
+    CHOSEN_CARD_TYPE_PROTECTION_CAPABILITY, CHOSEN_CARD_TYPE_PROTECTION_FIELD,
+    chosen_card_type_target_protection_effect,
     LAND_COUNT_SIGN_CAPABILITY, LAND_COUNT_SIGN_FIELD, LAND_COUNT_SIGN_MECHANIC,
     TargetConditionSpec, chosen_color_target_grant_effect, land_count_sign_payload_dependencies,
     TemporaryTargetInteractionError,
@@ -88,6 +90,56 @@ def chosen_color_target_grants_runtime_dependencies(program):
     )
     if not required or (program.event, program.active_zone) != ("activate", "battlefield"):
         raise ValueError("Chosen-color grants require their exact battlefield activation and original creature target")
+    return required
+
+
+def _chosen_card_type_protection_capabilities(effects, target_schema, mechanics):
+    from ..replacement.immutable import FrozenMap
+
+    target = DirectPermanentTargetSpec(
+        types_any=("creature",), controller_relation="you", source_exclusion=True,
+    ).to_target_schema()
+    if (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+            or FrozenMap(target_schema) != FrozenMap(target)
+            or not {TEMPORARY_TARGET_INTERACTION_MECHANIC,
+                    "cr-115-targets", "cr-611-continuous-effects", "protection"} <= mechanics
+            or len(effects) != 1 or type(effects[0].get(CHOSEN_CARD_TYPE_PROTECTION_FIELD)) is not int
+            or FrozenMap(effects[0]) != FrozenMap(chosen_card_type_target_protection_effect())):
+        return ()
+    return (
+        CHOSEN_CARD_TYPE_PROTECTION_CAPABILITY, TEMPORARY_TARGET_INTERACTION_CAPABILITY,
+        "continuous.resolution.fixed_characteristics_until_end_of_turn", "protection.typed.debt",
+        "target.revalidate_resolution", *direct_target_predicate_capabilities(target_schema),
+    )
+
+
+def chosen_card_type_protection_runtime_dependencies(program):
+    from ..compiler.activated_costs import activated_ability_cost, plain_tap_activation_price_is_closed
+    from ..replacement.immutable import thaw_value
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+    from .effect_shape_walkers import contains_nested_key
+
+    if (CHOSEN_CARD_TYPE_PROTECTION_CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key((program.effects, program.handlers, program.cost_schema, program.target_schema),
+                                        CHOSEN_CARD_TYPE_PROTECTION_FIELD)):
+        return ()
+    required = _chosen_card_type_protection_capabilities(
+        program.effects, program.target_schema, set(program.coverage),
+    )
+    if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.destination is not None or program.event_condition is not None or program.trigger_limit is not None
+            or program.provenance.get("granted_only") is True or len(program.handlers) != 1
+            or not plain_tap_activation_price_is_closed(program.cost_schema)):
+        raise ValueError("Chosen card-type protection requires its tap-only battlefield activation and original target")
+    descriptor, = program.handlers
+    if type(descriptor.get("schema_version")) is not int:
+        raise ValueError("Chosen card-type protection requires its original activation catalog")
+    ability = ActivatedAbilityCatalogHandler().validate(descriptor)
+    if (program.ability_id != f"ability:{ability.ability_id}" or ability.builtin_semantic_key != program.key
+            or ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
+            or ability.activation_conditions or thaw_value(ability.target_schema) != thaw_value(program.target_schema)
+            or not plain_tap_activation_price_is_closed(activated_ability_cost(ability))):
+        raise ValueError("Chosen card-type protection catalog changed its activation or target")
     return required
 
 
@@ -191,6 +243,8 @@ def temporary_target_interaction_node_capabilities(
     """Recognize one closed temporary program over one direct target."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    if any(CHOSEN_CARD_TYPE_PROTECTION_FIELD in effect for effect in effects):
+        return _chosen_card_type_protection_capabilities(effects, target_schema, mechanics)
     if LAND_COUNT_SIGN_MECHANIC in mechanics:
         return _land_count_sign_capabilities(effects, target_schema, mechanics)
     if CHOSEN_COLOR_TARGET_GRANT_MECHANIC in mechanics:

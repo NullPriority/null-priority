@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
-from ..trigger_participation import WardSpec
+from ..trigger_participation import WARD_MANA_AND_LIFE_VERSION, WardSpec
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .ward_sacrifice_templates import ward_sacrifice_scope
 
@@ -17,6 +17,9 @@ _FIXED_LIFE_WARD = re.compile(
     rf"Ward[—-]Pay (?P<amount>{FIXED_COUNT_PATTERN}|\d+) life\.?",
     re.IGNORECASE,
 )
+_FIXED_MANA_LIFE_WARD = re.compile(
+    rf"Ward[—–-]\s*\{{(?P<generic>[1-9]\d*)\}}, Pay (?P<life>{FIXED_COUNT_PATTERN}) life\.?", re.I,
+)
 _DISCARD_ONE_WARD = re.compile(
     r"Ward[—-]Discard a card\.?",
     re.IGNORECASE,
@@ -26,10 +29,18 @@ _DISCARD_ONE_WARD = re.compile(
 _FIXED_BLIGHT_WARD = re.compile(r"Ward[—-]Blight (?P<amount>[1-9]\d*)\.?", re.IGNORECASE)
 
 
+def is_fixed_mana_life_ward_clause(text: str) -> bool:
+    return _FIXED_MANA_LIFE_WARD.fullmatch(text.strip()) is not None
+
+
 def fixed_ward_spec(text: str) -> WardSpec | None:
     """Parse one represented fixed Ward cost."""
 
     material = text.strip()
+    if combined := _FIXED_MANA_LIFE_WARD.fullmatch(material):
+        life_amount = fixed_number(combined["life"])
+        return WardSpec(schema_version=WARD_MANA_AND_LIFE_VERSION,
+                        generic_cost=int(combined["generic"]), life_payment=life_amount) if life_amount > 0 else None
     generic = _FIXED_GENERIC_WARD.fullmatch(material)
     if generic is not None:
         return WardSpec(generic_cost=int(generic.group("generic")))

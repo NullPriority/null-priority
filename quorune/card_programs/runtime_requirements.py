@@ -1097,9 +1097,11 @@ def _dynamic_reference_runtime_requirements(program):
     from ..rules.optional_counter_capability_shapes import (
         controlled_combat_quest_counter_runtime_dependencies, owned_graveyard_quest_counter_runtime_dependencies,
     )
+    from ..rules.opponent_end_step_zero_life_counter import program_dependencies as opponent_end_step_counter_dependencies
     for name, resolver in (
         ("owned_graveyard_quest_counter", owned_graveyard_quest_counter_runtime_dependencies),
         ("controlled_combat_quest_counter", controlled_combat_quest_counter_runtime_dependencies),
+        ("opponent_end_step_zero_life_counter", opponent_end_step_counter_dependencies),
     ):
         try:
             required.update(resolver(program))
@@ -1463,7 +1465,9 @@ def _collect_dynamic_runtime_requirements(program):
     from ..rules.cast_hand_refill import program_dependencies as cast_hand_refill_dependencies
     from ..rules.matching_discard_counter import program_dependencies as matching_discard_counter_dependencies
 
-    for check in (cast_hand_refill_dependencies, matching_discard_counter_dependencies):
+    from ..rules.controller_end_step_hand_refill import program_dependencies as end_step_refill_dependencies
+
+    for check in (cast_hand_refill_dependencies, matching_discard_counter_dependencies, end_step_refill_dependencies):
         try:
             required.update(check(program))
         except (TypeError, ValueError, KeyError) as exc:
@@ -1539,7 +1543,8 @@ def _cost_and_resolution_runtime_requirements(program, required, blockers):
     except (TypeError,ValueError) as exc:
         blockers.add(f'runtime_source_protection_choice:invalid:{exc}')
     from ..rules.temporary_target_interaction_shapes import (
-        chosen_color_target_grants_runtime_dependencies, land_count_sign_runtime_dependencies,
+        chosen_card_type_protection_runtime_dependencies, chosen_color_target_grants_runtime_dependencies,
+        land_count_sign_runtime_dependencies,
     )
 
     try:
@@ -1551,6 +1556,10 @@ def _cost_and_resolution_runtime_requirements(program, required, blockers):
         required.update(chosen_color_target_grants_runtime_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_chosen_color_target_grants:invalid:{exc}")
+    try:
+        required.update(chosen_card_type_protection_runtime_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_chosen_card_type_protection:invalid:{exc}")
     try:
         required.update(source_keyword_choice_runtime_dependencies(program))
     except (TypeError,ValueError) as exc:

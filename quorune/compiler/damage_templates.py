@@ -978,6 +978,15 @@ def _additive_damage_handler(
     match = _DAMAGE_ADDITIVE_REPLACEMENT.fullmatch(text)
     if match is None:
         return None
+    if (
+        match["source"].casefold() == "a red or artifact source you control"
+        and match["target"].casefold() == "an opponent or a permanent an opponent controls"
+        and match["damage_kind"] is None and match["additional"] == "1"
+    ):
+        from ..semantic_runtime.damage_replacements import red_or_artifact_damage_bonus_descriptor
+
+        return ("damage-quantity-red-or-artifact-bonus-v1", red_or_artifact_damage_bonus_descriptor(),
+                "damage.replacement.static_quantity")
     source = _additive_source_condition(match.group("source"))
     target = _target_condition(match.group("target"))
     if source is None or target is None:

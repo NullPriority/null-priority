@@ -36,8 +36,11 @@ _TYPECYCLING = re.compile(
 
 
 def printed_keyword_parts(material_line: str) -> tuple[str, ...]:
-    """Retain explicit Protection continuations within one printed ability."""
+    """Keep commas belonging to a single represented printed keyword."""
+    from .ward_cost_templates import is_fixed_mana_life_ward_clause
 
+    if is_fixed_mana_life_ward_clause(material_line):
+        return (material_line.strip().rstrip("."),)
     return tuple(part.strip() for part in re.split(
         r";|,(?!\s*(?:and\s+)?from\b)", material_line.rstrip("."), flags=re.I))
 
