@@ -5,6 +5,9 @@ from collections.abc import Mapping
 
 
 BANDING_CAPABILITY = 'combat.banding'
+LEGENDARY_BANDING_CAPABILITY = "combat.banding.with_legendary"
+LEGENDARY_BANDING_KEYWORD = "Bands With Other Legendary Creatures"
+LEGENDARY_BANDING = LEGENDARY_BANDING_KEYWORD.casefold()
 
 
 def entry_attack_publication_version(value):
@@ -67,15 +70,26 @@ def band_member_ids(combat, cards, object_id):
     return (object_id,)
 
 
+def _damage_assignment_band_member(group):
+    ordinary = next((member for member in group if "banding" in member.keywords), None)
+    if ordinary is not None:
+        return ordinary
+    return next((member for member in group
+                 if LEGENDARY_BANDING in member.keywords and member.legendary
+                 and any(other.object_id != member.object_id and other.legendary
+                         for other in group)), None)
+
+
 def combat_assignment_actor(snapshot, participant, participants, attacks, blockers, blocked_attackers):
-    """CR702.22j/k changes the chooser, never the damage source controller."""
+    """CR 702.22j/k changes the chooser, never the damage source controller."""
     if participant.object_id in attacks:
-        banding_blockers = [participants[oid] for oid in blockers[participant.object_id]
-            if 'banding' in participants[oid].keywords]
-        if banding_blockers:
-            return banding_blockers[0].controller
-    elif any('banding' in participants[oid].keywords for oid in blocked_attackers[participant.object_id]):
-        return snapshot.active_player
+        blocking = tuple(participants[oid] for oid in blockers[participant.object_id])
+        if member := _damage_assignment_band_member(blocking):
+            return member.controller
+    else:
+        blocked = tuple(participants[oid] for oid in blocked_attackers[participant.object_id])
+        if _damage_assignment_band_member(blocked) is not None:
+            return snapshot.active_player
     return participant.controller
 
 

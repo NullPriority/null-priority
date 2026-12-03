@@ -38,8 +38,11 @@ class CombatDamageParticipant:
     assign_as_unblocked: bool = False
     must_assign_as_unblocked: bool = False
     assigns_using_toughness: bool = False
+    legendary: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.legendary) is not bool:
+            raise CombatDamageSnapshotError("Participant legendary status must be boolean")
         if type(self.assign_as_unblocked) is not bool:raise CombatDamageSnapshotError('As-unblocked assignment permission must be boolean')
         if type(self.must_assign_as_unblocked) is not bool:raise CombatDamageSnapshotError('As-unblocked assignment rule must be boolean')
         if type(self.assigns_using_toughness) is not bool:raise CombatDamageSnapshotError('Toughness assignment rule must be boolean')

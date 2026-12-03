@@ -73,7 +73,7 @@ class EngineCombatDamageQuery:
                 f"Combat participant {card.ref} is not on the battlefield"
             )
         data = engine._effective_card_data(card)
-        card_types, _, _ = engine._type_parts(str(data.get("type_line") or ""))
+        card_types, _, supertypes = engine._type_parts(str(data.get("type_line") or ""))
         if "creature" not in card_types or "battle" in card_types:
             raise CombatDamageSnapshotError(
                 f"Combat participant {card.ref} is not a creature"
@@ -89,6 +89,7 @@ class EngineCombatDamageQuery:
             marked_damage=card.marked_damage,
             keywords=engine._combat_keywords(card),
             assigns_damage=engine._assigns_combat_damage_this_step(card),
+            legendary='legendary' in supertypes,
             assign_as_unblocked=can_assign_as_unblocked(engine._effective_ability_fragments(card,error_type=CombatDamageSnapshotError)),
             must_assign_as_unblocked=active_as_unblocked_rule(engine.state,card),
             assigns_using_toughness=current_toughness_assignment(engine,card,power=power,toughness=toughness,rule_sources=self._toughness_rule_sources),

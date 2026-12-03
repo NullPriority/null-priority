@@ -2,11 +2,14 @@
 
 from collections.abc import Mapping
 
+from .banding_model import LEGENDARY_BANDING_CAPABILITY, LEGENDARY_BANDING_KEYWORD
+
 
 FIXED_KEYWORD_CAPABILITIES: Mapping[
     str, tuple[str, ...]
 ] = {
     "Banding": ("combat.banding",),
+    LEGENDARY_BANDING_KEYWORD: (LEGENDARY_BANDING_CAPABILITY,),
     "Deathtouch": (
         "combat.damage.assignment.deathtouch",
         "damage.result.deathtouch",

@@ -302,12 +302,26 @@ def fixed_query_keyword_grant_handler(
     qualified = ability_qualified_query_subject(subject, match["abilities"])
     if qualified is not None:
         parsed, qualified_dependencies, qualified_template = qualified
+    abilities_text = match.group("abilities")
+    quoted_banding = re.fullmatch(r'["“]bands with other legendary creatures[.]?["”]', abilities_text, re.I)
+    if quoted_banding:
+        qualifier = re.fullmatch(r"(white|blue|black|red|green) legendary creatures you control", subject, re.I)
+        if qualifier is None:
+            return None
+        from ..banding_model import LEGENDARY_BANDING_KEYWORD
+
+        symbol = _ATTACHED_COLOR_SYMBOLS[qualifier[1].casefold()]
+        parsed = ("source_controller", ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), supertypes_all=("legendary",), colors_all=(symbol,),
+        ), False)
     if parsed is None:
         return None
     relation, predicate, exclude_source = parsed
-    abilities_text = match.group("abilities")
 
-    granted, ward_capability = _fixed_query_granted_abilities(abilities_text, relation, predicate, exclude_source)
+    if quoted_banding:
+        granted, ward_capability = ((LEGENDARY_BANDING_KEYWORD,), ()), ()
+    else:
+        granted, ward_capability = _fixed_query_granted_abilities(abilities_text, relation, predicate, exclude_source)
     if granted is None or any(
         ability.startswith("Toxic ")
         for ability in granted[0]

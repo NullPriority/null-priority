@@ -1,5 +1,6 @@
 from __future__ import annotations
-from .qualified_hexproof import keyword_is_removed,keyword_type_terms
+from .banding_model import LEGENDARY_BANDING
+from .qualified_hexproof import keyword_is_removed as ordinary_keyword_is_removed, keyword_type_terms
 from .landwalk_vocabulary import LANDWALK_KEYWORDS
 
 from dataclasses import dataclass, field, replace
@@ -352,6 +353,11 @@ def _apply_face_down(
     state.activated_abilities = []
     state.power = int(values.get("power", 2))
     state.toughness = int(values.get("toughness", 2))
+
+
+def keyword_is_removed(actual, requested):
+    return (ordinary_keyword_is_removed(actual, requested)
+            or str(requested).casefold() == "banding" and str(actual).casefold() == LEGENDARY_BANDING)
 
 
 def _apply_ability_operation(
