@@ -2,7 +2,7 @@
 title: "Reusable rules piece matrix"
 status: "generated"
 authoritative_source: "coverage/reusable-piece-matrix.json.gz"
-verified: "b048f14d0bd33fe78253911e839fc45cad653f92591e83aaa48bd32fd064e7f6"
+verified: "8485cc6d2c2d7ab4955f06b230af2272194b2517d0720f406a62a1dc66a8c67c"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -17,29 +17,29 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 
 - Profile: `commander_review`
 - Ontology: `reusable-pieces-v1`
-- Pieces: 7,992
+- Pieces: 8,000
 - Cards indexed: 32,643
 - Material abilities classified: 61,635
 - Unclassified material spans: 0
 - Mapped pinned rules: 2,077 / 3,309
-- Applicable piece pairs: 263,228
+- Applicable piece pairs: 263,396
 - Covered piece pairs: 1,956
 
 ## Ontology classes
 
 | Class | Pieces |
 |---|---:|
-| `actions_permissions` — Actions, permissions, and prohibitions | 1,086 |
+| `actions_permissions` — Actions, permissions, and prohibitions | 1,088 |
 | `card_forms` — Card types and specialized forms | 21 |
 | `choices_continuations` — Modes, targets, choices, and continuations | 48 |
 | `combat` — Combat | 69 |
-| `compiler_cardprogram` — Compiler and CardProgram pieces | 3,979 |
-| `continuous_effects` — Static abilities and continuous effects | 318 |
+| `compiler_cardprogram` — Compiler and CardProgram pieces | 3,982 |
+| `continuous_effects` — Static abilities and continuous effects | 319 |
 | `costs_mana` — Costs and mana | 69 |
-| `events_mutations` — Typed events and mutations | 395 |
+| `events_mutations` — Typed events and mutations | 396 |
 | `keyword_mechanics` — Keyword actions and keyword abilities | 1,148 |
 | `multiplayer_commander` — Multiplayer, Commander, and profile pieces | 8 |
-| `object_identity` — Object identity and lifetime | 288 |
+| `object_identity` — Object identity and lifetime | 289 |
 | `one_shot_effects` — One-shot semantic effects | 359 |
 | `players_format` — Players, relationships, and format state | 7 |
 | `proposals` — Casting and activation proposals | 135 |
@@ -52,25 +52,25 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 
 | System | Status | Pieces | Blocking pieces |
 |---|---|---:|---:|
-| `action_legality_casting_activation_costs_mana` | `inventoried` | 1,290 | 9 |
+| `action_legality_casting_activation_costs_mana` | `inventoried` | 1,292 | 9 |
 | `combat` | `compositional` | 69 | 0 |
-| `derived_characteristics_static_layers` | `inventoried` | 318 | 7 |
+| `derived_characteristics_static_layers` | `inventoried` | 319 | 7 |
 | `generic_triggers_stack_placement` | `inventoried` | 3 | 3 |
 | `multiplayer_player_leaving_commander` | `compositional` | 15 | 0 |
-| `objects_identity_zones_faces_copies` | `inventoried` | 309 | 3 |
+| `objects_identity_zones_faces_copies` | `inventoried` | 310 | 3 |
 | `replacement_prevention` | `inventoried` | 56 | 4 |
 | `state_turn_loops_stabilization` | `inventoried` | 0 | 0 |
 | `targets_modes_searches_references_choices` | `inventoried` | 51 | 12 |
-| `typed_transactions_events_mutations` | `inventoried` | 754 | 94 |
+| `typed_transactions_events_mutations` | `inventoried` | 755 | 94 |
 
 ## Highest current blocker leverage
 
 | Piece | Class | Residuals | Sole blockers | Expected cards | Runtime | Assurance |
 |---|---|---:|---:|---:|---|---|
-| `residual.continuous_layer.continuous-effect-layers-and-dependencies` | `continuous_effects` | 1,768 | 749 | 749 | `absent` | `untested` |
-| `residual.effect_clause.unparsed-clause-grammar` | `one_shot_effects` | 1,868 | 85 | 85 | `absent` | `untested` |
-| `residual.activated_effect.unparsed-clause-grammar` | `one_shot_effects` | 673 | 57 | 57 | `absent` | `untested` |
-| `residual.effect_clause.create-token` | `one_shot_effects` | 608 | 19 | 19 | `absent` | `untested` |
+| `residual.continuous_layer.continuous-effect-layers-and-dependencies` | `continuous_effects` | 1,765 | 748 | 748 | `absent` | `untested` |
+| `residual.effect_clause.unparsed-clause-grammar` | `one_shot_effects` | 1,867 | 85 | 85 | `absent` | `untested` |
+| `residual.activated_effect.unparsed-clause-grammar` | `one_shot_effects` | 672 | 57 | 57 | `absent` | `untested` |
+| `residual.effect_clause.create-token` | `one_shot_effects` | 606 | 19 | 19 | `absent` | `untested` |
 | `residual.effect_clause.return` | `one_shot_effects` | 618 | 11 | 11 | `absent` | `untested` |
 | `residual.effect_clause.exile` | `one_shot_effects` | 817 | 9 | 9 | `absent` | `untested` |
 | `residual.effect_clause.put-onto-battlefield` | `one_shot_effects` | 329 | 8 | 8 | `absent` | `untested` |

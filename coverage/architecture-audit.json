@@ -6488,12 +6488,12 @@
           "classification": "rules_value",
           "file": "quorune/effect_runtime/zones_and_attachments.py",
           "flow_id": "card-identity-flow:4a81fd8757fcee48c6ed",
-          "line": 1513,
+          "line": 1517,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1513,
+          "source_line": 1517,
           "symbol": "_apply_reveal_top_permanent"
         },
         {
@@ -13760,12 +13760,12 @@
           "classification": "rules_value",
           "file": "quorune/rules/token_creation_capability_shapes.py",
           "flow_id": "card-identity-flow:b27714997d7a1fb86be4",
-          "line": 778,
+          "line": 790,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 778,
+          "source_line": 790,
           "symbol": "post_entry_copy_grant_runtime_dependencies"
         },
         {
@@ -15080,12 +15080,12 @@
           "classification": "rules_value",
           "file": "quorune/semantic_choices/payments.py",
           "flow_id": "card-identity-flow:f2754308c95a38cf3833",
-          "line": 1066,
+          "line": 1074,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1066,
+          "source_line": 1074,
           "symbol": "WardPaymentChoiceHandler.prepare"
         },
         {
@@ -15248,12 +15248,12 @@
           "classification": "rules_value",
           "file": "quorune/semantic_choices/scalar.py",
           "flow_id": "card-identity-flow:2dac12002cf853793cc0",
-          "line": 246,
+          "line": 249,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "card_name",
           "source_kind": "mapping_get",
-          "source_line": 246,
+          "source_line": 249,
           "symbol": "ChooseCardNameHandler.complete"
         },
         {
@@ -15711,6 +15711,30 @@
           "source_kind": "attribute",
           "source_line": 112,
           "symbol": "active_spell_payment_grants"
+        },
+        {
+          "classification": "rules_value",
+          "file": "quorune/semantic_runtime/stack_effect_binding.py",
+          "flow_id": "card-identity-flow:7b3446863c4f72d8cb20",
+          "line": 110,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "face_id",
+          "source_kind": "mapping_get",
+          "source_line": 110,
+          "symbol": "_is_zero_cast_mana_value_haste"
+        },
+        {
+          "classification": "rules_value",
+          "file": "quorune/semantic_runtime/stack_effect_binding.py",
+          "flow_id": "card-identity-flow:0382b426f3ea5620f679",
+          "line": 112,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "face_id",
+          "source_kind": "mapping_subscript",
+          "source_line": 112,
+          "symbol": "_is_zero_cast_mana_value_haste"
         },
         {
           "classification": "rules_value",
@@ -16244,12 +16268,12 @@
           "classification": "rules_value",
           "file": "quorune/stack_resolution.py",
           "flow_id": "card-identity-flow:2272a91e1cb933d500cd",
-          "line": 417,
+          "line": 420,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 417,
+          "source_line": 420,
           "symbol": "_complete_stack_resolution"
         },
         {
@@ -17460,9 +17484,9 @@
           "generated_provenance": 15,
           "reviewed_historical_compatibility": 1,
           "reviewed_override": 7,
-          "rules_value": 925
+          "rules_value": 927
         },
-        "classified_flow_count": 1446,
+        "classified_flow_count": 1448,
         "prohibited_identity_dispatch_count": 0
       },
       "external_dependencies": {
@@ -19932,7 +19956,7 @@
     "imports": {
       "highest_fan_in": [
         {
-          "fan_in": 1283,
+          "fan_in": 1287,
           "fan_out": 1,
           "module": "quorune.replacement.immutable"
         },
@@ -19952,12 +19976,12 @@
           "module": "quorune.errors"
         },
         {
-          "fan_in": 440,
+          "fan_in": 441,
           "fan_out": 38,
           "module": "quorune.ability_fragments"
         },
         {
-          "fan_in": 353,
+          "fan_in": 355,
           "fan_out": 0,
           "module": "quorune.rules.effect_shape_walkers"
         },
@@ -20010,7 +20034,7 @@
       "highest_fan_out": [
         {
           "fan_in": 5,
-          "fan_out": 368,
+          "fan_out": 370,
           "module": "quorune.card_programs.runtime_requirements"
         },
         {
@@ -20050,7 +20074,7 @@
         },
         {
           "fan_in": 4,
-          "fan_out": 133,
+          "fan_out": 134,
           "module": "quorune.rules.effect_node_capabilities"
         },
         {
@@ -20084,7 +20108,7 @@
           "module": "quorune.compiler.effect_template_composition"
         }
       ],
-      "internal_edges": 28769,
+      "internal_edges": 28803,
       "modules": [
         {
           "fan_in": 15,
@@ -20112,7 +20136,7 @@
           "module": "quorune.ability_fragment_primitives"
         },
         {
-          "fan_in": 440,
+          "fan_in": 441,
           "fan_out": 38,
           "module": "quorune.ability_fragments"
         },
@@ -20678,7 +20702,7 @@
         },
         {
           "fan_in": 5,
-          "fan_out": 368,
+          "fan_out": 370,
           "module": "quorune.card_programs.runtime_requirements"
         },
         {
@@ -20742,7 +20766,7 @@
           "module": "quorune.cast_cost_modifiers"
         },
         {
-          "fan_in": 12,
+          "fan_in": 14,
           "fan_out": 2,
           "module": "quorune.cast_event_amounts"
         },
@@ -21118,7 +21142,7 @@
         },
         {
           "fan_in": 6,
-          "fan_out": 10,
+          "fan_out": 11,
           "module": "quorune.compiler.ability_keyword_fragments"
         },
         {
@@ -21137,7 +21161,7 @@
           "module": "quorune.compiler.activated_ability_catalog"
         },
         {
-          "fan_in": 101,
+          "fan_in": 103,
           "fan_out": 39,
           "module": "quorune.compiler.activated_costs"
         },
@@ -22118,7 +22142,7 @@
         },
         {
           "fan_in": 23,
-          "fan_out": 16,
+          "fan_out": 17,
           "module": "quorune.compiler.damage_templates"
         },
         {
@@ -23098,7 +23122,7 @@
         },
         {
           "fan_in": 4,
-          "fan_out": 9,
+          "fan_out": 10,
           "module": "quorune.compiler.keyword_templates"
         },
         {
@@ -23648,7 +23672,7 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 5,
+          "fan_out": 6,
           "module": "quorune.compiler.opposing_end_step_advantage_templates"
         },
         {
@@ -24113,7 +24137,7 @@
         },
         {
           "fan_in": 2,
-          "fan_out": 47,
+          "fan_out": 48,
           "module": "quorune.compiler.public_trigger_conditions"
         },
         {
@@ -24417,7 +24441,7 @@
           "module": "quorune.compiler.saga_printed_cost_search"
         },
         {
-          "fan_in": 19,
+          "fan_in": 21,
           "fan_out": 41,
           "module": "quorune.compiler.scalar_effect_amounts"
         },
@@ -25028,7 +25052,7 @@
         },
         {
           "fan_in": 5,
-          "fan_out": 11,
+          "fan_out": 12,
           "module": "quorune.compiler.temporary_target_interactions"
         },
         {
@@ -25232,7 +25256,7 @@
           "module": "quorune.compiler.voyage_nodes"
         },
         {
-          "fan_in": 3,
+          "fan_in": 4,
           "fan_out": 5,
           "module": "quorune.compiler.ward_cost_templates"
         },
@@ -25397,7 +25421,7 @@
           "module": "quorune.conspire_model"
         },
         {
-          "fan_in": 112,
+          "fan_in": 114,
           "fan_out": 8,
           "module": "quorune.continuous_conditions"
         },
@@ -25502,7 +25526,7 @@
           "module": "quorune.counter_maximums"
         },
         {
-          "fan_in": 52,
+          "fan_in": 53,
           "fan_out": 0,
           "module": "quorune.counter_names"
         },
@@ -26727,7 +26751,7 @@
           "module": "quorune.fixed_mana_spend_templates"
         },
         {
-          "fan_in": 94,
+          "fan_in": 95,
           "fan_out": 3,
           "module": "quorune.fixed_token_production"
         },
@@ -28112,7 +28136,7 @@
           "module": "quorune.public_characteristic_aggregates"
         },
         {
-          "fan_in": 58,
+          "fan_in": 59,
           "fan_out": 6,
           "module": "quorune.public_history_query_model"
         },
@@ -28362,7 +28386,7 @@
           "module": "quorune.replacement.amplify"
         },
         {
-          "fan_in": 12,
+          "fan_in": 13,
           "fan_out": 10,
           "module": "quorune.replacement.applicability"
         },
@@ -28432,7 +28456,7 @@
           "module": "quorune.replacement.face_status_copy"
         },
         {
-          "fan_in": 1283,
+          "fan_in": 1287,
           "fan_out": 1,
           "module": "quorune.replacement.immutable"
         },
@@ -28617,7 +28641,7 @@
           "module": "quorune.rule_conformance"
         },
         {
-          "fan_in": 8,
+          "fan_in": 9,
           "fan_out": 1,
           "module": "quorune.rules"
         },
@@ -30213,6 +30237,11 @@
         },
         {
           "fan_in": 4,
+          "fan_out": 3,
+          "module": "quorune.rules.controller_end_step_hand_refill"
+        },
+        {
+          "fan_in": 4,
           "fan_out": 1,
           "module": "quorune.rules.controller_graveyard_mana_targets"
         },
@@ -30673,11 +30702,11 @@
         },
         {
           "fan_in": 4,
-          "fan_out": 133,
+          "fan_out": 134,
           "module": "quorune.rules.effect_node_capabilities"
         },
         {
-          "fan_in": 353,
+          "fan_in": 355,
           "fan_out": 0,
           "module": "quorune.rules.effect_shape_walkers"
         },
@@ -32207,6 +32236,11 @@
           "module": "quorune.rules.opponent_draw_result"
         },
         {
+          "fan_in": 2,
+          "fan_out": 5,
+          "module": "quorune.rules.opponent_end_step_zero_life_counter"
+        },
+        {
           "fan_in": 12,
           "fan_out": 11,
           "module": "quorune.rules.opponent_event_mana_payment"
@@ -32283,7 +32317,7 @@
         },
         {
           "fan_in": 10,
-          "fan_out": 4,
+          "fan_out": 5,
           "module": "quorune.rules.optional_counter_capability_shapes"
         },
         {
@@ -33733,12 +33767,12 @@
         },
         {
           "fan_in": 4,
-          "fan_out": 11,
+          "fan_out": 14,
           "module": "quorune.rules.temporary_target_interaction_shapes"
         },
         {
-          "fan_in": 6,
-          "fan_out": 7,
+          "fan_in": 7,
+          "fan_out": 8,
           "module": "quorune.rules.temporary_target_interactions"
         },
         {
@@ -33767,8 +33801,8 @@
           "module": "quorune.rules.token_copy_recipients"
         },
         {
-          "fan_in": 63,
-          "fan_out": 43,
+          "fan_in": 64,
+          "fan_out": 45,
           "module": "quorune.rules.token_creation_capability_shapes"
         },
         {
@@ -35452,7 +35486,7 @@
           "module": "quorune.semantic_runtime.action_permissions"
         },
         {
-          "fan_in": 121,
+          "fan_in": 122,
           "fan_out": 34,
           "module": "quorune.semantic_runtime.activated_abilities"
         },
@@ -35852,8 +35886,8 @@
           "module": "quorune.semantic_runtime.damage_permissions"
         },
         {
-          "fan_in": 6,
-          "fan_out": 21,
+          "fan_in": 7,
+          "fan_out": 23,
           "module": "quorune.semantic_runtime.damage_replacements"
         },
         {
@@ -36738,7 +36772,7 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 66,
+          "fan_out": 72,
           "module": "quorune.semantic_runtime.stack_effect_binding"
         },
         {
@@ -36748,7 +36782,7 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 34,
+          "fan_out": 35,
           "module": "quorune.semantic_runtime.stack_instruction_preparation"
         },
         {
@@ -37148,7 +37182,7 @@
         },
         {
           "fan_in": 7,
-          "fan_out": 54,
+          "fan_out": 55,
           "module": "quorune.stack_resolution"
         },
         {
@@ -37412,7 +37446,7 @@
           "module": "quorune.temporary_all_blocker_model"
         },
         {
-          "fan_in": 13,
+          "fan_in": 14,
           "fan_out": 2,
           "module": "quorune.temporary_attack_requirement_model"
         },
@@ -37547,7 +37581,7 @@
           "module": "quorune.trigger_discovery"
         },
         {
-          "fan_in": 17,
+          "fan_in": 18,
           "fan_out": 2,
           "module": "quorune.trigger_participation"
         },
@@ -37637,7 +37671,7 @@
           "module": "quorune.turn_step_owner"
         },
         {
-          "fan_in": 23,
+          "fan_in": 24,
           "fan_out": 2,
           "module": "quorune.type_subtype_vocabulary"
         },
@@ -38239,14 +38273,14 @@
       ]
     },
     "interaction_assurance_baseline": {
-      "applicable_high_risk_pairs": 1019,
-      "applicable_piece_pairs": 263228,
+      "applicable_high_risk_pairs": 1018,
+      "applicable_piece_pairs": 263396,
       "available": true,
       "covered_high_risk_pairs": 622,
       "covered_piece_pairs": 1956,
       "source": "coverage/reusable-piece-interactions.json.gz",
-      "source_fingerprint": "a315db224b32c8a0b3c9c327a195ee5409f1e8e8ce67aad06ded929021e10317",
-      "uncovered_high_risk_pairs": 397
+      "source_fingerprint": "23d9b6139213cf95a8cab55f89c4dc5a2cde01c5a2945a5f536542df0b3a5051",
+      "uncovered_high_risk_pairs": 396
     },
     "migration_queue": [],
     "missing_dedicated_owners": [],
@@ -38301,7 +38335,7 @@
       ]
     },
     "production": {
-      "file_count": 3795,
+      "file_count": 3797,
       "largest_functions_and_methods": [
         {
           "end_line": 1885,
@@ -38634,12 +38668,12 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 620617,
+      "logical_lines": 621305,
       "methods": {
         "dunder": 1539,
         "private": 1398,
-        "public": 6058,
-        "total": 8995
+        "public": 6061,
+        "total": 8998
       },
       "modules": [
         {
@@ -38720,6 +38754,13 @@
           "physical_lines": 1558
         },
         {
+          "file": "quorune/semantic_runtime/ability_fragments.py",
+          "functions_and_methods": 89,
+          "language": "python",
+          "logical_lines": 1500,
+          "physical_lines": 1701
+        },
+        {
           "file": "quorune/semantic_runtime/intents.py",
           "functions_and_methods": 40,
           "language": "python",
@@ -38769,13 +38810,6 @@
           "physical_lines": 1558
         },
         {
-          "file": "quorune/semantic_runtime/ability_fragments.py",
-          "functions_and_methods": 89,
-          "language": "python",
-          "logical_lines": 1495,
-          "physical_lines": 1694
-        },
-        {
           "file": "quorune/ability_fragments.py",
           "functions_and_methods": 54,
           "language": "python",
@@ -38790,11 +38824,25 @@
           "physical_lines": 1587
         },
         {
+          "file": "quorune/card_programs/runtime_requirements.py",
+          "functions_and_methods": 31,
+          "language": "python",
+          "logical_lines": 1487,
+          "physical_lines": 1621
+        },
+        {
           "file": "quorune/semantic_choices/intent_host.py",
           "functions_and_methods": 65,
           "language": "python",
           "logical_lines": 1487,
           "physical_lines": 1583
+        },
+        {
+          "file": "quorune/effect_runtime/zones_and_attachments.py",
+          "functions_and_methods": 30,
+          "language": "python",
+          "logical_lines": 1483,
+          "physical_lines": 1603
         },
         {
           "file": "quorune/token_creation.py",
@@ -38804,18 +38852,11 @@
           "physical_lines": 1590
         },
         {
-          "file": "quorune/effect_runtime/zones_and_attachments.py",
-          "functions_and_methods": 30,
-          "language": "python",
-          "logical_lines": 1480,
-          "physical_lines": 1599
-        },
-        {
-          "file": "quorune/card_programs/runtime_requirements.py",
-          "functions_and_methods": 31,
+          "file": "quorune/semantic_choices/payments.py",
+          "functions_and_methods": 29,
           "language": "python",
           "logical_lines": 1479,
-          "physical_lines": 1612
+          "physical_lines": 1556
         },
         {
           "file": "quorune/rules/casting/commit.py",
@@ -38860,13 +38901,6 @@
           "physical_lines": 1561
         },
         {
-          "file": "quorune/semantic_choices/payments.py",
-          "functions_and_methods": 29,
-          "language": "python",
-          "logical_lines": 1461,
-          "physical_lines": 1538
-        },
-        {
           "file": "quorune/oracle_ir.py",
           "functions_and_methods": 17,
           "language": "python",
@@ -38909,18 +38943,18 @@
           "physical_lines": 1489
         },
         {
+          "file": "quorune/compiler/trigger_result_templates.py",
+          "functions_and_methods": 48,
+          "language": "python",
+          "logical_lines": 1414,
+          "physical_lines": 1648
+        },
+        {
           "file": "quorune/damage_results.py",
           "functions_and_methods": 51,
           "language": "python",
           "logical_lines": 1412,
           "physical_lines": 1547
-        },
-        {
-          "file": "quorune/compiler/trigger_result_templates.py",
-          "functions_and_methods": 47,
-          "language": "python",
-          "logical_lines": 1394,
-          "physical_lines": 1625
         },
         {
           "file": "quorune/rules/node_capability_shapes.py",
@@ -38972,18 +39006,18 @@
           "physical_lines": 1464
         },
         {
+          "file": "quorune/rules/token_creation_capability_shapes.py",
+          "functions_and_methods": 33,
+          "language": "python",
+          "logical_lines": 1328,
+          "physical_lines": 1452
+        },
+        {
           "file": "quorune/replacement/operations.py",
           "functions_and_methods": 82,
           "language": "python",
           "logical_lines": 1327,
           "physical_lines": 1557
-        },
-        {
-          "file": "quorune/rules/token_creation_capability_shapes.py",
-          "functions_and_methods": 33,
-          "language": "python",
-          "logical_lines": 1318,
-          "physical_lines": 1440
         },
         {
           "file": "quorune/selection/targeting.py",
@@ -39080,8 +39114,8 @@
           "file": "quorune/compiler/damage_templates.py",
           "functions_and_methods": 37,
           "language": "python",
-          "logical_lines": 1200,
-          "physical_lines": 1300
+          "logical_lines": 1208,
+          "physical_lines": 1309
         },
         {
           "file": "web/src/ChoiceForm.tsx",
@@ -39140,6 +39174,13 @@
           "physical_lines": 1247
         },
         {
+          "file": "quorune/semantic_runtime/damage_replacements.py",
+          "functions_and_methods": 45,
+          "language": "python",
+          "logical_lines": 1136,
+          "physical_lines": 1271
+        },
+        {
           "file": "quorune/compiler/unlock_frontier.py",
           "functions_and_methods": 26,
           "language": "python",
@@ -39152,13 +39193,6 @@
           "language": "python",
           "logical_lines": 1106,
           "physical_lines": 1194
-        },
-        {
-          "file": "quorune/semantic_runtime/damage_replacements.py",
-          "functions_and_methods": 42,
-          "language": "python",
-          "logical_lines": 1104,
-          "physical_lines": 1231
         },
         {
           "file": "quorune/compiler/prevention_templates.py",
@@ -39315,6 +39349,13 @@
           "physical_lines": 1042
         },
         {
+          "file": "quorune/rules/public_zone_move_capability_shapes.py",
+          "functions_and_methods": 26,
+          "language": "python",
+          "logical_lines": 930,
+          "physical_lines": 1033
+        },
+        {
           "file": "quorune/semantics.py",
           "functions_and_methods": 33,
           "language": "python",
@@ -39327,13 +39368,6 @@
           "language": "python",
           "logical_lines": 927,
           "physical_lines": 986
-        },
-        {
-          "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "functions_and_methods": 26,
-          "language": "python",
-          "logical_lines": 927,
-          "physical_lines": 1030
         },
         {
           "file": "quorune/damage_prevention_aftermath.py",
@@ -39553,18 +39587,18 @@
           "physical_lines": 889
         },
         {
+          "file": "quorune/semantic_choices/scalar.py",
+          "functions_and_methods": 21,
+          "language": "python",
+          "logical_lines": 824,
+          "physical_lines": 901
+        },
+        {
           "file": "quorune/destruction.py",
           "functions_and_methods": 26,
           "language": "python",
           "logical_lines": 819,
           "physical_lines": 893
-        },
-        {
-          "file": "quorune/semantic_choices/scalar.py",
-          "functions_and_methods": 21,
-          "language": "python",
-          "logical_lines": 817,
-          "physical_lines": 894
         },
         {
           "file": "web/src/styles.css",
@@ -39651,6 +39685,13 @@
           "physical_lines": 924
         },
         {
+          "file": "quorune/compiler/public_trigger_conditions.py",
+          "functions_and_methods": 40,
+          "language": "python",
+          "logical_lines": 784,
+          "physical_lines": 902
+        },
+        {
           "file": "quorune/drawing/transaction.py",
           "functions_and_methods": 33,
           "language": "python",
@@ -39705,13 +39746,6 @@
           "language": "python",
           "logical_lines": 763,
           "physical_lines": 864
-        },
-        {
-          "file": "quorune/compiler/public_trigger_conditions.py",
-          "functions_and_methods": 39,
-          "language": "python",
-          "logical_lines": 759,
-          "physical_lines": 874
         },
         {
           "file": "quorune/public_alternative_costs.py",
@@ -39845,6 +39879,13 @@
           "language": "python",
           "logical_lines": 680,
           "physical_lines": 755
+        },
+        {
+          "file": "quorune/compiler/scalar_effect_amounts.py",
+          "functions_and_methods": 24,
+          "language": "python",
+          "logical_lines": 678,
+          "physical_lines": 748
         },
         {
           "file": "quorune/compiler/library_search_templates.py",
@@ -40057,13 +40098,6 @@
           "physical_lines": 644
         },
         {
-          "file": "quorune/compiler/scalar_effect_amounts.py",
-          "functions_and_methods": 20,
-          "language": "python",
-          "logical_lines": 596,
-          "physical_lines": 652
-        },
-        {
           "file": "quorune/state_based_execution.py",
           "functions_and_methods": 21,
           "language": "python",
@@ -40169,6 +40203,13 @@
           "physical_lines": 626
         },
         {
+          "file": "quorune/compiler/fixed_owner_zone_move_templates.py",
+          "functions_and_methods": 14,
+          "language": "python",
+          "logical_lines": 569,
+          "physical_lines": 609
+        },
+        {
           "file": "quorune/compiler/entry_designation_templates.py",
           "functions_and_methods": 24,
           "language": "python",
@@ -40232,13 +40273,6 @@
           "physical_lines": 583
         },
         {
-          "file": "quorune/compiler/fixed_owner_zone_move_templates.py",
-          "functions_and_methods": 13,
-          "language": "python",
-          "logical_lines": 553,
-          "physical_lines": 589
-        },
-        {
           "file": "quorune/compiler/source_self_effect_templates.py",
           "functions_and_methods": 27,
           "language": "python",
@@ -40251,6 +40285,13 @@
           "language": "python",
           "logical_lines": 553,
           "physical_lines": 622
+        },
+        {
+          "file": "quorune/compiler/temporary_target_interactions.py",
+          "functions_and_methods": 21,
+          "language": "python",
+          "logical_lines": 550,
+          "physical_lines": 606
         },
         {
           "file": "quorune/rules/casting_additional_cost_groups.py",
@@ -40335,13 +40376,6 @@
           "language": "python",
           "logical_lines": 526,
           "physical_lines": 563
-        },
-        {
-          "file": "quorune/compiler/temporary_target_interactions.py",
-          "functions_and_methods": 20,
-          "language": "python",
-          "logical_lines": 523,
-          "physical_lines": 577
         },
         {
           "file": "quorune/rules/graveyard_return_choices.py",
@@ -40662,8 +40696,8 @@
           "file": "quorune/compiler/ability_keyword_fragments.py",
           "functions_and_methods": 10,
           "language": "python",
-          "logical_lines": 477,
-          "physical_lines": 514
+          "logical_lines": 480,
+          "physical_lines": 517
         },
         {
           "file": "quorune/semantic_runtime/attached_continuous.py",
@@ -40799,18 +40833,18 @@
           "physical_lines": 498
         },
         {
+          "file": "quorune/stack_resolution.py",
+          "functions_and_methods": 19,
+          "language": "python",
+          "logical_lines": 451,
+          "physical_lines": 511
+        },
+        {
           "file": "quorune/semantic_choices/fixed_top_order.py",
           "functions_and_methods": 25,
           "language": "python",
           "logical_lines": 448,
           "physical_lines": 503
-        },
-        {
-          "file": "quorune/stack_resolution.py",
-          "functions_and_methods": 19,
-          "language": "python",
-          "logical_lines": 448,
-          "physical_lines": 508
         },
         {
           "file": "quorune/entry_results.py",
@@ -40909,6 +40943,13 @@
           "language": "python",
           "logical_lines": 429,
           "physical_lines": 464
+        },
+        {
+          "file": "quorune/trigger_participation.py",
+          "functions_and_methods": 20,
+          "language": "python",
+          "logical_lines": 429,
+          "physical_lines": 481
         },
         {
           "file": "quorune/rules/reanimation_capability_shapes.py",
@@ -41077,13 +41118,6 @@
           "language": "python",
           "logical_lines": 403,
           "physical_lines": 461
-        },
-        {
-          "file": "quorune/trigger_participation.py",
-          "functions_and_methods": 19,
-          "language": "python",
-          "logical_lines": 403,
-          "physical_lines": 452
         },
         {
           "file": "quorune/permanent_designations.py",
@@ -41394,6 +41428,13 @@
           "physical_lines": 405
         },
         {
+          "file": "quorune/rules/effect_node_capabilities.py",
+          "functions_and_methods": 3,
+          "language": "python",
+          "logical_lines": 360,
+          "physical_lines": 389
+        },
+        {
           "file": "quorune/rules/reanimation_followup.py",
           "functions_and_methods": 26,
           "language": "python",
@@ -41413,13 +41454,6 @@
           "language": "python",
           "logical_lines": 358,
           "physical_lines": 386
-        },
-        {
-          "file": "quorune/rules/effect_node_capabilities.py",
-          "functions_and_methods": 3,
-          "language": "python",
-          "logical_lines": 358,
-          "physical_lines": 387
         },
         {
           "file": "quorune/combat_constraints.py",
@@ -41800,6 +41834,13 @@
           "physical_lines": 360
         },
         {
+          "file": "quorune/rules/temporary_target_interaction_shapes.py",
+          "functions_and_methods": 10,
+          "language": "python",
+          "logical_lines": 313,
+          "physical_lines": 345
+        },
+        {
           "file": "quorune/target_source.py",
           "functions_and_methods": 21,
           "language": "python",
@@ -41910,6 +41951,13 @@
           "language": "python",
           "logical_lines": 305,
           "physical_lines": 339
+        },
+        {
+          "file": "quorune/semantic_runtime/stack_effect_binding.py",
+          "functions_and_methods": 8,
+          "language": "python",
+          "logical_lines": 305,
+          "physical_lines": 351
         },
         {
           "file": "quorune/rules/event_counter_threshold.py",
@@ -42304,13 +42352,6 @@
           "physical_lines": 328
         },
         {
-          "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "functions_and_methods": 7,
-          "language": "python",
-          "logical_lines": 274,
-          "physical_lines": 316
-        },
-        {
           "file": "server/profile_metrics.py",
           "functions_and_methods": 21,
           "language": "python",
@@ -42477,13 +42518,6 @@
           "language": "python",
           "logical_lines": 265,
           "physical_lines": 313
-        },
-        {
-          "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "functions_and_methods": 8,
-          "language": "python",
-          "logical_lines": 265,
-          "physical_lines": 291
         },
         {
           "file": "quorune/mentor.py",
@@ -42752,6 +42786,13 @@
           "physical_lines": 296
         },
         {
+          "file": "quorune/rules/optional_counter_capability_shapes.py",
+          "functions_and_methods": 22,
+          "language": "python",
+          "logical_lines": 248,
+          "physical_lines": 306
+        },
+        {
           "file": "quorune/selection/copy_targets.py",
           "functions_and_methods": 12,
           "language": "python",
@@ -42848,13 +42889,6 @@
           "language": "python",
           "logical_lines": 244,
           "physical_lines": 317
-        },
-        {
-          "file": "quorune/rules/optional_counter_capability_shapes.py",
-          "functions_and_methods": 22,
-          "language": "python",
-          "logical_lines": 244,
-          "physical_lines": 301
         },
         {
           "file": "web/src/tablePreferences.ts",
@@ -43410,6 +43444,13 @@
           "physical_lines": 246
         },
         {
+          "file": "quorune/replacement/applicability.py",
+          "functions_and_methods": 6,
+          "language": "python",
+          "logical_lines": 215,
+          "physical_lines": 232
+        },
+        {
           "file": "web/src/PublicActionDraft.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -43431,6 +43472,13 @@
           "physical_lines": 245
         },
         {
+          "file": "quorune/semantic_runtime/stack_instruction_preparation.py",
+          "functions_and_methods": 5,
+          "language": "python",
+          "logical_lines": 214,
+          "physical_lines": 263
+        },
+        {
           "file": "quorune/card_overrides/game_record_v3.py",
           "functions_and_methods": 4,
           "language": "python",
@@ -43450,6 +43498,13 @@
           "language": "python",
           "logical_lines": 213,
           "physical_lines": 245
+        },
+        {
+          "file": "quorune/rules/temporary_target_interactions.py",
+          "functions_and_methods": 11,
+          "language": "python",
+          "logical_lines": 213,
+          "physical_lines": 254
         },
         {
           "file": "quorune/semantic_choices/announced_permanent_reveal.py",
@@ -43527,13 +43582,6 @@
           "language": "python",
           "logical_lines": 211,
           "physical_lines": 253
-        },
-        {
-          "file": "quorune/semantic_runtime/stack_instruction_preparation.py",
-          "functions_and_methods": 5,
-          "language": "python",
-          "logical_lines": 211,
-          "physical_lines": 260
         },
         {
           "file": "quorune/card_programs/saga_chapter_equivalence.py",
@@ -43730,13 +43778,6 @@
           "language": "python",
           "logical_lines": 203,
           "physical_lines": 227
-        },
-        {
-          "file": "quorune/replacement/applicability.py",
-          "functions_and_methods": 6,
-          "language": "python",
-          "logical_lines": 203,
-          "physical_lines": 220
         },
         {
           "file": "quorune/rules/qualified_attacks.py",
@@ -44600,13 +44641,6 @@
           "physical_lines": 177
         },
         {
-          "file": "quorune/rules/temporary_target_interactions.py",
-          "functions_and_methods": 9,
-          "language": "python",
-          "logical_lines": 173,
-          "physical_lines": 206
-        },
-        {
           "file": "quorune/composition_departure_batch.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -44845,6 +44879,13 @@
           "physical_lines": 169
         },
         {
+          "file": "quorune/compiler/keyword_templates.py",
+          "functions_and_methods": 3,
+          "language": "python",
+          "logical_lines": 167,
+          "physical_lines": 204
+        },
+        {
           "file": "quorune/record_telemetry.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -44962,13 +45003,6 @@
           "language": "python",
           "logical_lines": 164,
           "physical_lines": 191
-        },
-        {
-          "file": "quorune/compiler/keyword_templates.py",
-          "functions_and_methods": 3,
-          "language": "python",
-          "logical_lines": 164,
-          "physical_lines": 201
         },
         {
           "file": "quorune/compiler/public_quantity_mana.py",
@@ -45172,6 +45206,13 @@
           "language": "python",
           "logical_lines": 159,
           "physical_lines": 174
+        },
+        {
+          "file": "quorune/rules/opponent_spell_or_permanent_return.py",
+          "functions_and_methods": 18,
+          "language": "python",
+          "logical_lines": 159,
+          "physical_lines": 203
         },
         {
           "file": "quorune/rules/qualified_entry_effects.py",
@@ -47281,13 +47322,6 @@
           "physical_lines": 155
         },
         {
-          "file": "quorune/rules/opponent_spell_or_permanent_return.py",
-          "functions_and_methods": 14,
-          "language": "python",
-          "logical_lines": 126,
-          "physical_lines": 160
-        },
-        {
           "file": "quorune/semantic_choices/endure.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -48884,6 +48918,13 @@
           "physical_lines": 121
         },
         {
+          "file": "quorune/effect_runtime/opponent_spell_or_permanent_return.py",
+          "functions_and_methods": 3,
+          "language": "python",
+          "logical_lines": 106,
+          "physical_lines": 113
+        },
+        {
           "file": "quorune/rules/combat_receiving_life.py",
           "functions_and_methods": 10,
           "language": "python",
@@ -50121,6 +50162,13 @@
           "language": "python",
           "logical_lines": 94,
           "physical_lines": 117
+        },
+        {
+          "file": "quorune/rules/controller_end_step_hand_refill.py",
+          "functions_and_methods": 7,
+          "language": "python",
+          "logical_lines": 94,
+          "physical_lines": 112
         },
         {
           "file": "quorune/rules/next_cast_counter_protection.py",
@@ -53427,13 +53475,6 @@
           "physical_lines": 75
         },
         {
-          "file": "quorune/effect_runtime/opponent_spell_or_permanent_return.py",
-          "functions_and_methods": 2,
-          "language": "python",
-          "logical_lines": 71,
-          "physical_lines": 76
-        },
-        {
           "file": "quorune/loop_recharge_outcome.py",
           "functions_and_methods": 2,
           "language": "python",
@@ -54484,6 +54525,13 @@
           "physical_lines": 71
         },
         {
+          "file": "quorune/compiler/ward_cost_templates.py",
+          "functions_and_methods": 4,
+          "language": "python",
+          "logical_lines": 65,
+          "physical_lines": 86
+        },
+        {
           "file": "quorune/graveyard_exile_model.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -54713,6 +54761,13 @@
           "language": "python",
           "logical_lines": 64,
           "physical_lines": 79
+        },
+        {
+          "file": "quorune/rules/opponent_end_step_zero_life_counter.py",
+          "functions_and_methods": 4,
+          "language": "python",
+          "logical_lines": 64,
+          "physical_lines": 78
         },
         {
           "file": "quorune/rules/private_damage_library_cast.py",
@@ -55014,6 +55069,13 @@
           "language": "python",
           "logical_lines": 62,
           "physical_lines": 68
+        },
+        {
+          "file": "quorune/compiler/opposing_end_step_advantage_templates.py",
+          "functions_and_methods": 2,
+          "language": "python",
+          "logical_lines": 62,
+          "physical_lines": 72
         },
         {
           "file": "quorune/compiler/targeted_attack_die_copy.py",
@@ -56246,13 +56308,6 @@
           "language": "python",
           "logical_lines": 56,
           "physical_lines": 62
-        },
-        {
-          "file": "quorune/compiler/ward_cost_templates.py",
-          "functions_and_methods": 3,
-          "language": "python",
-          "logical_lines": 56,
-          "physical_lines": 75
         },
         {
           "file": "quorune/effect_runtime/temporary_target_interactions.py",
@@ -57776,13 +57831,6 @@
         {
           "file": "quorune/compiler/nonmana_activation_copy.py",
           "functions_and_methods": 2,
-          "language": "python",
-          "logical_lines": 48,
-          "physical_lines": 54
-        },
-        {
-          "file": "quorune/compiler/opposing_end_step_advantage_templates.py",
-          "functions_and_methods": 1,
           "language": "python",
           "logical_lines": 48,
           "physical_lines": 54
@@ -65658,8 +65706,8 @@
           "physical_lines": 1649
         }
       ],
-      "physical_lines": 705472,
-      "python_file_count": 3630,
+      "physical_lines": 706273,
+      "python_file_count": 3632,
       "review_thresholds": {
         "function_logical_lines_review": 150,
         "module_logical_lines_review": 1500
@@ -65676,7 +65724,7 @@
           "web/src"
         ]
       },
-      "top_level_functions": 19777,
+      "top_level_functions": 19809,
       "web_file_count": 165
     },
     "runtime_oracle_text_access": {
@@ -71351,7 +71399,7 @@
         "win_game"
       ],
       "registered_operations_still_in_legacy_dispatch": [],
-      "registered_runtime_handler_count": 451,
+      "registered_runtime_handler_count": 453,
       "registry_fingerprint": "b74f827f6b16b8d22a7b27a3d08919525edd370ce172139c18c8cbe1cb3ef673",
       "runtime_handlers": [
         {
@@ -73104,6 +73152,22 @@
             "118.4",
             "118.5",
             "701.68a",
+            "702.21a"
+          ],
+          "schema_version": 1
+        },
+        {
+          "capability_dependencies": [
+            "trigger.keyword.ward.fixed_mana_and_life"
+          ],
+          "event": "continuous",
+          "family": "ability.trigger.ward",
+          "handler_id": "ability.trigger.ward.fixed-mana-and-life.v1",
+          "rule_references": [
+            "118.4",
+            "118.5",
+            "119.4",
+            "603.3",
             "702.21a"
           ],
           "schema_version": 1
@@ -76946,6 +77010,22 @@
         },
         {
           "capability_dependencies": [
+            "damage.replacement.static_quantity"
+          ],
+          "event": "damage",
+          "family": "replacement.damage.quantity",
+          "handler_id": "replacement.damage.red-or-artifact-bonus.v1",
+          "rule_references": [
+            "120.4b",
+            "614.1",
+            "614.5",
+            "616.1",
+            "616.1f"
+          ],
+          "schema_version": 1
+        },
+        {
+          "capability_dependencies": [
             "damage.redirection.static_to_source"
           ],
           "event": "damage",
@@ -79089,7 +79169,7 @@
           "schema_version": 1
         }
       ],
-      "runtime_registry_fingerprint": "099d0014c4f0504a480a972e667719b675f9fc61bc59176c8e3965bc58671a50",
+      "runtime_registry_fingerprint": "84e54311ae0a7403aeea66dbae1605c292aa3e62422d5eb6da98d2b799f9d0a9",
       "schema_version": 1,
       "typed_intent_executor": "quorune.semantic_runtime.executor.execute_intent_plan"
     },
@@ -79098,7 +79178,7 @@
         "daretti_exchange": 1,
         "remora_tax": 2
       },
-      "count": 2912,
+      "count": 2919,
       "limitations": "AST heuristic covers if/match conditions whose source names op or operation.",
       "locations": [
         {
@@ -83363,18 +83443,44 @@
           "symbol": "_nontoken_creature_entry_food_template"
         },
         {
+          "condition": "set(effect) != {\"op\", \"controller\", \"name\", \"quantity\", \"characteristics\"} or effect[\"op\"] != \"create_token\" or effect[\"controller\"] != \"$controller\" or type(effect[\"quantity\"]) is not int or effect[\"quantity\"] != 1",
+          "file": "quorune/compiler/scalar_effect_amounts.py",
+          "line": 409,
+          "string_literals": [
+            "$controller",
+            "characteristics",
+            "controller",
+            "create_token",
+            "name",
+            "op",
+            "quantity"
+          ],
+          "symbol": "_controller_end_step_cast_count_tokens"
+        },
+        {
           "condition": "base is None or targets is not None or len(result) != 1 or result[0].get(\"op\") != operation",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 412,
+          "line": 438,
           "string_literals": [
             "op"
           ],
           "symbol": "_opponent_turn_threshold_end_step"
         },
         {
+          "condition": "result.get(\"op\") != \"create_token\" or result.get(CREATED_TOKEN_HASTE_FIELD) != 1 or not isinstance(amount, Mapping) or amount.get(\"kind\") != CAST_X_AMOUNT_KIND",
+          "file": "quorune/compiler/scalar_effect_amounts.py",
+          "line": 505,
+          "string_literals": [
+            "create_token",
+            "kind",
+            "op"
+          ],
+          "symbol": "_cast_mana_value_haste_tokens"
+        },
+        {
           "condition": "(operation, path) == (\"life\", (\"delta\",))",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 525,
+          "line": 621,
           "string_literals": [
             "delta",
             "life"
@@ -83384,7 +83490,7 @@
         {
           "condition": "placement.get(\"op\") != \"place_counters\" or placement.get(\"card\") != \"$source.zone_object\" or placement.get(\"counter\") != amount.counter_name or damage.get(\"op\") != \"damage_fixed_set\" or damage.get(\"source\") != \"$source\" or not isinstance(gr",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 549,
+          "line": 645,
           "string_literals": [
             "$source",
             "$source.zone_object",
@@ -83403,7 +83509,7 @@
         {
           "condition": "len(effects) == 1 and effects[0].get(\"op\") == \"place_player_counters\"",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 578,
+          "line": 674,
           "string_literals": [
             "op",
             "place_player_counters"
@@ -83413,7 +83519,7 @@
         {
           "condition": "not path and operation == \"create_distributed_tokens\"",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 591,
+          "line": 687,
           "string_literals": [
             "create_distributed_tokens"
           ],
@@ -83422,7 +83528,7 @@
         {
           "condition": "isinstance(value, Mapping) and value.get('op') == 'mana' and isinstance(value.get('amount'), Mapping)",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 596,
+          "line": 692,
           "string_literals": [
             "amount",
             "mana",
@@ -83433,7 +83539,7 @@
         {
           "condition": "set(value) != {'op', 'player', 'color', 'amount', 'source'}",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 597,
+          "line": 693,
           "string_literals": [
             "amount",
             "color",
@@ -83446,7 +83552,7 @@
         {
           "condition": "isinstance(value,Mapping) and value.get('op')=='offer_optional_effect'",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 599,
+          "line": 695,
           "string_literals": [
             "offer_optional_effect",
             "op"
@@ -83456,7 +83562,7 @@
         {
           "condition": "set(value)!={'op','player','effects'} or value.get('player')!='$controller' or not isinstance(children,(list,tuple)) or len(children)!=1 or not isinstance(children[0],Mapping)",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 601,
+          "line": 697,
           "string_literals": [
             "$controller",
             "effects",
@@ -83468,21 +83574,21 @@
         {
           "condition": "SCHEDULED_PLAYER_MECHANIC not in mechanics or (operation, path) not in amount_slots",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 609,
+          "line": 705,
           "string_literals": [],
           "symbol": "project"
         },
         {
           "condition": "not _graveyard_target_life_slot(operation, path, effects)",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 612,
+          "line": 708,
           "string_literals": [],
           "symbol": "project"
         },
         {
           "condition": "PAID_SACRIFICE_MANA_VALUE_MECHANIC not in mechanics or (operation, path) not in { ('draw', ('count',)), ('life', ('delta',)), ('place_counters', ('amount',)), ('mana', ('amount',)), ('apply_source_characteristics_until_end_of_turn', ('power",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 615,
+          "line": 711,
           "string_literals": [
             "amount",
             "apply_source_characteristics_until_end_of_turn",
@@ -83499,7 +83605,7 @@
         {
           "condition": "(operation, path) != (\"damage_each_opponent\", (\"amount\",)) or \"cr-120-damage\" not in mechanics",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 622,
+          "line": 718,
           "string_literals": [
             "amount",
             "cr-120-damage",
@@ -83510,7 +83616,7 @@
         {
           "condition": "not _result_slot(operation, path, cast_event_counter_targets=spec.origin is ScalarAmountOrigin.CAST_SPELL_MANA_VALUE)",
           "file": "quorune/compiler/scalar_effect_amounts.py",
-          "line": 625,
+          "line": 721,
           "string_literals": [],
           "symbol": "project"
         },
@@ -83861,7 +83967,7 @@
         {
           "condition": "binding.event.value == \"spell.cast\" and compiled[1] == ({\"op\": \"bounce\", \"card\": \"$source\"},)",
           "file": "quorune/compiler/trigger_result_templates.py",
-          "line": 854,
+          "line": 877,
           "string_literals": [
             "$source",
             "bounce",
@@ -83874,7 +83980,7 @@
         {
           "condition": "len(effects) != 1 or target_schema is not None or effects[0] != {\"op\": \"damage_each_opponent\", \"source\": \"$source\", \"amount\": effects[0].get(\"amount\")}",
           "file": "quorune/compiler/trigger_result_templates.py",
-          "line": 1044,
+          "line": 1067,
           "string_literals": [
             "$source",
             "amount",
@@ -86308,7 +86414,7 @@
           "symbol": "_apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice"
         },
         {
-          "condition": "op == \"move\" and OWNER_HAND_RETURN_FIELDS.intersection(effect)",
+          "condition": "op == \"move\" and MIXED_ORDINAL_FIELD in effect",
           "file": "quorune/effect_runtime/zones_and_attachments.py",
           "line": 96,
           "string_literals": [
@@ -86317,9 +86423,18 @@
           "symbol": "_apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice"
         },
         {
+          "condition": "op == \"move\" and OWNER_HAND_RETURN_FIELDS.intersection(effect)",
+          "file": "quorune/effect_runtime/zones_and_attachments.py",
+          "line": 100,
+          "string_literals": [
+            "move"
+          ],
+          "symbol": "_apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice"
+        },
+        {
           "condition": "type(version) is not int or version != 1 or op != \"move\" or effect.get(\"destination\") != \"library\" or effect.get(\"position\") not in (\"top\", \"bottom\")",
           "file": "quorune/effect_runtime/zones_and_attachments.py",
-          "line": 103,
+          "line": 107,
           "string_literals": [
             "bottom",
             "destination",
@@ -86333,7 +86448,7 @@
         {
           "condition": "op == \"destroy\"",
           "file": "quorune/effect_runtime/zones_and_attachments.py",
-          "line": 138,
+          "line": 142,
           "string_literals": [
             "destroy"
           ],
@@ -86342,7 +86457,7 @@
         {
           "condition": "type(effect[PLANESWALKER_EQUIP_RESULT]) is not int or effect[PLANESWALKER_EQUIP_RESULT] != 1 or set(effect) != {\"op\", \"equipment\", \"creature\", \"reason\", PLANESWALKER_EQUIP_RESULT, \"_runtime_source\"} or item is None or item.ref != source.sta",
           "file": "quorune/effect_runtime/zones_and_attachments.py",
-          "line": 417,
+          "line": 421,
           "string_literals": [
             "_runtime_source",
             "activated_ability",
@@ -86357,7 +86472,7 @@
         {
           "condition": "typed and ( type(effect[\"schema_version\"]) is not int or effect[\"schema_version\"] != 1 or set(effect) - {\"op\", \"schema_version\", \"battlefield_card\", \"graveyard_card\", \"_replacement_selections\", \"reason\", \"_runtime_source\"} or not {\"battlefi",
           "file": "quorune/effect_runtime/zones_and_attachments.py",
-          "line": 692,
+          "line": 696,
           "string_literals": [
             "_replacement_selections",
             "_runtime_source",
@@ -86372,7 +86487,7 @@
         {
           "condition": "set(effect) - {\"op\", \"scope\", \"count\", \"reason\", \"_runtime_source\"} or scope not in {\"all_active_players\", \"controller_opponents\"}",
           "file": "quorune/effect_runtime/zones_and_attachments.py",
-          "line": 784,
+          "line": 788,
           "string_literals": [
             "_runtime_source",
             "all_active_players",
@@ -86387,7 +86502,7 @@
         {
           "condition": "set(effect) - allowed or not { \"op\", \"card\", \"controller\", }.issubset(effect)",
           "file": "quorune/effect_runtime/zones_and_attachments.py",
-          "line": 876,
+          "line": 880,
           "string_literals": [
             "card",
             "controller",
@@ -86398,7 +86513,7 @@
         {
           "condition": "effect.get(\"op\") != REANIMATE_OPERATION",
           "file": "quorune/effect_runtime/zones_and_attachments.py",
-          "line": 882,
+          "line": 886,
           "string_literals": [
             "op"
           ],
@@ -99854,6 +99969,37 @@
           "symbol": "controlled_plains_discard_token_dependencies"
         },
         {
+          "condition": "not isinstance(effect, Mapping) or set(effect) != {\"op\", \"card\", \"counter\", \"amount\", \"source\"} or (effect[\"op\"], effect[\"card\"], effect[\"source\"]) != (\"place_counters\", \"$source.zone_object\", \"$source\") or type(effect[\"amount\"]) is not int",
+          "file": "quorune/rules/opponent_end_step_zero_life_counter.py",
+          "line": 55,
+          "string_literals": [
+            "$source",
+            "$source.zone_object",
+            "amount",
+            "card",
+            "counter",
+            "op",
+            "place_counters",
+            "source"
+          ],
+          "symbol": "closes_counter"
+        },
+        {
+          "condition": "not occurrence or template != OPTIONAL_TEMPLATE or program.active_zone != \"battlefield\" or program.cost_schema is not None or program.handlers or program.destination is not None or program.trigger_limit is not None or program.requires_arbit",
+          "file": "quorune/rules/opponent_end_step_zero_life_counter.py",
+          "line": 69,
+          "string_literals": [
+            "$controller",
+            "battlefield",
+            "effect",
+            "intervening_condition",
+            "offer_optional_counter_placement",
+            "op",
+            "player"
+          ],
+          "symbol": "program_dependencies"
+        },
+        {
           "condition": "child.get(\"op\") == \"offer_draw\"",
           "file": "quorune/rules/opponent_event_mana_payment.py",
           "line": 50,
@@ -100068,7 +100214,7 @@
         {
           "condition": "set(wrapper) != {\"op\", \"player\", \"effect\"} or wrapper.get(\"op\") != \"offer_optional_counter_placement\" or wrapper.get(\"player\") != \"$controller\" or not isinstance(wrapper.get(\"effect\"), Mapping)",
           "file": "quorune/rules/optional_counter_capability_shapes.py",
-          "line": 267,
+          "line": 272,
           "string_literals": [
             "$controller",
             "effect",
@@ -101154,7 +101300,7 @@
         {
           "condition": "operation not in {\"move\", \"shuffle_into_library\"}",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 336,
+          "line": 339,
           "string_literals": [
             "move",
             "shuffle_into_library"
@@ -101164,7 +101310,7 @@
         {
           "condition": "operation == \"shuffle_into_library\"",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 358,
+          "line": 361,
           "string_literals": [
             "shuffle_into_library"
           ],
@@ -101173,7 +101319,7 @@
         {
           "condition": "set(effect) != {\"op\", \"card\"} or not ( attached or face_up_exile_target or targeted and target_recipient_prefix_is_closed(effect, target_schema, \"owner\") )",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 362,
+          "line": 365,
           "string_literals": [
             "card",
             "op",
@@ -101184,7 +101330,7 @@
         {
           "condition": "effect.get('op') == GRAVEYARD_CARD_COUNTER_LIFE_OPERATION",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 419,
+          "line": 422,
           "string_literals": [
             "op"
           ],
@@ -101193,7 +101339,7 @@
         {
           "condition": "set(effect) != {\"op\", \"card\"} or effect.get(\"op\") != \"exile_public_graveyard_card\" or effect.get(\"card\") != \"$target.0\"",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 422,
+          "line": 425,
           "string_literals": [
             "$target.0",
             "card",
@@ -101205,7 +101351,7 @@
         {
           "condition": "not marked and not any( effect.get(\"op\") in (\"exile_permanent\", \"exile_public_graveyard_card\") and effect.get(\"card\") in (\"$source.zone_object\", \"$source.graveyard_object\") for effect in program.effects )",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 456,
+          "line": 459,
           "string_literals": [
             "$source.graveyard_object",
             "$source.zone_object",
@@ -101219,7 +101365,7 @@
         {
           "condition": "set(value) != {\"op\", \"source\", \"set\"} or value.get(\"source\") != \"$source\" or value.get(\"op\") != \"move_public_zone_set\"",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 523,
+          "line": 526,
           "string_literals": [
             "$source",
             "move_public_zone_set",
@@ -101232,7 +101378,7 @@
         {
           "condition": "set(value) != {\"op\", \"source\", \"set\"} or value.get(\"source\") != \"$source\"",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 530,
+          "line": 533,
           "string_literals": [
             "$source",
             "op",
@@ -101244,7 +101390,7 @@
         {
           "condition": "set(value) != {\"op\", \"source\", \"set\"} or value.get(\"source\") != \"$source\" or CastXAmountSpec.from_dict(raw.get(ANNOUNCED_MANA_VALUE_MAX_FIELD)) != CastXAmountSpec()",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 562,
+          "line": 565,
           "string_literals": [
             "$source",
             "op",
@@ -101256,7 +101402,7 @@
         {
           "condition": "not any( effect.get(\"op\") == \"move_public_zone_set\" and isinstance(effect.get(\"set\"), Mapping) and effect[\"set\"].get(\"schema_version\") == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION for effect in nested_effects((program.effects, program.han",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 699,
+          "line": 702,
           "string_literals": [
             "move_public_zone_set",
             "op",
@@ -101268,7 +101414,7 @@
         {
           "condition": "len(effects) == 1 and effects[0].get(\"op\") == \"move_public_zone_set\" and is_mixed_zone_exile_spec(effects[0].get(\"set\"))",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 740,
+          "line": 743,
           "string_literals": [
             "move_public_zone_set",
             "op",
@@ -101279,7 +101425,7 @@
         {
           "condition": "effect.get(\"op\") == \"choose_option\"",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 783,
+          "line": 786,
           "string_literals": [
             "choose_option",
             "op"
@@ -101289,7 +101435,7 @@
         {
           "condition": "set(effect) != expected or effect.get(\"op\") != \"move_public_zone_set\" or effect.get(\"source\") != \"$source\"",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 811,
+          "line": 814,
           "string_literals": [
             "$source",
             "move_public_zone_set",
@@ -101301,7 +101447,7 @@
         {
           "condition": "set(effect) != {\"op\", \"player\", \"query\", \"tapped\"} | VERSIONED_HAND_ENTRY_FIELDS.intersection(effect) or effect.get(\"op\") != \"put_card_from_hand\" or effect.get(\"player\") != \"$controller\" or type(effect.get(\"tapped\")) is not bool",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 894,
+          "line": 897,
           "string_literals": [
             "$controller",
             "op",
@@ -101315,7 +101461,7 @@
         {
           "condition": "set(effect) != {\"op\", \"source\", \"set\", \"tapped\"} or effect.get(\"op\") != \"set_public_tap_state\" or effect.get(\"source\") != \"$source\" or type(effect.get(\"tapped\")) is not bool",
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
-          "line": 988,
+          "line": 991,
           "string_literals": [
             "$source",
             "op",
@@ -105169,7 +105315,7 @@
         {
           "condition": "set(effect) != {\"op\", \"player\", \"prompt\", \"options\", \"then_by_choice\"} or effect.get(\"player\") not in {\"$controller\", \"$target.current_controller.0\"} or not isinstance(options, (list, tuple)) or not isinstance(branches, Mapping) or not isin",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 102,
+          "line": 154,
           "string_literals": [
             "$controller",
             "$target.current_controller.0",
@@ -105184,7 +105330,7 @@
         {
           "condition": "not isinstance(grant, Mapping) or grant.get(\"op\") != \"grant_keyword_until_end_of_turn\" or grant.get(\"keyword\") != ( \"Protection\" if identity in \"WUBRG\" else identity )",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 134,
+          "line": 186,
           "string_literals": [
             "Protection",
             "WUBRG",
@@ -105197,7 +105343,7 @@
         {
           "condition": "operation == \"modify_stats_until_end_of_turn\"",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 218,
+          "line": 272,
           "string_literals": [
             "modify_stats_until_end_of_turn"
           ],
@@ -105206,7 +105352,7 @@
         {
           "condition": "set(effect) != {\"op\", \"card\", \"power\", \"toughness\"} | condition_field or effect.get(\"card\") != \"$target.0\" or any( not ( type(value) is int or (type(value) is str and value in {\"$x\", \"$neg_x\"}) ) for value in (effect.get(\"power\"), effect.ge",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 219,
+          "line": 273,
           "string_literals": [
             "$neg_x",
             "$target.0",
@@ -105221,7 +105367,7 @@
         {
           "condition": "operation == \"grant_keyword_until_end_of_turn\"",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 236,
+          "line": 290,
           "string_literals": [
             "grant_keyword_until_end_of_turn"
           ],
@@ -105230,7 +105376,7 @@
         {
           "condition": "set(effect) != {\"op\", \"card\", \"keyword\"} | condition_field | fragment_field or effect.get(\"card\") != \"$target.0\" or type(keyword) is not str or keyword not in _KEYWORDS or identity in seen_keyword_grants or (fragment is not None) != (keywor",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 241,
+          "line": 295,
           "string_literals": [
             "$target.0",
             "Protection",
@@ -105243,7 +105389,7 @@
         {
           "condition": "operation == \"choose_option\"",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 258,
+          "line": 312,
           "string_literals": [
             "choose_option"
           ],
@@ -105252,7 +105398,7 @@
         {
           "condition": "operation == \"grant_declaration_restriction_until_end_of_turn\"",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 264,
+          "line": 318,
           "string_literals": [
             "grant_declaration_restriction_until_end_of_turn"
           ],
@@ -105261,7 +105407,7 @@
         {
           "condition": "set(effect) != {\"op\", \"card\", \"restriction\"} or effect.get(\"card\") != \"$target.0\" or effect.get(\"restriction\") != \"unblockable\"",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 265,
+          "line": 319,
           "string_literals": [
             "$target.0",
             "card",
@@ -105274,7 +105420,7 @@
         {
           "condition": "operation == \"regenerate\"",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 278,
+          "line": 332,
           "string_literals": [
             "regenerate"
           ],
@@ -105283,7 +105429,7 @@
         {
           "condition": "set(effect) != {\"op\", \"card\"} or effect.get(\"card\") != \"$target.0\"",
           "file": "quorune/rules/temporary_target_interaction_shapes.py",
-          "line": 279,
+          "line": 333,
           "string_literals": [
             "$target.0",
             "card",
@@ -105400,9 +105546,20 @@
           "symbol": "cast_spell_token_copy_payload_dependencies"
         },
         {
+          "condition": "value.get(\"op\") == \"create_token\" and type(value.get(CREATED_TOKEN_HASTE_FIELD)) is int and value[CREATED_TOKEN_HASTE_FIELD] == 1 and isinstance(value.get(\"quantity\"), Mapping)",
+          "file": "quorune/rules/token_creation_capability_shapes.py",
+          "line": 233,
+          "string_literals": [
+            "create_token",
+            "op",
+            "quantity"
+          ],
+          "symbol": "token_definition_payload_dependencies"
+        },
+        {
           "condition": "isinstance(value, Mapping) and value.get('op')=='choose_option'",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 234,
+          "line": 246,
           "string_literals": [
             "choose_option",
             "op"
@@ -105412,7 +105569,7 @@
         {
           "condition": "isinstance(value, Mapping) and value.get(\"op\") == FIXED_DISTRIBUTED_TOKEN_OPERATION",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 237,
+          "line": 249,
           "string_literals": [
             "op"
           ],
@@ -105421,7 +105578,7 @@
         {
           "condition": "isinstance(value, Mapping) and value.get(\"op\") == \"create_token\" and isinstance(value.get(\"copy_spec\"), Mapping) and value[\"copy_spec\"].get(\"schema_version\") in {3, EQUIPPED_TOKEN_COPY_VERSION, ENCHANTED_ARTIFACT_COPY_VERSION}",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 247,
+          "line": 259,
           "string_literals": [
             "copy_spec",
             "create_token",
@@ -105433,7 +105590,7 @@
         {
           "condition": "set(value) != {\"op\", \"controller\", \"quantity\", \"copy_spec\"} or value[\"controller\"] != \"$controller\" or type(value[\"quantity\"]) is not int or value[\"quantity\"] != 1",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 261,
+          "line": 273,
           "string_literals": [
             "$controller",
             "controller",
@@ -105446,7 +105603,7 @@
         {
           "condition": "isinstance(value, Mapping) and value.get('op') == 'create_token' and isinstance(value.get('characteristics'), Mapping) and re.fullmatch(r'Token (?:Legendary )?Artifact \u2014 (?:Book )?Equipment', str(value['characteristics'].get('type_line'))) ",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 279,
+          "line": 291,
           "string_literals": [
             "Token (?:Legendary )?Artifact \u2014 (?:Book )?Equipment",
             "characteristics",
@@ -105459,7 +105616,7 @@
         {
           "condition": "isinstance(value, Mapping) and value.get(\"op\") == \"create_token\" and isinstance(value.get(\"characteristics\"), Mapping) and value[\"characteristics\"].get(\"type_line\") == \"Token Artifact \u2014 Vehicle\"):",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 288,
+          "line": 300,
           "string_literals": [
             "Token Artifact \u2014 Vehicle",
             "characteristics",
@@ -105472,7 +105629,7 @@
         {
           "condition": "isinstance(value,Mapping) and value.get('op')=='create_token' and isinstance(value.get('characteristics'),Mapping) and {'power','toughness'}<=set(value['characteristics']) and not value.get('copy_of') and not value.get('copy_spec')",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 295,
+          "line": 307,
           "string_literals": [
             "characteristics",
             "copy_of",
@@ -105487,7 +105644,7 @@
         {
           "condition": "set(effect) != {\"op\", \"controller\", \"quantity\", \"copy_of\"} or effect.get(\"op\") != \"create_token\" or effect.get(\"controller\") != \"$controller\" or effect.get(\"quantity\") != 1 or effect.get(\"copy_of\") != \"$target.0\" or not isinstance(target_sc",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 706,
+          "line": 718,
           "string_literals": [
             "$controller",
             "$target.0",
@@ -105502,7 +105659,7 @@
         {
           "condition": "set(effect) not in (fields, fields | {\"tapped\"}) or effect.get(\"op\") != \"create_token\" or effect.get(\"controller\") != \"$controller\"",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 797,
+          "line": 809,
           "string_literals": [
             "$controller",
             "controller",
@@ -105515,7 +105672,7 @@
         {
           "condition": "set(effect) != { \"op\", \"controller\", \"label\", \"event\", \"condition\", \"stack\", \"once\", } or effect.get(\"op\") != \"delayed_trigger\" or effect.get(\"controller\") != \"$controller\" or effect.get(\"label\") != label or effect.get(\"event\") != \"step.beg",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 890,
+          "line": 902,
           "string_literals": [
             "$controller",
             "condition",
@@ -105537,7 +105694,7 @@
         {
           "condition": "effect.get(\"op\") == SEQUENTIAL_INVESTIGATE_OPERATION",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1188,
+          "line": 1200,
           "string_literals": [
             "op"
           ],
@@ -105546,7 +105703,7 @@
         {
           "condition": "effect.get(\"op\") == \"populate\" and \"schema_version\" in effect",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1197,
+          "line": 1209,
           "string_literals": [
             "op",
             "populate",
@@ -105557,7 +105714,7 @@
         {
           "condition": "dict(effect) == {\"op\":\"populate\"} and target_schema is None",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1211,
+          "line": 1223,
           "string_literals": [
             "op",
             "populate"
@@ -105567,7 +105724,7 @@
         {
           "condition": "effect.get(\"op\") == \"delayed_trigger\"",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1214,
+          "line": 1226,
           "string_literals": [
             "delayed_trigger",
             "op"
@@ -105577,7 +105734,7 @@
         {
           "condition": "effect.get(\"op\") == \"create_token\"",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1232,
+          "line": 1244,
           "string_literals": [
             "create_token",
             "op"
@@ -105587,7 +105744,7 @@
         {
           "condition": "effect.get(\"op\") == FIXED_DISTRIBUTED_TOKEN_OPERATION",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1234,
+          "line": 1246,
           "string_literals": [
             "op"
           ],
@@ -105596,7 +105753,7 @@
         {
           "condition": "target_schema is not None or set(effect) != {\"op\", \"controller\", \"tokens\"} or effect.get(\"op\") != \"create_token_batch\" or effect.get(\"controller\") != \"$controller\"",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1236,
+          "line": 1248,
           "string_literals": [
             "$controller",
             "controller",
@@ -105609,7 +105766,7 @@
         {
           "condition": "effect.get(\"op\") == SEQUENTIAL_INVESTIGATE_OPERATION",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1400,
+          "line": 1412,
           "string_literals": [
             "op"
           ],
@@ -105618,7 +105775,7 @@
         {
           "condition": "effect.get(\"op\") == FIXED_DISTRIBUTED_TOKEN_OPERATION",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1402,
+          "line": 1414,
           "string_literals": [
             "op"
           ],
@@ -105627,7 +105784,7 @@
         {
           "condition": "len(effects) == 1 and ('copy_spec' in effect or effect.get('op') == 'populate')",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1408,
+          "line": 1420,
           "string_literals": [
             "copy_spec",
             "op",
@@ -105638,7 +105795,7 @@
         {
           "condition": "effect.get('op') == 'create_token' and isinstance(characteristics, Mapping) and characteristics.get('ability_fragments')",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1412,
+          "line": 1424,
           "string_literals": [
             "ability_fragments",
             "create_token",
@@ -105649,7 +105806,7 @@
         {
           "condition": "effect.get('op') == 'choose_fixed_attacking_token_destinations'",
           "file": "quorune/rules/token_creation_capability_shapes.py",
-          "line": 1423,
+          "line": 1435,
           "string_literals": [
             "choose_fixed_attacking_token_destinations",
             "op"
@@ -108131,7 +108288,7 @@
         {
           "condition": "set(effect) != expected or effect.get(\"op\") != ( \"ward_counter_unless_pay\" )",
           "file": "quorune/semantic_choices/payments.py",
-          "line": 962,
+          "line": 963,
           "string_literals": [
             "op",
             "ward_counter_unless_pay"
@@ -110159,9 +110316,20 @@
           "symbol": "_can_choose_limited_optional_result"
         },
         {
+          "condition": "effect.get(\"op\") != \"create_token\" or type(effect.get(\"quantity\")) is not int or effect[\"quantity\"] != 0 or raw_effect.get(CREATED_TOKEN_HASTE_FIELD) != 1",
+          "file": "quorune/semantic_runtime/stack_effect_binding.py",
+          "line": 94,
+          "string_literals": [
+            "create_token",
+            "op",
+            "quantity"
+          ],
+          "symbol": "_is_zero_cast_mana_value_haste"
+        },
+        {
           "condition": "effect.get(\"op\") in {\"place_counters\", \"place_counters_on_set\"}",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 102,
+          "line": 137,
           "string_literals": [
             "op",
             "place_counters",
@@ -110172,7 +110340,7 @@
         {
           "condition": "effect.get(\"op\") != \"place_counters_on_targets\"",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 111,
+          "line": 146,
           "string_literals": [
             "op",
             "place_counters_on_targets"
@@ -110182,7 +110350,7 @@
         {
           "condition": "effect.get(\"op\") == \"draw\"",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 244,
+          "line": 279,
           "string_literals": [
             "draw",
             "op"
@@ -110192,7 +110360,7 @@
         {
           "condition": "effect.get(\"op\") == \"place_player_counters\"",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 249,
+          "line": 284,
           "string_literals": [
             "op",
             "place_player_counters"
@@ -110202,7 +110370,7 @@
         {
           "condition": "effect.get(\"op\") == \"prohibit_casting_until_end_of_turn\"",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 253,
+          "line": 288,
           "string_literals": [
             "op",
             "prohibit_casting_until_end_of_turn"
@@ -110212,7 +110380,7 @@
         {
           "condition": "effect.get(\"op\") == \"choose_cards_apnap\" and effect.get(\"then\") in {\"exile\", \"return_owner_hand\", \"sacrifice\"}",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 258,
+          "line": 293,
           "string_literals": [
             "choose_cards_apnap",
             "exile",
@@ -110226,7 +110394,7 @@
         {
           "condition": "effect.get(\"op\") == \"discard_random_cards\"",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 263,
+          "line": 298,
           "string_literals": [
             "discard_random_cards",
             "op"
@@ -110236,7 +110404,7 @@
         {
           "condition": "effect.get(\"op\") == \"mill\"",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 268,
+          "line": 303,
           "string_literals": [
             "mill",
             "op"
@@ -110246,7 +110414,7 @@
         {
           "condition": "raw_effect.get('op') == 'offer_optional_effect'",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 280,
+          "line": 315,
           "string_literals": [
             "offer_optional_effect",
             "op"
@@ -110256,7 +110424,7 @@
         {
           "condition": "any(key in effect and effect.get(key) is None for key in ('target', 'stack', 'card', 'object')) or (scoped_item is not item or raw_effect.get(\"op\") == TURN_SKIP_OPERATION) and cast_text_instruction_has_no_target(raw_effect, effect)",
           "file": "quorune/semantic_runtime/stack_effect_binding.py",
-          "line": 301,
+          "line": 336,
           "string_literals": [
             "card",
             "object",
@@ -110269,7 +110437,7 @@
         {
           "condition": "raw_effect.get(\"op\") == ROLL_OPERATION",
           "file": "quorune/semantic_runtime/stack_instruction_preparation.py",
-          "line": 76,
+          "line": 79,
           "string_literals": [
             "op"
           ],
@@ -110278,7 +110446,7 @@
         {
           "condition": "raw_effect.get(\"op\") == \"draw\" and SELECTED_DISCARD_DRAW_FIELD in raw_effect",
           "file": "quorune/semantic_runtime/stack_instruction_preparation.py",
-          "line": 184,
+          "line": 187,
           "string_literals": [
             "draw",
             "op"
@@ -110922,7 +111090,7 @@
         {
           "condition": "effect[\"op\"].casefold() in (CHOSEN_ATTACK_CHOICE, CHOSEN_ATTACK_COMMIT, CHOSEN_ATTACK_DESTROY)",
           "file": "quorune/stack_resolution.py",
-          "line": 230,
+          "line": 231,
           "string_literals": [
             "op"
           ],
@@ -110931,7 +111099,7 @@
         {
           "condition": "effect[\"op\"].startswith(\"$\") or EVENT_OPTIONAL_DRAW_FIELD in effect and type(effect[EVENT_OPTIONAL_DRAW_FIELD]) is not int",
           "file": "quorune/stack_resolution.py",
-          "line": 232,
+          "line": 233,
           "string_literals": [
             "$",
             "op"
@@ -110941,7 +111109,7 @@
         {
           "condition": "KEEP_COUNTER_FIELD in effect or effect[\"op\"] == COUNTER_BOUND_ATTACK_OPERATION",
           "file": "quorune/stack_resolution.py",
-          "line": 235,
+          "line": 236,
           "string_literals": [
             "op"
           ],
@@ -110950,7 +111118,7 @@
         {
           "condition": "effect[\"op\"] == ATTACK_RESTRICTION_OPERATION or ACCEPTED_TOKEN_CREATORS_FIELD in effect or effect.get(EVENT_OPTIONAL_DRAW_FIELD) in (TABLE_DRAW_ATTACK_RESTRICTION_VERSION, TEMPTING_DRAW_TOKEN_VERSION) or uses_target_entry_draw(effect)",
           "file": "quorune/stack_resolution.py",
-          "line": 245,
+          "line": 246,
           "string_literals": [
             "op"
           ],
@@ -110959,7 +111127,7 @@
         {
           "condition": "effect[\"op\"] == PRIVATE_NUMBER_OPERATION",
           "file": "quorune/stack_resolution.py",
-          "line": 252,
+          "line": 253,
           "string_literals": [
             "op"
           ],
@@ -110968,7 +111136,7 @@
         {
           "condition": "effect[\"op\"] == ANNOUNCED_REVEAL_OPERATION",
           "file": "quorune/stack_resolution.py",
-          "line": 254,
+          "line": 255,
           "string_literals": [
             "op"
           ],
@@ -110977,7 +111145,7 @@
         {
           "condition": "effect[\"op\"] == COUNTER_TRUCE_COMMIT or COUNTER_TRUCE_FIELD in effect",
           "file": "quorune/stack_resolution.py",
-          "line": 260,
+          "line": 261,
           "string_literals": [
             "op"
           ],
@@ -111724,18 +111892,18 @@
         "$context.previous_controller": 2,
         "$context.stack": 2,
         "$context.target": 5,
-        "$controller": 217,
+        "$controller": 219,
         "$event": 1,
         "$event.block_counterpart": 2,
         "$event.entry_object": 1,
         "$event.permanent_object": 3,
         "$neg_x": 2,
-        "$source": 126,
+        "$source": 127,
         "$source.controller": 22,
         "$source.graveyard_object": 2,
         "$source.ref": 34,
         "$source.transform_count": 1,
-        "$source.zone_object": 42,
+        "$source.zone_object": 43,
         "$stack": 2,
         "$station.power": 1,
         "$target.": 1,
@@ -111867,7 +112035,7 @@
         "all_revealed": 1,
         "alternative_mana_price": 1,
         "amass": 3,
-        "amount": 111,
+        "amount": 112,
         "animate_dead_prepare": 1,
         "animate_dead_reanimate": 1,
         "announced_hasty_copies": 2,
@@ -111898,7 +112066,7 @@
         "base_quantity": 1,
         "basic": 1,
         "battle": 1,
-        "battlefield": 123,
+        "battlefield": 124,
         "battlefield_card": 1,
         "battlefield_controller": 1,
         "battlefield_tapped": 1,
@@ -111916,7 +112084,7 @@
         "candidate": 1,
         "candidates": 3,
         "cap_result_life_loss": 1,
-        "card": 268,
+        "card": 269,
         "card.drawn": 1,
         "card.enter_graveyard": 1,
         "card_types": 6,
@@ -111933,7 +112101,7 @@
         "categories": 3,
         "cause": 1,
         "changed": 1,
-        "characteristics": 28,
+        "characteristics": 29,
         "charge": 1,
         "choice": 4,
         "choice_id": 1,
@@ -111979,7 +112147,7 @@
         "control_next_turn": 1,
         "controlled_creatures": 1,
         "controlled_permanent_set": 1,
-        "controller": 107,
+        "controller": 108,
         "controller_and_opponents": 1,
         "controller_count": 1,
         "controller_opponents": 3,
@@ -112007,7 +112175,7 @@
         "count": 145,
         "count_gte": 1,
         "count_parameter": 1,
-        "counter": 38,
+        "counter": 39,
         "counter.place": 2,
         "counter_count": 1,
         "counter_destination": 1,
@@ -112034,7 +112202,7 @@
         "create_emblem": 1,
         "create_result_draws": 1,
         "create_role_token": 2,
-        "create_token": 117,
+        "create_token": 121,
         "create_token_batch": 6,
         "create_token_then_counters": 1,
         "create_treasure": 1,
@@ -112108,7 +112276,7 @@
         "each-player": 2,
         "earthbend_land": 1,
         "echo_upkeep": 1,
-        "effect": 6,
+        "effect": 7,
         "effects": 63,
         "either": 1,
         "emblem": 2,
@@ -112255,14 +112423,14 @@
         "instruction_pointer": 2,
         "instructions": 1,
         "interactions": 2,
-        "intervening_condition": 9,
+        "intervening_condition": 10,
         "inventory": 2,
         "is_commander": 1,
         "its controller": 1,
         "keyword": 12,
         "keywords": 5,
         "keywords_any": 1,
-        "kind": 34,
+        "kind": 35,
         "label": 3,
         "land": 7,
         "land.enter": 3,
@@ -112330,13 +112498,13 @@
         "modify_power_toughness": 4,
         "modify_power_toughness_by_recipient_quantity": 1,
         "modify_stats_until_end_of_turn": 28,
-        "move": 16,
+        "move": 17,
         "move_if_in_zone": 5,
         "move_public_zone_set": 15,
         "multiply": 2,
         "multiply_token_creation": 1,
         "mutate_merge": 1,
-        "name": 25,
+        "name": 26,
         "name_history": 1,
         "name_target": 1,
         "names": 1,
@@ -112361,14 +112529,14 @@
         "offer_draw": 15,
         "offer_graft_counter_movement": 1,
         "offer_modular_counter_transfer": 2,
-        "offer_optional_counter_placement": 5,
+        "offer_optional_counter_placement": 6,
         "offer_optional_effect": 45,
         "offer_optional_mana_payment": 47,
         "offer_soulbond_pair": 1,
         "offered": 1,
         "once": 1,
         "one_or_more_event_batch": 9,
-        "op": 2104,
+        "op": 2110,
         "open_tribute_entry_choice": 2,
         "operation": 38,
         "opponent": 4,
@@ -112412,14 +112580,14 @@
         "pieces": 1,
         "pilot:": 2,
         "place_counter_batch": 2,
-        "place_counters": 45,
+        "place_counters": 46,
         "place_counters_on_set": 12,
         "place_counters_on_targets": 8,
         "place_player_counters": 10,
         "placements": 2,
         "placing_player": 5,
         "play-land": 1,
-        "player": 394,
+        "player": 395,
         "player_relation": 6,
         "players": 29,
         "populate": 7,
@@ -112454,7 +112622,7 @@
         "put_card_from_hand": 7,
         "putback": 1,
         "qualification": 1,
-        "quantity": 48,
+        "quantity": 51,
         "query": 6,
         "queue": 1,
         "random": 2,
@@ -112607,7 +112775,7 @@
         "simultaneous_departures": 1,
         "snapshot": 2,
         "sorcery": 1,
-        "source": 176,
+        "source": 177,
         "source_annotation.evoked": 1,
         "source_attachment_target_ref": 3,
         "source_attacks": 4,
@@ -112806,7 +112974,7 @@
             "visibility": "public"
           }
         ],
-        "primary_test_count": 119,
+        "primary_test_count": 121,
         "primary_tests": [
           "test_aftermath_rules",
           "test_ante_rules",
@@ -115546,7 +115714,7 @@
           "card.exile.public_graveyard_result_quantity",
           "card.exile.public_graveyard_targeted_outcomes"
         ],
-        "capability_count": 1687,
+        "capability_count": 1692,
         "compiler_cardprogram_representations": [],
         "continuations": [],
         "current_debt": "No missing-owner flag is set.",
@@ -116405,7 +116573,7 @@
             "visibility": "private"
           }
         ],
-        "primary_test_count": 1728,
+        "primary_test_count": 1729,
         "primary_tests": [
           "test_ability_kind_cost_modifiers",
           "test_ability_label_composition",
@@ -116514,7 +116682,7 @@
         "removal_condition": "No missing-owner removal condition applies.",
         "replay_behavior": "not explicitly declared",
         "responsibility": "Oracle compiler.",
-        "reusable_piece_count": 1695,
+        "reusable_piece_count": 1700,
         "reusable_pieces": [
           "capability.ability.grant.attacking_creature_attachment_count",
           "capability.actions.restriction.static_player",
@@ -117131,7 +117299,7 @@
         ],
         "oversized_symbol_count": 0,
         "oversized_symbols": [],
-        "primary_test_count": 349,
+        "primary_test_count": 352,
         "primary_tests": [
           "test_activated_self_transform",
           "test_activation_cost_modifiers",
@@ -117467,10 +117635,10 @@
           "continuous.control.fixed_resolution",
           "continuous.control.optional_targeted_temporary",
           "continuous.control.optional_upkeep_source_handoff",
-          "continuous.resolution.chosen_land_count_target_modifier",
-          "continuous.resolution.linked_clue_exile_copy"
+          "continuous.resolution.chosen_card_type_target_protection",
+          "continuous.resolution.chosen_land_count_target_modifier"
         ],
-        "capability_count": 593,
+        "capability_count": 596,
         "compiler_cardprogram_representations": [
           "typed target schemas and object predicates"
         ],
@@ -117927,7 +118095,7 @@
         "removal_condition": "No missing-owner condition remains. Historical Game Record v3 adapters may be removed only after supported records no longer require their prior continuation shapes; future choices must use a typed contract and immutable operation payload without restoring engine-local begin/complete execution.",
         "replay_behavior": "Choice actor, legal references, revision, source/stack identity, and completion are replay-critical.",
         "responsibility": "Own targeting, nontarget public choices, hidden-zone searches, cost selections, ordering, distributions, and versioned continuations without conflating their rules contracts.",
-        "reusable_piece_count": 596,
+        "reusable_piece_count": 599,
         "reusable_pieces": [
           "capability.ability.grant.attacking_creature_attachment_count",
           "capability.activation.condition.public_query",
@@ -118027,8 +118195,8 @@
           "capability.continuous.control.fixed_resolution",
           "capability.continuous.control.optional_targeted_temporary",
           "capability.continuous.control.optional_upkeep_source_handoff",
-          "capability.continuous.resolution.chosen_land_count_target_modifier",
-          "capability.continuous.resolution.linked_clue_exile_copy"
+          "capability.continuous.resolution.chosen_card_type_target_protection",
+          "capability.continuous.resolution.chosen_land_count_target_modifier"
         ],
         "runtime_oracle_text_accesses": 0,
         "state_authority": {
@@ -118157,7 +118325,7 @@
           "casting.flashback.fixed_mana",
           "casting.harmonize.fixed_announced_x"
         ],
-        "capability_count": 790,
+        "capability_count": 792,
         "compiler_cardprogram_representations": [],
         "continuations": [],
         "current_debt": "No missing-owner flag is set.",
@@ -118501,7 +118669,7 @@
         ],
         "oversized_symbol_count": 0,
         "oversized_symbols": [],
-        "primary_test_count": 539,
+        "primary_test_count": 540,
         "primary_tests": [
           "test_ability_kind_cost_modifiers",
           "test_activated_self_transform",
@@ -118610,7 +118778,7 @@
         "removal_condition": "No missing-owner removal condition applies.",
         "replay_behavior": "not explicitly declared",
         "responsibility": "Semantic effect execution.",
-        "reusable_piece_count": 792,
+        "reusable_piece_count": 794,
         "reusable_pieces": [
           "capability.ability.grant.attacking_creature_attachment_count",
           "capability.ability.umbra_armor.fragment",
@@ -119118,7 +119286,7 @@
           "trigger.event.block_counterpart_characteristics",
           "trigger.event.chosen_creature_type"
         ],
-        "capability_count": 172,
+        "capability_count": 173,
         "compiler_cardprogram_representations": [
           "semantic trigger nodes and runtime trigger components"
         ],
@@ -119326,7 +119494,7 @@
         "removal_condition": "No missing-owner condition remains. Future trigger work must migrate specialized producers through the normalized occurrence port without restoring runtime Oracle-text interpretation or moving decision authority out of the server-issued capability path.",
         "replay_behavior": "Controller-at-trigger-time, LKI, occurrence identity, ordering, and pending batches are authoritative replay state.",
         "responsibility": "Own normalized event subscription, immutable trigger occurrences, simultaneous collection, APNAP placement, target/mode selection, stack commitment, and pending batches.",
-        "reusable_piece_count": 172,
+        "reusable_piece_count": 173,
         "reusable_pieces": [
           "capability.activation.unearth.fixed_mana",
           "capability.attachment.reference.current_or_lki",
@@ -119986,7 +120154,7 @@
             "visibility": "public"
           }
         ],
-        "primary_test_count": 575,
+        "primary_test_count": 576,
         "primary_tests": [
           "test_ability_source_counter_targets",
           "test_ability_word_event_triggers",
@@ -120704,27 +120872,27 @@
     "card_program_v2_present": true,
     "commander_legal_oracle": {
       "current_snapshot_complete": false,
-      "exact_fraction": 0.676194,
-      "material_residuals": 13880,
+      "exact_fraction": 0.67647,
+      "material_residuals": 13869,
       "residual_kinds": {
         "cost": 377,
         "declaration_cost": 9,
         "declaration_restriction": 55,
         "dependency_contract": 147,
-        "effect": 1968,
+        "effect": 1967,
         "entry_designation": 12,
         "faction_branch": 1,
         "keyword_ability": 2,
         "keyword_grammar": 76,
         "mana_ability": 174,
         "quantity_expression": 6,
-        "replacement_effect": 531,
+        "replacement_effect": 530,
         "saga_chapter": 247,
         "spell_additional_cost": 67,
-        "spell_effect": 3164,
-        "static_ability": 1768,
-        "trigger": 1653,
-        "trigger_effect": 3588,
+        "spell_effect": 3163,
+        "static_ability": 1765,
+        "trigger": 1650,
+        "trigger_effect": 3586,
         "trigger_linked_ability": 1,
         "unsupported_crew_cost": 1,
         "unsupported_cumulative_upkeep_cost": 8,
@@ -120745,42 +120913,42 @@
         "scryfall_rulings_updated_at": "2026-11-27T22:00:32.181+00:00"
       },
       "status_counts": {
-        "exact": 22073,
-        "partial": 5798,
-        "unresolved": 4772
+        "exact": 22082,
+        "partial": 5791,
+        "unresolved": 4770
       },
-      "template_count": 3963,
+      "template_count": 3966,
       "total_faces": 33489,
       "total_oracle_ids": 32643
     },
     "compiler_module": "quorune/oracle_ir.py",
     "compiler_module_logical_lines": 1455,
     "compiler_module_physical_lines": 1525,
-    "compiler_version": "oracle-ir-v1241",
+    "compiler_version": "oracle-ir-v1242",
     "current_ir": "OracleCardIR lowered to canonical CardProgram V2 with a derived SemanticProgram compatibility index",
     "full_oracle": {
       "current_snapshot_complete": false,
-      "exact_fraction": 0.648204,
-      "material_residuals": 19663,
+      "exact_fraction": 0.648432,
+      "material_residuals": 19652,
       "residual_kinds": {
         "cost": 519,
         "declaration_cost": 10,
         "declaration_restriction": 69,
         "dependency_contract": 214,
-        "effect": 2446,
+        "effect": 2445,
         "entry_designation": 13,
         "faction_branch": 1,
         "keyword_ability": 2,
         "keyword_grammar": 87,
         "mana_ability": 229,
         "quantity_expression": 8,
-        "replacement_effect": 686,
+        "replacement_effect": 685,
         "saga_chapter": 273,
         "spell_additional_cost": 72,
-        "spell_effect": 5099,
-        "static_ability": 2727,
-        "trigger": 2794,
-        "trigger_effect": 4358,
+        "spell_effect": 5098,
+        "static_ability": 2724,
+        "trigger": 2791,
+        "trigger_effect": 4356,
         "trigger_linked_ability": 1,
         "unsupported_crew_cost": 1,
         "unsupported_cumulative_upkeep_cost": 9,
@@ -120802,11 +120970,11 @@
         "scryfall_rulings_updated_at": "2026-11-27T22:00:32.181+00:00"
       },
       "status_counts": {
-        "exact": 25547,
-        "partial": 6927,
-        "unresolved": 6938
+        "exact": 25556,
+        "partial": 6920,
+        "unresolved": 6936
       },
-      "template_count": 3984,
+      "template_count": 3987,
       "total_faces": 42804,
       "total_oracle_ids": 39412
     },
@@ -121098,29 +121266,29 @@
       "dependency_fail_closed_status_counts": {
         "not_applicable": 136,
         "not_run": 3,
-        "passed": 2054
+        "passed": 2059
       },
       "effective_date": "2026-08-07",
       "evidence": {
         "class_counts": {
-          "interaction": 10821,
-          "multiplayer": 7954,
-          "mutation": 3669,
-          "negative": 11009,
-          "positive": 12213,
-          "privacy": 5765,
+          "interaction": 10828,
+          "multiplayer": 7960,
+          "mutation": 3674,
+          "negative": 11018,
+          "positive": 12219,
+          "privacy": 5769,
           "property": 191,
-          "replay": 10517,
+          "replay": 10525,
           "rollback": 1117
         },
-        "declaration_count": 63256,
-        "declaration_source_fingerprint": "8796497dbcf9878899387210e8d3d9a770621312c7ba8cb26c51d7e83f51b063",
-        "fingerprint": "486b378a61aaf8774e2719e258363b364ad8ed13d5867a7f1d81412bf13683a1",
-        "registry_fingerprint": "796aefa2026aaad6572a460dcc1b7fd67371500e4d2a818834223cdd108f9940"
+        "declaration_count": 63301,
+        "declaration_source_fingerprint": "b9ff9b9c49a0ff83d3da9d250c7c740f035fb79db7119277744ee23244b94607",
+        "fingerprint": "14a33145dd16d4b3a210c9cff9a55a15fe931b8ba1577c9b52ec7d440b1e681a",
+        "registry_fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21"
       },
-      "fingerprint": "796aefa2026aaad6572a460dcc1b7fd67371500e4d2a818834223cdd108f9940",
+      "fingerprint": "0b6267c74140ca3ab6eb9876f83a2fc146bfd341d005eefa4296a98cf32ace21",
       "implementation_mutation_status_counts": {
-        "killed": 2188,
+        "killed": 2193,
         "not_run": 5
       },
       "profiles": [
@@ -121128,15 +121296,15 @@
         "commander_duel",
         "commander_review"
       ],
-      "registry_version": 1248,
+      "registry_version": 1249,
       "schema_version": 1,
       "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
       "status_counts": {
         "blocked": 5,
         "tested": 1,
-        "trusted": 2187
+        "trusted": 2192
       },
-      "total": 2193
+      "total": 2198
     },
     "stages": [
       {
@@ -121383,7 +121551,7 @@
             "quorune/compiler/storm_nodes.py:8",
             "quorune/compiler/targeted_attack_die_copy.py:13",
             "quorune/compiler/temporary_quoted_ability_nodes.py:22",
-            "quorune/compiler/temporary_target_interactions.py:27",
+            "quorune/compiler/temporary_target_interactions.py:28",
             "quorune/compiler/token_production_keyword_nodes.py:16",
             "quorune/compiler/transform_opponent_nodes.py:5",
             "quorune/compiler/transmute_nodes.py:7",
@@ -121595,7 +121763,7 @@
         "contract_fingerprint": "3b9f22c59a0de3a4bfd1f334ea0a4b2d7cc8b58e7eb6b1fbfb8f02dd1b21e647",
         "exact_cards_with_template": 942,
         "exact_nodes": 1040,
-        "fingerprint": "f11e2e1c64591c2d44febb453016f9beb10041249abdc2183efad04d4b203d30",
+        "fingerprint": "e068f4ab6ebe01dc7d040a11cb5727428bef155faafe41b58f948a87d5404fa5",
         "grammar_source_fingerprint": "7897b22e7602da4f31dc0df040af373498e899d318679d0a386631ddb09a8e99",
         "identity_fingerprint": "2c978878f9164d24b880aec286435cf93a792e97c500f92ff51b9b0716715afe",
         "present": true,
@@ -121607,7 +121775,7 @@
         "contract_fingerprint": "3b9f22c59a0de3a4bfd1f334ea0a4b2d7cc8b58e7eb6b1fbfb8f02dd1b21e647",
         "exact_cards_with_template": 957,
         "exact_nodes": 1066,
-        "fingerprint": "ec0c9d7298ed4bd3570ff38839f6dc5c92f473512f4d10e2ffa8c1f859b29456",
+        "fingerprint": "0129b0be7f4a7334414e9856ea075aa1885c6e7a39b1181d41791c8198f450fe",
         "grammar_source_fingerprint": "7897b22e7602da4f31dc0df040af373498e899d318679d0a386631ddb09a8e99",
         "identity_fingerprint": "7ec018f7b481f141f1793ee34055573ac99ac39bf95490b018e852363b7702d6",
         "present": true,
@@ -121626,7 +121794,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "16a1a798a76e89d44bbfab7732dc86d35f1548869ed857a4e1b2654678e27f44",
+      "fingerprint": "043f07fd2012e87bbc5e8559386e681f1ab0265b2692b42bf8c5657f7ee5bc0d",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -122170,7 +122338,7 @@
       "generic-search-v1": 7,
       "generic-search-v2": 7,
       "interaction-kernel": 14,
-      "oracle-ir-v1241": 30,
+      "oracle-ir-v1242": 30,
       "replacement-choice-nested-events": 1,
       "reviewed-predefined-token-name-correction": 1,
       "v0.8-artifact-engine-family": 22,
@@ -122457,7 +122625,7 @@
       "playwright_e2e_journeys": 176
     },
     "mutation_testing": {
-      "capability_mutation_declarations": 3669,
+      "capability_mutation_declarations": 3674,
       "configured_tools": [],
       "focused_executable_suite": true,
       "mutation_score": null
@@ -122485,14 +122653,14 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 23381,
-      "discovered_total": 26690,
+      "conventional_ast_cases": 23405,
+      "discovered_total": 26714,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 504,
         "fuzz_named": 1,
         "privacy_or_projection_named": 241,
-        "replay_named": 1425,
+        "replay_named": 1432,
         "server_named": 167
       },
       "reconciles": true,
