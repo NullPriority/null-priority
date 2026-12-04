@@ -10,6 +10,61 @@ from quorune.characteristic_read_frames import characteristic_read_frame, memoiz
 
 
 class CharacteristicReadFrameTests(unittest.TestCase):
+    def test_ordered_membership_preserves_identity_and_custom_sequence_hooks(self):
+        from quorune import native_rules
+
+        class Row:
+            def __eq__(self, other):
+                raise AssertionError("membership must use object identity")
+
+        first, second = Row(), Row()
+        snapshot = (first, second)
+        calls = []
+
+        class CustomRows(list):
+            def __len__(self):
+                calls.append("length")
+                return super().__len__()
+
+            def __iter__(self):
+                calls.append("iterate")
+                return super().__iter__()
+
+        current = CustomRows(snapshot)
+        native = native_rules._native_same_ordered_objects
+        if native is not None:
+            self.assertIsNone(native(current, snapshot))
+            self.assertEqual(calls, [])
+            self.assertTrue(native([first, second], snapshot))
+            self.assertTrue(native(snapshot, snapshot))
+            self.assertFalse(native((second, first), snapshot))
+            self.assertFalse(native([first, Row()], snapshot))
+            self.assertFalse(native([first], snapshot))
+        self.assertTrue(native_rules.same_ordered_objects(current, snapshot))
+        self.assertEqual(calls, ["length", "iterate"])
+        with patch.object(native_rules, "_native_same_ordered_objects", None):
+            self.assertFalse(native_rules.same_ordered_objects([second, first], snapshot))
+
+    def test_prepared_object_table_is_refreshed_when_the_same_list_changes_order(self):
+        from quorune.characteristic_read_frames import read_native_object_table
+
+        first, second = object(), object()
+        rows = [first, second]
+
+        def read():
+            return read_native_object_table(rows, False, False, False, lambda *_: tuple(rows))
+
+        with characteristic_read_frame(SimpleNamespace()):
+            for _ in range(2):
+                self.assertIsNone(read())
+            original = read()
+            self.assertEqual(original, (first, second))
+            self.assertIs(read(), original)
+            rows.reverse()
+            for _ in range(2):
+                self.assertIsNone(read())
+            self.assertEqual(read(), (second, first))
+
     def test_type_line_cache_returns_detached_sets_and_respects_custom_strings(self):
         from quorune.characteristic_evaluation import type_parts
 

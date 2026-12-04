@@ -268,6 +268,32 @@ fn live_dict_items<'py>(
 }
 
 #[pyfunction]
+pub fn same_ordered_objects(
+    current: &Bound<'_, PyAny>,
+    snapshot: &Bound<'_, PyAny>,
+) -> Option<bool> {
+    let snapshot = snapshot.cast_exact::<PyTuple>().ok()?;
+    if let Ok(rows) = current.cast_exact::<PyList>() {
+        return Some(
+            rows.len() == snapshot.len()
+                && rows
+                    .iter()
+                    .zip(snapshot.iter())
+                    .all(|(row, old)| row.is(&old)),
+        );
+    }
+    let rows = current.cast_exact::<PyTuple>().ok()?;
+    Some(
+        rows.is(snapshot)
+            || (rows.len() == snapshot.len()
+                && rows
+                    .iter()
+                    .zip(snapshot.iter())
+                    .all(|(row, old)| row.is(&old))),
+    )
+}
+
+#[pyfunction]
 #[pyo3(signature = (value, *, deepcopy_compatible=false))]
 pub fn copy_characteristic_read<'py>(
     value: &Bound<'py, PyAny>,

@@ -51,6 +51,7 @@ from .source_untap_rule_model import ResolvedSourceUntapRestraint
 from .sacrifice_prohibition_model import ResolvedSacrificeProhibition
 
 from .native_rules import native as _quorune_rules_native
+from .native_rules import same_ordered_objects
 
 _locked_effect_reads = local()
 
@@ -788,9 +789,7 @@ def _native_locked_effects(journal, identity):
     if _quorune_rules_native is None or type(journal) not in (list, tuple):
         return None
     cache = getattr(_locked_effect_reads, "cache", None)
-    if cache is None or len(journal) != len(cache[0]) or not all(
-        effect is previous for effect, previous in zip(journal, cache[0])
-    ):
+    if cache is None or not same_ordered_objects(journal, cache[0]):
         effects = tuple(journal)
         if any(isinstance(effect, ContinuousEffect) and type(effect) is not ContinuousEffect for effect in effects):
             return None

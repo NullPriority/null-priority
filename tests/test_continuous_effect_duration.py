@@ -498,6 +498,8 @@ class ContinuousEffectModelTests(unittest.TestCase):
         target = SimpleNamespace(object_id="target", logical_object_id="old")
         with patch.object(native, "LockedEffects", wraps=native.LockedEffects) as compile_locks:
             self.assertEqual(state_effects.active_resolution_effects(state, target), (first, second))
+            self.assertEqual(state_effects.active_resolution_effects(state, target), (first, second))
+            compile_locks.assert_called_once()
             state.continuous_effects.reverse()
             self.assertEqual(state_effects.active_resolution_effects(state, target), (second, first))
             state.continuous_effects[0] = returned

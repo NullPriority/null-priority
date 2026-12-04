@@ -405,6 +405,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_read_copy::copy_characteristic_snapshot,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::same_ordered_objects,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(python::evaluate_state_based, module)?)?;
     module.add_function(wrap_pyfunction!(python::select_mana_sources, module)?)?;
     module.add("ORDERED_FIXED_MANA_ABI", 1)?;

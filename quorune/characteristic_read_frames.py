@@ -12,6 +12,7 @@ from functools import wraps
 from inspect import getattr_static
 
 from .native_rules import native as _quorune_rules_native
+from .native_rules import same_ordered_objects
 
 
 @dataclass(frozen=True,slots=True)
@@ -253,8 +254,7 @@ def read_native_object_table(rows, include_keywords, include_state, include_coun
         return None
     current = frame.object_table
     if (current is None or current.original is not rows
-            or (type(rows) is not tuple and (len(rows) != len(current.members)
-                or not all(row is previous for row, previous in zip(rows, current.members))))):
+            or (type(rows) is not tuple and not same_ordered_objects(rows, current.members))):
         frame.object_table = _ObjectTableRead(rows, tuple(rows))
         return None
     current.queries += 1

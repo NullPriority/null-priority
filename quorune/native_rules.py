@@ -50,6 +50,20 @@ if native is not None:
         raise ImportError("Incompatible native rules bindings " + ", ".join(incompatible))
 
 
+_native_same_ordered_objects = getattr(native, "same_ordered_objects", None)
+
+
+def same_ordered_objects(current, snapshot):
+    """Check membership and order by identity, retaining custom sequence hooks."""
+    if _native_same_ordered_objects is not None:
+        matches = _native_same_ordered_objects(current, snapshot)
+        if matches is not None:
+            return matches
+    return len(current) == len(snapshot) and all(
+        entry is previous for entry, previous in zip(current, snapshot)
+    )
+
+
 def translated_wire(name, owner):
     """Use a generated wire codec when its selected export is installed."""
     exported = getattr(native, name, None)
