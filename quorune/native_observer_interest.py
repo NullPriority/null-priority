@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from functools import lru_cache
 from inspect import getattr_static
-from types import MemberDescriptorType, MethodType
+from types import MethodType
 
 from .ability_fragments import (
     CopiableProgramSourceSpec, CopiableStaticInstanceSpec, GrantedTriggeredAbilitySpec,
@@ -20,7 +20,7 @@ from .continuous_effect_state import active_resolution_effects
 from .entry_copy import copiable_oracle_id
 from .model import CardInstance
 from .native_rules import native
-from .semantics import SemanticProgram, SemanticRegistry
+from .semantics import SemanticProgram, SemanticRegistry, has_stock_slots
 from .state_trigger_model import STATE_TRIGGER_EVENT
 
 
@@ -30,13 +30,6 @@ _TAP_PROOF_CARD_FIELDS = (
     "active_face", "shared_type_doors", "permanent_composition", "attached_to",
     "suspected_at", "annotations", "counters", "attachments", "temporary_keywords",
 )
-
-
-def _uses_member_slots(model, names):
-    members = vars(model)
-    return all(type(member) is MemberDescriptorType and member.__objclass__ is model
-               and member.__name__ == name for name in names
-               for member in (members.get(name),))
 
 
 def registered_trigger_events(registry):
@@ -160,10 +153,10 @@ def _stock_tap_observer_readers(host, registry):
             or SemanticProgram.__getattribute__ is not object.__getattribute__
             or type(registry._programs) is not dict
             or not all(type(program) is SemanticProgram for program in registry._programs.values())
-            or not _uses_member_slots(SemanticProgram, (
+            or not has_stock_slots(SemanticProgram, vars(SemanticProgram), (
                 "oracle_id", "active_zone", "event", "event_condition", "trust_level", "provenance",
             ))
-            or not _uses_member_slots(CardInstance, _TAP_PROOF_CARD_FIELDS)):
+            or not has_stock_slots(CardInstance, vars(CardInstance), _TAP_PROOF_CARD_FIELDS)):
         return False
     return (
         all(getattr_static(host, name, None) is reader and reader.__code__ is code

@@ -514,10 +514,7 @@ class SemanticProgram:
 _NATIVE_SEMANTIC_SNAPSHOT_ROWS = getattr(_native, "prepare_semantic_snapshot_rows", None)
 
 
-def _stock_snapshot_slots(model: type, names: tuple[str, ...]) -> bool:
-    namespace = vars(model)
-    if (model.__bases__ != (object,) or "__getattribute__" in namespace or "__getattr__" in namespace):
-        return False
+def has_stock_slots(model, namespace, names):
     for name in names:
         if type(name) is not str:
             return False
@@ -526,6 +523,13 @@ def _stock_snapshot_slots(model: type, names: tuple[str, ...]) -> bool:
                 or member.__objclass__ is not model or member.__name__ != name):
             return False
     return True
+
+
+def _stock_snapshot_slots(model: type, names: tuple[str, ...]) -> bool:
+    namespace = vars(model)
+    if (model.__bases__ != (object,) or "__getattribute__" in namespace or "__getattr__" in namespace):
+        return False
+    return has_stock_slots(model, namespace, names)
 
 
 def _record_snapshot_inputs(
