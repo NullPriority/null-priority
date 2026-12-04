@@ -979,6 +979,14 @@ class CharacteristicEvaluationHostMixin:
         )
         return snapshot.effects
 
+    def _read_live_compiled_base(self, card: CardInstance, *, printed_entry_characteristics: bool = False):
+        boundary = getattr(self.state, "characteristic_query_boundary_version", None)
+        default_front = (
+            card.zone in {"graveyard", "exile", "command"} and not printed_entry_characteristics
+            and public_zone_front_faces_enabled(boundary)
+        ) or (boundary == BATTLEFIELD_FRONT_FACE_VERSION and card.zone == "battlefield" and not card.active_face)
+        return self._read_compiled_base(card, public_zone_front_faces=default_front)
+
     def _read_effective_card_data(
         self, value: str | CardInstance, *, printed_entry_characteristics: bool = False,
         ignore_face_down: bool = False, maximum_layer: Layer | None = None,
@@ -986,12 +994,7 @@ class CharacteristicEvaluationHostMixin:
         _retain_unlayered_library: bool = False,
     ) -> tuple[dict[str, Any], dict[str, int | None] | None] | DetachedLibraryEvaluation:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
-        boundary = getattr(self.state, "characteristic_query_boundary_version", None)
-        default_front = (
-            card.zone in {"graveyard", "exile", "command"} and not printed_entry_characteristics
-            and public_zone_front_faces_enabled(boundary)
-        ) or (boundary == BATTLEFIELD_FRONT_FACE_VERSION and card.zone == "battlefield" and not card.active_face)
-        base = self._read_compiled_base(card, public_zone_front_faces=default_front)
+        base = self._read_live_compiled_base(card, printed_entry_characteristics=printed_entry_characteristics)
         static_component_key_map = (
             self._effective_static_component_key_map()
             if card.zone == "battlefield" and _enforce_static_component_applicability

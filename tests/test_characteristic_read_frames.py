@@ -164,6 +164,70 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         host._read_compiled_base.assert_not_called()
         host._battlefield_program_characteristic_effects.assert_not_called()
 
+    def test_live_tap_discovery_keeps_positive_observers_and_custom_readers(self):
+        import sys
+
+        from common import DB_PATH
+        from quorune.carddb import CardDatabase
+        from quorune.characteristic_evaluation_host import CharacteristicEvaluationHostMixin
+        from quorune.engine import CommanderEngine
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState
+        from quorune.native_rules import native
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+        from quorune.trigger_discovery import _event_programs_for_source, dispatch_semantic_event
+
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        source = CardInstance("probe", "P-probe", "custom-token:probe", "Synthetic Observer", "A", "A", "battlefield")
+        player = PlayerState("A", "Pilot")
+        player.zones["battlefield"].append(source.object_id)
+        state = GameState(
+            game_id="tap-observer-fixture", config=GameConfig(seed=1),
+            players={"A": player, "B": PlayerState("B", "Opponent")},
+            cards={source.object_id: source}, deck_names={}, commander_oracle_ids={},
+            turn_order=["A", "B"], current_turn=None, last_normal_turn_player=None,
+        )
+        registry = SemanticRegistry(include_builtin_packs=False)
+        catalog = CardDatabase(DB_PATH)
+        self.addCleanup(catalog.close)
+        engine = CommanderEngine(catalog, state, registry)
+        read_code = CharacteristicEvaluationHostMixin._effective_card_data.__code__
+
+        def discover(event):
+            reads = []
+
+            def observe(frame, call, _):
+                if (call == "call" and frame.f_code is read_code
+                        and frame.f_back.f_code is _event_programs_for_source.__code__):
+                    reads.append(frame.f_locals["value"].object_id)
+
+            previous = sys.getprofile()
+            batch = []
+            try:
+                sys.setprofile(observe)
+                dispatch_semantic_event(
+                    engine, event, {"card": source.ref}, sources=(source,), trigger_batch=batch,
+                )
+            finally:
+                sys.setprofile(previous)
+            return reads, [item.semantic_key for item in batch]
+
+        for event in ("permanent.tap", "permanent.untap"):
+            with self.subTest(event=event):
+                self.assertEqual(([], []), discover(event))
+                program = registry.put(SemanticProgram(
+                    key=event, label="Synthetic Trigger", oracle_id=source.oracle_id,
+                    ability_id="trigger:tap-observer", active_zone="battlefield", event=f"{event}.self",
+                ))
+                self.assertEqual(([source.object_id], [program.key]), discover(event))
+                registry.remove(program.key)
+
+        with patch.object(engine, "_effective_card_data", wraps=engine._effective_card_data) as read:
+            self.assertEqual(([], []), discover("permanent.tap"))
+        read.assert_called_once_with(source)
+        with patch.object(catalog, "by_oracle_id", wraps=catalog.by_oracle_id):
+            self.assertEqual(([source.object_id], []), discover("permanent.untap"))
+
     def test_optional_native_read_copy_preserves_aliases_and_detaches_mutation(self):
         from quorune import characteristic_read_frames as owner
 

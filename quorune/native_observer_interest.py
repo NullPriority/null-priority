@@ -1,10 +1,12 @@
 """Interest checks for registered observers and read-only counter discovery."""
 from dataclasses import dataclass
 from functools import lru_cache
-from types import MethodType
+from inspect import getattr_static
+from types import MemberDescriptorType, MethodType
 
 from .ability_fragments import (
     CopiableProgramSourceSpec, CopiableStaticInstanceSpec, GrantedTriggeredAbilitySpec,
+    StaticComponentScopeSpec, StaticComponentSpec,
     ability_fragment_from_dict, canonical_ability_fragments,
 )
 from .characteristic_fragments import (
@@ -18,11 +20,23 @@ from .continuous_effect_state import active_resolution_effects
 from .entry_copy import copiable_oracle_id
 from .model import CardInstance
 from .native_rules import native
-from .semantics import SemanticRegistry
+from .semantics import SemanticProgram, SemanticRegistry
 from .state_trigger_model import STATE_TRIGGER_EVENT
 
 
 _STANDARD_ORACLE_CANDIDATES = SemanticRegistry._oracle_candidates
+_TAP_PROOF_CARD_FIELDS = (
+    "zone", "object_kind", "oracle_id", "is_token", "face_down", "phased_out",
+    "active_face", "shared_type_doors", "permanent_composition", "attached_to",
+    "suspected_at", "annotations", "counters", "attachments", "temporary_keywords",
+)
+
+
+def _uses_member_slots(model, names):
+    members = vars(model)
+    return all(type(member) is MemberDescriptorType and member.__objclass__ is model
+               and member.__name__ == name for name in names
+               for member in (members.get(name),))
 
 
 def registered_trigger_events(registry):
@@ -122,12 +136,129 @@ def _program_interest(registry):
     return native.ProgramInterest(interested)
 
 
-def _ambient_requires_read(host):
+def _ambient_observer_effects(host):
     keys = host._effective_static_component_key_map()
-    ambient = host._battlefield_program_characteristic_effects(
+    return host._battlefield_program_characteristic_effects(
         maximum_layer=None, enforce_static_components=True, keys=keys,
     )
-    return any(_effect_requires_read(effect) for effect in ambient)
+
+
+def _ambient_requires_read(host):
+    return any(_effect_requires_read(effect) for effect in _ambient_observer_effects(host))
+
+
+def _stock_tap_observer_readers(host, registry):
+    from .engine import _STOCK_LIVE_OBSERVER_READERS
+    from .semantics import (
+        _STANDARD_ORACLE_READ, _STANDARD_ORACLE_READ_CODE, _STOCK_NATIVE_ORACLE_SELECTOR,
+        _uses_stock_candidate_reader,
+    )
+
+    if (type(registry) is not SemanticRegistry
+            or SemanticRegistry.__getattribute__ is not object.__getattribute__
+            or registry.runtime_handler_compatibility_enabled
+            or SemanticProgram.__getattribute__ is not object.__getattribute__
+            or type(registry._programs) is not dict
+            or not all(type(program) is SemanticProgram for program in registry._programs.values())
+            or not _uses_member_slots(SemanticProgram, (
+                "oracle_id", "active_zone", "event", "event_condition", "trust_level", "provenance",
+            ))
+            or not _uses_member_slots(CardInstance, _TAP_PROOF_CARD_FIELDS)):
+        return False
+    return (
+        all(getattr_static(host, name, None) is reader and reader.__code__ is code
+            for name, reader, code in _STOCK_LIVE_OBSERVER_READERS)
+        and getattr_static(registry, "programs_for_oracle", None) is _STANDARD_ORACLE_READ
+        and _STANDARD_ORACLE_READ.__code__ is _STANDARD_ORACLE_READ_CODE
+        and getattr_static(registry, "_oracle_candidates", None) is _STANDARD_ORACLE_CANDIDATES
+        and _uses_stock_candidate_reader(registry, registry._oracle_candidates)
+        and native.select_oracle_programs is _STOCK_NATIVE_ORACLE_SELECTOR
+    )
+
+
+def _tap_ambient_effects_present(host):
+    from .ring_state import current_ring_rule_views
+
+    return bool(current_ring_rule_views(host) or _ambient_observer_effects(host))
+
+
+def _plain_tap_printed_programs(registry, source, event):
+    from .replacement.immutable import FrozenMap
+    from .rules.event_subscriptions import EVENT_SUBSCRIPTIONS_FIELD
+
+    for program in registry.programs_for_oracle(source.oracle_id, active_zone=source.zone):
+        if (type(program) is not SemanticProgram or type(program.event) is not str
+                or type(program.trust_level) is not str or program.trust_level == "unresolved"
+                or type(program.provenance) is not dict
+                or any(type(key) is not str for key in program.provenance)):
+            return False
+        condition = program.event_condition
+        if condition is not None:
+            if (type(condition) not in (dict, FrozenMap)
+                    or any(type(key) is not str for key in condition)
+                    or EVENT_SUBSCRIPTIONS_FIELD in condition):
+                return False
+        if program.event.removesuffix(".self") == event:
+            return False
+    return True
+
+
+def _plain_tap_battlefield_source(source):
+    return (
+        type(source.zone) is str and source.zone == "battlefield"
+        and type(source.object_kind) is str and source.object_kind == "card"
+        and type(source.oracle_id) is str and source.is_token is False
+        and source.face_down is False and source.phased_out is False
+        and source.active_face is None and source.shared_type_doors is None
+        and source.permanent_composition is None and source.attached_to is None
+        and source.suspected_at is None and type(source.annotations) is dict and not source.annotations
+        and type(source.counters) is dict and not source.counters
+        and type(source.attachments) is list and not source.attachments
+        and type(source.temporary_keywords) is list and not source.temporary_keywords
+    )
+
+
+def _no_tap_resolution_effects(state):
+    effects = state.continuous_effects
+    return effects is None or (type(effects) in (list, tuple) and not effects)
+
+
+def can_skip_live_tap_observer(host, source, event):
+    """Prove there is no current tap/untap observer on one plain battlefield source."""
+    from .engine import _uses_stock_live_observer_host
+
+    if not _uses_stock_live_observer_host(host):
+        return False
+    if (native is None or type(source) is not CardInstance
+            or CardInstance.__getattribute__ is not object.__getattribute__):
+        return False
+    registry = host.semantics
+    if not memoized_characteristic_read(
+        host, ("tap-standard-observer-readers", id(registry)), lambda: _stock_tap_observer_readers(host, registry),
+    ):
+        return False
+    if not _plain_tap_battlefield_source(source) or not _no_tap_resolution_effects(host.state):
+        return False
+    try:
+        base = host._read_live_compiled_base(source)
+        if type(base) is not dict or COPIABLE_ORACLE_FIELD in base:
+            return False
+        if memoized_characteristic_read(
+            host, ("tap-observer-ambient", registry._oracle_lookup_identity), lambda: _tap_ambient_effects_present(host),
+        ):
+            return False
+        raw = base.get("ability_fragments", ())
+        if type(raw) not in (list, tuple) or not all(
+            type(fragment) in (StaticComponentSpec, StaticComponentScopeSpec)
+            for fragment in canonical_ability_fragments(raw)
+        ):
+            return False
+        # Reconfirm the source after compiled and registry reads before relying on their proof.
+        return (_plain_tap_printed_programs(registry, source, event)
+                and _plain_tap_battlefield_source(source)
+                and _no_tap_resolution_effects(host.state))
+    except (AttributeError, TypeError, ValueError, KeyError, UnicodeError):
+        return False
 
 
 def can_skip_state_observer(host, source):

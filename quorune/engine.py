@@ -6986,3 +6986,30 @@ class CommanderEngine(
                 raise GameRuleError("Cannot auto-pass live priority; submit explicit pass/yield decisions")
             self._advance_step()
         raise GameRuleError(f"Did not reach {target} within {max_transitions} transitions")
+
+
+_STOCK_LIVE_OBSERVER_READERS = tuple(
+    (name, reader, reader.__code__)
+    for name in (
+        "_effective_card_data", "_effective_card_evaluation", "_read_effective_card_data",
+        "_read_live_compiled_base", "_read_compiled_base", "_compiled_base_characteristics",
+        "_compiled_ability_fragment_dicts", "card_record", "semantic_program_is_current_trusted",
+        "_apply_layered_characteristic_annotations", "_attachment_public_state",
+        "_effective_static_component_key_map", "_read_static_component_fragments",
+        "_battlefield_program_characteristic_effects",
+    )
+    for reader in (getattr(CommanderEngine, name),)
+)
+_STOCK_OBSERVER_CATALOG_READ = CardDatabase.by_oracle_id
+_STOCK_OBSERVER_CATALOG_CODE = _STOCK_OBSERVER_CATALOG_READ.__code__
+
+
+def _uses_stock_live_observer_host(host):
+    if (type(host) is not CommanderEngine or CommanderEngine.__getattribute__ is not object.__getattribute__
+            or type(host.state) is not GameState):
+        return False
+    catalog = host.card_db
+    return (type(catalog) is CardDatabase and CardDatabase.__getattribute__ is object.__getattribute__
+            and "by_oracle_id" not in vars(catalog)
+            and vars(CardDatabase).get("by_oracle_id") is _STOCK_OBSERVER_CATALOG_READ
+            and _STOCK_OBSERVER_CATALOG_READ.__code__ is _STOCK_OBSERVER_CATALOG_CODE)

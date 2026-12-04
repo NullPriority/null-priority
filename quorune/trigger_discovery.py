@@ -925,6 +925,7 @@ def _event_programs_for_source(
 
 
 _STANDARD_TRIGGER_SOURCE_READ = _event_programs_for_source
+_STANDARD_TRIGGER_SOURCE_CODE = _STANDARD_TRIGGER_SOURCE_READ.__code__
 
 
 def _semantic_trigger_context(
@@ -1381,6 +1382,31 @@ def _no_registered_observers(host, event, sources) -> bool:
     return events is not None and event not in events
 
 
+def _event_source_reader(host, event, discovery_context, *, source_zones, source_characteristics):
+    from .zone_trigger_processing import plain_hand_card_has_no_trigger_program
+
+    skip_live_tap_observer = None
+    if event in {"permanent.tap", "permanent.untap"} and source_zones is None and source_characteristics is None:
+        from .native_observer_interest import can_skip_live_tap_observer
+
+        skip_live_tap_observer = can_skip_live_tap_observer
+
+    def read_programs(source):
+        if source_characteristics is None and source_zones is None and (
+            (event != "intrinsic_ability" and plain_hand_card_has_no_trigger_program(host, source))
+            or _unrelated_copied_token_enter_observer(host, source, event, discovery_context)
+            or (skip_live_tap_observer is not None
+                and _event_programs_for_source is _STANDARD_TRIGGER_SOURCE_READ
+                and _event_programs_for_source.__code__ is _STANDARD_TRIGGER_SOURCE_CODE
+                and skip_live_tap_observer(host, source, event))
+        ):
+            return source.zone, {}, []
+        return _event_programs_for_source(
+            host,source,event,source_zones=source_zones,source_characteristics=source_characteristics)
+
+    return read_programs
+
+
 def dispatch_semantic_event(
     host: TriggerDiscoveryHost,
     event: str,
@@ -1405,21 +1431,12 @@ def dispatch_semantic_event(
     elif event == TARGET_ANNOUNCEMENT_EVENT:
         discovery_context = {**context, "subtypes": target_announcement_subtypes or ()}
     triggered: list[StackItem] = []
-    from .zone_trigger_processing import plain_hand_card_has_no_trigger_program
-
     participation_sources = _ordered_event_sources(host, sources, source_zones)
     if _no_registered_observers(host, event, participation_sources):
         return []
-
-    def read_programs(source):
-        if source_characteristics is None and source_zones is None and (
-            (event != "intrinsic_ability" and plain_hand_card_has_no_trigger_program(host, source))
-            or _unrelated_copied_token_enter_observer(host, source, event, discovery_context)
-        ):
-            return source.zone, {}, []
-        return _event_programs_for_source(
-            host,source,event,source_zones=source_zones,source_characteristics=source_characteristics)
-
+    read_programs = _event_source_reader(
+        host, event, discovery_context, source_zones=source_zones, source_characteristics=source_characteristics,
+    )
     interest_context = discovery_context if event == SOURCE_MANA_TAP_EVENT and source_characteristics is None and source_zones is None else None
     from .rules.trigger_participation_runtime import bind_trigger_observer_prevention
     prevents = bind_trigger_observer_prevention(host, event, context, participation_sources, source_characteristics)
