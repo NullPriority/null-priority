@@ -949,6 +949,68 @@ class CardProgramV2Tests(unittest.TestCase):
         self.assertEqual(["fixture:a", "fixture:z"], [item.semantic_key for item in fragments])
         self.assertEqual(["fixture:a", "fixture:b", "fixture:z"], trusted)
 
+    def test_static_fragment_selection_reads_all_borrowed_oracles_before_eligibility(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.compiled_ability_fragments import compiled_static_ability_fragments
+
+        calls = []
+        registry = SemanticRegistry(include_builtin_packs=False)
+        host = SimpleNamespace(
+            semantics=registry,
+            semantic_program_is_current_trusted=lambda program: calls.append("trust") or True,
+        )
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+
+        class MatchingProgram:
+            key = "fixture:mutated"
+            zone = "hand"
+            event = "continuous"
+            ability_id = "ability:fixture"
+            handlers = ()
+            coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
+            provenance = {}
+
+            @property
+            def oracle_id(self):
+                calls.append("matching Oracle")
+                return record.oracle_id
+
+            @property
+            def active_zone(self):
+                calls.append("eligibility")
+                return self.zone
+
+        matching = MatchingProgram()
+
+        class LaterProgram:
+            fail = False
+
+            @property
+            def oracle_id(self):
+                calls.append("later Oracle")
+                if self.fail:
+                    raise ValueError("later Oracle read failed")
+                matching.zone = "all"
+                return "other-oracle"
+
+        later = LaterProgram()
+        with patch.object(registry, "_oracle_candidates", return_value=(matching, later)):
+            fragments = compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual(["fixture:mutated"], [item.semantic_key for item in fragments])
+            self.assertEqual(["matching Oracle", "later Oracle"], calls[:2])
+            self.assertEqual("eligibility", calls[2])
+            self.assertIn("trust", calls)
+
+            calls.clear()
+            later.fail = True
+            with self.assertRaisesRegex(ValueError, "later Oracle read failed"):
+                compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual(["matching Oracle", "later Oracle"], calls)
+
     def test_static_fragment_selection_borrows_stock_empty_rows_and_honors_reader_override(self):
         import sys
         from types import SimpleNamespace
