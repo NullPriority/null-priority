@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from quorune.choice_forms import delegated_choice_fields
 from quorune.loop_shortcut import LoopIntervention
-from quorune.protocol import PROTOCOL_VERSION
+from quorune.protocol import PROTOCOL_VERSION, snapshot_json_patch, view_hash
 from quorune.runtime import GameActor, GameActorClosed, GameActorUnavailable, GameLifecycleConflict
 from quorune.service import CommandEnvelope
 
@@ -74,7 +74,7 @@ class CodexSeatProvider(Protocol):
     def choose(
         self, *, prompt: str, schema: dict[str, Any], model: str,
         reasoning_effort: str, ultrafast: bool, thread_id: str | None,
-        conversation: PilotConversation | None = None,
+        conversation: PilotConversation | None = None, warm_prompt: str | None = None,
     ) -> tuple[dict[str, Any], str]: ...
 
 
@@ -218,6 +218,18 @@ def _decision_prompt(
     public_activity: tuple[Mapping[str, Any], ...],
     feedback: _RetryFeedback | None,
 ) -> str:
+    return _full_decision_frame(seat, packet, decision, instructions, definitions, public_activity, feedback)[0]
+
+
+def _full_decision_frame(
+    seat: str,
+    packet: Mapping[str, Any],
+    decision: _Decision,
+    instructions: str,
+    definitions: dict[str, Mapping[str, Any]],
+    public_activity: tuple[Mapping[str, Any], ...],
+    feedback: _RetryFeedback | None,
+) -> tuple[str, dict[str, Any]]:
     state = packet["state"]
     game = {key: state[key] for key in ("turn", "players", "stack", "combat", "assist_cast") if key in state}
     if isinstance(game.get("stack"), list):
@@ -248,7 +260,7 @@ def _decision_prompt(
     _collect_visible_cids({**visible, "events": events}, current_cids)
     available_definitions = [definitions[cid] for cid in sorted(current_cids & definitions.keys())]
     task = _prompt_value({
-        "version": PROMPT_VERSION, "seat": seat, "decision_kind": decision.kind,
+        "version": PROMPT_VERSION, "seat": seat, "decision_kind": decision.kind, "revision": decision.revision,
         "advisory_profile": instructions, **visible,
     })
     if feedback is not None:
@@ -263,13 +275,55 @@ def _decision_prompt(
             **task, "events": _prompt_value(history), "public_activity": _prompt_value(activity),
             "definitions": _prompt_value(defs),
         }
+        payload["frame"] = view_hash({key: payload[key] for key in _FRAME_FIELDS})
         prompt = _PROMPT + json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         wire_bytes = len(json.dumps(prompt).encode("utf-8"))
         if wire_bytes <= _PREFERRED_PROMPT_WIRE_BYTES:
-            return prompt
+            return prompt, payload
     # The preferred budget controls optional material. Send the essential
     # snapshot and every legal form even when the decision needs more room.
-    return prompt
+    return prompt, payload
+
+
+_FRAME_FIELDS = ("game", "events", "public_activity", "definitions")
+
+
+@dataclass(frozen=True, slots=True)
+class _PilotFrame:
+    thread_id: str
+    generation: int
+    revision: int
+    payload: dict[str, Any]
+
+    def warm_prompt(
+        self, current: dict[str, Any], *, thread_id: str | None, generation: int, revision: int,
+        full_prompt: str,
+    ) -> str | None:
+        if (thread_id != self.thread_id or generation != self.generation or revision <= self.revision
+                or current["seat"] != self.payload["seat"]
+                or current["advisory_profile"] != self.payload["advisory_profile"]
+                or "retry" in current):
+            return None
+        previous_frame = {key: self.payload[key] for key in _FRAME_FIELDS}
+        current_frame = {key: current[key] for key in _FRAME_FIELDS}
+        decision = {key: value for key, value in current.items() if key not in _FRAME_FIELDS}
+        patch = {
+            **decision,
+            "version": 3,
+            "base_revision": self.revision,
+            "revision": revision,
+            "base_frame": view_hash(previous_frame),
+            "frame": view_hash(current_frame),
+            "frame_patch": snapshot_json_patch(previous_frame, current_frame),
+        }
+        intro = (
+            "Same seat, new decision. Reconstruct game, events, public_activity, and definitions from the "
+            "last frame using frame_patch (JSON Patch, applied in order). Use only the resulting view "
+            "and the current context and offers below. Reuse the pilot instructions from the full frame. "
+            "Discard all earlier offers. Return the required structured action.\n"
+        )
+        prompt = intro + json.dumps(patch, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return prompt if len(json.dumps(prompt).encode()) < len(json.dumps(full_prompt).encode()) else None
 
 
 def _response_schema() -> dict[str, Any]:
@@ -684,6 +738,7 @@ async def run_codex_seats(
     cursors = {seat: f"codex-seat:{uuid4().hex}" for seat in sorted(seats)}
     definitions: dict[str, dict[str, Mapping[str, Any]]] = {seat: {} for seat in cursors}
     thread_owners: dict[str, str] = {}
+    frames: dict[str, _PilotFrame] = {}
     if not cursors:
         return
     public_activity: deque[Mapping[str, Any]] = deque(maxlen=48)
@@ -801,7 +856,7 @@ async def run_codex_seats(
                 claimed_slots: list[asyncio.Semaphore] = []
                 unstarted_reservation = None
                 try:
-                    prompt = _decision_prompt(
+                    prompt, payload = _full_decision_frame(
                         seat, packet, decision, profile.instructions, known, tuple(public_activity), retries.feedback,
                     )
                     for slot in (game_slot, provider_slots):
@@ -824,10 +879,16 @@ async def run_codex_seats(
                         or thread_owners.setdefault(thread_id, seat) != seat
                     ):
                         raise _SeatPause("its Codex thread identity could not be verified")
+                    previous_frame = frames.pop(seat, None)
+                    warm_prompt = previous_frame.warm_prompt(
+                        payload, thread_id=thread_id, generation=generation, revision=decision.revision,
+                        full_prompt=prompt,
+                    ) if previous_frame is not None and shortcut_decision is None else None
+                    transport = {"warm_prompt": warm_prompt} if warm_prompt is not None else {}
                     worker = asyncio.create_task(asyncio.to_thread(
                         choose, prompt=prompt, schema=_response_schema(), model=profile.model,
                         reasoning_effort=profile.reasoning_effort, ultrafast=ultrafast, thread_id=thread_id,
-                        conversation=(game_id, seat, generation),
+                        conversation=(game_id, seat, generation), **transport,
                     ))
                     worker.add_done_callback(lambda finished, slots=tuple(claimed_slots): _release_worker(finished, slots))
                     unstarted_reservation = None
@@ -849,6 +910,8 @@ async def run_codex_seats(
                         provider_timing = (provider_done, recheck_done, perf_counter())
                     binding = (returned_thread, used, ultrafast, generation)
                     action_id, choices = _validate_response(answer, decision)
+                    if shortcut_decision is None:
+                        frames[seat] = _PilotFrame(returned_thread, generation, decision.revision, payload)
                 except (*_SERVICE_ERRORS, StoreForbidden):
                     raise
                 except Exception as exc:

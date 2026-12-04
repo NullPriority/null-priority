@@ -250,11 +250,18 @@ def _open_thread(
     return actual_id
 
 
-def _completed_text(app: _AppServer, early: list[dict], thread_id: str, turn_id: str) -> str:
+def _completed_text(
+    app: _AppServer, early: list[dict], thread_id: str, turn_id: str, *, require_frame: bool = False,
+) -> tuple[str, bool]:
     final = None
     legacy_final = None
+    compacted = False
     for event in _events(app, early):
         method = event.get("method")
+        if method == "thread/compacted":
+            if _object(event.get("params")).get("threadId") != thread_id:
+                raise CodexPilotProviderError("Codex compacted a different pilot thread.")
+            compacted = True
         if method in {"model/rerouted", "rawResponseItem/completed", "turn/plan/updated"}:
             raise CodexPilotProviderError("Codex reported an unsupported pilot event.")
         if method in {"item/started", "item/completed", "turn/started", "turn/completed"} or method in _TEXT_DELTAS:
@@ -276,16 +283,22 @@ def _completed_text(app: _AppServer, early: list[dict], thread_id: str, turn_id:
                     )
                 if turn.get("status") != "completed" or error is not None:
                     raise CodexPilotProviderError("The Codex pilot turn did not complete.")
-                if any(_object(item).get("type") not in _SAFE_ITEMS for item in turn.get("items", ())):
+                items = [_object(item).get("type") for item in turn.get("items", ())]
+                compacted = compacted or "contextCompaction" in items
+                if any(item not in _SAFE_ITEMS for item in items):
                     raise CodexPilotProviderError("Codex used a tool outside the pilot contract.")
                 if final is None and legacy_final is None:
                     raise CodexPilotProviderError("Codex did not return a final pilot response.")
-                return final if final is not None else legacy_final
+                if compacted and require_frame:
+                    raise CodexPilotProviderError("The pilot frame was compacted; retry with the full view.")
+                return (final if final is not None else legacy_final), compacted
             if params.get("turnId") != turn_id:
                 raise CodexPilotProviderError("Codex returned a different pilot turn.")
             if method in _TEXT_DELTAS:
                 continue
             item = _object(params.get("item"))
+            if item.get("type") == "contextCompaction":
+                compacted = True
             if item.get("type") not in _SAFE_ITEMS:
                 raise CodexPilotProviderError("Codex used a tool outside the pilot contract.")
             if method == "item/completed" and item.get("type") == "agentMessage":
@@ -449,7 +462,7 @@ class CodexPilotProvider:
 
     def choose(self, *, prompt: str, schema: dict, model: str, reasoning_effort: str, ultrafast: bool,
                thread_id: str | None, conversation: PilotConversation | None = None,
-               deck_task: bool = False) -> tuple[dict, str]:
+               deck_task: bool = False, warm_prompt: str | None = None) -> tuple[dict, str]:
         fields = _response_fields(schema)
         if deck_task and (thread_id is not None or conversation is not None):
             raise CodexPilotProviderError("Deck advice requires a separate conversation.")
@@ -467,6 +480,9 @@ class CodexPilotProvider:
                 _identifier(thread_id)
             except (ArtworkGenerationError, ValueError):
                 raise CodexPilotProviderError("Invalid Codex pilot thread identifier.") from None
+        if warm_prompt is not None and (deck_task or conversation is None or thread_id is None
+                                        or type(warm_prompt) is not str or not warm_prompt.strip()):
+            raise CodexPilotProviderError("A compact decision requires a live seat conversation.", stage="input")
         started_at = monotonic()
         with self._request_slot(conversation) as lease:
             worker = self._take_worker(conversation)
@@ -502,18 +518,20 @@ class CodexPilotProvider:
                             raise CodexPilotProviderError("The verified Codex pilot environment changed.")
                     identity, tier, turns = worker.identity, worker.tier, worker.turns
                 ready_at = monotonic()
+                use_warm_prompt = worker is not None and warm_prompt is not None
+                decision_text = warm_prompt if use_warm_prompt else prompt
                 early: list[dict] = []
                 with _at_stage("turn/start"):
                     started = app.request("turn/start", {
                         "threadId": identity, "model": model, "effort": reasoning_effort, "serviceTier": tier,
-                        "input": [{"type": "text", "text": prompt, "text_elements": []}], "outputSchema": schema,
+                        "input": [{"type": "text", "text": decision_text, "text_elements": []}], "outputSchema": schema,
                     }, events=early)
                     turn_id = _identifier(_object(started.get("turn")).get("id"))
                 with _at_stage("turn/completed"):
-                    text = _completed_text(app, early, identity, turn_id)
+                    text, compacted = _completed_text(app, early, identity, turn_id, require_frame=use_warm_prompt)
                 with _at_stage("response"):
                     response = _structured_response(text, fields)
-                if conversation is not None and turns + 1 < _MAX_WORKER_TURNS:
+                if conversation is not None and not compacted and turns + 1 < _MAX_WORKER_TURNS:
                     self._park_worker(conversation, lease, _PilotWorker(
                         scope.pop_all(), app, project, home, account, identity, model, reasoning_effort, ultrafast,
                         tier, monotonic() + _WORKER_IDLE_SECONDS, turns + 1,

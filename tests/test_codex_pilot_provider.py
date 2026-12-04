@@ -199,8 +199,9 @@ class CodexPilotProviderTests(unittest.TestCase):
             self.choose(conversation=key)
             first = len(app.calls)
             app.close.assert_not_called()
-            self.choose(thread_id=_THREAD, conversation=key)
+            self.choose(thread_id=_THREAD, conversation=key, warm_prompt="compact frame")
             self.assertEqual(["account/read", "config/read", "turn/start"], [call[0] for call in app.calls[first:]])
+            self.assertEqual("compact frame", app.calls[-1][1]["input"][0]["text"])
             launch.assert_called_once()
             app.begin_attempt.assert_called_once()
             app.close.assert_not_called()
@@ -211,11 +212,26 @@ class CodexPilotProviderTests(unittest.TestCase):
             self.assertEqual(2, sum(call[0] == "turn/start" for call in app.calls))
             app.close.assert_called_once()
 
-            self.choose(thread_id=_THREAD, conversation=("game-2", "B", 1))
+            self.choose(thread_id=_THREAD, conversation=("game-2", "B", 1), warm_prompt="unused compact frame")
+            self.assertEqual("fixture", app.calls[-1][1]["input"][0]["text"])
             self.assertEqual(2, launch.call_count)
             self.provider.retire_game("game-2")
             self.assertEqual(2, app.close.call_count)
         self.provider.close()
+
+    def test_compaction_rejects_compact_response_but_allows_a_full_frame(self):
+        app = Transcript(self.work, extra_event={
+            "method": "item/completed",
+            "params": {"threadId": _THREAD, "turnId": _TURN, "item": {"type": "contextCompaction"}},
+        })
+        for require_frame in (False, True):
+            early = []
+            app.request("turn/start", {}, events=early)
+            if require_frame:
+                with self.assertRaisesRegex(owner.CodexPilotProviderError, "retry with the full view"):
+                    owner._completed_text(app, early, _THREAD, _TURN, require_frame=True)
+            else:
+                self.assertEqual((app.text, True), owner._completed_text(app, early, _THREAD, _TURN))
 
     def test_unexpected_idle_turn_event_discards_worker_before_next_prompt(self):
         self.provider.project_dir.mkdir()

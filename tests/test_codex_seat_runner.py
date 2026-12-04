@@ -13,13 +13,14 @@ from common import ROOT, make_session
 from quorune.carddb import CardDatabase
 from quorune.choice_forms import build_action_form
 from quorune.deck import DeckDefinition, DeckEntry
+from quorune.protocol import apply_json_patch, view_hash
 from quorune.record import authoritative_state_hash, replay_record
 from quorune.runtime import GameActor
 from quorune.service import GameService
 from scripts.build_test_database import build_fixture_database
 from server.app import ProjectionHub
 from server.codex_pilot_provider import CodexPilotProviderError
-from server.codex_seat_runner import _decision_prompt, _read_decision, run_codex_seats
+from server.codex_seat_runner import _PilotFrame, _decision_prompt, _read_decision, run_codex_seats
 
 
 def _profile(label: str = "advisory", limit: int = 4):
@@ -146,6 +147,44 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         decision = _read_decision(packet, "A")
         result = _prompt_data(_decision_prompt("A", packet, decision, "", {}, (), None))
         self.assertEqual(self.actor.context["stack"], result["context"]["stack"])
+
+    def test_warm_frame_reconstructs_only_the_current_view_and_retains_full_choices(self):
+        old = {
+            "seat": "A", "advisory_profile": "", "game": {"players": {"B": {
+                "bf": [{"id": f"b{index}", "name": "Visible fixture permanent"} for index in range(80)],
+                "known_top": [{"id": "previously-visible"}], "life": 40,
+            }}},
+            "events": [{"id": 1}], "public_activity": [], "definitions": [{"cid": "known"}],
+            "offers": [{"action_index": 0, "action": "obsolete"}], "context": {},
+        }
+        current = {
+            **old,
+            "game": {"players": {"B": {"bf": old["game"]["players"]["B"]["bf"], "life": 39}}},
+            "events": [{"id": 2}], "definitions": [],
+            "offers": [{"action_index": 0, "action": "choose", "form": {"options": ["A:own"]}}],
+            "context": {"private_options": ["A:own"]},
+        }
+        baseline = _PilotFrame("thread-A", 5, 11, old)
+        inputs = {"thread_id": "thread-A", "generation": 5, "revision": 12, "full_prompt": json.dumps(current)}
+        prompt = baseline.warm_prompt(current, **inputs)
+        self.assertIsNotNone(prompt)
+        self.assertLess(len(prompt), len(inputs["full_prompt"]))
+        payload = json.loads(prompt.split("\n", 1)[1])
+        fields = ("game", "events", "public_activity", "definitions")
+        old_frame = {key: old[key] for key in fields}
+        new_frame = {key: current[key] for key in fields}
+        self.assertEqual(old_frame.keys(), new_frame.keys())
+        self.assertEqual(new_frame, apply_json_patch(old_frame, payload["frame_patch"]))
+        self.assertEqual(view_hash(old_frame), payload["base_frame"])
+        self.assertEqual(view_hash(new_frame), payload["frame"])
+        self.assertEqual(current["offers"], payload["offers"])
+        self.assertEqual(current["context"], payload["context"])
+        self.assertNotIn("obsolete", prompt)
+        self.assertNotIn("previously-visible", prompt)
+        for change in ({"generation": 6}, {"thread_id": "thread-B"}, {"revision": 11}):
+            self.assertIsNone(baseline.warm_prompt(current, **{**inputs, **change}))
+        self.assertIsNone(baseline.warm_prompt({**current, "seat": "B"}, **inputs))
+        self.assertIsNone(baseline.warm_prompt({**current, "retry": {}}, **inputs))
 
     async def test_large_prompt_keeps_the_live_stack_and_complete_legal_offers(self):
         capture = await self.actor.observe("pilot:A", full=True, cursor_key="fixture", include_lifecycle=True)
