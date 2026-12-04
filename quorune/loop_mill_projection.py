@@ -4,7 +4,9 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .loop_mill_outcome import MillCycleOutcome, mill_choice_boundary
-from .record_checkpoint import authoritative_state_hash
+from .loop_priority_interval import (
+    PriorityInterval, at_projected_priority, open_projected_priority, settle_projected_window,
+)
 from .rules.permanent_event_state import current_zone_event_characteristics
 from .zone_object_state import reset_card_after_zone_change
 from .zone_trigger_events import sealed_public_characteristic_facts
@@ -22,15 +24,8 @@ def project_closed_mills(session: "CommanderSession", before: "GameState", outco
             or state.turn_history is None or before.turn_history is None or len(state.stack) < 2):
         return False
     counters = state.ref_counters
-    deltas = {key: value - before.ref_counters.get(key, 0) for key, value in counters.items()}
-    changed = {key for key, delta in deltas.items() if delta}
-    event_step = state.event_sequence - before.event_sequence
-    priority_step = state.priority_epoch - before.priority_epoch
-    revision_step = state.revision - before.revision
-    if (not before.ref_counters.keys() <= counters.keys() or any(delta < 0 for delta in deltas.values())
-            or changed - {"S", "TB", "decision", "yield_change:stack", "yield_change:public"}
-            or deltas.get("S") != 3 or deltas.get("TB") != 2 or deltas.get("decision", 0) <= 0
-            or min(event_step, priority_step, revision_step) <= 0):
+    interval = PriorityInterval.between(before, state, stack_refs=3, trigger_batches=2)
+    if interval is None:
         return False
 
     player = state.players[target]
@@ -83,38 +78,24 @@ def project_closed_mills(session: "CommanderSession", before: "GameState", outco
         for item in templates:
             index = index_by_ref[item.context["card"]]
             card = batch[index]
-            ref = f"S{int(item.ref[1:]) + deltas['S'] * offset}"
+            ref = f"S{int(item.ref[1:]) + interval.refs['S'] * offset}"
             context = {**item.context, **characteristics[index], "card": card.ref, "card_object_identity": card.logical_object_id,
                        "card_zone_change_counter": card.zone_change_counter}
             state.stack.append(replace(item, ref=ref, stack_id=engine._stable_runtime_id("stack", ref), context=context))
 
     player.life -= outcome.loss * extra
     state.players[seat].life += outcome.gain * extra
-    state.ref_counters = {key: value + deltas[key] * extra for key, value in counters.items()}
-    state.ref_counters["decision"] -= 1
-    state.priority_epoch += priority_step * extra - 1
-    state.revision += revision_step * extra
-    state.event_sequence += event_step * extra - 1
+    interval.advance(state, extra)
     if at_choice:
         # Reopen this trigger through native priority. Its choice continuation
         # must bind the new stack object and the latest revealed card.
         state.stack[-1].context.pop("currently_resolving", None)
-    engine.permissions.invalidate_current()
-    state.pending_decision = None
-    settled = authoritative_state_hash(state)
-    if engine._stabilize() or authoritative_state_hash(state) != settled:
+    if not settle_projected_window(engine):
         return False
     engine._log(seat, "card.mill", f"Milled {len(revealed)} cards in {extra} approved repeats.",
                 {"player": target, "count": len(revealed), "objects": revealed, "repeats": extra},
                 changed_players=[seat, target])
-    priority = engine.turn_priority
-    previous_holds = priority.window_holds
-    priority.window_holds = holds
-    try:
-        priority.grant_stabilized_priority(seat)
-        engine.pump()
-    finally:
-        priority.window_holds = previous_holds
+    open_projected_priority(engine, seat, holds)
     if at_choice:
         return mill_choice_boundary(state, seat)
-    return state.priority_player == seat and state.pending_decision is not None and state.pending_decision.kind == "priority"
+    return at_projected_priority(state, seat)

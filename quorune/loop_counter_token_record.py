@@ -9,10 +9,10 @@ from typing import Any, Mapping
 from .loop_counter_token_closure import certify_counter_token_cycle
 from .loop_counter_token_outcome import public_counter_token_outcome
 from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_priority_interval import PriorityInterval, open_projected_priority, settle_projected_window
 from .loop_shortcut import (
     _CYCLE_JOURNAL_FIELDS, _MAX_PLAN_REPEATS, _CounterTokenCycle, _replay_observed_priority_cycle,
 )
-from .record_checkpoint import authoritative_state_hash
 from .rules.evidence import _capability_validation_snapshot
 
 
@@ -26,12 +26,11 @@ def _project_repeats(session, before, record, holds) -> bool:
     new_id, = state.cards.keys() - before.cards.keys()
     template = state.cards[new_id]
     old_stack, = state.stack
-    counters = dict(state.ref_counters)
+    counters = state.ref_counters
     token_counter, stack_counter = counters.get("T", 0), counters.get("S", 0)
-    steps = {key: value - before.ref_counters.get(key, 0) for key, value in counters.items()}
-    event_step = state.event_sequence - before.event_sequence
-    if (not before.ref_counters.keys() <= counters.keys() or any(value < 0 for value in steps.values())
-            or steps.get("T") != 1 or steps.get("S") != 2 or steps.get("decision", 0) <= 0 or event_step <= 0
+    interval = PriorityInterval.measure(before, state)
+    if (interval is None or interval.refs.get("T") != 1 or interval.refs.get("S") != 2
+            or interval.refs.get("decision", 0) <= 0 or interval.events <= 0
             or template.ref != f"T{token_counter}" or old_stack.ref != f"S{stack_counter}"
             or template.object_id != engine._stable_runtime_id("token-object", template.ref)
             or template.oracle_id != f"custom-token:{engine._stable_runtime_id('token-oracle', template.ref)}"
@@ -40,7 +39,8 @@ def _project_repeats(session, before, record, holds) -> bool:
 
     assert state.turn_history is not None and before.turn_history is not None
     *counter_facts, token_fact = state.turn_history.events[len(before.turn_history.events):]
-    created = []
+    created_refs = []
+    changed_objects = [target.object_id]
     for index in range(1, extra + 1):
         ref = f"T{token_counter + index}"
         timestamp = state.timestamp_sequence + index
@@ -54,43 +54,29 @@ def _project_repeats(session, before, record, holds) -> bool:
         state.cards[token.object_id] = token
         state.players[seat].zones["battlefield"].append(token.object_id)
         state.turn_history.events.extend((*counter_facts, replace(token_fact, object_incarnation=token.logical_object_id)))
-        created.append(token)
+        created_refs.append(token.ref)
+        changed_objects.append(token.object_id)
     target.counters["+1/+1"] += extra
     state.timestamp_sequence += extra
     state.players[seat].stats["tokens_created_by_turn"][str(state.turn_sequence)] += extra
 
-    latest = created[-1]
     context = deepcopy(old_stack.context)
-    context["card"] = latest.ref
-    context["card_object_identity"] = latest.logical_object_id
-    context["copiable_snapshot"]["oracle_id"] = latest.oracle_id
-    context["copiable_snapshot"]["annotations"]["copied_from"] = latest.object_id
-    ref = f"S{stack_counter + steps['S'] * extra}"
+    context["card"] = token.ref
+    context["card_object_identity"] = token.logical_object_id
+    context["copiable_snapshot"]["oracle_id"] = token.oracle_id
+    context["copiable_snapshot"]["annotations"]["copied_from"] = token.object_id
+    ref = f"S{stack_counter + interval.refs['S'] * extra}"
     state.stack[0] = replace(old_stack, ref=ref, stack_id=engine._stable_runtime_id("stack", ref), context=context)
-    state.ref_counters = {key: value + steps[key] * extra for key, value in counters.items()}
-    state.ref_counters["decision"] -= 1
-    state.revision += (state.revision - before.revision) * extra
-    state.priority_epoch += (state.priority_epoch - before.priority_epoch) * extra - 1
     # Preserve native occurrence IDs after the projection. The compact trace
     # writes one public event for this interval instead of its internal steps.
-    state.event_sequence += event_step * extra - 1
-    engine.permissions.invalidate_current()
-    state.pending_decision = None
-    settled = authoritative_state_hash(state)
-    if engine._stabilize() or authoritative_state_hash(state) != settled:
+    interval.advance(state, extra)
+    if not settle_projected_window(engine):
         return False
     engine._log(seat, "token.create", f"Repeated the approved token and counter loop {extra} more times.",
-                {"objects": [token.ref for token in created], "repeats": extra, "base_name": template.printed_name,
+                {"objects": created_refs, "repeats": extra, "base_name": template.printed_name,
                  "base_quantity": extra, "replacement_count": 0, "counter_target": target.ref, "counters": extra},
-                changed_objects=[target.object_id, *(token.object_id for token in created)], changed_players=[seat])
-    priority = engine.turn_priority
-    previous_holds = priority.window_holds
-    priority.window_holds = holds
-    try:
-        priority.grant_stabilized_priority(seat)
-        engine.pump()
-    finally:
-        priority.window_holds = previous_holds
+                changed_objects=changed_objects, changed_players=[seat])
+    open_projected_priority(engine, seat, holds)
     return state.priority_player == seat and state.pending_decision is not None
 
 

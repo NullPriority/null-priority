@@ -13,7 +13,7 @@ from .loop_shortcut import (
 )
 from .loop_entry_ping import EntryPing, observed_entry_ping
 from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
-from .record_checkpoint import authoritative_state_hash
+from .loop_priority_interval import PriorityInterval, open_projected_priority, settle_projected_window
 from .rules.evidence import _capability_validation_snapshot
 
 if TYPE_CHECKING:
@@ -40,12 +40,11 @@ def _project_blinks(
     if (prefix != "soulbond" or not code.startswith("S") or not code[1:].isdecimal()
             or identities != f"{pair.first.identity.logical_object_id}:{pair.second.identity.logical_object_id}"):
         return False
-    counters = dict(state.ref_counters)
-    if not before.ref_counters.keys() <= counters.keys():
+    interval = PriorityInterval.measure(before, state)
+    if interval is None:
         return False
-    counter_step = {key: value - before.ref_counters.get(key, 0) for key, value in counters.items()}
-    stack_step = counter_step.get("S", 0)
-    if stack_step <= 0 or counter_step.get("decision", 0) <= 0 or any(value < 0 for value in counter_step.values()):
+    stack_step = interval.refs.get("S", 0)
+    if stack_step <= 0 or interval.refs.get("decision", 0) <= 0:
         return False
     assert state.turn_history is not None and before.turn_history is not None
     departed, left, entered, *damage_facts = state.turn_history.events[len(before.turn_history.events):]
@@ -74,32 +73,20 @@ def _project_blinks(
     if ping is not None:
         for opponent in ping.opponents:
             state.players[opponent].life -= ping.amount * extra
-    state.ref_counters = {key: value + counter_step[key] * extra for key, value in counters.items()}
-    # The projection reissues the final priority decision using its native id.
-    state.ref_counters["decision"] -= 1
-    state.revision += (state.revision - before.revision) * extra
-    state.priority_epoch += (state.priority_epoch - before.priority_epoch) * extra - 1
-    engine.permissions.invalidate_current()
-    state.pending_decision = None
-    settled = authoritative_state_hash(state)
-    if engine._stabilize() or authoritative_state_hash(state) != settled:
+    # This record writes one event per blink rather than a collapsed event.
+    interval.advance(state, extra, event_rows=None)
+    if not settle_projected_window(engine):
         return False
+    summary = ("Repeated the approved blink, mana, and damage sequence." if ping is not None
+               else "Repeated the approved blink and mana sequence.")
+    changed_players = (seat, *(ping.opponents if ping is not None else ()))
     for _ in range(extra):
         details = {"object": card.ref, "mana": dict(gain)}
         if ping is not None:
             details.update(damage=ping.amount, opponents=list(ping.opponents), source=ping.source)
-        summary = ("Repeated the approved blink, mana, and damage sequence." if ping is not None
-                   else "Repeated the approved blink and mana sequence.")
         engine._log(seat, "loop.blink.repeat", summary, details,
-                    changed_objects=[object_id], changed_players=[seat, *(ping.opponents if ping is not None else ())])
-    priority = engine.turn_priority
-    previous_holds = priority.window_holds
-    priority.window_holds = holds
-    try:
-        priority.grant_stabilized_priority(seat)
-        engine.pump()
-    finally:
-        priority.window_holds = previous_holds
+                    changed_objects=[object_id], changed_players=changed_players)
+    open_projected_priority(engine, seat, holds)
     return state.priority_player == seat and state.pending_decision is not None and not state.stack
 
 
