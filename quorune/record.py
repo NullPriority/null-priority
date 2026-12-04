@@ -235,6 +235,20 @@ class _PriorManifestSnapshot:
             self._attested = (path, hashlib.sha256(text.encode("utf-8")).digest(), fields)
 
 
+def _read_prior_record_manifest(
+    path: Path, state: GameState, snapshot: _PriorManifestSnapshot | None,
+) -> dict[str, Any] | None:
+    if not path.exists():
+        if snapshot is not None:
+            snapshot._attested = None
+        return None
+    prior = snapshot.read(path, state.game_id) if snapshot is not None else _decode_prior_manifest(path)
+    prior_game_id = prior.get("game_id")
+    if prior_game_id and prior_game_id != state.game_id:
+        raise ValueError(f"Record directory belongs to game {prior_game_id}, not {state.game_id}")
+    return prior
+
+
 def _atomic_json(path: Path, payload: Any, *, _prior_manifest: _PriorManifestSnapshot | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -639,18 +653,8 @@ def write_record(
 ) -> dict[str, Any]:
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    prior_manifest: dict[str, Any] | None = None
     manifest_path = directory / "manifest.json"
-    if manifest_path.exists():
-        prior_manifest = (_prior_manifest.read(manifest_path, state.game_id) if _prior_manifest is not None
-                          else _decode_prior_manifest(manifest_path))
-        prior_game_id = prior_manifest.get("game_id")
-        if prior_game_id and prior_game_id != state.game_id:
-            raise ValueError(
-                f"Record directory belongs to game {prior_game_id}, not {state.game_id}"
-            )
-    elif _prior_manifest is not None:
-        _prior_manifest._attested = None
+    prior_manifest = _read_prior_record_manifest(manifest_path, state, _prior_manifest)
     updated_at = utc_now()
     telemetry = telemetry_cache if telemetry_cache is not None else RecordTelemetry()
     telemetry.update(decisions, commands)
