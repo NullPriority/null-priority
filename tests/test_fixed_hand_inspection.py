@@ -997,6 +997,33 @@ class OpposingHandLinkedExileNativeTests(InheritedNativeFixture, unittest.TestCa
             result = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
             self.assertFalse(result["strict"], result)
 
+    def test_redirected_movement_never_creates_a_link_and_later_exile_is_not_recaptured(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_model import OPPOSING_HAND_CREATURE_EXILE_PAIR
+        from quorune.linked_ability_exile_state import current_linked_ability_exile
+        from quorune.rules.opposing_hand_creature_exile import retain_opposing_hand_exile
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, source, _bounce, (first, _second, third) = self._scenario(9234003)
+        zones = ZoneTransitionOwner(game.engine)
+        zones.move_cards_simultaneously(((source.object_id, "battlefield"),), reason="Isolated original source")
+        original = game.state.cards[source.object_id]
+        identity = ContinuousObjectIdentity(original.object_id, original.logical_object_id)
+        before = {card.object_id: card.logical_object_id for card in (first, third)}
+        committed = zones.move_cards_simultaneously(
+            ((first.object_id, "graveyard"), (third.object_id, "exile")), reason="Synthetic committed destinations",
+        )
+        retain_opposing_hand_exile(game.engine, source=identity, stack_ref="synthetic-resolution", moved=committed, before=before)
+        links = current_linked_ability_exile(game.engine, source=identity, ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR)
+        self.assertEqual([third.ref], [row.ref for row in links])
+        zones.move_cards_simultaneously(((third.object_id, "hand"),), reason="Early departure from exile")
+        zones.move_cards_simultaneously(((third.object_id, "exile"),), reason="Later unrelated exile")
+        self.assertEqual((), current_linked_ability_exile(game.engine, source=identity,
+                                                         ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR))
+        zones.move_cards_simultaneously(((source.object_id, "graveyard"),), reason="Original source leaves")
+        self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
+        self.assertEqual("exile", game.state.cards[third.object_id].zone)
+
 
 if __name__ == "__main__":
     unittest.main()
