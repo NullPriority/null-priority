@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import copy
+from hashlib import sha256
 import unittest
+from unittest.mock import patch
 
 from quorune.replacement import immutable
 from quorune.replacement.operations import ReplacementOperationError
@@ -48,6 +50,29 @@ def effect(
 
 
 class ReplacementImmutabilityTests(unittest.TestCase):
+    def test_frozen_fingerprint_uses_the_exact_native_wire_with_legacy_fallback(self):
+        from quorune.util import stable_json
+
+        if immutable._NATIVE_FROZEN_BYTES is None:
+            self.skipTest("Build the native frozen encoder")
+        raw = {"z": ["Épée\n☂", -0.0], "a": (False, immutable.FrozenMap({"nested": []}))}
+        expected = sha256(stable_json(immutable.thaw_value(immutable.freeze_value(raw))).encode("utf-8")).hexdigest()
+        with patch.object(immutable, "thaw_value", side_effect=AssertionError("Encoded by thawing")):
+            self.assertEqual(expected, immutable_fingerprint(raw))
+
+        calls = []
+
+        class CustomMap(immutable.FrozenMap):
+            def __getitem__(self, key):
+                calls.append(key)
+                return 2**100
+
+        raw = CustomMap({"wide": 1})
+        calls.clear()
+        encoded = stable_json({"wide": 2**100}).encode("utf-8")
+        self.assertEqual(sha256(encoded).hexdigest(), immutable_fingerprint(raw))
+        self.assertEqual(["wide"], calls)
+
     def test_freeze_preserves_python_iteration_and_invalid_field_paths(self):
         fields = []
 

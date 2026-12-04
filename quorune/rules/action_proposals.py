@@ -7,6 +7,7 @@ import json
 import math
 from typing import Any, Literal, TypeAlias
 
+from ..native_rules import native as _native
 from ..printed_mana_cost_model import cast_snow_mana_required
 
 
@@ -56,10 +57,30 @@ class FrozenObject:
 
 FrozenJson: TypeAlias = FrozenScalar | FrozenArray | FrozenObject
 
+_NATIVE_ACTION_JSON = getattr(_native, "convert_builtin_action_json", None)
+_ACTION_JSON_LAYOUT = (FrozenObject, FrozenArray, object.__new__, object.__setattr__)
+_ACTION_JSON_MEMBERS = tuple(
+    (model, member, getattr(model, member))
+    for model, slot in ((FrozenObject, "entries"), (FrozenArray, "items"))
+    for member in (slot, "__getattribute__", "__new__", "__init__", "__post_init__")
+)
+
+
+def _convert_builtin_json(value: Any, *, mode: str = "freeze") -> Any:
+    if _NATIVE_ACTION_JSON is None or any(
+        getattr(model, member) is not original for model, member, original in _ACTION_JSON_MEMBERS
+    ):
+        return None
+    return _NATIVE_ACTION_JSON(value, _ACTION_JSON_LAYOUT, mode=mode)
+
 
 def freeze_json(value: Any) -> FrozenJson:
     """Deep-copy JSON-compatible data into an immutable canonical value."""
 
+    if type(value) in (dict, list, tuple):
+        frozen = _convert_builtin_json(value)
+        if frozen is not None:
+            return frozen
     if isinstance(value, FrozenObject):
         return FrozenObject(value.entries)
     if isinstance(value, FrozenArray):
@@ -93,10 +114,18 @@ def freeze_json(value: Any) -> FrozenJson:
 def thaw_json(value: FrozenJson) -> Any:
     """Return an isolated JSON-compatible copy of a frozen value."""
 
+    if type(value) in (FrozenObject, FrozenArray):
+        thawed = _convert_builtin_json(value, mode="thaw")
+        if thawed is not None:
+            return thawed
+    return _thaw_json(value)
+
+
+def _thaw_json(value: FrozenJson) -> Any:
     if isinstance(value, FrozenObject):
-        return {key: thaw_json(item) for key, item in value.entries}
+        return {key: _thaw_json(item) for key, item in value.entries}
     if isinstance(value, FrozenArray):
-        return [thaw_json(item) for item in value.items]
+        return [_thaw_json(item) for item in value.items]
     if not isinstance(value, (FrozenObject, FrozenArray)):
         return value
     raise ActionProposalError("Unknown frozen JSON value")
@@ -122,11 +151,13 @@ def action_offer_signature_facts(value: Mapping[str, Any]) -> dict[str, Any]:
     invalidating an otherwise safe yield.
     """
 
-    return {
-        key: thaw_json(freeze_json(item))
-        for key, item in value.items()
-        if key not in {"expiry_revision", "proposal_fingerprint"}
-    }
+    facts = {}
+    for key, item in value.items():
+        if key in {"expiry_revision", "proposal_fingerprint"}:
+            continue
+        materialized = _convert_builtin_json(item, mode="materialize") if type(item) in (dict, list, tuple) else None
+        facts[key] = thaw_json(freeze_json(item)) if materialized is None else materialized
+    return facts
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,6 +215,15 @@ class ActionOffer:
         return _canonical_hash(self.to_dict(include_fingerprint=False))
 
     def to_dict(self, *, include_fingerprint: bool = True) -> dict[str, Any]:
+        prepared = None
+        if (type(self) is ActionOffer and ActionOffer.fingerprint is _STANDARD_OFFER_FINGERPRINT
+                and ActionOffer.to_dict is _STANDARD_OFFER_WIRE
+                and ActionOffer.__getattribute__ is object.__getattribute__
+                and type(self.payload) is FrozenObject):
+            prepared = _convert_builtin_json(self.payload, mode="thaw")
+            payload = dict(_thaw_json(self.payload)) if prepared is None else prepared
+        else:
+            payload = dict(thaw_json(self.payload))
         result = {
             "schema_version": self.schema_version,
             "id": self.action_id,
@@ -191,11 +231,15 @@ class ActionOffer:
             "seat": self.seat,
             "label": self.label,
             "expiry_revision": self.expiry_revision,
-            **dict(thaw_json(self.payload)),
+            **payload,
         }
         if include_fingerprint:
-            result["proposal_fingerprint"] = self.fingerprint
+            result["proposal_fingerprint"] = self.fingerprint if prepared is None else _canonical_hash(result)
         return result
+
+
+_STANDARD_OFFER_FINGERPRINT = ActionOffer.fingerprint
+_STANDARD_OFFER_WIRE = ActionOffer.to_dict
 
 
 @dataclass(frozen=True, slots=True)

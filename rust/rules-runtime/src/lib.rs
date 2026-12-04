@@ -183,6 +183,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_frozen_value::initialize_frozen_map,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_frozen_value::convert_builtin_action_json,
+        module
+    )?)?;
     module.add("ABILITY_FRAGMENT_ORDER_ABI", 3)?;
     module.add_function(wrap_pyfunction!(
         python_ability_fragments::canonical_ability_fragment_dicts,
@@ -212,6 +216,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("CANONICAL_BYTES_ABI", 1)?;
     module.add_function(wrap_pyfunction!(
         python_canonical_wire::canonical_json_bytes,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::canonical_frozen_bytes,
         module
     )?)?;
     module.add("CANONICAL_SEALED_ABI", 1)?;

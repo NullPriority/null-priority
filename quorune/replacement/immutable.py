@@ -5,7 +5,7 @@ import hashlib
 from typing import Any
 
 from ..native_rules import native as _native
-from ..util import stable_json
+from ..util import stable_json_bytes
 
 
 class ImmutableValueError(ValueError):
@@ -46,6 +46,9 @@ class FrozenMap(Mapping[str, Any]):
 
 
 _FREEZE_TYPES = (FrozenMap, Mapping, ImmutableValueError)
+_FROZEN_LOOKUP = FrozenMap._lookup
+_FROZEN_GETATTRIBUTE = FrozenMap.__getattribute__
+_NATIVE_FROZEN_BYTES = getattr(_native, "canonical_frozen_bytes", None)
 
 
 def freeze_value(value: Any, *, field: str = "value") -> Any:
@@ -66,6 +69,10 @@ def thaw_value(value: Any) -> Any:
 
 
 def immutable_fingerprint(value: Any) -> str:
-    return hashlib.sha256(
-        stable_json(thaw_value(freeze_value(value))).encode("utf-8")
-    ).hexdigest()
+    frozen = freeze_value(value)
+    if (_NATIVE_FROZEN_BYTES is not None and FrozenMap._lookup is _FROZEN_LOOKUP
+            and FrozenMap.__getattribute__ is _FROZEN_GETATTRIBUTE):
+        encoded = _NATIVE_FROZEN_BYTES(frozen, FrozenMap)
+        if encoded is not None:
+            return hashlib.sha256(encoded).hexdigest()
+    return hashlib.sha256(stable_json_bytes(thaw_value(frozen))).hexdigest()

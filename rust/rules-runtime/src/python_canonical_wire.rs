@@ -1,8 +1,8 @@
 //! Encode supported Python wire values without a separate validation traversal.
 
 use crate::canonical_wire::write_string;
-use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
+use pyo3::{intern, prelude::*};
 use std::fmt::Write;
 
 const MAX_DEPTH: usize = 96;
@@ -13,6 +13,7 @@ enum WireMode {
     CompiledActivation,
     ActivationCatalog,
     CharacteristicCopy,
+    Frozen(usize),
 }
 
 impl WireMode {
@@ -86,31 +87,56 @@ impl Writer {
             return None;
         }
         self.ancestors[depth] = address;
+        if let WireMode::Frozen(kind) = self.mode {
+            if value.get_type().as_ptr() as usize == kind {
+                let lookup = value.getattr(intern!(value.py(), "_lookup")).ok()?;
+                return self.object(lookup.cast_exact::<PyDict>().ok()?, depth, limit);
+            }
+            let tuple = value.cast_exact::<PyTuple>().ok()?;
+            return self.array(tuple.iter(), depth, limit);
+        }
         if value.is_exact_instance_of::<PyDict>()
             || self
                 .sealed_dict
                 .is_some_and(|kind| value.get_type().as_ptr() as usize == kind)
         {
-            let dict = value.cast::<PyDict>().ok()?;
-            if self.mode == WireMode::CharacteristicCopy && depth == 1 {
+            self.object(value.cast::<PyDict>().ok()?, depth, limit)?;
+        } else if value.is_exact_instance_of::<PyList>()
+            || self
+                .sealed_list
+                .is_some_and(|kind| value.get_type().as_ptr() as usize == kind)
+        {
+            let list = value.cast::<PyList>().ok()?;
+            self.array(list.iter(), depth, limit)?;
+        } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
+            if self.mode != WireMode::Ordinary {
                 return None;
             }
-            if self.mode == WireMode::CompiledActivation {
-                self.output.push('{');
-                for (index, (key, item)) in dict.iter().enumerate() {
-                    if index != 0 {
-                        self.output.push(',');
-                    }
-                    write_string(
-                        &mut self.output,
-                        key.cast_exact::<PyString>().ok()?.to_str().ok()?,
-                    );
-                    self.output.push(':');
-                    self.append(&item, depth + 1, limit)?;
+            self.array(tuple.iter(), depth, limit)?;
+        } else {
+            return None;
+        }
+        Some(())
+    }
+
+    fn object(&mut self, dict: &Bound<'_, PyDict>, depth: usize, limit: usize) -> Option<()> {
+        if self.mode == WireMode::CharacteristicCopy && depth == 1 {
+            return None;
+        }
+        self.output.push('{');
+        if self.mode == WireMode::CompiledActivation {
+            for (index, (key, item)) in dict.iter().enumerate() {
+                if index != 0 {
+                    self.output.push(',');
                 }
-                self.output.push('}');
-                return Some(());
+                write_string(
+                    &mut self.output,
+                    key.cast_exact::<PyString>().ok()?.to_str().ok()?,
+                );
+                self.output.push(':');
+                self.append(&item, depth + 1, limit)?;
             }
+        } else {
             let mut keys = String::new();
             let mut rows = Vec::with_capacity(dict.len());
             for (key, value) in dict.iter() {
@@ -120,7 +146,6 @@ impl Writer {
                 rows.push((start..keys.len(), value));
             }
             rows.sort_unstable_by(|left, right| keys[left.0.clone()].cmp(&keys[right.0.clone()]));
-            self.output.push('{');
             for (index, (range, item)) in rows.iter().enumerate() {
                 if index != 0 {
                     self.output.push(',');
@@ -138,22 +163,8 @@ impl Writer {
                 };
                 self.append(item, depth + 1, child_limit)?;
             }
-            self.output.push('}');
-        } else if value.is_exact_instance_of::<PyList>()
-            || self
-                .sealed_list
-                .is_some_and(|kind| value.get_type().as_ptr() as usize == kind)
-        {
-            let list = value.cast::<PyList>().ok()?;
-            self.array(list.iter(), depth, limit)?;
-        } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
-            if self.mode != WireMode::Ordinary {
-                return None;
-            }
-            self.array(tuple.iter(), depth, limit)?;
-        } else {
-            return None;
         }
+        self.output.push('}');
         Some(())
     }
 
@@ -217,6 +228,17 @@ pub(crate) fn canonical_ability_fragment_key(
 #[pyfunction]
 pub fn canonical_json_bytes<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyBytes>> {
     let mut writer = Writer::ordinary();
+    writer.append(value, 0, MAX_DEPTH)?;
+    Some(PyBytes::new(value.py(), writer.output.as_bytes()))
+}
+
+#[pyfunction]
+pub fn canonical_frozen_bytes<'py>(
+    value: &Bound<'py, PyAny>,
+    frozen_map: &Bound<'py, PyType>,
+) -> Option<Bound<'py, PyBytes>> {
+    let mut writer = Writer::ordinary();
+    writer.mode = WireMode::Frozen(frozen_map.as_ptr() as usize);
     writer.append(value, 0, MAX_DEPTH)?;
     Some(PyBytes::new(value.py(), writer.output.as_bytes()))
 }

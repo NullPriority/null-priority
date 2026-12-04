@@ -22,6 +22,13 @@ pub fn thaw_frozen_value<'py>(
         let lookup = value
             .getattr(intern!(py, "_lookup"))?
             .cast_into::<PyDict>()?;
+        if lookup.is_exact_instance_of::<PyDict>()
+            && lookup.iter().all(|(key, value)| {
+                key.is_exact_instance_of::<PyString>() && exact_json_atom(&value)
+            })
+        {
+            return Ok(lookup.copy()?.into_any());
+        }
         let result = PyDict::new(py);
         for (key, item) in lookup.iter() {
             result.set_item(key, thaw_frozen_value(&item, frozen_map)?)?;
@@ -31,8 +38,14 @@ pub fn thaw_frozen_value<'py>(
     if value.is_instance_of::<PyTuple>() {
         let _guard = RecursiveCall::enter(py, c" while thawing an immutable value")?;
         let result = PyList::empty(py);
-        for item in value.try_iter()? {
-            result.append(thaw_frozen_value(&item?, frozen_map)?)?;
+        if let Ok(tuple) = value.cast_exact::<PyTuple>() {
+            for item in tuple.iter() {
+                result.append(thaw_frozen_value(&item, frozen_map)?)?;
+            }
+        } else {
+            for item in value.try_iter()? {
+                result.append(thaw_frozen_value(&item?, frozen_map)?)?;
+            }
         }
         return Ok(result.into_any());
     }
@@ -59,6 +72,168 @@ fn too_short(count: u8) -> PyErr {
     PyValueError::new_err(format!(
         "not enough values to unpack (expected 2, got {count})"
     ))
+}
+
+#[pyfunction]
+#[pyo3(signature = (value, layout, *, mode="freeze"))]
+pub fn convert_builtin_action_json<'py>(
+    value: &Bound<'py, PyAny>,
+    layout: &Bound<'py, PyTuple>,
+    mode: &str,
+) -> Option<Bound<'py, PyAny>> {
+    let codec = ActionJson {
+        object_type: layout.get_item(0).ok()?.cast_into::<PyType>().ok()?,
+        array_type: layout.get_item(1).ok()?.cast_into::<PyType>().ok()?,
+        allocate: layout.get_item(2).ok()?,
+        set_attribute: layout.get_item(3).ok()?,
+    };
+    match mode {
+        "freeze" => codec.convert_plain(value, 0, false),
+        "materialize" => codec.convert_plain(value, 0, true),
+        "thaw" => codec.thaw(value, 0),
+        _ => None,
+    }
+}
+
+struct ActionJson<'py> {
+    object_type: Bound<'py, PyType>,
+    array_type: Bound<'py, PyType>,
+    allocate: Bound<'py, PyAny>,
+    set_attribute: Bound<'py, PyAny>,
+}
+
+const ACTION_JSON_DEPTH: usize = 96;
+
+impl<'py> ActionJson<'py> {
+    fn convert_plain(
+        &self,
+        value: &Bound<'py, PyAny>,
+        depth: usize,
+        materialize: bool,
+    ) -> Option<Bound<'py, PyAny>> {
+        if action_json_atom(value) {
+            return Some(value.clone());
+        }
+        if depth >= ACTION_JSON_DEPTH {
+            return None;
+        }
+        let py = value.py();
+        if let Ok(dict) = value.cast_exact::<PyDict>() {
+            let keys = sorted_builtin_keys(dict).ok()??;
+            let entries = keys.iter().map(|key| {
+                let item =
+                    self.convert_plain(&dict.get_item(&key).ok()??, depth + 1, materialize)?;
+                Some((key, item))
+            });
+            if materialize {
+                let result = PyDict::new(py);
+                for entry in entries {
+                    let (key, item) = entry?;
+                    result.set_item(key, item).ok()?;
+                }
+                return Some(result.into_any());
+            }
+            let pairs: Option<Vec<_>> = entries
+                .map(|entry| {
+                    let (key, item) = entry?;
+                    Some(PyTuple::new(py, [key, item]).ok()?.into_any())
+                })
+                .collect();
+            return self.make(&self.object_type, intern!(py, "entries"), pairs?);
+        }
+        if let Ok(list) = value.cast_exact::<PyList>() {
+            return self.convert_array(list.iter(), depth, materialize);
+        }
+        self.convert_array(
+            value.cast_exact::<PyTuple>().ok()?.iter(),
+            depth,
+            materialize,
+        )
+    }
+
+    fn convert_array(
+        &self,
+        items: impl ExactSizeIterator<Item = Bound<'py, PyAny>>,
+        depth: usize,
+        materialize: bool,
+    ) -> Option<Bound<'py, PyAny>> {
+        let array: Option<Vec<_>> = items
+            .map(|item| self.convert_plain(&item, depth + 1, materialize))
+            .collect();
+        let py = self.array_type.py();
+        if materialize {
+            return Some(PyList::new(py, array?).ok()?.into_any());
+        }
+        self.make(&self.array_type, intern!(py, "items"), array?)
+    }
+
+    fn make(
+        &self,
+        kind: &Bound<'py, PyType>,
+        attr: &Bound<'py, PyString>,
+        rows: Vec<Bound<'py, PyAny>>,
+    ) -> Option<Bound<'py, PyAny>> {
+        let instance = self.allocate.call1((kind,)).ok()?;
+        let rows = PyTuple::new(kind.py(), rows).ok()?;
+        self.set_attribute.call1((&instance, attr, rows)).ok()?;
+        Some(instance)
+    }
+
+    fn thaw(&self, value: &Bound<'py, PyAny>, depth: usize) -> Option<Bound<'py, PyAny>> {
+        if action_json_atom(value) {
+            return Some(value.clone());
+        }
+        if depth >= ACTION_JSON_DEPTH {
+            return None;
+        }
+        let py = value.py();
+        let kind = value.get_type();
+        if kind.is(&self.object_type) {
+            let entries = value.getattr(intern!(py, "entries")).ok()?;
+            let result = PyDict::new(py);
+            for entry in entries.cast_exact::<PyTuple>().ok()?.iter() {
+                let pair = entry.cast_exact::<PyTuple>().ok()?;
+                if pair.len() != 2 {
+                    return None;
+                }
+                let key = pair.get_item(0).ok()?.cast_into_exact::<PyString>().ok()?;
+                let item = self.thaw(&pair.get_item(1).ok()?, depth + 1)?;
+                result.set_item(key, item).ok()?;
+            }
+            return Some(result.into_any());
+        }
+        if kind.is(&self.array_type) {
+            let items = value.getattr(intern!(py, "items")).ok()?;
+            let items: Option<Vec<_>> = items
+                .cast_exact::<PyTuple>()
+                .ok()?
+                .iter()
+                .map(|item| self.thaw(&item, depth + 1))
+                .collect();
+            return Some(PyList::new(py, items?).ok()?.into_any());
+        }
+        None
+    }
+}
+
+fn action_json_atom(value: &Bound<'_, PyAny>) -> bool {
+    if let Ok(number) = value.cast_exact::<PyFloat>() {
+        number.value().is_finite()
+    } else {
+        exact_json_atom(value)
+    }
+}
+
+fn sorted_builtin_keys<'py>(dict: &Bound<'py, PyDict>) -> PyResult<Option<Bound<'py, PyList>>> {
+    let keys = dict.keys();
+    if !keys
+        .iter()
+        .all(|key| key.is_exact_instance_of::<PyString>())
+    {
+        return Ok(None);
+    }
+    keys.sort()?;
+    Ok(Some(keys))
 }
 
 #[pyfunction]
@@ -246,12 +421,7 @@ impl<'py> Freezer<'py> {
 
     fn sorted_keys(&self, values: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
         if let Ok(dict) = values.cast_exact::<PyDict>() {
-            let keys = dict.keys();
-            if keys
-                .iter()
-                .all(|key| key.is_exact_instance_of::<PyString>())
-            {
-                keys.sort()?;
+            if let Some(keys) = sorted_builtin_keys(dict)? {
                 return Ok(keys);
             }
         }
