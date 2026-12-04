@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence
 from uuid import uuid4
 
 from .card_overrides.shortcuts import find_ballista_roles, match_ballista_roles
-from .characteristic_read_frames import pinned_engine_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads, pinned_oracle_program_reads
 from .loop_blink_outcome import BLINK_CYCLE_EVENTS, public_blink_cycle_outcome, untap_return_trigger_boundary
 from .loop_deferred_damage import DeferredDamage, deferred_damage_outcome, deferred_damage_steps
 from .loop_entry_ping import EntryPing, observed_entry_ping
