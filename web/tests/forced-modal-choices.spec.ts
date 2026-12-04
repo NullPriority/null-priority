@@ -375,6 +375,36 @@ test("table talk sends advice to a selected Codex seat without issuing a move", 
   expect(fixture.commands).toHaveLength(0);
 });
 
+test("Mindbreak Trap shows only eligible stacks of spells and makes a zero-target cast explicit", async ({ page }) => {
+  const fixture = await table(page);
+  const ability = { id: "S1", kind: "activated_ability", ctl: "B", label: "Doom Whisperer: Surveil 2" };
+  const offered = (id: string, refs: string[]): Decision => ({
+    id, kind: "priority", actor: "A", sim: 0, allow: ["cast"], cap: "opaque", ctx: {},
+    legal_actions: [{ id: "cast:A50", action: "cast", card: "A50", label: "Cast Mindbreak Trap", form: {
+      v: 1, fields: [{ name: "targets", label: "Targets and modes", control: "targets", required: true, schema: {
+        groups: [{ id: "target_0", min: 0, max: 413, distinct: true, categories: ["spell"], legal_refs: refs }],
+      } }],
+    } }],
+  });
+  await fixture.publish(offered("empty", []), "active", [ability]);
+  await page.getByTestId("action-cast:A50").click();
+  const empty = page.getByTestId("decision-panel");
+  await expect(empty).toContainText("No eligible spells on the stack");
+  await expect(empty).not.toContainText("413");
+  await expect(empty.getByRole("button", { name: "Cast with no targets" })).toBeEnabled();
+  await empty.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  const spell = { id: "S2", kind: "spell", ctl: "B", label: "Targetable spell" };
+  await fixture.publish(offered("one-spell", ["S2"]), "active", [spell, ability]);
+  await page.getByTestId("action-cast:A50").click();
+  const draft = page.getByTestId("public-action-draft");
+  await expect(draft.getByTestId("optional-target-status")).toContainText("Choose up to 1 target");
+  await draft.getByRole("button", { name: "Choose from list" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose targets", exact: true });
+  await expect(picker.getByRole("checkbox", { name: /Targetable spell/ })).toBeVisible();
+  await expect(picker.getByRole("checkbox", { name: /Doom Whisperer/ })).toHaveCount(0);
+});
+
 test("counterable spells interrupt Pass turn until the player releases the stop", async ({ page }) => {
   const fixture = await table(page, { autoPass: false, holdCounterableSpells: true });
   await fixture.publish(null);

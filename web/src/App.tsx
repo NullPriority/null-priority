@@ -23,7 +23,7 @@ import { libraryLookOperation } from "./LibraryLookDecision";
 import { BattlefieldAttackControls, useBattlefieldAttacks } from "./BattlefieldAttacks";
 import { projectedChoiceCards, projectedLabels } from "./CardChoiceGrid";
 import {
-  castsWithNoXTargets,
+  castsWithNoTargets,
   choiceCompatibilityErrors,
   executableChoices,
   initialChoices,
@@ -1174,7 +1174,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         )}
         <button type="submit" data-testid="submit-choice" disabled={submitting || connection !== "LIVE" || commitBlocked}>
           {!submitting && selectedAction.action === "cast" && selectedAction.form
-            && castsWithNoXTargets(selectedAction.form, choiceValues)
+            && castsWithNoTargets(selectedAction.form, choiceValues)
             ? "Cast with no targets"
             : choiceSubmitLabel(selectedAction, manualMana, submitting, choiceValues.mana_pool_payment)}
         </button>

@@ -247,6 +247,40 @@ def _protection_event(state, card_db, event, definition, public_source):
                                  _preview_cards(card_db, definition, event, cards))
 
 
+def committed_damage_hits(event: Event) -> list[tuple[str, str, int]]:
+    damages = event.details.get("damage_events")
+    if not isinstance(damages, (list, tuple)):
+        damages = (event.details.get("damage_event") or event.details,)
+    return [
+        (source, target, damage["amount"])
+        for damage in damages
+        if isinstance(damage, Mapping) and type(damage.get("amount")) is int and damage["amount"] > 0
+        and isinstance(source := damage.get("source"), str)
+        and isinstance(target := damage.get("player") or damage.get("target"), str)
+    ]
+
+
+def public_damage_summary(event: Event, label_for: Callable[[str], str]) -> str:
+    hits = committed_damage_hits(event)
+    if event.code == "combat.damage":
+        lines = [f"{label_for(source)} dealt {amount} combat damage to {label_for(target)}"
+                 for source, target, amount in hits[:3]]
+        if len(hits) > 3:
+            lines.append(f"{len(hits) - 3} more damage assignments")
+    else:
+        grouped: dict[tuple[str, int], list[str]] = {}
+        for source, target, amount in hits:
+            grouped.setdefault((source, amount), []).append(label_for(target))
+        lines = []
+        for (source, amount), targets in grouped.items():
+            recipients = " and ".join(targets) if len(targets) < 3 else ", ".join(targets[:-1]) + ", and " + targets[-1]
+            each = " each" if len(targets) > 1 else ""
+            lines.append(f"{label_for(source)} dealt {amount} damage{each} to {recipients}")
+        if not lines and event.details.get("dealt_amount") == 0:
+            return "No damage was dealt."
+    return "; ".join(lines) + "." if lines else ""
+
+
 def life_payment_summary(event: Event, public_source, effective) -> str | None:
     if event.code == "life.pay":
         amount = event.details.get("amount")

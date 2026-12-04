@@ -21,6 +21,8 @@ import {
   selectedTargetAllocation,
   targetGroupModes,
   targetGroups,
+  targetSelectionPrompt,
+  visibleTargetMaximum,
   selectedTargetCostLabel,
   updateModalTargetSelection,
   type ChoiceField,
@@ -568,7 +570,7 @@ export function TargetControl({
   function toggleTarget(group: ChoiceField, ref: string, checked: boolean) {
     const id = text(group.id || "target");
     const selected = list(targets[id]).map(String);
-    const maximum = Number(group.max ?? 1);
+    const maximum = visibleTargetMaximum(group);
     if (checked && maximum === 0) return;
     let next = checked ? [...selected, ref] : selected.filter((item) => item !== ref);
     if (checked && next.length > maximum) {
@@ -605,8 +607,7 @@ export function TargetControl({
         const id = text(group.id || "target");
         if (tableTargetGroups?.has(id)) return null;
         const selected = list(targets[id]).map(String);
-        const minimum = Number(group.min ?? 1);
-        const maximum = Number(group.max ?? 1);
+        const maximum = visibleTargetMaximum(group);
         const full = maximum === 0 || (maximum > 1 && selected.length >= maximum
           && (group.maximum_from === "x" || group.min === 0));
         const mode = targetModes.get(id);
@@ -619,7 +620,7 @@ export function TargetControl({
         }
         return (
           <div key={id} className="target-group" role="group" aria-label={label}>
-            <strong>{label} · Choose {minimum === maximum ? maximum : `${minimum}–${maximum}`}</strong>
+            <strong>{label} · {targetSelectionPrompt(group)}</strong>
             {group.maximum_from === "x" && group.max === 0 && selected.length === 0
               && <p className="choice-help">Set X above 0 to select targets.</p>}
             <div className="seat-target-options">

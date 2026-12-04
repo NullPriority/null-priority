@@ -21,8 +21,9 @@ from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
-    CardEventPresentation, TargetActivity, activity_event_page, journaled_move_name, library_placement_presentation,
-    life_payment_summary, present_card_event, public_activity_identity, public_activity_target_label,
+    CardEventPresentation, TargetActivity, activity_event_page, committed_damage_hits, journaled_move_name,
+    library_placement_presentation, life_payment_summary, present_card_event, public_activity_identity,
+    public_activity_target_label, public_damage_summary,
 )
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
@@ -1204,10 +1205,8 @@ class StateProjector:
             attack = self._attack_event_summary(event)
             if attack:
                 return attack
-        if event.code == "combat.damage":
-            damage = self._combat_event_summary(event)
-            if damage:
-                return damage
+        if event.code in {"combat.damage", "effect.damage"}:
+            return public_damage_summary(event, self._cast_target_label) or event.summary
         if event.code == "player.eliminated":
             return self._departure_event_summary(event)
         return event.summary
@@ -1313,9 +1312,8 @@ class StateProjector:
         if not self._event_visible(event, "spectator"):
             return []
         details = event.details
-        if event.code == "combat.damage":
-            refs = [ref for hit in (details.get("damage_events") or ())[:3] if isinstance(hit, Mapping)
-                    for ref in (hit.get("source"), hit.get("target"))]
+        if event.code in {"combat.damage", "effect.damage"}:
+            refs = [ref for source, target, _ in committed_damage_hits(event)[:3] for ref in (source, target)]
         elif event.code == "combat.attack":
             refs = [ref for pair in self._attack_targets(event) for ref in pair]
         elif event.code == "permanent.destroyed":
@@ -1387,25 +1385,6 @@ class StateProjector:
                 name = f" from {source.printed_name}" if source is not None else ""
                 lost_to.append(f"taking {amount} commander damage{name}")
         return "Lost the game after " + "; ".join(lost_to) + "." if lost_to else event.summary
-
-    def _combat_event_summary(self, event: Event) -> str:
-        hits = []
-        for damage in event.details.get("damage_events") or ():
-            if not isinstance(damage, Mapping) or type(damage.get("amount")) is not int or damage["amount"] <= 0:
-                continue
-            attacker = damage.get("source")
-            receiver = damage.get("player") or damage.get("target")
-            if isinstance(attacker, str) and isinstance(receiver, str):
-                hits.append((attacker, receiver, damage["amount"]))
-        if not hits:
-            return ""
-        lines = [
-            f"{self._cast_target_label(source)} dealt {amount} combat damage to {self._cast_target_label(target)}"
-            for source, target, amount in hits[:3]
-        ]
-        if len(hits) > 3:
-            lines.append(f"{len(hits) - 3} more damage assignments")
-        return "; ".join(lines) + "."
 
     def _event_public_source(self, ref: str) -> CardInstance | None:
         item = next((row for row in self.state.stack if row.ref == ref), None)

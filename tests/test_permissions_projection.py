@@ -215,6 +215,28 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertNotIn(8, history)
         self.assertEqual("A changed the targets of Marker to Exposed spell.", history[9]["summary"])
 
+    def test_nontargeted_damage_activity_names_the_source_and_each_actual_recipient(self):
+        commander = CardInstance("source", "D16", "7e5a7a1d-source", "Commodore Guff", "D", "D", "battlefield")
+        events = [
+            Event(1, 5, 2, "D", "precombat_main", "main", "D", "effect.damage", "Each opponent was dealt damage.",
+                  {"damage_events": [
+                      {"source": "D16", "target": "A", "amount": 3, "assigned_amount": 3},
+                      {"source": "D16", "target": "B", "amount": 0, "assigned_amount": 3},
+                      {"source": "D16", "target": "C", "amount": 3, "assigned_amount": 3},
+                  ]}, visibility=[*list("ABCD"), "spectator"], importance=2),
+            Event(2, 5, 2, "D", "precombat_main", "main", "D", "effect.damage", "Each opponent was dealt damage.",
+                  {"damage_events": [], "dealt_amount": 0}, visibility=[*list("ABCD"), "spectator"], importance=2),
+        ]
+        state = GameState("damage-log", GameConfig(), {seat: PlayerState(seat, seat) for seat in "ABCD"},
+                          {commander.object_id: commander}, {}, {}, list("ABCD"), None, None, events=events,
+                          event_sequence=2)
+        projector = StateProjector(None, state)
+        hit, prevented = projector.event_page("spectator")["events"]
+        self.assertEqual("Commodore Guff dealt 3 damage each to Seat A and Seat C.", hit["summary"])
+        self.assertEqual(["Commodore Guff"], [card["n"] for card in hit["cards"]])
+        self.assertEqual("No damage was dealt.", prevented["summary"])
+        self.assertEqual(hit["summary"], projector._events("pilot:A", 0)[0]["s"])
+
     def test_elimination_activity_explains_public_loss_facts(self):
         reasons = [
             (SimpleNamespace(life=0, poison=0, attempted_empty_draw=False, commander_damage_received={}), "reaching 0 life"),
