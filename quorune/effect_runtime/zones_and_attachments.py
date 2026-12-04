@@ -49,7 +49,6 @@ from .linked_zone_movement import (
 )
 from .stack_spell_exile import apply_stack_spell_exile
 from .recover import apply_recover_source_result
-from .owned_dispatch import apply_owned_effect
 
 
 _EXILE_ZONE = "exile"
@@ -1572,14 +1571,3 @@ HANDLERS = {
     'modify_all_matching_permanents_until_end_of_turn': _apply_modify_all_matching_permanents_until_end_of_turn,
     'exchange_artifact_zones': _apply_exchange_artifact_zones,
 }
-
-
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)

@@ -24,7 +24,6 @@ from ..trigger_processing import schedule_delayed_trigger
 from .all_player_turn_rules import apply_all_player_turn_rule
 from .player_speed import apply_speed_increase
 from .turn_creature_target_prohibition import apply_turn_creature_target_prohibition
-from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("state-and-permissions.v1").operations
@@ -660,14 +659,3 @@ HANDLERS = {
     'next_spell_uncounterable': _apply_next_spell_improvise_or_next_spell_uncounterable,
     'veil_of_summer': _apply_veil_of_summer,
 }
-
-
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)
