@@ -11022,14 +11022,14 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1246-rust-backed-requested-card-batch",
-      "compiler_version": "oracle-ir-v1246",
+      "transition_id": "oracle-ir-v1247-requested-local-card-cutover",
+      "compiler_version": "oracle-ir-v1247",
       "bundle_id": null,
       "candidate_ids": [],
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "Codify the manually requested cards through existing typed owners and scoped native rules with the same pinned catalog."
+      "non_harvest_reason": "Codify and verify the seventeen manually requested cards with shared typed rules and scoped native owners on the same pinned catalogs."
     },
     "forecast_corrections": [
       {
