@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from ..ability_fragments import GrantedActivatedAbilitySpec, ability_fragment_to_dict
 from ..continuous_effect_model import (
-    ContinuousEffect, ContinuousEffectOrigin, ContinuousObjectIdentity, ContinuousOperation, Layer,
+    ContinuousEffect, ContinuousEffectOrigin, ContinuousEffectRelation,
+    ContinuousObjectIdentity, ContinuousOperation, Layer,
 )
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
@@ -62,12 +63,15 @@ class ChosenNameLandManaHandler:
             if selected is None:
                 raise SemanticNodeError("Chosen-name land mana received malformed public identities")
             recipients.update(selected)
-        if not recipients:
-            return ()
-        return (ContinuousEffect(
-            effect_id=f"{context.source_object_id}:{context.component_id}", source_id=context.source_object_id,
-            layer=Layer.ABILITY, sublayer="6", timestamp=context.source_timestamp,
-            operations=(ContinuousOperation("add_ability_fragment", GRANT),),
-            origin=ContinuousEffectOrigin.STATIC_ABILITY, applies=LANDS,
-            locked_objects=tuple(ContinuousObjectIdentity(*ids) for ids in sorted(recipients)),
-        ),)
+        return tuple(
+            ContinuousEffect(
+                effect_id=f"{context.source_object_id}:{context.component_id}:{object_id}",
+                source_id=context.source_object_id, layer=Layer.ABILITY, sublayer="6",
+                timestamp=context.source_timestamp,
+                operations=(ContinuousOperation("add_ability_fragment", GRANT),),
+                origin=ContinuousEffectOrigin.STATIC_ABILITY, applies=LANDS,
+                relation=ContinuousEffectRelation.SOURCE_NAMED_LAND_RECIPIENT,
+                related_object=ContinuousObjectIdentity(object_id, logical_id),
+            )
+            for object_id, logical_id in sorted(recipients)
+        )
