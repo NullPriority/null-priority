@@ -569,7 +569,7 @@ class CurrentArrivalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCa
     def _scene(self, seed):
         game = self.session(seed)
         old = self.add(game.engine, "Generic Bound Body", ref="old")
-        game.engine.move_card(old.object_id, "graveyard", reason="Fixture previous-turn departure")
+        game.engine.move_card(old.object_id, "graveyard", reason="Fixture previous-turn departure", semantic_events=True)
         game.state.turn_sequence += 1
         game.state.turn_history = roll_turn_history(
             game.state.turn_history,
@@ -580,7 +580,7 @@ class CurrentArrivalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCa
         wrong = self.add(game.engine, "Generic Bound Body", zone="hand", ref="wrong-origin")
         foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="foreign")
         for card in (wanted, wrong, foreign):
-            game.engine.move_card(card.object_id, "graveyard", reason="Fixture current-turn destination")
+            game.engine.move_card(card.object_id, "graveyard", reason="Fixture current-turn destination", semantic_events=True)
         source = self.add(game.engine, "Canal Reclaimer", ref="after-arrival-source")
         self.assert_closed(game, source)
         self.prepare(game)
@@ -609,8 +609,8 @@ class CurrentArrivalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCa
         game, source, wanted, _, offer = self._scene(633302)
         accepted = game.act("pilot:A", {"action_id": offer, "targets": [wanted.ref], "pay": "auto"})
         self.assertTrue(accepted.ok, accepted.summary)
-        game.engine.move_card(wanted.object_id, "hand", reason="Fixture departure")
-        game.engine.move_card(wanted.object_id, "graveyard", reason="Fixture reentry from hand")
+        game.engine.move_card(wanted.object_id, "hand", reason="Fixture departure", semantic_events=True)
+        game.engine.move_card(wanted.object_id, "graveyard", reason="Fixture reentry from hand", semantic_events=True)
         self.checkpoint(game)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)

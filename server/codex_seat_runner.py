@@ -456,6 +456,25 @@ def _release_worker(future: asyncio.Task, slots: tuple[asyncio.Semaphore, ...]) 
         future.exception()
 
 
+def _start_provider_turn(
+    choose, profile: CodexSeatProfile, binding: CodexCallReservation, prompt: str,
+    payload: dict[str, Any], decision: _Decision, game_id: str, seat: str,
+    previous_frame: _PilotFrame | None, shortcut: bool, claimed_slots: tuple[asyncio.Semaphore, ...],
+) -> asyncio.Task:
+    thread_id, _, ultrafast, generation = binding
+    warm_prompt = previous_frame.warm_prompt(
+        payload, thread_id=thread_id, generation=generation, revision=decision.revision, full_prompt=prompt,
+    ) if previous_frame is not None and not shortcut else None
+    transport = {"warm_prompt": warm_prompt} if warm_prompt is not None else {}
+    work = asyncio.create_task(asyncio.to_thread(
+        choose, prompt=prompt, schema=_response_schema(), model=profile.model,
+        reasoning_effort=profile.reasoning_effort, ultrafast=ultrafast, thread_id=thread_id,
+        conversation=(game_id, seat, generation), **transport,
+    ))
+    work.add_done_callback(lambda finished: _release_worker(finished, claimed_slots))
+    return work
+
+
 async def _pause_current(
     actor: GameActor, hub: _Hub, seat: str, revision: int, decision_id: str | None, cause: str,
 ) -> bool:
@@ -879,18 +898,10 @@ async def run_codex_seats(
                         or thread_owners.setdefault(thread_id, seat) != seat
                     ):
                         raise _SeatPause("its Codex thread identity could not be verified")
-                    previous_frame = frames.pop(seat, None)
-                    warm_prompt = previous_frame.warm_prompt(
-                        payload, thread_id=thread_id, generation=generation, revision=decision.revision,
-                        full_prompt=prompt,
-                    ) if previous_frame is not None and shortcut_decision is None else None
-                    transport = {"warm_prompt": warm_prompt} if warm_prompt is not None else {}
-                    worker = asyncio.create_task(asyncio.to_thread(
-                        choose, prompt=prompt, schema=_response_schema(), model=profile.model,
-                        reasoning_effort=profile.reasoning_effort, ultrafast=ultrafast, thread_id=thread_id,
-                        conversation=(game_id, seat, generation), **transport,
-                    ))
-                    worker.add_done_callback(lambda finished, slots=tuple(claimed_slots): _release_worker(finished, slots))
+                    worker = _start_provider_turn(
+                        choose, profile, binding, prompt, payload, decision, game_id, seat,
+                        frames.pop(seat, None), shortcut_decision is not None, tuple(claimed_slots),
+                    )
                     unstarted_reservation = None
                     claimed_slots.clear()
                     answer, returned_thread = await asyncio.wait_for(asyncio.shield(worker), timeout=_CHOOSE_TIMEOUT)

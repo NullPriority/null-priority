@@ -599,11 +599,12 @@ def _continuous_static_runtime_template(
         text.strip(), re.I,
     ):
         from ..replacement.immutable import thaw_value
-        from ..rules.resolved_land_name import GRANT_CAPABILITY, GRANT_TEMPLATE
-        from ..semantic_runtime.chosen_name_land_mana import DESCRIPTOR
+        from ..rules.resolved_land_name import GRANT_TEMPLATE
+        from ..semantic_runtime.chosen_name_land_mana import ChosenNameLandManaHandler, DESCRIPTOR
 
         return StaticRuntimeTemplate(
-            compiled=(GRANT_TEMPLATE, thaw_value(DESCRIPTOR), GRANT_CAPABILITY), kind="static_ability",
+            compiled=(GRANT_TEMPLATE, thaw_value(DESCRIPTOR), ChosenNameLandManaHandler().capability_dependencies),
+            kind="static_ability",
             event="characteristics.evaluate", dependency_reason="Chosen-name mana requires its exact land ownership",
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         )
