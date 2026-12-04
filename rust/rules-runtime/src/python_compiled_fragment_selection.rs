@@ -1,6 +1,8 @@
 //! Merge the current Oracle candidates into the compiled fragment read.
 
-use crate::python_oracle_selection::{select_oracle_programs, visit_oracle_matches};
+use crate::python_oracle_selection::{
+    scoped_candidates, select_oracle_programs, visit_oracle_matches,
+};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
@@ -52,7 +54,7 @@ pub fn merge_current_static_oracle_programs<'py>(
     let reader = semantics.getattr(intern!(py, "programs_for_oracle"))?;
     let borrowed = is_stock_reader(&reader, semantics, stock)?;
     let candidates = if borrowed {
-        semantics.call_method1(intern!(py, "_oracle_candidates"), (oracle_id,))?
+        read_static_oracle_candidates(semantics, oracle_id, stock)?
     } else {
         reader.call1((oracle_id,))?
     };
@@ -77,26 +79,81 @@ pub fn merge_current_static_oracle_programs<'py>(
     )
 }
 
+fn read_static_oracle_candidates<'py>(
+    semantics: &Bound<'py, PyAny>,
+    oracle_id: &Bound<'py, PyAny>,
+    stock: &Bound<'py, PyTuple>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = semantics.py();
+    let read = semantics.getattr(intern!(py, "_oracle_candidates"))?;
+    if let Ok(layout) = stock.get_item(6) {
+        let layout = layout.cast_into::<PyTuple>()?;
+        let kind = semantics.get_type();
+        // The caller already proved the exact registry type. Read its class
+        // table so a custom instance getter stays on the original path.
+        let dictionary = kind.getattr(intern!(py, "__dict__"))?;
+        if !dictionary.contains(intern!(py, "__getattribute__"))?
+            && kind
+                .getattr(intern!(py, "__base__"))?
+                .is(&py.get_type::<PyAny>())
+            && matching_bound_function(
+                &read,
+                semantics,
+                &stock.get_item(1)?,
+                &layout.get_item(0)?,
+                &layout.get_item(1)?,
+            )?
+            .is_some()
+        {
+            return scoped_candidates(
+                semantics,
+                oracle_id,
+                &layout.get_item(2)?.cast_into::<PyTuple>()?,
+            );
+        }
+    }
+    read.call1((oracle_id,))
+}
+
+fn matching_bound_function<'py>(
+    reader: &Bound<'py, PyAny>,
+    receiver: &Bound<'py, PyAny>,
+    method_type: &Bound<'py, PyAny>,
+    expected: &Bound<'py, PyAny>,
+    code: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = reader.py();
+    if !reader.get_type().is(method_type) || !reader.getattr(intern!(py, "__self__"))?.is(receiver)
+    {
+        return Ok(None);
+    }
+    let function = reader.getattr(intern!(py, "__func__"))?;
+    if function.is(expected) && function.getattr(intern!(py, "__code__"))?.is(code) {
+        Ok(Some(function))
+    } else {
+        Ok(None)
+    }
+}
+
 fn is_stock_reader<'py>(
     reader: &Bound<'py, PyAny>,
     semantics: &Bound<'py, PyAny>,
     stock: &Bound<'py, PyTuple>,
 ) -> PyResult<bool> {
     let py = reader.py();
-    if !semantics.get_type().is(&stock.get_item(0)?)
-        || !reader.get_type().is(&stock.get_item(1)?)
-        || !reader.getattr(intern!(py, "__self__"))?.is(semantics)
-    {
+    if !semantics.get_type().is(&stock.get_item(0)?) {
         return Ok(false);
     }
-    let function = reader.getattr(intern!(py, "__func__"))?;
-    if !function.is(&stock.get_item(2)?)
-        || !function
-            .getattr(intern!(py, "__code__"))?
-            .is(&stock.get_item(3)?)
-    {
+    let Some(function) = matching_bound_function(
+        reader,
+        semantics,
+        &stock.get_item(1)?,
+        &stock.get_item(2)?,
+        &stock.get_item(3)?,
+    )?
+    else {
         return Ok(false);
-    }
+    };
     let globals = function
         .getattr(intern!(py, "__globals__"))?
         .cast_into_exact::<PyDict>()?;

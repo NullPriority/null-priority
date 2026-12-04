@@ -105,7 +105,7 @@ pub fn select_scoped_oracle_programs<'py>(
     Ok(select_oracle_programs(&candidates, oracle_id, active_zone, event, handler_key)?.into_any())
 }
 
-fn scoped_candidates<'py>(
+pub(crate) fn scoped_candidates<'py>(
     registry: &Bound<'py, PyAny>,
     oracle_id: &Bound<'py, PyAny>,
     readers: &Bound<'py, PyTuple>,

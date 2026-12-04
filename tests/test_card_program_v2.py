@@ -1152,6 +1152,29 @@ class CardProgramV2Tests(unittest.TestCase):
             selector.assert_called_once_with((), record.oracle_id, None, None)
             self.assertEqual([override.key], [fragment.semantic_key for fragment in fragments])
 
+        registry.candidate_lookups = []
+        override.oracle_id = record.oracle_id
+
+        def replaced_candidates(self, oracle_id):
+            self.candidate_lookups.append(oracle_id)
+            return self.fixture_oracle_override
+
+        candidates = SemanticRegistry._oracle_candidates
+        original_code = candidates.__code__
+        candidates.__code__ = replaced_candidates.__code__
+        try:
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual([record.oracle_id], registry.candidate_lookups)
+            self.assertEqual([override.key], [fragment.semantic_key for fragment in fragments])
+        finally:
+            candidates.__code__ = original_code
+
+        other = SemanticRegistry(include_builtin_packs=False)
+        other._programs[override.key] = override
+        with patch.object(registry, "_oracle_candidates", other._oracle_candidates):
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual([override.key], [fragment.semantic_key for fragment in fragments])
+
     def test_legacy_registry_without_compatibility_flag_retains_v3_adapter(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "semantics.json"

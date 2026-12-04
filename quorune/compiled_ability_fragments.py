@@ -20,6 +20,7 @@ from .enchant_spec import (
     TypedEnchantSpec,
 )
 from .card_programs.admission import program_has_complete_card_program_admission
+from .characteristic_read_frames import _ORACLE_SCOPE_READERS, read_oracle_program_candidates
 from .native_rules import native
 from .off_battlefield_creatures import OFF_BATTLEFIELD_SELF_CREATURE_HANDLER
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
@@ -33,6 +34,7 @@ _NATIVE_STATIC_ORACLE_MERGE = getattr(native, "merge_current_static_oracle_progr
 _STATIC_ORACLE_READER = (
     SemanticRegistry, MethodType, _STANDARD_ORACLE_READ, _STANDARD_ORACLE_READ_CODE,
     native, _STANDARD_NATIVE_ORACLE_SELECT,
+    (read_oracle_program_candidates, read_oracle_program_candidates.__code__, _ORACLE_SCOPE_READERS),
 )
 
 
