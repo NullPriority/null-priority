@@ -101,6 +101,25 @@ def _capture_counted_sacrifice(intent, cards):
     )
 
 
+def _settle_committed_target_exile(host, intent, moved, exile_controllers):
+    """Settle the selected follow-up for the actual new exile incarnations."""
+    committed = dict.fromkeys(card.object_id for card in moved
+        if card.zone == "exile" and card.object_id in exile_controllers
+        and card.logical_object_id != exile_controllers[card.object_id][0])
+    creators = tuple(exile_controllers[object_id][1] for object_id in committed)
+    from ..semantic_runtime.targeted_exile_token_intent import ExileControllerLandSearchIntent
+
+    if isinstance(intent, ExileControllerLandSearchIntent):
+        from ..rules.affected_library_search_batch import committed_exile_land_search
+
+        return committed_exile_land_search(host, intent.actor, creators)
+    if isinstance(intent, TargetedExileTokensIntent):
+        return token_followup_from_committed_controllers(intent.followup.token, creators)
+    from ..rules.opponent_exile_draw_results import opponent_exile_draw_followup
+
+    return opponent_exile_draw_followup(tuple(seat for seat in host.apnap_order() if seat in creators))
+
+
 def commit_simultaneous_movement(
     host: Any, intent: MoveObjectsSimultaneouslyIntent, *, graveyard_orders=None, require_graveyard_order=False,
     prepared_composition=None,
@@ -247,21 +266,7 @@ def commit_simultaneous_movement(
                                          moved=moved, before=hand_origins)
         return refs
     if isinstance(intent, CommittedTargetExileIntent):
-        committed = dict.fromkeys(card.object_id for card in moved
-            if card.zone == "exile" and card.object_id in exile_controllers
-            and card.logical_object_id != exile_controllers[card.object_id][0])
-        creators = tuple(exile_controllers[object_id][1] for object_id in committed)
-        from ..semantic_runtime.targeted_exile_token_intent import ExileControllerLandSearchIntent
-
-        if isinstance(intent, ExileControllerLandSearchIntent):
-            from ..rules.affected_library_search_batch import committed_exile_land_search
-
-            return committed_exile_land_search(host, intent.actor, creators)
-        if isinstance(intent, TargetedExileTokensIntent):
-            return token_followup_from_committed_controllers(intent.followup.token, creators)
-        from ..rules.opponent_exile_draw_results import opponent_exile_draw_followup
-
-        return opponent_exile_draw_followup(tuple(seat for seat in host.apnap_order() if seat in creators))
+        return _settle_committed_target_exile(host, intent, moved, exile_controllers)
     if grouped_return is not None:
         return committed_permanent_return(host, *grouped_return)
     if counted_origins:

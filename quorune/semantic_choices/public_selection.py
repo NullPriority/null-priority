@@ -309,21 +309,7 @@ class PublicObjectChoiceHandler:
             return _prepare_spared_permanent(effect, context)
         if uses_announced_linked_exile_copy(effect):
             return _prepare_announced_linked_copy(effect, context)
-        refs = _public_choice_candidates(effect, context.query)
-        redirection_incarnations = _damage_redirection_incarnations(effect, refs, context)
-        if redirection_incarnations is not None:
-            refs = tuple(redirection_incarnations)
-        opponent = effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPPONENT_CREATURE_COUNTER_CHOICE_VERSION
-        if opponent:
-            _validate_opponent_counter_actor(context.query, context.stack_ref, effect.get("player"))
-            if effect.get("player") != context.actor:
-                raise SemanticChoiceError("The opponent counter choice actor changed")
-            refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "deathtouch", 1))
-        if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:
-            refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "vigilance", 1))
-        if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
-            refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "+1/+1", 2))
-        resolved_player = context.actor if opponent else None
+        refs, redirection_incarnations, resolved_player = _eligible_public_choice_refs(effect, context)
         if not refs:
             _controlled_creature_choice_snapshot(effect, (), resolved_player=resolved_player)
             return SemanticChoicePreparation(
@@ -469,6 +455,26 @@ class PublicObjectChoiceHandler:
         if uses_announced_linked_exile_copy(effect):
             return _complete_announced_linked_copy(continuation, response, query)
         return _complete_selected_public_objects(query, continuation, response, effect)
+
+
+def _eligible_public_choice_refs(effect, context):
+    """Apply the recipient scope and retain the corresponding resolution facts."""
+    refs = _public_choice_candidates(effect, context.query)
+    redirection_incarnations = _damage_redirection_incarnations(effect, refs, context)
+    if redirection_incarnations is not None:
+        refs = tuple(redirection_incarnations)
+    opponent = effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPPONENT_CREATURE_COUNTER_CHOICE_VERSION
+    if opponent:
+        _validate_opponent_counter_actor(context.query, context.stack_ref, effect.get("player"))
+        if effect.get("player") != context.actor:
+            raise SemanticChoiceError("The opponent counter choice actor changed")
+        refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "deathtouch", 1))
+    if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:
+        refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "vigilance", 1))
+    if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
+        refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "+1/+1", 2))
+    resolved_player = context.actor if opponent else None
+    return refs, redirection_incarnations, resolved_player
 
 
 def _announced_linked_copy_rows(effect, query):
