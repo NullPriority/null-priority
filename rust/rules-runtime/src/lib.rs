@@ -14,6 +14,7 @@ pub mod generated_wire;
 pub mod layer_order;
 pub mod locked_effects;
 pub mod committed_damage_riders;
+pub mod experience_quantities;
 pub mod experience_wards;
 pub mod mana_search;
 pub mod named_counter_activation_x;
@@ -65,6 +66,8 @@ mod python_unit_mana;
 
 #[cfg(feature = "python")]
 mod python_committed_tap;
+#[cfg(feature = "python")]
+mod python_discard_shortfall;
 
 #[cfg(feature = "python")]
 mod generated_intent_dispatch;
@@ -407,6 +410,15 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(paired_kicker::python::paired_kicker_extra_costs, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        experience_quantities::python::experience_stat_delta,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        experience_quantities::python::experience_spell_qualifies,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(python_discard_shortfall::discard_shortfall_count, module)?)?;
     module.add_function(wrap_pyfunction!(
         experience_wards::python::experience_ward_generic_price,
         module
