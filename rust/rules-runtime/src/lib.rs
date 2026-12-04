@@ -13,6 +13,7 @@ pub mod generated_rules;
 pub mod generated_wire;
 pub mod layer_order;
 pub mod locked_effects;
+pub mod experience_wards;
 pub mod mana_search;
 pub mod named_counter_activation_x;
 pub mod object_query;
@@ -399,6 +400,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(python_committed_tap::committed_tap_transition, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        experience_wards::python::experience_ward_generic_price,
+        module
+    )?)?;
     Ok(())
 }
 

@@ -951,7 +951,10 @@ class WardPaymentChoiceHandler:
     @staticmethod
     def _spec(effect: Mapping[str, Any]) -> WardSpec:
         try:
-            return WardSpec.from_dict(effect.get("ward_spec"))
+            spec = WardSpec.from_dict(effect.get("ward_spec"))
+            if spec.experience_cost:
+                raise SemanticChoiceError("Experience Ward must be quoted by its resolving trigger.")
+            return spec
         except (TriggerParticipationError, TypeError) as exc:
             raise SemanticChoiceError("Ward payment spec is malformed") from exc
 

@@ -3500,6 +3500,8 @@ class CommanderEngine(
             )
             return
         if item.semantic_key == "builtin:ward":
+            from .rules.ward_experience import ward_price_on_resolution
+
             self._begin_resolve_item(
                 item,
                 [
@@ -3507,7 +3509,7 @@ class CommanderEngine(
                         "op": "ward_counter_unless_pay",
                         "player": str(item.context["payer"]),
                         "stack": str(item.context["target_stack"]),
-                        "ward_spec": dict(item.context["ward_spec"]),
+                        "ward_spec": ward_price_on_resolution(self.state.players, item),
                     }
                 ],
                 None,

@@ -1149,7 +1149,7 @@ class WardNonmanaAbilityFragmentHandler:
             event=self.event,
             expected_type=WardSpec,
         )
-        if spec.generic_cost is not None or spec.sacrifice_scope is not None or spec.blight_amount is not None:
+        if spec.schema_version != 2:
             raise SemanticNodeError(
                 "Fixed-nonmana Ward handler requires its life or discard cost"
             )
@@ -1514,6 +1514,7 @@ class AbilityFragmentRegistry(
 def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .crew_abilities import crew_toughness_fragment_handlers
     from .ward_blight_fragment import WardBlightAbilityFragmentHandler
+    from .ward_experience_fragment import WardExperienceAbilityFragmentHandler
 
     from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler, FixedCreatureSubtypeDefinitionHandler
     from .off_battlefield_creatures import OffBattlefieldSelfCreatureHandler
@@ -1610,6 +1611,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             ToxicAbilityFragmentHandler(),
             WardAbilityFragmentHandler(),
             WardManaAndLifeAbilityFragmentHandler(),
+            WardExperienceAbilityFragmentHandler(),
             WardNonmanaAbilityFragmentHandler(),
             WardSacrificeAbilityFragmentHandler(),
             WardBlightAbilityFragmentHandler(),
