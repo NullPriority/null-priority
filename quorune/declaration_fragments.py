@@ -887,10 +887,10 @@ class DeclarationRestrictionTemplate:
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "DeclarationRestrictionTemplate":
-        if (cls is _RESTRICTION_WIRE_MODELS[0][0] and type(value) is dict
-                and all(type(key) is str for key in value) and value.get("condition") is None
-                and _stock_unconditioned_restriction_codec()):
-            return read_compiled_descriptor(value, cls._from_wire)
+        if cls is _RESTRICTION_WIRE_MODELS[0][0] and type(value) is dict:
+            return read_compiled_descriptor(
+                value, cls._from_wire, can_reuse=_stock_unconditioned_restriction_codec,
+            )
         return cls._from_wire(value)
 
     @classmethod
@@ -955,8 +955,9 @@ _STOCK_DECLARATIONS_VALIDATOR = _validate_declarations
 _STOCK_DECLARATIONS_VALIDATOR_CODE = _validate_declarations.__code__
 
 
-def _stock_unconditioned_restriction_codec() -> bool:
-    return (DeclarationObjectPredicate is _RESTRICTION_WIRE_MODELS[1][0]
+def _stock_unconditioned_restriction_codec(value: dict) -> bool:
+    return (all(type(key) is str for key in value) and value.get("condition") is None
+            and DeclarationObjectPredicate is _RESTRICTION_WIRE_MODELS[1][0]
             and StatComparison is _RESTRICTION_WIRE_MODELS[2][0]
             and _validate_declarations is _STOCK_DECLARATIONS_VALIDATOR
             and _validate_declarations.__code__ is _STOCK_DECLARATIONS_VALIDATOR_CODE

@@ -116,6 +116,29 @@ class DeclarationRestrictionReadScopeTests(unittest.TestCase):
             )):
                 self.assertIs(DeclarationRestrictionTemplate.from_dict(wire).subject.token, False)
 
+    def test_unscoped_and_python_only_reads_skip_memo_eligibility(self):
+        from types import SimpleNamespace
+        from quorune import characteristic_read_frames, declaration_fragments
+
+        wire = self.wire()
+        with patch.object(declaration_fragments, "_stock_unconditioned_restriction_codec") as eligibility:
+            self.assertEqual(wire, DeclarationRestrictionTemplate.from_dict(wire).to_dict())
+            with patch.object(characteristic_read_frames, "_native_read_compiled_descriptor", None):
+                with characteristic_read_frames.characteristic_read_frame(SimpleNamespace()):
+                    self.assertEqual(wire, DeclarationRestrictionTemplate.from_dict(wire).to_dict())
+            eligibility.assert_not_called()
+
+    def test_conditional_reads_skip_memo_selection(self):
+        from types import SimpleNamespace
+        from quorune import characteristic_read_frames
+        from quorune.declaration_fragments import DeclarationCombatCondition
+
+        wire = {**self.wire(), "condition": DeclarationCombatCondition("attacking_alone").to_dict()}
+        with characteristic_read_frames.characteristic_read_frame(SimpleNamespace()):
+            with patch.object(characteristic_read_frames, "_compiled_descriptor_cache") as cache:
+                self.assertEqual(wire, DeclarationRestrictionTemplate.from_dict(wire).to_dict())
+                cache.assert_not_called()
+
     def test_legacy_wire_and_ordered_errors_keep_the_existing_decoder(self):
         from types import SimpleNamespace
         from quorune.ability_fragments import AbilityFragmentError
