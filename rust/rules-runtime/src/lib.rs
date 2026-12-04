@@ -49,6 +49,9 @@ mod python_power_aggregate;
 mod python_unit_mana;
 
 #[cfg(feature = "python")]
+mod python_committed_tap;
+
+#[cfg(feature = "python")]
 mod generated_intent_dispatch;
 
 #[cfg(feature = "python")]
@@ -338,6 +341,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         continuous_layers::evaluate_layer_fragments,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(python_committed_tap::committed_tap_transition, module)?)?;
     Ok(())
 }
 
