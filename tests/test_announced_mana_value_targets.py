@@ -155,40 +155,42 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
 
     def test_named_resource_activation_zero_and_overpayment_use_the_same_original_bounds(self):
         for x in (0, 2):
-            with self.subTest(x=x):
-                game = self.session(851220 + x)
-                courier = self.add(game.engine, self.COURIER)
-                zero = self.add(game.engine, self.EMPTY, seat="C")
-                low = self.add(game.engine, "Generic Bound Commander", seat="B")
-                high = self.add(game.engine, self.DUAL, seat="D")
-                self.prepare(game, mana={"C": 1})
-                high.counters["loyalty"] = 2
-                courier.acquired_control_turn_count = -1
-                courier.counters.update(ember=2, charge=5)
-                self.assert_closed(game, courier)
-                self.checkpoint(game)
-                offer = self.activation(game, courier)
-                bounds = offer["target_schema"]["x_bounds_by_ref"]
-                self.assertEqual({"minimum": 0, "maximum": 2}, bounds[zero.ref])
-                self.assertEqual({"minimum": 1, "maximum": 2}, bounds[low.ref])
-                self.assertNotIn(high.ref, bounds)
-                target = zero if x == 0 else low
-                command = {"action_id": offer["id"], "targets": [target.ref], "pay": "auto", "x": x}
-                for invalid in ({"x": True}, {"x": 3}, {"x": 0, "targets": [low.ref]}):
-                    self.reject_unchanged(game, "A", {**command, **invalid})
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
-                game = self.replay(game, load=True)
-                self.assertIsNone(self.resolve(game))
-                source = game.state.cards[courier.object_id]
-                self.assertEqual(2 - x, source.counters.get("ember", 0))
-                self.assertEqual(5, source.counters["charge"])
-                self.assertTrue(source.tapped)
-                self.assertEqual(0, game.state.players["A"].mana_pool["C"])
-                self.assertEqual("hand", game.state.cards[target.object_id].zone)
-                self.assertTrue(any(event.code == "counter.remove" for event in game.state.events) if x else
-                                not any(event.code == "counter.remove" for event in game.state.events))
-                self.replay(game, load=True)
+            self._named_resource_activation_case(x)
+
+    def _named_resource_activation_case(self, x):
+        game = self.session(851220 + x)
+        courier = self.add(game.engine, self.COURIER)
+        zero = self.add(game.engine, self.EMPTY, seat="C")
+        low = self.add(game.engine, "Generic Bound Commander", seat="B")
+        high = self.add(game.engine, self.DUAL, seat="D")
+        self.prepare(game, mana={"C": 1})
+        high.counters["loyalty"] = 2
+        courier.acquired_control_turn_count = -1
+        courier.counters.update(ember=2, charge=5)
+        self.assert_closed(game, courier)
+        self.checkpoint(game)
+        offer = self.activation(game, courier)
+        bounds = offer["target_schema"]["x_bounds_by_ref"]
+        self.assertEqual({"minimum": 0, "maximum": 2}, bounds[zero.ref])
+        self.assertEqual({"minimum": 1, "maximum": 2}, bounds[low.ref])
+        self.assertNotIn(high.ref, bounds)
+        target = zero if x == 0 else low
+        command = {"action_id": offer["id"], "targets": [target.ref], "pay": "auto", "x": x}
+        for invalid in ({"x": True}, {"x": 3}, {"x": 0, "targets": [low.ref]}):
+            self.reject_unchanged(game, "A", {**command, **invalid})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        source = game.state.cards[courier.object_id]
+        self.assertEqual(2 - x, source.counters.get("ember", 0))
+        self.assertEqual(5, source.counters["charge"])
+        self.assertTrue(source.tapped)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        self.assertTrue(any(event.code == "counter.remove" for event in game.state.events) if x else
+                        not any(event.code == "counter.remove" for event in game.state.events))
+        self.replay(game, load=True)
 
     def test_qualified_cast_counter_decline_and_double_match_use_one_original_offer(self):
         game = self.session(851231)
@@ -234,7 +236,9 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         self.assertIsNone(self.resolve(game))
         current, comparison = (game.state.cards[card.object_id] for card in (matching, other))
         nonmana, = (ability for ability in game.engine._activated_abilities(current) if not ability.mana_ability)
-        grant, = (ability for ability in game.engine._activated_abilities(current) if ability.mana_ability)
+        grants = [ability for ability in game.engine._activated_abilities(current) if ability.mana_ability]
+        self.assertEqual(1, len(grants), "the matching land must receive one grant")
+        grant, = grants
         self.assertTrue(current_activation_prohibitions(game.engine, current, nonmana))
         self.assertFalse(current_activation_prohibitions(game.engine, current, grant))
         self.assertFalse(any(ability.mana_ability for ability in game.engine._activated_abilities(comparison)))
@@ -270,6 +274,56 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
             ("nonland", "nonland:1", False, [canonical]),
             ("other", "other:1", True, ["another name"]),
         ]))
+
+    def test_authored_native_witnesses_kill_counter_and_name_scope_omissions(self):
+        import _quorune_rules_native as native_rules
+        from quorune.semantic_runtime.intents import SetCardDesignationIntent
+
+        original_riders = native_rules.commander_entry_counter_riders
+        def only_creature(*args):
+            return [value for value in (original_riders(*args) or []) if value != "loyalty"]
+
+        with patch.object(native_rules, "commander_entry_counter_riders", only_creature):
+            with self.assertRaisesRegex(AssertionError, "loyalty"):
+                self.test_commander_entry_counter_riders_share_the_original_foreign_target_and_replay()
+        original_counter = native_rules.named_counter_activation_x
+        def do_not_debit(available, requested=None):
+            accepted = original_counter(available, requested)
+            return 0 if accepted is not None and requested is not None else accepted
+
+        with patch.object(native_rules, "named_counter_activation_x", do_not_debit):
+            with self.assertRaisesRegex(AssertionError, "0 != 2"):
+                self._named_resource_activation_case(2)
+        with patch.object(native_rules, "chosen_name_lands", return_value=[]):
+            with self.assertRaisesRegex(AssertionError, "matching land must receive"):
+                self.test_resolving_land_name_grants_only_current_matching_lands_and_replays()
+
+        def drop_scope(**kwargs):
+            kwargs.pop("land_name_scope", None)
+            return SetCardDesignationIntent(**kwargs)
+
+        with patch("quorune.semantic_choices.scalar.SetCardDesignationIntent", side_effect=drop_scope):
+            with self.assertRaises(AssertionError):
+                self.test_resolving_land_name_grants_only_current_matching_lands_and_replays()
+
+    def test_exact_counter_and_name_authority_withdrawals_disable_only_dependents(self):
+        from quorune.rules.activation_counter_cost import ANNOUNCED_NAMED_COUNTER_CAPABILITY
+        from quorune.rules.commander_entry_counter_riders import CAPABILITY as COMMANDER_RIDERS
+        from quorune.rules.resolved_land_name import CAPABILITY as LAND_NAME_CHOICE, GRANT_CAPABILITY
+
+        path = ROOT / "quorune" / "rules" / "capability-registry.json"
+        for name, capability in ((self.FOUNDRY, COMMANDER_RIDERS), (self.COURIER, ANNOUNCED_NAMED_COUNTER_CAPABILITY),
+                                 (self.HAMLET, LAND_NAME_CHOICE), (self.HAMLET, GRANT_CAPABILITY)):
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            row, = (row for row in raw["capabilities"] if row["id"] == capability)
+            row.update(status="blocked", blockers=["scoped original witness withdrawal"])
+            withdrawn = CapabilityRegistry(raw)
+            withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+            original = self.db.lookup(name, fuzzy=False)
+            rejected = compile_oracle_card(original, capability_registry=withdrawn, capability_profile=PROFILE)
+            self.assertEqual("partial", rejected.status)
+            unaffected = "triggered_ability" if name == self.COURIER else "mana_ability"
+            self.assertTrue(any(node.exact and node.kind == unaffected for node in rejected.faces[0].nodes))
 
 
 class CastXEqualityCompilerTests(unittest.TestCase):
