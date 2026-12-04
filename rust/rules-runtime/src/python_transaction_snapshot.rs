@@ -2,7 +2,7 @@ use super::{ReadCopy, is_atom, live_dict_items};
 use pyo3::exceptions::{PyAttributeError, PyRuntimeError};
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyFrozenSet, PyList, PyString, PyTuple, PyType};
+use pyo3::types::{PyDict, PyFrozenSet, PyIterator, PyList, PyString, PyTuple, PyType};
 
 pub(super) struct JournalTypes<'py> {
     sealed_row: Bound<'py, PyType>,
@@ -488,19 +488,113 @@ pub fn borrow_checkpoint_card_fields<'py>(
         payload.set_item(&name, card.getattr(&name)?)?;
     }
     for (name, value) in payload.iter() {
-        if is_atom::<true>(&value) || serialized.contains(name)? {
-            continue;
-        }
-        let plain = if let Ok(list) = value.cast_exact::<PyList>() {
-            list.iter().all(|item| is_atom::<true>(&item))
-        } else if let Ok(dict) = value.cast_exact::<PyDict>() {
-            dict.iter()
-                .all(|(key, item)| is_atom::<true>(&key) && is_atom::<true>(&item))
-        } else {
-            false
-        };
-        if !plain {
+        if !is_atom::<true>(&value)
+            && !serialized.contains(name)?
+            && !checkpoint_card_container_is_plain(&value)
+        {
             return Ok(None);
+        }
+    }
+    Ok(Some(payload))
+}
+
+fn checkpoint_card_container_is_plain(value: &Bound<'_, PyAny>) -> bool {
+    if let Ok(list) = value.cast_exact::<PyList>() {
+        list.iter().all(|item| is_atom::<true>(&item))
+    } else if let Ok(dict) = value.cast_exact::<PyDict>() {
+        dict.iter()
+            .all(|(key, item)| is_atom::<true>(&key) && is_atom::<true>(&item))
+    } else {
+        false
+    }
+}
+
+enum CheckpointCardRule {
+    Keep,
+    OmitNone,
+    OmitFalse,
+    Serialize,
+}
+
+type CheckpointCardPrefix<'py> = (
+    Bound<'py, PyDict>,
+    Option<Bound<'py, PyTuple>>,
+    Bound<'py, PyIterator>,
+);
+
+#[pyfunction]
+pub fn borrow_checkpoint_card_batch<'py>(
+    cards: &Bound<'py, PyDict>,
+    card_type: &Bound<'py, PyType>,
+    members: &Bound<'py, PyAny>,
+    layout: &Bound<'py, PyTuple>,
+) -> PyResult<Option<CheckpointCardPrefix<'py>>> {
+    let py = cards.py();
+    let member_lookup = members.getattr(intern!(py, "get"))?;
+    let mut fields = Vec::with_capacity(layout.len());
+    for field in layout.iter() {
+        let (name, original, rule) =
+            field.extract::<(Bound<'py, PyString>, Bound<'py, PyAny>, u8)>()?;
+        if !member_lookup.call1((&name,))?.is(&original) {
+            return Ok(None);
+        }
+        let rule = match rule {
+            0 => CheckpointCardRule::Keep,
+            1 => CheckpointCardRule::OmitNone,
+            2 => CheckpointCardRule::OmitFalse,
+            3 => CheckpointCardRule::Serialize,
+            _ => {
+                return Err(PyRuntimeError::new_err(
+                    "invalid checkpoint card field rule",
+                ));
+            }
+        };
+        fields.push((name, rule));
+    }
+    let rows = PyDict::new(py);
+    let remaining = cards.call_method0(intern!(py, "items"))?.try_iter()?;
+    for entry in &remaining {
+        let entry = entry?.cast_into_exact::<PyTuple>()?;
+        let key = entry.get_item(0)?;
+        let card = entry.get_item(1)?;
+        if !key.is_exact_instance_of::<PyString>() || !card.get_type().is(card_type) {
+            return Ok(Some((rows, Some(entry), remaining)));
+        }
+        let Some(payload) = borrow_plain_checkpoint_card(&card, &fields)? else {
+            return Ok(Some((rows, Some(entry), remaining)));
+        };
+        rows.set_item(key, payload)?;
+    }
+    Ok(Some((rows, None, remaining)))
+}
+
+fn borrow_plain_checkpoint_card<'py>(
+    card: &Bound<'py, PyAny>,
+    fields: &[(Bound<'py, PyString>, CheckpointCardRule)],
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let payload = PyDict::new(card.py());
+    for (name, rule) in fields {
+        let value = match card.getattr(name) {
+            Ok(value) => value,
+            Err(error) if error.is_instance_of::<PyAttributeError>(card.py()) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if matches!(rule, CheckpointCardRule::Serialize) {
+            if value.is_none() {
+                continue;
+            }
+            return Ok(None);
+        }
+        if !is_atom::<true>(&value) && !checkpoint_card_container_is_plain(&value) {
+            return Ok(None);
+        }
+        let omit = match rule {
+            CheckpointCardRule::OmitNone => value.is_none(),
+            CheckpointCardRule::OmitFalse => !value.is_truthy()?,
+            _ => false,
+        };
+        if !omit {
+            payload.set_item(name, value)?;
         }
     }
     Ok(Some(payload))

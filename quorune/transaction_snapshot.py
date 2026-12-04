@@ -10,6 +10,7 @@ from .native_rules import native as _native
 
 _TransactionState = TypeVar("_TransactionState")
 _STANDARD_DEEPCOPY = deepcopy
+_NATIVE_CARD_BORROW = getattr(_native, "borrow_checkpoint_card_fields", None)
 _DISPATCH = deepcopy.__globals__.get("_deepcopy_dispatch", {})
 _EMPTY_CONTAINER_COPIERS = (
     _DISPATCH.get(list), _DISPATCH.get(dict), deepcopy.__globals__.get("_keep_alive"),
@@ -22,6 +23,14 @@ def borrow_checkpoint_card_fields(
     """Borrow plain values only for synchronous checkpoint serialization."""
     borrow = getattr(_native, "borrow_checkpoint_card_fields", None)
     return None if borrow is None else borrow(card, fields, serialized)
+
+
+def borrow_checkpoint_card_batch(cards, card_type, members, layout):
+    """Borrow a stock prefix while preserving the pending row and live iterator."""
+    batch = getattr(_native, "borrow_checkpoint_card_batch", None)
+    if batch is None or getattr(_native, "borrow_checkpoint_card_fields", None) is not _NATIVE_CARD_BORROW:
+        return None
+    return batch(cards, card_type, members, layout)
 
 
 def copy_transaction_state(

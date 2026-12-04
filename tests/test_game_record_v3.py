@@ -207,6 +207,115 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
             self.assertEqual([1], card.annotations["nested"]["values"])
             self.assertEqual(2, borrow.call_count)
 
+    def test_checkpoint_card_batch_preserves_wire_order_and_public_isolation(self):
+        from quorune.model import CardInstance
+        from quorune.native_rules import native
+        from quorune.record import checkpoint_state
+
+        if native is None or not hasattr(native, "borrow_checkpoint_card_batch"):
+            self.skipTest("Native checkpoint card batching is unavailable")
+        state = self.state()
+        first = CardInstance("one", "A01", "fixture-one", "First", "A", "A", "hand")
+        second = CardInstance("two", "A02", "fixture-two", "Second", "A", "A", "hand")
+        first.monstrous_value = 0
+        first.renowned = True
+        first.transform_count = 1
+        first.counters["fixture"] = 2
+        state.cards = {"two": second, "one": first}
+        expected = {key: card.to_dict() for key, card in state.cards.items()}
+
+        with patch.object(native, "borrow_checkpoint_card_batch", wraps=native.borrow_checkpoint_card_batch) as batch:
+            detached = state.to_dict()["cards"]
+            borrowed = state.to_dict(copy_journal_context=False)["cards"]
+            checkpoint = checkpoint_state(state)["cards"]
+        self.assertEqual(2, batch.call_count)
+        self.assertEqual(json.dumps(expected), json.dumps(borrowed))
+        self.assertEqual(0, borrowed["one"]["monstrous_value"])
+        self.assertNotIn("monstrous_value", borrowed["two"])
+        self.assertIs(first.counters, borrowed["one"]["counters"])
+        for payload in detached, checkpoint:
+            payload["one"]["counters"]["fixture"] += 1
+            self.assertEqual(2, first.counters["fixture"])
+
+    def test_checkpoint_card_batch_resumes_the_live_iterator_for_a_custom_row(self):
+        from quorune.model import CardInstance
+        from quorune.native_rules import native
+
+        if native is None or not hasattr(native, "borrow_checkpoint_card_batch"):
+            self.skipTest("Native checkpoint card batching is unavailable")
+        state = self.state()
+        first = CardInstance("first", "A01", "fixture-first", "First", "A", "A", "hand")
+        last = CardInstance("last", "A02", "fixture-last", "Last", "A", "A", "hand")
+
+        class CustomCard(CardInstance):
+            def to_dict(self):
+                first.counters["changed"] = 1
+                last.counters = {"changed": 2}
+                if self.tapped:
+                    state.cards["added"] = last
+                return {"custom": True}
+
+        middle = CustomCard("middle", "A03", "fixture-middle", "Middle", "A", "A", "hand")
+        state.cards = {"first": first, "middle": middle, "last": last}
+        batch_results = []
+
+        def observe_batch(*args):
+            result = original(*args)
+            rows, pending, _ = result
+            batch_results.append((tuple(rows), pending[0]))
+            return result
+
+        original = native.borrow_checkpoint_card_batch
+        with patch.object(native, "borrow_checkpoint_card_batch", side_effect=observe_batch):
+            cards = state.to_dict(copy_journal_context=False)["cards"]
+            self.assertEqual([(("first",), "middle")], batch_results)
+            self.assertEqual(["first", "middle", "last"], list(cards))
+            self.assertEqual({"changed": 1}, cards["first"]["counters"])
+            self.assertEqual({"custom": True}, cards["middle"])
+            self.assertEqual({"changed": 2}, cards["last"]["counters"])
+            middle.tapped = True
+            with self.assertRaisesRegex(RuntimeError, "dictionary changed size"):
+                state.to_dict(copy_journal_context=False)
+
+    def test_checkpoint_card_batch_leaves_explicit_serializer_and_descriptor_order_to_python(self):
+        from quorune.model import CardInstance
+        from quorune.native_rules import native
+
+        if native is None or not hasattr(native, "borrow_checkpoint_card_batch"):
+            self.skipTest("Native checkpoint card batching is unavailable")
+        state = self.state()
+        first = CardInstance("first", "A01", "fixture-first", "First", "A", "A", "hand")
+        second = CardInstance("second", "A02", "fixture-second", "Second", "A", "A", "hand")
+        state.cards = {"first": first, "second": second}
+        calls = []
+
+        def read_printing(card):
+            calls.append(("get", card.object_id))
+            return None if card is first else SimpleNamespace(to_dict=write_printing)
+
+        def write_printing():
+            calls.append(("serialize", second.object_id))
+            second.transform_count = 1
+            return {"fixture": True}
+
+        second.printing = SimpleNamespace(to_dict=write_printing)
+        payload = state.to_dict(copy_journal_context=False)["cards"]
+        self.assertEqual([("serialize", "second")], calls)
+        self.assertEqual({"fixture": True}, payload["second"]["printing"])
+        # The callback controls whether the field is emitted. Its value was
+        # already captured by the original per-card field read.
+        self.assertEqual(0, payload["second"]["transform_count"])
+        self.assertEqual(1, second.transform_count)
+        calls.clear()
+        second.transform_count = 0
+        with patch.object(CardInstance, "printing", property(read_printing)):
+            self.assertEqual(payload, state.to_dict(copy_journal_context=False)["cards"])
+        self.assertEqual(
+            [("get", "first"), ("get", "first"), ("get", "second"), ("get", "second"),
+             ("get", "second"), ("serialize", "second")],
+            calls,
+        )
+
     def test_transaction_card_copies_preserve_cycles_aliases_and_custom_copiers(self):
         from quorune.model import CardInstance
 

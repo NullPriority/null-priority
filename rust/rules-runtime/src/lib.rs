@@ -214,6 +214,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_read_copy::transaction::borrow_checkpoint_card_batch,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_read_copy::transaction::borrow_turn_history_fields,
         module
     )?)?;

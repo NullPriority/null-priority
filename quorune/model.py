@@ -5,6 +5,7 @@ import json
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field, fields
+from itertools import chain
 from pathlib import Path
 from typing import Any, Literal, Mapping
 from .card_printing import CardPrinting
@@ -16,7 +17,11 @@ from .native_rules import native as _native
 from .spell_resolution_name_model import SpellResolutionNameLedger
 from .spell_resolution_name_codec import read_resolution_name_ledger, resolution_name_state_fields
 from .sealed_journal import OpportunityJournal, SealedJournal, SealedJournalRow, seal_journal_row
-from .transaction_snapshot import borrow_checkpoint_card_fields, copy_transaction_state
+from .transaction_snapshot import (
+    borrow_checkpoint_card_batch,
+    borrow_checkpoint_card_fields,
+    copy_transaction_state,
+)
 
 from .library_search_model import (
     COMMITTED_LIBRARY_SEARCH_VERSION,
@@ -415,53 +420,12 @@ class CardInstance:
         )
         if payload is None:
             payload = asdict(self)
-        if self.printing is None:
-            payload.pop("printing")
-        else:
-            payload["printing"] = self.printing.to_dict()
-        if self.permanent_composition is None:
-            payload.pop('permanent_composition')
-        else:
-            payload['permanent_composition']=self.permanent_composition.to_dict()
-        if self.source_continuity is None:
-            payload.pop("source_continuity")
-        if self.phasing_record is None:
-            payload.pop("phasing_record")
-        else:
-            payload["phasing_record"] = self.phasing_record.to_dict()
-        if self.commander_designation_id is None:
-            # Preserve byte-for-byte historical checkpoint payloads. The
-            # GameState identity-version marker distinguishes new records.
-            payload.pop("commander_designation_id")
-        if self.commander_zone_choice_logical_id is None:
-            payload.pop("commander_zone_choice_logical_id")
-        if self.monstrous_value is None:
-            # Keep historical Game Record v3 card payloads byte-compatible.
-            payload.pop("monstrous_value")
-        if self.suspected_at is None:
-            payload.pop("suspected_at")
-        if not self.renowned:
-            # Keep historical Game Record v3 card payloads byte-compatible.
-            payload.pop("renowned")
-        if not self.harnessed:
-            payload.pop("harnessed")
-        if self.class_level is None:
-            payload.pop("class_level")
-        if not self.unearthed:
-            payload.pop("unearthed")
-        if not self.regeneration_shields:
-            # Keep checkpoints created before regeneration byte-compatible.
-            payload.pop("regeneration_shields")
-        if not self.acquired_control_timestamp:
-            # Preserve historical records that predate upkeep-relative
-            # control history. New battlefield acquisitions serialize it.
-            payload.pop("acquired_control_timestamp")
-        if not self.transform_count:
-            payload.pop("transform_count")
-        if self.shared_type_doors is None:
-            payload.pop("shared_type_doors")
-        else:
-            payload["shared_type_doors"] = self.shared_type_doors.to_dict()
+        for name, rule in _CARD_WIRE_RULES.items():
+            omit = not getattr(self, name) if rule == _CARD_OMIT_FALSE else getattr(self, name) is None
+            if omit:
+                payload.pop(name)
+            elif rule == _CARD_SERIALIZE:
+                payload[name] = getattr(self, name).to_dict()
         return payload
 
     @classmethod
@@ -485,7 +449,69 @@ class CardInstance:
 
 
 _CARD_INSTANCE_FIELDS = tuple(field.name for field in fields(CardInstance))
-_CARD_SERIALIZED_FIELDS = frozenset(("printing", "permanent_composition", "shared_type_doors", "phasing_record"))
+
+# These exceptions retain Game Record v3 wire omissions. Keep their observation
+# order for the explicit serializers and custom getters on the Python path.
+_CARD_OMIT_NONE = 1
+_CARD_OMIT_FALSE = 2
+_CARD_SERIALIZE = 3
+_CARD_WIRE_RULES = {
+    "printing": _CARD_SERIALIZE,
+    "permanent_composition": _CARD_SERIALIZE,
+    "source_continuity": _CARD_OMIT_NONE,
+    "phasing_record": _CARD_SERIALIZE,
+    "commander_designation_id": _CARD_OMIT_NONE,
+    "commander_zone_choice_logical_id": _CARD_OMIT_NONE,
+    "monstrous_value": _CARD_OMIT_NONE,
+    "suspected_at": _CARD_OMIT_NONE,
+    "renowned": _CARD_OMIT_FALSE,
+    "harnessed": _CARD_OMIT_FALSE,
+    "class_level": _CARD_OMIT_NONE,
+    "unearthed": _CARD_OMIT_FALSE,
+    "regeneration_shields": _CARD_OMIT_FALSE,
+    "acquired_control_timestamp": _CARD_OMIT_FALSE,
+    "transform_count": _CARD_OMIT_FALSE,
+    "shared_type_doors": _CARD_SERIALIZE,
+}
+_CARD_SERIALIZED_FIELDS = frozenset(name for name, rule in _CARD_WIRE_RULES.items() if rule == _CARD_SERIALIZE)
+_CARD_MEMBERS = vars(CardInstance)
+_CARD_MRO = CardInstance.__mro__
+_CARD_CHECKPOINT_LAYOUT = tuple(
+    (name, _CARD_MEMBERS[name], _CARD_WIRE_RULES.get(name, 0))
+    for name in _CARD_INSTANCE_FIELDS
+)
+_CARD_TO_DICT = CardInstance.to_dict
+_CARD_TO_DICT_CODE = _CARD_TO_DICT.__code__
+_CARD_BORROW = borrow_checkpoint_card_fields
+_CARD_BORROW_CODE = _CARD_BORROW.__code__
+
+
+def _checkpoint_card_rows(cards, copy_payload):
+    batch = None
+    if (
+        copy_payload is False
+        and type(cards) is dict
+        and CardInstance.__mro__ is _CARD_MRO
+        and "__getattribute__" not in _CARD_MEMBERS
+        and "__getattr__" not in _CARD_MEMBERS
+        and _CARD_MEMBERS.get("to_dict") is _CARD_TO_DICT
+        and _CARD_TO_DICT.__code__ is _CARD_TO_DICT_CODE
+        and borrow_checkpoint_card_fields is _CARD_BORROW
+        and _CARD_BORROW.__code__ is _CARD_BORROW_CODE
+    ):
+        batch = borrow_checkpoint_card_batch(cards, CardInstance, _CARD_MEMBERS, _CARD_CHECKPOINT_LAYOUT)
+    if batch is None:
+        rows, remaining = {}, cards.items()
+    else:
+        rows, pending, remaining = batch
+        if pending is None:
+            return rows
+        # Continue the same live iterator, including mutations made by a
+        # custom card or nested serializer.
+        remaining = chain((pending,), remaining)
+    for object_id, card in remaining:
+        rows[object_id] = card.to_dict(copy_payload=copy_payload) if type(card) is CardInstance else card.to_dict()
+    return rows
 
 
 _NATIVE_PLAYER_CHECKPOINT = getattr(_native, "copy_player_checkpoint_fields", None)
@@ -1529,11 +1555,7 @@ class GameState:
             "game_id": self.game_id,
             "config": self.config.to_dict(),
             "players": {seat: player.to_dict() for seat, player in self.players.items()},
-            "cards": {
-                object_id: card.to_dict(copy_payload=copy_journal_context)
-                if type(card) is CardInstance else card.to_dict()
-                for object_id, card in self.cards.items()
-            },
+            "cards": _checkpoint_card_rows(self.cards, copy_journal_context),
             **({"tap_state_event_version": self.tap_state_event_version} if self.tap_state_event_version is not None else {}),
             **land_mana_tap_event_fields(self.land_mana_tap_event_version),
             **({"soulbond_pairs": [pair.to_dict() for pair in canonical_pair_book(self.soulbond_pairs)]}
