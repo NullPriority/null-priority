@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import MethodType
 from typing import Any
 
 from .ability_fragments import (
@@ -142,12 +143,21 @@ class AbilityFragmentHostMixin:
         base.update(fuse_characteristic_values(card))
         from .rules.current_face_keywords import current_printed_face_keywords
         base['keywords']=current_printed_face_keywords(self,card,record,base)
-        base["ability_fragments"] = self._compiled_ability_fragment_dicts(
-            card,
-            error_type=error_type,
-            record=record,
-        )
-        scoped_keywords = {
+        read_fragments = self._compiled_ability_fragment_dicts
+        if (type(read_fragments) is MethodType and read_fragments.__self__ is self
+                and read_fragments.__func__ is _STOCK_HOST_FRAGMENT_READ
+                and _STOCK_HOST_FRAGMENT_READ.__code__ is _STOCK_HOST_FRAGMENT_CODE
+                and compiled_ability_fragment_dicts is _STOCK_COMPILED_FRAGMENT_READ
+                and compiled_ability_fragment_dicts.__code__ is _STOCK_COMPILED_FRAGMENT_CODE
+                and static_keyword_scope_keywords is _STOCK_KEYWORD_SCOPE_READ
+                and static_keyword_scope_keywords.__code__ is _STOCK_KEYWORD_SCOPE_CODE):
+            base["ability_fragments"], no_scope = compiled_ability_fragment_dicts(
+                self, card, error_type=error_type, record=record, _keyword_hint=True,
+            )
+        else:
+            base["ability_fragments"] = read_fragments(card, error_type=error_type, record=record)
+            no_scope = False
+        scoped_keywords = () if no_scope else {
             keyword.casefold()
             for keyword in static_keyword_scope_keywords(
                 base["ability_fragments"]
@@ -166,6 +176,14 @@ class AbilityFragmentHostMixin:
             record=record,
         )
         return base
+
+
+_STOCK_HOST_FRAGMENT_READ = AbilityFragmentHostMixin._compiled_ability_fragment_dicts
+_STOCK_HOST_FRAGMENT_CODE = _STOCK_HOST_FRAGMENT_READ.__code__
+_STOCK_COMPILED_FRAGMENT_READ = compiled_ability_fragment_dicts
+_STOCK_COMPILED_FRAGMENT_CODE = compiled_ability_fragment_dicts.__code__
+_STOCK_KEYWORD_SCOPE_READ = static_keyword_scope_keywords
+_STOCK_KEYWORD_SCOPE_CODE = static_keyword_scope_keywords.__code__
 
 
 __all__ = ["AbilityFragmentHostMixin"]

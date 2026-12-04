@@ -9,6 +9,7 @@ from .ability_fragments import (
     StaticComponentScopeSpec,
     StaticComponentSpec,
     StaticAbilityFragment,
+    _compiled_fragment_wire_hint,
     canonical_ability_fragment_dicts,
     canonical_ability_fragments,
 )
@@ -254,17 +255,26 @@ def compiled_ability_fragment_dicts(
     face_name: str | None = None,
     error_type: type[Exception] | None = None,
     record: Any = None,
-) -> list[dict[str, Any]]:
+    _keyword_hint: bool = False,
+) -> list[dict[str, Any]] | tuple[list[dict[str, Any]], bool]:
     """Serialize the exact trusted fragments for characteristic evaluation."""
 
     try:
-        return canonical_ability_fragment_dicts(
-            _collect_static_fragments(host, card, face_name=face_name, record=record)
-        )
+        fragments = _collect_static_fragments(host, card, face_name=face_name, record=record)
+        if not _keyword_hint:
+            return canonical_ability_fragment_dicts(fragments)
+        if (record is not None and canonical_ability_fragment_dicts is _STOCK_FRAGMENT_WIRE
+                and canonical_ability_fragment_dicts.__code__ is _STOCK_FRAGMENT_WIRE_CODE):
+            return _compiled_fragment_wire_hint(fragments)
+        return canonical_ability_fragment_dicts(fragments), False
     except AbilityFragmentError as exc:
         if error_type is None:
             raise
         raise error_type(str(exc)) from exc
+
+
+_STOCK_FRAGMENT_WIRE = canonical_ability_fragment_dicts
+_STOCK_FRAGMENT_WIRE_CODE = canonical_ability_fragment_dicts.__code__
 
 
 __all__ = [

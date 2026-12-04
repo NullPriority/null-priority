@@ -233,6 +233,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_ability_fragments::compiled_fragment_dicts_without_scope,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_ability_fragments::encode_ability_fragment,
         module
     )?)?;
