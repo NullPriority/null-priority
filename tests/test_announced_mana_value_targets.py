@@ -106,11 +106,11 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         target = self.add(game.engine, self.DUAL, seat="B")
         old = self.add(game.engine, "Generic Bound Commander", seat="C", ref="inactive-command")
         decoy = self.add(game.engine, self.EMPTY, seat="B")
-        self.prepare(game, mana={})
         self.assertGreater(game.state.turn_sequence, 0)
         target.is_commander = old.is_commander = True
         target.entered_battlefield_turn_sequence = decoy.entered_battlefield_turn_sequence = game.state.turn_sequence
         target.counters["loyalty"] = 2
+        self.prepare(game, mana={})
         self.assert_closed(game, source)
         self.checkpoint(game)
         action = self.activation(game, source)
@@ -163,10 +163,10 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         zero = self.add(game.engine, self.EMPTY, seat="C")
         low = self.add(game.engine, "Generic Bound Commander", seat="B")
         high = self.add(game.engine, self.DUAL, seat="D")
-        self.prepare(game, mana={"C": 1})
         high.counters["loyalty"] = 2
         courier.acquired_control_turn_count = -1
         courier.counters.update(ember=2, charge=5)
+        self.prepare(game, mana={"C": 1})
         self.assert_closed(game, courier)
         self.checkpoint(game)
         offer = self.activation(game, courier)

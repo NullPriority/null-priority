@@ -22,8 +22,7 @@ def matches_choice(effect, *, actor="$controller"):
 
 
 def node_capabilities(*, effects, target_schema, mechanic_ids):
-    if (MECHANIC in mechanic_ids and target_schema is None and len(effects) == 1
-            and matches_choice(effects[0])):
+    if (target_schema is None and len(effects) == 1 and matches_choice(effects[0])):
         return (CAPABILITY, "trigger.event.normalized_zone_change", "trigger.placement.apnap")
     return ()
 

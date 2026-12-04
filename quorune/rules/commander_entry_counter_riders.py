@@ -18,7 +18,8 @@ TARGET = FrozenMap({
 })
 DEPENDENCIES = (
     CAPABILITY, "counter.producer.fixed_effect", "counter.producer.fixed_multikind_effect",
-    "counter.placement.quantity_replacement", "target.revalidate_resolution",
+    "counter.placement.quantity_replacement", "state_query.commander.permanent_designation",
+    "target.revalidate_resolution",
 )
 
 

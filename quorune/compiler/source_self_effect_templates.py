@@ -66,6 +66,10 @@ def _entry_target_effect(body, *, card_name):
         from ..rules.optional_entry_tap_proliferate import INSTRUCTION
 
         return "optional-entry-tap-proliferate-v1", (INSTRUCTION,), None, (), None
+    if " ".join(body.casefold().split()) in ("choose a land card name.", "choose the name of a land card."):
+        from ..rules.resolved_land_name import CHOICE, TEMPLATE
+
+        return TEMPLATE, (CHOICE,), None, (), None
     from .fixed_control_templates import creature_exchange_energy_entry_template
 
     if exchange := creature_exchange_energy_entry_template(body, card_name=card_name):
@@ -198,12 +202,6 @@ def _unconditional_entry_mill_or_discard(body):
 
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
-    if event_phrase == "enters" and " ".join(body.casefold().split()) in {
-        "choose a land card name.", "choose the name of a land card.",
-    }:
-        from ..rules.resolved_land_name import CHOICE, MECHANIC, TEMPLATE
-
-        return TEMPLATE, (CHOICE,), None, (MECHANIC,), None
     if event_phrase == "enters" and body.strip().casefold() == "recruit.":
         from ..rules.recruit import COMPILED_EFFECT, MECHANIC, TEMPLATE
 
