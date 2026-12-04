@@ -209,6 +209,7 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     from .extra_combat_model import uses_other_creature_extra_combat, uses_targeted_main_combat
     from .creature_power_damage_model import uses_trample_bite
     from .rules.announced_x_damage_sets import SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD
+    from .announced_damage import ALLOCATED_DAMAGE_RIDERS_FIELD
     from .rules.secret_number_choices import OPERATION as PRIVATE_NUMBER_OPERATION
     from .rules.recruit import OPERATION as RECRUIT_OPERATION
     from .rules.announced_permanent_reveal import OPERATION as ANNOUNCED_REVEAL_OPERATION
@@ -250,6 +251,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("The extra combat requires its committed linked Exert trigger")
         if uses_trample_bite(effect):
             raise GameRuleError("Creature-power excess damage requires the originating two-target spell")
+        if ALLOCATED_DAMAGE_RIDERS_FIELD in effect:
+            raise GameRuleError("Committed damage riders require the original allocated spell")
         if SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD in effect:
             raise GameRuleError("Equal announced-X damage requires the original announced spell targets")
         if (effect["op"] == ATTACK_RESTRICTION_OPERATION

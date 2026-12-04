@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..announced_damage import ANNOUNCED_DAMAGE_EFFECT_FIELD, AllocatedDamageRecipient
+from ..announced_damage import ALLOCATED_DAMAGE_RIDERS_FIELD, ANNOUNCED_DAMAGE_EFFECT_FIELD, AllocatedDamageRecipient
 from ..rules.collective_source_damage import COLLECTIVE_DAMAGE_RECIPIENTS, allocated_collective_damage
 from ..fixed_damage_set_model import (
     DEALT_LIFE_GAIN_FIELD,
@@ -26,6 +26,7 @@ _FIELDS = frozenset(
         "amount",
         "groups",
         ANNOUNCED_DAMAGE_EFFECT_FIELD,
+        ALLOCATED_DAMAGE_RIDERS_FIELD,
         COLLECTIVE_DAMAGE_RECIPIENTS,
         'fixed_target_controller_damage',
         _REASON_FIELD,
@@ -82,6 +83,10 @@ class FixedDamageSetHandler:
                 "Fixed damage-set effect has unknown fields: "
                 + ", ".join(unknown)
             )
+        with_riders = ALLOCATED_DAMAGE_RIDERS_FIELD in effect
+        if with_riders and (type(effect[ALLOCATED_DAMAGE_RIDERS_FIELD]) is not int
+                            or effect[ALLOCATED_DAMAGE_RIDERS_FIELD] != 1):
+            raise SemanticNodeError("Committed damage riders require their exact bound version")
         gain_life = DEALT_LIFE_GAIN_FIELD in effect
         if gain_life and (type(effect[DEALT_LIFE_GAIN_FIELD]) is not int or effect[DEALT_LIFE_GAIN_FIELD] != 1):
             raise SemanticNodeError("Dealt damage life gain requires its exact result version")
@@ -182,6 +187,7 @@ class FixedDamageSetHandler:
                 death_exile_scope=damage_death_exile_scope(effect),
                 allocated_recipients=allocated_recipients,
                 gain_life_from_dealt=gain_life,
+                apply_allocated_damage_riders=with_riders,
             )
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc

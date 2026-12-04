@@ -235,6 +235,10 @@ class SemanticChoiceIntentHostMixin:
                 death_exile_scope=intent.death_exile_scope,
                 allocated_recipients=intent.allocated_recipients,
             )
+            if intent.apply_allocated_damage_riders:
+                from ..rules.allocated_damage_riders import apply_allocated_damage_riders
+
+                apply_allocated_damage_riders(self, intent, result.events)
             if intent.gain_life_from_dealt:
                 from ..rules.committed_quantity_followups import damage_dealt_life_followup
 

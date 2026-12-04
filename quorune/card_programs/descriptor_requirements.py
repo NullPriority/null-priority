@@ -386,7 +386,10 @@ def _damage_payload_dependencies(value, mechanics):
 
     if ANNOUNCED_DAMAGE_EFFECT_FIELD in value:
         spec = validate_announced_damage_effect(value)
-        return spec.capability_dependencies if isinstance(spec, VariableDamageAllocationSpec) else (ANNOUNCED_DAMAGE_CAPABILITY,)
+        from ..rules.allocated_damage_riders import allocated_damage_rider_dependencies
+
+        normal = spec.capability_dependencies if isinstance(spec, VariableDamageAllocationSpec) else (ANNOUNCED_DAMAGE_CAPABILITY,)
+        return (*normal, *allocated_damage_rider_dependencies(value))
     return (*unpreventability_payload_dependencies(value, coverage=mechanics),
             *damage_death_exile_payload_dependencies(value, coverage=mechanics))
 

@@ -451,6 +451,7 @@ class DealFixedDamageSetIntent:
     death_exile_scope: DamageDeathExileScope | None = None
     allocated_recipients: tuple[AllocatedDamageRecipient, ...] | None = None
     gain_life_from_dealt: bool = False
+    apply_allocated_damage_riders: bool = False
 
     def __post_init__(self) -> None:
         if any(
@@ -480,6 +481,10 @@ class DealFixedDamageSetIntent:
             or self.death_exile_scope is not None or self.amount <= 0
         ):
             raise ValueError("Dealt damage life gain requires one exact fixed player group")
+        if type(self.apply_allocated_damage_riders) is not bool or self.apply_allocated_damage_riders and (
+            self.allocated_recipients is None or self.gain_life_from_dealt or self.death_exile_scope is not None
+        ):
+            raise ValueError("Committed damage riders require one bound allocated spell result")
         if self.death_exile_scope is not None and self.death_exile_scope is not DamageDeathExileScope.DEALT_CREATURES:
             raise ValueError('Fixed damage-set death exile follows actual damaged creatures')
         object.__setattr__(

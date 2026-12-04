@@ -19,6 +19,8 @@ from quorune.native_rules import translated_wire as _generated_decode
 DAMAGE_ALLOCATION_FIELD = "damage_allocation"
 ANNOUNCED_DAMAGE_CONTEXT = "announced_damage_allocation"
 ANNOUNCED_DAMAGE_EFFECT_FIELD = "announced_allocation"
+ALLOCATED_DAMAGE_RIDERS_FIELD = "allocated_committed_damage_riders"
+ALLOCATED_DAMAGE_RIDERS_CAPABILITY = "damage.allocation.committed_creature_tap_and_player_cast_prohibition"
 ANNOUNCED_DAMAGE_CAPABILITY = "damage.batch.announced_allocation"
 VARIABLE_DAMAGE_ALLOCATION_CAPABILITY = "damage.batch.announced_variable_allocation"
 TURN_DAMAGE_MAXIMUM = "turn_damage_maximum"
@@ -265,12 +267,21 @@ def cast_allocation_details(
 
 
 def validate_announced_damage_effect(effect: Mapping[str, Any]) -> DamageAllocationSpec | VariableDamageAllocationSpec:
+    has_riders = ALLOCATED_DAMAGE_RIDERS_FIELD in effect
+    if has_riders:
+        version = effect[ALLOCATED_DAMAGE_RIDERS_FIELD]
+        if type(version) is not int or version != 1:
+            raise ValueError("Allocated damage requires the exact committed rider version")
+        effect = {key: value for key, value in effect.items() if key != ALLOCATED_DAMAGE_RIDERS_FIELD}
     if (set(effect) != {"op", "source", "amount", ANNOUNCED_DAMAGE_EFFECT_FIELD}
             or effect["op"] != "damage_fixed_set" or effect["source"] != "$source"
             or effect[ANNOUNCED_DAMAGE_EFFECT_FIELD] is not True):
         raise ValueError("Announced damage requires its exact source and allocation marker")
     amount = effect["amount"]
-    return VariableDamageAllocationSpec.from_dict(amount) if isinstance(amount, Mapping) else DamageAllocationSpec(amount)
+    spec = VariableDamageAllocationSpec.from_dict(amount) if isinstance(amount, Mapping) else DamageAllocationSpec(amount)
+    if has_riders and spec != VariableDamageAllocationSpec():
+        raise ValueError("Committed damage riders require the exact paid-X allocation")
+    return spec
 
 
 @dataclass(frozen=True, slots=True)
