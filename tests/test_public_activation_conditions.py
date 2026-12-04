@@ -811,6 +811,21 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
             pass_current(session)
         self.assertEqual(1, target.marked_damage)
 
+    def test_any_players_low_hand_combines_with_sorcery_timing_without_revealing_cards(self):
+        session = self.session("Public Query Lens", seed=173_010_114)
+        engine = session.engine
+        source = self.source(engine, "Public Query Lens")
+        ability = self.condition("Activate only if a player has one or fewer cards in hand and only as a sorcery.")
+        self.assertTrue(ability.sorcery_speed)
+        self.assertEqual("unavailable", activation_condition_status(engine, "A", ability, source)[0])
+        hand = tuple(engine.state.players["C"].zones["hand"])
+        for object_id in hand[1:]:
+            engine.move_card(object_id, "graveyard", log=False)
+        self.assertEqual(("payable", None), activation_condition_status(engine, "A", ability, source))
+        hidden = engine.state.cards[hand[0]].ref
+        packet = json.dumps(StateProjector(self.db, engine.state)._snapshot("pilot:A"))
+        self.assertNotIn(hidden, packet)
+
     def test_public_hand_and_graveyard_queries_preserve_privacy_and_replay(self):
         privacy = self.session("Public Query Lens", seed=173_010_004)
         engine = privacy.engine

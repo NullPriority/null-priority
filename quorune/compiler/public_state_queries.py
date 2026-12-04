@@ -1272,11 +1272,11 @@ def _legacy_public_state_condition(
     if lower == "there are seven or more cards in your graveyard":
         return _graveyard_query_count_condition(normalized)
     any_empty_hand = re.fullmatch(
-        r"a player has (?P<count>no|[0-9]+) cards? in hand",
+        r"a player has (?:(?P<count>no|[0-9]+) cards? in hand|(?P<bound>one) or fewer cards in hand)",
         lower,
     )
     if any_empty_hand is not None:
-        amount = _fixed_condition_amount(any_empty_hand.group("count"))
+        amount = _fixed_condition_amount(any_empty_hand["count"] or any_empty_hand["bound"])
         assert amount is not None
         return FixedPublicStateConditionSpec(
             FixedPublicStateConditionKind.ANY_PLAYER_HAND_COUNT_AT_MOST,
