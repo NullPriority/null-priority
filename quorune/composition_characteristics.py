@@ -15,7 +15,7 @@ from .native_rules import native
 from .replacement.immutable import thaw_value
 
 
-_annotation_planes_lack_fragments = getattr(native, "annotation_planes_lack_fragments", None)
+_annotation_planes_absent = getattr(native, "annotation_planes_absent", None)
 
 
 def _composition_characteristic_parts(storage):
@@ -168,7 +168,7 @@ def copied_static_source_fragments(host,card):
     copies=active_resolution_effects(host.state,card,copy_only=True)
     annotations=card.annotations
     planes=()
-    if _annotation_planes_lack_fragments is None or not _annotation_planes_lack_fragments(annotations):
+    if _annotation_planes_absent is None or not _annotation_planes_absent(annotations):
         planes=tuple(value for key in ('copy_overrides','object_characteristics','token_characteristics')
             if isinstance(value:=annotations.get(key),Mapping))
     participating=(card.permanent_composition is not None

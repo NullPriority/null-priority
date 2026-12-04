@@ -2551,6 +2551,27 @@ class CompositionCharacteristicTests(unittest.TestCase):
         self.assertEqual(copied_static_source_fragments(host, card), (reference,))
         self.assertEqual(reads, ['copy_overrides', 'object_characteristics', 'token_characteristics', 'ability_fragments'])
 
+    def test_empty_copy_annotation_planes_keep_the_live_fragment_reader(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from quorune import composition_characteristics as owner
+        from quorune.copiable_program_source import CopiableProgramSourceSpec
+
+        reference = CopiableProgramSourceSpec('synthetic-oracle', 'front')
+        card = SimpleNamespace(zone='battlefield', permanent_composition=None)
+        host = SimpleNamespace(
+            state=SimpleNamespace(continuous_effects=[]),
+            card_record=lambda card: None,
+            _compiled_base_characteristics=lambda *_args, **_kwargs: {},
+            _apply_layered_characteristic_annotations=lambda *_args, **_kwargs: {'ability_fragments': [reference]},
+        )
+        for plane, expected in (({}, ()), ({'ability_fragments': []}, [])):
+            with self.subTest(plane=plane):
+                card.annotations = {'copy_overrides': plane}
+                with patch.object(owner, '_has_copiable_program_sources', return_value=True) as read:
+                    self.assertEqual(owner.copied_static_source_fragments(host, card), (reference,))
+                read.assert_called_once_with(expected)
+
     def test_copied_and_granted_static_occurrence_ties_keep_legacy_integer_order(self):
         from quorune.card_programs.runtime import _granted_characteristic_timestamp_order
         from quorune.continuous_effect_model import ContinuousEffect,ContinuousOperation,Layer

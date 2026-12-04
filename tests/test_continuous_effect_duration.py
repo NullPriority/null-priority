@@ -557,6 +557,86 @@ class ContinuousEffectModelTests(unittest.TestCase):
             state_effects.active_resolution_effects(state, target, copy_only=True)
         self.assertEqual(calls, [Layer.COPY])
 
+    def test_copy_projection_preserves_live_duration_attribute_order(self):
+        from types import SimpleNamespace
+        from quorune import continuous_effect_state as state_effects
+        from quorune import control_effects
+        from quorune.source_continuity import SourceContinuitySnapshot
+
+        identity = ContinuousObjectIdentity("object", "incarnation")
+        late = locked_effect(identity)
+        dynamic = replace(
+            late, duration=ContinuousEffectDuration.UNTIL_SOURCE_LEAVES_OR_UNTAPS,
+            duration_source=ContinuousObjectIdentity(late.source_id, "source incarnation"),
+            duration_history=SourceContinuitySnapshot(0, 0, 0),
+        )
+        target = SimpleNamespace(object_id=identity.object_id, logical_object_id=identity.logical_object_id)
+        state = SimpleNamespace(continuous_effects=[dynamic])
+        state_effects._native_locked_effects(state.continuous_effects, identity)
+        calls = []
+
+        def record_duration(*_args):
+            calls.append("duration check")
+            return True
+
+        def observing_slot(name):
+            member = vars(ContinuousEffect)[name]
+
+            def read(effect):
+                calls.append(name)
+                return member.__get__(effect)
+
+            return property(read)
+
+        with patch.object(control_effects, "characteristic_source_duration_is_current", record_duration):
+            with (
+                patch.object(ContinuousEffect, "duration_source", observing_slot("duration_source")),
+                patch.object(ContinuousEffect, "attachment_duration", observing_slot("attachment_duration")),
+            ):
+                self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), ())
+            self.assertEqual(calls, ["duration_source", "duration_source", "duration check", "attachment_duration"])
+            calls.clear()
+
+            def observed_getattribute(effect, name):
+                calls.append(name)
+                return object.__getattribute__(effect, name)
+
+            with patch.object(ContinuousEffect, "__getattribute__", observed_getattribute):
+                self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), ())
+            expected = [] if state_effects._quorune_rules_native is not None else ["locked_objects"]
+            self.assertEqual(calls, expected + [
+                "duration_source", "layer", "duration_source", "duration_history", "duration",
+                "duration check", "attachment_duration", "layer",
+            ])
+
+    def test_copy_projection_does_not_probe_custom_lock_index_attributes(self):
+        from types import SimpleNamespace
+        from quorune import continuous_effect_state as state_effects
+
+        native = state_effects._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        calls = []
+
+        class CustomLocks:
+            def __init__(self, _effects):
+                pass
+
+            @property
+            def lookup_copies_with_stock_duration_slots(self):
+                raise AssertionError("custom index unexpectedly probed for the new method")
+
+            def lookup(self, object_id, incarnation):
+                calls.append((object_id, incarnation))
+                return (0,)
+
+        identity = ContinuousObjectIdentity("object", "incarnation")
+        state = SimpleNamespace(continuous_effects=[locked_effect(identity)])
+        target = SimpleNamespace(object_id=identity.object_id, logical_object_id=identity.logical_object_id)
+        with patch.object(native, "LockedEffects", CustomLocks):
+            self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), ())
+        self.assertEqual(calls, [("object", "incarnation")])
+
     def test_expiring_stat_baseline_respects_per_field_sets_and_switch_order(self):
         identity = ContinuousObjectIdentity("object", "incarnation")
         temporary = replace(

@@ -38,32 +38,18 @@ fn annotated_characteristics<'py>(
 }
 
 #[pyfunction]
-pub fn annotation_planes_lack_fragments(annotations: &Bound<'_, PyAny>) -> bool {
+pub fn annotation_planes_absent(annotations: &Bound<'_, PyAny>) -> bool {
     let Some(annotations) = plain_annotations(annotations) else {
         return false;
     };
     let py = annotations.py();
-    for key in [
+    [
         intern!(py, "copy_overrides"),
         intern!(py, "object_characteristics"),
         intern!(py, "token_characteristics"),
-    ] {
-        let Some(plane) = annotated_characteristics(annotations, key) else {
-            return false;
-        };
-        if let Some(plane) = plane {
-            let Ok(fragments) = plane.get_item(intern!(py, "ability_fragments")) else {
-                return false;
-            };
-            if fragments.is_some_and(|value| {
-                !value.cast_exact::<PyTuple>().is_ok_and(|rows| rows.is_empty())
-                    && !value.cast_exact::<PyList>().is_ok_and(|rows| rows.is_empty())
-            }) {
-                return false;
-            }
-        }
-    }
-    true
+    ]
+    .into_iter()
+    .all(|key| matches!(annotations.get_item(key), Ok(None)))
 }
 
 fn fragment_tuple<'py>(

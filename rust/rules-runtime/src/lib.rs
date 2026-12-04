@@ -342,7 +342,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
-        python_static_presence::annotation_planes_lack_fragments,
+        python_static_presence::annotation_planes_absent,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
@@ -650,19 +650,44 @@ mod python {
             self.0.lookup(object_id, incarnation).to_vec()
         }
 
-        fn lookup_duration_free_copies<'py>(
+        fn lookup_copies_with_stock_duration_slots<'py>(
             &self,
             effects: &Bound<'py, PyTuple>,
             object_id: &Bound<'py, PyString>,
             incarnation: &Bound<'py, PyString>,
             effect_type: &Bound<'py, PyType>,
             copy_layer: &Bound<'py, PyAny>,
+            duration_slots: &Bound<'py, PyTuple>,
         ) -> PyResult<Option<Bound<'py, PyTuple>>> {
             let (Ok(object_id), Ok(incarnation)) = (object_id.to_str(), incarnation.to_str()) else {
                 return Ok(None);
             };
             let positions = self.0.lookup(object_id, incarnation);
             let py = effects.py();
+            if positions.is_empty() {
+                return Ok(Some(PyTuple::empty(py)));
+            }
+            if !effect_type.is_exact_instance_of::<PyType>() || duration_slots.len() != 2 {
+                return Ok(None);
+            }
+            let bases = effect_type.bases();
+            if bases.len() != 1 || !bases.get_item(0)?.is(&py.get_type::<PyAny>()) {
+                return Ok(None);
+            }
+            let namespace = effect_type.getattr(pyo3::intern!(py, "__dict__"))?;
+            let source_slot = duration_slots.get_item(0)?;
+            let attachment_slot = duration_slots.get_item(1)?;
+            if namespace.contains(pyo3::intern!(py, "__getattribute__"))?
+                || namespace.contains(pyo3::intern!(py, "__getattr__"))?
+                || !namespace
+                    .get_item(pyo3::intern!(py, "duration_source"))
+                    .is_ok_and(|member| member.is(&source_slot))
+                || !namespace
+                    .get_item(pyo3::intern!(py, "attachment_duration"))
+                    .is_ok_and(|member| member.is(&attachment_slot))
+            {
+                return Ok(None);
+            }
             for &position in positions {
                 let effect = effects.get_item(position)?;
                 if !effect.get_type().is(effect_type)

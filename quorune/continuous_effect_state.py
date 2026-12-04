@@ -9,6 +9,7 @@ from .all_player_turn_rule_model import ResolvedAllPlayerTurnRule, ResolvedTurnL
 
 from dataclasses import dataclass, replace
 from threading import local
+from types import MemberDescriptorType, MethodDescriptorType
 from typing import Any, Mapping, Protocol, Sequence
 
 from .continuous_effects import (
@@ -54,6 +55,29 @@ from .native_rules import native as _quorune_rules_native
 from .native_rules import same_ordered_objects
 
 _locked_effect_reads = local()
+_LOCKED_EFFECT_INDEX = getattr(_quorune_rules_native, "LockedEffects", None)
+_LOCKED_EFFECT_METHODS = vars(_LOCKED_EFFECT_INDEX) if type(_LOCKED_EFFECT_INDEX) is type else {}
+_LOCKED_EFFECT_LOOKUP = _LOCKED_EFFECT_METHODS.get("lookup")
+_LOCKED_EFFECT_COPY_LOOKUP = _LOCKED_EFFECT_METHODS.get("lookup_copies_with_stock_duration_slots")
+_LOCKED_EFFECT_COPY_READ = (type(_LOCKED_EFFECT_LOOKUP) is MethodDescriptorType
+                            and type(_LOCKED_EFFECT_COPY_LOOKUP) is MethodDescriptorType)
+
+
+def _copy_duration_slots():
+    model = ContinuousEffect
+    if type(model) is not type:
+        return None
+    fields = vars(model)
+    names = ("duration_source", "attachment_duration")
+    members = tuple(fields.get(name) for name in names)
+    if all(type(member) is MemberDescriptorType
+           and member.__objclass__ is model and member.__name__ == name
+           for name, member in zip(names, members)):
+        return members
+    return None
+
+
+_COPY_DURATION_SLOTS = _copy_duration_slots()
 
 
 class ContinuousEffectStateError(ValueError):
@@ -804,13 +828,18 @@ def _native_locked_effects(journal, identity, *, copy_only=False):
         cache = (effects, index)
         _locked_effect_reads.cache = cache
     effects, index = cache
-    if copy_only:
-        read_copies = getattr(index, "lookup_duration_free_copies", None)
-        if read_copies is not None:
-            copies = read_copies(effects, identity.object_id, identity.logical_object_id,
-                                 ContinuousEffect, Layer.COPY)
-            if copies is not None:
-                return copies
+    if (copy_only and type(index) is _LOCKED_EFFECT_INDEX
+            and _LOCKED_EFFECT_COPY_READ and _COPY_DURATION_SLOTS is not None
+            and _LOCKED_EFFECT_METHODS.get("lookup") is _LOCKED_EFFECT_LOOKUP
+            and _LOCKED_EFFECT_METHODS.get("lookup_copies_with_stock_duration_slots") is _LOCKED_EFFECT_COPY_LOOKUP
+            and "__getattribute__" not in _LOCKED_EFFECT_METHODS
+            and "__getattr__" not in _LOCKED_EFFECT_METHODS):
+        copies = _LOCKED_EFFECT_COPY_LOOKUP(
+            index, effects, identity.object_id, identity.logical_object_id,
+            ContinuousEffect, Layer.COPY, _COPY_DURATION_SLOTS,
+        )
+        if copies is not None:
+            return copies
     try:
         return (effects[position] for position in index.lookup(identity.object_id, identity.logical_object_id))
     except (TypeError, UnicodeError):
