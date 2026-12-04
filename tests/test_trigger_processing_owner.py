@@ -1350,6 +1350,8 @@ class ExperienceWardNativeTests(unittest.TestCase):
         source = (
             ("Ivory Gate Keeper", "Creature — Construct", cls.ward_body, ["Ward"], {"power": "2", "toughness": "3"}),
             ("Crack the Keystone", "Instant", "Destroy target creature.", [], {}),
+            ("Ivory, Gate Watcher", "Creature — Construct", "Ivory has " + cls.ward_body.lower(),
+             ["Ward"], {"power": "2", "toughness": "3"}),
         )
         rows = [
             {"oracle_id": f"f8698837-bd38-4438-a577-f9051179{index:04d}", "name": name, "type_line": type_line,
@@ -1363,8 +1365,9 @@ class ExperienceWardNativeTests(unittest.TestCase):
         build_fixture_database(fixture, database)
         cls.db = CardDatabase(database)
         cls.addClassCleanup(cls.db.close)
-        cls.ward = cls.db.lookup(rows[0]["name"])
+        cls.printed_ward = cls.db.lookup(rows[0]["name"])
         cls.answer = cls.db.lookup(rows[1]["name"])
+        cls.ward = cls.db.lookup(rows[2]["name"])
         cls.registry = load_default_capability_registry()
 
     def _game_with_waiting_ward(self, tag):
@@ -1443,7 +1446,7 @@ class ExperienceWardNativeTests(unittest.TestCase):
         from dataclasses import replace
         from quorune.semantic_runtime.ability_fragments import default_ability_fragment_registry
 
-        ir = compile_oracle_card(self.ward, capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(self.printed_ward, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status)
         node, = ir.faces[0].nodes
         descriptor, = node.handlers

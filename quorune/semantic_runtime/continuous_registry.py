@@ -40,6 +40,7 @@ def default_continuous_effect_component_registry(
     from .conditional_color_grants import ConditionalColorGrantHandler
     from .global_color_setting import GLOBAL_COLORLESS_CAPABILITY, GlobalColorlessHandler
     from .keyword_prohibitions import OpponentKeywordProhibitionHandler
+    from .ward_experience_fragment import WardExperienceStaticGrantHandler
     from .basic_type_addition import ScopedBasicTypeAdditionHandler
     from .cross_zone_type_additions import (
         ControlledChosenCreatureSubtypeHandler, CrossZoneChosenCreatureTypeHandler,
@@ -91,6 +92,7 @@ def default_continuous_effect_component_registry(
     registry = ContinuousEffectComponentRegistry(
         (
             OpponentKeywordProhibitionHandler(),
+            WardExperienceStaticGrantHandler(),
             ChosenCharacteristicsHandler(),
             LinkedColorProtectionHandler(),
             LinkedCardTypeProtectionHandler(),
