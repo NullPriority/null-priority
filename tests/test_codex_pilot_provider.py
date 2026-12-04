@@ -56,6 +56,9 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.addCleanup(base.cleanup)
         self.work = Path(base.name).resolve()
         self.provider = owner.CodexPilotProvider(self.work / "codex.exe", project_parent=self.work)
+        feature_probe = patch.object(owner, "_runner_feature_names", return_value=owner._PILOT_DISABLED_FEATURES)
+        feature_probe.start()
+        self.addCleanup(feature_probe.stop)
 
     def use(self, **kwargs):
         project = self.provider.project_dir
@@ -63,7 +66,7 @@ class CodexPilotProviderTests(unittest.TestCase):
 
         @contextmanager
         def session():
-            yield app, project, self.work, b"test-account"
+            yield app, project, self.work, b"test-account", owner._PILOT_DISABLED_FEATURES
 
         self.provider._session = session
         return app
@@ -397,7 +400,7 @@ class CodexPilotProviderTests(unittest.TestCase):
 
     def test_child_arguments_managed_configuration_and_environment(self):
         (self.work / "config.toml").write_text("[mcp_servers.fixture]\ncommand='unused'\n", encoding="utf-8")
-        args = owner._text_arguments(self.work / "codex.exe", self.work)
+        args = owner._text_arguments(self.work / "codex.exe", self.work, owner._PILOT_DISABLED_FEATURES)
         self.assertNotIn("--enable", args)
         self.assertIn("mcp_servers.fixture.enabled=false", args)
         disabled = {args[index + 1] for index, value in enumerate(args) if value == "--disable"}
@@ -416,6 +419,26 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertEqual(str(self.work), environment["CODEX_HOME"])
         self.assertNotIn("OPENAI_API_KEY", environment)
         self.assertNotIn("QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE", environment)
+
+    def test_launch_uses_default_stdio_and_only_supported_feature_flags(self):
+        discovered = owner._parse_feature_inventory("shell_tool   stable true\napps   under development  true\n")
+        disabled = discovered & owner._PILOT_DISABLED_FEATURES
+        args = owner._text_arguments(self.work / "codex.exe", self.work, disabled)
+        self.assertEqual([str(self.work / "codex.exe"), "app-server"], args[:2])
+        self.assertNotIn("--stdio", args)
+        self.assertNotIn("--listen", args)
+        self.assertEqual({"apps", "shell_tool"}, {args[i + 1] for i, value in enumerate(args) if value == "--disable"})
+        config = {"model_provider": "openai", "web_search": "disabled",
+                  "features": {"shell_tool": False, "apps": False}}
+        owner._check_settings(config, disabled_features=disabled)
+        with self.assertRaisesRegex(owner.CodexPilotProviderError, "safeguards"):
+            owner._check_settings({**config, "features": {**config["features"], "image_generation": True}},
+                                  disabled_features=disabled)
+        with self.assertRaisesRegex(owner.CodexPilotProviderError, "safeguards"):
+            owner._check_settings({**config, "features": {"apps": False}}, disabled_features=disabled)
+        for bad in ("", "shell_tool no-status", "apps stable false\napps stable true"):
+            with self.subTest(bad=bad), self.assertRaises(owner.CodexPilotProviderError):
+                owner._parse_feature_inventory(bad)
 
     def test_non_chatgpt_session_stops_before_catalog_or_turn(self):
         self.provider.binary.touch()

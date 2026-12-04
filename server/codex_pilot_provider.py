@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
+from functools import lru_cache
 from hashlib import sha256
 import json
 import logging
@@ -33,8 +34,11 @@ _TOOL_FEATURES = (
     "image_generation", "code_mode_host", "image_generation_animation", "multi_agent", "multi_agent_v2",
     "multi_agent_v2_dynamic_tools", "remote_plugin", "skill_search", "sleep_tool", "tool_suggest",
     "request_permissions_tool", "standalone_web_search", "enable_mcp_apps", "agent_message_board",
-    "agent_message_board_mcp", "unified_exec",
+    "agent_message_board_mcp", "unified_exec", "apps", "browser_use", "browser_use_external",
+    "browser_use_full_cdp_access", "code_mode", "code_mode_only",
 )
+_PILOT_DISABLED_FEATURES = frozenset((*_DISABLED_FEATURES, *_TOOL_FEATURES))
+_FEATURE_ROW = re.compile(r"([a-z][a-z0-9_]*)[ \t]+[^\r\n]+[ \t]+(?:true|false)")
 _SAFE_ITEMS = frozenset({"userMessage", "agentMessage", "reasoning", "contextCompaction"})
 _TEXT_DELTAS = frozenset({
     "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded",
@@ -85,20 +89,54 @@ def _at_stage(stage: str):
         ) from None
 
 
-def _text_arguments(binary: Path, home: Path) -> list[str]:
-    arguments = _arguments(binary, home)
-    # Start from the artwork transport's already scoped MCP and shell options.
-    # Its enabled features are image-specific and must be disabled for text.
-    arguments = ["--disable" if argument == "--enable" else argument for argument in arguments]
-    for feature in _TOOL_FEATURES[2:]:
-        arguments.extend(("--disable", feature))
-    return arguments
+def _parse_feature_inventory(output: str) -> frozenset[str]:
+    if not output or len(output) > 65536:
+        raise CodexPilotProviderError("Codex did not provide a bounded feature inventory.")
+    features = set()
+    for line in output.splitlines():
+        row = _FEATURE_ROW.fullmatch(line.strip())
+        if row is None or row[1] in features:
+            raise CodexPilotProviderError("Codex returned an invalid feature inventory.")
+        features.add(row[1])
+    if not features:
+        raise CodexPilotProviderError("Codex returned an empty feature inventory.")
+    return frozenset(features)
 
 
-def _check_settings(config: dict) -> None:
+@lru_cache(maxsize=8)
+def _runner_feature_names(binary: Path, home: Path, identity: tuple[int, ...]) -> frozenset[str]:
+    # The file identity invalidates the cache when an installed runner is updated.
+    del identity
+    with TemporaryDirectory(prefix="null-priority-pilot-features-") as scratch:
+        process = subprocess.run(
+            [str(binary), "features", "list"], cwd=scratch, env=_child_environment(home),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            encoding="utf-8", errors="strict", timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    if process.returncode != 0:
+        raise CodexPilotProviderError("The configured Codex runner could not verify its feature inventory.")
+    return _parse_feature_inventory(process.stdout)
+
+
+def _text_arguments(binary: Path, home: Path, disabled_features: frozenset[str]) -> list[str]:
+    arguments = iter(_arguments(binary, home))
+    result = []
+    for argument in arguments:
+        if argument in {"--enable", "--disable"}:
+            next(arguments)  # Text applies its own checked set of feature overrides.
+        else:
+            result.append(argument)
+    for name in sorted(disabled_features):
+        result.extend(("--disable", name))
+    return result
+
+
+def _check_settings(config: dict, *, disabled_features: frozenset[str] = _PILOT_DISABLED_FEATURES) -> None:
     features = _object(config.get("features"))
     if (config.get("model_provider") != "openai" or config.get("web_search") != "disabled"
-            or any(features.get(name) is not False for name in (*_DISABLED_FEATURES, *_TOOL_FEATURES))):
+            or any(features.get(name) is not False for name in disabled_features)
+            or any(name in features and features[name] is not False for name in _PILOT_DISABLED_FEATURES)):
         raise CodexPilotProviderError("Codex text-only safeguards could not be verified.")
     for key in ("mcp_servers", "mcpServers"):
         servers = config.get(key)
@@ -317,14 +355,14 @@ def _completed_text(
 
 
 def _verified_account_and_config(
-    app: _AppServer, project: Path, *, idle_identity: str | None = None,
+    app: _AppServer, project: Path, *, disabled_features: frozenset[str], idle_identity: str | None = None,
 ) -> bytes:
     idle_events: list[dict] | None = [] if idle_identity is not None else None
     account = app.request("account/read", {"refreshToken": False}, events=idle_events).get("account")
     if not isinstance(account, dict) or account.get("type") != "chatgpt":
         raise CodexPilotProviderError("A managed ChatGPT sign-in is required for Codex pilots.")
     config = app.request("config/read", {"cwd": str(project), "includeLayers": False}, events=idle_events)
-    _check_settings(_object(config.get("config")))
+    _check_settings(_object(config.get("config")), disabled_features=disabled_features)
     for event in idle_events or ():
         method = event.get("method")
         if method == "account/rateLimits/updated":
@@ -343,6 +381,7 @@ class _PilotWorker:
     project: Path
     home: Path
     account: bytes
+    disabled_features: frozenset[str]
     identity: str
     model: str
     effort: str
@@ -433,10 +472,14 @@ class CodexPilotProvider:
             if self.project_dir.is_symlink() or self.project_dir.is_junction():
                 raise CodexPilotProviderError("The managed Codex pilot project directory is redirected.")
             project = self.project_dir.resolve(strict=True)
+            binary = self.binary.resolve(strict=True)
+            stamp = binary.stat()
+            supported = _runner_feature_names(binary, home, (stamp.st_dev, stamp.st_ino, stamp.st_mtime_ns, stamp.st_size))
+            disabled_features = _PILOT_DISABLED_FEATURES & supported
             with TemporaryDirectory(prefix="null-priority-pilot-") as directory:
                 scratch = Path(directory).resolve()
                 process = subprocess.Popen(
-                    _text_arguments(self.binary.resolve(strict=True), home),
+                    _text_arguments(binary, home, disabled_features),
                     cwd=scratch, env=_child_environment(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
@@ -446,8 +489,8 @@ class CodexPilotProvider:
                     app.request("initialize", {"clientInfo": {"name": "null_priority_pilot", "version": "1.0.0"},
                                                "capabilities": {"experimentalApi": False}})
                     app.send("initialized")
-                    account = _verified_account_and_config(app, project)
-                    yield app, project, home, account
+                    account = _verified_account_and_config(app, project, disabled_features=disabled_features)
+                    yield app, project, home, account, disabled_features
                 finally:
                     app.close()
         except TimeoutError:
@@ -457,7 +500,7 @@ class CodexPilotProvider:
                 "The Codex pilot transport could not complete the request.", kind="transport",
             ) from None
     def catalog(self) -> list[dict]:
-        with self._request_slot(), self._session() as (app, _project, _home, _account):
+        with self._request_slot(), self._session() as (app, _project, _home, _account, _disabled_features):
             return [model.public_row() for model in _models(app).values()]
 
     def choose(self, *, prompt: str, schema: dict, model: str, reasoning_effort: str, ultrafast: bool,
@@ -496,7 +539,7 @@ class CodexPilotProvider:
             scope = worker.scope if worker is not None else ExitStack()
             with scope:
                 if worker is None:
-                    app, project, home, account = scope.enter_context(self._session())
+                    app, project, home, account, disabled_features = scope.enter_context(self._session())
                     with _at_stage("model/list"):
                         entry = _models(app).get(model)
                         if entry is None or reasoning_effort not in entry.efforts or ultrafast and entry.ultrafast_tier is None:
@@ -510,11 +553,14 @@ class CodexPilotProvider:
                     turns = 0
                 else:
                     app, project, home, account = worker.app, worker.project, worker.home, worker.account
+                    disabled_features = worker.disabled_features
                     with _at_stage("connect"):
                         if (self.project_dir.is_symlink() or self.project_dir.is_junction()
                                 or self.project_dir.resolve(strict=True) != project
                                 or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True) != home
-                                or _verified_account_and_config(app, project, idle_identity=worker.identity) != account):
+                                or _verified_account_and_config(
+                                    app, project, disabled_features=disabled_features, idle_identity=worker.identity,
+                                ) != account):
                             raise CodexPilotProviderError("The verified Codex pilot environment changed.")
                     identity, tier, turns = worker.identity, worker.tier, worker.turns
                 ready_at = monotonic()
@@ -533,7 +579,8 @@ class CodexPilotProvider:
                     response = _structured_response(text, fields)
                 if conversation is not None and not compacted and turns + 1 < _MAX_WORKER_TURNS:
                     self._park_worker(conversation, lease, _PilotWorker(
-                        scope.pop_all(), app, project, home, account, identity, model, reasoning_effort, ultrafast,
+                        scope.pop_all(), app, project, home, account, disabled_features,
+                        identity, model, reasoning_effort, ultrafast,
                         tier, monotonic() + _WORKER_IDLE_SECONDS, turns + 1,
                     ))
                 _LOG.debug("Codex pilot backend reused=%s setup_ms=%.1f turn_ms=%.1f",

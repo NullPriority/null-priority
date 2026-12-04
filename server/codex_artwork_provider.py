@@ -74,7 +74,7 @@ def _child_environment(home: Path) -> dict[str, str]:
 
 
 def _arguments(binary: Path, home: Path) -> list[str]:
-    args = [str(binary), "app-server", "--stdio", "-c", 'web_search="disabled"', "-c", 'model_provider="openai"']
+    args = [str(binary), "app-server", "-c", 'web_search="disabled"', "-c", 'model_provider="openai"']
     for feature in _ENABLED_FEATURES:
         args.extend(("--enable", feature))
     for feature in _DISABLED_FEATURES:
