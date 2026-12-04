@@ -11022,14 +11022,14 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1248-modal-activation-registration",
-      "compiler_version": "oracle-ir-v1248",
+      "transition_id": "oracle-ir-v1249-native-runtime-and-table-integration",
+      "compiler_version": "oracle-ir-v1249",
       "bundle_id": null,
       "candidate_ids": [],
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "Preserve distinct modal face activations during normal card registration on the same pinned catalog."
+      "non_harvest_reason": "Integrate retained native rules owners, exact capability-source verification, and replay-preserving journal writes on the same pinned catalog."
     },
     "forecast_corrections": [
       {
