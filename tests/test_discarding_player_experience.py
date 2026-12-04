@@ -22,6 +22,321 @@ CARD = "Azula, Ruthless Firebender"
 FIXTURE = ROOT / "tests/fixtures/discarding-player-experience-cards.json"
 
 
+class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Signal Scout"
+    TEAM = "Cohort Instructor"
+    LESSON = "Small Breakthrough"
+    BORROW = "Borrowing Study"
+    WEAVER = "Sigil Warden"
+    HUNTER = "Harbor Marksman"
+    PRISM = "Prism Lecturer"
+    EQUAL = "Balanced Demonstration"
+    ANNOUNCED = "Lengthened Demonstration"
+    REMOVE = "Sudden Culling"
+    BLINK = "Passage Through Glare"
+    CAPTAIN = "Veil Captain"
+    SCION = "Tide Envoy"
+    SPAWN = "Cliff Envoy"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        prototype = base["cards"][0]
+
+        def row(number, name, types, cost, text):
+            return {**prototype, "oracle_id": f"00000000-0000-4000-8000-{number:012d}", "name": name,
+                    "type_line": types, "mana_cost": cost, "cmc": 1, "oracle_text": text,
+                    "power": "2" if types.startswith("Creature") else None,
+                    "toughness": "3" if types.startswith("Creature") else None, "keywords": []}
+
+        fixture = directory / "experience-characteristics.json"
+        authored = [
+            row(98811, cls.SOURCE, "Creature — Scout", "{W}",
+                "This creature gets +1/+1 for each experience counter you have."),
+            row(98812, cls.TEAM, "Creature — Advisor", "{W}",
+                "Creatures you control get +1/+0 for each experience counter you have."),
+            row(98813, cls.LESSON, "Instant", "{W}", "You get an experience counter."),
+            row(98814, cls.BORROW, "Instant", "{U}", "Gain control of target creature until end of turn."),
+            row(98815, cls.WEAVER, "Creature — Advisor", "{W}", 'Vigilance\n'
+                '{1}{W}{B}: Create a white and black Shade enchantment creature token. It has '
+                '"This creature\'s power and toughness are each equal to the number of experience counters you have."'),
+            row(98816, cls.HUNTER, "Creature — Scout", "{W}", "Vigilance\n{T}: This creature deals 1 damage to target creature "
+                "you don't control. When that creature dies this turn, you get an experience counter."),
+            row(98817, cls.PRISM, "Creature — Wizard", "{U}", "Vigilance\nWhenever you cast an instant or sorcery spell "
+                "with mana value greater than the number of experience counters you have, you get an experience counter.\n"
+                "Instant and sorcery spells you cast cost {1} less to cast for each experience counter you have."),
+            {**row(98818, cls.EQUAL, "Instant", "{1}{U}", "Draw a card."), "cmc": 2},
+            row(98819, cls.ANNOUNCED, "Instant", "{X}{U}", "Draw a card."),
+            row(98820, cls.REMOVE, "Instant", "{W}", "Destroy target creature."),
+            row(98821, cls.BLINK, "Instant", "{W}", "Exile target creature or enchantment, then return it "
+                "to the battlefield under its owner's control."),
+            row(98822, cls.CAPTAIN, "Creature — Scout", "{W}", "Vigilance\n"
+                "{W}{U}{B}{R}{G}: Creatures you control get +X/+X until end of turn, where X is the number of "
+                "experience counters you have. Scions and Spawns you control gain indestructible and annihilator 1 "
+                "until end of turn."),
+            row(98823, cls.SCION, "Creature — Eldrazi Scion", "{W}", ""),
+            row(98824, cls.SPAWN, "Creature — Eldrazi Spawn", "{W}", ""),
+        ]
+        fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *authored], "rulings": []}), encoding="utf-8")
+        database = directory / "experience-characteristics.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original experience characteristics", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_live_experience_uses_current_controller_and_ordinary_layer_order_with_replay(self):
+        game = self.session(919110)
+        source = self.add(game.engine, self.SOURCE)
+        team = self.add(game.engine, self.TEAM, seat="B")
+        lesson = self.add(game.engine, self.LESSON, zone="hand")
+        borrow = self.add(game.engine, self.BORROW, seat="B", zone="hand")
+        game.state.players["A"].counters["experience"] = 2
+        game.state.players["B"].counters["experience"] = 4
+        game.state.players["B"].mana_pool["U"] = 1
+        self.prepare(game, mana={"W": 1})
+        for card in (source, team, lesson, borrow):
+            self.assert_closed(game, card)
+        self.checkpoint(game)
+
+        def stats(card):
+            return tuple(game.engine._numeric_stat(card.object_id, name) for name in ("power", "toughness"))
+
+        self.assertEqual((4, 5), stats(source), "source experience must apply only the current controller's amount")
+        self.assertEqual((6, 3), stats(team), "the creature team modifier never changes toughness")
+        self.cast(game, "A", lesson)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((5, 6), stats(source))
+        game = self.replay(game, load=True)
+        self.cast(game, "B", borrow, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self.assertEqual((10, 7), stats(source), "both live effects must read the current controller after transfer")
+        self.replay(game, load=True)
+
+    def test_experience_stat_shapes_and_capability_withdrawal_preserve_fail_closed_boundary(self):
+        from _quorune_rules_native import experience_stat_delta
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.semantic_runtime.experience_characteristics import (
+            CAPABILITY, SELF, ExperienceCharacteristicsHandler, experience_static_descriptor,
+        )
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        self.assertEqual((3, 0), experience_stat_delta(3, 1, 0))
+        self.assertEqual((3, 3), experience_stat_delta(3, 1, 1))
+        self.assertIsNone(experience_stat_delta(-1, 1, 1))
+        self.assertIsNone(experience_stat_delta(3, 0, 1))
+        shape = experience_static_descriptor(SELF)
+        handler = ExperienceCharacteristicsHandler()
+        for invalid in ({"schema_version": True}, {"scope": "all_permanents"}, {"counter": "poison"}):
+            with self.assertRaises(SemanticNodeError):
+                handler.validate({**shape, **invalid})
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        row, = [value for value in raw["capabilities"] if value["id"] == CAPABILITY]
+        row.update(status="blocked", blockers=["withdrawn scoped experience proof"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        record = self.db.lookup(self.SOURCE, fuzzy=False)
+        exact = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        missing = compile_oracle_card(record, capability_registry=withdrawn, capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        self.assertNotEqual("exact", missing.status)
+
+    def test_native_experience_modifier_omission_is_killed_by_original_runtime_witness(self):
+        import _quorune_rules_native as native
+
+        with patch.object(native, "experience_stat_delta", return_value=(0, 0)):
+            with self.assertRaisesRegex(AssertionError, "source experience must apply"):
+                self.test_live_experience_uses_current_controller_and_ordinary_layer_order_with_replay()
+
+    def _activate(self, game, source, *, target=None):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (action for action in actions if action["id"].startswith(f"activate:{source.ref}:"))
+        payload = {"action_id": offer["id"], "pay": "auto"}
+        if target is not None:
+            payload["targets"] = [target.ref]
+        self._reject_unchanged(game, "D", payload)
+        result = game.act("pilot:A", payload)
+        self.assertTrue(result.ok, result.summary)
+
+    def _reject_unchanged(self, game, actor, payload):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{actor}", payload)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, name) for name in ("power", "toughness"))
+
+    def test_experience_token_retains_live_definition_after_source_departure_and_controller_change(self):
+        game = self.session(919120)
+        weaver = self.add(game.engine, self.WEAVER)
+        removal = self.add(game.engine, self.REMOVE, zone="hand")
+        borrow = self.add(game.engine, self.BORROW, seat="B", zone="hand")
+        game.state.players["A"].counters["experience"] = 2
+        game.state.players["B"].counters["experience"] = 4
+        game.state.players["B"].mana_pool["U"] = 1
+        self.prepare(game, mana={"W": 2, "B": 1, "C": 1})
+        self.assert_closed(game, weaver)
+        self.checkpoint(game)
+        self._activate(game, weaver)
+        self.assertIsNone(self.resolve(game))
+        token, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
+        self.assertEqual((2, 2), self._stats(game, token), "the token must keep its intrinsic experience definition")
+        self.assertTrue(token.printed_name.startswith("Shade"))
+        self.cast(game, "A", removal, [weaver.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[weaver.object_id].zone)
+        self.cast(game, "B", borrow, [token.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("B", game.state.cards[token.object_id].controller)
+        self.assertEqual((4, 4), self._stats(game, token), "an existing token must read its new controller's experience")
+        self.replay(game, load=True)
+
+    def test_paid_damage_watches_only_the_original_creature_after_source_leaves(self):
+        for reenter in (False, True):
+            self._watched_death_case(reenter)
+
+    def _watched_death_case(self, reenter):
+        game = self.session(919130 + reenter)
+        hunter = self.add(game.engine, self.HUNTER)
+        target = self.add(game.engine, self.SOURCE, seat="B")
+        destroy_source = self.add(game.engine, self.REMOVE, zone="hand", ref="remove-watch-source")
+        destroy_target = self.add(game.engine, self.REMOVE, zone="hand", ref="remove-watch-target")
+        blink = self.add(game.engine, self.BLINK, zone="hand")
+        hunter.acquired_control_turn_count = -1
+        self.prepare(game, mana={"W": 3})
+        self.assert_closed(game, hunter)
+        self.checkpoint(game)
+        self._activate(game, hunter, target=target)
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        self.cast(game, "A", destroy_source, [hunter.ref])
+        self.assertIsNone(self.resolve(game))
+        target_incarnation = game.state.cards[target.object_id].logical_object_id
+        if reenter:
+            self.cast(game, "A", blink, [target.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertNotEqual(target_incarnation, game.state.cards[target.object_id].logical_object_id)
+        self.cast(game, "A", destroy_target, [target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[hunter.object_id].zone)
+        self.assertEqual(0 if reenter else 1, game.state.players["A"].counters.get("experience", 0),
+                         "only the watched incarnation awards its original activator experience")
+        self.assertEqual(0, game.state.players["B"].counters.get("experience", 0))
+        self.replay(game, load=True)
+
+    def test_committed_cast_experience_uses_announced_x_and_generic_only_price(self):
+        game = self.session(919140)
+        prism = self.add(game.engine, self.PRISM)
+        equal = self.add(game.engine, self.EQUAL, zone="hand")
+        larger = self.add(game.engine, self.ANNOUNCED, zone="hand")
+        game.state.players["A"].counters["experience"] = 2
+        self.prepare(game, mana={"U": 2})
+        self.assert_closed(game, prism)
+        self.checkpoint(game)
+        self.cast(game, "A", equal)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.players["A"].counters["experience"], "equal mana value must not qualify")
+        self.assertEqual(1, game.state.players["A"].mana_pool["U"], "the initial generic reduction must preserve one blue")
+        self.priority(game, "A")
+        quote = {"action_id": f"cast:{larger.ref}", "x": 2, "pay": "auto"}
+        self._reject_unchanged(game, "D", quote)
+        result = game.act("pilot:A", quote)
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, game.state.players["A"].counters["experience"], "the actual announced X must count")
+        self.assertEqual(0, game.state.players["A"].mana_pool["U"])
+        self.replay(game, load=True)
+
+    def test_experience_team_grant_binds_ordinary_annihilator_to_the_receivers_defender(self):
+        game = self.session(919151)
+        captain = self.add(game.engine, self.CAPTAIN)
+        scion = self.add(game.engine, self.SCION)
+        spawn = self.add(game.engine, self.SPAWN)
+        opponent = self.add(game.engine, self.SPAWN, seat="B", ref="foreign-spawn")
+        sacrifice = self.add(game.engine, "Generic Bound Plains", seat="B", ref="defender-land")
+        scion.acquired_control_turn_count = -1
+        game.state.players["A"].counters["experience"] = 2
+        self.prepare(game, mana=dict.fromkeys("WUBRG", 1))
+        self.assert_closed(game, captain)
+        self.checkpoint(game)
+        self._activate(game, captain)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for card in (captain, scion, spawn):
+            self.assertEqual((4, 5), self._stats(game, card))
+        self.assertEqual((2, 3), self._stats(game, opponent))
+        self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[scion.object_id]),
+                      "the same Scion snapshot must receive Indestructible and its attack child")
+        self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[spawn.object_id]))
+        self.assertNotIn("indestructible", game.engine._combat_keywords(game.state.cards[opponent.object_id]))
+        self.attack(game, [(scion, "B")])
+        self.assertEqual(1, self.trigger_count(game, scion), "the receiving attacker must own one Annihilator trigger")
+        self.assertEqual(0, self.trigger_count(game, captain))
+        self.assertEqual(0, self.trigger_count(game, spawn))
+        decision = self.resolve(game)
+        self.assertEqual("semantic.choice", decision.kind)
+        self.assertEqual(["B"], list(decision.actors))
+        game = self.replay(game, load=True)
+        payload = {"action_id": "choose", "cards": [sacrifice.ref]}
+        self._reject_unchanged(game, "A", payload)
+        accepted = game.act("pilot:B", payload)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("graveyard", game.state.cards[sacrifice.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_original_experience_replays_kill_each_independent_result_omission(self):
+        import _quorune_rules_native as native
+
+        with patch("quorune.rules.live_modifier_quantities.defining_experience_quantity", return_value=1):
+            with self.assertRaisesRegex(AssertionError, "the token must keep"):
+                self.test_experience_token_retains_live_definition_after_source_departure_and_controller_change()
+        with patch("quorune.rules.experience_target_death.collect_experience_death", return_value=None):
+            with self.assertRaisesRegex(AssertionError, "only the watched incarnation"):
+                self._watched_death_case(False)
+        with patch.object(native, "experience_spell_qualifies", return_value=False):
+            with self.assertRaisesRegex(AssertionError, "the actual announced X"):
+                self.test_committed_cast_experience_uses_announced_x_and_generic_only_price()
+        with patch("quorune.rules.experience_results.current_experience_counters", return_value=0):
+            with self.assertRaisesRegex(AssertionError, "the initial generic reduction"):
+                self.test_committed_cast_experience_uses_announced_x_and_generic_only_price()
+        with patch("quorune.effect_runtime.temporary_ability_bundle._apply_experience_spawn_grant", return_value=[]):
+            with self.assertRaisesRegex(AssertionError, "the same Scion snapshot"):
+                self.test_experience_team_grant_binds_ordinary_annihilator_to_the_receivers_defender()
+
+    def test_experience_cohort_owner_withdrawals_keep_independent_siblings(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.experience_casts import CAPABILITY as EXPERIENCE_CAST_THRESHOLD
+        from quorune.rules.experience_target_death import CAPABILITY as EXPERIENCE_WATCH
+        from quorune.rules.experience_team_attack import CAPABILITY as EXPERIENCE_TEAM
+        from quorune.rules.public_value_costs import EXPERIENCE_CAST_COST_CAPABILITY
+
+        path = ROOT / "quorune" / "rules" / "capability-registry.json"
+        for name, capability in (
+            (self.WEAVER, "quantity_expression.controller_experience"), (self.HUNTER, EXPERIENCE_WATCH),
+            (self.PRISM, EXPERIENCE_CAST_THRESHOLD), (self.PRISM, EXPERIENCE_CAST_COST_CAPABILITY),
+            (self.CAPTAIN, EXPERIENCE_TEAM),
+        ):
+            raw = json.loads(path.read_bytes())
+            row, = [value for value in raw["capabilities"] if value["id"] == capability]
+            row.update(status="blocked", blockers=["scoped experience ability withdrawn"])
+            withdrawn = CapabilityRegistry(raw)
+            withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+            original = self.db.lookup(name, fuzzy=False)
+            narrowed = compile_oracle_card(original, capability_registry=withdrawn, capability_profile="commander_review")
+            self.assertEqual("partial", narrowed.status, narrowed.material_residuals)
+            self.assertTrue(any(node.exact and capability not in node.capability_dependencies
+                                for node in narrowed.faces[0].nodes))
+
+
 class DiscardingPlayerExperienceTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

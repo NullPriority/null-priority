@@ -1374,9 +1374,10 @@ expire_next_cast_copy_triggers = expire_same_turn_spell_cast_triggers
 
 def expire_target_death_return_triggers(host: TriggerProcessingHost) -> None:
     from .delayed_object_model import TARGET_DEATH_RETURN_EVENT
+    from .rules.experience_target_death import EVENT as TARGET_DEATH_EXPERIENCE_EVENT
 
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and trigger.event_kind == TARGET_DEATH_RETURN_EVENT
+        if (trigger.active and trigger.event_kind in {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT}
                 and trigger.expires_turn_sequence < host.state.turn_sequence):
             trigger.active = False
 

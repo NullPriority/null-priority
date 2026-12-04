@@ -60,6 +60,10 @@ def _apply_coupled_temporary_bundle(host, effect, instruction, *, actor):
 def apply_temporary_ability_bundle(host,effect,*,actor,reason):
     instruction={k:v for k,v in effect.items() if k!='_runtime_source'}
     from ..rules.blocked_damage_cast import GRANT_VERSION
+    from ..rules.experience_team_attack import FIELD as EXPERIENCE_SPAWN_GRANT
+
+    if EXPERIENCE_SPAWN_GRANT in instruction:
+        return _apply_experience_spawn_grant(host, effect, instruction, actor=actor, reason=reason)
 
     if instruction.get('schema_version') in {9, GRANT_VERSION}:
         return _apply_coupled_temporary_bundle(host, effect, instruction, actor=actor)
@@ -119,6 +123,36 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
     except (TypeError,ValueError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
     host._log(actor,'permanent.abilities','Temporary ability bundle resolved.',{'object':card.ref,'reason':reason},importance=1,changed_objects=[card.object_id])
     return [card.ref]
+
+
+def _apply_experience_spawn_grant(host, effect, instruction, *, actor, reason):
+    from ..continuous_effect_state import matching_battlefield_objects
+    from ..rules.experience_team_attack import grant_fragment, spawn_attack_query, validate_experience_attack_child
+
+    try:
+        trigger = grant_fragment(instruction, controller=actor)
+        source = resolution_effect_source(host, effect)
+        item = next((candidate for candidate in host.state.stack if candidate.ref == source.stack_ref), None)
+        if item is None or item.controller != actor or item.context.get("currently_resolving") is not True:
+            raise ValueError("Experience spawn grant requires its original resolving activation")
+        parent, child = host.semantics.get(item.semantic_key), host.semantics.get(trigger.semantic_key)
+        validate_experience_attack_child(parent, child, trigger)
+        if not host.semantic_program_is_current_trusted(parent) or not host.semantic_program_is_current_trusted(child):
+            raise ValueError("Experience spawn grant requires its original trusted activation and attack ability")
+        targets = matching_battlefield_objects(host, spawn_attack_query(actor))
+        if targets:
+            create_resolution_continuous_effect(
+                host, source=source, targets=targets, layer=Layer.ABILITY, sublayer="6",
+                operations=(ContinuousOperation("add_ability", "Indestructible"),
+                            ContinuousOperation("add_ability_fragment", instruction["ability_fragments"][0])),
+            )
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    refs = [card.ref for card in targets]
+    if refs:
+        host._log(actor, "permanent.abilities", "The named subtypes gained Indestructible and Annihilator 1.",
+                  {"objects": refs, "reason": reason}, importance=1, changed_objects=[c.object_id for c in targets])
+    return refs
 
 
 def _verify_child_programs(host, fragments, *, grantor_context=None):

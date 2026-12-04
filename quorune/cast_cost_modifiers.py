@@ -158,6 +158,7 @@ class PublicCastCostModifierSpec:
                 "Ordinal cast modifiers require turn-journaled spell types"
             )
 
+
     @property
     def predicate(self) -> ObjectQuerySpec:
         """Compatibility view for the original single-predicate shape."""
@@ -360,6 +361,17 @@ class PublicCastCostModifierV2Spec:
             raise CastCostModifierError(
                 "Ordinal cast modifiers require turn-journaled spell types"
             )
+        if self.multiplier is not None and self.multiplier.get("kind") == "controller_experience_count":
+            from .self_cast_reductions import CastReductionMetric
+
+            CastReductionMetric.from_dict(self.multiplier)
+            if (self.schema_version != 2 or self.affected_controller is not CastCostAffectedController.SOURCE_CONTROLLER
+                    or self.predicates_any != (ObjectQuerySpec(types_any=("instant", "sorcery")),)
+                    or self.mana_adjustment != (("GENERIC", -1),)
+                    or self.minimum_mana_value is not None or self.maximum_mana_value is not None
+                    or self.cast_origin_zones or self.excluded_cast_origin_zones or self.spell_qualification is not None
+                    or self.turn_relation is not CastCostTurnRelation.ANY or self.ordinal is not CastCostOrdinal.ANY):
+                raise CastCostModifierError("Experience pricing reduces only the controller's instant or sorcery spells")
 
     @property
     def generic_adjustment(self) -> int:

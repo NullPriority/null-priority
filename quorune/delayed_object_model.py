@@ -224,6 +224,11 @@ def _validate_sealed_death_instruction(effect, expected, *, compiled):
 
 def validate_delayed_object_instruction(effect,*,compiled=False):
     if not isinstance(effect,Mapping):raise ValueError('Delayed object instruction must be a mapping')
+    from .rules.experience_target_death import uses_experience_death_schedule, validate_experience_schedule
+
+    if uses_experience_death_schedule(effect):
+        validate_experience_schedule(effect, compiled=compiled)
+        return effect
     if uses_source_death_hand_return(effect):
         validate_source_death_hand_return(effect, compiled=compiled)
         return effect

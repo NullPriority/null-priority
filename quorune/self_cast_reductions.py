@@ -56,6 +56,7 @@ class CastReductionMetricKind(str, Enum):
     OPPONENT_HAND_COUNT = "opponent_hand_count"
     OPPONENT_COUNT = "opponent_count"
     OPPONENT_MAXIMUM_ARTIFACT_COUNT = "opponent_maximum_artifact_count"
+    CONTROLLER_EXPERIENCE = "controller_experience_count"
 
 
 class CastReductionTurnFact(str, Enum):
@@ -184,6 +185,13 @@ class CastReductionMetric:
     public_state: FixedPublicStateConditionSpec | None = None
 
     def _validate_extended_shape(self) -> bool:
+        if self.kind is CastReductionMetricKind.CONTROLLER_EXPERIENCE:
+            if (type(self.schema_version) is not int or self.schema_version != 7 or self.queries != ()
+                    or self.minimum is not None or self.maximum is not None or self.require_all is not False
+                    or self.color is not None or self.turn_fact is not None or self.counter_name is not None
+                    or self.aggregate is not None or self.public_state is not None):
+                raise SelfCastReductionError("Experience pricing requires its exact unscaled controller value")
+            return True
         if self.kind is CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT:
             if (type(self.schema_version) is not int or self.schema_version != 6
                     or self.queries != (OPPONENT_ARTIFACT_COUNT_QUERY,)
@@ -488,6 +496,8 @@ class CastReductionMetric:
             raise SelfCastReductionError("Cast-reduction metrics have a closed schema")
         if value.get("schema_version") == 6 and set(value) != extended:
             raise SelfCastReductionError("Maximum opponent count requires its exact versioned fields")
+        if value.get("schema_version") == 7 and set(value) != extended:
+            raise SelfCastReductionError("Experience pricing requires its exact versioned fields")
         if (value.get('schema_version')==3)!=('aggregate' in value):
             raise SelfCastReductionError('Aggregate metric fields must match their version')
         if (value.get('schema_version')==5)!=('public_state' in value):
@@ -533,6 +543,8 @@ class SelfSpellCostReductionTerm:
         object.__setattr__(self, "reduction", _mana_pairs(dict(self.reduction)))
         if not isinstance(self.metric, CastReductionMetric):
             raise SelfCastReductionError("Self-reduction terms require one typed metric")
+        if self.metric.kind is CastReductionMetricKind.CONTROLLER_EXPERIENCE:
+            raise SelfCastReductionError("Experience pricing belongs to the exact public controller modifier")
         if (self.metric.kind is CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT
                 and self.reduction != (("GENERIC", 1),)):
             raise SelfCastReductionError("Maximum opponent artifact count reduces one generic mana per artifact")
@@ -848,6 +860,12 @@ def cast_reduction_multiplier(
         return int(current_creature_attacking_controller(host, seat))
     if metric.kind is CastReductionMetricKind.PUBLIC_COUNTER_TOTAL:
         return public_player_permanent_counter_total(host)
+    if metric.kind is CastReductionMetricKind.CONTROLLER_EXPERIENCE:
+        from .rules.experience_results import current_experience_counters
+
+        if source is None or source.controller != seat or source.zone != "battlefield" or source.phased_out:
+            raise SelfCastReductionError("Experience pricing requires its current controller's battlefield source")
+        return current_experience_counters(host.state, seat)
     if metric.kind is CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT:
         return max(_any_opponent_query_counts(host, seat, metric.queries[0]), default=0)
     if metric.kind in {CastReductionMetricKind.SOURCE_POWER, CastReductionMetricKind.SOURCE_COUNTER_COUNT}:

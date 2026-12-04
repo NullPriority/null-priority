@@ -93,14 +93,20 @@ def _controlled_attachment_activation_result(ability, text, *, public_timing):
     )
 
 
-def _early_activation_result(ability, text, *, public_timing):
+def _early_activation_result(ability, text, *, source_name, public_timing):
     from .owned_graveyard_turn_play import activated_owned_graveyard_turn_play_template
     from .commander_entry_counter_riders import commander_entry_counter_activation
+    from .experience_results import experience_defined_token_activation, experience_watched_death_activation
 
     if graveyard := activated_owned_graveyard_turn_play_template(ability, text, public_timing=public_timing):
         return graveyard
     if commander_counters := commander_entry_counter_activation(ability, text, public_timing=public_timing):
         return commander_counters
+    if experience_token := experience_defined_token_activation(ability, text, public_timing=public_timing):
+        return experience_token
+    if experience_death := experience_watched_death_activation(ability, text, source_name=source_name,
+                                                               public_timing=public_timing):
+        return experience_death
     if public_timing is None and ability.boast:
         from .fixed_library_selection_templates import target_player_private_top_search_template
 
@@ -158,7 +164,7 @@ def _paid_artifact_search_activation_result(ability, text, *, public_timing):
 
 def compile_activation_result(ability, *, source_name, text, compile_fixed, public_timing=None):
     """Choose an owned activation quantity before the ordinary fixed result."""
-    if early := _early_activation_result(ability, text, public_timing=public_timing):
+    if early := _early_activation_result(ability, text, source_name=source_name, public_timing=public_timing):
         return early
     if ability.loyalty_delta is not None and ability.loyalty_delta < 0 and ability.zones == ("battlefield",):
         from ..rules.repeated_apnap_payment import is_plain_loyalty_removal
@@ -457,6 +463,7 @@ def activation_result_dependency_gate(**scope):
     from .bounded_hand_cast_templates import counter_artifact_hand_cast_activation_gate
     from .depleted_pilot_tokens import depleted_pilot_token_gate
     from .commander_entry_counter_riders import commander_entry_counter_activation_gate
+    from .experience_results import experience_watched_death_gate
     from ..rules.linked_entry_vehicle_copy import CAPABILITY as LINKED_VEHICLE_COPY, node_capabilities as vehicle_copy_capabilities, uses_instruction
 
     if any(uses_instruction(effect) for effect in scope["effects"]):
@@ -478,7 +485,8 @@ def activation_result_dependency_gate(**scope):
         return explicit_capabilities_gate(
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
-    for gate in (commander_entry_counter_activation_gate, _additional_loyalty_use_gate, _equipment_unattach_protection_gate,
+    for gate in (commander_entry_counter_activation_gate, experience_watched_death_gate,
+                 _additional_loyalty_use_gate, _equipment_unattach_protection_gate,
                  selected_untap_win_gate, target_artifact_animation_gate,
                  counter_artifact_hand_cast_activation_gate, depleted_pilot_token_gate,
                  _combat_damaged_controller_destruction_gate):

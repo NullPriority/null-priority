@@ -242,8 +242,8 @@ _COMBAT_COUNTER_FIREBENDING = re.compile(
 )
 
 
-def _fixed_firebending_child(*, record, face_id, node_id, line, keyword, span,
-                             capability_registry, capability_profile):
+def _fixed_keyword_attack_child(*, record, face_id, node_id, line, keyword, span,
+                                capability_registry, capability_profile):
     from .granted_keyword_event_nodes import _keyword_inner_node
     from .keyword_event_effect_nodes import fixed_keyword_event_effect_spec
 
@@ -278,7 +278,7 @@ def _temporary_paid_firebending_nodes(*, record, face_id, node_id, line, materia
     abilities, timing = parse_compiled_activation_line(line, card_name=source_name, keywords=record.keywords)
     if len(abilities) != 1 or timing is not None or abilities[0].zones != ("battlefield",):
         return None
-    child = _fixed_firebending_child(
+    child = _fixed_keyword_attack_child(
         record=record, face_id=face_id, node_id=node_id, line=line, keyword=match["keyword"],
         span=span, capability_registry=capability_registry, capability_profile=capability_profile,
     )
@@ -317,7 +317,7 @@ def _combat_firebending_nodes(*, record, face_id, node_id, line, material_line, 
     trigger = fixed_counter_trigger_binding(material_line)
     if trigger is None or trigger.variant != "combat on your turn":
         return None
-    child = _fixed_firebending_child(
+    child = _fixed_keyword_attack_child(
         record=record, face_id=face_id, node_id=node_id, line=line, keyword=match["keyword"],
         span=span, capability_registry=capability_registry, capability_profile=capability_profile,
     )
@@ -368,6 +368,48 @@ def _temporary_firebending_nodes(*, source_name, **kwargs):
     return paid if paid is not None else _combat_firebending_nodes(**kwargs)
 
 
+def _temporary_fixed_attack_keyword_nodes(**scope):
+    return _activated_experience_grant_nodes(**scope) or _temporary_firebending_nodes(**scope)
+
+
+def _activated_experience_grant_nodes(*, record, face_id, node_id, line, material_line, span, source_name,
+                                      capability_registry, capability_profile, residuals):
+    from ..rules.experience_team_attack import (
+        DEPENDENCIES, TEMPLATE, experience_attack_price_is_closed, experience_spawn_grant, experience_team_stat_effect,
+    )
+
+    match = re.fullmatch(
+        r"\{W\}\{U\}\{B\}\{R\}\{G\}: Creatures you control get \+X/\+X until end of turn, "
+        r"where X is the number of experience counters you have\. "
+        r"Scions and Spawns you control gain indestructible and (?P<child>annihilator 1) until end of turn\.",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    abilities, timing = parse_compiled_activation_line(line, card_name=source_name, keywords=record.keywords)
+    if len(abilities) != 1 or timing is not None or abilities[0].zones != ("battlefield",):
+        return None
+    price = activated_ability_cost(abilities[0])
+    if not experience_attack_price_is_closed(price):
+        return None
+    child = _fixed_keyword_attack_child(
+        record=record, face_id=face_id, node_id=node_id, line=line, keyword=match["child"],
+        span=span, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    if child is None:
+        return None
+    inner, fragment = child
+    outer = _temporary_grant_outer_node(
+        node_id=node_id, line=line, span=span, paid=True, template=TEMPLATE, cost=price,
+        effects=(experience_team_stat_effect(), experience_spawn_grant(fragment)), schema=None,
+        mechanics=(TEMPORARY_QUOTED_GRANT_MECHANIC, "cr-611-continuous-effects", "annihilator", "indestructible"),
+        dependencies=tuple(sorted({*DEPENDENCIES, *inner.capability_dependencies,
+                                   *activated_ability_cost_capabilities(abilities[0])})),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    return outer, inner
+
+
 def _temporary_quoted_grant_subject(material_line, source_name):
     match = re.fullmatch(
         r'(?:Until end of turn, (?P<prefix>[^".]+?) gains? '
@@ -408,12 +450,12 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
         span, source_name, printed_card_types, trusted_mechanics, capability_registry,
         capability_profile, residuals, compile_inner, effect_template,
         trigger_effect_template, trigger_node, material_line_for):
-    if firebending := _temporary_firebending_nodes(
+    if attack_keyword := _temporary_fixed_attack_keyword_nodes(
         record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line,
         span=span, source_name=source_name, capability_registry=capability_registry,
         capability_profile=capability_profile, residuals=residuals,
     ):
-        return firebending
+        return attack_keyword
     from ..rules import untap_tap_damage_grant
 
     tap_damage = _UNTAP_AND_TAP_DAMAGE.fullmatch(material_line)

@@ -948,6 +948,16 @@ def _conditional_stack_cascade_template(text, *, source_name):
 
 
 def _permanent_static_runtime_template(text, *, source_name, source_is_class, capability_profile):
+    from .experience_results import experience_static_modifier
+
+    if source_name is not None and not source_is_class:
+        experience = experience_static_modifier(text, source_name=source_name)
+        if experience is not None:
+            return StaticRuntimeTemplate(
+                compiled=experience, kind="static_ability", event="characteristics.evaluate",
+                dependency_reason="The exact experience modifier requires its current-controller layer owner",
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            )
     if re.fullmatch(r"Creature cards in graveyards and libraries can't enter the battlefield\.?", text.strip(), re.I):
         from ..semantic_runtime.entry_admission import (
             ENTRY_ADMISSION_CAPABILITY, ENTRY_ADMISSION_EVENT, creature_card_entry_prohibition_descriptor,
