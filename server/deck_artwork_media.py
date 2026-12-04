@@ -4,6 +4,7 @@ import base64
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,9 @@ from quorune.carddb import PrintedCardFace
 
 
 MAX_ARTWORK_BYTES = 5 * 1024 * 1024
+PRINT_CARD_MM = (63, 88)
+PRINT_PIXELS_PER_MM = 24
+PRINT_TRIM_PROMPT = "Use 63 × 88 mm print trim (1512 × 2112 pixels at 609.6 ppi). "
 _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
@@ -242,18 +246,51 @@ def _transcript_matches(lines: tuple[str, ...], face: PrintedCardFace, title: st
     return _rules_match(" ".join(rest), face.rules)
 
 
+def fit_generated_portrait(raw: bytes) -> bytes:
+    """Fit a generated portrait to Magic trim without clipping any printed fields."""
+    from PIL import Image, ImageOps
+
+    png = clean_artwork_png(raw)
+    width, height = struct.unpack_from(">II", png, 16)
+    if not 63 * height <= 100 * width <= 80 * height:
+        raise ValueError("Generate a portrait card before fitting to 63 × 88 mm print trim.")
+    with Image.open(BytesIO(png)) as image:
+        if image.mode == "RGBA":
+            opaque = Image.new("RGB", image.size, "#111827")
+            opaque.paste(image, mask=image.getchannel("A"))
+        else:
+            opaque = image
+        # The print size stays fixed when dense PNG artwork needs fewer pixels.
+        for density in (PRINT_PIXELS_PER_MM, 20, 16, 12):
+            size = (PRINT_CARD_MM[0] * density, PRINT_CARD_MM[1] * density)
+            fitted = ImageOps.pad(opaque, size, method=Image.Resampling.LANCZOS, color="#111827")
+            output = BytesIO()
+            dpi = density * 25.4
+            fitted.save(output, format="PNG", dpi=(dpi, dpi), optimize=True)
+            if output.tell() <= MAX_ARTWORK_BYTES:
+                return output.getvalue()
+    raise ValueError("The fitted print PNG exceeds 5 MiB.")
+
+
+def portrait_size(png: bytes) -> tuple[int, int]:
+    """Check the dimensions of a cleaned, complete card PNG."""
+    width, height = struct.unpack_from(">II", png, 16)
+    legacy_trim = width * 7 == height * 5
+    # Allow rounding to the nearest pixel when scaling the 63 × 88 mm print size.
+    card_width, card_height = PRINT_CARD_MM
+    print_trim = 2 * abs(width * card_height - height * card_width) <= card_height
+    if not (legacy_trim or print_trim):
+        raise ValueError("Choose a complete portrait PNG sized to 63:88 print trim or 5:7.")
+    return width, height
+
+
 def verify_portrait(png: bytes, face: PrintedCardFace, reader: PortraitReader, display_name: str | None = None, *,
                     review_isolated_mana: bool = False, overart_rows: tuple[float, float] | None = None,
                     overart_subtitle: tuple[float, float] | None = None,
                     overart_title_columns: tuple[float, float] | None = None,
                     overart_rules_top: float | None = None) -> None:
     """Read title, subtitle, type, rules and stats in order from the exact portrait."""
-    width, height = struct.unpack_from(">II", png, 16)
-    legacy_trim = width * 7 == height * 5
-    # Allow rounding to the nearest pixel when scaling the 63:88 print size.
-    print_trim = 2 * abs(width * 88 - height * 63) <= 88
-    if not (legacy_trim or print_trim):
-        raise ValueError("Choose a complete portrait PNG sized to 63:88 print trim or 5:7.")
+    width, height = portrait_size(png)
     observed = reader(png)
     if observed.png_sha256 != sha256(png).hexdigest() or observed.dimensions != (width, height):
         raise PortraitVerificationUnavailable("The text check did not match these image bytes.")
@@ -305,7 +342,7 @@ def portrait_prompt(
             "above any stats, and a compact right-aligned stat line. "
         )
     return (
-        "Draw one complete portrait fantasy card at 63:88 print trim or 5:7, with a distinct frame, illustration, readable title and rules box "
+        "Draw one complete portrait fantasy card at 63 × 88 mm print trim, with a distinct frame, illustration, readable title and rules box "
         "and unobstructed room for stats. Keep the full card visible, including the outer trim. Use the fields below exactly and in reading "
         "order. " + cost_layout + title_rule + type_format + "Preserve every word and punctuation mark. Use the inline mana and action glyphs indicated "
         "in braces. Omit any optional line with an empty value. Do not add branding, a footer, or other text.\n"

@@ -11,7 +11,7 @@ from typing import Annotated, Callable, Literal, Protocol
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import Field, StringConstraints, ValidationError
+from pydantic import Field, StringConstraints, TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from quorune.carddb import CardDatabase, CardRecord, PrintedCardFace
@@ -25,8 +25,10 @@ from .deck_artwork import (
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT, BatchFace, DeckArtworkBatches, batch_faces
 from .deck_artwork_direction_routes import register_artwork_direction_routes
 from .deck_artwork_media import (
-    DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PortraitReader, PortraitVerificationUnavailable, checked_display_name,
-    clean_artwork_png, portrait_face_digest, portrait_prompt, portrait_rules_symbols, verify_portrait, windows_portrait_reader,
+    DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader,
+    PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
+    portrait_face_digest, portrait_prompt, portrait_rules_symbols, portrait_size, verify_portrait,
+    windows_portrait_reader,
 )
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
@@ -93,6 +95,33 @@ class FaceRequest(RevisionCheck):
     display_name: str | None = Field(default=None, max_length=DISPLAY_NAME_LIMIT)
 
 
+ReviewedPortraitKey = tuple[str, str, str, int, str, str, str | None]
+
+
+class ReviewedPortraitProof(StrictModel):
+    deck: _ID
+    deck_revision: _DECK_REVISION
+    oracle: _ORACLE
+    face: int = Field(strict=True, ge=0, le=15)
+    face_digest: _DECK_REVISION
+    image_sha256: _DECK_REVISION
+    display_name: str | None = Field(max_length=DISPLAY_NAME_LIMIT)
+
+    def key(self) -> ReviewedPortraitKey:
+        return (self.deck, self.deck_revision, self.oracle, self.face,
+                self.face_digest, self.image_sha256, self.display_name)
+
+
+def load_reviewed_portrait_proofs(path: Path) -> frozenset[ReviewedPortraitKey]:
+    """Load an operator-reviewed allowlist of exact finished card images."""
+    with path.open("rb") as source:
+        payload = source.read(512 * 1024 + 1)
+    if len(payload) > 512 * 1024:
+        raise ValueError("The reviewed artwork manifest exceeds 512 KiB.")
+    records = TypeAdapter(list[ReviewedPortraitProof]).validate_json(payload)
+    return frozenset(record.key() for record in records)
+
+
 class OverartProofRows(StrictModel):
     title_top: float = Field(ge=.5, le=11)
     title_left: float = Field(default=5.5, ge=0, le=98)
@@ -154,8 +183,8 @@ def _overart_blank_prompt(source: str, feedback: str, extend_beyond_trim: bool, 
             "area must be illustrated extension, with no duplicate border, paper, black matte, or mockup. "
         )
     return (
-        "Create one straight-on, edge-to-edge portrait card blank at 63:88 print trim or 5:7. The attached source is the edit target. "
-        + instructions[source] + " The selected picture is the authority for the character. Keep its visible pose, "
+        "Create one straight-on, edge-to-edge portrait card blank. The attached source is the edit target. "
+        + PRINT_TRIM_PROMPT + instructions[source] + " The selected picture is the authority for the character. Keep its visible pose, "
         "anatomy, proportions, silhouette landmarks, ink, materials and palette. It should remain recognizable side by "
         "side with the original. Extend a clipped form only from its actual edge, following the existing centerline, "
         "perspective, taper and surface seams. Continue the scenery where the missing anatomy is ambiguous. "
@@ -487,8 +516,8 @@ def _register_generation_routes(
                 assert generate_portrait is not None and read_portrait is not None
                 prompt = (
                     "Use the native image generation tool to return exactly one finished card PNG. "
-                    "Use 63:88 print trim (for example 1512 by 2112 pixels) or a 5:7 portrait canvas. "
-                    "Use a flat, straight-on view, high text contrast, and no background outside the frame. "
+                    + PRINT_TRIM_PROMPT
+                    + "Use a flat, straight-on view, high text contrast, and no background outside the frame. "
                     "Keep all the text inside the frame, with the type, punctuation, numbers, and mana symbols readable. "
                     "Style direction can guide the art, frame, and type treatment. The printed fields below are fixed.\n\n"
                     + portrait_prompt(printed, theme, name)
@@ -497,9 +526,10 @@ def _register_generation_routes(
                     prompt += "\nReference or franchise direction: " + reference
                 if subject:
                     prompt += "\nArt subject only: " + subject
-                png = clean_artwork_png(generate_portrait(prompt=prompt))
+                rendered = generate_portrait(prompt=prompt)
                 authorize()
                 failure = "text_check_failed"
+                png = fit_generated_portrait(rendered)
                 verify_portrait(png, printed, read_portrait, name)
             else:
                 kwargs = {"theme": theme, "subject": subject}
@@ -730,8 +760,9 @@ def _register_feedback_routes(
                         "The attached PNG is the sole edit target. Preserve the supplied illustration and all "
                         "visual choices outside the requested changes. If the input is an illustration, build "
                         "a distinct complete card around it. Keep the visual subject central and use intentional "
-                        "foreground overlap without obscuring the lettering. Use 63:88 print trim or a straight-on 5:7 "
-                        "finished card with clean edges and high title and rules contrast. Use artwork the owner "
+                        "foreground overlap without obscuring the lettering. "
+                        + PRINT_TRIM_PROMPT
+                        + "Use clean edges and high title and rules contrast. Use artwork the owner "
                         "has permission to adapt.\n\nRequested visual edit: " + feedback + "\n\n"
                         + portrait_prompt(
                             printed, theme, name, allow_bracketed_type=True,
@@ -742,6 +773,7 @@ def _register_feedback_routes(
                     draft = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
                     authorize()
                     failure = "text_check_failed"
+                    draft = fit_generated_portrait(draft)
                     verify_portrait(draft, printed, read_portrait, name)
                     png, draft = draft, None
                 else:
@@ -792,7 +824,7 @@ def _register_publication_routes(
 
 def _register_candidate_routes(
     router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
-    *, read_portrait: PortraitReader | None,
+    *, read_portrait: PortraitReader | None, reviewed_portraits: frozenset[ReviewedPortraitKey],
 ) -> None:
     write = [Depends(_csrf)]
 
@@ -820,27 +852,34 @@ def _register_candidate_routes(
                 if body.kind != FULL_CARD_KIND or not blank.overart_blank or (blank.oracle, blank.face) != (body.oracle, body.face):
                     raise ArtworkConflict("Apply lettering to the blank for this exact MTG face.")
             try:
-                png = clean_artwork_png(base64.b64decode(body.png, validate=True))
+                raw_png = base64.b64decode(body.png, validate=True)
+                png = clean_artwork_png(raw_png)
             except (ValueError, binascii.Error) as exc:
                 raise HTTPException(422, "The artwork upload must be a supported PNG.") from exc
             fields = _face_fields(owned.cards, body.oracle, body.face)
             name = _display_name(body.display_name, fields)
             if body.kind == FULL_CARD_KIND:
-                if read_portrait is None:
-                    raise HTTPException(503, "Full-card text verification is unavailable on this server.")
+                printed = PrintedCardFace.from_view(fields)
+                proof = (owned.key.deck_id, owned.key.digest, body.oracle, body.face,
+                         portrait_face_digest(body.oracle, printed), sha256(raw_png).hexdigest(), name)
                 try:
                     rows = body.lettering_rows
                     if rows and rows.title_right - rows.title_left < 1:
                         raise ValueError("Choose a valid title area before importing for text review.")
                     if rows and rows.rules_top is not None and not rows.type_top < rows.rules_top <= rows.type_top + 5:
                         raise ValueError("Place the rules below the type line before importing for text review.")
-                    verify_portrait(png, PrintedCardFace.from_view(fields), read_portrait, name,
-                                    review_isolated_mana=body.lettered_from is not None,
-                                    overart_rows=(rows.title_top, rows.type_top) if rows else None,
-                                    overart_title_columns=(rows.title_left, rows.title_right) if rows else None,
-                                    overart_rules_top=rows.rules_top if rows else None,
-                                    overart_subtitle=(rows.subtitle_left, rows.subtitle_center)
-                                    if rows and rows.subtitle_center is not None else None)
+                    if proof in reviewed_portraits:
+                        portrait_size(png)
+                    elif read_portrait is None:
+                        raise HTTPException(503, "Full-card text verification is unavailable on this server.")
+                    else:
+                        verify_portrait(png, printed, read_portrait, name,
+                                        review_isolated_mana=body.lettered_from is not None,
+                                        overart_rows=(rows.title_top, rows.type_top) if rows else None,
+                                        overart_title_columns=(rows.title_left, rows.title_right) if rows else None,
+                                        overart_rules_top=rows.rules_top if rows else None,
+                                        overart_subtitle=(rows.subtitle_left, rows.subtitle_center)
+                                        if rows and rows.subtitle_center is not None else None)
                 except PortraitVerificationUnavailable as exc:
                     raise HTTPException(503, str(exc)) from exc
                 except ValueError as exc:
@@ -884,10 +923,12 @@ def register_deck_artwork_routes(
     app: FastAPI, storage: Path, *, provider: ArtworkProvider | None = None,
     codex_pairing: CodexArtworkPairing | None = None,
     batch_request_limit: int = DEFAULT_BATCH_REQUEST_LIMIT,
+    reviewed_portraits: frozenset[ReviewedPortraitKey] = frozenset(),
 ) -> None:
     store = ArtworkStore(storage)
     batches = DeckArtworkBatches(store, request_limit=batch_request_limit)
     read_portrait = windows_portrait_reader()
+    reviewed_decks = {(proof[0], proof[1]) for proof in reviewed_portraits}
     generate_portrait = getattr(provider, "generate_full_card", None)
     edit_portrait = getattr(provider, "edit_full_card", None)
     router = APIRouter(prefix="/api/v1/me/decks/{deck_id}/artwork")
@@ -920,7 +961,7 @@ def register_deck_artwork_routes(
         data = store.read(owned.key)
         workspace = {
             **data, "cards": owned.face_choices(), "generation_available": provider is not None,
-            "full_card_verification_available": read_portrait is not None,
+            "full_card_verification_available": read_portrait is not None or (owned.key.deck_id, owned.key.digest) in reviewed_decks,
             "full_card_generation_available": read_portrait is not None and generate_portrait is not None,
             "publication": artwork_publication_status(runtime.store, owned.key),
         }
@@ -951,7 +992,7 @@ def register_deck_artwork_routes(
         store.theme(owned.key, _theme_brief(body.theme), reference=body.reference)
         return _private({"ok": True})
 
-    _register_candidate_routes(router, store, owned_deck, read_portrait=read_portrait)
+    _register_candidate_routes(router, store, owned_deck, read_portrait=read_portrait, reviewed_portraits=reviewed_portraits)
     _register_generation_routes(
         router, store, owned_deck, provider=provider, codex_pairing=codex_pairing,
         read_portrait=read_portrait, generate_portrait=generate_portrait,

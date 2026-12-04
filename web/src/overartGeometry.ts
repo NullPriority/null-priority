@@ -1,3 +1,5 @@
+import { cardHeightMm, cardWidthMm, portraitPlacement } from "./printPortrait";
+
 export type OverartLetteringLayout = {
   titleLeft: number;
   titleCenterY: number;
@@ -24,11 +26,11 @@ export const overartTrimInset = 100 * (1 - 1 / 1.1) / 2;
 export function overartTrim(width: number, height: number, inset: number) {
   if (!(inset >= 0 && inset <= 8)) throw new Error("Set the trim inset between 0% and 8% of the expanded canvas.");
   if (inset === 0) return { left: 0, top: 0, width, height };
-  const nominal = Math.sqrt(width * height / 35) * (1 - inset / 50);
-  const unit = Math.floor(Math.min(Math.round(nominal), width / 5, height / 7));
-  return {
-    left: Math.floor((width - 5 * unit) / 2), top: Math.floor((height - 7 * unit) / 2), width: 5 * unit, height: 7 * unit,
-  };
+  const nominal = Math.sqrt(width * height / (cardWidthMm * cardHeightMm)) * (1 - inset / 50);
+  const scale = Math.min(nominal, width / cardWidthMm, height / cardHeightMm);
+  const trimWidth = cardWidthMm * scale;
+  const trimHeight = cardHeightMm * scale;
+  return { left: (width - trimWidth) / 2, top: (height - trimHeight) / 2, width: trimWidth, height: trimHeight };
 }
 
 function clamp(value: number, minimum: number, maximum: number) {
@@ -44,12 +46,13 @@ export async function suggestOverartLettering(src: string, defaultRow: number, i
   image.src = src;
   await image.decode();
   const canvas = document.createElement("canvas");
-  const w = canvas.width = 280;
-  const h = canvas.height = 392;
+  const w = canvas.width = cardWidthMm * 4;
+  const h = canvas.height = cardHeightMm * 4;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("This browser could not inspect the blank.");
   const trim = overartTrim(image.naturalWidth, image.naturalHeight, inset);
-  ctx.drawImage(image, trim.left, trim.top, trim.width, trim.height, 0, 0, w, h);
+  const view = portraitPlacement(trim.width, trim.height, w, h);
+  ctx.drawImage(image, trim.left, trim.top, trim.width, trim.height, view.left, view.top, view.width, view.height);
   const pixels = ctx.getImageData(0, 0, w, h).data;
   const offset = (x: number, y: number) => (y * w + x) * 4;
   const luminance = (i: number) => .23 * pixels[i] + .65 * pixels[i + 1] + .12 * pixels[i + 2];

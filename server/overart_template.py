@@ -4,6 +4,8 @@ from functools import lru_cache
 import struct
 import zlib
 
+from .deck_artwork_media import PRINT_CARD_MM
+
 
 def _chunk(name: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
@@ -11,12 +13,14 @@ def _chunk(name: bytes, data: bytes) -> bytes:
 
 @lru_cache(maxsize=1)
 def amber_overart_template() -> bytes:
-    width, height = 500, 700
+    width, height = (millimeters * 8 for millimeters in PRINT_CARD_MM)
     rows = bytearray()
-    for y in range(height):
+    for row in range(height):
+        y = row * 700 // height
         rows.append(0)
-        for x in range(width):
-            edge = min(x, width - 1 - x, y, height - 1 - y)
+        for column in range(width):
+            x = column * 500 // width
+            edge = min(x, 499 - x, y, 699 - y)
             tone = (x * 11 + y * 17) % 13 - 6
             color = (169 + tone, 88 + tone, 43 + tone)
             if edge < 5:

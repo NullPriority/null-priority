@@ -20,10 +20,11 @@ export type ArtworkFace = {
   crop?: ArtworkCrop;
 };
 
-export function ArtworkCardFace({ face, src, frameSpec, onLoad, onError }: {
+export function ArtworkCardFace({ face, src, frameSpec, loading, onLoad, onError }: {
   face: ArtworkFace;
   src: string;
   frameSpec?: ArtworkFrameSpec;
+  loading?: "eager" | "lazy";
   onLoad?: () => void;
   onError?: () => void;
 }) {
@@ -56,7 +57,7 @@ export function ArtworkCardFace({ face, src, frameSpec, onLoad, onError }: {
   if (face.artwork_kind === "full_card") {
     return <div className="artwork-card-face" data-kind="full_card" data-testid="artwork-card-face">
       <img className="artwork-card-portrait" src={src} alt={"Complete card for " + (face.display_name ? face.display_name + " (" + face.name + ")" : face.name)}
-        draggable={false} onLoad={onLoad} onError={onError} />
+        draggable={false} loading={loading} decoding="async" onLoad={onLoad} onError={onError} />
     </div>;
   }
 
@@ -70,7 +71,7 @@ export function ArtworkCardFace({ face, src, frameSpec, onLoad, onError }: {
     "--frame-inlay": frameSpec.inlay, "--frame-paper": frameSpec.paper,
   } as CSSProperties : undefined;
   const sceneImage = <img className="artwork-card-scene-image" src={src} alt={"Alternate artwork for " + face.name}
-    draggable={false} style={artworkCropStyle(face.crop)} onLoad={onLoad} onError={onError} />;
+    draggable={false} loading={loading} decoding="async" style={artworkCropStyle(face.crop)} onLoad={onLoad} onError={onError} />;
   return <div className="artwork-card-face" ref={frame} data-color={color} data-named={named || undefined}
     data-frame-template={frameSpec?.template} data-rules-treatment={frameSpec?.rules} style={frameColors} data-testid="artwork-card-face">
     <div className="artwork-card-frame">

@@ -52,7 +52,9 @@ type Preview = Face & {
 type PreviewRequest = Face & {
   name: string | undefined; candidate?: string; selectedRevision?: string; signal?: AbortSignal;
 };
-export type DeckArtworkRow = { oracle: string; name: string; selectedRevisionName?: string; approved: boolean };
+export type DeckArtworkRow = {
+  oracle: string; name: string; selectedRevisionName?: string; selectedImagePath?: string; approved: boolean;
+};
 export type DeckArtworkRows = {
   deckId: string; cards: DeckArtworkRow[];
   selection?: ArtworkCarrySelection & { name: string };
@@ -117,13 +119,18 @@ function artworkPath(deckId: string): string {
 
 function rowArtwork(deckId: string, data: ArtworkWorkspace): DeckArtworkRows {
   const selected = data.revisions.find((row) => row.id === data.selected_revision);
-  const selectedCards = new Set(selected?.faces.map((row) => row.oracle));
+  const selectedFaces = new Map<string, number>();
+  for (const { oracle, face } of selected?.faces ?? []) {
+    selectedFaces.set(oracle, Math.min(face, selectedFaces.get(oracle) ?? face));
+  }
   const approvedCards = new Set(data.candidates.filter((row) => row.approved && row.status === "ready").map((row) => row.oracle));
   return {
     deckId,
     cards: data.cards.map(({ oracle, name }) => ({
       oracle, name, approved: approvedCards.has(oracle),
-      selectedRevisionName: selectedCards.has(oracle) ? selected?.name : undefined,
+      selectedRevisionName: selectedFaces.has(oracle) ? selected?.name : undefined,
+      selectedImagePath: selected && selectedFaces.has(oracle)
+        ? artworkPath(deckId) + selectedImage(selected.id, oracle, selectedFaces.get(oracle)!) : undefined,
     })),
     selection: selected ? { deck_revision: data.deck_revision, artwork_revision: selected.id, name: selected.name } : undefined,
   };
@@ -208,7 +215,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const [oracle, setOracle] = useState("");
   const [face, setFace] = useState(0);
   const [file, setFile] = useState<File>();
-  const [fitImportToTrim, setFitImportToTrim] = useState(false);
+  const [fitImportToTrim, setFitImportToTrim] = useState(true);
   const [chosenKind, setKind] = useState<ArtworkInput>();
   const input = chosenKind ?? (data?.full_card_generation_available ? "full_card" : "illustration");
   const overartImport = input === "yugioh_overart";
@@ -1081,7 +1088,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           </>}
         </>}
         {kind === "full_card" && <>
-          <p>{data.full_card_generation_available ? "Generate or import a complete card at 63:88 print trim or 5:7." : "Import a complete PNG at 63:88 print trim or 5:7."} The server checks its text locally before review.</p>
+          <p>{data.full_card_generation_available ? "Generate or import a complete card at 63 × 88 mm." : "Import a complete PNG at 63 × 88 mm."} The server validates the lettering before review.</p>
           <div className="deck-artwork-actions">
             <button type="button" className="secondary-button" disabled={busy || !card} onClick={preparePrompt}>
               Prepare image prompt
@@ -1100,7 +1107,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         {kind === "full_card" && <label className="deck-artwork-check">
           <input type="checkbox" checked={fitImportToTrim} disabled={busy}
             onChange={event => setFitImportToTrim(event.target.checked)} />
-          Fit PNG to 5:7 with outside margins
+          Fit PNG to 63 × 88 mm with outside margins when needed
         </label>}
         {!overartImport && formatCanGenerate && generationAvailable && <label>Art direction
           <input value={subject} maxLength={400} onChange={(event) => setSubject(event.target.value)} />

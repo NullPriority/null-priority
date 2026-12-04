@@ -83,7 +83,7 @@ from .lobby_lifecycle import APPROVAL_REQUIRED
 from .room_deck_routes import register_room_deck_routes
 from .room_presence import initialize_room_presence, maintain_lobby_leases, register_room_presence_routes
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT
-from .deck_artwork_routes import CodexArtworkPairing, register_deck_artwork_routes
+from .deck_artwork_routes import CodexArtworkPairing, load_reviewed_portrait_proofs, register_deck_artwork_routes
 from .match_artwork_routes import register_match_artwork_routes
 from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSettings
 from .practice import practice_game_view
@@ -164,6 +164,7 @@ class ServerSettings:
     codex_pilots: CodexLobbySettings | None = None
     system_account_operator: str | None = field(default=None, repr=False)
     artwork_batch_request_limit: int = DEFAULT_BATCH_REQUEST_LIMIT
+    artwork_reviewed_portraits: Path | None = None
     admin_guest_id: str | None = field(default=None, repr=False)
     resident_command_games: tuple[str, ...] = ()
     resident_priority_preparations: Mapping[str, bytes] = field(default_factory=dict, repr=False)
@@ -229,6 +230,8 @@ class ServerSettings:
                 if game_id.strip()
             ),
             artwork_batch_request_limit=int(os.environ.get("QUORUNE_ARTWORK_BATCH_REQUEST_LIMIT", str(DEFAULT_BATCH_REQUEST_LIMIT))),
+            artwork_reviewed_portraits=_local_file_setting(os.environ, "QUORUNE_REVIEWED_PORTRAIT_PROOFS")
+            if os.environ.get("QUORUNE_REVIEWED_PORTRAIT_PROOFS") else None,
         )
 
 
@@ -241,8 +244,9 @@ def _register_artwork_routes(app: FastAPI, settings: ServerSettings) -> None:
         provider = CodexArtworkProvider(codex_settings)
     elif settings.artwork_openai is not None:
         provider = OpenAIArtworkProvider(settings.artwork_openai)
+    reviewed = load_reviewed_portrait_proofs(settings.artwork_reviewed_portraits) if settings.artwork_reviewed_portraits else frozenset()
     register_deck_artwork_routes(app, storage, provider=provider, codex_pairing=pairing,
-                                 batch_request_limit=settings.artwork_batch_request_limit)
+                                 batch_request_limit=settings.artwork_batch_request_limit, reviewed_portraits=reviewed)
     register_match_artwork_routes(app, storage)
 
 

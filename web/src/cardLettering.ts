@@ -4,6 +4,7 @@ import { manaOutlineFromArtwork, roundGoldBevel } from "./overartFinish";
 import { overartTrim, type OverartLetteringLayout } from "./overartGeometry";
 import { drawOriginalPicture, type PicturePlacement } from "./overartSourcePicture";
 import { extractPrintedGoldTitle, type TitleBounds } from "./printedTitle";
+import { portraitCanvasSize, portraitPlacement, printPngDataUrl } from "./printPortrait";
 import { drawSubtitleInk } from "./subtitleInk";
 
 type Layer = { label: string; png: string };
@@ -295,8 +296,10 @@ export async function composeTransparentCard(backingFile: File, foregroundFile: 
     underprintFile ? decodeFile(underprintFile) : undefined,
   ]);
   const fullWidth = backing.naturalWidth, fullHeight = backing.naturalHeight;
-  const { left, top, width: w, height: h } = overartTrim(fullWidth, fullHeight, inset);
-  if (w < 250 || h < 350 || fullWidth > 4096 || fullHeight > 4096 || fullWidth * fullHeight > 8_000_000) {
+  const trim = overartTrim(fullWidth, fullHeight, inset);
+  const { width: w, height: h, pixelsPerMillimetre } = portraitCanvasSize(trim.width, trim.height);
+  if (trim.width < 250 || trim.height < 350 || fullWidth > 4096 || fullHeight > 4096 ||
+      w > 4096 || h > 4096 || Math.max(fullWidth * fullHeight, w * h) > 8_000_000) {
     throw new Error("Choose a portrait backing from 250 × 350 pixels through the artwork size limit.");
   }
   if (foreground && (foreground.naturalWidth !== fullWidth || foreground.naturalHeight !== fullHeight)) {
@@ -306,24 +309,42 @@ export async function composeTransparentCard(backingFile: File, foregroundFile: 
     throw new Error("The rules underprint PNG must match the Overframe backing dimensions.");
   }
   const result = drawing(w, h);
-  const expanded = inset ? drawing(fullWidth, fullHeight).ctx : undefined;
-  expanded?.drawImage(backing, 0, 0);
+  const view = portraitPlacement(trim.width, trim.height, w, h);
+  const expandedWidth = Math.round(fullWidth * view.width / trim.width);
+  const expandedHeight = Math.round(fullHeight * view.height / trim.height);
+  if (inset && (expandedWidth > 4096 || expandedHeight > 4096 || expandedWidth * expandedHeight > 8_000_000)) {
+    throw new Error("The expanded artwork exceeds the artwork size limit.");
+  }
+  const expanded = inset ? drawing(expandedWidth, expandedHeight).ctx : undefined;
+  expanded?.drawImage(backing, 0, 0, expandedWidth, expandedHeight);
+  const drawTrim = (ctx: CanvasRenderingContext2D, image: HTMLImageElement) => ctx.drawImage(
+    image, trim.left, trim.top, trim.width, trim.height, view.left, view.top, view.width, view.height,
+  );
+  const drawExpanded = (layer: HTMLCanvasElement) => expanded?.drawImage(
+    layer, view.left, view.top, view.width, view.height,
+    trim.left * expandedWidth / fullWidth, trim.top * expandedHeight / fullHeight,
+    trim.width * expandedWidth / fullWidth, trim.height * expandedHeight / fullHeight,
+  );
   const layers: Layer[] = [];
   const push = (label: string, layer: HTMLCanvasElement, lettering = true) => {
     const png = layer.toDataURL("image/png");
     layers.push({ label, png });
     result.ctx.drawImage(layer, 0, 0);
-    if (lettering) expanded?.drawImage(layer, left, top);
+    if (lettering) drawExpanded(layer);
   };
   const art = drawing(w, h);
-  art.ctx.drawImage(backing, left, top, w, h, 0, 0, w, h);
+  if (view.width < w || view.height < h) {
+    art.ctx.fillStyle = "#111827";
+    art.ctx.fillRect(0, 0, w, h);
+  }
+  drawTrim(art.ctx, backing);
   const stat = face.power != null && face.toughness != null ? face.power + "/" + face.toughness
     : face.loyalty ?? face.defense;
   const sourceDivider = overartLayout?.sourceDivider;
   let redrawnDivider = false;
   if (stat && sourceDivider !== undefined && Math.abs(sourceDivider / 100 - statsDivider) > .004) {
     redrawnDivider = erasePrintedDivider(art.ctx, sourceDivider / 100, rulesLeft, rulesRight);
-    if (redrawnDivider) expanded?.drawImage(art.canvas, left, top);
+    if (redrawnDivider) drawExpanded(art.canvas);
     else statsDivider = sourceDivider / 100;
   }
   push("Artwork backing", art.canvas, false);
@@ -334,9 +355,9 @@ export async function composeTransparentCard(backingFile: File, foregroundFile: 
   }
   if (foreground) {
     const artFront = drawing(w, h);
-    artFront.ctx.drawImage(foreground, left, top, w, h, 0, 0, w, h);
+    drawTrim(artFront.ctx, foreground);
     push("Foreground artwork", artFront.canvas, false);
-    expanded?.drawImage(foreground, 0, 0);
+    expanded?.drawImage(foreground, 0, 0, expandedWidth, expandedHeight);
   }
   if (underprint) {
     const x = rulesLeft * w;
@@ -347,7 +368,7 @@ export async function composeTransparentCard(backingFile: File, foregroundFile: 
     subject.ctx.beginPath();
     subject.ctx.roundRect(x, y, width, height, .008 * w);
     subject.ctx.clip();
-    subject.ctx.drawImage(underprint, left, top, w, h, 0, 0, w, h);
+    drawTrim(subject.ctx, underprint);
     push("Rules underprint", subject.canvas);
     const paper = drawing(w, h);
     paper.ctx.beginPath();
@@ -451,5 +472,6 @@ export async function composeTransparentCard(backingFile: File, foregroundFile: 
     title_top: 100 * titleBounds.top / h, title_left: 100 * titleBounds.left / w, title_right: 100 * titleBounds.right / w,
     type_top: 100 * typeTop, subtitle_left: 100 * subtitleLeft / w, subtitle_center: rowPercent, rules_top: 100 * rulesTop / h,
   };
-  return { image: result.canvas.toDataURL("image/png"), expandedImage: expanded?.canvas.toDataURL("image/png"), layers, proof };
+  const image = await printPngDataUrl(result.canvas, pixelsPerMillimetre);
+  return { image, expandedImage: expanded?.canvas.toDataURL("image/png"), layers, proof };
 }

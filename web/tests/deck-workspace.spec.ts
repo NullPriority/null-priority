@@ -892,7 +892,7 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => frame.evaluate((element) => {
       const box = element.getBoundingClientRect();
-      return Math.abs(box.width / box.height - 5 / 7);
+      return Math.abs(box.width / box.height - 63 / 88);
     })).toBeLessThan(.001);
     await expect.poll(() => frame.getByTestId("artwork-card-rules").evaluate((text) =>
       text.scrollHeight - text.clientHeight)).toBeLessThanOrEqual(1);

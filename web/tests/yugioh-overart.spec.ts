@@ -252,7 +252,7 @@ test("extends the selected Yu-Gi-Oh! source and applies the pinned MTG face", as
   if (!extendedFile) await expect(panel.getByRole("link", { name: "Original picture PNG", exact: true })).toBeVisible();
   const trimmedPng = Buffer.from((await composite.getAttribute("src"))!.split(",")[1], "base64");
   const outpainted = Buffer.from((await expanded.getAttribute("src"))!.split(",")[1], "base64");
-  expect(trimmedPng.readUInt32BE(16) * 7).toBe(trimmedPng.readUInt32BE(20) * 5);
+  expect(trimmedPng.readUInt32BE(16) * 88).toBe(trimmedPng.readUInt32BE(20) * 63);
   const extentScale = Math.sqrt(outpainted.readUInt32BE(16) * outpainted.readUInt32BE(20)
     / (trimmedPng.readUInt32BE(16) * trimmedPng.readUInt32BE(20)));
   expect(extentScale).toBeCloseTo(1.10, 2);
@@ -320,7 +320,7 @@ test("extends the selected Yu-Gi-Oh! source and applies the pinned MTG face", as
     expect(marks[5].top).toBeGreaterThan(.925);
   }
   if (!process.env.QUORUNE_OVERART_MANA_RIGHT) expect(marks[2].right).toBeCloseTo(.93, 2);
-  expect(marks[2].dark).toBeGreaterThan(10);
+  expect(marks[2].dark).toBeGreaterThan(pipCount);
   expect(marks[2].rimColors).toHaveLength(pipCount);
   expect(marks[2].rimColors[0]).not.toBe("");
   expect(new Set(marks[2].rimColors).size).toBe(1);

@@ -1487,14 +1487,14 @@ class ServerApplicationTests(unittest.TestCase):
 
         from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
-        from server.deck_artwork_media import PortraitReading, clean_artwork_png
+        from server.deck_artwork_media import PortraitReading, clean_artwork_png, fit_generated_portrait
 
-        def png(width, height):
+        def png(width, height, color=b"\xd9\xb6\x60"):
             def chunk(kind, data):
                 return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
             return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
                     + chunk(b"tEXt", b"Artist\x00Owner-private metadata")
-                    + chunk(b"IDAT", zlib.compress((b"\x00" + b"\xd9\xb6\x60" * width) * height))
+                    + chunk(b"IDAT", zlib.compress((b"\x00" + color * width) * height))
                     + chunk(b"IEND", b""))
 
         canvas = png(50, 70)
@@ -1610,14 +1610,16 @@ class ServerApplicationTests(unittest.TestCase):
         from server.codex_artwork_provider import CodexArtworkSettings
 
         provider = Mock()
-        draft_bytes, revised_bytes = png(55, 77), png(60, 84)
+        draft_bytes, revised_bytes = png(55, 77), png(60, 84, b"\xa3\x74\x50")
+        fitted_draft = fit_generated_portrait(draft_bytes)
+        fitted_revision = fit_generated_portrait(revised_bytes)
         provider.edit_full_card.side_effect = [draft_bytes, revised_bytes, png(65, 91)]
         self.settings = replace(self.settings, artwork_codex=(
             CodexArtworkSettings(Path(self.temp.name) / "codex.exe"), CodexArtworkPairing(b"fixture"),
         ))
 
         def read_generated(body):
-            lines = (title, *transcript[1:]) if body == clean_artwork_png(revised_bytes) else ("Wrong title", *transcript[1:])
+            lines = (title, *transcript[1:]) if body == fitted_revision else ("Wrong title", *transcript[1:])
             width, height = struct.unpack_from(">II", body, 16)
             return PortraitReading(sha256(body).hexdigest(), (width, height), lines)
 
@@ -1653,7 +1655,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual({"status": "failed", "failure": "text_check_failed", "editable_draft": True},
                          self.client.get(first_path + "/status", headers=auth).json())
         first_image = self.client.get(first_path + "/image", headers=auth).json()
-        self.assertEqual(clean_artwork_png(draft_bytes), base64.b64decode(first_image["png"]))
+        self.assertEqual(fitted_draft, base64.b64decode(first_image["png"]))
+        self.assertIn("63 × 88 mm print trim", provider.edit_full_card.call_args.kwargs["prompt"])
         self.assertEqual(409, self.client.put(first_path + "/review", headers=auth, json={
             **revision, "approved": True, **review, "image_sha256": first_image["image_sha256"],
         }).status_code)
@@ -1662,7 +1665,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(202, second.status_code, second.text)
         second_path = endpoint + "/candidates/" + second.json()["candidate"]
         self.assertEqual({"status": "ready"}, self.client.get(second_path + "/status", headers=auth).json())
-        self.assertEqual([cleaned, clean_artwork_png(draft_bytes)],
+        self.assertEqual([cleaned, fitted_draft],
                          [call.kwargs["image"] for call in provider.edit_full_card.call_args_list])
         self.assertIn("Correct the title only.", provider.edit_full_card.call_args.kwargs["prompt"])
         self.assertIn("Canonical subtitle: Valakut Stoneforge", provider.edit_full_card.call_args.kwargs["prompt"])
@@ -1680,7 +1683,7 @@ class ServerApplicationTests(unittest.TestCase):
         backing_image = self.client.get(backing_path + "/image", headers=auth).json()
         self.assertNotIn("artwork_kind", backing_image["card"])
         self.assertIn("text-free backing", provider.edit_full_card.call_args.kwargs["prompt"])
-        self.assertEqual(clean_artwork_png(revised_bytes), provider.edit_full_card.call_args.kwargs["image"])
+        self.assertEqual(fitted_revision, provider.edit_full_card.call_args.kwargs["image"])
 
         uploaded = self.client.post(endpoint + "/candidates/import", headers=auth, json={
             **key, "kind": "illustration", "display_name": title,
@@ -1726,7 +1729,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(202, templated.status_code, templated.text)
         template_inputs = provider.edit_overart_with_template.call_args.kwargs
         self.assertEqual(template_inputs["image"], cleaned)
-        self.assertEqual((500, 700), struct.unpack_from(">II", clean_artwork_png(template_inputs["template"]), 16))
+        self.assertEqual((504, 704), struct.unpack_from(">II", clean_artwork_png(template_inputs["template"]), 16))
         self.assertIn("second image is the reusable Amber Overframe layout", template_inputs["prompt"])
         self.assertIn("uniformly about 25 percent", template_inputs["prompt"])
 

@@ -25,6 +25,8 @@ class ArtworkPublicationStatus(TypedDict):
 
 class PublicArtworkFace(TypedDict):
     name: str
+    oracle: str
+    face: int
     image_url: str
     card: NotRequired[dict]
     frame: NotRequired[dict]
@@ -166,12 +168,12 @@ def public_artwork_faces(store: ServerStore, cards: CardDatabase, deck_id: str) 
         faces = []
         for row in _revision_faces(connection, deck, grant["artwork_revision"]):
             if name := _current_face_name(cards, row):
-                result: PublicArtworkFace = {"name": name, "image_url": (
+                result: PublicArtworkFace = {"name": name, "oracle": row["oracle"], "face": row["face"], "image_url": (
                     f"/api/v1/public/decks/{deck_id}/artwork/{grant['token']}/faces/{row['oracle']}/{row['face']}/image"
                 )}
                 crop = ArtworkCrop.from_storage(row["crop_specification"])
                 frame = ArtworkFrame.from_storage(row["frame_specification"])
-                if crop is not None or frame is not None or row["display_name"]:
+                if crop is not None or frame is not None or row["display_name"] or row["kind"] == "full_card":
                     card = cards.by_oracle_id(row["oracle"]).presentation_face(row["face"])
                     if row["display_name"]:
                         card["display_name"] = row["display_name"]

@@ -271,13 +271,33 @@ the source illustration. Feedback with `layout: yugioh_overart_blank` uses
 the exact authorized image hash and the matching source format. Use
 `overart_source: blank` when refining a blank. The workspace identifies these
 assets with `overart_source` or `overart_blank`. The source and blank remain
-draft candidates. Set `overart_bleed: true` to request a 10% larger artwork
-canvas while refining an existing blank. Import the trimmed image as a
-complete card with `lettered_from` set to the matching blank candidate.
+draft candidates. The default finished card uses 63 × 88 mm trim. Generated
+portraits fit proportionally before text verification, with a 1512 × 2112
+pixel target and print-density metadata. Dense PNGs may use a lower pixel
+density to fit the upload limit. The browser's print export uses 609.6 ppi.
+Existing 5:7 portraits remain valid imports. Set `overart_bleed: true` to
+request a 10% larger artwork canvas while refining an existing blank.
+Import the trimmed image as a complete card with `lettered_from` set to the matching blank candidate.
 Optional `lettering_rows` records the drawn title bounds and the positions of
 the subtitle and type for focused OCR of the submitted raster. The text
 reader checks the printed fields. An isolated numeric mana cost
 that the reader omits still requires exact glyph confirmation before approval.
+
+For existing portraits whose lettering has already been checked against the
+pinned card face, the operator can configure an absolute local JSON file with
+`QUORUNE_REVIEWED_PORTRAIT_PROOFS`. Each record has `deck`, `deck_revision`,
+`oracle`, `face`, `face_digest`, `image_sha256` of the original PNG bytes,
+and `display_name` (the reviewed alternate title or null). Generate
+`face_digest` using `portrait_face_digest` against the current presentation
+face. Keep these records under operator control and add one only after checking
+the exact image's visible title, rules, type, mana, and stats. An exact record
+can satisfy the lettering check on the normal owner-only complete-card
+import. Other images still require OCR. PNG validation, size limits, review
+confirmation, saved-deck binding, and publication consent apply to both.
+
+The public artwork list carries the published Oracle ID and face index for
+each image. Complete-card images identify their presentation even when they
+use the original card name.
 
 The owner can post to `/candidates/adjustment` with a current saved deck digest,
 an exact face, a candidate or artwork revision, and the source image hash.

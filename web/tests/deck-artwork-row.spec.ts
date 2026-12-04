@@ -237,12 +237,15 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   await panel.getByLabel("Artwork revision name").fill(artRevisionName);
   await panel.getByRole("button", { name: "Save artwork revision", exact: true }).click();
   await panel.getByRole("button", { name: "Use this artwork revision", exact: true }).click();
-  const active = (await owned(page, savedRoute + "/artwork")).body.selected_revision;
-  expect(active).toMatch(/^[0-9a-f]{32}$/);
+  const readSelection = async () => (await owned(page, savedRoute + "/artwork")).body.selected_revision;
+  await expect.poll(readSelection).toMatch(/^[0-9a-f]{32}$/);
+  const active = await readSelection();
   await panel.getByRole("button", { name: "Back to card row" }).click();
   await expect(commanderArtwork).toBeFocused();
   await expect(panel).toHaveCount(0);
   await expect(commanderRow.getByText("Selected artwork · " + artRevisionName)).toBeVisible();
+  const selectedDeckCard = workspace.getByRole("region", { name: "Selected card" });
+  await expect(selectedDeckCard.locator('[data-custom-ready="true"]')).toBeVisible();
 
   await mountainArtwork.click();
   await expect(panel.getByRole("heading", { name: otherCard, exact: true })).toBeVisible();
@@ -836,7 +839,9 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
     await discover.getByRole("searchbox").fill(deckName);
     await visitor.locator(`a[href="#/decks/${artwork.deckId}"]`).click();
     await visitor.getByText("Shared artwork (1)", { exact: true }).click();
-    const shared = visitor.getByTestId("artwork-card-face");
+    const selectedPreview = visitor.getByRole("region", { name: "Selected card" }).getByTestId("artwork-card-face");
+    await expect(selectedPreview).toContainText(alternateTitle);
+    const shared = visitor.locator(".deck-discovery-artwork").getByTestId("artwork-card-face");
     await expect(shared).toContainText(alternateTitle);
     await expect(shared.getByTestId("artwork-card-original")).toHaveText(commander);
     await expect(shared.locator(".artwork-card-scene-image")).toHaveCSS("scale", "1.5");
@@ -1075,7 +1080,8 @@ test("revises the same complete-card draft with Codex before allowing approval",
     for (let i = 0; i < title.length; i += 4) {
       if (title[i + 3] === 255 && image[i] === title[i] && image[i + 1] === title[i + 1] && image[i + 2] === title[i + 2]) ink++;
     }
-    return { foreground: [...image.slice(0, 4)], transparent: title[3], ink };
+    const inside = (8 * 400 + 8) * 4;
+    return { foreground: [...image.slice(inside, inside + 4)], transparent: title[3], ink };
   }, titleLayer);
   expect(layering.foreground).toEqual([184, 59, 53, 255]);
   expect(layering.transparent).toBe(0);
@@ -1110,14 +1116,14 @@ test("revises the same complete-card draft with Codex before allowing approval",
     canvas.height = image.naturalHeight;
     const ctx = canvas.getContext("2d")!;
     ctx.drawImage(image, 0, 0);
-    return {
-      gold: [...ctx.getImageData(43, 44, 1, 1).data],
-      outline: ctx.getImageData(41, 44, 1, 1).data[3],
-      removedBacking: ctx.getImageData(39, 44, 1, 1).data[3],
-      outsideCrop: ctx.getImageData(50, 65, 1, 1).data[3],
-    };
+    const pixel = (x: number, y: number) =>
+      ctx.getImageData(Math.floor(x * canvas.width / 400), Math.floor(y * canvas.height / 560), 1, 1).data;
+    return { gold: [...pixel(43, 44)], outline: pixel(41, 44)[3],
+      removedBacking: pixel(39, 44)[3], outsideCrop: pixel(50, 65)[3] };
   });
-  expect(sample.gold).toEqual([248, 216, 50, 255]);
+  // Resampling the title into print trim can move the sample slightly within a gold highlight.
+  expect(sample.gold[3]).toBe(255);
+  expect(Math.max(...[248, 216, 50].map((channel, i) => Math.abs(channel - sample.gold[i])))).toBeLessThanOrEqual(8);
   expect(sample.outline).toBeGreaterThan(100);
   expect(sample.removedBacking).toBe(0);
   expect(sample.outsideCrop).toBe(0);
@@ -1144,4 +1150,85 @@ test("revises the same complete-card draft with Codex before allowing approval",
   }
   expect(density).toEqual([24000, 24000, 1]);
 
+});
+
+
+test("shows full-card artwork in the public deck browser and falls back after an image error", async ({ page }) => {
+  const deckId = "d".repeat(32);
+  const forest = "a".repeat(8);
+  const island = "b".repeat(8);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Full card viewer");
+  await page.getByTestId("create-guest").click();
+  await expect(page.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
+
+  const png = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 63;
+    canvas.height = 88;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#174130";
+    context.fillRect(0, 0, 63, 88);
+    context.fillStyle = "#f5c368";
+    context.fillRect(0, 0, 63, 3);
+    return canvas.toDataURL("image/png").split(",")[1];
+  }), "base64");
+  const printDefaults = await page.evaluate(async (input) => {
+    const module = "/src/printPortrait.ts";
+    const { fitPortraitToTrim } = await import(module);
+    const canvas = document.createElement("canvas");
+    canvas.width = 50;
+    canvas.height = 70;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#923b30";
+    ctx.fillRect(0, 0, 50, 70);
+    const fitted = await fitPortraitToTrim(canvas.toDataURL());
+    const png = new DataView(await (await fetch(fitted)).arrayBuffer());
+    const size = [png.getUint32(16), png.getUint32(20)];
+    let density;
+    for (let offset = 8; offset < png.byteLength; offset += png.getUint32(offset) + 12) {
+      if (png.getUint32(offset + 4) === 0x70485973) {
+        density = [png.getUint32(offset + 8), png.getUint32(offset + 12), png.getUint8(offset + 16)];
+      }
+    }
+    return { preservesTrimmedBytes: await fitPortraitToTrim(input) === input, size, density };
+  }, "data:image/png;base64," + png.toString("base64"));
+  expect(printDefaults).toEqual({ preservesTrimmedBytes: true, size: [63, 88], density: [1000, 1000, 1] });
+  const details = (name: string, cid: string) => ({name, cid, type_line: "Basic Land", mana_cost: ""});
+  const face = (name: string) => ({
+    name, mana_cost: "", type_line: "Basic Land", oracle_text: "", artwork_kind: "full_card",
+    colors: [], power: null, toughness: null, loyalty: null, defense: null, index: 0, count: 1,
+  });
+  await page.route((url) => url.pathname === "/api/v1/public/decks/" + deckId, (route) => route.fulfill({json: {
+    deck: { id: deckId, name: "Full card showcase", commanders: [], saved_at: "", entries: [
+      { name: "Forest", board: "mainboard", quantity: 1 },
+      { name: "Island", board: "mainboard", quantity: 1 },
+    ] },
+    card_details: {Forest: details("Forest", forest), Island: details("Island", island)},
+    following: false, is_owner: false, can_follow: false, follower_count: 0,
+  }}));
+  await page.route("**/api/v1/public/decks/" + deckId + "/artwork", (route) => route.fulfill({json: {faces: [
+    {name: "Forest", oracle: "a".repeat(36), face: 0, image_url: "/fixture-art/forest.png", card: face("Forest")},
+    {name: "Island", oracle: "b".repeat(36), face: 0, image_url: "/fixture-art/island.png", card: face("Island")},
+  ]}}));
+  await page.route("**/fixture-art/forest.png", (route) => route.fulfill({contentType: "image/png", body: png}));
+  await page.route("**/fixture-art/island.png", (route) => route.fulfill({status: 404}));
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.fulfill({contentType: "image/png", body: png}));
+  await page.goto("/#/decks/" + deckId);
+
+  const editor = page.getByRole("region", {name: "Visual deck editor"});
+  const selected = editor.getByRole("region", {name: "Selected card"});
+  const portrait = selected.getByRole("img", {name: "Complete card for Forest"});
+  await expect(portrait).toBeVisible();
+  await expect(portrait).toHaveCSS("object-fit", "contain");
+  await expect(page.locator(".deck-discovery-artwork img")).toHaveCount(0);
+  await editor.getByRole("button", {name: "Card grid"}).click();
+  const preview = editor.locator('[data-deck-entry="0"] [data-custom-ready="true"]');
+  await expect(preview).toBeVisible();
+  const bounds = (await preview.boundingBox())!;
+  expect(bounds.width / bounds.height).toBeCloseTo(63 / 88, 2);
+  await editor.locator('[data-deck-entry="1"]').click();
+  await expect(selected.getByRole("img", {name: "Island", exact: true})).toBeVisible();
+  await expect(selected.locator(".artwork-card-portrait")).toHaveCount(0);
 });
