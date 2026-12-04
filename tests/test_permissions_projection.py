@@ -6,6 +6,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 import uuid
+from unittest.mock import patch
 
 from quorune import (
     CommandEnvelope,
@@ -22,6 +23,64 @@ from quorune.record import authoritative_state_hash, replay_record
 
 
 class ProjectionCollectionTests(unittest.TestCase):
+    def test_cold_display_merge_preserves_face_order_layering_and_detached_lists(self):
+        from quorune import projection as owner
+
+        record = SimpleNamespace(
+            name="Front", layout="transform", mana_cost="{2}", mana_value=2, type_line="Creature",
+            oracle_text="Printed front", power="2", toughness="2", keywords=(), colors=(),
+            faces=({"name": "Front"}, {"name": "Back", "type_line": "Creature", "oracle_text": "Printed back",
+                                      "power": "3", "toughness": "4"}),
+        )
+        card = CardInstance("card", "incarnation", "oracle", "Front", "A", "A", "battlefield", active_face="Back")
+        effective = {"name": "Back", "mana_cost": "", "mana_value": 2, "type_line": "Creature",
+                     "oracle_text": "Printed back", "display_oracle_text": "Layered display", "power": "5",
+                     "toughness": "4", "keywords": ["Haste"], "colors": ("R",)}
+        projector = StateProjector(
+            SimpleNamespace(by_oracle_id=lambda _key: record), SimpleNamespace(),
+            characteristic_resolver=lambda _card: (effective, {"p": 2}),
+        )
+        with patch.object(owner, "_NATIVE_MERGE_DISPLAY", None):
+            fallback = projector._effective(card)
+        current = projector._effective(card)
+        self.assertEqual(json.dumps(fallback), json.dumps(current))
+        self.assertEqual((1, "Layered display", "5", {"p": 2}),
+                         (current["face"], current["o"], current["p"], current["temporary_pt"]))
+        self.assertTrue(current["_characteristic_override"])
+        current["k"].clear()
+        current["colors"].append("G")
+        self.assertEqual(["Haste"], effective["keywords"])
+        self.assertEqual(("R",), effective["colors"])
+        effective.pop("keywords")
+        effective.pop("colors")
+        empty = projector._effective(card)
+        self.assertEqual(([], []), (empty["k"], empty["colors"]))
+
+    def test_display_merge_preserves_custom_evaluation_comparison(self):
+        from quorune import projection as owner
+
+        calls = []
+
+        class Name(str):
+            def __ne__(self, other):
+                calls.append(other)
+                return super().__ne__(other)
+
+        class MissingCatalog:
+            def by_oracle_id(self, _key):
+                raise KeyError("synthetic token")
+
+        card = CardInstance("card", "incarnation", "custom-token:fixture", "Printed", "A", "A", "battlefield")
+        effective = {"name": Name("Effective"), "mana_cost": "", "mana_value": 0, "type_line": "Token",
+                     "oracle_text": "", "power": None, "toughness": None, "keywords": []}
+        projector = StateProjector(MissingCatalog(), SimpleNamespace(), characteristic_resolver=lambda _card: effective)
+        with patch.object(owner, "_NATIVE_MERGE_DISPLAY", None):
+            fallback = projector._effective(card)
+        self.assertEqual(["Printed"], calls)
+        calls.clear()
+        self.assertEqual(json.dumps(fallback), json.dumps(projector._effective(card)))
+        self.assertEqual(["Printed"], calls)
+
     def test_packet_detaches_a_cached_view_and_keeps_principal_and_capability_boundaries(self):
         from copy import deepcopy
         from quorune.protocol import apply_json_patch

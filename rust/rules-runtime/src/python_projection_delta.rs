@@ -1,8 +1,113 @@
-use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PySet, PyString, PyTuple};
+use pyo3::{intern, prelude::*};
 
 use crate::projection_delta::{self, DiffTree, Operation, PatchTree, Shape, Slot, Tree};
 use crate::python_read_copy::copy_characteristic_read;
+
+fn display_scalar(value: &Bound<'_, PyAny>) -> bool {
+    value.is_none()
+        || value.is_exact_instance_of::<PyString>()
+        || value.is_exact_instance_of::<PyInt>()
+        || value.is_exact_instance_of::<PyFloat>()
+        || value.is_exact_instance_of::<PyBool>()
+}
+
+fn display_list<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyList>> {
+    if value.is_none() {
+        return Some(PyList::empty(value.py()));
+    }
+    if let Ok(list) = value.cast_exact::<PyList>() {
+        return list
+            .iter()
+            .all(|item| display_scalar(&item))
+            .then(|| list.get_slice(0, list.len()));
+    }
+    let tuple = value.cast_exact::<PyTuple>().ok()?;
+    tuple
+        .iter()
+        .all(|item| display_scalar(&item))
+        .then(|| tuple.to_list())
+}
+
+#[pyfunction]
+pub fn merge_projected_card_display<'py>(
+    display: &Bound<'py, PyDict>,
+    evaluation: &Bound<'py, PyAny>,
+    fields: &Bound<'py, PyTuple>,
+) -> PyResult<bool> {
+    let Ok(evaluation) = evaluation.cast_exact::<PyDict>() else {
+        return Ok(false);
+    };
+    // Speculative reads must not trigger equality on custom dictionary keys.
+    if !display.is_exact_instance_of::<PyDict>()
+        || !display
+            .iter()
+            .chain(evaluation.iter())
+            .all(|(key, _)| key.is_exact_instance_of::<PyString>())
+    {
+        return Ok(false);
+    }
+    let py = display.py();
+    let missing = py.None().into_bound(py);
+    let mut override_printed = false;
+    let mut updates = Vec::with_capacity(fields.len());
+    for row in fields.iter() {
+        let (name, key, required) =
+            row.extract::<(Bound<'py, PyString>, Bound<'py, PyString>, bool)>()?;
+        let field_name = name.to_str()?;
+        let Some(printed) = display.get_item(&key)? else {
+            return Ok(false);
+        };
+        let current = match evaluation.get_item(&name)? {
+            Some(value) => value,
+            None if required => return Ok(false),
+            None => missing.clone(),
+        };
+        let next = if field_name == "keywords" {
+            let Some(next) = display_list(&current) else {
+                return Ok(false);
+            };
+            let Ok(printed) = printed.cast_exact::<PyList>() else {
+                return Ok(false);
+            };
+            if !printed.iter().all(|item| display_scalar(&item)) {
+                return Ok(false);
+            }
+            next.into_any()
+        } else {
+            if !display_scalar(&printed) || !display_scalar(&current) {
+                return Ok(false);
+            }
+            if field_name == "oracle_text" {
+                let replacement = evaluation
+                    .get_item(intern!(py, "display_oracle_text"))?
+                    .unwrap_or_else(|| current.clone());
+                if !display_scalar(&replacement) {
+                    return Ok(false);
+                }
+                replacement
+            } else {
+                current.clone()
+            }
+        };
+        override_printed = override_printed || current.ne(&printed)?;
+        updates.push((key, next));
+    }
+    let colors = evaluation
+        .get_item(intern!(py, "colors"))?
+        .unwrap_or(missing);
+    let Some(colors) = display_list(&colors) else {
+        return Ok(false);
+    };
+    // Update only after the entire supported shape has been checked. Replacing
+    // existing entries preserves their original position in the public wire.
+    for (key, value) in updates {
+        display.set_item(key, value)?;
+    }
+    display.set_item(intern!(py, "colors"), colors)?;
+    display.set_item(intern!(py, "_characteristic_override"), override_printed)?;
+    Ok(true)
+}
 
 struct PythonTree<'py> {
     py: Python<'py>,

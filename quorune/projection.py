@@ -36,6 +36,7 @@ from .model import (
     PlayerState,
     PLAYER_COUNTERS_FIELD,
 )
+from .native_rules import native as _native
 from .object_query import exact_numeric_characteristic
 from .protocol import (
     PROTOCOL_VERSION, detach_projection, projected_oracle_prefixes, snapshot_json_patch, view_hash,
@@ -44,6 +45,14 @@ from .stack_trace_projection import build_public_stack_traces
 from .turn_priority_model import upcoming_turn_player
 from .util import stable_json, truncate
 from .zone_object_state import face_down_exile_viewers
+
+
+_DISPLAY_FIELDS = (
+    ("name", "n", True), ("mana_cost", "m", True), ("mana_value", "mv", True),
+    ("type_line", "t", True), ("oracle_text", "o", True), ("power", "p", False),
+    ("toughness", "q", False), ("keywords", "k", False),
+)
+_NATIVE_MERGE_DISPLAY = getattr(_native, "merge_projected_card_display", None)
 
 
 def _commander_damage_rows(
@@ -332,17 +341,8 @@ class StateProjector:
                 "k": list(token.get("keywords") or []),
                 "colors": list(token.get("colors") or []),
             }
-        base = {
-            "name": data["n"],
-            "mana_cost": data["m"],
-            "mana_value": data["mv"],
-            "type_line": data["t"],
-            "oracle_text": data["o"],
-            "power": data["p"],
-            "toughness": data["q"],
-            "keywords": data["k"],
-            "colors": data.pop("colors", []),
-        }
+        printed_colors = data.pop("colors", [])
+        base = None
         if card.shared_type_doors is not None and not card.face_down:
             from .carddb_characteristics import base_card_characteristics
             from .card_program_faces import current_shared_type_doors
@@ -358,6 +358,9 @@ class StateProjector:
             else:
                 temporary_pt = None
         else:
+            if base is None:
+                base = {field: data[short] for field, short, _ in _DISPLAY_FIELDS}
+                base["colors"] = printed_colors
             effects = active_resolution_effects(self.state, card)
             temporary_pt = (
                 {} if card.zone == "battlefield" and not (card.face_down or card.phased_out)
@@ -372,18 +375,12 @@ class StateProjector:
             )
         if temporary_pt:
             data["temporary_pt"] = temporary_pt
+        if (base is None and _NATIVE_MERGE_DISPLAY is not None
+                and _NATIVE_MERGE_DISPLAY(data, evaluated, _DISPLAY_FIELDS)):
+            return data
         characteristic_override = any(
-            evaluated.get(field) != base.get(field)
-            for field in (
-                "name",
-                "mana_cost",
-                "mana_value",
-                "type_line",
-                "oracle_text",
-                "power",
-                "toughness",
-                "keywords",
-            )
+            evaluated.get(field) != (data.get(short) if base is None else base.get(field))
+            for field, short, _ in _DISPLAY_FIELDS
         )
         data.update(
             {
