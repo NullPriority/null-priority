@@ -544,13 +544,17 @@ def activation_result_dependency_gate(**scope):
     from ..fixed_counter_movement_model import (
         FIXED_COUNTER_MOVEMENT_OPERATION, SOURCE_BOUND_COUNTER_MOVEMENT_VERSION,
         SOURCE_GIVES_COUNTERS_THEN_DRAW, SOURCE_RECEIVES_MISSING_KINDS,
+        SOURCE_ONE_TO_CREATURE, SOURCE_ONE_TO_CREATURE_VERSION,
     )
 
     effects = scope["effects"]
     if (scope["active_zone"] == "battlefield" and len(effects) == 1
             and effects[0].get("op") == FIXED_COUNTER_MOVEMENT_OPERATION
-            and effects[0].get("schema_version") == SOURCE_BOUND_COUNTER_MOVEMENT_VERSION
-            and effects[0].get("form") in (SOURCE_RECEIVES_MISSING_KINDS, SOURCE_GIVES_COUNTERS_THEN_DRAW)):
+            and (effects[0].get("schema_version"), effects[0].get("form")) in (
+                (SOURCE_BOUND_COUNTER_MOVEMENT_VERSION, SOURCE_RECEIVES_MISSING_KINDS),
+                (SOURCE_BOUND_COUNTER_MOVEMENT_VERSION, SOURCE_GIVES_COUNTERS_THEN_DRAW),
+                (SOURCE_ONE_TO_CREATURE_VERSION, SOURCE_ONE_TO_CREATURE),
+            )):
         from ..rules.fixed_counter_movement import fixed_counter_movement_node_capabilities
 
         required = fixed_counter_movement_node_capabilities(

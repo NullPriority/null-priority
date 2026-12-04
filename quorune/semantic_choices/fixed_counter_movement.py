@@ -46,7 +46,7 @@ def _pin_movement(effect, spec, context):
     recipient = context.query.object(recipient_ref, zones=("battlefield",))
     if (source is None or recipient is None
             or spec.receiver_is_ability_source and recipient.logical_object_id != context.source_logical_object_id
-            or (spec.moves_all_source_counters or spec.form == SOURCE_GIVES_COUNTERS_THEN_DRAW) and source.logical_object_id != context.source_logical_object_id):
+            or spec.source_is_donor and source.logical_object_id != context.source_logical_object_id):
         return None
     pinned = FrozenMap({**effect, "from_identity": source.logical_object_id, "to_identity": recipient.logical_object_id})
     return pinned if (spec.is_source_bound or spec.chooses_counter_kind or spec.chooses_counter_quantities or spec.moves_all_source_counters

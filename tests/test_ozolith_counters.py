@@ -293,3 +293,97 @@ class OzolithCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({"flying": 2}, self.current(game, source).counters)
         self.assertEqual({}, self.current(game, receiver).counters)
         self.replay(game, load=True)
+
+class SourceToCreatureCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        cards = [r for r in base["cards"] if r["name"] in {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}]
+        shared = {"mana_cost": "{3}", "cmc": 3, "colors": [], "color_identity": [], "keywords": [],
+                  "legalities": {"commander": "legal"}, "layout": "normal", "released_at": "2024-01-01"}
+        movement = "{T}: Move a +1/+1 counter from this artifact onto target creature. Activate only as a sorcery."
+        cards.extend((
+            {**shared, "name": "Porcelain Armory", "oracle_id": "00000000-0000-4000-8000-000000063310",
+             "type_line": "Artifact", "oracle_text": "This artifact enters with three +1/+1 counters on it.\n" + movement},
+            {**shared, "name": "Marching Armory", "oracle_id": "00000000-0000-4000-8000-000000063311",
+             "type_line": "Artifact Creature — Construct", "power": "2", "toughness": "3", "oracle_text": movement},
+        ))
+        fixture = root / "source-counter.json"
+        fixture.write_text(json.dumps({**base, "cards": cards}), encoding="utf-8")
+        path = root / "source-counter.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic armory", [DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _activate(self, game, source, recipient):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
+        command = {"action_id": offer["id"], "targets": [recipient.ref], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_source_to_creature_move_pays_only_tap_and_replays(self):
+        game = self.session(633101)
+        source = self.add(game.engine, "Porcelain Armory", zone="hand")
+        target = self.add(game.engine, "Generic Bound Body", seat="B", ref="counter-recipient")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 3})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 3}, game.state.cards[source.object_id].counters)
+        self.priority(game, "A")
+        self._activate(game, source, target)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual({"+1/+1": 3}, game.state.cards[source.object_id].counters)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"+1/+1": 2}, game.state.cards[source.object_id].counters)
+        self.assertEqual({"+1/+1": 1}, game.state.cards[target.object_id].counters)
+        self.replay(game)
+
+    def test_source_to_creature_empty_stale_and_same_object_are_legal_no_ops(self):
+        for index, scenario in enumerate(("empty", "reentered", "same_object")):
+            with self.subTest(scenario=scenario):
+                game = self.session(633102 + index)
+                source = self.add(game.engine, "Marching Armory")
+                target = source if scenario == "same_object" else self.add(
+                    game.engine, "Generic Bound Body", seat="B", ref="recipient")
+                source.counters.update({"+1/+1": 1} if scenario != "empty" else {})
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                self._activate(game, source, target)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                if scenario == "reentered":
+                    game.engine.move_card(source.object_id, "graveyard", reason="Synthetic departure")
+                    game.engine.move_card(source.object_id, "battlefield", controller="A", reason="Synthetic reentry")
+                    game.state.cards[source.object_id].counters["+1/+1"] = 2
+                    self.checkpoint(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual({"empty": 0, "reentered": 2, "same_object": 1}[scenario],
+                                 game.state.cards[source.object_id].counters.get("+1/+1", 0))
+                if scenario != "same_object":
+                    self.assertNotIn("+1/+1", game.state.cards[target.object_id].counters)
+                self.replay(game)
+
+    def test_fixed_source_move_keeps_its_exact_timing_cost_and_target(self):
+        original = self.db.lookup("Porcelain Armory")
+        exact = compile_oracle_card(original, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, [(q.kind, q.blockers) for q in exact.material_residuals])
+        for changed in (
+            original.oracle_text.replace(" Activate only as a sorcery.", ""),
+            original.oracle_text.replace("{T}:", "{1}, {T}:"),
+            original.oracle_text.replace("target creature", "target permanent"),
+        ):
+            with self.subTest(changed=changed):
+                rejected = compile_oracle_card(replace(original, oracle_text=changed), capability_registry=self.registry,
+                                               capability_profile="commander_review")
+                self.assertNotEqual("exact", rejected.status)
