@@ -12,7 +12,9 @@ pub fn discard_shortfall_count(obligated: Vec<String>, committed: Vec<String>) -
         || obligated.iter().any(String::is_empty)
         || !paid.is_subset(&required)
     {
-        return Err(PyValueError::new_err("Invalid affected discard participants"));
+        return Err(PyValueError::new_err(
+            "Invalid affected discard participants",
+        ));
     }
     Ok(required.difference(&paid).count())
 }
@@ -23,7 +25,11 @@ mod tests {
 
     #[test]
     fn counts_only_unfulfilled_participants() {
-        assert_eq!(discard_shortfall_count(vec!["B".into(), "C".into(), "D".into()], vec!["C".into()]).unwrap(), 2);
+        assert_eq!(
+            discard_shortfall_count(vec!["B".into(), "C".into(), "D".into()], vec!["C".into()])
+                .unwrap(),
+            2
+        );
         assert_eq!(discard_shortfall_count(vec![], vec![]).unwrap(), 0);
         assert!(discard_shortfall_count(vec!["B".into()], vec!["C".into()]).is_err());
         assert!(discard_shortfall_count(vec!["B".into(), "B".into()], vec![]).is_err());

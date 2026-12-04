@@ -6,23 +6,24 @@ pub mod command;
 pub mod commander_entry_counter_riders;
 pub mod continuous_layers;
 pub mod convoke;
+#[rustfmt::skip]
 pub mod generated_decoders;
+pub mod committed_damage_riders;
+pub mod experience_quantities;
+pub mod experience_wards;
 #[allow(unused_parens)]
 pub mod generated_rules;
 #[allow(unused_imports, dead_code)]
 pub mod generated_wire;
 pub mod layer_order;
-pub mod locked_effects;
-pub mod committed_damage_riders;
-pub mod experience_quantities;
-pub mod experience_wards;
 pub mod linked_emblem_play;
+pub mod locked_effects;
 pub mod mana_search;
 pub mod named_counter_activation_x;
-pub mod paired_kicker;
 pub mod object_query;
 pub mod observer_interest;
 pub mod ordered_mana;
+pub mod paired_kicker;
 pub mod priority;
 pub mod projection_delta;
 pub mod stat_operations;
@@ -31,9 +32,9 @@ pub mod target_matching;
 pub mod triggered_mana_variants;
 
 #[cfg(feature = "python")]
-mod python_oracle_selection;
-#[cfg(feature = "python")]
 mod python_compiled_activation;
+#[cfg(feature = "python")]
+mod python_oracle_selection;
 #[cfg(feature = "python")]
 mod python_read_copy;
 #[cfg(feature = "python")]
@@ -42,9 +43,9 @@ mod python_recursion;
 #[cfg(feature = "python")]
 mod python_ability_fragments;
 #[cfg(feature = "python")]
-mod python_declaration_wire;
-#[cfg(feature = "python")]
 mod python_compiled_fragment_selection;
+#[cfg(feature = "python")]
+mod python_declaration_wire;
 #[cfg(feature = "python")]
 mod python_effect_shape;
 #[cfg(feature = "python")]
@@ -56,9 +57,9 @@ mod python_static_presence;
 mod python_canonical_wire;
 
 #[cfg(feature = "python")]
-mod python_semantic_snapshot;
-#[cfg(feature = "python")]
 mod python_cost_choice_wire;
+#[cfg(feature = "python")]
+mod python_semantic_snapshot;
 
 #[cfg(feature = "python")]
 mod python_projection_delta;
@@ -481,13 +482,22 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         continuous_layers::evaluate_layer_fragments,
         module
     )?)?;
-    module.add_function(wrap_pyfunction!(python_committed_tap::committed_tap_transition, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        python_committed_tap::committed_tap_transition,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         committed_damage_riders::python::committed_allocated_damage_recipients,
         module
     )?)?;
-    module.add_function(wrap_pyfunction!(linked_emblem_play::python::linked_emblem_play_authorized, module)?)?;
-    module.add_function(wrap_pyfunction!(paired_kicker::python::paired_kicker_extra_costs, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        linked_emblem_play::python::linked_emblem_play_authorized,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        paired_kicker::python::paired_kicker_extra_costs,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         experience_quantities::python::experience_stat_delta,
         module
@@ -496,7 +506,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         experience_quantities::python::experience_spell_qualifies,
         module
     )?)?;
-    module.add_function(wrap_pyfunction!(python_discard_shortfall::discard_shortfall_count, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        python_discard_shortfall::discard_shortfall_count,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         experience_wards::python::experience_ward_generic_price,
         module
@@ -668,7 +681,8 @@ mod python {
             copy_layer: &Bound<'py, PyAny>,
             duration_slots: &Bound<'py, PyTuple>,
         ) -> PyResult<Option<Bound<'py, PyTuple>>> {
-            let (Ok(object_id), Ok(incarnation)) = (object_id.to_str(), incarnation.to_str()) else {
+            let (Ok(object_id), Ok(incarnation)) = (object_id.to_str(), incarnation.to_str())
+            else {
                 return Ok(None);
             };
             let positions = self.0.lookup(object_id, incarnation);
@@ -700,8 +714,12 @@ mod python {
             for &position in positions {
                 let effect = effects.get_item(position)?;
                 if !effect.get_type().is(effect_type)
-                    || !effect.getattr(pyo3::intern!(py, "duration_source"))?.is_none()
-                    || !effect.getattr(pyo3::intern!(py, "attachment_duration"))?.is_none()
+                    || !effect
+                        .getattr(pyo3::intern!(py, "duration_source"))?
+                        .is_none()
+                    || !effect
+                        .getattr(pyo3::intern!(py, "attachment_duration"))?
+                        .is_none()
                 {
                     return Ok(None);
                 }

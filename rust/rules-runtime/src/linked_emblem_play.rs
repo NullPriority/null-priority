@@ -31,7 +31,13 @@ pub mod python {
         current_arrival: super::Identity,
         emblems: Vec<super::EmblemSource>,
     ) -> bool {
-        super::linked_emblem_play_authorized(seat, &source, &recorded_arrival, &current_arrival, &emblems)
+        super::linked_emblem_play_authorized(
+            seat,
+            &source,
+            &recorded_arrival,
+            &current_arrival,
+            &emblems,
+        )
     }
 }
 

@@ -22,9 +22,21 @@ mod tests {
     fn requires_one_untapped_to_tapped_transition_on_the_original_object() {
         let before = ("object@2".to_owned(), true, false, false);
         let after = ("object@2".to_owned(), true, false, true);
-        assert!(committed_tap_transition("object@2", Some(before.clone()), Some(after.clone())));
-        assert!(!committed_tap_transition("object@2", Some(after.clone()), Some(after.clone())));
-        assert!(!committed_tap_transition("object@1", Some(before.clone()), Some(after)));
+        assert!(committed_tap_transition(
+            "object@2",
+            Some(before.clone()),
+            Some(after.clone())
+        ));
+        assert!(!committed_tap_transition(
+            "object@2",
+            Some(after.clone()),
+            Some(after.clone())
+        ));
+        assert!(!committed_tap_transition(
+            "object@1",
+            Some(before.clone()),
+            Some(after)
+        ));
         assert!(!committed_tap_transition("object@2", Some(before), None));
     }
 }

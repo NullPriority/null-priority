@@ -57,7 +57,10 @@ mod tests {
         assert_eq!(qualifies(3.0, 3), Some(false));
         assert_eq!(qualifies(3.5, 3), Some(true));
         assert_eq!(qualifies(7.0, 3), Some(true));
-        assert_eq!(qualifies(9_007_199_254_740_992.0, 9_007_199_254_740_993), Some(false));
+        assert_eq!(
+            qualifies(9_007_199_254_740_992.0, 9_007_199_254_740_993),
+            Some(false)
+        );
         assert_eq!(qualifies(f64::NAN, 0), None);
         assert_eq!(qualifies(0.0, -1), None);
     }

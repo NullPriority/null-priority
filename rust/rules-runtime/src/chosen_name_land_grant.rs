@@ -43,17 +43,29 @@ mod tests {
             (id.into(), format!("{id}:current"), land, vec![name.into()])
         };
         assert_eq!(
-            chosen_name_lands("slate crossing", vec![
-                object("z", true, "slate crossing"),
-                object("a", true, "slate crossing"),
-                object("b", false, "slate crossing"),
-                object("c", true, "old name"),
+            chosen_name_lands(
+                "slate crossing",
+                vec![
+                    object("z", true, "slate crossing"),
+                    object("a", true, "slate crossing"),
+                    object("b", false, "slate crossing"),
+                    object("c", true, "old name"),
+                ]
+            ),
+            Some(vec![
+                ("a".into(), "a:current".into()),
+                ("z".into(), "z:current".into())
             ]),
-            Some(vec![("a".into(), "a:current".into()), ("z".into(), "z:current".into())]),
         );
-        assert_eq!(chosen_name_lands("slate crossing", vec![
-            object("z", true, "slate crossing"),
-            object("z", true, "slate crossing"),
-        ]), None);
+        assert_eq!(
+            chosen_name_lands(
+                "slate crossing",
+                vec![
+                    object("z", true, "slate crossing"),
+                    object("z", true, "slate crossing"),
+                ]
+            ),
+            None
+        );
     }
 }

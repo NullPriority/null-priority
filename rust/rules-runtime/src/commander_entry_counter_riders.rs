@@ -28,7 +28,13 @@ pub mod python {
         creature: bool,
         planeswalker: bool,
     ) -> Option<Vec<&'static str>> {
-        super::commander_entry_counter_riders(commander, entered_turn, current_turn, creature, planeswalker)
+        super::commander_entry_counter_riders(
+            commander,
+            entered_turn,
+            current_turn,
+            creature,
+            planeswalker,
+        )
     }
 }
 
@@ -38,7 +44,10 @@ mod tests {
 
     #[test]
     fn independent_current_types_share_the_same_eligible_target() {
-        assert_eq!(riders(true, 3, 3, true, true), Some(vec!["+1/+1", "loyalty"]));
+        assert_eq!(
+            riders(true, 3, 3, true, true),
+            Some(vec!["+1/+1", "loyalty"])
+        );
         assert_eq!(riders(true, 3, 3, true, false), Some(vec!["+1/+1"]));
         assert_eq!(riders(true, 3, 3, false, true), Some(vec!["loyalty"]));
         assert_eq!(riders(true, 3, 3, false, false), Some(vec![]));
