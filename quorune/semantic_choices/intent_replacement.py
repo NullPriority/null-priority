@@ -1126,11 +1126,11 @@ def _validate_simultaneous_move_intent_identity(
     from ..public_zone_moves import PublicBattlefieldController
 
     from ..semantic_runtime.zone_move_intent import (
-        GroupedLibraryLandReturnIntent, MultiownerFrontFaceGraveyardReturnIntent,
+        GroupedLibraryLandReturnIntent, MultiownerFrontFaceGraveyardReturnIntent, OpposingHandCreatureExileIntent,
     )
 
     optional = {"library_order", "discard_effect_origin", "entry_life_payment_refs", "multiowner_graveyard_creature_return",
-                "linked_landfall_settlement", "grouped_library_land_return"}
+                "linked_landfall_settlement", "grouped_library_land_return", "opposing_hand_creature_exile"}
     if not isinstance(value, Mapping) or set(value) - optional not in {
         frozenset(_SIMULTANEOUS_MOVE_FIELDS),
         frozenset(_SIMULTANEOUS_MOVE_TRANSITION_FIELDS),
@@ -1144,15 +1144,18 @@ def _validate_simultaneous_move_intent_identity(
         if multiowner and (type(multiowner_version) is not int or multiowner_version not in {1, 2}):
             raise ValueError("Malformed multiowner creature return")
         grouped_return = "grouped_library_land_return" in value
+        hand_exile = "opposing_hand_creature_exile" in value
         group = value.get("grouped_library_land_return")
         if grouped_return and (not isinstance(group, Mapping) or set(group) != {"schema_version", "graveyard_owner"}
                 or type(group["schema_version"]) is not int or group["schema_version"] != 1):
             raise ValueError("Malformed grouped library land return")
-        if sum((multiowner, grouped_return, "linked_landfall_settlement" in value)) > 1:
+        if sum((multiowner, grouped_return, hand_exile, "linked_landfall_settlement" in value)) > 1:
             raise ValueError("A move cannot carry multiple specialized movement authorities")
         from ..semantic_runtime.linked_landfall_settlement_intent import linked_landfall_intent_fields
         if grouped_return:
             owner, extra = GroupedLibraryLandReturnIntent, {"graveyard_owner": group["graveyard_owner"]}
+        elif hand_exile:
+            owner, extra = OpposingHandCreatureExileIntent, {"receipt": FrozenMap(value["opposing_hand_creature_exile"])}
         elif multiowner:
             owner, extra = MultiownerFrontFaceGraveyardReturnIntent, {}
         else:

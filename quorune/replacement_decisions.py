@@ -420,8 +420,11 @@ def apply_effect_with_replacement_choice(
         issue_composition_order_choice(host,item,required,effect,remaining,destination,note,instruction_pointer)
         return False
     except ReplacementChoiceRequired as required:
-        from .conditional_exile_return import ConditionalReturnChoiceRequired
+        from .conditional_exile_return import ConditionalReturnChoiceRequired, issue_owner_hand_return_resolution
         if isinstance(required, ConditionalReturnChoiceRequired):
+            if issue_owner_hand_return_resolution(host, item, required, remaining=remaining,
+                    destination=destination, note=note, instruction_pointer=instruction_pointer):
+                return False
             effect = required.return_effect()
         issue_replacement_order_choice(
             host,
