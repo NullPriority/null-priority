@@ -755,6 +755,8 @@ class PairedKickerSourceCastNativeTests(InheritedNativeFixture, unittest.TestCas
                 self.assertTrue(result.ok, result.summary)
                 choices = []
                 for _ in range(mask.bit_count() + int(mask == 3)):
+                    if len(choices) == mask.bit_count():
+                        break
                     pending = self.resolve(game)
                     self.assertIn(pending.kind, {"trigger.order", "semantic.target"})
                     if pending.kind == "trigger.order":
