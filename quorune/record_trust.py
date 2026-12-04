@@ -23,6 +23,7 @@ from .semantics import SemanticRegistry
 from .shortcut_priority import SHORTCUT_PRIORITY_FIELD, ObservedPriorityScope, ShortcutPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound, observed_stack_targets
 from .stack_resolution import trusted_generic_empty_resolution, physical_stack_record
 from .stack_resolution_inputs import StackResolutionInputs, capture_stack_resolutions
+from .util import stable_json_bytes
 
 
 class RecordRulesMismatch(ValueError):
@@ -299,8 +300,7 @@ def _resolved_stack_inputs(events, before_event_sequence, captured, *, require_c
 
 
 def _canonical_hash(value: Any) -> str:
-    compact = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(compact.encode("utf-8")).hexdigest()
+    return hashlib.sha256(stable_json_bytes(value)).hexdigest()
 
 
 def semantics_fingerprint(registry: SemanticRegistry) -> str:

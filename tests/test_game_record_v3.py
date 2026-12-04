@@ -28,6 +28,22 @@ from quorune.session import CommanderSession
 
 
 class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
+    def test_record_hash_matches_python_encoding_on_native_and_fallback_values(self):
+        from hashlib import sha256
+
+        from quorune.native_rules import native
+        from quorune.record_trust import _canonical_hash
+
+        ordinary = {"β": ("a\n", -0.0, 1e-7), "a": {"value": True}}
+        wide = {**ordinary, "wide_integer": 2**95}
+        for fixture in (ordinary, wide):
+            expected = json.dumps(fixture, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            self.assertEqual(_canonical_hash(fixture), sha256(expected.encode("utf-8")).hexdigest())
+        if native is not None:
+            with patch.object(native, "canonical_json_bytes", wraps=native.canonical_json_bytes) as encode:
+                _canonical_hash(ordinary)
+            encode.assert_called_once_with(ordinary)
+
     @staticmethod
     def state():
         from quorune.model import CardInstance, GameConfig, GameState

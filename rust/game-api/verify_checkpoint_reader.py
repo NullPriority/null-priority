@@ -18,6 +18,7 @@ def python_reader(repo, revision):
         "quorune/record.py": {"_read_jsonl", "_read_record_checkpoint"},
         "quorune/record_checkpoint.py": {"_normalize_checkpoint_payload"},
         "quorune/record_trust.py": {"_canonical_hash"},
+        "quorune/util.py": {"_python_stable_json"},
     }
     namespace = dict(Any=Any, Path=Path, json=json, hashlib=hashlib)
     checksums = {}
@@ -30,11 +31,15 @@ def python_reader(repo, revision):
         exec(compile(ast.Module(body=functions, type_ignores=[]), path, "exec"), namespace)
         checksums[path] = sha256(source).hexdigest()
 
+    def stable_json_bytes(value):
+        return namespace["_python_stable_json"](value).encode("utf-8")
+
     def state_hash(state):
         payload = dict(state)
         namespace["_normalize_checkpoint_payload"](payload)
         return namespace["_canonical_hash"](payload)
 
+    namespace["stable_json_bytes"] = stable_json_bytes
     namespace["authoritative_state_hash"] = state_hash
     return namespace["_read_record_checkpoint"], state_hash, checksums
 
