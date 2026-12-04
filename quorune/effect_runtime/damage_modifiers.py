@@ -32,6 +32,7 @@ from ..damage_source import REPRESENTED_DAMAGE_SOURCE_ZONES
 from ..effect_contracts import effect_family_contract
 from ..errors import GameRuleError
 from ..object_query import ObjectQueryError, ObjectQuerySpec
+from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("damage-modifiers.v1").operations
@@ -628,16 +629,7 @@ def apply_effect(
     operation: str,
     reason: str,
 ) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(f"Unsupported owned effect {operation!r}")
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)
 
 
 __all__ = ["HANDLERS", "OPERATIONS", "apply_effect"]

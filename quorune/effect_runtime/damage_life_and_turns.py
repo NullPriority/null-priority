@@ -30,6 +30,7 @@ from ..effect_contracts import effect_family_contract
 from ..semantic_runtime.intents import PlaceCountersIntent
 from ..trigger_processing import schedule_delayed_trigger
 from ..zone_trigger_events import ZoneTransitionKind
+from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("damage-life-and-turns.v1").operations
@@ -1145,15 +1146,4 @@ def apply_effect(
     operation: str,
     reason: str,
 ) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(
-            f"Unsupported owned effect {operation!r}"
-        )
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)

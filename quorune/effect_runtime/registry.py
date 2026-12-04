@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Any, Callable, Mapping
 
 from ..errors import GameRuleError
@@ -13,6 +14,7 @@ from . import (
     state_and_permissions,
     zones_and_attachments,
 )
+from .owned_dispatch import apply_owned_effect
 
 
 EffectFunction = Callable[..., Any]
@@ -64,7 +66,7 @@ FAMILIES = (
 )
 
 
-_BY_OPERATION: dict[str, EffectFamily] = {}
+_BY_OPERATION: dict[str, tuple[EffectFamily, ModuleType]] = {}
 _FAMILY_MODULES = (
     state_and_permissions,
     zones_and_attachments,
@@ -88,7 +90,7 @@ for family, module in zip(FAMILIES, _FAMILY_MODULES, strict=True):
             raise RuntimeError(
                 f"Effect operation {operation!r} has multiple owners"
             )
-        _BY_OPERATION[operation] = family
+        _BY_OPERATION[operation] = family, module
 
 
 def dispatch_effect(
@@ -99,16 +101,13 @@ def dispatch_effect(
     operation: str,
     reason: str,
 ) -> Any:
-    family = _BY_OPERATION.get(operation)
-    if family is None:
+    route = _BY_OPERATION.get(operation)
+    if route is None:
         raise GameRuleError(f"Unsupported effect operation {operation!r}")
-    return family.apply(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+    family, module = route
+    if module is objects_stack_and_tokens and operation == module.VERSIONED_CHARACTERISTIC_OPERATION:
+        return family.apply(host, effect, actor=actor, operation=operation, reason=reason)
+    return apply_owned_effect(module.HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)
 
 
 def effect_family_inventory() -> tuple[dict[str, Any], ...]:

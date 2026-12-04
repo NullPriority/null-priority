@@ -18218,6 +18218,21 @@
       "replay_participation": "authoritative"
     },
     {
+      "file": "quorune/effect_runtime/owned_dispatch.py",
+      "layer": "semantics",
+      "owning_subsystem": "effect_runtime",
+      "allowed_dependency_layers": [
+        "adapter",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "authoritative"
+    },
+    {
       "file": "quorune/effect_runtime/persistent_copy.py",
       "layer": "semantics",
       "owning_subsystem": "effect_runtime",
@@ -52209,5 +52224,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "c6ebd682fe4baa6839b54d7a7cd471f3965d402419b46c74b4948ef3c14fb7f9"
+  "fingerprint": "5ca128e9551f95faaa1acbc60a2ff157cebbe6a9f400d4f2f78f169c8b9ed9ac"
 }

@@ -178,6 +178,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 })
                 self.assertIn("capability:closure_binding_mismatch", bind(stale)["blockers"])
                 self.assertEqual((1, 1), (inventory.call_count, fingerprint.call_count))
+                self.assertIn("inventory", fingerprint.call_args.kwargs)
                 self.assertEqual(1, handler_fingerprint.call_count)
             self.assertEqual(expected, bind())
             self.assertEqual((2, 2), (inventory.call_count, fingerprint.call_count))

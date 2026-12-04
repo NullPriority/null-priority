@@ -38,9 +38,11 @@ from ..rules.next_creature_cast_entry import OPERATION as CAST_ENTRY_COUNTER, ap
 from .temporary_target_interactions import (
     temporary_keyword_operations, temporary_target_condition_matches,
 )
+from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("objects-stack-and-tokens.v1").operations
+VERSIONED_CHARACTERISTIC_OPERATION = "apply_source_characteristics_until_end_of_turn"
 _REASON_FIELD = "reason"
 
 
@@ -1543,19 +1545,10 @@ def apply_effect(
     operation: str,
     reason: str,
 ) -> Any:
-    if operation == 'apply_source_characteristics_until_end_of_turn':
+    if operation == VERSIONED_CHARACTERISTIC_OPERATION:
         from .characteristic_version_dispatch import apply_versioned_characteristic_effect
-        handled,result=apply_versioned_characteristic_effect(host,effect,actor=actor,reason=reason)
-        if handled:return result
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(
-            f"Unsupported owned effect {operation!r}"
-        )
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+
+        handled, result = apply_versioned_characteristic_effect(host, effect, actor=actor, reason=reason)
+        if handled:
+            return result
+    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)

@@ -58,10 +58,10 @@ def _binding_component_handlers(snapshot):
     return handlers
 
 
-def _binding_component_fingerprint(snapshot):
+def _binding_component_fingerprint(snapshot, component_handlers):
     if snapshot is not None and snapshot.fingerprint is not None:
         return snapshot.fingerprint
-    fingerprint = runtime_component_registry_fingerprint()
+    fingerprint = runtime_component_registry_fingerprint(inventory=component_handlers.values())
     if snapshot is not None:
         snapshot.fingerprint = fingerprint
     return fingerprint
@@ -348,7 +348,7 @@ def bind_semantic_program_runtime(
             snapshot, semantic_handlers,
         ),
         "runtime_component_registry_fingerprint": (
-            _binding_component_fingerprint(snapshot)
+            _binding_component_fingerprint(snapshot, component_handlers)
         ),
         "declared_capabilities": sorted(declared),
         "required_registered_capabilities": sorted(required),

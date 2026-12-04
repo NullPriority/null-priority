@@ -49,9 +49,10 @@ from .linked_zone_movement import (
 )
 from .stack_spell_exile import apply_stack_spell_exile
 from .recover import apply_recover_source_result
+from .owned_dispatch import apply_owned_effect
+
 
 _EXILE_ZONE = "exile"
-
 
 OPERATIONS = effect_family_contract("zones-and-attachments.v1").operations
 
@@ -1581,15 +1582,4 @@ def apply_effect(
     operation: str,
     reason: str,
 ) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(
-            f"Unsupported owned effect {operation!r}"
-        )
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)

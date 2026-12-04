@@ -18,6 +18,7 @@ from ..rules.temporary_declaration_restrictions import (
     TemporaryDeclarationRestrictionError,
     temporary_declaration_restriction,
 )
+from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("declaration-effects.v1").operations
@@ -258,16 +259,7 @@ def apply_effect(
     operation: str,
     reason: str,
 ) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(f"Unsupported owned effect {operation!r}")
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)
 
 
 __all__ = ["apply_effect", "HANDLERS", "OPERATIONS"]

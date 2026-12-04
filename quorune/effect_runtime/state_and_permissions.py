@@ -24,6 +24,7 @@ from ..trigger_processing import schedule_delayed_trigger
 from .all_player_turn_rules import apply_all_player_turn_rule
 from .player_speed import apply_speed_increase
 from .turn_creature_target_prohibition import apply_turn_creature_target_prohibition
+from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("state-and-permissions.v1").operations
@@ -669,15 +670,4 @@ def apply_effect(
     operation: str,
     reason: str,
 ) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(
-            f"Unsupported owned effect {operation!r}"
-        )
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)
