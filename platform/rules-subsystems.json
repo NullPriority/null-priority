@@ -11022,14 +11022,14 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1247-requested-local-card-cutover",
-      "compiler_version": "oracle-ir-v1247",
+      "transition_id": "oracle-ir-v1248-modal-activation-registration",
+      "compiler_version": "oracle-ir-v1248",
       "bundle_id": null,
       "candidate_ids": [],
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "Codify and verify the seventeen manually requested cards with shared typed rules and scoped native owners on the same pinned catalogs."
+      "non_harvest_reason": "Preserve distinct modal face activations during normal card registration on the same pinned catalog."
     },
     "forecast_corrections": [
       {
