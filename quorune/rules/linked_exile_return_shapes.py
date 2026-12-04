@@ -25,6 +25,7 @@ from ..linked_exile_return_model import (
 )
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
 from ..replacement.immutable import thaw_value
+from ..target_cardinality import ANNOUNCED_TARGET_SET_CAPABILITY, AnnouncedTargetCardinality
 from ..targets import TargetGroup
 from .activation_counter_cost import SourceCounterRemovalCost
 from .conditional_exile_cast import CAPABILITY as CONDITIONAL_EXILE_CAST_CAPABILITY
@@ -782,6 +783,13 @@ def _saga_front_face_return_runtime_dependencies(program):
     return required
 
 
+def announced_artifact_creature_return_target_schema():
+    return {
+        "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["artifact", "creature"],
+        "count_parameter": AnnouncedTargetCardinality().to_dict(),
+    }
+
+
 def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]], target_schema: Mapping[str, Any] | None, mechanic_ids: Iterable[str]) -> tuple[str, ...]:
     from .graveyard_exchange_model import (
         GRAVEYARD_EXCHANGE_CAPABILITY, GRAVEYARD_EXCHANGE_FIELD, is_exact_graveyard_exchange_sequence,
@@ -901,6 +909,13 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
         else:
             if spec.transformed:
                 return ()
+            if "count_parameter" in target_schema:
+                if (thaw_value(target_schema) != announced_artifact_creature_return_target_schema()
+                        or first["cards"] != "$targets" or "cr-115-targets" not in mechanics
+                        or spec != LinkedExileReturnSpec(timing="next_end_step")):
+                    return ()
+                return (LINKED_EXILE_RETURN_CAPABILITY, ANNOUNCED_TARGET_SET_CAPABILITY,
+                        "target.revalidate_resolution")
             group = TargetGroup.from_mapping(target_schema)
             if first["cards"] != "$targets" or group.zones != ("battlefield",) or group.categories != ("permanent",) or group.max_targets not in {1, 2, 3, 4, 5, 6, 999} or group.min_targets not in {0, group.max_targets}:
                 return ()

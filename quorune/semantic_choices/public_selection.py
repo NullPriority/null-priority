@@ -60,9 +60,11 @@ from ..rules.permanent_resolution_choices import (
     COUNTER_KEYWORDS_VERSION, controlled_counter_keywords_results,
     CONTROLLED_CREATURE_PROTECTION_FIELD, controlled_creature_protection_dependencies,
     controlled_creature_protection_result,
+    SPARE_PERMANENT_FIELD, SPARE_PERMANENT_TYPES, validate_spare_permanent_destruction_choice,
 )
 from ..semantic_runtime.intents import (
     CreateTokenIntent,
+    DestroyPermanentSetIntent,
     LifeChangeIntent,
     MoveObjectsSimultaneouslyIntent,
     PayManaCostIntent,
@@ -177,6 +179,7 @@ class PublicObjectChoiceHandler:
         MILLED_PERMANENT_CHOICE_FIELD,
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD,
         CONTROLLED_CREATURE_PROTECTION_FIELD,
+        SPARE_PERMANENT_FIELD, "_spare_offered_incarnations",
         CONTROLLED_CREATURE_COUNTER_SNAPSHOTS,
         GREATEST_POWER_DESTRUCTION_FIELD,
         GREATEST_POWER_DESTRUCTION_OFFER,
@@ -297,6 +300,8 @@ class PublicObjectChoiceHandler:
         if CONTROLLED_RETURN_FIELD in effect:
             from .controlled_return import prepare_controlled_return
             return prepare_controlled_return(effect, context)
+        if SPARE_PERMANENT_FIELD in effect:
+            return _prepare_spared_permanent(effect, context)
         refs = _public_choice_candidates(effect, context.query)
         redirection_incarnations = _damage_redirection_incarnations(effect, refs, context)
         if redirection_incarnations is not None:
@@ -452,7 +457,71 @@ class PublicObjectChoiceHandler:
         if CONTROLLED_RETURN_FIELD in effect:
             from .controlled_return import complete_controlled_return
             return complete_controlled_return(continuation, response, query)
+        if SPARE_PERMANENT_FIELD in effect:
+            return _complete_spared_permanent(continuation, response, query)
         return _complete_selected_public_objects(query, continuation, response, effect)
+
+
+def _spare_choice_rows(query):
+    return tuple(row for ref in query.choice_candidate_refs()
+                 if (row := query.object(ref, zones=("battlefield",))) is not None
+                 and not row.phased_out and not set(SPARE_PERMANENT_TYPES).isdisjoint(row.types))
+
+
+def _validate_spare_permanent(effect, query, stack_ref, actor):
+    stack = query.stack_object(stack_ref)
+    if (stack is None or stack.kind not in {"spell", "spell_copy"} or stack.controller != actor
+            or actor not in query.active_seats):
+        raise SemanticChoiceError("Only the resolving spell's controller may choose a permanent to spare")
+    try:
+        validate_spare_permanent_destruction_choice(effect)
+    except (TypeError, ValueError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+
+
+def _prepare_spared_permanent(effect, context):
+    _validate_spare_permanent(effect, context.query, context.stack_ref, context.actor)
+    rows = _spare_choice_rows(context.query)
+    if not rows:
+        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+            auto_continue=AutoContinue(reason="No eligible creature or planeswalker"))
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt=effect["prompt"],
+            choice=ObjectChoice(field_name="objects", legal_refs=tuple(row.ref for row in rows),
+                                zones=("battlefield",), minimum=1, maximum=1),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
+                                      "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
+        ),
+        continuation_effect=FrozenMap({**effect, "_choice_actor": context.actor, "_stack_label": context.stack_label,
+            "_spare_offered_incarnations": {row.ref: row.logical_object_id for row in rows}}),
+    )
+
+
+def _complete_spared_permanent(continuation, response, query):
+    from ..affected_permanents import AffectedPermanentSetSpec
+    from ..object_predicate import ObjectQuerySpec
+    from ..ordered_incarnation_exclusion import OrderedIncarnationExclusion
+
+    effect = continuation.effect
+    actor = effect.get("_choice_actor")
+    offered = effect.get("_spare_offered_incarnations")
+    transient = {"_choice_actor", "_spare_offered_incarnations", "_stack_label"}
+    instruction = {key: value for key, value in effect.items() if key not in transient}
+    _validate_spare_permanent(instruction, query, continuation.stack_ref, actor)
+    selected = response.get("objects", ())
+    if (not isinstance(selected, (list, tuple)) or len(selected) != 1 or type(selected[0]) is not str
+            or not isinstance(offered, Mapping) or selected[0] not in offered):
+        raise SemanticChoiceError("Choose one originally offered creature or planeswalker")
+    row = next((candidate for candidate in _spare_choice_rows(query) if candidate.ref == selected[0]), None)
+    if row is None or row.logical_object_id != offered[row.ref]:
+        raise SemanticChoiceError("The permanent to spare changed since the choice was offered")
+    spec = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_any=SPARE_PERMANENT_TYPES))
+    reason = str(effect["_stack_label"])
+    return SemanticChoiceCompletion(intents=(DestroyPermanentSetIntent(
+        actor=actor, reason=reason, spec=spec,
+        ordered_exclusion=OrderedIncarnationExclusion(((row.object_id, row.logical_object_id),)),
+    ),))
 
 
 def _complete_selected_public_objects(query, continuation, response, effect) -> SemanticChoiceCompletion:

@@ -7,6 +7,7 @@ import re
 from ..discover_model import discover_options_fingerprint
 from ..errors import GameRuleError, StateInvariantError
 from ..mana_value_limit import ManaValueLimitSpec
+from ..mana_spent_amounts import MANA_COLOR_AMOUNT_CAPABILITY, resolve_spent_mana_color_amount
 from ..replacement.immutable import FrozenMap, thaw_value
 from .library_selection import LibrarySelectionObjectIdentity
 
@@ -17,6 +18,9 @@ MECHANIC = "fixed-qualified-library-cast"
 DEPENDENCIES = (CAPABILITY, "library.search.fixed_counted", "library.search.restriction.static",
                 "library.shuffle.fixed_controller")
 _BASE = frozenset(("op", "player", "search_cast"))
+SPENT_COLORS_SEARCH_VERSION = 2
+SPENT_COLOR_COUNT = "_qualified_paid_color_count"
+_SPENT_COLOR_TYPES = ("creature", "instant", "sorcery")
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +46,8 @@ class QualifiedLibraryCastSpec:
         if not isinstance(effect, Mapping) or set(effect) != _BASE:
             raise ValueError("Qualified library cast requires its complete instruction")
         raw = effect.get("search_cast")
+        if isinstance(raw, Mapping) and raw.get("schema_version") == SPENT_COLORS_SEARCH_VERSION:
+            return SpentColorsLibraryCastSpec.from_effect(effect, actor=actor)
         if (not isinstance(raw, Mapping) or type(raw.get("schema_version")) is not int
                 or not isinstance(raw.get("colors_any"), (list, tuple))
                 or any(type(color) is not str or len(color) != 1 for color in raw["colors_any"])):
@@ -56,10 +62,46 @@ class QualifiedLibraryCastSpec:
                 and self.maximum.permits(mana_value))
 
 
+@dataclass(frozen=True, slots=True)
+class SpentColorsLibraryCastSpec:
+    def effect(self, player="$controller"):
+        return {"op": OPERATION, "player": player, "search_cast": {
+            "schema_version": SPENT_COLORS_SEARCH_VERSION, "types_any": list(_SPENT_COLOR_TYPES),
+            "mana_value": "committed_spent_colors", "destination": "exile", "shuffle_before_cast": True,
+        }}
+
+    @classmethod
+    def from_effect(cls, effect, *, actor="$controller"):
+        spec = cls()
+        raw = effect.get("search_cast")
+        if (not isinstance(raw, Mapping) or type(raw.get("schema_version")) is not int
+                or raw.get("shuffle_before_cast") is not True or FrozenMap(effect) != FrozenMap(spec.effect(actor))):
+            raise ValueError("The paid-color search requires its complete ordered exile and free-cast instruction")
+        return spec
+
+    def matches(self, types, mana_value, count):
+        return not set(_SPENT_COLOR_TYPES).isdisjoint(types) and ManaValueLimitSpec(count).permits(mana_value)
+
+
+def is_spent_colors_library_cast(effect):
+    search = effect.get("search_cast")
+    return (effect.get("op") == OPERATION and isinstance(search, Mapping)
+            and search.get("schema_version") == SPENT_COLORS_SEARCH_VERSION)
+
+
+def spent_colors_search_threshold(effect):
+    count = effect.get(SPENT_COLOR_COUNT)
+    if type(count) is not int or not 0 <= count <= 5:
+        raise ValueError("The library search lost its committed colored-mana count")
+    return count
+
+
 def qualified_library_cast_payload_dependencies(effect):
     if not isinstance(effect, Mapping) or effect.get("op") != OPERATION:
         return ()
-    QualifiedLibraryCastSpec.from_effect(effect)
+    spec = QualifiedLibraryCastSpec.from_effect(effect)
+    if isinstance(spec, SpentColorsLibraryCastSpec):
+        return (*DEPENDENCIES, MANA_COLOR_AMOUNT_CAPABILITY, "zone.change.destination_replacement")
     return DEPENDENCIES
 
 
@@ -73,18 +115,26 @@ def qualified_library_cast_node_capabilities(effects, target_schema):
 
 
 def is_closed_qualified_library_cast_program(program):
-    if (program.event, program.active_zone) != ("activate", "battlefield") or MECHANIC not in program.coverage:
+    if MECHANIC not in program.coverage or len(program.effects) != 1:
+        return False
+    expected = ("resolve", "stack") if is_spent_colors_library_cast(program.effects[0]) else ("activate", "battlefield")
+    if (program.event, program.active_zone) != expected:
         return False
     required = qualified_library_cast_node_capabilities(program.effects, program.target_schema)
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
 def chosen_library_cast(effect, actor, stack_ref):
-    if not isinstance(effect, Mapping) or set(effect) != _BASE | {"phase", "stack", "selected"}:
+    if not isinstance(effect, Mapping):
+        raise ValueError("The library cast requires its retained selection")
+    spent = is_spent_colors_library_cast(effect)
+    if set(effect) != _BASE | {"phase", "stack", "selected"} | ({SPENT_COLOR_COUNT} if spent else set()):
         raise ValueError("The library cast requires its retained selection")
     if effect["phase"] != "cast" or effect["stack"] != stack_ref:
         raise ValueError("The library cast lost the original stack occurrence")
     spec = QualifiedLibraryCastSpec.from_effect({key: effect[key] for key in _BASE}, actor=actor)
+    if spent:
+        spent_colors_search_threshold(effect)
     return spec, LibrarySelectionObjectIdentity.from_dict(effect["selected"])
 
 
@@ -127,14 +177,36 @@ def validate_qualified_library_cast_identity(value):
 
 
 def _library_cast_permission(host, item, actor):
-    if (item is None or item.kind != "activated_ability" or item.controller != actor
+    if (item is None or item.controller != actor
             or actor not in host.active_seats or not item.context.get("currently_resolving")):
         raise GameRuleError("The library cast lost its original resolving activation")
     program = host.semantics.get(item.semantic_key)
     if (program is None or not is_closed_qualified_library_cast_program(program)
             or not host.semantic_program_is_current_trusted(program)):
         raise GameRuleError("The source has no trusted qualified library cast")
-    return QualifiedLibraryCastSpec.from_effect(program.effects[0])
+    spec = QualifiedLibraryCastSpec.from_effect(program.effects[0])
+    allowed_kinds = {"spell", "spell_copy"} if isinstance(spec, SpentColorsLibraryCastSpec) else {"activated_ability"}
+    if item.kind not in allowed_kinds:
+        raise GameRuleError("The library search changed its originating spell or activation")
+    return spec
+
+
+def bind_spent_colors_library_cast(host, item, effect):
+    actor = item.controller
+    original = _library_cast_permission(host, item, actor)
+    instruction = {key: effect[key] for key in _BASE}
+    if (not isinstance(original, SpentColorsLibraryCastSpec)
+            or QualifiedLibraryCastSpec.from_effect(instruction, actor=actor if effect.get("player") == actor else "$controller") != original):
+        raise ValueError("The paid-color search lost its trusted resolving instruction")
+    count = resolve_spent_mana_color_amount(item)
+    if effect.get("phase") == "cast":
+        chosen_library_cast(effect, actor, item.ref)
+        if spent_colors_search_threshold(effect) != count:
+            raise ValueError("The paid-color search changed its committed colored-mana count")
+        return dict(effect)
+    if set(effect) != _BASE:
+        raise ValueError("The paid-color search cannot begin with prefabricated choices or results")
+    return {**effect, "player": actor, SPENT_COLOR_COUNT: count}
 
 
 def _option_pairs(host, item, actor, effect):
@@ -145,27 +217,38 @@ def _option_pairs(host, item, actor, effect):
     original = _library_cast_permission(host, item, actor)
     spec, identity = chosen_library_cast(effect, actor, item.ref)
     card = host.state.cards.get(identity.object_id)
-    if (spec != original or card is None or card.owner != actor or card.zone != "library"
-            or card.ref != identity.ref or card.logical_object_id != identity.logical_object_id
-            or card.object_id not in library_search_object_ids(host, actor, "library")):
-        raise GameRuleError("The selected library card changed before casting")
-    values = host._effective_card_data(card)
-    types, _, _ = host._type_parts(values["type_line"])
-    if not spec.matches(types, values["colors"], values["mana_value"]):
-        raise GameRuleError("The selected library card no longer matches the search")
+    origin = "library"
+    if isinstance(spec, SpentColorsLibraryCastSpec):
+        from ..discover_model import discover_zone_counter
+
+        if spec != original or spent_colors_search_threshold(effect) != resolve_spent_mana_color_amount(item):
+            raise GameRuleError("The paid-color search changed before casting")
+        if (card is None or card.owner != actor or not card.is_card_object or card.zone != "exile"
+                or card.face_down or card.ref != identity.ref or card.zone_change_counter != discover_zone_counter(identity) + 1):
+            return ()
+        origin = "exile"
+    else:
+        if (spec != original or card is None or card.owner != actor or card.zone != "library"
+                or card.ref != identity.ref or card.logical_object_id != identity.logical_object_id
+                or card.object_id not in library_search_object_ids(host, actor, "library")):
+            raise GameRuleError("The selected library card changed before casting")
+        values = host._effective_card_data(card)
+        types, _, _ = host._type_parts(values["type_line"])
+        if not spec.matches(types, values["colors"], values["mana_value"]):
+            raise GameRuleError("The selected library card no longer matches the search")
     pairs = []
     for method, face in offered_cast_methods(host, card):
         if method is not None:
             continue
         offered = build_cast_offer(host, actor, card, face_name=face,
-                                   resolving_payment="free", resolving_origin="library")
+                                   resolving_payment="free", resolving_origin=origin)
         if offered.offer is None:
             continue
         offer = offered.offer.to_dict(include_fingerprint=False)
         for price in offer["cost_options"]:
             price = {**price, "face": offer.get("face"), "cast_method": None}
             fingerprint = discover_options_fingerprint(({"object": card.logical_object_id, "price": price},))
-            public = {**price, "id": f"searched-library:{fingerprint}", "card": card.ref,
+            public = {**price, "id": f"searched-{origin}:{fingerprint}", "card": card.ref,
                       "label": f"{offer['label']} — {price.get('label', 'Cast without paying its mana cost')}"}
             pairs.append((public, price, card))
     return tuple(pairs)
@@ -177,6 +260,8 @@ def qualified_library_cast_options(host, *, item, actor, effect):
         instruction = {key: effect[key] for key in _BASE}
         if QualifiedLibraryCastSpec.from_effect(instruction, actor=actor) != original:
             raise GameRuleError("The authorized library search selector changed")
+        if isinstance(original, SpentColorsLibraryCastSpec) and spent_colors_search_threshold(effect) != resolve_spent_mana_color_amount(item):
+            raise GameRuleError("The authorized library search changed its committed color count")
         return ()
     raw = {key: value for key, value in effect.items() if key != "_options_fingerprint"}
     return tuple(row for row, _, _ in _option_pairs(host, item, actor, raw))
@@ -193,17 +278,18 @@ def execute_qualified_library_cast(host, intent):
     if len(choice) != 1:
         raise GameRuleError("Choose one issued library cast option")
     (price, card), = choice
+    origin = "exile" if is_spent_colors_library_cast(intent.effect) else "library"
     response = thaw_value(intent.response)
-    if (response.get("card", card.ref) != card.ref or response.get("from", "library") != "library"
+    if (response.get("card", card.ref) != card.ref or response.get("from", origin) != origin
             or response.get("face") not in (None, price["face"]) or response.get("cast_method") is not None):
         raise GameRuleError("The response changed the authorized library card or face")
     response.update(card=card.ref, cost_option=price["id"], auto_pay=True)
-    response["from"] = "library"
+    response["from"] = origin
     if price["face"] is not None:
         response["face"] = price["face"]
     previous = card.logical_object_id
-    commit_resolving_cast(host, actor=intent.actor, response=response, origin="library",
-                          payment_id=f"{item.ref}:searched-library:{previous}",
+    commit_resolving_cast(host, actor=intent.actor, response=response, origin=origin,
+                          payment_id=f"{item.ref}:searched-{origin}:{previous}",
                           replacement_selections=intent.replacement_selections)
     current = host.state.cards[card.object_id]
     if (current.zone != "stack" or current.controller != intent.actor or current.logical_object_id == previous
