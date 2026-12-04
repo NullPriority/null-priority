@@ -322,6 +322,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("ORDERED_FIXED_MANA_ABI", 1)?;
     module.add_function(wrap_pyfunction!(python::ordered_fixed_mana, module)?)?;
     module.add_function(wrap_pyfunction!(python::validated_command_fields, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        python::activation_end_combat_step_permitted,
+        module
+    )?)?;
     generated_rules::python::install(module)?;
     generated_wire::python::install(module)?;
     generated_decoders::python::install(module)?;
@@ -426,6 +430,11 @@ mod python {
     #[pyfunction]
     pub fn convoke_search(base: convoke::Mana, colors: Vec<u8>) -> Option<convoke::ConvokeSearch> {
         convoke::ConvokeSearch::prepare(base, colors)
+    }
+
+    #[pyfunction]
+    pub fn activation_end_combat_step_permitted(phase: &str, step: &str) -> bool {
+        crate::priority::activation_end_combat_step_permitted(phase, step)
     }
 
     #[pyfunction]

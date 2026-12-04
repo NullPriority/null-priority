@@ -1,5 +1,10 @@
 //! Priority passing and the end of a consecutive pass round (CR 117.3d, 117.4).
 
+/// The end-of-combat activation window is independent of who controls the source.
+pub fn activation_end_combat_step_permitted(phase: &str, step: &str) -> bool {
+    matches!((phase, step), ("combat", "end_combat"))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum PriorityPassError {
     SeatDoesNotHavePriority,
@@ -122,4 +127,25 @@ fn next_active_after<'a>(
     }
     // An incomplete pass round always has at least two active seats.
     &active_seats[0]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::activation_end_combat_step_permitted;
+
+    #[test]
+    fn activation_window_accepts_only_the_current_end_combat_step() {
+        assert!(activation_end_combat_step_permitted("combat", "end_combat"));
+        for (phase, step) in [
+            ("combat", "first_strike_damage"),
+            ("combat", "combat_damage"),
+            ("combat", "declare_blockers"),
+            ("combat", "end_of_combat"),
+            ("postcombat_main", "end_combat"),
+            ("postcombat_main", "main"),
+            ("ending", "end_step"),
+        ] {
+            assert!(!activation_end_combat_step_permitted(phase, step));
+        }
+    }
 }
