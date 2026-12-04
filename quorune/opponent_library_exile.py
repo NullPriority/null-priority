@@ -195,7 +195,8 @@ def current_opponent_library_exile_play_permission(state, seat, card):
 def opponent_library_exile_spend_context(state, seat, card, spend_context):
     from .rules.opponents_graveyards_exile_cast import current_graveyard_exile_cast_permission
     from .combat_damage_library_exile import COMBAT_DAMAGE_COLOR_CAST_INCARNATION_FIELD
-    from .impulse_access import current_temporary_play_permission
+    from .impulse_access import current_temporary_play_permission, linked_emblem_play_source_for_view
+    from .mana_restrictions import exiled_spell_any_type_payer, exile_play_mana_spend_context
     from .rules.private_opponent_top_exile import DURATION
 
     permission = (current_graveyard_exile_cast_permission(state, seat, card)
@@ -204,17 +205,13 @@ def opponent_library_exile_spend_context(state, seat, card, spend_context):
     if permission is None and card.zone == "exile":
         temporary = current_temporary_play_permission(state, seat, card)
         if temporary is not None and COMBAT_DAMAGE_COLOR_CAST_INCARNATION_FIELD in temporary:
-            from .mana_restrictions import exile_play_mana_spend_context
-
             return exile_play_mana_spend_context(spend_context, seat, color_only=True)
 
-    permission = current_graveyard_exile_cast_permission(state, seat, card) or current_opponent_library_exile_play_permission(state, seat, card)
-
-    if permission is None or (permission["duration"] == DURATION and not permission.get("allow_any_mana_type")):
-        return spend_context
-    from .mana_restrictions import exiled_spell_any_type_payer, exile_play_mana_spend_context
-
     if exiled_spell_any_type_payer(spend_context) == seat:
+        return spend_context
+    if permission is None or (permission["duration"] == DURATION and not permission.get("allow_any_mana_type")):
+        if linked_emblem_play_source_for_view(state, seat, card) is not None:
+            return exile_play_mana_spend_context(spend_context, seat, color_only=True)
         return spend_context
     return exile_play_mana_spend_context(
         spend_context, seat, color_only=permission["duration"] == "while_exiled" or permission.get("color_only") is True,

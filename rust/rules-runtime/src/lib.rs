@@ -16,6 +16,7 @@ pub mod locked_effects;
 pub mod committed_damage_riders;
 pub mod experience_quantities;
 pub mod experience_wards;
+pub mod linked_emblem_play;
 pub mod mana_search;
 pub mod named_counter_activation_x;
 pub mod paired_kicker;
@@ -409,6 +410,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         committed_damage_riders::python::committed_allocated_damage_recipients,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(linked_emblem_play::python::linked_emblem_play_authorized, module)?)?;
     module.add_function(wrap_pyfunction!(paired_kicker::python::paired_kicker_extra_costs, module)?)?;
     module.add_function(wrap_pyfunction!(
         experience_quantities::python::experience_stat_delta,
