@@ -26,6 +26,173 @@ import test_source_self_optional_results as source_fixture
 import test_emblem_creation as creation_fixture
 
 
+class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Vale, Rift Chronicler"
+    SCOUT = "Ashway Scout"
+    REMOVE = "Abrupt Departure"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        prototype = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        source = {
+            "oracle_id": "00000000-0000-4000-8000-000000099121", "name": cls.SOURCE,
+            "mana_cost": "{R}", "cmc": 1, "type_line": "Legendary Planeswalker — Vale",
+            "loyalty": "8", "colors": ["R"], "color_identity": ["R"], "keywords": [],
+            "oracle_text": (
+                f'As this planeswalker enters, you get an emblem with "You may play cards exiled with {cls.SOURCE}, '
+                "and you may spend mana as though it were mana of any color to cast those spells.\"\n"
+                "+2: Exile the top card of each player's library.\n"
+                "-3: Exile target artifact or creature.\n-8: Exile all graveyards. Add {R}{R}{R}."
+            ),
+        }
+        scout = {
+            "oracle_id": "00000000-0000-4000-8000-000000099122", "name": cls.SCOUT,
+            "mana_cost": "{W}", "cmc": 1, "type_line": "Creature — Scout", "oracle_text": "Vigilance",
+            "colors": ["W"], "color_identity": ["W"], "keywords": ["Vigilance"], "power": "1", "toughness": "3",
+        }
+        removal = {
+            "oracle_id": "00000000-0000-4000-8000-000000099123", "name": cls.REMOVE,
+            "mana_cost": "{W}", "cmc": 1, "type_line": "Instant", "oracle_text": "Destroy target permanent.",
+            "colors": ["W"], "color_identity": ["W"], "keywords": [],
+        }
+        fixture = directory / "linked-loyalty-emblem.json"
+        fixture.write_text(json.dumps({
+            **prototype, "rulings": [],
+            "cards": [*prototype["cards"][:2], *(
+                {**row, "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"}}
+                for row in (source, scout, removal)
+            )],
+        }), encoding="utf-8")
+        path = directory / "linked-loyalty-emblem.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        chief = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original linked loyalty emblem", [
+            DeckEntry(chief, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [chief])
+
+    def _enter(self, game, source):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.rules.linked_loyalty_emblem_play import EMBLEM_FIELD
+
+        self.assert_closed(game, source)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game), "the emblem is created as the planeswalker enters without a trigger")
+        current = game.state.cards[source.object_id]
+        emblem, = (card for card in game.state.cards.values() if card.object_kind == "emblem")
+        self.assertEqual(("A", "A", "command"), (emblem.owner, emblem.controller, emblem.zone))
+        self.assertIn(emblem.object_id, game.state.players["A"].zones["command"])
+        identity = ContinuousObjectIdentity(current.object_id, current.logical_object_id)
+        self.assertEqual({"schema_version": 1, "source": identity.to_dict(), "controller": "A"},
+                         emblem.annotations.get(EMBLEM_FIELD), "the emblem must record the actual entering incarnation")
+        return identity
+
+    def _activate(self, game, source, delta, targets=()):
+        self.priority(game, "A")
+        current = game.state.cards[source.object_id]
+        ability, = (value for value in game.engine._activated_abilities(current) if value.loyalty_delta == delta)
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offered, = (row for row in rows if row.get("source") == source.ref and row.get("ability") == ability.ability_id)
+        command = {"action_id": offered["id"], "targets": list(targets), "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def _assert_receipt(self, game, identity, card):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.rules.linked_loyalty_emblem_play import EXILE_FIELD, LinkedLoyaltyExileReceipt
+
+        current = game.state.cards[card.object_id]
+        self.assertEqual("exile", current.zone)
+        witness = LinkedLoyaltyExileReceipt(identity, ContinuousObjectIdentity(current.object_id, current.logical_object_id))
+        self.assertEqual(witness.to_dict(), current.annotations.get(EXILE_FIELD),
+                         "linked exile must record the actual public arrival")
+
+    def test_all_player_library_tops_join_the_original_emblem_and_replay(self):
+        from quorune.rules.linked_loyalty_emblem_play import EXILE_FIELD
+
+        game = self.session(927151)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        tops = tuple(self.add(game.engine, self.SCOUT, seat=seat, zone="library", ref=f"linked-top-{seat}")
+                     for seat in "ABCD")
+        unrelated = self.add(game.engine, self.SCOUT, seat="B", zone="exile", ref="unrelated-prior-exile")
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        identity = self._enter(game, source)
+        game = self.replay(game, load=True)
+        self._activate(game, source, 2)
+        self.assertIsNone(self.resolve(game))
+        for top in tops:
+            self._assert_receipt(game, identity, top)
+        self.assertNotIn(EXILE_FIELD, game.state.cards[unrelated.object_id].annotations)
+        self.replay(game, load=True)
+
+    def test_original_target_receipt_survives_the_source_leaving_before_resolution(self):
+        game = self.session(927152)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        selected = self.add(game.engine, self.SCOUT, seat="B")
+        removal = self.add(game.engine, self.REMOVE, zone="hand")
+        self.prepare(game, mana={"R": 1, "W": 1})
+        self.checkpoint(game)
+        identity = self._enter(game, source)
+        self._activate(game, source, -3, [selected.ref])
+        self.cast(game, "A", removal, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self._assert_receipt(game, identity, selected)
+        self.replay(game, load=True)
+
+    def test_graveyard_group_joins_the_original_stamp_before_independent_red_mana(self):
+        game = self.session(927153)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        buried = tuple(self.add(game.engine, self.SCOUT, seat=seat, zone="graveyard", ref=f"linked-buried-{seat}")
+                       for seat in "ABCD")
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        identity = self._enter(game, source)
+        self._activate(game, source, -8)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for card in (*buried, source):
+            self._assert_receipt(game, identity, card)
+        self.assertEqual(3, game.state.players["A"].mana_pool["R"])
+        self.replay(game, load=True)
+
+    def test_linked_family_withdrawal_does_not_admit_a_partial_entry_or_raw_role(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.linked_loyalty_emblem import CAPABILITY
+
+        original = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(original, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertTrue(all(CAPABILITY in node.capability_dependencies for node in ir.faces[0].nodes))
+        mutated = replace(original, oracle_text=original.oracle_text.replace("+2:", "+1:"))
+        self.assertNotEqual("exact", compile_oracle_card(mutated, **options).status)
+        base = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        row, = [value for value in base["capabilities"] if value["id"] == CAPABILITY]
+        row.update(status="blocked", blockers=["withdrawn linked source authority"])
+        withdrawn = CapabilityRegistry(base)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        options["capability_registry"] = withdrawn
+        self.assertNotEqual("exact", compile_oracle_card(original, **options).status)
+
+    def test_emblem_and_actual_arrival_mutants_fail_the_original_native_path(self):
+        with patch("quorune.emblems.emblem_source_fields", return_value={}):
+            with self.assertRaisesRegex(AssertionError, "the emblem must record"):
+                self.test_all_player_library_tops_join_the_original_emblem_and_replay()
+        with patch("quorune.effect_runtime.linked_loyalty_emblem.LinkedLoyaltyExileReceipt") as receipt:
+            receipt.return_value.to_dict.return_value = {}
+            with self.assertRaisesRegex(AssertionError, "linked exile must record"):
+                self.test_all_player_library_tops_join_the_original_emblem_and_replay()
+
+
 class CompiledEmblemValueTests(unittest.TestCase):
     def specification(self):
         from quorune.emblem_program_model import CompiledEmblemSpec, EmblemAbilityProgram

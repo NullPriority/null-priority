@@ -8,6 +8,8 @@ from typing import Any, Protocol, Sequence
 from .errors import GameRuleError
 from .model import CardInstance
 from .emblem_program_model import CompiledEmblemSpec, EMBLEM_PROGRAM_ANNOTATION
+from .continuous_effect_model import ContinuousObjectIdentity
+from .rules.linked_loyalty_emblem_play import EMBLEM_FIELD, emblem_source_fields
 
 
 class EmblemCreationHost(Protocol):
@@ -30,6 +32,7 @@ class PreparedEmblemCreation:
     semantic_key: str | None
     reason: str
     compiled: CompiledEmblemSpec | None = None
+    linked_loyalty_source: ContinuousObjectIdentity | None = None
 
     def __post_init__(self) -> None:
         if type(self.owner) is not str or not self.owner or self.owner != self.owner.strip():
@@ -49,6 +52,11 @@ class PreparedEmblemCreation:
                 or self.semantic_key is not None
                 or self.abilities != tuple(ability.text for ability in self.compiled.abilities)):
             raise GameRuleError('Compiled emblem creation requires its exact ability set')
+        if self.linked_loyalty_source is not None and (
+            not isinstance(self.linked_loyalty_source, ContinuousObjectIdentity)
+            or self.compiled is not None or self.semantic_key is not None
+        ):
+            raise GameRuleError("Linked loyalty emblem creation requires only its exact source incarnation")
 
 
 def prepare_emblem_creation(
@@ -99,6 +107,8 @@ def commit_emblem_creation(host: EmblemCreationHost, prepared: PreparedEmblemCre
         zone_timestamp=host._next_zone_timestamp(),
         annotations={
             **({EMBLEM_PROGRAM_ANNOTATION: prepared.compiled.to_dict()} if prepared.compiled is not None else {}),
+            **({EMBLEM_FIELD: emblem_source_fields(prepared.linked_loyalty_source, prepared.owner)}
+               if prepared.linked_loyalty_source is not None else {}),
             "display_label": prepared.display_label,
             "emblem_abilities": list(prepared.abilities),
             "emblem_semantic_key": prepared.semantic_key,
@@ -146,6 +156,15 @@ def create_compiled_emblem(host, owner: str, spec: CompiledEmblemSpec, *, reason
     return commit_emblem_creation(host, PreparedEmblemCreation(owner=owner,
         abilities=tuple(ability.text for ability in spec.abilities), display_label='Emblem',
         semantic_key=None, reason=reason, compiled=spec))
+
+
+def create_linked_loyalty_emblem(host, owner: str, source: ContinuousObjectIdentity) -> str:
+    return commit_emblem_creation(host, PreparedEmblemCreation(
+        owner=owner, display_label="Linked exile emblem",
+        abilities=("You may play cards exiled with the originating planeswalker. "
+                   "You may spend mana as though it were mana of any color to cast those spells.",),
+        semantic_key=None, reason="As the linked planeswalker enters", linked_loyalty_source=source,
+    ))
 
 
 def create_emblem(

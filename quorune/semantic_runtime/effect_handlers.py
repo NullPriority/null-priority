@@ -463,6 +463,10 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
 
 def _domain_capabilities(operation):
+    if operation == "exile_for_linked_loyalty_emblem":
+        from ..rules.linked_loyalty_emblem import CAPABILITY
+
+        return (CAPABILITY, "zone.change.destination_replacement")
     if operation == ADDITIONAL_USE_OPERATION:
         return (ADDITIONAL_USE_CAPABILITY,)
     if operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:

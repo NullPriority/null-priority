@@ -38,6 +38,10 @@ def direct_effect_program_is_closed(program):
     from ..extra_combat_model import is_closed_main_combat_spell
     from ..rules.event_damage_sources import is_closed_combat_damage_other_opponents_program
     from ..rules.commander_entry_counter_riders import FIELD as COMMANDER_COUNTER_RIDERS, program_dependencies
+    from ..rules.linked_loyalty_emblem import is_closed_linked_loyalty_emblem_program
+
+    if is_closed_linked_loyalty_emblem_program(program):
+        return True
 
     if any(COMMANDER_COUNTER_RIDERS in effect for effect in program.effects):
         try:
