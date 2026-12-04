@@ -252,6 +252,95 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         self.assertIsNot(state.turn_history.events, copied.turn_history.events)
         self.assertIs(row, copied.turn_history.events[0])
 
+    def test_stock_turn_history_wire_preserves_key_order_and_owned_arrays(self):
+        import sys
+
+        from quorune import turn_history_model as owner
+
+        rows = (
+            owner.TurnHistoryEvent("player_damaged", target="B", amount=2),
+            owner.TurnHistoryEvent(
+                "permanent_died", actor="A", object_incarnation="departed",
+                types=("creature",), creature_subtypes=("human",), token=False,
+                rules_names=("Synthetic Source",),
+            ),
+            owner.TurnHistoryEvent(
+                "spell_cast", actor="A", object_incarnation="cast",
+                types=("creature",), origin="hand", amount=2, spell_colors=("U", "R"),
+                treasure_mana_spent=1,
+            ),
+            owner.TurnHistoryEvent(
+                "permanent_entered", actor="A", object_incarnation="arrived",
+                types=("artifact",), token=False,
+            ),
+        )
+        with patch.object(owner, "_NATIVE_HISTORY_FIELDS", None):
+            expected = [row.to_dict() for row in rows]
+        asdict_calls = []
+
+        def observe(frame, event, _):
+            if event == "call" and frame.f_code is owner.asdict.__code__:
+                asdict_calls.append(True)
+
+        previous = sys.getprofile()
+        try:
+            sys.setprofile(observe)
+            actual = [row.to_dict() for row in rows]
+        finally:
+            sys.setprofile(previous)
+        self.assertEqual(json.dumps(expected), json.dumps(actual))
+        if owner._NATIVE_HISTORY_FIELDS is not None:
+            self.assertEqual([], asdict_calls)
+
+        self.assertEqual(
+            ["kind", "actor", "object_incarnation", "target", "target_kind",
+             "target_object_incarnation", "types", "amount"],
+            list(actual[0]),
+        )
+        self.assertEqual(["creature_subtypes", "token", "rules_names"], list(actual[1])[-3:])
+        self.assertEqual(["origin", "spell_colors", "treasure_mana_spent"], list(actual[2])[-3:])
+        self.assertIs(actual[3]["token"], False)
+        for row, payload in zip(rows, actual, strict=True):
+            for value in payload.values():
+                if type(value) is list:
+                    value.append("wire-only mutation")
+            self.assertNotIn("_snapshot_shareable", row.to_dict())
+        self.assertEqual(expected, [row.to_dict() for row in rows])
+
+    def test_turn_history_wire_keeps_copy_hooks_and_subclass_fields(self):
+        from dataclasses import dataclass, field
+
+        from quorune.turn_history_model import TurnHistoryEvent
+
+        row = TurnHistoryEvent("player_damaged", target="B", types=("creature",), amount=2)
+        calls = []
+
+        class CopyHook:
+            def __deepcopy__(self, memo):
+                calls.append("copy")
+                object.__setattr__(row, "types", ("artifact",))
+                return "detached"
+
+        object.__setattr__(row, "target", CopyHook())
+        payload = row.to_dict()
+        self.assertEqual(("detached", ["artifact"]), (payload["target"], payload["types"]))
+        self.assertEqual(["copy"], calls)
+
+        # A descriptor on the exact DTO still runs only in the compatibility path.
+        stock = TurnHistoryEvent("player_damaged", target="B", amount=1)
+        with patch.object(TurnHistoryEvent, "actor", property(lambda _: calls.append("getter") or "A")):
+            self.assertEqual("A", stock.to_dict()["actor"])
+        self.assertEqual(["copy", "getter"], calls)
+
+        @dataclass(frozen=True, slots=True)
+        class ExtendedFact(TurnHistoryEvent):
+            diagnostic: list = field(default_factory=list)
+
+        extended = ExtendedFact("player_damaged", target="B", diagnostic=[{"shape": ["extension"]}])
+        extra = extended.to_dict()["diagnostic"]
+        extra[0]["shape"].clear()
+        self.assertEqual([{"shape": ["extension"]}], extended.diagnostic)
+
     def test_finalized_opportunity_shares_rollback_data_and_preserves_canonical_hash(self):
         from quorune.record import authoritative_state_hash, checkpoint_state
         from quorune.record_checkpoint import _encode_record_checkpoint

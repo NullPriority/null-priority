@@ -76,11 +76,7 @@ impl<'py> JournalTypes<'py> {
             if is_atom::<true>(&value) {
                 continue;
             }
-            if !value.cast_exact::<PyTuple>().is_ok_and(|items| {
-                items
-                    .iter()
-                    .all(|item| item.is_exact_instance_of::<PyString>())
-            }) {
+            if !is_plain_history_tuple(&value) {
                 immutable = false;
                 break;
             }
@@ -90,6 +86,75 @@ impl<'py> JournalTypes<'py> {
         }
         Ok(immutable)
     }
+}
+
+fn is_plain_history_tuple(value: &Bound<'_, PyAny>) -> bool {
+    value.cast_exact::<PyTuple>().is_ok_and(|items| {
+        items
+            .iter_borrowed()
+            .all(|item| item.is_exact_instance_of::<PyString>())
+    })
+}
+
+#[pyfunction]
+pub fn borrow_turn_history_fields<'py>(
+    event: &Bound<'py, PyAny>,
+    stock_mro: &Bound<'py, PyTuple>,
+    members: &Bound<'py, PyAny>,
+    base_members: &Bound<'py, PyAny>,
+    definition: &Bound<'py, PyDict>,
+    fields: &Bound<'py, PyTuple>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let py = event.py();
+    if !event
+        .get_type()
+        .getattr(intern!(py, "__mro__"))?
+        .is(stock_mro)
+    {
+        return Ok(None);
+    }
+    for class_members in [members, base_members] {
+        if class_members.contains(intern!(py, "__getattribute__"))?
+            || class_members.contains(intern!(py, "__getattr__"))?
+        {
+            return Ok(None);
+        }
+    }
+    let lookup = members.getattr(intern!(py, "get"))?;
+    if !lookup
+        .call1((intern!(py, "__dataclass_fields__"),))?
+        .is(definition)
+        || definition.len() != fields.len()
+    {
+        return Ok(None);
+    }
+    let payload = PyDict::new(py);
+    for ((recorded_name, recorded_field), field) in definition.iter().zip(fields.iter()) {
+        let (name, field, slot, wire_array) = field.extract::<(
+            Bound<'py, PyString>,
+            Bound<'py, PyAny>,
+            Bound<'py, PyAny>,
+            bool,
+        )>()?;
+        if !recorded_name.is(&name)
+            || !recorded_field.is(&field)
+            || !lookup.call1((&name,))?.is(&slot)
+        {
+            return Ok(None);
+        }
+        // The stock member descriptor cannot run a user getter. An uninitialized
+        // slot is left to the original asdict path, which owns error ordering.
+        let value = match event.getattr(&name) {
+            Ok(value) => value,
+            Err(error) if error.is_instance_of::<PyAttributeError>(py) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if !is_atom::<true>(&value) && !(wire_array && is_plain_history_tuple(&value)) {
+            return Ok(None);
+        }
+        payload.set_item(name, value)?;
+    }
+    Ok(Some(payload))
 }
 
 struct EmptyCardFields<'py> {

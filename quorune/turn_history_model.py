@@ -2,11 +2,20 @@ from __future__ import annotations
 
 """Canonical current-turn fact DTOs; model.py preserves the historical import API."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Literal
 from .creature_subtypes import canonical_creature_subtype
 from .death_history_name_model import (validate_event_rules_names, decode_event_rules_names,
     validate_death_name_history, death_name_history_fields, decode_death_name_history_version)
+from .native_rules import native as _native
+
+
+_NATIVE_HISTORY_FIELDS = getattr(_native, "borrow_turn_history_fields", None)
+_STANDARD_ASDICT = asdict
+_STANDARD_ASDICT_CODE = asdict.__code__
+_ASDICT_GLOBALS = asdict.__globals__
+_STANDARD_ASDICT_INNER = _ASDICT_GLOBALS.get("_asdict_inner")
+_STANDARD_ASDICT_INNER_CODE = getattr(_STANDARD_ASDICT_INNER, "__code__", None)
 
 TurnHistoryEventKind = Literal[
     "first_venture",
@@ -323,7 +332,22 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
             raise ValueError("Permanent arrival history requires its prior types")
 
     def to_dict(self) -> dict[str, Any]:
-        payload = asdict(self)
+        payload = None
+        if (
+            _NATIVE_HISTORY_FIELDS is not None
+            and type(self) is TurnHistoryEvent
+            and asdict is _STANDARD_ASDICT
+            and asdict.__code__ is _STANDARD_ASDICT_CODE
+            and asdict.__kwdefaults__ is not None
+            and asdict.__kwdefaults__.get("dict_factory") is dict
+            and _ASDICT_GLOBALS.get("fields") is fields
+            and _ASDICT_GLOBALS.get("_asdict_inner") is _STANDARD_ASDICT_INNER
+            and _STANDARD_ASDICT_INNER_CODE is not None
+            and _STANDARD_ASDICT_INNER.__code__ is _STANDARD_ASDICT_INNER_CODE
+        ):
+            payload = _NATIVE_HISTORY_FIELDS(self, *_TURN_HISTORY_WIRE_LAYOUT)
+        if payload is None:
+            payload = asdict(self)
         if self.rules_names is None:payload.pop("rules_names")
         else:payload["rules_names"] = list(self.rules_names)
         payload["types"] = list(self.types)
@@ -369,6 +393,24 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
         if isinstance(payload.get("creature_subtypes"), list):
             payload["creature_subtypes"] = tuple(payload["creature_subtypes"])
         return cls(**payload)
+
+
+# Derive both transaction and wire reads from the same ordered dataclass fields.
+_TURN_HISTORY_FIELDS = fields(TurnHistoryEvent)
+_TURN_HISTORY_EVENT_FIELDS = tuple(entry.name for entry in _TURN_HISTORY_FIELDS)
+# Tuples are borrowed only where the wire transformation replaces or drops them.
+_TURN_HISTORY_WIRE_ARRAYS = frozenset({"types", "creature_subtypes", "rules_names", "spell_colors"})
+_TURN_HISTORY_MEMBERS = vars(TurnHistoryEvent)
+_TURN_HISTORY_WIRE_LAYOUT = (
+    TurnHistoryEvent.__mro__,
+    _TURN_HISTORY_MEMBERS,
+    vars(_TurnHistoryCopyState),
+    TurnHistoryEvent.__dataclass_fields__,
+    tuple(
+        (entry.name, entry, _TURN_HISTORY_MEMBERS[entry.name], entry.name in _TURN_HISTORY_WIRE_ARRAYS)
+        for entry in _TURN_HISTORY_FIELDS
+    ),
+)
 
 
 def _validate_spell_cast_value_history(version, events):

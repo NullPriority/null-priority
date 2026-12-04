@@ -191,7 +191,7 @@ PLAYER_COUNTERS_FIELD = "counters"
 
 from .turn_history_model import (
     COMMITTED_OCCURRENCE_HISTORY_KINDS, PUBLIC_MOVEMENT_HISTORY_KINDS,
-    TurnHistoryEventKind, TurnHistoryEvent, TurnHistory,
+    TurnHistoryEventKind, TurnHistoryEvent, TurnHistory, _TURN_HISTORY_EVENT_FIELDS,
 )
 
 
@@ -951,7 +951,6 @@ class Event:
 
 
 _EVENT_FIELDS = tuple(entry.name for entry in fields(Event))
-_TURN_HISTORY_EVENT_FIELDS = tuple(entry.name for entry in fields(TurnHistoryEvent))
 
 
 class FinalizedEvent(Event):
