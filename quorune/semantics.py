@@ -7,6 +7,7 @@ import hashlib
 import marshal
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+from types import MemberDescriptorType
 from typing import Any, Iterable, Mapping, TYPE_CHECKING
 
 from .characteristic_read_frames import read_oracle_program_candidates
@@ -508,6 +509,23 @@ class SemanticProgram:
         )
 
 
+_NATIVE_SEMANTIC_SNAPSHOT_ROWS = getattr(_native, "prepare_semantic_snapshot_rows", None)
+
+
+def _stock_snapshot_slots(model: type, names: tuple[str, ...]) -> bool:
+    namespace = vars(model)
+    if (model.__bases__ != (object,) or "__getattribute__" in namespace or "__getattr__" in namespace):
+        return False
+    for name in names:
+        if type(name) is not str:
+            return False
+        member = namespace.get(name)
+        if (type(member) is not MemberDescriptorType
+                or member.__objclass__ is not model or member.__name__ != name):
+            return False
+    return True
+
+
 def _record_snapshot_inputs(
     programs: list[tuple[str, SemanticProgram]], card_programs: list[Any],
 ) -> bytes | None:
@@ -516,29 +534,45 @@ def _record_snapshot_inputs(
     ability_fields = tuple(item.name for item in fields(SemanticProgram))
     card_fields = tuple(item.name for item in fields(CardProgram) if item.name not in {"faces", "abilities"})
     face_fields = tuple(item.name for item in fields(CardProgramFace))
+    layouts = ((SemanticProgram, ability_fields), (CardProgram, card_fields), (CardProgramFace, face_fields))
 
-    def values(value: Any, expected_type: type, names: tuple[str, ...]) -> tuple[Any, ...]:
+    try:
+        rows = None
+        if (_NATIVE_SEMANTIC_SNAPSHOT_ROWS is not None
+                and _stock_snapshot_slots(SemanticProgram, ability_fields)
+                and _stock_snapshot_slots(CardProgram, (*card_fields, "faces", "abilities"))
+                and _stock_snapshot_slots(CardProgramFace, face_fields)):
+            rows = _NATIVE_SEMANTIC_SNAPSHOT_ROWS(programs, card_programs, layouts)
+        if rows is None:
+            rows = _ordered_snapshot_rows(programs, card_programs, layouts)
+        # The key preserves container types, nested values and printed mode
+        # order. It never enters the Game Record.
+        return hashlib.sha256(marshal.dumps(rows, 2)).digest()
+    except (TypeError, ValueError):
+        return None
+
+
+def _ordered_snapshot_rows(programs, card_programs, layouts):
+    ability_layout, card_layout, face_layout = layouts
+
+    def values(value, layout):
+        expected_type, names = layout
         if type(value) is not expected_type:
             raise TypeError("Cannot fingerprint a custom program type")
         return tuple(getattr(value, name) for name in names)
 
-    try:
-        program_rows = tuple(
-            (key, values(ability, SemanticProgram, ability_fields)) for key, ability in programs
+    program_rows = tuple(
+        (key, values(ability, ability_layout)) for key, ability in programs
+    )
+    card_rows = tuple(
+        (
+            values(card, card_layout),
+            tuple(values(face, face_layout) for face in card.faces),
+            tuple(values(ability, ability_layout) for ability in card.abilities),
         )
-        card_rows = tuple(
-            (
-                values(card, CardProgram, card_fields),
-                tuple(values(face, CardProgramFace, face_fields) for face in card.faces),
-                tuple(values(ability, SemanticProgram, ability_fields) for ability in card.abilities),
-            )
-            for card in card_programs
-        )
-        # The in-memory key preserves container types and ordering, including
-        # nested metadata and printed mode order. It never enters a Game Record.
-        return hashlib.sha256(marshal.dumps((program_rows, card_rows), 2)).digest()
-    except (TypeError, ValueError):
-        return None
+        for card in card_programs
+    )
+    return program_rows, card_rows
 
 
 @dataclass(frozen=True, slots=True)

@@ -54,6 +54,9 @@ mod python_static_presence;
 
 #[cfg(feature = "python")]
 mod python_canonical_wire;
+
+#[cfg(feature = "python")]
+mod python_semantic_snapshot;
 #[cfg(feature = "python")]
 mod python_cost_choice_wire;
 
@@ -291,6 +294,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         python_canonical_wire::canonical_semantic_handler_rows,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_semantic_snapshot::prepare_semantic_snapshot_rows,
         module
     )?)?;
     module.add("CANONICAL_SEALED_ABI", 1)?;

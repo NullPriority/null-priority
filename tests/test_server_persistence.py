@@ -20,6 +20,84 @@ from quorune.record_checkpoint import VerifiedJournalWriter, _atomic_jsonl
 from quorune.review_artifacts import write_review_artifacts
 
 
+class SemanticSnapshotInputsTests(unittest.TestCase):
+    @staticmethod
+    def shared_program():
+        from quorune.card_programs.model import CardProgram, CardProgramFace
+        from quorune.semantics import SemanticProgram
+
+        ability = SemanticProgram(key="fixture:spell", label="Snapshot witness", oracle_id="fixture",
+            provenance={"modes": {"z": {"steps": [1]}, "a": {"steps": [2]}}})
+        card = CardProgram.create(
+            compiler_version="snapshot-fixture", oracle_id="fixture", card_name=None,
+            faces=(CardProgramFace("front", None, None, "1" * 64),),
+            oracle_source_hash="2" * 64, rulings_source_hash="3" * 64, abilities=(ability,),
+        )
+        return ability, card
+
+    def test_native_snapshot_preserves_exact_ordered_key_and_live_nested_mutation(self):
+        import marshal
+        from quorune import semantics
+
+        native = semantics._NATIVE_SEMANTIC_SNAPSHOT_ROWS
+        if native is None:
+            self.skipTest("native semantic snapshot preparation is unavailable")
+        ability, card = self.shared_program()
+        programs, cards = [(ability.key, ability)], [card]
+        seen = []
+
+        def compare(programs, cards, layouts):
+            rows = native(programs, cards, layouts)
+            self.assertEqual(
+                marshal.dumps(semantics._ordered_snapshot_rows(programs, cards, layouts), 2),
+                marshal.dumps(rows, 2),
+            )
+            seen.append(rows)
+            return rows
+
+        with mock.patch.object(semantics, "_NATIVE_SEMANTIC_SNAPSHOT_ROWS", compare):
+            before = semantics._record_snapshot_inputs(programs, cards)
+            modes = ability.provenance["modes"]
+            modes["z"] = modes.pop("z")
+            reordered = semantics._record_snapshot_inputs(programs, cards)
+            modes["z"]["steps"].append(7)
+            edited = semantics._record_snapshot_inputs(programs, cards)
+        self.assertEqual(3, len(seen))
+        self.assertEqual(3, len({before, reordered, edited}))
+        with mock.patch.object(semantics, "_NATIVE_SEMANTIC_SNAPSHOT_ROWS", None):
+            self.assertEqual(edited, semantics._record_snapshot_inputs(programs, cards))
+
+    def test_native_snapshot_declines_custom_field_and_iterable_hooks(self):
+        from quorune import semantics
+
+        native = semantics._NATIVE_SEMANTIC_SNAPSHOT_ROWS
+        if native is None:
+            self.skipTest("native semantic snapshot preparation is unavailable")
+        ability, card = self.shared_program()
+        programs, cards = [(ability.key, ability)], [card]
+        original_notes = semantics.SemanticProgram.notes
+        accesses = []
+
+        def observed_notes(program):
+            accesses.append(program.key)
+            return original_notes.__get__(program, type(program))
+
+        with mock.patch.object(semantics, "_NATIVE_SEMANTIC_SNAPSHOT_ROWS", wraps=native) as prepare:
+            with mock.patch.object(semantics.SemanticProgram, "notes", property(observed_notes)):
+                self.assertIsNotNone(semantics._record_snapshot_inputs(programs, cards))
+            prepare.assert_not_called()
+        self.assertEqual([ability.key, ability.key], accesses)
+
+        class ObservedAbilities(tuple):
+            def __iter__(self):
+                accesses.append("abilities")
+                return super().__iter__()
+
+        object.__setattr__(card, "abilities", ObservedAbilities(card.abilities))
+        self.assertIsNotNone(semantics._record_snapshot_inputs(programs, cards))
+        self.assertEqual([ability.key, ability.key, "abilities"], accesses)
+
+
 class VerifiedJournalWriterTests(unittest.TestCase):
     def test_small_sealed_journal_rewrites_reuse_canonical_row_bytes(self):
         from hashlib import sha256
