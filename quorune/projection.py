@@ -29,6 +29,7 @@ from .event_log_projection import (
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
 from .rules.face_characteristic_values import current_face_mana_value
+from .semantic_choices.exile_until_same_name import EXILE_UNTIL_SAME_NAME_OFFER_OPERATION
 from .model import (
     CardInstance,
     Event,
@@ -671,6 +672,9 @@ class StateProjector:
     def _present_resolution_choice(self, decision, context, principal):
         """Describe the current effect and the cards offered to this principal."""
         operation = context.get("operation")
+        if decision.kind == "semantic.choice" and (decision.continuation.get("effect") or {}).get("op") == EXILE_UNTIL_SAME_NAME_OFFER_OPERATION:
+            context["operation"] = EXILE_UNTIL_SAME_NAME_OFFER_OPERATION
+            return
         if decision.kind == "semantic.choice" and operation == UNTARGETED_UNTAP_OPERATION:
             offered = {row["id"] for row in context.get("objects", ())}
             context["land_ownership"] = {

@@ -324,6 +324,27 @@ test("keeps other permanents at a usable size when all four lanes are occupied",
   expect(await player.boundingBox()).toEqual(before);
 });
 
+test("Tainted Pact offers distinct Continue exiling and Take and stop actions", async ({ page }) => {
+  const fixture = await table(page);
+  for (const { card, ref, take } of [
+    { card: "Deflecting Swat", ref: "A17", take: false },
+    { card: "Island", ref: "A18", take: true },
+  ]) {
+    const decision = modal(`pact-${ref}`, [{ ...singletonCard, required: false, minimum: 0,
+      options: [{ value: ref, label: card }] },
+    ], "offer_repeated_library_exile_card");
+    decision.ctx = { ...decision.ctx, objects: [{ id: ref, name: card }], prompt: "Put the exiled card into your hand or continue exiling." };
+    await fixture.publish(decision);
+    const form = page.getByTestId("contextual-decision");
+    await expect(form.getByRole("button", { name: "Continue exiling" })).toBeVisible();
+    await expect(form.getByRole("button", { name: `Take ${card} and stop` })).toBeVisible();
+    await expect(form.getByRole("checkbox")).toHaveCount(0);
+    expect(fixture.commands).toHaveLength(take ? 1 : 0);
+    await form.getByRole("button", { name: take ? `Take ${card} and stop` : "Continue exiling" }).click();
+    await expect.poll(() => fixture.commands.at(-1)?.choices).toEqual({ objects: take ? [ref] : [] });
+  }
+});
+
 test("names visible replacement sources and leaves unrevealed sources unnamed", async ({ page }) => {
   const fixture = await table(page, { autoPass: false });
   const options = [

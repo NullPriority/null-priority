@@ -97,6 +97,14 @@ function StandardDecision({
   const isCombat = isAttack || decision.kind === "combat.blockers";
   const field = form.fields[0];
   const operation = decision.ctx.operation;
+  const exileOptions = asList(field?.options);
+  const offeredExile = asRecord(exileOptions[0]);
+  const repeatedExile = operation === "offer_repeated_library_exile_card" && form.fields.length === 1
+    && field.name === "objects" && field.control === "refs" && field.minimum === 0 && field.maximum === 1
+    && exileOptions.length === 1 && typeof offeredExile.value === "string" && offeredExile.available !== false
+    ? offeredExile.value : undefined;
+  const exileCard = repeatedExile ? projectedChoiceCards(view).get(repeatedExile) : undefined;
+  const exileName = repeatedExile ? (exileCard ? cardName(exileCard) : String(offeredExile.label ?? "exiled card")) : "";
   const inspectedCards = operation === "inspect_target_library" ? asList(decision.ctx.objects) : [];
   const visibleInspectedCards = inspectedCards.length ? projectedChoiceCards(view) : undefined;
   const inspectionAcknowledgment = inspectedCards.length > 0 && form.fields.length === 1 && field.name === "choice"
@@ -214,7 +222,10 @@ function StandardDecision({
             : <strong key={ref}>{String(asRecord(object).name ?? "")}</strong>;
         })}
       </div>}
-      {!inspectionAcknowledgment && <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
+      {exileCard && <div className="inspected-library-cards" aria-label="Exiled card">
+        <CardTile value={exileCard} view={view} highResolution showPrintedCost={false} />
+      </div>}
+      {!inspectionAcknowledgment && !repeatedExile && <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
         onInspect={onInspect} onEndInspection={onEndInspection} />}
     </div>}
     {displayedErrors.length > 0 && <p className="choice-warning" role="alert">{displayedErrors.join(" ")}</p>}
@@ -244,7 +255,12 @@ function StandardDecision({
           onClick={() => commit({ ...values, entry_pay_life: false })}>Enter tapped</button>
         <button type="button" className="link-button" disabled={submitting} onClick={() => setReviewLandEntry(false)}>Choose another land</button>
       </>}
-      {!minimized && !checkingLandEntry && !isOptional && !binary && <button type="submit" data-testid="submit-choice" disabled={commitDisabled}>
+      {!minimized && repeatedExile && <>
+        <button type="button" disabled={commitDisabled || submitting} onClick={() => commit({ objects: [] })}>Continue exiling</button>
+        <button type="button" className="secondary-button" disabled={commitDisabled || submitting}
+          onClick={() => commit({ objects: [repeatedExile] })}>Take {exileName} and stop</button>
+      </>}
+      {!minimized && !checkingLandEntry && !isOptional && !binary && !repeatedExile && <button type="submit" data-testid="submit-choice" disabled={commitDisabled}>
         {submitting ? "Submitting…" : isCombat ? (isAttack ? "Confirm attackers" : Object.keys(asRecord(values.blocks)).length ? "Confirm blockers" : "Confirm no blockers")
           : inspectionAcknowledgment ? "Continue"
             : isFetch && !values.search_card ? "Find no land"
