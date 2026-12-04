@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[cfg(feature = "python")]
-use std::{fs, io::ErrorKind, path::PathBuf};
+use std::{fs, io::ErrorKind, path::PathBuf, sync::Mutex, thread};
 
 pub type CapabilityRow = (String, String, Vec<String>, Vec<String>, Vec<String>);
 
@@ -103,16 +103,51 @@ impl CapabilitySourceManifest {
 
     fn matches(&self, py: pyo3::Python<'_>) -> bool {
         py.detach(|| {
-            self.directories.iter().all(|(path, expected)| {
+            // Keep extra I/O workers bounded across simultaneous validations.
+            static SCAN_WORKERS: Mutex<()> = Mutex::new(());
+            let parallel_scan = SCAN_WORKERS.try_lock();
+            let workers = if parallel_scan.is_ok() {
+                thread::available_parallelism().map_or(1, |count| count.get().min(4))
+            } else {
+                1
+            };
+            all_observations_match(&self.directories, workers, |(path, expected)| {
                 observed_kind_matches(path, *expected, fs::Metadata::is_dir)
-            }) && self.files.iter().all(|(path, expected)| {
+            }) && all_observations_match(&self.files, workers, |(path, expected)| {
                 observed_kind_matches(path, *expected, fs::Metadata::is_file)
-            }) && self
-                .sources
-                .iter()
-                .all(|(path, expected)| fs::read(path).is_ok_and(|current| current == *expected))
+            }) && all_observations_match(&self.sources, workers, |(path, expected)| {
+                fs::read(path).is_ok_and(|current| current == *expected)
+            })
         })
     }
+}
+
+#[cfg(feature = "python")]
+fn all_observations_match<T: Sync>(
+    observations: &[T],
+    workers: usize,
+    matches: impl Fn(&T) -> bool + Sync,
+) -> bool {
+    if workers <= 1 || observations.len() < 128 {
+        return observations.iter().all(matches);
+    }
+    thread::scope(|scope| {
+        let chunk_size = observations.len().div_ceil(workers);
+        let (first, remaining) = observations.split_at(chunk_size);
+        let mut valid = true;
+        let mut readers = Vec::with_capacity(workers - 1);
+        for chunk in remaining.chunks(chunk_size) {
+            match thread::Builder::new().spawn_scoped(scope, || chunk.iter().all(&matches)) {
+                Ok(reader) => readers.push(reader),
+                Err(_) => valid &= chunk.iter().all(&matches),
+            }
+        }
+        valid &= first.iter().all(&matches);
+        for reader in readers {
+            valid &= reader.join().unwrap_or(false);
+        }
+        valid
+    })
 }
 
 #[cfg(feature = "python")]
