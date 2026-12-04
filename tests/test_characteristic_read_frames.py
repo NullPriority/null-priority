@@ -1218,6 +1218,25 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         self.assertIs(copied[0], copied[1])
         self.assertIs(copied[0][0], copied)
 
+    def test_compatible_tuple_copy_keeps_immutable_prefix_and_detaches_later_aliases(self):
+        from quorune.characteristic_read_frames import _copy_root_read
+
+        nested_atomic = (99, b"fixed")
+        immutable = ("prefix", 27, nested_atomic, True)
+        self.assertIs(immutable, _copy_root_read(immutable, deepcopy_compatible=True))
+        self.assertIsNot(immutable, _copy_root_read(immutable))
+
+        shared = []
+        original = (*immutable, shared, {"repeat": shared})
+        copied = _copy_root_read(original, deepcopy_compatible=True)
+        self.assertEqual(original, copied)
+        self.assertIsNot(original, copied)
+        self.assertIs(nested_atomic, copied[2])
+        self.assertIsNot(shared, copied[4])
+        self.assertIs(copied[4], copied[5]["repeat"])
+        copied[4].append("private to this read")
+        self.assertEqual([], shared)
+
     def test_copied_static_sources_outside_battlefield_do_not_enter_the_frame(self):
         from quorune import characteristic_evaluation_host as owner
 
@@ -1300,19 +1319,23 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                 self.source.append("added by the hook")
                 return {"source": deepcopy(self.source, memo)}
 
-        earlier = ["before"]
-        later = ["after"]
-        hook = ExtendList(later)
-        graph = {"earlier": earlier, "hook": [hook], "later": later, "alias": earlier}
-
-        copied = _copy_root_read(graph)
-
-        self.assertEqual([("hook", False)], seen)
-        self.assertEqual(["after", "added by the hook"], copied["later"])
-        self.assertIs(copied["later"], copied["hook"][0]["source"])
-        self.assertIs(copied["earlier"], copied["alias"])
-        self.assertIsNot(copied["earlier"], earlier)
-        self.assertIsNot(copied["later"], later)
+        for container in (list, tuple):
+            with self.subTest(container=container):
+                seen.clear()
+                earlier = ["before"]
+                later = ["after"]
+                hook = ExtendList(later)
+                graph = {
+                    "earlier": earlier, "hook": container(("prefix", hook)),
+                    "later": later, "alias": earlier,
+                }
+                copied = _copy_root_read(graph)
+                self.assertEqual([("hook", False)], seen)
+                self.assertEqual(["after", "added by the hook"], copied["later"])
+                self.assertIs(copied["later"], copied["hook"][1]["source"])
+                self.assertIs(copied["earlier"], copied["alias"])
+                self.assertIsNot(copied["earlier"], earlier)
+                self.assertIsNot(copied["later"], later)
 
     def test_snapshot_detects_custom_keys_before_replacing_builtin_values(self):
         from quorune.characteristic_read_frames import _copy_root_read

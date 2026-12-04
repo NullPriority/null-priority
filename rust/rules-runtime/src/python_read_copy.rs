@@ -143,19 +143,40 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         } else if JOURNAL {
             self.copy_journal_object(value, depth)
         } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
-            if tuple.iter().all(|item| is_atom::<JOURNAL>(&item)) {
+            let mut remaining = tuple.iter_borrowed();
+            let Some(first_nested) = remaining.find(|item| !is_atom::<JOURNAL>(item)) else {
                 return Ok(Some(value.clone()));
-            }
-            let mut items = Vec::with_capacity(tuple.len());
-            for item in tuple.iter() {
+            };
+            // Keep the classified scalar prefix and resume at the first
+            // nested value. Tuple membership stays fixed during copying.
+            let prefix = tuple.len() - remaining.len() - 1;
+            let start_copy = |count| {
+                let mut items = Vec::with_capacity(tuple.len());
+                items.extend(
+                    tuple
+                        .iter_borrowed()
+                        .take(count)
+                        .map(|item| item.to_owned()),
+                );
+                items
+            };
+            let mut items = (!self.deepcopy_compatible).then(|| start_copy(prefix));
+            for (offset, item) in std::iter::once(first_nested).chain(remaining).enumerate() {
+                let item = item.to_owned();
                 let Some(copied) = self.copy(&item, depth + 1)? else {
                     return Ok(None);
                 };
-                items.push(copied);
+                if let Some(items) = &mut items {
+                    items.push(copied);
+                } else if !copied.is(&item) {
+                    let mut detached = start_copy(prefix + offset);
+                    detached.push(copied);
+                    items = Some(detached);
+                }
             }
-            if self.deepcopy_compatible && tuple.iter().zip(&items).all(|(from, to)| from.is(to)) {
+            let Some(items) = items else {
                 return Ok(Some(value.clone()));
-            }
+            };
             // A tuple can participate in a cycle through a mutable child. The
             // innermost visit installs the identity to be used by both ends.
             if let Some(copied) = self.recalled(identity)? {
