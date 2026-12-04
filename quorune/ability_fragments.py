@@ -3,8 +3,9 @@ from __future__ import annotations
 from quorune.native_rules import native as _native, translated_wire as _generated_wire
 
 from .riot import GrantedRiotSpec, RIOT_GRANTED_FRAGMENT
-from .characteristic_read_frames import read_compiled_descriptor
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
 from functools import partial
@@ -976,8 +977,23 @@ def _read_fragment_mapping(model, value):
 _read_blocking_fragment = partial(_read_fragment_with_error, blocking_permission_from_dict, (ValueError,))
 
 
+_COMPILED_FRAGMENT_READER = ContextVar('quorune_compiled_fragment_reader', default=None)
+
+
+@contextmanager
+def compiled_fragment_read_scope(read):
+    """Use the caller's scoped descriptor reader for compiled fragments."""
+    token = _COMPILED_FRAGMENT_READER.set(read)
+    try:
+        yield
+    finally:
+        _COMPILED_FRAGMENT_READER.reset(token)
+
+
 def _read_compiled_fragment(model, value):
-    return read_compiled_descriptor(value, model.from_dict)
+    decode = model.from_dict
+    read = _COMPILED_FRAGMENT_READER.get()
+    return read(value, decode) if read is not None else decode(value)
 
 
 _FRAGMENT_WIRE_LAYOUT = (

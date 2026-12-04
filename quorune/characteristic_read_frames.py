@@ -83,9 +83,8 @@ _UNPREPARED_ORACLE_GROUPS = object()
 @contextmanager
 def pinned_oracle_program_reads(registry, *, catalog=None):
     """Share program and catalog inputs while one verified rules batch owns them."""
-    from .carddb import pinned_catalog_reads
-
-    with pinned_catalog_reads(catalog) if catalog is not None else nullcontext():
+    pin = getattr(type(catalog), 'pinned_reads', None)
+    with pin(catalog) if pin is not None else nullcontext():
         existing = _ORACLE_BATCH.get()
         if existing is not None and existing.registry is registry:
             yield
@@ -253,9 +252,12 @@ def characteristic_read_frame(host):
     if current is not None and current.host is host:
         yield current
         return
+    from .ability_fragments import compiled_fragment_read_scope
+
     token = _FRAME.set(_CharacteristicReadFrame(host))
     try:
-        yield _FRAME.get()
+        with compiled_fragment_read_scope(read_compiled_descriptor):
+            yield _FRAME.get()
     finally:
         _FRAME.reset(token)
 

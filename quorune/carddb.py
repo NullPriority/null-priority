@@ -658,6 +658,18 @@ class CardDatabase:
             self._thread_local.connection = connection
         return connection
 
+    def pinned_reads(self):
+        """Provide the adapter-owned snapshot to a scoped catalog reader."""
+        return pinned_catalog_reads(self)
+
+    def _unpinned_rulings_cache_key(self, read, oracle_id: str) -> tuple | None:
+        connection = self.connection
+        if connection.in_transaction or connection.row_factory is not sqlite3.Row:
+            return None
+        # Check outside commits and local writes before reusing a ruling digest.
+        version = connection.execute("PRAGMA data_version").fetchone()[0]
+        return connection, connection.total_changes, version, read, oracle_id
+
     def close(self) -> None:
         with self._connections_lock:
             connections = tuple(self._connections)

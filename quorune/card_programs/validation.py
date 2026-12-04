@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import hashlib
-import sqlite3
 from typing import TYPE_CHECKING
 
 from ..characteristic_read_frames import characteristic_source_rulings_cache
@@ -105,12 +104,7 @@ def _source_rulings_hash(card_db: "CardDatabase", record: "CardRecord | _Catalog
             cache = epoch.rulings
             key = (read, record.oracle_id)
         elif (cache := characteristic_source_rulings_cache(card_db)) is not None:
-            connection = card_db.connection
-            if not connection.in_transaction and connection.row_factory is sqlite3.Row:
-                # Outside an owned snapshot, detect external commits before
-                # certifying a cached ruling and local writes via total_changes.
-                version = connection.execute("PRAGMA data_version").fetchone()[0]
-                key = (connection, connection.total_changes, version, read, record.oracle_id)
+            key = card_db._unpinned_rulings_cache_key(read, record.oracle_id)
     if key is not None and (cached := cache.get(key)) is not None:
         return cached
     subject = record.oracle_id if type(record) is _CatalogProgramSource else record
