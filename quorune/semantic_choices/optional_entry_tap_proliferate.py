@@ -1,6 +1,6 @@
 """Stage an optional self-tap and consume its committed transition in Rust."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
@@ -59,8 +59,24 @@ def entry_tap_snapshot(host, source_id):
     return (current.logical_object_id, current.zone == "battlefield", current.phased_out, current.tapped)
 
 
-def with_committed_entry_tap(completion, host, item, effect, before):
+def execute_completion_with_entry_tap(host, item, effect, plan):
+    from ..rules.committed_quantity_followups import CommittedQuantityFollowup
+    from ..semantic_runtime.executor import execute_intent_plan
+
+    if effect.get("op") != OPERATION:
+        return execute_intent_plan(host, plan)
+    (intent,) = plan.intents
+    if (not isinstance(intent, SetPermanentTappedIntent) or not intent.tapped
+            or intent.actor != effect["player"] or intent.object_ref != effect["card"]
+            or intent.logical_object_id != effect["incarnation"]):
+        raise SemanticChoiceError("The optional self tap requires its exact typed intent")
+    before = entry_tap_snapshot(host, item.source_object_id)
+    execute_intent_plan(host, plan)
     after = entry_tap_snapshot(host, item.source_object_id)
-    if native.committed_tap_transition(effect["incarnation"], before, after):
-        return replace(completion, prepend_effects=(_PROLIFERATE,))
-    return completion
+    changed = native.committed_tap_transition(effect["incarnation"], before, after)
+    return CommittedQuantityFollowup((_PROLIFERATE,) if changed else ())
+
+
+def is_committed_entry_tap_followup(effect, intent, followup):
+    return (effect.get("op") == OPERATION and isinstance(intent, SetPermanentTappedIntent)
+            and followup.effects in ((), (_PROLIFERATE,)))
