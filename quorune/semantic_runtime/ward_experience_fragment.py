@@ -39,7 +39,7 @@ class WardExperienceStaticGrantHandler:
     handler_id: str = "continuous.ability.self-experience-ward.v1"
     schema_version: int = 1
     event: str = "characteristics.evaluate"
-    family: str = "continuous.ability.fixed_query_grant"
+    family: str = "continuous.fixed_query_ability_grant"
     source_component_layer: Layer = Layer.ABILITY
     rule_references: tuple[str, ...] = ("611.3a", "613.1f", "702.21a")
     capability_dependencies: tuple[str, ...] = (
