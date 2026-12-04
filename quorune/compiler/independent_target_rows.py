@@ -86,7 +86,7 @@ def _closed_grouped_target_component(effects, schema, mechanics):
 def _target_partition(line, span, positions, *, conjunction, source_name, compile_effect):
     separator_length = 5 if conjunction else 2
     boundaries = (0, *(position + separator_length for position in positions), len(line))
-    parts, marked, domains = [], [], []
+    parts, marked, components = [], [], []
     ordinary = True
     for index, (start, end) in enumerate(zip(boundaries, boundaries[1:])):
         fragment = line[start:end]
@@ -110,15 +110,30 @@ def _target_partition(line, span, positions, *, conjunction, source_name, compil
         if not regular and not _mixed_target_component(effects, schema, scalar):
             return None
         ordinary = ordinary and regular
-        domains.append(tuple(schema['zones']))
+        components.append((effects, schema))
         child_span = SourceSpan(span.start + left, span.start + left + len(raw), span.line)
         parts.append((raw, body, child_span))
         if another:
             marked.append((child_span.start, child_span.end))
-    mixed = len(parts) == 2 and set(domains) == {('stack',), ('battlefield',)} and not marked
+    domains = {tuple(schema['zones']) for _, schema in components}
+    mixed = len(parts) == 2 and not marked and (
+        domains == {('stack',), ('battlefield',)} or _player_draw_then_controlled_counter(components)
+    )
     if mixed or (ordinary and not conjunction and len(parts) >= 2 and (not marked or len(parts) == 2)):
         return parts, marked
     return None
+
+
+def _player_draw_then_controlled_counter(components):
+    (draw, player), (counters, creature) = components
+    return (
+        len(draw) == 1 and draw[0].get('op') == 'draw'
+        and player.get('zones') == ['player'] and _fixed_public_single_target_schema(player)
+        and len(counters) == 1 and counters[0].get('op') == 'place_counters_on_targets'
+        and _bounded_public_target_set_schema(creature)
+        and creature.get('controller_relation') == 'you'
+        and creature.get('up_to', creature.get('max')) == 1
+    )
 
 
 def _mixed_target_component(effects, schema, scalar):
