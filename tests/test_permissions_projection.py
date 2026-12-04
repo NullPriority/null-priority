@@ -17,11 +17,60 @@ from quorune import (
 )
 from common import keep_all, load_assets, make_session
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
-from quorune.projection import StateProjector
+from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash, replay_record
 
 
 class ProjectionCollectionTests(unittest.TestCase):
+    def test_packet_detaches_a_cached_view_and_keeps_principal_and_capability_boundaries(self):
+        from copy import deepcopy
+        from quorune.protocol import apply_json_patch
+
+        card = SimpleNamespace(oracle_id="aaaaaaaa-private")
+        state = SimpleNamespace(revision=1, event_sequence=0, cards={"object": card})
+        projector = StateProjector(None, state)
+        visible = {"cid": "aaaaaaaa", "labels": ["private"]}
+        projector._snapshot = lambda principal: {
+            "rev": state.revision, "event": state.event_sequence,
+            "rows": [visible] if principal == "pilot:A" else [],
+        }
+        capability = {"cap": "opaque", "ctx": {}}
+        projector._decision = lambda principal: capability if principal == "pilot:A" else None
+        projector._events = lambda principal, after: []
+        projector._definition = lambda oracle_id: {"cid": oracle_id[:8]}
+
+        epoch = object()
+        cursor = ProjectionCursor()
+        full = projector.packet("pilot:A", cursor, observation_epoch=epoch)
+        original = deepcopy(full["state"])
+        self.assertEqual([{"cid": "aaaaaaaa"}], full["defs"])
+        full["state"]["rows"][0]["labels"].append("packet mutation")
+        self.assertEqual(original, cursor.snapshot)
+        self.assertEqual(["private"], visible["labels"])
+
+        capability = None
+        unchanged = projector.packet("pilot:A", cursor, observation_epoch=epoch)
+        self.assertEqual([], unchanged["patch"])
+        self.assertEqual(full["view"], unchanged["view"])
+        self.assertIsNone(unchanged["decision"])
+
+        epoch = object()
+        state.revision = 2
+        visible["labels"].append("new epoch")
+        delta = projector.packet("pilot:A", cursor, observation_epoch=epoch)
+        self.assertEqual(original["rows"][0]["labels"], ["private"])
+        self.assertEqual(cursor.snapshot, apply_json_patch(original, delta["patch"]))
+        current = deepcopy(cursor.snapshot)
+        changed_card, = [row["value"] for row in delta["patch"] if type(row.get("value")) is dict]
+        changed_card.clear()
+        self.assertEqual(current, cursor.snapshot)
+
+        public = projector.packet("spectator", cursor, observation_epoch=epoch)
+        self.assertEqual("full", public["mode"])
+        self.assertEqual([], public["state"]["rows"])
+        self.assertIsNone(public["decision"])
+        self.assertNotIn("defs", public)
+
     def test_visible_definition_scan_resolves_each_prefix_once_in_registry_order(self):
         class CardRegistry(dict):
             scans = 0

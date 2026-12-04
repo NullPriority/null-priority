@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-import copy
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -37,7 +36,9 @@ from .model import (
     PLAYER_COUNTERS_FIELD,
 )
 from .object_query import exact_numeric_characteristic
-from .protocol import PROTOCOL_VERSION, snapshot_json_patch, view_hash
+from .protocol import (
+    PROTOCOL_VERSION, detach_projection, projected_oracle_prefixes, snapshot_json_patch, view_hash,
+)
 from .stack_trace_projection import build_public_stack_traces
 from .turn_priority_model import upcoming_turn_player
 from .util import stable_json, truncate
@@ -581,7 +582,7 @@ class StateProjector:
         if capability is None:
             return None
         actor_key = capability.actor or principal
-        context = copy.deepcopy(decision_context_for_capability(decision, capability))
+        context = detach_projection(decision_context_for_capability(decision, capability))
         if decision.kind == "combat.attackers" and "attack" in capability.allowed_actions:
             context["allows_empty_attack"] = captured_allows_empty_declaration(
                 context.get("declaration_constraints"),
@@ -638,7 +639,7 @@ class StateProjector:
         for raw_action in raw_actions:
             if not isinstance(raw_action, Mapping):
                 continue
-            action = copy.deepcopy(dict(raw_action))
+            action = detach_projection(dict(raw_action))
             action_id = action.get("id")
             if isinstance(action_id, str) and action_id in labels:
                 action["label"] = labels[action_id]
@@ -1080,7 +1081,7 @@ class StateProjector:
         if pending is not None and pending.kind == "cast.assist" and len(pending.actors) == 1:
             announcement = pending.payload_by_actor.get(pending.actors[0], {}).get("assist_public")
             if isinstance(announcement, Mapping):
-                snapshot["assist_cast"] = copy.deepcopy(dict(announcement))
+                snapshot["assist_cast"] = detach_projection(dict(announcement))
         own_seat = self.seat_for(principal)
         if (
             own_seat in view_seats
@@ -1088,27 +1089,13 @@ class StateProjector:
         ):
             explanations = self.action_explanation_resolver(own_seat)
             if explanations:
-                snapshot["action_explanations"] = copy.deepcopy(
+                snapshot["action_explanations"] = detach_projection(
                     dict(explanations)
                 )
         return snapshot
 
     def _visible_oracles(self, *views: Any) -> set[str]:
-        prefixes: set[str] = set()
-
-        def walk(value: Any) -> None:
-            if isinstance(value, dict):
-                cid = value.get("cid")
-                if cid:
-                    prefixes.add(str(cid))
-                for child in value.values():
-                    walk(child)
-            elif isinstance(value, list):
-                for child in value:
-                    walk(child)
-
-        for view in views:
-            walk(view)
+        prefixes = projected_oracle_prefixes(*views)
         if not prefixes:
             return set()
         found: set[str] = set()
@@ -1518,7 +1505,7 @@ class StateProjector:
         if cached is None:
             # Snapshot fields can reference the game state. Cache a detached
             # view and keep packet and cursor copies independent of it.
-            snapshot = copy.deepcopy(self._snapshot(principal))
+            snapshot = detach_projection(self._snapshot(principal))
             cached = snapshot, view_hash(snapshot)
             if len(self._principal_snapshots) < 8:
                 self._principal_snapshots[principal] = cached
@@ -1545,26 +1532,19 @@ class StateProjector:
             cursor.observation_principal is not None and cursor.observation_principal != principal
         )
         full = force_full or principal_changed or cursor.snapshot is None or cursor.packet_no == 0
+        payload: dict[str, Any] = {
+            "v": PROTOCOL_VERSION,
+            "mode": "full" if full else "delta",
+            "principal": principal,
+            "base": None if full else cursor.view_hash,
+            "view": current_view_hash,
+        }
         if full:
-            payload: dict[str, Any] = {
-                "v": PROTOCOL_VERSION,
-                "mode": "full",
-                "principal": principal,
-                "base": None,
-                "view": current_view_hash,
-                "state": copy.deepcopy(snapshot),
-            }
+            payload["state"] = detach_projection(snapshot)
         else:
-            payload = {
-                "v": PROTOCOL_VERSION,
-                "mode": "delta",
-                "principal": principal,
-                "base": cursor.view_hash,
-                "view": current_view_hash,
-                "rev": snapshot["rev"],
-                "event": snapshot["event"],
-                "patch": [] if cached else snapshot_json_patch(cursor.snapshot, snapshot),
-            }
+            payload["rev"] = snapshot["rev"]
+            payload["event"] = snapshot["event"]
+            payload["patch"] = [] if cached else snapshot_json_patch(cursor.snapshot, snapshot)
 
         # Decision capabilities are delivery metadata rather than persistent
         # view state. Repeat the live capability until it is consumed, and send
@@ -1585,7 +1565,7 @@ class StateProjector:
             payload["events"] = events
 
         if not cached:
-            cursor.snapshot = copy.deepcopy(snapshot)
+            cursor.snapshot = detach_projection(snapshot)
         cursor.observation_epoch = observation_epoch
         cursor.observation_principal = principal
         cursor.view_hash = current_view_hash

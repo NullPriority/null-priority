@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-const MAX_DEPTH: usize = 96;
+pub(crate) const MAX_DEPTH: usize = 96;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Shape {

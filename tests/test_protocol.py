@@ -53,6 +53,60 @@ class ProtocolPatchTests(unittest.TestCase):
     def test_view_hash_is_canonical_across_key_order(self):
         self.assertEqual(view_hash({"b": 2, "a": 1}), view_hash({"a": 1, "b": 2}))
 
+    def test_view_hash_matches_the_previous_canonical_string_hash(self):
+        from hashlib import sha256
+        from json import dumps
+
+        projected = {"game": {"winner": None}, "detail/é": [False, -0.0, "Épée\n☂", 2**90]}
+        encoded = dumps(projected, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        self.assertEqual(sha256(encoded).hexdigest()[:20], view_hash(projected))
+
+    @unittest.skipIf(protocol._quorune_rules_native is None, "Rust extension is optional")
+    def test_oracle_prefix_scan_uses_only_dicts_and_lists_and_keeps_lookup_hooks(self):
+        native = protocol._quorune_rules_native
+        projected = {"nested": [{"cid": "visible"}, {"cid": ""}, {"cid": None}],
+                     "tuple": ({"cid": "ignored"},)}
+        self.assertEqual({"visible"}, native.projected_oracle_prefixes((projected,)))
+
+        calls = []
+
+        class View(dict):
+            def get(self, key, default=None):
+                calls.append(key)
+                return "alternate"
+
+        class Key(str):
+            def __hash__(self):
+                return hash("cid")
+
+            def __eq__(self, other):
+                calls.append("comparison")
+                return other == "cid"
+
+        legacy = {Key("old"): "legacy"}
+        self.assertIsNone(native.projected_oracle_prefixes((legacy,)))
+        self.assertIsNone(native.projected_oracle_prefixes((View(),)))
+        self.assertEqual([], calls)
+        extension_view = {"view": View(), "legacy": legacy, "numeric": {"cid": 17}}
+        self.assertEqual({"alternate", "legacy", "17"}, protocol.projected_oracle_prefixes(extension_view))
+        self.assertEqual(["cid", "comparison"], calls)
+
+    def test_detached_projection_preserves_internal_aliases_and_custom_copy_hooks(self):
+        shared = ["value"]
+        projected = {"left": shared, "right": shared}
+        detached = protocol.detach_projection(projected)
+        self.assertIs(detached["left"], detached["right"])
+        detached["left"].append("different")
+        self.assertEqual(["value"], shared)
+
+        class CustomValue:
+            def __deepcopy__(self, memo):
+                return {"ref": deepcopy(shared, memo)}
+
+        projected["custom"] = CustomValue()
+        detached = protocol.detach_projection(projected)
+        self.assertIs(detached["custom"]["ref"], detached["left"])
+
     @unittest.skipIf(protocol._quorune_rules_native is None, "Rust extension is optional")
     def test_rust_protocol_matches_exact_reference_edits(self):
         random = Random(206)

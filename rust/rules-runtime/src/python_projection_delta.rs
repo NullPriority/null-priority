@@ -1,5 +1,5 @@
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PySet, PyString, PyTuple};
 
 use crate::projection_delta::{self, DiffTree, Operation, PatchTree, Shape, Slot, Tree};
 use crate::python_read_copy::copy_characteristic_read;
@@ -190,4 +190,43 @@ pub fn patch_projection<'py>(
         )?;
     }
     Some((result,))
+}
+
+#[pyfunction]
+pub fn projected_oracle_prefixes<'py>(views: &Bound<'py, PyTuple>) -> Option<Bound<'py, PySet>> {
+    let prefixes = PySet::empty(views.py()).ok()?;
+    for view in views.iter() {
+        collect_oracle_prefixes(&view, &prefixes, 0)?;
+    }
+    Some(prefixes)
+}
+
+fn collect_oracle_prefixes<'py>(
+    value: &Bound<'py, PyAny>,
+    prefixes: &Bound<'py, PySet>,
+    depth: usize,
+) -> Option<()> {
+    if depth >= projection_delta::MAX_DEPTH {
+        return None;
+    }
+    // Subclass iteration and lookup belong to the general Python reader.
+    if value.is_instance_of::<PyDict>() {
+        let object = value.cast_exact::<PyDict>().ok()?;
+        // Reading exact keys from the table invokes no custom comparisons.
+        for (key, child) in object.iter() {
+            if key.cast_exact::<PyString>().ok()?.to_str().ok()? == "cid" && !child.is_none() {
+                let prefix = child.cast_exact::<PyString>().ok()?;
+                if !prefix.to_str().ok()?.is_empty() {
+                    prefixes.add(prefix).ok()?;
+                }
+            }
+            collect_oracle_prefixes(&child, prefixes, depth + 1)?;
+        }
+    } else if value.is_instance_of::<PyList>() {
+        let array = value.cast_exact::<PyList>().ok()?;
+        for child in array.iter() {
+            collect_oracle_prefixes(&child, prefixes, depth + 1)?;
+        }
+    }
+    Some(())
 }

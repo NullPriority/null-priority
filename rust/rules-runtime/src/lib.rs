@@ -266,6 +266,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_projection_delta::patch_projection,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_projection_delta::projected_oracle_prefixes,
+        module
+    )?)?;
     module.add_class::<python::ObjectTable>()?;
     module.add_class::<python::ObjectQueryPlan>()?;
     module.add_class::<python::ProgramInterest>()?;
