@@ -24,7 +24,7 @@ from .characteristic_read_frames import _ORACLE_SCOPE_READERS, read_oracle_progr
 from .native_rules import native
 from .off_battlefield_creatures import OFF_BATTLEFIELD_SELF_CREATURE_HANDLER
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
-from .semantics import SemanticRegistry, _STANDARD_ORACLE_READ
+from .semantics import SemanticProgram, SemanticRegistry, _STANDARD_ORACLE_READ
 
 
 _STANDARD_ORACLE_READ_CODE = _STANDARD_ORACLE_READ.__code__
@@ -35,6 +35,7 @@ _STATIC_ORACLE_READER = (
     SemanticRegistry, MethodType, _STANDARD_ORACLE_READ, _STANDARD_ORACLE_READ_CODE,
     native, _STANDARD_NATIVE_ORACLE_SELECT,
     (read_oracle_program_candidates, read_oracle_program_candidates.__code__, _ORACLE_SCOPE_READERS),
+    SemanticProgram,
 )
 
 
@@ -108,6 +109,27 @@ def _merge_current_static_programs(
     )
 
 
+def _fragment_program_scopes(card):
+    from .discard_effect_origin import PUBLIC_DISCARD_DESTINATION_SCOPE
+    from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
+    from .zone_transition_model import PUBLIC_ZONES
+
+    handler_zones = {"battlefield", "all"}
+    ability_zones = set(handler_zones)
+    if card.zone in {"graveyard", "stack"}:
+        ability_zones.add(card.zone)
+    if card.zone in PUBLIC_ZONES and not card.face_down:
+        ability_zones.add(PUBLIC_DISCARD_DESTINATION_SCOPE)
+    return handler_zones, ability_zones, CURRENT_ABILITY_FRAGMENT_COVERAGE, GRAVEYARD_SOURCE_ARRIVAL_EVENT
+
+
+def stock_static_catalog_is_empty(semantics, card, oracle_id):
+    """Prove there are no relevant compiled programs for this plain source."""
+    return native.stock_static_catalog_is_empty(
+        semantics, oracle_id, card, *_fragment_program_scopes(card), _STATIC_ORACLE_READER,
+    )
+
+
 def _collect_static_fragments(
     host: CompiledAbilityFragmentHost,
     card: Any,
@@ -155,17 +177,8 @@ def _collect_static_fragments(
                 if program.handlers
             }
         )
-    from .discard_effect_origin import PUBLIC_DISCARD_DESTINATION_SCOPE
-    from .zone_transition_model import PUBLIC_ZONES
-
-    handler_zones = {"battlefield", "all"}
-    ability_zones = set(handler_zones)
-    if card.zone in {"graveyard", "stack"}:
-        ability_zones.add(card.zone)
-    if card.zone in PUBLIC_ZONES and not card.face_down:
-        ability_zones.add(PUBLIC_DISCARD_DESTINATION_SCOPE)
+    handler_zones, ability_zones, coverage, arrival_event = _fragment_program_scopes(card)
     oracle_id = record.oracle_id
-    from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
 
     if (
         _NATIVE_STATIC_ORACLE_MERGE is not None
@@ -174,7 +187,7 @@ def _collect_static_fragments(
     ):
         programs_by_key = _NATIVE_STATIC_ORACLE_MERGE(
             semantics, oracle_id, card, handler_zones, ability_zones,
-            CURRENT_ABILITY_FRAGMENT_COVERAGE, GRAVEYARD_SOURCE_ARRIVAL_EVENT,
+            coverage, arrival_event,
             _STATIC_ORACLE_READER, programs_by_key,
         )
     else:
@@ -182,7 +195,7 @@ def _collect_static_fragments(
             programs_by_key = {}
         _merge_current_static_programs(
             semantics, oracle_id, card, programs_by_key, handler_zones, ability_zones,
-            GRAVEYARD_SOURCE_ARRIVAL_EVENT,
+            arrival_event,
         )
     if not programs_by_key:
         return fragments

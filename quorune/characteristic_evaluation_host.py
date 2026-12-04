@@ -18,8 +18,7 @@ from inspect import getattr_static
 from types import MappingProxyType, MethodType
 from typing import Any, Mapping, Sequence
 
-from .carddb_characteristics import separate_custom_display_text
-from .carddb import CardRecord
+from .carddb_characteristics import is_normal_printing, separate_custom_display_text
 from .card_programs.runtime import (
     collect_card_program_continuous_effects,
     fixed_public_state_condition_matches,
@@ -41,7 +40,7 @@ from .ability_fragments import (
     static_component_keys_from_canonical,
 )
 from .characteristic_evaluation import evaluate_card_characteristics
-from .compiled_ability_fragments import _STATIC_ORACLE_READER
+from .compiled_ability_fragments import stock_static_catalog_is_empty
 from .continuous_effects import (
     ContinuousEffect,
     ContinuousEffectDuration,
@@ -564,13 +563,10 @@ class CharacteristicEvaluationHostMixin:
                 )
                 if plain_source:
                     record = self.card_record(source)
-                    # A programless normal printing has no typed static fragments.
+                    # No relevant compiled program can supply a printed fragment.
                     # The already-proven trigger-only effects cannot add one.
-                    if (type(record) is CardRecord and record.layout == "normal" and not record.faces
-                            and record.oracle_id == source.oracle_id
-                            and _native.stock_oracle_catalog_is_empty(
-                                self.semantics, record.oracle_id, _STATIC_ORACLE_READER,
-                            )):
+                    if (is_normal_printing(record, source.oracle_id)
+                            and stock_static_catalog_is_empty(self.semantics, source, source.oracle_id)):
                         result[object_id] = ()
                         continue
                 base = self._read_compiled_base(source)

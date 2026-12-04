@@ -8,10 +8,15 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 
 #[pyfunction]
-pub fn stock_oracle_catalog_is_empty(
-    semantics: &Bound<'_, PyAny>,
-    oracle_id: &Bound<'_, PyAny>,
-    stock: &Bound<'_, PyTuple>,
+pub fn stock_static_catalog_is_empty<'py>(
+    semantics: &Bound<'py, PyAny>,
+    oracle_id: &Bound<'py, PyAny>,
+    card: &Bound<'py, PyAny>,
+    handler_zones: &Bound<'py, PySet>,
+    ability_zones: &Bound<'py, PySet>,
+    coverage_marker: &Bound<'py, PyString>,
+    arrival_event: &Bound<'py, PyString>,
+    stock: &Bound<'py, PyTuple>,
 ) -> PyResult<bool> {
     let py = semantics.py();
     let reader = semantics.getattr(intern!(py, "programs_for_oracle"))?;
@@ -19,15 +24,37 @@ pub fn stock_oracle_catalog_is_empty(
         return Ok(false);
     }
     let reader = semantics.getattr(intern!(py, "_oracle_candidates"))?;
-    Ok(
-        borrow_static_oracle_candidates(semantics, oracle_id, stock, &reader)?.is_some_and(
-            |value| {
-                value
-                    .cast_exact::<PyTuple>()
-                    .is_ok_and(|rows| rows.is_empty())
-            },
-        ),
-    )
+    let Some(candidates) = borrow_static_oracle_candidates(semantics, oracle_id, stock, &reader)?
+    else {
+        return Ok(false);
+    };
+    let Ok(candidates) = candidates.cast_exact::<PyTuple>() else {
+        return Ok(false);
+    };
+    let program_type = stock.get_item(7)?;
+    for program in candidates.iter() {
+        if !program.get_type().is(&program_type) {
+            return Ok(false);
+        }
+        if !program.getattr(intern!(py, "oracle_id"))?.eq(oracle_id)? {
+            continue;
+        }
+        let event = program.getattr(intern!(py, "event"))?;
+        if event.eq(intern!(py, "activate"))?
+            || event.eq(intern!(py, "characteristics.evaluate"))?
+            || supplies_static_fragment(
+                &program,
+                card,
+                handler_zones,
+                ability_zones,
+                coverage_marker,
+                arrival_event,
+            )?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 #[pyfunction]
@@ -269,6 +296,33 @@ fn merge_program<'py>(
     coverage_marker: &Bound<'py, PyString>,
     arrival_event: &Bound<'py, PyString>,
 ) -> PyResult<()> {
+    if supplies_static_fragment(
+        &program,
+        card,
+        handler_zones,
+        ability_zones,
+        coverage_marker,
+        arrival_event,
+    )? {
+        let py = card.py();
+        // Current candidates shadow legacy entries before the typed
+        // emitter checks trust, the selected face and granted-only flags.
+        let key = program.getattr(intern!(py, "key"))?;
+        programs_by_key
+            .get_or_insert_with(|| PyDict::new(py))
+            .set_item(key, program)?;
+    }
+    Ok(())
+}
+
+fn supplies_static_fragment<'py>(
+    program: &Bound<'py, PyAny>,
+    card: &Bound<'py, PyAny>,
+    handler_zones: &Bound<'py, PySet>,
+    ability_zones: &Bound<'py, PySet>,
+    coverage_marker: &Bound<'py, PyString>,
+    arrival_event: &Bound<'py, PyString>,
+) -> PyResult<bool> {
     let py = card.py();
     let card_zone = card.getattr(intern!(py, "zone"))?;
     let copiable_zone = match card_zone
@@ -287,19 +341,10 @@ fn merge_program<'py>(
     // Copies retain the printed departure observer through arrival, before token cleanup.
     let handler = handler_zones.contains(program.getattr(intern!(py, "active_zone"))?)?
         && program.getattr(intern!(py, "handlers"))?.is_truthy()?;
-    if handler
+    Ok(handler
         || ((ability_zones.contains(program.getattr(intern!(py, "active_zone"))?)?
             || copiable_arrival)
             && program
                 .getattr(intern!(py, "coverage"))?
-                .contains(coverage_marker)?)
-    {
-        // Current candidates shadow legacy entries before the typed
-        // emitter checks trust, the selected face and granted-only flags.
-        let key = program.getattr(intern!(py, "key"))?;
-        programs_by_key
-            .get_or_insert_with(|| PyDict::new(py))
-            .set_item(key, program)?;
-    }
-    Ok(())
+                .contains(coverage_marker)?))
 }

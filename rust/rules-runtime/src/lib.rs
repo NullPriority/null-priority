@@ -360,7 +360,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
-        python_compiled_fragment_selection::stock_oracle_catalog_is_empty,
+        python_compiled_fragment_selection::stock_static_catalog_is_empty,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

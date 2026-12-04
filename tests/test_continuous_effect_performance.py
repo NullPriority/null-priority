@@ -88,19 +88,26 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 class ContinuousEffectPerformanceTests(unittest.TestCase):
     def test_empty_static_catalog_proof_refreshes_and_leaves_custom_readers_alone(self):
         from quorune.characteristic_read_frames import pinned_oracle_program_reads
-        from quorune.compiled_ability_fragments import _STATIC_ORACLE_READER
-        from quorune.native_rules import native
+        from quorune.compiled_ability_fragments import stock_static_catalog_is_empty
         from quorune.semantics import SemanticProgram, SemanticRegistry
 
         semantics = SemanticRegistry(include_builtin_packs=False)
         oracle = "fixture:static-source"
+        source = SimpleNamespace(zone="battlefield", face_down=False)
         with pinned_oracle_program_reads(semantics):
-            self.assertTrue(native.stock_oracle_catalog_is_empty(semantics, oracle, _STATIC_ORACLE_READER))
-            semantics.put(SemanticProgram("fixture:program", "Fixture program", oracle_id=oracle))
-            self.assertFalse(native.stock_oracle_catalog_is_empty(semantics, oracle, _STATIC_ORACLE_READER))
+            self.assertTrue(stock_static_catalog_is_empty(semantics, source, oracle))
+            semantics.put(SemanticProgram(
+                "fixture:spell", "Fixture spell", oracle_id=oracle, ability_id="spell:front",
+            ))
+            self.assertTrue(stock_static_catalog_is_empty(semantics, source, oracle))
+            semantics.put(SemanticProgram(
+                "fixture:program", "Fixture program", oracle_id=oracle, ability_id="ability:fixture",
+                event="activate", active_zone="battlefield",
+            ))
+            self.assertFalse(stock_static_catalog_is_empty(semantics, source, oracle))
         with mock.patch.object(semantics, "_oracle_candidates",
                                side_effect=AssertionError("Custom reader was bypassed")) as override:
-            self.assertFalse(native.stock_oracle_catalog_is_empty(semantics, oracle, _STATIC_ORACLE_READER))
+            self.assertFalse(stock_static_catalog_is_empty(semantics, source, oracle))
             override.assert_not_called()
 
     def test_banding_removal_and_prohibition_keep_legendary_banding_rules(self):
