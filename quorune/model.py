@@ -5,7 +5,6 @@ import json
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field, fields
-from itertools import chain
 from pathlib import Path
 from typing import Any, Literal, Mapping
 from .card_printing import CardPrinting
@@ -21,6 +20,7 @@ from .transaction_snapshot import (
     borrow_checkpoint_card_batch,
     borrow_checkpoint_card_fields,
     copy_transaction_state,
+    finish_checkpoint_card_rows,
 )
 
 from .library_search_model import (
@@ -500,18 +500,7 @@ def _checkpoint_card_rows(cards, copy_payload):
         and _CARD_BORROW.__code__ is _CARD_BORROW_CODE
     ):
         batch = borrow_checkpoint_card_batch(cards, CardInstance, _CARD_MEMBERS, _CARD_CHECKPOINT_LAYOUT)
-    if batch is None:
-        rows, remaining = {}, cards.items()
-    else:
-        rows, pending, remaining = batch
-        if pending is None:
-            return rows
-        # Continue the same live iterator, including mutations made by a
-        # custom card or nested serializer.
-        remaining = chain((pending,), remaining)
-    for object_id, card in remaining:
-        rows[object_id] = card.to_dict(copy_payload=copy_payload) if type(card) is CardInstance else card.to_dict()
-    return rows
+    return finish_checkpoint_card_rows(cards, CardInstance, copy_payload, batch)
 
 
 _NATIVE_PLAYER_CHECKPOINT = getattr(_native, "copy_player_checkpoint_fields", None)

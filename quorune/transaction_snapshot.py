@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from itertools import chain
 from typing import Any, TypeVar
 
 from .native_rules import native as _native
@@ -31,6 +32,20 @@ def borrow_checkpoint_card_batch(cards, card_type, members, layout):
     if batch is None or getattr(_native, "borrow_checkpoint_card_fields", None) is not _NATIVE_CARD_BORROW:
         return None
     return batch(cards, card_type, members, layout)
+
+
+def finish_checkpoint_card_rows(cards, card_type, copy_payload, batch):
+    if batch is None:
+        rows, remaining = {}, cards.items()
+    else:
+        rows, pending, remaining = batch
+        if pending is None:
+            return rows
+        # Resume the live iterator so later rows observe custom serializer mutations.
+        remaining = chain((pending,), remaining)
+    for object_id, card in remaining:
+        rows[object_id] = card.to_dict(copy_payload=copy_payload) if type(card) is card_type else card.to_dict()
+    return rows
 
 
 def copy_transaction_state(
