@@ -188,8 +188,10 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         self.assertTrue(source.tapped)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])
         self.assertEqual("hand", game.state.cards[target.object_id].zone)
-        self.assertTrue(any(event.code == "counter.remove" for event in game.state.events) if x else
-                        not any(event.code == "counter.remove" for event in game.state.events))
+        entry, = (event for event in game.state.events if event.code == "stack.activate"
+                  and event.details.get("source") == courier.ref)
+        self.assertEqual({"schema_version": 3, "counter_name": "ember", "amount": x},
+                         entry.details["source_counter_cost"])
         self.replay(game, load=True)
 
     def test_qualified_cast_counter_decline_and_double_match_use_one_original_offer(self):
@@ -200,7 +202,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         self.prepare(game, mana={"W": 2})
         self.assert_closed(game, courier)
         self.checkpoint(game)
-        for spell, choice, count in ((first, "decline", 0), (second, "accept", 1)):
+        for spell, choice, count in ((first, "decline", 0), (second, "put", 1)):
             self.cast(game, "A", spell)
             decision = self.resolve(game)
             self.assertEqual("semantic.choice", decision.kind)

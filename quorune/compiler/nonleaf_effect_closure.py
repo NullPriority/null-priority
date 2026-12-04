@@ -37,6 +37,14 @@ def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
     from ..extra_combat_model import is_closed_main_combat_spell
     from ..rules.event_damage_sources import is_closed_combat_damage_other_opponents_program
+    from ..rules.commander_entry_counter_riders import FIELD as COMMANDER_COUNTER_RIDERS, program_dependencies
+
+    if any(COMMANDER_COUNTER_RIDERS in effect for effect in program.effects):
+        try:
+            required = program_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
 
     if is_closed_combat_damage_other_opponents_program(program):
         return True

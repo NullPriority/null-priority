@@ -91,6 +91,18 @@ def named_counter_x(source, cost, requested=None):
     return result
 
 
+def committed_counter_cost_log(ability, announced_x):
+    cost = ability.source_counter_removal_cost
+    if cost is None:
+        return None
+    details = cost.to_dict()
+    if cost.schema_version == ANNOUNCED_NAMED_COUNTER_COST_VERSION:
+        if type(announced_x) is not int or announced_x < 0:
+            raise SourceCounterRemovalCostError("Committed named counters require their original announced cost")
+        details["amount"] = announced_x
+    return details
+
+
 __all__ = [
     "SOURCE_COUNTER_REMOVAL_COST_SCHEMA_VERSION",
     "SourceCounterRemovalCost",

@@ -43,11 +43,13 @@ def program_dependencies(program):
     if (not required or program.event != "activate" or program.event_condition is not None
             or program.destination is not None or len(program.handlers) != 1):
         raise ValueError("Commander entry counter placement needs its original sole tap activation and target")
+    from ..compiler.activated_costs import activated_ability_cost, plain_tap_activation_price_is_closed
     from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
 
     ability, = activated_abilities_from_descriptors(program.handlers)
     if (program.ability_id != f"ability:{ability.ability_id}" or ability.builtin_semantic_key != program.key
             or ability.mana_ability or ability.sorcery_speed or ability.activation_conditions
+            or not plain_tap_activation_price_is_closed(activated_ability_cost(ability))
             or not isinstance(ability.target_schema, Mapping) or FrozenMap(ability.target_schema) != TARGET):
         raise ValueError("Commander entry counter placement requires its authenticated activation catalog")
     return required
