@@ -37,6 +37,7 @@ from quorune.semantic_runtime.return_to_hand_handlers import (
     ReturnPermanentToOwnerHandHandler,
 )
 from quorune.semantics import SemanticProgram
+from quorune.turn_history import roll_turn_history
 from scripts.build_test_database import build_fixture_database
 
 
@@ -570,6 +571,11 @@ class CurrentArrivalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCa
         old = self.add(game.engine, "Generic Bound Body", ref="old")
         game.engine.move_card(old.object_id, "graveyard", reason="Fixture previous-turn departure")
         game.state.turn_sequence += 1
+        game.state.turn_history = roll_turn_history(
+            game.state.turn_history,
+            next_turn_sequence=game.state.turn_sequence,
+            previous_active_player=game.state.active_player,
+        )
         wanted = self.add(game.engine, "Generic Bound Body", ref="wanted")
         wrong = self.add(game.engine, "Generic Bound Body", zone="hand", ref="wrong-origin")
         foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="foreign")
