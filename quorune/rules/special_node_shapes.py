@@ -976,12 +976,19 @@ def special_node_covered_mechanics(supplied):
         ARTIFACT_TAP_CAPABILITY: ARTIFACT_TAP_MECHANIC,
     }
     covered = {mechanic for capability, mechanic in mapping.items() if capability in supplied}
-    from ..source_block_defender_model import SOURCE_BLOCK_DEFENDER_CAPABILITY, SOURCE_BLOCK_DEFENDER_MECHANIC
 
     if PAID_SACRIFICE_COPY_CAPABILITY in supplied:
         covered.add("cr-601-casting-spells")
     if TEMPORARY_LAND_MANA_GRANT_CAPABILITY in supplied:
         covered.update({TEMPORARY_QUOTED_GRANT_MECHANIC, "cr-611-continuous-effects"})
+    covered.update(_additional_special_node_mechanics(supplied))
+    return covered
+
+
+def _additional_special_node_mechanics(supplied):
+    from ..source_block_defender_model import SOURCE_BLOCK_DEFENDER_CAPABILITY, SOURCE_BLOCK_DEFENDER_MECHANIC
+
+    covered = set()
     if SOURCE_BLOCK_DEFENDER_CAPABILITY in supplied:
         covered.update({SOURCE_BLOCK_DEFENDER_MECHANIC, "cr-611-continuous-effects"})
     from .counter_placement_blocking import COUNTER_PLACEMENT_BLOCKING_CAPABILITY
