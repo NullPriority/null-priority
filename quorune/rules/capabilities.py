@@ -364,6 +364,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'loyalty-fixed-discard-apnap-payment': ('choice.apnap.repeated_loyalty_discard_payment',),
     'named-library-graveyard-search': ('library.search.named_library_graveyard',),
     'qualified-library-card-search': ('library.search.qualified_card',),
+    'fixed-qualified-library-cast': ('library.search.fixed_qualified_cast',),
     'fixed-target-library-inspection': ('library.inspect.fixed_target_player',),
     'fixed-target-library-order-optional-shuffle': ('library.order.fixed_target_then_optional_shuffle',),
     'ordered-search-destination-allocation': ('library.search.ordered_destination_allocation',),

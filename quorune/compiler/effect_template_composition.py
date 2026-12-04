@@ -380,6 +380,10 @@ def reviewed_effect_template_composition(
     """Preserve owned linked instructions before generic clause composition."""
     from .permanent_resolution_choices import permanent_resolution_choice_template
     from .mill_templates import committed_mill_card_template
+    from .library_search_templates import spent_colors_library_cast_template
+
+    if paid_colors_search := spent_colors_library_cast_template(text):
+        return paid_colors_search
 
     from .proliferate_templates import counter_snapshot_proliferate_template
 
