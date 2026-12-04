@@ -606,6 +606,7 @@ class GameActor:
             "state_revision": state.revision,
             "turn_sequence": state.turn_sequence,
             "active_player": state.active_player,
+            "active_seats": state.active_seats(),
             "phase": state.phase,
             "step": state.step,
             "pending_principals": [] if session.record_status == "aborted" else session.pending_principals(),

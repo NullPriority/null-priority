@@ -33,7 +33,8 @@ function distance(from: number, to: number) {
 export function useRewindRecovery(gameId: string, lifecycle: GameLifecycle | null, principal: string | undefined,
     setLifecycle: Dispatch<SetStateAction<GameLifecycle | null>>) {
   const rewindSeat = principal?.startsWith("pilot:") ? tableSeat(lifecycle?.seat ?? principal.slice(6)) : undefined;
-  const rewindPaused = lifecycle?.status === "paused" && lifecycle.pause_reason?.label === "A rewind vote is open";
+  const rewindPaused = lifecycle?.status === "paused" && (lifecycle.pause_reason?.label === "A rewind vote is open"
+    || ["pending", "freezing", "applying"].includes(lifecycle.rewind?.status ?? ""));
   const recoveringRewind = Boolean(rewindSeat && rewindPaused && (!lifecycle?.rewind || lifecycle.rewind.status === "freezing"));
   useEffect(() => {
     if (!recoveringRewind) return;
@@ -84,6 +85,8 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
     && proposal.votes[seat] === undefined;
   const proposalId = proposal?.id;
   const approveCount = proposal?.voters.filter(({ seat: who }) => proposal.votes[who] === true).length ?? 0;
+  const readyToApply = pending && voted && proposal.voters.some((voter) => voter.seat === seat)
+    && approveCount === proposal.voters.length;
 
   useEffect(() => {
     const element = dialog.current;
@@ -179,16 +182,18 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
           {proposal.status === "declined" && <p role="status">Rewind declined. Resume to continue the current game.</p>}
           {proposal.status === "failed" && <p role="status">The rewind could not be applied. The table keeps its previous checkpoint.</p>}
           {pending && <div className="rewind-actions">
-            <button type="button" disabled={sending || voted} onClick={() => void vote(true)}>Approve rewind</button>
+            <button type="button" disabled={sending || voted && !readyToApply} onClick={() => void vote(true)}>
+              {readyToApply ? "Apply rewind" : "Approve rewind"}
+            </button>
             <button type="button" className="secondary-button" disabled={sending}
               onClick={() => void vote(false)}>{proposal.proposer === seat ? "Cancel proposal" : "Decline"}</button>
           </div>}
         </section>}
         {!active && !waitingForStream && !recovering && <section className="rewind-picker">
           {!options && !problem && <p role="status">Loading saved decisions…</p>}
-          {options && !options.enabled && <p>Rewind requires at least two human players in an active match.</p>}
+          {options && !options.enabled && <p>Rewind is available to players in matches with multiple human seats.</p>}
           {options?.enabled && <>
-            <p>A proposal pauses play. Every human player must approve before the match is rewound.</p>
+            <p>A proposal pauses play. Every human player still in the match must approve.</p>
             <div className="rewind-filters" role="group" aria-label="Rewind timeline">
               {([["turn", "Turn starts"], ["decision", "All decisions"], ["resolution", "Resolutions"]] as const).map(([value, label]) =>
                 <button type="button" key={value} className="secondary-button" aria-pressed={mode === value}

@@ -359,7 +359,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
             if (stopped || socket !== stream || stream.readyState !== WebSocket.OPEN) return;
             const next = await ingestPacket(streamView, message.packet!, message.token_art);
             if (stopped || socket !== stream || stream.readyState !== WebSocket.OPEN) return;
-            if (!canFollowProjection(viewRef.current, next)) {
+            if (!canFollowProjection(viewRef.current, next, message.game)) {
               throw new Error("The reconnected projection belongs to another player.");
             }
             if (viewRef.current && viewRef.current.principal !== next.principal) {

@@ -95,8 +95,15 @@ type ProjectionPrincipal = Pick<ProjectedView, "principal" | "state">;
 export function canFollowProjection(
   current: ProjectionPrincipal | null,
   next: { principal: string; state?: ProjectionPrincipal["state"] },
+  lifecycle?: { seat: string | null; rewind?: { status: string } },
 ): boolean {
   if (!current || current.principal === next.principal) return true;
+  if (current.principal === "spectator" && lifecycle?.rewind?.status === "complete" && lifecycle.seat
+      && next.principal === `pilot:${lifecycle.seat}`) {
+    const players = current.state?.players;
+    const previous = typeof players === "object" && players !== null && !Array.isArray(players) ? players[lifecycle.seat] : undefined;
+    return !!previous && typeof previous === "object" && !Array.isArray(previous) && previous.in === 0;
+  }
   if (next.principal !== "spectator" || !current.principal.startsWith("pilot:")) return false;
   const seat = current.principal.slice("pilot:".length);
   const players = next.state?.players;
