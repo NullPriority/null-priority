@@ -21,6 +21,7 @@ from ..boast import BOAST_CAPABILITY
 from ..activation_condition_model import (
     ACTIVATION_PHASE_CONDITION_CAPABILITY,
     ACTIVATION_PUBLIC_QUERY_CAPABILITY,
+    END_COMBAT_ACTIVATION_CAPABILITY,
     CLASS_LEVEL_ACTIVATION_CAPABILITY,
     PUBLIC_ACTIVATION_FIELD,
     SHARED_LAND_NAME_ACTIVATION_CAPABILITY,
@@ -300,6 +301,8 @@ def activated_ability_cost_capabilities(
         }
     ):
         additional.append(ACTIVATION_PHASE_CONDITION_CAPABILITY)
+    if ActivationConditionKind.END_OF_COMBAT_STEP in condition_kinds:
+        additional.append(END_COMBAT_ACTIVATION_CAPABILITY)
     if ActivationConditionKind.GRAVEYARD_DISTINCT_PERMANENT_TYPES in condition_kinds:
         from ..rules.activation.conditions import GRAVEYARD_PERMANENT_TYPES_CAPABILITY
         additional.append(GRAVEYARD_PERMANENT_TYPES_CAPABILITY)

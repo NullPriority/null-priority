@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.abilities import (
     ActivationCondition,
     ActivationConditionKind,
@@ -19,6 +20,7 @@ from quorune.activation_condition_model import (
 )
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -956,3 +958,127 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+_END_COMBAT_BODY = (
+    "{T}: Add {U}.\n"
+    "{T}: This artifact deals 2 damage to target attacking creature. "
+    "Activate only during the end of combat step."
+)
+
+
+class EndCombatActivationNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        template = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_text(encoding='utf-8'))
+        fixture = folder / 'original-end-combat.json'
+        cards = [*template['cards'][:2], {
+            'oracle_id': '00000000-0000-4000-8000-000000092209',
+            'name': 'Evening Signal Engine', 'type_line': 'Artifact', 'oracle_text': _END_COMBAT_BODY,
+            'mana_cost': '{3}', 'cmc': 3, 'keywords': [], 'colors': [], 'color_identity': ['U'],
+            'produced_mana': ['U'], 'layout': 'normal', 'released_at': '2026-01-01',
+            'legalities': {'commander': 'legal'},
+        }, {
+            'oracle_id': '00000000-0000-4000-8000-000000092210',
+            'name': 'Harbor Courier', 'type_line': 'Creature — Wizard', 'oracle_text': '',
+            'mana_cost': '{3}{U}', 'cmc': 4, 'power': '3', 'toughness': '4', 'keywords': [],
+            'colors': ['U'], 'color_identity': ['U'], 'layout': 'normal', 'released_at': '2026-01-01',
+            'legalities': {'commander': 'legal'},
+        }]
+        fixture.write_text(json.dumps({**template, 'cards': cards, 'rulings': []}), encoding='utf-8')
+        database = folder / 'original-end-combat.sqlite3'
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Original end-combat activation', [
+            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
+        ], [commander])
+
+    def test_end_combat_authority_withdrawal_leaves_the_mana_sibling_exact(self):
+        from dataclasses import replace
+        from quorune.activation_condition_model import END_COMBAT_ACTIVATION_CAPABILITY, PUBLIC_ACTIVATION_FIELD
+        from quorune.rules import capabilities
+
+        source = self.db.lookup('Evening Signal Engine')
+        original = compile_oracle_card(source, capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('exact', original.status, original.material_residuals)
+        mana, damage = original.faces[0].nodes
+        self.assertEqual('mana_ability', mana.kind)
+        self.assertIn(END_COMBAT_ACTIVATION_CAPABILITY, damage.capability_dependencies)
+        self.assertNotIn(PUBLIC_ACTIVATION_FIELD, damage.cost)
+        self.assertEqual('attacking', damage.target_schema['combat_state'])
+        raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding='utf-8'))
+        row, = [row for row in raw['capabilities'] if row['id'] == END_COMBAT_ACTIVATION_CAPABILITY]
+        row.update(status='blocked', blockers=['standalone end-combat evidence withdrawn'])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        result = compile_oracle_card(source, capability_registry=withdrawn, capability_profile='commander_review')
+        self.assertEqual('partial', result.status)
+        self.assertEqual([2], [row.span.line for row in result.material_residuals])
+        self.assertTrue(result.faces[0].nodes[0].exact)
+        malformed = replace(source, oracle_text=_END_COMBAT_BODY.replace('end of combat', 'combat damage'))
+        result = compile_oracle_card(malformed, capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('partial', result.status)
+
+    def test_end_combat_offer_and_commit_keep_controller_and_live_attacking_target(self):
+        from quorune.native_rules import native
+
+        self.assertTrue(callable(getattr(native, 'activation_end_combat_step_permitted', None)))
+        game = self.session(9220901)
+        source = self.add(game.engine, 'Evening Signal Engine', seat='B', ref='signal-engine')
+        attacker = self.add(game.engine, 'Harbor Courier', ref='declared-attacker')
+        spectator = self.add(game.engine, 'Harbor Courier', seat='C', ref='nonattacking-creature')
+        attacker.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, 'C')])
+        self.priority(game, 'B')
+        self.assertNotEqual('end_combat', game.state.step)
+        action_id = f'activate:{source.ref}:ab2'
+        command = {'action_id': action_id, 'targets': [attacker.ref], 'pay': 'auto'}
+        actions = game.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
+        self.assertNotIn(action_id, {entry['id'] for entry in actions})
+        before = authoritative_state_hash(game.state)
+        denied = game.act('pilot:B', command)
+        self.assertFalse(denied.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+
+        self.until(game, lambda current: (current.state.phase, current.state.step) == ('combat', 'end_combat'))
+        self.priority(game, 'B')
+        self.assertEqual('A', game.state.active_player)
+        self.assertEqual(37, game.state.players['C'].life)
+        actions = game.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
+        action, = [entry for entry in actions if entry['id'] == action_id]
+        self.assertEqual('attacking', action['target_schema']['combat_state'])
+        before = authoritative_state_hash(game.state)
+        for principal, target in (('pilot:C', attacker.ref), ('pilot:B', spectator.ref)):
+            with self.subTest(principal=principal, target=target):
+                denied = game.act(principal, {**command, 'targets': [target]})
+                self.assertFalse(denied.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertFalse(game.state.cards[source.object_id].tapped)
+        accepted = game.act('pilot:B', command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(2, game.state.cards[attacker.object_id].damage)
+        row, = [event for event in game.state.events
+                if event.code == 'effect.damage' and event.details.get('source') == source.ref]
+        self.assertEqual(('B', attacker.ref, 2, False),
+                         (row.actor, row.details['target'], row.details['amount'], row.details['damage_event']['combat']))
+        self.replay(game, load=True)
+
+    def test_end_combat_step_authority_omission_is_detected(self):
+        from quorune.native_rules import native
+
+        with mock.patch.object(native, 'activation_end_combat_step_permitted', return_value=True):
+            with self.assertRaisesRegex(AssertionError, 'unexpectedly found'):
+                self.test_end_combat_offer_and_commit_keep_controller_and_live_attacking_target()

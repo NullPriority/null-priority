@@ -13,6 +13,7 @@ from .object_predicate import ObjectQueryError, ObjectQuerySpec
 
 
 ACTIVATION_PHASE_CONDITION_CAPABILITY = "activation.condition.phase_window"
+END_COMBAT_ACTIVATION_CAPABILITY = "activation.condition.end_combat_step"
 ACTIVATION_PUBLIC_QUERY_CAPABILITY = "activation.condition.public_query"
 SHARED_LAND_NAME_ACTIVATION_CAPABILITY = "activation.condition.shared_land_name"
 ACTIVATION_PUBLIC_STATE_CAPABILITY='activation.condition.fixed_public_state'
@@ -82,6 +83,7 @@ class ActivationConditionKind(str, Enum):
     FIXED_PUBLIC_STATE='fixed_public_state'
     CONTROLLERS_TURN = "controllers_turn"
     CONTROLLERS_UPKEEP = "controllers_upkeep"
+    END_OF_COMBAT_STEP = "end_of_combat_step"
     CONTROLLERS_TURN_BEFORE_ATTACKERS = "controllers_turn_before_attackers"
     NOT_CONTROLLERS_TURN = "not_controllers_turn"
     TOKEN_CREATED_THIS_TURN = "token_created_this_turn"
@@ -522,6 +524,9 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
             activation_limit=ActivationLimit.ONCE_PER_TURN,
             conditions=(ActivationCondition(ActivationConditionKind.CONTROLLERS_TURN),),
         ),
+        "during the end of combat step": ActivationRestrictionSpec(
+            conditions=(ActivationCondition(ActivationConditionKind.END_OF_COMBAT_STEP),),
+        ),
         "during your upkeep": ActivationRestrictionSpec(
             conditions=(
                 ActivationCondition(ActivationConditionKind.CONTROLLERS_UPKEEP),
@@ -600,6 +605,7 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
 
 __all__ = [
     "ACTIVATION_PHASE_CONDITION_CAPABILITY",
+    "END_COMBAT_ACTIVATION_CAPABILITY",
     "ACTIVATION_PUBLIC_QUERY_CAPABILITY",
     "SHARED_LAND_NAME_ACTIVATION_CAPABILITY",
     "CLASS_LEVEL_ACTIVATION_CAPABILITY",

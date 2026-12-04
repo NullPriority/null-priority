@@ -194,6 +194,15 @@ def _typed_condition_status(
             if host.state.active_player == seat
             else ("unavailable", "only_during_your_turn")
         )
+    if kind is ActivationConditionKind.END_OF_COMBAT_STEP:
+        from ...native_rules import native
+
+        permits = getattr(native, "activation_end_combat_step_permitted", None)
+        if permits is None:
+            return "unresolved", "native_end_combat_activation_unavailable"
+        if not permits(host.state.phase, host.state.step):
+            return "unavailable", "only_during_end_of_combat"
+        return "payable", None
     if kind is ActivationConditionKind.CONTROLLERS_UPKEEP:
         return (
             ("payable", None)
