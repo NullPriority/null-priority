@@ -28,6 +28,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
   let currentLoop: DetectedLoop | null = null;
   let rewind: RewindProposalState | undefined;
   let rewindPause = false;
+  let watching = false;
   const rewindVotes: unknown[] = [];
   const talkMessages: { id: string; from_seat: string; to_seat: string; message: string }[] = [];
   const loopResponses: LoopResponse[] = [];
@@ -102,6 +103,9 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     loopResponses,
     rewindVotes,
     talkMessages,
+    watchAsConceded(value: boolean) {
+      watching = value;
+    },
     showTurn(seat: string, nextPhase: string, nextStep: string) {
       activeSeat = seat;
       phase = nextPhase;
@@ -131,7 +135,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       status = nextStatus;
       revision++;
       const state = { game: { id: gameId }, players: {
-        A: { life: 40, in: 1, bf: battlefield, hand },
+        A: { life: 40, in: watching ? 0 : 1, bf: battlefield, ...(watching ? {} : { hand }) },
         B: { life: 40, in: 1, bf: opponentBattlefield ?? [], ...opponentZones },
         ...(opponentBattlefield ? { C: { life: 40, in: 1 }, D: { life: 40, in: 1 } } : {}),
       }, stack, turn: { active: activeSeat, phase, priority: "A", seq: 1, step } };
@@ -141,7 +145,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
         return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
       });
       stream!.send(JSON.stringify({ type: "projection", game: lifecycle(), packet: {
-        v: "3.0", mode: "full", principal: "pilot:A", base: null, view_revision: revision, pkt: revision,
+        v: "3.0", mode: "full", principal: watching ? "spectator" : "pilot:A", base: null, view_revision: revision, pkt: revision,
         view: createHash("sha256").update(canonical).digest("hex").slice(0, 20), decision, state,
       } }));
       await expect(page.locator(".game-shell").first()).toHaveAttribute("data-view-revision", String(revision));
@@ -665,6 +669,26 @@ test("recovers a missing rewind proposal and keeps the vote reachable from the p
   await page.getByTestId("paused-banner").getByRole("button", { name: "Review rewind vote" }).click();
   await dialog.getByRole("button", { name: "Approve rewind" }).click();
   await expect.poll(() => fixture.rewindVotes).toEqual([{ proposal_id: proposal.id, approve: true }]);
+});
+
+test("a completed rewind automatically returns the watching player to their paused seat", async ({ page }) => {
+  const fixture = await table(page);
+  fixture.watchAsConceded(true);
+  await fixture.publish(null, "paused");
+  await expect(page.getByTestId("watch-mode")).toBeVisible();
+  const restored: RewindProposalState = {
+    id: "restore-seat", status: "complete", from_revision: 10, from_turn: 4, proposer: "B",
+    target: { command: 7, revision: 7, turn: 3, seat: "A", active_seat: "A", phase: "precombat_main",
+      step: "main", decision: "priority", action: "cast", resolved: [] },
+    voters: [{ seat: "B", name: "Other player" }], votes: { B: true },
+  };
+  fixture.showRewind(restored);
+  fixture.watchAsConceded(false);
+  await fixture.publish(null, "paused", [], [], undefined, [{ id: "A51", n: "Mountain", t: "Basic Land — Mountain" }]);
+  await expect(page.getByTestId("watch-mode")).toHaveCount(0);
+  await expect(page.getByTestId("own-hand").locator('[data-card-ref="A51"]')).toBeVisible();
+  await expect(page.getByTestId("game-status")).toHaveText("Paused");
+  expect(fixture.commands).toHaveLength(0);
 });
 
 test("the sidebar sizes a short stack to its entries and keeps the activity open on popout", async ({ page }) => {

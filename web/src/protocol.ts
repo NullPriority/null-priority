@@ -92,10 +92,12 @@ export interface ProjectedView {
 
 type ProjectionPrincipal = Pick<ProjectedView, "principal" | "state">;
 
+type ProjectionLifecycle = { seat: string | null; rewind?: { status: string } };
+
 export function canFollowProjection(
   current: ProjectionPrincipal | null,
   next: { principal: string; state?: ProjectionPrincipal["state"] },
-  lifecycle?: { seat: string | null; rewind?: { status: string } },
+  lifecycle?: ProjectionLifecycle,
 ): boolean {
   if (!current || current.principal === next.principal) return true;
   if (current.principal === "spectator" && lifecycle?.rewind?.status === "complete" && lifecycle.seat
@@ -116,9 +118,11 @@ export async function ingestPacket(
   current: ProjectedView | null,
   packet: DecisionPacket,
   tokenArt?: Readonly<Record<string, string>>,
+  lifecycle?: ProjectionLifecycle,
 ): Promise<ProjectedView> {
   if (packet.v !== "3.0") throw new Error(`Unsupported protocol ${packet.v}`);
-  if (!canFollowProjection(current, packet.mode === "full" ? packet : { principal: packet.principal })) {
+  if (!canFollowProjection(current, packet.mode === "full" ? packet : { principal: packet.principal },
+    packet.mode === "full" ? lifecycle : undefined)) {
     throw new Error("Projection belongs to another principal");
   }
   if (packet.pkt <= 0) throw new Error("Projection packet number must be positive");

@@ -4435,10 +4435,6 @@ class ServerApplicationTests(unittest.TestCase):
         base = f"/api/v1/games/{game_id}"
         first, second = (self.auth(token) for token in tokens[:2])
         store = self.client.app.state.runtime.store
-        system_ids = [store.authenticate(token)["guest_id"] for token in tokens[2:]]
-        with store._connection(write=True) as connection:
-            connection.executemany("UPDATE guest_sessions SET is_system_account=1 WHERE guest_id=?",
-                                   ((guest_id,) for guest_id in system_ids))
 
         def observe(auth):
             response = self.client.get(base + "/state?full=true", headers=auth)
@@ -4456,8 +4452,12 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(200, response.status_code, response.text)
             self.assertTrue(response.json()["receipt"]["ok"], response.text)
 
-        for index, token in enumerate(tokens):
-            submit(self.auth(token), "keep", f"rewind-keep-{index}", {})
+        for index in (1, 2, 3, 0):
+            submit(self.auth(tokens[index]), "keep", f"rewind-keep-{index}", {})
+        system_ids = [store.authenticate(token)["guest_id"] for token in tokens[2:]]
+        with store._connection(write=True) as connection:
+            connection.executemany("UPDATE guest_sessions SET is_system_account=1 WHERE guest_id=?",
+                                   ((guest_id,) for guest_id in system_ids))
         submit(second, "concede", "rewind-concession", {"confirm_concede": True})
         left = observe(second)
         self.assertEqual("spectator", left["packet"]["principal"])
