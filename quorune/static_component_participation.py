@@ -58,9 +58,11 @@ def ordered_static_source_candidates(host,present,participants):
         source=host.state.cards.get(object_id)
         if source is None or source.zone!='battlefield':continue
         own={effect.effect_id for effect in effects}
+        other_removals = [removal for removal in removals if removal.effect_id not in own]
+        if not other_removals:
+            continue
         base=host._compiled_base_characteristics(source,host.card_record(source),error_type=GameRuleError)
-        for removal in removals:
-            if removal.effect_id in own:continue
+        for removal in other_removals:
             effective=host._apply_layered_characteristic_annotations(source,base,runtime_effects=(*earlier,removal),
                 maximum_layer=Layer.ABILITY,_enforce_static_component_applicability=False)
             if program_key in static_component_keys(effective.get('ability_fragments',()),

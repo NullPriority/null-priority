@@ -205,77 +205,54 @@ def _ability_presence_dependency_ids(
     )
 
 
-def _dependency_order(
-    effects: Sequence[ContinuousEffect], *, dependency_order_version: int | None,
-) -> tuple[list[ContinuousEffect], list[tuple[str, ...]]]:
-    """Order by characteristic definition, dependency, then timestamp."""
-
-    by_id = {effect.effect_id: effect for effect in effects}
-    candidates = tuple(by_id.values())
-    dependencies = {
-        effect.effect_id: set(effect.depends_on) | _ability_presence_dependency_ids(effect, candidates)
-        for effect in candidates
-    }
-    remaining = set(by_id)
-    ordered: list[ContinuousEffect] = []
-    cycles: list[tuple[str, ...]] = []
-
-    def order_key(effect_id: str) -> tuple[bool, int, str]:
-        effect = by_id[effect_id]
-        return not effect.characteristic_defining, effect.timestamp, effect_id
-
-    while remaining:
-        active = {effect_id: dependencies[effect_id] & remaining for effect_id in remaining}
-        ready = sorted((effect_id for effect_id, required in active.items() if not required), key=order_key)
-        if ready:
-            ordered.extend(by_id[effect_id] for effect_id in ready)
-            remaining.difference_update(ready)
-            continue
-
-        if dependency_order_version is None:
-            # Stored games with no version keep the historical fallback.
-            cycle = tuple(sorted(remaining, key=order_key))
-            cycles.append(cycle)
-            ordered.extend(by_id[effect_id] for effect_id in cycle)
-            break
-
-        from .continuous_type_dependencies import _dependency_cycle_ready
-
-        cycle = _dependency_cycle_ready(active, order_key)
-        cycles.append(cycle)
-        members = set(cycle)
-        for effect_id in members:
-            dependencies[effect_id].difference_update(members)
-    return ordered, cycles
-
-
 def order_continuous_effects(
     effects: Iterable[ContinuousEffect],
     *,
     dependency_order_version: int | None = CONTINUOUS_DEPENDENCY_ORDER_VERSION,
 ) -> tuple[list[ContinuousEffect], list[tuple[str, ...]]]:
+    """Bind live ability dependencies and order them in the shared layer owner."""
     values = tuple(effects)
-    effect_ids = [effect.effect_id for effect in values]
+    effect_ids = tuple(effect.effect_id for effect in values)
     if len(set(effect_ids)) != len(effect_ids):
         raise ContinuousEffectError(
             "Continuous effect IDs must be unique during evaluation"
         )
+    if not values:
+        return [], []
+    native_order = getattr(_quorune_rules_native, "order_layer_effects", None)
+    if native_order is None:
+        raise RuntimeError("Build the native rules extension to order continuous effects")
     groups: dict[tuple[int, int], list[ContinuousEffect]] = {}
     for effect in values:
-        sublayer_rank = _SUBLAYER_ORDER.get(
-            (effect.layer, effect.sublayer),
-            0,
+        position = int(effect.layer), _SUBLAYER_ORDER.get((effect.layer, effect.sublayer), 0)
+        groups.setdefault(position, []).append(effect)
+    grouped_effects = []
+    rows = []
+    for position, group in sorted(groups.items()):
+        grouped_effects.extend(group)
+        rows.extend(
+            (*position, effect.characteristic_defining, effect.timestamp, effect.effect_id,
+             (*effect.depends_on, *_ability_presence_dependency_ids(effect, group)))
+            for effect in group
         )
-        groups.setdefault(
-            (int(effect.layer), sublayer_rank), []
-        ).append(effect)
-    ordered: list[ContinuousEffect] = []
-    cycles: list[tuple[str, ...]] = []
-    for key in sorted(groups):
-        group, group_cycles = _dependency_order(groups[key], dependency_order_version=dependency_order_version)
-        ordered.extend(group)
-        cycles.extend(group_cycles)
-    return ordered, cycles
+    legacy = dependency_order_version is None
+    try:
+        result = native_order(rows, legacy)
+    except (OverflowError, UnicodeEncodeError):
+        # Rank fields that exceed the native row's range in their original order.
+        timestamps = {stamp: i for i, stamp in enumerate(sorted({row[3] for row in rows}))}
+        identifiers = {key: f"{i:016x}" for i, key in enumerate(sorted(effect_ids))}
+        result = native_order([
+            (layer, sublayer, defining, timestamps[stamp], identifiers[key],
+             tuple(identifiers[item] for item in depends if item in identifiers))
+            for layer, sublayer, defining, stamp, key, depends in rows
+        ], legacy)
+    if result is None:
+        raise ContinuousEffectError("Continuous effect IDs must be unique during evaluation")
+    ordered, cycles = result
+    return [grouped_effects[index] for index in ordered], [
+        tuple(grouped_effects[index].effect_id for index in cycle) for cycle in cycles
+    ]
 
 
 def _as_words(value: Any) -> set[str]:

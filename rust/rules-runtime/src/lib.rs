@@ -436,6 +436,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python::LockedEffects>()?;
     module.add_class::<continuous_layers::Vocabulary>()?;
     module.add_class::<continuous_layers::LayerProgram>()?;
+    module.add_function(wrap_pyfunction!(layer_order::order_layer_effects, module)?)?;
     module.add_function(wrap_pyfunction!(
         python_read_copy::copy_characteristic_read,
         module
