@@ -17,6 +17,7 @@ from ..kicker import (
     KICKER_RUNTIME_EVENT,
     KickerError,
 )
+from ..paired_kicker import PAIRED_KICKER_CAPABILITY, PAIRED_KICKER_HANDLER, PairedManaKickerSpec
 from ..replacement.model import ReplacementClass, ReplacementEffect
 from ..replacement.operations import (
     CreateAffectedObjectCounter,
@@ -78,14 +79,33 @@ class FixedManaKickerHandler:
         return (self.validate(descriptor),)
 
 
-class FixedManaKickerRegistry(RuntimeComponentRegistry[object, FixedManaKickerSpec]):
+@dataclass(frozen=True, slots=True)
+class PairedManaKickerHandler(FixedManaKickerHandler):
+    handler_id: str = PAIRED_KICKER_HANDLER
+    capability_dependencies: tuple[str, ...] = (PAIRED_KICKER_CAPABILITY,)
+
+    def validate(self, descriptor: Mapping[str, Any]) -> PairedManaKickerSpec:
+        exact_fields(descriptor, {
+            "handler_id", "schema_version", "event", REQUIRES_COMPLETE_CARD_PROGRAM_FIELD, "kicker",
+        }, field="paired fixed-mana Kicker handler")
+        if (descriptor["handler_id"] != self.handler_id or type(descriptor["schema_version"]) is not int
+                or descriptor["schema_version"] != 1 or descriptor["event"] != self.event
+                or descriptor[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD] is not True):
+            raise SemanticNodeError("Paired Kicker requires its original complete cast-price descriptor")
+        try:
+            return PairedManaKickerSpec.from_dict(descriptor["kicker"])
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+
+class FixedManaKickerRegistry(RuntimeComponentRegistry[object, FixedManaKickerSpec | PairedManaKickerSpec]):
     pass
 
 
 @lru_cache(maxsize=1)
 def default_fixed_mana_kicker_registry() -> FixedManaKickerRegistry:
     from .nonmana_kicker import FixedNonmanaKickerHandler
-    registry = FixedManaKickerRegistry((FixedManaKickerHandler(),FixedNonmanaKickerHandler()))
+    registry = FixedManaKickerRegistry((FixedManaKickerHandler(), FixedNonmanaKickerHandler(), PairedManaKickerHandler()))
     return registry.freeze_with_capabilities(load_default_capability_registry())
 
 

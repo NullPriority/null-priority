@@ -224,7 +224,12 @@ def _with_kicker_cost(
         for value in optional_costs
     ):
         return None
-    optional_costs.append(kicker.cast_cost_option())
+    from ...paired_kicker import PairedManaKickerSpec
+
+    if isinstance(kicker, PairedManaKickerSpec):
+        optional_costs.extend(kicker.cast_cost_options())
+    else:
+        optional_costs.append(kicker.cast_cost_option())
     result["optional_costs"] = optional_costs
     return result
 

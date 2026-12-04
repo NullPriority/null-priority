@@ -17,6 +17,7 @@ pub mod committed_damage_riders;
 pub mod experience_wards;
 pub mod mana_search;
 pub mod named_counter_activation_x;
+pub mod paired_kicker;
 pub mod object_query;
 pub mod observer_interest;
 pub mod ordered_mana;
@@ -405,6 +406,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         committed_damage_riders::python::committed_allocated_damage_recipients,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(paired_kicker::python::paired_kicker_extra_costs, module)?)?;
     module.add_function(wrap_pyfunction!(
         experience_wards::python::experience_ward_generic_price,
         module

@@ -182,7 +182,7 @@ class FixedKickerCompilerTests(unittest.TestCase):
     def test_multi_and_variable_kicker_and_open_entry_results_remain_residual(self):
         record = self.db.lookup("Kavu Titan")
         for text in (
-            "Kicker {R} and/or {G}\nIf this creature was kicked, it enters with three +1/+1 counters on it.",
+            "Kicker {R} and/or {G} and/or {W}\nIf this creature was kicked, it enters with three +1/+1 counters on it.",
             "Kicker {X}{U}\nIf this creature was kicked, it enters with X +1/+1 counters on it.",
             "Kicker—Sacrifice an unrepresented moon.\nIf this creature was kicked, draw a card.",
         ):
@@ -499,6 +499,65 @@ class FixedKickerRuntimeTests(unittest.TestCase):
             )
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", card.zone)
+
+
+class PairedKickerPriceModelTests(unittest.TestCase):
+    def test_paired_kicker_options_and_cast_receipt_preserve_each_paid_piece(self):
+        from quorune.paired_kicker import PAIRED_KICKER_PAID_FIELD, PAID_PAIRED_KICKER_PRICES
+        from quorune.paired_kicker import PairedKickerPaid, paired_kicker_spec
+        from quorune.rules.spell_cast_events import SpellCastEvent, SpellCastEventError
+
+        spec = paired_kicker_spec("Kicker {G} and/or {1}{U}")
+        costs = spec.cast_cost_options()
+        self.assertEqual(["paired-kicker:1", "paired-kicker:2", "paired-kicker:3"],
+                         [option["id"] for option in costs])
+        self.assertEqual([{"G": 1}, {"GENERIC": 1, "U": 1}, {"GENERIC": 1, "U": 1, "G": 1}],
+                         [option["requirements"] for option in costs])
+        selected = PairedKickerPaid.from_dict(costs[-1][PAIRED_KICKER_PAID_FIELD])
+        common = dict(card_ref="source", object_id="physical", logical_object_id="original", controller="A",
+                      origin="hand", stack_ref="S1", types=("creature",), mana_value=2, owner="A",
+                      active_player="A", caster_spell_number=1, kicked=True, has_x_cost=False,
+                      has_adventure=False, keywords=(), phase="precombat_main", targets=(),
+                      creature_target_controllers=(), mana_spent_total=5, physical_card=True)
+        event = SpellCastEvent(**common, schema_version=9, paired_kicker_paid=selected)
+        wire = event.to_context()
+        self.assertEqual(["{G}", "{1}{U}"], wire[PAID_PAIRED_KICKER_PRICES])
+        self.assertEqual(event, SpellCastEvent.from_context(wire))
+        legacy = SpellCastEvent(**common, schema_version=8)
+        self.assertNotIn(PAIRED_KICKER_PAID_FIELD, legacy.to_context())
+        self.assertNotIn(PAID_PAIRED_KICKER_PRICES, legacy.to_context())
+        self.assertEqual(legacy, SpellCastEvent.from_context(legacy.to_context()))
+
+        for changes in (
+            {"kicked": False},
+            {"schema_version": 8},
+            {"physical_card": None},
+            {PAID_PAIRED_KICKER_PRICES: ["{G}"]},
+            {PAIRED_KICKER_PAID_FIELD: {**selected.to_dict(), "mask": True}},
+            {PAIRED_KICKER_PAID_FIELD: {**selected.to_dict(), "mask": 4}},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(SpellCastEventError):
+                SpellCastEvent.from_context({**wire, **changes})
+
+    def test_paired_kicker_fails_closed_and_detects_omission_of_combined_option(self):
+        from _quorune_rules_native import paired_kicker_extra_costs
+        from quorune.paired_kicker import paired_kicker_spec
+
+        for text in (
+            "Kicker {G} and/or {U/G}",
+            "Kicker {G} and/or {1}{U} and/or {R}",
+            "Kicker {0} and/or {G}",
+            "Kicker {G} and/or {G}",
+            "Kicker {X} and/or {G}",
+        ):
+            self.assertIsNone(paired_kicker_spec(text), text)
+
+        def omit_both(left, right):
+            return paired_kicker_extra_costs(left, right)[:2]
+
+        with mock.patch("_quorune_rules_native.paired_kicker_extra_costs", omit_both):
+            with self.assertRaisesRegex(AssertionError, "paired-kicker:3"):
+                self.test_paired_kicker_options_and_cast_receipt_preserve_each_paid_piece()
 
 
 if __name__ == "__main__":

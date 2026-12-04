@@ -1062,8 +1062,13 @@ def _dispatch_cast_events(
 
         record_warped_spell(host, actor=proposal.seat, object_incarnation=card.logical_object_id)
     card_fact = physical_card_event_context(host.state, card)
+    from ...paired_kicker import PAIRED_KICKER_PAID_FIELD, PairedKickerPaid
+
+    paid_pieces = item.context.get(PAIRED_KICKER_PAID_FIELD)
+    paired_kicker = PairedKickerPaid.from_dict(paid_pieces) if paid_pieces is not None else None
     cast_event = SpellCastEvent(
-        schema_version=8 if card_fact else 7,
+        schema_version=9 if paired_kicker is not None else 8 if card_fact else 7,
+        paired_kicker_paid=paired_kicker,
         card_ref=card.ref,
         object_id=card.object_id,
         logical_object_id=card.logical_object_id,
