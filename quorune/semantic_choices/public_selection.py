@@ -564,7 +564,7 @@ def _complete_spared_permanent(continuation, response, query):
     actor = effect.get("_choice_actor")
     offered = effect.get("_spare_offered_incarnations")
     transient = {"_choice_actor", "_spare_offered_incarnations", "_stack_label"}
-    instruction = {key: value for key, value in effect.items() if key not in transient}
+    instruction = FrozenMap({key: value for key, value in effect.items() if key not in transient})
     _validate_spare_permanent(instruction, query, continuation.stack_ref, actor)
     selected = response.get("objects", ())
     if (not isinstance(selected, (list, tuple)) or len(selected) != 1 or type(selected[0]) is not str
