@@ -785,7 +785,7 @@ def create_resolution_declaration_rule_effect(
     return committed
 
 
-def _native_locked_effects(journal, identity):
+def _native_locked_effects(journal, identity, *, copy_only=False):
     if _quorune_rules_native is None or type(journal) not in (list, tuple):
         return None
     cache = getattr(_locked_effect_reads, "cache", None)
@@ -804,6 +804,13 @@ def _native_locked_effects(journal, identity):
         cache = (effects, index)
         _locked_effect_reads.cache = cache
     effects, index = cache
+    if copy_only:
+        read_copies = getattr(index, "lookup_duration_free_copies", None)
+        if read_copies is not None:
+            copies = read_copies(effects, identity.object_id, identity.logical_object_id,
+                                 ContinuousEffect, Layer.COPY)
+            if copies is not None:
+                return copies
     try:
         return (effects[position] for position in index.lookup(identity.object_id, identity.logical_object_id))
     except (TypeError, UnicodeError):
@@ -811,8 +818,9 @@ def _native_locked_effects(journal, identity):
 
 
 def active_resolution_effects(
-    state: Any, card: Any
+    state: Any, card: Any, *, copy_only: bool = False,
 ) -> tuple[ContinuousEffect, ...]:
+    """Read this incarnation's active effects, optionally projecting the copy layer."""
     from .control_effects import characteristic_source_duration_is_current
 
     journal = state.continuous_effects
@@ -822,13 +830,15 @@ def active_resolution_effects(
         object_id=card.object_id,
         logical_object_id=card.logical_object_id,
     )
-    candidates = _native_locked_effects(journal, identity)
+    candidates = _native_locked_effects(journal, identity, copy_only=copy_only)
+    if copy_only and type(candidates) is tuple:
+        return candidates
     if candidates is None:
         candidates = (
             effect for effect in journal
             if isinstance(effect, ContinuousEffect) and identity in effect.locked_objects
         )
-    return tuple(
+    active = tuple(
         effect
         for effect in candidates
         if (effect.duration_source is None or effect.layer is Layer.CONTROL
@@ -838,6 +848,10 @@ def active_resolution_effects(
         and (effect.attachment_duration is None
             or effect.attachment_duration.is_current(state.cards))
     )
+    if copy_only:
+        # A duration callback on any layer can affect this read or raise.
+        return tuple(effect for effect in active if effect.layer == Layer.COPY)
+    return active
 
 
 _PAID_HASTE_ZONES = ("battlefield", "stack")

@@ -11,7 +11,11 @@ from .composition_storage import PermanentCompositionStorage
 from .copiable_program_source import CopiableProgramSourceSpec
 from .copiable_static_instance import CopiableStaticInstanceSpec
 from .entry_copy import COPIABLE_ORACLE_FIELD,COPIABLE_FACE_FIELD
+from .native_rules import native
 from .replacement.immutable import thaw_value
+
+
+_annotation_planes_lack_fragments = getattr(native, "annotation_planes_lack_fragments", None)
 
 
 def _composition_characteristic_parts(storage):
@@ -161,13 +165,15 @@ def copied_static_source_fragments(host,card):
     from .continuous_effect_state import active_resolution_effects
     from .errors import GameRuleError
     if card.zone!='battlefield':return None
-    copies=tuple(effect for effect in active_resolution_effects(host.state,card) if effect.layer==Layer.COPY)
+    copies=active_resolution_effects(host.state,card,copy_only=True)
     annotations=card.annotations
-    planes=tuple(value for key in ('copy_overrides','object_characteristics','token_characteristics')
-        if isinstance(value:=annotations.get(key),Mapping))
+    planes=()
+    if _annotation_planes_lack_fragments is None or not _annotation_planes_lack_fragments(annotations):
+        planes=tuple(value for key in ('copy_overrides','object_characteristics','token_characteristics')
+            if isinstance(value:=annotations.get(key),Mapping))
     participating=(card.permanent_composition is not None
-        or any(_has_copiable_program_sources(value.get('ability_fragments',())) for value in planes)
-        or any(operation.op=='copy_values' and isinstance(operation.value,Mapping)
+        or planes and any(_has_copiable_program_sources(value.get('ability_fragments',())) for value in planes)
+        or copies and any(operation.op=='copy_values' and isinstance(operation.value,Mapping)
             and _has_copiable_program_sources(operation.value.get('ability_fragments',()))
             for effect in copies for operation in effect.operations))
     if not participating:return None

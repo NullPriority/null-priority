@@ -508,6 +508,55 @@ class ContinuousEffectModelTests(unittest.TestCase):
             self.assertEqual(state_effects.active_resolution_effects(state, target), (returned,))
         self.assertEqual(compile_locks.call_count, 3)
 
+    def test_copy_projection_keeps_order_incarnation_and_noncopy_duration_checks(self):
+        from types import SimpleNamespace
+        from quorune import continuous_effect_state as state_effects
+        from quorune import control_effects
+        from quorune.source_continuity import SourceContinuitySnapshot
+
+        identity = ContinuousObjectIdentity("object", "incarnation")
+        target = SimpleNamespace(object_id=identity.object_id, logical_object_id=identity.logical_object_id)
+        late = locked_effect(identity)
+        first = replace(
+            late, effect_id="first copy", layer=Layer.COPY, sublayer="1a",
+            operations=(ContinuousOperation("copy_values", {"name": "Synthetic copy"}),),
+        )
+        second = replace(first, effect_id="second copy")
+        state = SimpleNamespace(continuous_effects=[second, late, first, first])
+        expected = (second, first, first)
+        self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), expected)
+        target.logical_object_id = "other incarnation"
+        self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), ())
+        target.logical_object_id = identity.logical_object_id
+
+        duration_source = ContinuousObjectIdentity(late.source_id, "source incarnation")
+        history = SourceContinuitySnapshot(0, 0, 0)
+        dynamic = replace(
+            late, duration=ContinuousEffectDuration.UNTIL_SOURCE_LEAVES_OR_UNTAPS,
+            duration_source=duration_source, duration_history=history,
+        )
+        state.continuous_effects[1] = dynamic
+        with patch.object(control_effects, "characteristic_source_duration_is_current", return_value=False) as current:
+            self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), expected)
+            current.assert_called_once_with(state, duration_source, history, dynamic.duration)
+        with patch.object(control_effects, "characteristic_source_duration_is_current", side_effect=ValueError("duration")):
+            with self.assertRaisesRegex(ValueError, "duration"):
+                state_effects.active_resolution_effects(state, target, copy_only=True)
+        with patch.object(state_effects, "_quorune_rules_native", None):
+            state.continuous_effects[1] = late
+            self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), expected)
+
+        class CustomLayer:
+            def __eq__(self, other):
+                calls.append(other)
+                raise TypeError("layer comparison")
+
+        calls = []
+        object.__setattr__(late, "layer", CustomLayer())
+        with self.assertRaisesRegex(TypeError, "layer comparison"):
+            state_effects.active_resolution_effects(state, target, copy_only=True)
+        self.assertEqual(calls, [Layer.COPY])
+
     def test_expiring_stat_baseline_respects_per_field_sets_and_switch_order(self):
         identity = ContinuousObjectIdentity("object", "incarnation")
         temporary = replace(

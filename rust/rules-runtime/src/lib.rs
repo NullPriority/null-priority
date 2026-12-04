@@ -342,6 +342,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_static_presence::annotation_planes_lack_fragments,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_static_presence::static_component_program_present,
         module
     )?)?;
@@ -503,7 +507,7 @@ mod python {
     use crate::ordered_mana::{self, FundingMode, OrderedStep};
     use crate::state_based::{ObjectSnapshot, PermanentSnapshot, evaluate};
     use pyo3::prelude::*;
-    use pyo3::types::{PyDict, PyInt, PyString};
+    use pyo3::types::{PyDict, PyInt, PyString, PyTuple, PyType};
 
     #[pyclass(frozen)]
     pub struct ProgramInterest(ObserverInterest);
@@ -644,6 +648,39 @@ mod python {
 
         fn lookup(&self, object_id: &str, incarnation: &str) -> Vec<usize> {
             self.0.lookup(object_id, incarnation).to_vec()
+        }
+
+        fn lookup_duration_free_copies<'py>(
+            &self,
+            effects: &Bound<'py, PyTuple>,
+            object_id: &Bound<'py, PyString>,
+            incarnation: &Bound<'py, PyString>,
+            effect_type: &Bound<'py, PyType>,
+            copy_layer: &Bound<'py, PyAny>,
+        ) -> PyResult<Option<Bound<'py, PyTuple>>> {
+            let (Ok(object_id), Ok(incarnation)) = (object_id.to_str(), incarnation.to_str()) else {
+                return Ok(None);
+            };
+            let positions = self.0.lookup(object_id, incarnation);
+            let py = effects.py();
+            for &position in positions {
+                let effect = effects.get_item(position)?;
+                if !effect.get_type().is(effect_type)
+                    || !effect.getattr(pyo3::intern!(py, "duration_source"))?.is_none()
+                    || !effect.getattr(pyo3::intern!(py, "attachment_duration"))?.is_none()
+                {
+                    return Ok(None);
+                }
+            }
+            // Compare only after proving duration checks cannot run callbacks.
+            let mut copies = Vec::new();
+            for &position in positions {
+                let effect = effects.get_item(position)?;
+                if effect.getattr(pyo3::intern!(py, "layer"))?.eq(copy_layer)? {
+                    copies.push(effect);
+                }
+            }
+            PyTuple::new(py, copies).map(Some)
         }
     }
 
