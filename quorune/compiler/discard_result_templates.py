@@ -58,6 +58,29 @@ def selected_opponent_discard_draw_template(text):
             None, (SELECTED_DISCARD_DRAW_MECHANIC,))
 
 
+_OPPONENT_DISCARD_SHORTFALL = re.compile(
+    r"each opponent discards (?:a|one) card\. "
+    r"(?:for each opponent who can['’]t, you draw a card|draw a card for each opponent unable to discard this way)\.", re.I,
+)
+
+
+def opponent_discard_shortfall_matches(text):
+    return _OPPONENT_DISCARD_SHORTFALL.fullmatch(" ".join(text.split())) is not None
+
+
+def attack_discard_shortfall_result(binding, body):
+    if ((binding.event.value, binding.variant, binding.active_zone) != ("creature.attacks", "source_attacks", "battlefield")
+            or body != binding.body or not opponent_discard_shortfall_matches(body)):
+        return None
+    from ..rules.selected_discard_draw import (
+        ATTACK_DISCARD_SHORTFALL_VERSION, SELECTED_DISCARD_DRAW_MECHANIC, selected_discard_draw_choice,
+    )
+
+    return ("self-attack-opponent-discard-shortfall-v2",
+            (selected_discard_draw_choice(version=ATTACK_DISCARD_SHORTFALL_VERSION),),
+            None, (SELECTED_DISCARD_DRAW_MECHANIC,))
+
+
 def discard_result_draw_template(text):
     body = ' '.join(text.strip().split())
     variable = re.fullmatch(r'(?:You )?discard any number of cards, then draw that many cards(?P<extra> plus one)?\.', body, re.I)

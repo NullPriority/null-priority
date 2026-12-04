@@ -1195,12 +1195,15 @@ def _public_attack_spec(material_line: str, *, card_name: str | None = None) -> 
             "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
             condition=saddled_attack_condition(), capabilities=(SADDLED_ATTACK_CAPABILITY,))
     named_source_attack = _NAMED_SOURCE_ATTACK.fullmatch(material_line)
+    from .discard_result_templates import opponent_discard_shortfall_matches
+
     if (
         named_source_attack is not None
         and _source_subject(named_source_attack["source"], card_name=card_name)
         and (
             " ".join(named_source_attack["body"].casefold().split()) == _EACH_OPPONENT_TOP_EXILE_ATTACK_BODY
             or attack_food_stats_body_matches(named_source_attack["body"])
+            or opponent_discard_shortfall_matches(named_source_attack["body"])
         )
     ):
         return _spec(
