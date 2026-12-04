@@ -38,7 +38,7 @@ _TOOL_FEATURES = (
     "browser_use_full_cdp_access", "code_mode", "code_mode_only",
 )
 _PILOT_DISABLED_FEATURES = frozenset((*_DISABLED_FEATURES, *_TOOL_FEATURES))
-_FEATURE_ROW = re.compile(r"([a-z][a-z0-9_]*)[ \t]+[^\r\n]+[ \t]+(?:true|false)")
+_FEATURE_ROW = re.compile(r"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)[ \t]+[^\r\n]+[ \t]+(?:true|false)")
 _SAFE_ITEMS = frozenset({"userMessage", "agentMessage", "reasoning", "contextCompaction"})
 _TEXT_DELTAS = frozenset({
     "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded",

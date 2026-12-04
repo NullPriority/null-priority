@@ -421,7 +421,10 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertNotIn("QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE", environment)
 
     def test_launch_uses_default_stdio_and_only_supported_feature_flags(self):
-        discovered = owner._parse_feature_inventory("shell_tool   stable true\napps   under development  true\n")
+        discovered = owner._parse_feature_inventory(
+            "shell_tool   stable true\napps   under development  true\nguardianv2.thread_context   removed false\n"
+        )
+        self.assertIn("guardianv2.thread_context", discovered)
         disabled = discovered & owner._PILOT_DISABLED_FEATURES
         args = owner._text_arguments(self.work / "codex.exe", self.work, disabled)
         self.assertEqual([str(self.work / "codex.exe"), "app-server"], args[:2])
