@@ -56,6 +56,30 @@ class UntargetedUntapNativeTests(fixtures.UntargetedUntapFixture,unittest.TestCa
                 else:self.resolve_top(s);self.assertEqual('semantic.choice',self.resolve(s).kind);s=self.choose_lands(s,[] if scene=='zero' else [land.ref]);self.settle(s);self.assertFalse(s.state.cards[land.object_id].tapped)
                 self.assertFalse(any(e.code=='permanent.untap' for e in s.state.events));self.replay(s,load=True)
 
+    def test_frantic_search_projects_each_offered_lands_owner_separately_from_control(self):
+        session = self.session(613653079)
+        spell = self.add(session.engine, 'Frantic Search', zone='hand')
+        own = self.land(session, 'local-land')
+        borrowed = self.land(session, 'borrowed-land', seat='B')
+        self.add(session.engine, 'Memnite', ref='unoffered-object')
+        session.engine.change_control(borrowed.object_id, 'A')
+        self.prepare(session, mana={'C': 2, 'U': 1})
+        self.checkpoint(session)
+        self.cast(session, 'A', spell)
+        self.assertEqual('choice.apnap', self.resolve(session).kind)
+        self.discard(session, 2)
+
+        decision = session.packet('pilot:A', full=True)['decision']
+        self.assertEqual({
+            own.ref: {'owner': 'A', 'controller': 'A'},
+            borrowed.ref: {'owner': 'B', 'controller': 'A'},
+        }, decision['ctx']['land_ownership'])
+        self.assertNotIn('land_ownership', session.state.pending_decision.payload_by_actor['A'])
+        session = self.choose_lands(session, [borrowed.ref])
+        self.assertFalse(session.state.cards[borrowed.object_id].tapped)
+        self.assertTrue(session.state.cards[own.object_id].tapped)
+        self.replay(session, load=True)
+
     def test_actual_simultaneous_untap_keeps_stun_and_step_restraint_owners(self):
         from quorune import tap_state
         s=self.session(613653080);source=self.add(s.engine,'Peregrine Drake',zone='hand');orb=self.add(s.engine,'Mesmeric Orb');choke=self.add(s.engine,'Choke');first=self.land(s,'batch-island');second=self.land(s,'batch-forest',name='Forest');stunned=self.land(s,'batch-stunned',seat='B');stunned.counters['stun']=1;self.assert_closed(s,source);self.assert_closed(s,orb);self.assert_closed(s,choke);self.prepare(s,mana={'C':4,'U':1});self.checkpoint(s);self.cast(s,'A',source);self.resolve_top(s);self.assertEqual('semantic.choice',self.resolve(s).kind);sizes={seat:len(s.state.players[seat].zones['library']) for seat in 'AB'};observed=[];real=tap_state.dispatch_tap_state_group

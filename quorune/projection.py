@@ -19,6 +19,7 @@ from .commander_cast_counts import commander_cast_count
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
 from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
+from .untargeted_untap_model import UNTARGETED_UNTAP_OPERATION
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
     CardEventPresentation, TargetActivity, activity_event_page, committed_damage_hits, journaled_move_name,
@@ -670,6 +671,14 @@ class StateProjector:
     def _present_resolution_choice(self, decision, context, principal):
         """Describe the current effect and the cards offered to this principal."""
         operation = context.get("operation")
+        if decision.kind == "semantic.choice" and operation == UNTARGETED_UNTAP_OPERATION:
+            offered = {row["id"] for row in context.get("objects", ())}
+            context["land_ownership"] = {
+                card.ref: {"owner": card.owner, "controller": card.controller}
+                for card in self.state.cards.values()
+                if card.zone == "battlefield" and card.ref in offered
+            }
+            return
         is_search = decision.kind == "semantic.search" and operation == "search"
         is_fetch = decision.kind == "search.fetch"
         if not (is_search or is_fetch) and operation not in {"offer_optional_effect", "offer_draw", "scry"}:

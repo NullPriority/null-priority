@@ -71,11 +71,13 @@ function RefOptions({
   value,
   onValue,
   labelFor,
+  landOwnership,
 }: {
   field: ChoiceField;
   value: JsonValue | undefined;
   onValue: (value: JsonValue) => void;
   labelFor: (value: string) => string;
+  landOwnership?: Record<string, JsonValue>;
 }) {
   const name = text(field.name);
   const selected = list(value).map(String);
@@ -97,26 +99,46 @@ function RefOptions({
     [next[index], next[target]] = [next[target], next[index]];
     onValue(next);
   }
+  const byOwner = new Map<string, typeof options>();
+  if (landOwnership) {
+    for (const option of options) {
+      const owner = tableSeat(record(landOwnership[text(option.value)]).owner) ?? "";
+      const group = byOwner.get(owner);
+      if (group) group.push(option);
+      else byOwner.set(owner, [option]);
+    }
+  }
+  function renderOption(option: typeof options[number]) {
+    const ref = text(option.value);
+    const { owner, controller } = record(landOwnership?.[ref]);
+    const differentController = controller !== owner ? tableSeat(controller) : undefined;
+    return (
+      <label key={ref} className="choice-option">
+        <input
+          type="checkbox"
+          data-testid={`choice-${name}-${testValue(option.value)}`}
+          checked={selected.includes(ref)}
+          disabled={option.available === false && !selected.includes(ref)}
+          onChange={(event) => toggle(ref, event.target.checked)}
+        />
+        <span>{optionLabel(option.label, option.value, labelFor)}
+          {differentController && <small> · Controlled by Seat {differentController}</small>}
+        </span>
+      </label>
+    );
+  }
   return (
     <fieldset className="choice-field choice-refs">
-      <legend><FieldLabel field={field} /></legend>
-      {!everyOptionRequired && <div className="choice-options">
-        {options.map((option) => {
-          const ref = text(option.value);
-          return (
-            <label key={ref} className="choice-option">
-              <input
-                type="checkbox"
-                data-testid={`choice-${name}-${testValue(option.value)}`}
-                checked={selected.includes(ref)}
-                disabled={option.available === false && !selected.includes(ref)}
-                onChange={(event) => toggle(ref, event.target.checked)}
-              />
-              <span>{optionLabel(option.label, option.value, labelFor)}</span>
-            </label>
-          );
-        })}
-      </div>}
+      <legend>{landOwnership ? "Lands to untap" : <FieldLabel field={field} />}</legend>
+      {!everyOptionRequired && (byOwner.size > 0 ? <div className="seat-target-options">
+        {[...byOwner].sort(([a], [b]) => a && b ? a.localeCompare(b) : Number(!a) - Number(!b)).map(([owner, lands]) => (
+          <div key={owner} className="seat-target-group" role="group" data-seat={owner || undefined}
+            aria-label={owner ? `Lands owned by Seat ${owner}` : "Lands with unknown owner"}>
+            <span className="seat-label" data-seat={owner || undefined}>{owner ? `Owned by Seat ${owner}` : "Unknown owner"}</span>
+            {lands.map(renderOption)}
+          </div>
+        ))}
+      </div> : <div className="choice-options">{options.map(renderOption)}</div>)}
       {Boolean(field.ordered) && selected.length > 0 && (
         <ol className="choice-order">
           {selected.map((ref, index) => (
@@ -1091,7 +1113,9 @@ function ChoiceControl({
   };
   if (control === MANA_POOL_PAYMENT_FIELD) return <ManaPoolPayment field={field} value={value} onValue={set} />;
   if (control === "mana_modes") return <ManaModes field={field} value={value} onValue={set} />;
-  if (control === "refs") return <RefOptions field={field} value={value} onValue={set} labelFor={labelFor} />;
+  if (control === "refs") return <RefOptions field={field} value={value} onValue={set} labelFor={labelFor}
+    landOwnership={name === "objects" && view?.decision?.ctx.operation === "choose_untap_lands"
+      ? record(view.decision.ctx.land_ownership) : undefined} />;
   if (control === "ordered_partition") return <OrderedPartition field={field} value={value} onValue={set} labelFor={labelFor} view={view} onInspect={onInspect} />;
   if (control === "targets") return <>
     <TargetControl field={field} values={values} onChange={onChange} labelFor={labelFor} tableTargetGroups={tableTargetGroups}

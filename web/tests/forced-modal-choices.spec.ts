@@ -194,6 +194,29 @@ test("defaults a single required choice but leaves unfinished, optional, and for
   expect(fixture.commands.map((command) => command.decision_id)).toEqual(["mixed", "next-forced"]);
 });
 
+test("groups Frantic Search lands by owner when the same seat controls both", async ({ page }) => {
+  const fixture = await table(page);
+  const decision = modal("frantic-untap", [{ ...singletonCard, minimum: 0, maximum: 2, required: false,
+    options: [{ label: "Island", value: "B17" }, { label: "Island", value: "A17" }],
+  }], "choose_untap_lands");
+  decision.ctx = { ...decision.ctx, prompt: "Untap up to 3 lands.", land_ownership: {
+    A17: { owner: "A", controller: "A" }, B17: { owner: "B", controller: "A" },
+  } };
+  await fixture.publish(decision, "active", [], [
+    { id: "A17", n: "Island", t: "Basic Land — Island", tap: 1 },
+    { id: "B17", n: "Island", t: "Basic Land — Island", tap: 1, ctl: "A" },
+  ]);
+
+  const form = page.getByTestId("contextual-decision");
+  const own = form.getByRole("group", { name: "Lands owned by Seat A" });
+  const borrowed = form.getByRole("group", { name: "Lands owned by Seat B" });
+  await expect(own.getByRole("checkbox", { name: "Island", exact: true })).toBeVisible();
+  await borrowed.getByRole("checkbox", { name: "Island · Controlled by Seat A" }).check();
+  await form.getByTestId("submit-choice").click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  expect(fixture.commands[0].choices).toEqual({ objects: ["B17"] });
+});
+
 test("auto-pass resumes after a remembered draw interrupts Pass turn", async ({ page }) => {
   const fixture = await table(page);
   const tutor = { id: "S1", kind: "spell", ctl: "B", label: "Enlightened Tutor" };
