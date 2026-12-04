@@ -559,7 +559,8 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             finally:
                 sys.setprofile(previous)
             self.assertIs(semantics.read_oracle_program_candidates, semantics.SemanticRegistry._oracle_candidates)
-            self.assertEqual(["read_oracle_program_candidates"] * 4, observed)
+            expected_calls = 0 if semantics._SELECT_SCOPED_ORACLE_PROGRAMS is not None else 4
+            self.assertEqual(["read_oracle_program_candidates"] * expected_calls, observed)
             with patch.object(registry, "_oracle_candidates", return_value=(first,)) as custom:
                 self.assertEqual([first], registry.programs_for_oracle("source"))
                 custom.assert_called_once_with("source")
@@ -576,6 +577,69 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             self.assertEqual([first], registry.programs_for_oracle("moved"))
             registry.remove(first.key)
             self.assertEqual([], registry.programs_for_oracle("moved"))
+
+    def test_runtime_oracle_selection_preserves_host_lookup_and_borrowed_reader(self):
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+
+        registry = SemanticRegistry(include_builtin_packs=False)
+        other = SemanticRegistry(include_builtin_packs=False)
+        current = registry.put(SemanticProgram(key="current", label="Current", oracle_id="source"))
+        borrowed = other.put(SemanticProgram(key="borrowed", label="Borrowed", oracle_id="source"))
+        for program in (current, borrowed):
+            program.handlers.append({"fixture": True})
+        reads = []
+
+        class Host:
+            @property
+            def semantics(self):
+                reads.append("semantics")
+                return registry
+
+        with characteristic_read_frame(Host()):
+            first = registry.runtime_handler_programs_for_oracle("source", active_zone="stack", event="resolve")
+            first.clear()
+            self.assertEqual([current], registry.runtime_handler_programs_for_oracle(
+                "source", active_zone="stack", event="resolve",
+            ))
+            self.assertEqual(["semantics", "semantics"], reads)
+            with patch.object(registry, "programs_for_oracle", other.programs_for_oracle):
+                self.assertEqual([borrowed], registry.runtime_handler_programs_for_oracle(
+                    "source", active_zone="stack", event="resolve",
+                ))
+
+    def test_cold_oracle_preparation_preserves_live_selector_and_revision(self):
+        from quorune.characteristic_read_frames import pinned_oracle_program_reads
+        from quorune.native_rules import native
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+
+        registry = SemanticRegistry(include_builtin_packs=False)
+        first = registry.put(SemanticProgram(key="z", label="First", oracle_id="source"))
+        first.handlers.append({"fixture": True})
+        later = SemanticProgram(key="a", label="Later", oracle_id="source")
+        selector = native.select_oracle_programs
+        prepare_groups = native.prepare_oracle_program_groups
+        selected = []
+
+        def observe(candidates, oracle_id, zone, event, key):
+            rows = tuple(candidates)
+            selected.append(rows)
+            return selector(rows, oracle_id, zone, event, key)
+
+        def prepare(programs):
+            groups = prepare_groups(programs)
+            registry.put(later)
+            later.handlers.append({"fixture": True})
+            native.select_oracle_programs = observe
+            return groups
+
+        with pinned_oracle_program_reads(registry), patch.object(native, "select_oracle_programs", selector):
+            for position in range(7):
+                registry.programs_for_oracle(f"absent:{position}")
+            with patch.object(native, "prepare_oracle_program_groups", side_effect=prepare):
+                self.assertEqual([later, first], registry.runtime_handler_programs_for_oracle(
+                    "source", active_zone="stack", event="resolve",
+                ))
+            self.assertEqual([(first, later)], selected)
 
     def test_chosen_mana_scan_reads_one_board_and_rechecks_the_next_scan(self):
         from quorune.characteristic_read_frames import release_characteristic_reads

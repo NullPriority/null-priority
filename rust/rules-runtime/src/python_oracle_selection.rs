@@ -1,6 +1,6 @@
-use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
+use pyo3::{exceptions::PyAttributeError, intern};
 
 use crate::python_static_presence::is_static_program;
 
@@ -73,6 +73,120 @@ pub fn select_oracle_programs<'py>(
         selected.call_method(intern!(py, "sort"), (), Some(&options))?;
     }
     Ok(selected)
+}
+
+#[pyfunction]
+#[pyo3(signature = (registry, oracle_id, active_zone, event, handler_key, readers, runtime_selector=None))]
+pub fn select_scoped_oracle_programs<'py>(
+    registry: &Bound<'py, PyAny>,
+    oracle_id: &Bound<'py, PyAny>,
+    active_zone: Option<&Bound<'py, PyAny>>,
+    event: Option<&Bound<'py, PyAny>>,
+    handler_key: Option<&Bound<'py, PyAny>>,
+    readers: &Bound<'py, PyTuple>,
+    runtime_selector: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let candidates = scoped_candidates(registry, oracle_id, readers)?;
+    let py = registry.py();
+    if let Some(native) = runtime_selector {
+        if candidates
+            .cast_exact::<PyTuple>()
+            .is_ok_and(|rows| rows.is_empty())
+        {
+            return Ok(PyList::empty(py).into_any());
+        }
+        // Runtime handlers resolve the selector after the candidate read.
+        // In particular, the cold preparation hook can replace that owner.
+        let select = native.getattr(intern!(py, "select_oracle_programs"))?;
+        if !select.is(&readers.get_item(3)?) {
+            return select.call1((candidates, oracle_id, active_zone, event, handler_key));
+        }
+    }
+    Ok(select_oracle_programs(&candidates, oracle_id, active_zone, event, handler_key)?.into_any())
+}
+
+fn scoped_candidates<'py>(
+    registry: &Bound<'py, PyAny>,
+    oracle_id: &Bound<'py, PyAny>,
+    readers: &Bound<'py, PyTuple>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = registry.py();
+    let programs = intern!(py, "_programs");
+    let values = || {
+        registry
+            .getattr(programs)?
+            .call_method0(intern!(py, "values"))
+    };
+    if !oracle_id.is_exact_instance_of::<PyString>() {
+        return values();
+    }
+    let batch = readers.get_item(1)?.call_method0(intern!(py, "get"))?;
+    let mut grouping_batch = py.None().into_bound(py);
+    let (cache, identity) =
+        if !batch.is_none() && batch.getattr(intern!(py, "registry"))?.is(registry) {
+            let cache = batch
+                .getattr(intern!(py, "oracle_programs"))?
+                .cast_into::<PyDict>()?;
+            let identity = registry.getattr(intern!(py, "_oracle_lookup_identity"))?;
+            if registry.getattr(programs)?.is_exact_instance_of::<PyDict>() {
+                let groups = batch
+                    .getattr(intern!(py, "oracle_groups"))?
+                    .cast_into::<PyDict>()?;
+                match groups.get_item(&identity)? {
+                    Some(groups) if !groups.is_none() => {
+                        let empty = PyTuple::empty(py);
+                        let candidates = if let Ok(groups) = groups.cast_exact::<PyDict>() {
+                            groups
+                                .get_item(oracle_id)?
+                                .unwrap_or_else(|| empty.into_any())
+                        } else {
+                            groups.call_method1(intern!(py, "get"), (oracle_id, empty))?
+                        };
+                        return if candidates.is_none() {
+                            values()
+                        } else {
+                            Ok(candidates)
+                        };
+                    }
+                    None => grouping_batch = batch,
+                    Some(_) => (),
+                }
+            }
+            (cache, identity)
+        } else {
+            let frame = readers.get_item(0)?.call_method0(intern!(py, "get"))?;
+            if frame.is_none() {
+                return values();
+            }
+            let host = frame.getattr(intern!(py, "host"))?;
+            match host.getattr(intern!(py, "semantics")) {
+                Ok(semantics) if semantics.is(registry) => (),
+                Err(error) if !error.is_instance_of::<PyAttributeError>(py) => return Err(error),
+                _ => return values(),
+            }
+            let field = intern!(py, "oracle_programs");
+            let cache = frame.getattr(field)?;
+            let cache = if cache.is_none() {
+                let cache = PyDict::new(py);
+                frame.setattr(field, &cache)?;
+                cache
+            } else {
+                cache.cast_into::<PyDict>()?
+            };
+            (
+                cache,
+                registry.getattr(intern!(py, "_oracle_lookup_identity"))?,
+            )
+        };
+    let key = PyTuple::new(py, [identity, oracle_id.clone()])?;
+    if let Some(candidates) = cache.get_item(&key)?.filter(|value| !value.is_none()) {
+        return Ok(candidates);
+    }
+    // The host owns the miss threshold, initial scan, and registry replacement
+    // check. Both direct candidate reads and fused reads use that same policy.
+    readers
+        .get_item(2)?
+        .call1((registry, oracle_id, cache, key, grouping_batch))
 }
 
 pub(crate) fn visit_oracle_matches<'py>(

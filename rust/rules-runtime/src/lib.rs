@@ -203,6 +203,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_oracle_selection::select_oracle_programs,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_oracle_selection::select_scoped_oracle_programs,
+        module
+    )?)?;
     module.add("TRANSACTION_SNAPSHOT_ABI", 1)?;
     module.add("EMPTY_TRANSACTION_CARD_FIELDS_ABI", 1)?;
     module.add_function(wrap_pyfunction!(

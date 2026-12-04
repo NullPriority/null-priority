@@ -128,27 +128,37 @@ def read_oracle_program_candidates(registry, oracle_id: str):
         candidates = cache.get(key)
         if candidates is not None:
             return candidates
-        if groups is _UNPREPARED_ORACLE_GROUPS:
-            misses = batch.oracle_group_misses.get(identity, 0) + 1
-            batch.oracle_group_misses[identity] = misses
-            groups = None
-            # Small batches use individual scans. Larger ones group the snapshot once.
-            if misses >= 8:
-                if _quorune_rules_native is None:
-                    raise RuntimeError("Build the native rules extension to prepare Oracle lookups")
-                groups = _quorune_rules_native.prepare_oracle_program_groups(registry._programs)
-                if identity is not registry._oracle_lookup_identity:
-                    return registry._programs.values()
-                batch.oracle_groups[identity] = groups
-        if groups is None:
-            candidates = tuple(
-                program for program in registry._programs.values() if program.oracle_id == oracle_id
-            )
-            cache[key] = candidates
-            return candidates
+        return _prepare_oracle_candidate_miss(
+            registry, oracle_id, cache, key, batch if groups is _UNPREPARED_ORACLE_GROUPS else None,
+        )
 
     candidates = groups.get(oracle_id, ())
     return candidates if candidates is not None else registry._programs.values()
+
+
+def _prepare_oracle_candidate_miss(registry, oracle_id, cache, key, grouping_batch):
+    if grouping_batch is not None:
+        identity = key[0]
+        misses = grouping_batch.oracle_group_misses.get(identity, 0) + 1
+        grouping_batch.oracle_group_misses[identity] = misses
+        # Small batches use individual scans. Larger ones group the snapshot once.
+        if misses >= 8:
+            if _quorune_rules_native is None:
+                raise RuntimeError("Build the native rules extension to prepare Oracle lookups")
+            groups = _quorune_rules_native.prepare_oracle_program_groups(registry._programs)
+            if identity is not registry._oracle_lookup_identity:
+                return registry._programs.values()
+            grouping_batch.oracle_groups[identity] = groups
+            if groups is not None:
+                candidates = groups.get(oracle_id, ())
+                return candidates if candidates is not None else registry._programs.values()
+    candidates = tuple(program for program in registry._programs.values() if program.oracle_id == oracle_id)
+    cache[key] = candidates
+    return candidates
+
+
+_STOCK_NATIVE_ORACLE_SELECTOR = getattr(_quorune_rules_native, "select_oracle_programs", None)
+_ORACLE_SCOPE_READERS = (_FRAME, _ORACLE_BATCH, _prepare_oracle_candidate_miss, _STOCK_NATIVE_ORACLE_SELECTOR)
 
 
 def read_pinned_trigger_events(registry, build) -> frozenset[str] | None:

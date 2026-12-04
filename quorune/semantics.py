@@ -7,10 +7,12 @@ import hashlib
 import marshal
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from types import MemberDescriptorType
+from types import MemberDescriptorType, MethodType
 from typing import Any, Iterable, Mapping, TYPE_CHECKING
 
-from .characteristic_read_frames import read_oracle_program_candidates
+from .characteristic_read_frames import (
+    _ORACLE_SCOPE_READERS, _STOCK_NATIVE_ORACLE_SELECTOR, read_oracle_program_candidates,
+)
 from .native_rules import native as _native
 from .creature_power_damage_model import CREATURE_POWER_DAMAGE_OPERATION
 from .rules.event_subscriptions import FixedEventSubscriptionSet
@@ -846,7 +848,11 @@ class SemanticRegistry:
     ) -> list[SemanticProgram]:
         if _native is None:
             raise RuntimeError("Build the native rules extension to read Oracle programs")
-        return _native.select_oracle_programs(self._oracle_candidates(oracle_id), oracle_id, active_zone, event)
+        select = _native.select_oracle_programs
+        read = self._oracle_candidates
+        if select is _STOCK_NATIVE_ORACLE_SELECTOR and _uses_stock_candidate_reader(self, read):
+            return _SELECT_SCOPED_ORACLE_PROGRAMS(self, oracle_id, active_zone, event, None, _ORACLE_SCOPE_READERS)
+        return select(read(oracle_id), oracle_id, active_zone, event)
 
     _oracle_candidates = read_oracle_program_candidates
 
@@ -858,14 +864,21 @@ class SemanticRegistry:
         event: str,
     ) -> list[SemanticProgram]:
         program_read = self.programs_for_oracle
-        if getattr(program_read, "__func__", None) is _STANDARD_ORACLE_READ:
+        if (type(program_read) is MethodType and program_read.__self__ is self
+                and program_read.__func__ is _STANDARD_ORACLE_READ
+                and program_read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE):
             if _native is None:
                 raise RuntimeError("Build the native rules extension to read runtime handlers")
-            candidates = self._oracle_candidates(oracle_id)
-            if type(candidates) is tuple and not candidates:
-                current = []
+            read = self._oracle_candidates
+            if _uses_stock_candidate_reader(self, read):
+                current = _SELECT_SCOPED_ORACLE_PROGRAMS(
+                    self, oracle_id, active_zone, event, _PROGRAM_KEY, _ORACLE_SCOPE_READERS, _native,
+                )
             else:
-                current = _native.select_oracle_programs(candidates, oracle_id, active_zone, event, _PROGRAM_KEY)
+                candidates = read(oracle_id)
+                current = [] if type(candidates) is tuple and not candidates else _native.select_oracle_programs(
+                    candidates, oracle_id, active_zone, event, _PROGRAM_KEY,
+                )
         else:
             current = sorted(
                 (program for program in program_read(oracle_id, active_zone=active_zone, event=event)
@@ -1034,4 +1047,15 @@ class SemanticRegistry:
 
 
 _STANDARD_ORACLE_READ = SemanticRegistry.programs_for_oracle
+_STANDARD_ORACLE_READ_CODE = _STANDARD_ORACLE_READ.__code__
+_STANDARD_ORACLE_CANDIDATE_CODE = read_oracle_program_candidates.__code__
+_SELECT_SCOPED_ORACLE_PROGRAMS = getattr(_native, "select_scoped_oracle_programs", None)
+
+
+def _uses_stock_candidate_reader(registry, read):
+    return (_SELECT_SCOPED_ORACLE_PROGRAMS is not None and type(registry) is SemanticRegistry
+            and SemanticRegistry.__getattribute__ is object.__getattribute__
+            and type(read) is MethodType and read.__self__ is registry
+            and read.__func__ is read_oracle_program_candidates
+            and read.__func__.__code__ is _STANDARD_ORACLE_CANDIDATE_CODE)
 _PROGRAM_KEY = attrgetter("key")
