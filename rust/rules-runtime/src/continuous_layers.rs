@@ -95,6 +95,7 @@ impl CachedLayerResult {
 
 type CacheKey = (u64, Base, RecipientMask, bool, bool);
 const CACHE_CAPACITY: usize = 1536;
+const MAX_CACHED_PROGRAM_EFFECTS: usize = 80;
 static NEXT_PROGRAM: AtomicU64 = AtomicU64::new(1);
 
 #[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
@@ -330,6 +331,8 @@ pub struct LayerProgram {
     individual_fragments: bool,
     #[cfg(feature = "python")]
     recipients: Option<EffectRecipients>,
+    #[cfg(feature = "python")]
+    wire_effect_ids: PyOnceLock<Vec<Py<PyString>>>,
 }
 
 impl LayerProgram {
@@ -373,6 +376,8 @@ impl LayerProgram {
             individual_fragments,
             #[cfg(feature = "python")]
             recipients: None,
+            #[cfg(feature = "python")]
+            wire_effect_ids: PyOnceLock::new(),
         }
     }
 }
@@ -423,9 +428,25 @@ fn immutable_layer_wire(
         PyTuple::new(py, supertypes)?,
         PyTuple::new(py, colors)?,
     );
-    let effect_values = |positions: &[usize]| match program {
-        Some(program) => PyTuple::new(py, positions.iter().map(|&i| &program.effects[i].order.4)),
-        None => PyTuple::new(py, positions),
+    // Result rows differ by recipient and base characteristics. The immutable
+    // effect names belong to their program, independent of those row inputs.
+    let wire_effect_ids = program
+        .filter(|program| program.effects.len() <= MAX_CACHED_PROGRAM_EFFECTS)
+        .map(|program| {
+            program.wire_effect_ids.get_or_init(py, || {
+                program
+                    .effects
+                    .iter()
+                    .map(|effect| PyString::new(py, &effect.order.4).unbind())
+                    .collect()
+            })
+        });
+    let effect_values = |positions: &[usize]| match (wire_effect_ids, program) {
+        (Some(ids), _) => PyTuple::new(py, positions.iter().map(|&i| ids[i].bind(py))),
+        (None, Some(program)) => {
+            PyTuple::new(py, positions.iter().map(|&i| &program.effects[i].order.4))
+        }
+        (None, None) => PyTuple::new(py, positions),
     };
     let cycles = cycles
         .iter()
@@ -609,7 +630,10 @@ fn cached_mask(
     legacy: bool,
     track_temporary: bool,
 ) -> (Option<Arc<CachedLayerResult>>, bool) {
-    if program.identity == 0 || program.effects.len() > 80 || !base.suitable_cache_key() {
+    if program.identity == 0
+        || program.effects.len() > MAX_CACHED_PROGRAM_EFFECTS
+        || !base.suitable_cache_key()
+    {
         return (
             evaluate_mask(
                 base,

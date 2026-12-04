@@ -267,6 +267,60 @@ class ContinuousEffectModelTests(unittest.TestCase):
             self.assertEqual(power, result.characteristics["power"])
             self.assertEqual(applied, result.applied_effects)
 
+    def test_native_layer_wire_reuses_effect_ids_across_recipient_rows_until_purge(self):
+        from sys import getrefcount
+
+        from quorune import continuous_effects as owner
+        from quorune.continuous_native import _lower, _vocabulary
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Scoped native continuous layers are unavailable")
+        selected = ContinuousObjectIdentity("fixture-object", "current")
+        program, _, _, _ = _lower.__wrapped__((locked_effect(selected),))
+        vocabulary = _vocabulary.__wrapped__()
+        layer_input = (
+            (("Creature",), (), (), ()),
+            ((2, 2), 0),
+            ((), None),
+            (None, "Synthetic", "", "", ()),
+            {"zone": "battlefield"},
+        )
+
+        def read(recipient):
+            return native.evaluate_scoped_layers(
+                layer_input, program, recipient, vocabulary, False, False,
+                immutable_output=True, effect_ids=True,
+            )
+
+        first, hit = read((selected.object_id, selected.logical_object_id))
+        self.assertFalse(hit)
+        other, hit = read((selected.object_id, "later"))
+        self.assertFalse(hit)
+        self.assertEqual((4, 4), first[1])
+        self.assertEqual((2, 2), other[1])
+        self.assertEqual((("CE1",), (), ()), first[3])
+        self.assertEqual(((), ("CE1",), ()), other[3])
+        effect_id = first[3][0][0]
+        self.assertIs(effect_id, other[3][1][0])
+
+        warm, hit = read((selected.object_id, selected.logical_object_id))
+        self.assertTrue(hit)
+        self.assertEqual(first, warm)
+        self.assertIsNot(first, warm)
+        self.assertIs(effect_id, warm[3][0][0])
+        self.assertIs(warm, read((selected.object_id, selected.logical_object_id))[0])
+
+        all_rows = getrefcount(effect_id)
+        del first, other, warm
+        cached = getrefcount(effect_id)
+        self.assertEqual(all_rows - 2, cached)
+        del vocabulary
+        program_only = getrefcount(effect_id)
+        self.assertEqual(cached - 1, program_only)
+        del program
+        self.assertEqual(program_only - 1, getrefcount(effect_id))
+
     def test_native_layer_fragments_preserve_current_values_and_physical_grants(self):
         from quorune import continuous_effects as owner, continuous_native as adapter
         from quorune.ability_fragments import StaticComponentSpec, ability_fragment_to_dict
