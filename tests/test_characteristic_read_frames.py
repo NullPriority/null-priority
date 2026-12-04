@@ -1157,6 +1157,104 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                 with pinned_catalog_reads(database), self.assertRaises(json.JSONDecodeError):
                     program_source_is_current(database, program)
 
+    def test_catalog_cache_peek_does_not_call_dynamic_host_getters_or_keys(self):
+        from quorune.characteristic_read_frames import characteristic_card_row_cache
+
+        database = object()
+        calls = []
+
+        class PropertyHost:
+            @property
+            def card_db(self):
+                calls.append("property")
+                return database
+
+        class AttributeHost:
+            def __init__(self):
+                self.card_db = database
+
+            def __getattribute__(self, name):
+                if name == "card_db":
+                    calls.append("getattribute")
+                return super().__getattribute__(name)
+
+        class Key(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                calls.append("key")
+                return super().__eq__(other)
+
+        custom_keys = SimpleNamespace()
+        custom_keys.__dict__[Key("card_db")] = database
+        for host in (PropertyHost(), AttributeHost(), custom_keys):
+            with characteristic_read_frame(host):
+                self.assertIsNotNone(characteristic_card_row_cache(database))
+                calls.clear()
+                self.assertIsNone(characteristic_card_row_cache(database, create=False))
+                self.assertEqual([], calls)
+                self.assertIsNotNone(characteristic_card_row_cache(database))
+                self.assertEqual(1, len(calls))
+
+    def test_request_catalog_source_reuses_decoded_row_but_rechecks_live_trust(self):
+        from hashlib import sha256
+        import json
+        from pathlib import Path
+        import sys
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from quorune.card_programs.validation import _source_rulings_hash, program_source_is_current
+        from quorune.carddb import CardDatabase, CardRecord
+        from scripts.build_test_database import build_fixture_database
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "catalog.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/per-player-trigger-composition-cards.json"], path)
+            with CardDatabase(path) as database:
+                connection = database.connection
+                oracle_id = connection.execute("SELECT oracle_id FROM cards LIMIT 1").fetchone()[0]
+                record = database.by_oracle_id(oracle_id)
+                program = SimpleNamespace(oracle_id=oracle_id, event="activate", active_zone="battlefield", provenance={
+                    "source_oracle_hash": sha256(record.oracle_text.encode("utf-8")).hexdigest(),
+                    "source_rulings_hash": _source_rulings_hash(database, record),
+                })
+                materializations = []
+
+                def trace(frame, event, function):
+                    if (event == "c_call" and frame.f_code is CardDatabase.by_oracle_id.__code__
+                            and getattr(function, "__name__", None) == "materialize"):
+                        materializations.append(function)
+
+                host = SimpleNamespace(card_db=database)
+                with characteristic_read_frame(host):
+                    database.require_oracle_id(oracle_id)
+                    self.assertIsNone(database._catalog_program_source(oracle_id))
+                    database.by_oracle_id(oracle_id)
+                    previous = sys.getprofile()
+                    sys.setprofile(trace)
+                    try:
+                        self.assertTrue(program_source_is_current(database, program))
+                        program.provenance["source_oracle_hash"] = "0" * 64
+                        self.assertFalse(program_source_is_current(database, program))
+                    finally:
+                        sys.setprofile(previous)
+                    self.assertEqual([], materializations)
+                    with patch.object(database, "rulings", wraps=database.rulings) as custom_rulings:
+                        self.assertFalse(program_source_is_current(database, program))
+                        self.assertIsInstance(custom_rulings.call_args.args[0], CardRecord)
+
+                    connection.execute("UPDATE cards SET oracle_text = ? WHERE oracle_id = ?", ("Revised", oracle_id))
+                    connection.commit()
+                    self.assertIsNone(database._catalog_program_source(oracle_id))
+                    program.provenance["source_oracle_hash"] = sha256(b"Revised").hexdigest()
+                    self.assertTrue(program_source_is_current(database, program))
+                    connection.execute("UPDATE cards SET raw_json = ? WHERE oracle_id = ?", ("malformed", oracle_id))
+                    connection.commit()
+                    with self.assertRaises(json.JSONDecodeError):
+                        program_source_is_current(database, program)
+                self.assertIsNone(database._catalog_program_source(oracle_id))
+
     def test_card_record_observes_copied_identity_once_and_keeps_the_database_override(self):
         from unittest.mock import Mock
 

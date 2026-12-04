@@ -581,6 +581,10 @@ class _CatalogReadEpoch:
     transaction_ended: bool = False
 
 
+def _frame_oracle_row_key(connection: sqlite3.Connection, oracle_id: str) -> tuple:
+    return (connection, connection.total_changes, oracle_id)
+
+
 _CATALOG_READ_EPOCH: ContextVar[_CatalogReadEpoch | None] = ContextVar(
     "quorune_catalog_read_epoch", default=None,
 )
@@ -727,7 +731,7 @@ class CardDatabase:
                 rows = characteristic_card_row_cache(self)
                 # Ordinary read frames still exclude obsolete handles and writes.
                 if rows is not None:
-                    key = (connection, connection.total_changes, oracle_id)
+                    key = _frame_oracle_row_key(connection, oracle_id)
         row = rows.get(key) if rows is not None else None
         if row is None:
             row = connection.execute(
@@ -762,7 +766,7 @@ class CardDatabase:
         return row.fields
 
     def _catalog_program_source(self, oracle_id: str) -> _CatalogProgramSource | None:
-        """Read the source validation uses under the current stock catalog lease."""
+        """Read the source validation uses from an already owned catalog row."""
         if (_native is None or type(self) is not CardDatabase or type(oracle_id) is not str
                 or CardRecord is not _STOCK_CARD_RECORD):
             return None
@@ -772,8 +776,21 @@ class CardDatabase:
                 return None
         lease = catalog_read_epoch(self)
         if lease is None:
-            return None
-        row = self._oracle_row(oracle_id, _lease=lease)
+            rows = characteristic_card_row_cache(self, create=False)
+            if (rows is None or CardDatabase.connection is not _STOCK_CATALOG_CONNECTION
+                    or CardDatabase.connection.fget.__code__ is not _STOCK_CATALOG_CONNECTION_CODE):
+                return None
+            connection = self.connection
+            if (type(connection) is not sqlite3.Connection or connection.in_transaction
+                    or connection.row_factory is not sqlite3.Row):
+                return None
+            # Reuse only decoded frame rows. A first read or an invalidated row
+            # still goes through the normal record reader and its error path.
+            row = rows.get(_frame_oracle_row_key(connection, oracle_id))
+            if type(row) is not _CatalogRead or row.fields is None:
+                return None
+        else:
+            row = self._oracle_row(oracle_id, _lease=lease)
         if row.program_source is None:
             # Decode all columns once as for a full record. Narrow reads must
             # still see a malformed row without exposing its nested containers.
@@ -1133,6 +1150,8 @@ class CardDatabase:
 
 
 _STOCK_CARD_RECORD = CardRecord
+_STOCK_CATALOG_CONNECTION = CardDatabase.connection
+_STOCK_CATALOG_CONNECTION_CODE = CardDatabase.connection.fget.__code__
 _STOCK_CATALOG_PROGRAM_READERS = tuple(
     (name, reader, reader.__code__)
     for name in ("by_oracle_id", "_oracle_row", "_row_to_card", "_catalog_row_fields", "rulings")

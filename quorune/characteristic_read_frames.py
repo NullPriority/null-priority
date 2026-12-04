@@ -10,6 +10,7 @@ from typing import Any
 from collections.abc import Mapping
 from functools import wraps
 from inspect import getattr_static
+from types import GetSetDescriptorType, MemberDescriptorType
 
 from .native_rules import native as _quorune_rules_native
 from .native_rules import same_ordered_objects
@@ -181,9 +182,37 @@ def read_pinned_state_interest(registry, build):
     return batch.state_observer_interest[identity]
 
 
-def characteristic_card_row_cache(database):
+_MISSING_CATALOG_ATTRIBUTE = object()
+
+
+def _stored_catalog_matches(host, database):
+    kind = type(host)
+    if (getattr_static(kind, "__getattribute__", None) is not object.__getattribute__
+            or getattr_static(kind, "card_db", _MISSING_CATALOG_ATTRIBUTE) is not _MISSING_CATALOG_ATTRIBUTE):
+        return False
+    storage = getattr_static(kind, "__dict__", None)
+    if (type(storage) not in (GetSetDescriptorType, MemberDescriptorType) or storage.__name__ != "__dict__"
+            or not any(base is storage.__objclass__ for base in type.__getattribute__(kind, "__mro__"))):
+        return False
+    try:
+        values = storage.__get__(host, kind)
+    except AttributeError:
+        return False
+    # A custom dictionary key can invoke equality even under the builtin getter.
+    return (type(values) is dict and all(type(key) is str for key in values)
+            and values.get("card_db") is database)
+
+
+def characteristic_card_row_cache(database, *, create=True):
     frame = _FRAME.get()
-    if frame is None or getattr(frame.host, "card_db", None) is not database:
+    if frame is None:
+        return None
+    if not create:
+        # A speculative trust read can still fall back to the live getter.
+        if frame.card_rows is not None and _stored_catalog_matches(frame.host, database):
+            return frame.card_rows
+        return None
+    if getattr(frame.host, "card_db", None) is not database:
         return None
     if frame.card_rows is None:
         frame.card_rows = {}
