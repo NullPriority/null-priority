@@ -13,6 +13,7 @@ from .continuous_effect_model import ContinuousObjectIdentity
 from .linked_exile_return_model import ExiledObjectIdentity, SelectedConditionalExileScope
 
 CONDITIONAL_EXILE_BINDINGS = 'conditional_exile_bindings'
+OWNER_HAND_RETURN_VERSION = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +25,7 @@ class ConditionalExileBinding:
     linked_scope: SelectedConditionalExileScope | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in (1, 2):
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2, OWNER_HAND_RETURN_VERSION):
             raise ValueError('Unsupported conditional exile binding schema')
         expected_scope = SelectedConditionalExileScope.OTHER_NONTOKEN_CREATURES if self.schema_version == 2 else None
         if self.linked_scope is not expected_scope:
@@ -33,6 +34,11 @@ class ConditionalExileBinding:
             raise ValueError('Conditional exile binding requires an instruction identity')
         if expected_scope is not None and not self.binding_id.endswith(':' + expected_scope.binding_id):
             raise ValueError('Conditional exile linkage requires its exact selected instruction identity')
+        if self.schema_version == OWNER_HAND_RETURN_VERSION:
+            from .linked_ability_exile_model import OPPOSING_HAND_CREATURE_EXILE_PAIR
+
+            if not self.binding_id.endswith(':' + OPPOSING_HAND_CREATURE_EXILE_PAIR):
+                raise ValueError('Conditional hand return requires its original paired exile family')
         if not isinstance(self.source, ContinuousObjectIdentity):
             raise ValueError('Conditional exile requires the original source incarnation')
         if not isinstance(self.objects, tuple) or not self.objects or any(
@@ -45,6 +51,10 @@ class ConditionalExileBinding:
         return {'schema_version': self.schema_version, 'binding_id': self.binding_id,
             'source': self.source.to_dict(), 'objects': [value.to_dict() for value in self.objects],
             **({'linked_scope': self.linked_scope.value} if self.linked_scope is not None else {})}
+
+    @property
+    def return_destination(self) -> str:
+        return 'hand' if self.schema_version == OWNER_HAND_RETURN_VERSION else 'battlefield'
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> 'ConditionalExileBinding':
@@ -116,3 +126,17 @@ def conditional_departure_return_objects(
             for card in conditional_return_objects(binding, cards):
                 selected.setdefault(card.object_id, card)
     return tuple(selected.values())
+
+
+def conditional_departure_destinations(bindings, departed_sources):
+    """Bind a returned physical object to the original one-shot destination."""
+    destinations = {}
+    departed = set(departed_sources)
+    for binding in bindings:
+        if binding.source not in departed:
+            continue
+        for identity in binding.objects:
+            value = (identity, binding.return_destination)
+            if destinations.setdefault(identity.object_id, value) != value:
+                raise ValueError('Conditional return has conflicting exile incarnations or destinations')
+    return destinations

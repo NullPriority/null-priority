@@ -21,6 +21,7 @@ from .model import SemanticChoiceCompletion, SemanticChoiceContinuation, Semanti
 def _intent_types():
     from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
     from ..semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
+    from ..semantic_runtime.zone_move_intent import OpposingHandCreatureExileIntent
     from ..targeted_graveyard_cast_model import GraveyardCastIntent
     from ..rules.discarded_card_cast import DiscardedCardCastIntent
     from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent
@@ -28,6 +29,7 @@ def _intent_types():
     return {cls.__name__:cls for cls in (
         GraveyardCastIntent, DiscardedCardCastIntent, GraveyardLibraryCostBatchIntent, GraveyardExileLifeResultIntent,
         MultiownerFrontFaceGraveyardReturnIntent,
+        OpposingHandCreatureExileIntent,
         ExileGraveyardCopiesIntent,
         ResolveRippleCastIntent,RippleBottomIntent,typed.ResolvingSharedTypeLibraryPlayIntent,
         typed.ResolveQualifiedLibraryCastIntent, typed.SettleNamedCardCopyIntent,

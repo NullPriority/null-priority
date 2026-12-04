@@ -139,6 +139,16 @@ def commit_simultaneous_movement(
         from ..rules.linked_graveyard_mana import validate_linked_graveyard_mana_exile_commit
 
         validate_linked_graveyard_mana_exile_commit(host, intent)
+    from ..semantic_runtime.zone_move_intent import OpposingHandCreatureExileIntent
+
+    hand_source = None
+    if isinstance(intent, OpposingHandCreatureExileIntent):
+        from ..rules.opposing_hand_creature_exile import validate_opposing_hand_exile_commit
+
+        hand_source = validate_opposing_hand_exile_commit(host, intent, cards)
+        if hand_source is None:
+            return ()
+        hand_origins = {card.object_id: card.logical_object_id for card in cards}
     counted_origins, grouped_return = _capture_counted_sacrifice(intent, cards)
     sacrifice_life_amount = None
     if isinstance(intent, TargetedPowerSacrificeLifeIntent):
@@ -208,7 +218,7 @@ def commit_simultaneous_movement(
         entry["putting_players"] = {card.object_id: intent.actor for card in cards if card.zone != "battlefield"}
     if prepared_composition is None:
         moved = move_batch(
-            changes, reason=intent.reason, log=False,
+            changes, reason=intent.reason, log=hand_source is not None,
             replacement_selections=intent.replacement_selections,
             transition_kinds={card.object_id: intent.transition_kind for card in cards},
             **entry,
@@ -230,6 +240,12 @@ def commit_simultaneous_movement(
             ExiledObjectIdentity(card.object_id, card.ref, card.logical_object_id)
             for card in moved if card.zone == "exile" and card.is_card_object
         ))
+    if hand_source is not None:
+        from ..rules.opposing_hand_creature_exile import retain_opposing_hand_exile
+
+        refs = retain_opposing_hand_exile(host, source=hand_source, stack_ref=intent.receipt["stack"],
+                                         moved=moved, before=hand_origins)
+        return refs
     if isinstance(intent, CommittedTargetExileIntent):
         committed = dict.fromkeys(card.object_id for card in moved
             if card.zone == "exile" and card.object_id in exile_controllers

@@ -174,6 +174,24 @@ class LinkedGraveyardManaExileIntent(MoveObjectsSimultaneouslyIntent):
             raise ValueError("Linked graveyard mana requires the original three-target public exile")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OpposingHandCreatureExileIntent(MoveObjectsSimultaneouslyIntent):
+    """One committed simultaneous batch from the controller's public hand choice."""
+
+    receipt: FrozenMap
+
+    def __post_init__(self) -> None:
+        from ..rules.opposing_hand_creature_exile import validate_opposing_hand_exile_receipt
+
+        MoveObjectsSimultaneouslyIntent.__post_init__(self)
+        if (not self.object_refs or self.expected_zones != ("hand",) or self.destination != "exile"
+                or self.owned_only or self.controlled_only or self.transition_kind is not ZoneTransitionKind.ORDINARY):
+            raise ValueError("Opposing hand creatures require their original simultaneous exile")
+        receipt = FrozenMap(self.receipt)
+        validate_opposing_hand_exile_receipt(receipt, actor=self.actor, refs=self.object_refs)
+        object.__setattr__(self, "receipt", receipt)
+
+
 @dataclass(frozen=True, slots=True)
 class FrontFaceGraveyardCreatureReturnIntent(MoveObjectsSimultaneouslyIntent):
     """Return the selected owned creature cards using their legal printed fronts."""
@@ -489,6 +507,8 @@ def simultaneous_move_intent_identity(
         )
     if isinstance(intent, GroupedLibraryLandReturnIntent):
         identity["grouped_library_land_return"] = {"schema_version": 1, "graveyard_owner": intent.graveyard_owner}
+    if isinstance(intent, OpposingHandCreatureExileIntent):
+        identity["opposing_hand_creature_exile"] = thaw_value(intent.receipt)
     from .linked_landfall_settlement_intent import LinkedLandfallSettlementIntent
     if isinstance(intent, LinkedLandfallSettlementIntent):
         identity["linked_landfall_settlement"] = {

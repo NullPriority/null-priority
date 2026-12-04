@@ -128,6 +128,9 @@ class SemanticChoiceCoordinationMixin:
             inspected_hand_owner = damaged_player_hand_inspection_owner(
                 self, item=stack_item, actor=actor, effect=choice_effect,
             )
+        from ..rules.opposing_hand_creature_exile import opposing_hand_inspection_owners
+
+        inspected_opponents = opposing_hand_inspection_owners(self, stack_item, actor, choice_effect)
         from ..rules.private_opponent_top_exile import has_private_top_exile_designation, private_top_exile_viewer
 
         from ..rules.library_selection_capability_shapes import (
@@ -143,7 +146,7 @@ class SemanticChoiceCoordinationMixin:
         for card in self.state.cards.values():
             known_hand = card.owner in self.active_seats and hand_card_is_known_to(self, card, actor, public_owners=public_hands)
             inspected_hidden_card = (
-                card.zone == "hand" and card.owner == inspected_hand_owner
+                card.zone == "hand" and (card.owner == inspected_hand_owner or card.owner in inspected_opponents)
             )
             if (
                 card.zone not in public_zones

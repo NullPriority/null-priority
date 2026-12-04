@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..rules.hand_inspection_capability_shapes import selected_hand_reveal_discard_runtime_dependencies
+from ..rules.opposing_hand_creature_exile import opposing_hand_exile_program_dependencies
 from ..rules.paradigm import paradigm_runtime_dependencies
 from ..rules.token_copy_recipients import target_copy_recipient_runtime_dependencies
 from ..rules.spell_self_exile import (
@@ -319,6 +320,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (spell_self_bottom_runtime_dependencies, 'spell_self_bottom'),
         (conditional_spell_return_runtime_dependencies, 'conditional_spell_return'),
         (selected_hand_reveal_discard_runtime_dependencies, 'selected_hand_reveal_discard'),
+        (opposing_hand_exile_program_dependencies, 'opposing_hand_creature_exile'),
         (triggered_source_exile_runtime_dependencies, 'triggered_source_exile'),
         (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
         (artifact_haste_return_program_dependencies, 'artifact_haste_return'),

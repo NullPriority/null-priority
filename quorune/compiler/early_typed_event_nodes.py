@@ -132,6 +132,13 @@ def _entry_number_cast_node(*, node_id, line, material_line, span,
 
 def early_typed_event_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
+    from .opposing_hand_creature_exile import opposing_hand_creature_exile_node
+
+    if hand_exile := opposing_hand_creature_exile_node(
+        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return hand_exile
     if attack := _created_token_combat_attack_node(node_id=node_id, line=line, material_line=material_line, span=span,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals):
         return attack
