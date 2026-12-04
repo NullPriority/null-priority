@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import ExitStack, asynccontextmanager, suppress
+from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 import json
 import logging
@@ -13,9 +13,8 @@ import sqlite3
 from threading import Lock
 import time
 from typing import TYPE_CHECKING, Any, AsyncIterator, BinaryIO, Callable, Literal, Mapping
-import uuid
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -72,10 +71,11 @@ from .game_deck_routes import register_game_deck_routes
 from .game_event_routes import register_game_event_routes
 from .game_recap_routes import register_game_recap_routes
 from .game_recaps import initialize_game_recaps
-from .game_reconnect_presence import BrowserGameReconnect, GameReconnectPresence
+from .game_reconnect_presence import BrowserGameReconnect as BrowserGameReconnect, GameReconnectPresence
 from .game_response_time_routes import register_game_response_time_routes
 from .game_rewinds import GameRewinds, register_rewind_routes
 from .game_response_times import GameResponseTimes, initialize_game_response_times
+from .game_stream_routes import GameRulesBuildRequired, register_game_stream_routes
 from .match_profile_metrics import PROFILE_METRIC_KEYS
 from .profile_metrics import ProfileMetrics
 from .profile_social import initialize_profile_social, register_profile_social_routes
@@ -438,14 +438,6 @@ class ProjectionHub:
         if self.version(game_id) <= after:
             await asyncio.wait_for(event.wait(), timeout=timeout)
         return self.version(game_id)
-
-
-class GameRulesBuildRequired(HTTPException):
-    def __init__(self) -> None:
-        super().__init__(status_code=409, detail={
-            "code": "game_rules_build_required",
-            "message": "This saved match needs its original rules build to resume.",
-        })
 
 
 class ServerRuntime:
@@ -1007,15 +999,6 @@ async def _game_progress_payload(
         raise _translate_store_error(exc) from exc
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-async def _close_stream_access_lost(websocket: WebSocket) -> None:
-    await websocket.send_json({
-        "type": "terminal",
-        "code": "game_access_lost",
-        "message": "This browser tab no longer has access to that game. Return to the lobby.",
-    })
-    await websocket.close(code=4401, reason="Game access lost")
 
 
 def _register_game_loop_route(app: FastAPI) -> None:
@@ -1724,172 +1707,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             raise _translate_store_error(exc) from exc
         return {"receipt": receipt.to_dict()}
 
-    @app.websocket("/api/v1/games/{game_id}/stream")
-    async def game_stream(websocket: WebSocket, game_id: str) -> None:
-        runtime: ServerRuntime | None = websocket.app.state.runtime
-        if runtime is None:
-            await websocket.close(code=1013, reason="Card data is still being prepared")
-            return
-        origins = websocket.headers.getlist("origin")
-        if len(origins) > 1 or not _websocket_origin_allowed(
-            origins[0] if origins else None,
-            websocket.headers.get("host", ""),
-            websocket.scope.get("scheme", "ws"),
-            resolved.allowed_origins,
-        ):
-            await websocket.close(code=1008, reason="Origin not allowed")
-            return
-        selected_protocol: str | None = None
-        tab_id: str | None = None
-        token = ""
-        offered_protocols = (
-            value.strip()
-            for header in websocket.headers.getlist("sec-websocket-protocol")
-            for value in header.split(",")
-        )
-        tab_protocols = [protocol for protocol in offered_protocols if protocol.startswith(TAB_PROTOCOL_PREFIX)]
-        if not tab_protocols:
-            token = websocket.cookies.get(COOKIE_NAME) or ""
-        elif len(tab_protocols) == 1:
-            protocol = tab_protocols[0]
-            tab_id = protocol[len(TAB_PROTOCOL_PREFIX):].lower()
-            if TAB_ID_RE.fullmatch(tab_id):
-                token = websocket.cookies.get(_tab_cookie_name(tab_id)) or ""
-                if token:
-                    selected_protocol = protocol
-        resident = game_id in runtime.resident_commands
-        try:
-            guest = runtime.store.authenticate(token)
-            membership = runtime.store.game_membership(
-                game_id, guest["guest_id"]
-            )
-            delayed = runtime.spectator_delay.requires_delayed_delivery(game_id, guest["guest_id"], membership)
-            actor = None if delayed or resident else await runtime.actor(game_id)
-        except GameRulesBuildRequired as exc:
-            await websocket.accept(subprotocol=selected_protocol)
-            await websocket.send_json({"type": "terminal", **exc.detail})
-            await websocket.close(code=4409, reason="Saved rules build required")
-            return
-        except (GameActorUnavailable, GameActorClosed):
-            await websocket.accept(subprotocol=selected_protocol)
-            await websocket.close(code=1013, reason="Match recovery")
-            return
-        except (StoreForbidden, StoreNotFound, KeyError, ValueError):
-            # Accept once so browser clients receive a terminal protocol
-            # message. Rejecting the HTTP upgrade as 403 gives JavaScript no
-            # useful status and previously caused an endless reconnect loop
-            # for stale game tabs after a local server reset.
-            await websocket.accept(subprotocol=selected_protocol)
-            await _close_stream_access_lost(websocket)
-            return
-        def require_current_stream_credential() -> None:
-            if runtime.store.authenticate(token)["guest_id"] != guest["guest_id"]:
-                raise StoreForbidden("Game stream credential changed identity")
-
-        def require_current_stream_membership() -> None:
-            require_current_stream_credential()
-            current = runtime.store.game_membership(game_id, guest["guest_id"])
-            if (current["spectator"], current["seat"]) != (membership["spectator"], membership["seat"]):
-                raise StoreForbidden("Game membership changed during the connection")
-
-        if delayed:
-            runtime.warm_delayed_game(game_id)
-            await runtime.spectator_delay.serve(websocket, game_id, selected_protocol, require_current_stream_membership)
-            return
-        principal = "spectator" if membership["spectator"] else f"pilot:{membership['seat']}"
-        cursor_key = f"network:{principal}:{uuid.uuid4().hex}"
-        await websocket.accept(subprotocol=selected_protocol)
-        reconnect = BrowserGameReconnect(runtime.game_reconnects, runtime.store, game_id, guest["guest_id"], membership["seat"], tab_id)
-        version = runtime.hub.version(game_id)
-
-        async def send_projection(*, full: bool = False) -> dict[str, Any]:
-            require_current_stream_membership()
-            if resident:
-                capture = await runtime.observe_resident_game(
-                    game_id, token, guest["guest_id"], membership, cursor_key, full=full,
-                )
-            else:
-                assert actor is not None
-                capture = await actor.observe(
-                    principal, full=full, cursor_key=cursor_key, include_lifecycle=True, include_token_art=True,
-                )
-            game = runtime.describe_game(game_id, guest["guest_id"], capture["lifecycle"])
-            if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
-                raise StoreForbidden("Game membership changed during the connection")
-            packet = capture["packet"]
-            art = capture.get("token_art")
-            require_current_stream_credential()
-            reconnect.observe(packet["principal"])
-            await websocket.send_json(
-                {
-                    "type": "projection",
-                    "packet": packet,
-                    "game": game,
-                    **({"token_art": art} if art else {}),
-                }
-            )
-            return packet
-
-        try:
-            packet = await send_projection(full=True)
-            receive_task = asyncio.create_task(websocket.receive())
-            while True:
-                hub_task = asyncio.create_task(
-                    runtime.hub.wait(game_id, version)
-                )
-                try:
-                    done, _ = await asyncio.wait(
-                        {receive_task, hub_task},
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
-                    if receive_task in done:
-                        hub_task.cancel()
-                        await asyncio.gather(hub_task, return_exceptions=True)
-                        message = receive_task.result()
-                        if message["type"] == "websocket.disconnect":
-                            reconnect.transport_lost()
-                            return
-                        receive_task = asyncio.create_task(
-                            websocket.receive()
-                        )
-                        continue
-                    version = hub_task.result()
-                    packet = await send_projection()
-                except TimeoutError:
-                    require_current_stream_membership()
-                    await websocket.send_json(
-                        {"type": "ping", "view_revision": packet["view_revision"]}
-                    )
-        except WebSocketDisconnect:
-            reconnect.transport_lost()
-            return
-        except (GameActorUnavailable, GameActorClosed):
-            await websocket.close(code=1013, reason="Match recovery")
-        except (StoreForbidden, StoreNotFound):
-            with suppress(WebSocketDisconnect):
-                await _close_stream_access_lost(websocket)
-        finally:
-            reconnect.finish(require_current_stream_membership)
-            tasks = [
-                task
-                for task in (
-                    locals().get("receive_task"),
-                    locals().get("hub_task"),
-                )
-                if isinstance(task, asyncio.Task)
-            ]
-            for task in tasks:
-                if not task.done():
-                    task.cancel()
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
-            try:
-                if resident:
-                    await runtime.resident_commands.drop_cursor(game_id, cursor_key)
-                elif actor is not None:
-                    await actor.drop_projection_cursor(cursor_key)
-            except (GameActorUnavailable, GameActorClosed):
-                pass
+    register_game_stream_routes(app, allowed_origins=resolved.allowed_origins)
 
     index_path = resolved.static_dir / "index.html"
     assets_path = resolved.static_dir / "assets"
