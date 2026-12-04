@@ -621,8 +621,13 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     if any(UNTAPPED_ENTRY_TAP_FIELD in effect for effect in effects):
         return untapped_entry_tap_node_capabilities(effects, target_schema, cost_schema, mechanics)
     from ..replacement.immutable import FrozenMap
-    from .experience_results import EXPERIENCE_MECHANIC, experience_pump_dependencies, experience_pump_effect
+    from .experience_results import (
+        EXPERIENCE_DRAW_DAMAGE_MECHANIC, EXPERIENCE_MECHANIC,
+        experience_draw_damage_dependencies, experience_pump_dependencies, experience_pump_effect,
+    )
 
+    if EXPERIENCE_DRAW_DAMAGE_MECHANIC in mechanics:
+        return experience_draw_damage_dependencies(effects, target_schema)
     if EXPERIENCE_MECHANIC in mechanics:
         return experience_pump_dependencies() if (
             target_schema is None and len(effects) == 1 and FrozenMap(effects[0]) == FrozenMap(experience_pump_effect())
@@ -933,6 +938,7 @@ def special_node_covered_mechanics(supplied):
         TARGET_EXILE_TOKEN_CAPABILITY: TARGET_EXILE_TOKEN_MECHANIC,
         CREATURE_SELF_DAMAGE_SET_CAPABILITY: CREATURE_POWER_DAMAGE_MECHANIC,
         "continuous.resolution.target_basic_land_type_choice": "target-basic-land-type-choice",
+        "resolution.effect.controller_experience_draw_discard_damage": "fixed-experience-draw-discard-damage",
         "continuous.resolution.controlled_basic_land_type_choice": "controlled-basic-land-type-choice",
         "resolution.effect_program.optional_target_result": "fixed-optional-target-characteristic-result",
         "resolution.effect_program.optional_nonbasic_land_controller_search": "fixed-optional-target-characteristic-result",

@@ -16,7 +16,8 @@ from ..rules.counter_scaled_annihilator import (
 from ..rules.source_references import SourceReferenceSpec, matches_source_power_reference
 from ..rules.source_power_firebending import (
     DEPENDENCIES as POWER_FIREBENDING_DEPENDENCIES, MECHANIC as POWER_FIREBENDING_MECHANIC,
-    source_power_firebending_effect,
+    source_power_firebending_effect, EXPERIENCE_FIREBENDING_MECHANIC,
+    EXPERIENCE_FIREBENDING_DEPENDENCIES, experience_firebending_effect,
 )
 from .dependency_gate import explicit_capability_gate,explicit_capabilities_gate
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
@@ -218,6 +219,9 @@ def fixed_keyword_event_effect_spec(
 
 
 def source_scaled_keyword_event_mechanics(material_line: str, source_name: str) -> tuple[str, ...] | None:
+    if re.fullmatch(r"Firebending X, where X is the number of experience counters you have[.]?",
+                    " ".join(material_line.split()), re.IGNORECASE):
+        return (EXPERIENCE_FIREBENDING_MECHANIC,)
     firebending = re.fullmatch(r"Firebending X, where X is (?P<source>.+?)['’]s power\.?$",
                               " ".join(material_line.split()), re.IGNORECASE)
     if firebending is not None and matches_source_power_reference(firebending["source"], source_name):
@@ -248,14 +252,21 @@ def fixed_keyword_event_effect_node(
 
     counter_scaled = mechanics == (COUNTER_SCALED_ANNIHILATOR_MECHANIC,)
     power_scaled = mechanics == (POWER_FIREBENDING_MECHANIC,)
+    experience_scaled = mechanics == (EXPERIENCE_FIREBENDING_MECHANIC,)
+    firebending_scaled = power_scaled or experience_scaled
     spec = (FixedKeywordEventEffectSpec("annihilator") if counter_scaled
-            else FixedKeywordEventEffectSpec("firebending") if power_scaled
+            else FixedKeywordEventEffectSpec("firebending") if firebending_scaled
             else fixed_keyword_event_effect_spec(material_line))
-    if spec is None or not (counter_scaled or power_scaled) and mechanics != (spec.keyword,):
+    if spec is None or not (counter_scaled or firebending_scaled) and mechanics != (spec.keyword,):
         return None
     if power_scaled:
         gate = explicit_capabilities_gate(
             POWER_FIREBENDING_DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+    elif experience_scaled:
+        gate = explicit_capabilities_gate(
+            EXPERIENCE_FIREBENDING_DEPENDENCIES, capability_registry=capability_registry,
+            capability_profile=capability_profile,
         )
     elif counter_scaled:
         gate = explicit_capabilities_gate(counter_scaled_annihilator_dependencies(),
@@ -295,14 +306,16 @@ def fixed_keyword_event_effect_node(
         lowerable=True,
         exact=not residual_ids,
         template_id=("counter-scaled-annihilator-v1" if counter_scaled else "source-power-firebending-v1" if power_scaled
+                     else "controller-experience-firebending-v1" if experience_scaled
                      else f"fixed-keyword-{spec.keyword}-event-effect-v1"),
         effects=((counter_scaled_annihilator_effect(),) if counter_scaled
-                 else (source_power_firebending_effect(),) if power_scaled else spec.effects),
+                 else (source_power_firebending_effect(),) if power_scaled
+                 else (experience_firebending_effect(),) if experience_scaled else spec.effects),
         target_schema=spec.target_schema,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=(
             spec.keyword,
-            mechanics[0] if counter_scaled or power_scaled else FIXED_KEYWORD_EVENT_EFFECT_MECHANIC,
+            mechanics[0] if counter_scaled or firebending_scaled else FIXED_KEYWORD_EVENT_EFFECT_MECHANIC,
             "cr-603-handling-triggered-abilities",
         ),
         residual_ids=residual_ids,

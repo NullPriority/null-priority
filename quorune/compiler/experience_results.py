@@ -4,6 +4,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.experience_results import (
     EXPERIENCE_ATTACK_TEMPLATE, EXPERIENCE_MECHANIC, EXPERIENCE_PUMP_TEMPLATE,
     experience_attack_condition, experience_attack_dependencies, experience_attack_effects, experience_pump_effect,
+    EXPERIENCE_DRAW_DAMAGE_MECHANIC, EXPERIENCE_DRAW_DAMAGE_TEMPLATE, experience_draw_damage_effects,
 )
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
@@ -35,6 +36,19 @@ def experience_attack_node(*, node_id, line, material_line, span, source_name,
         capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
     )
+
+
+def experience_draw_damage_template(body, source_name):
+    names = SourceReferenceSpec(source_name).regex_pattern
+    match = re.fullmatch(
+        rf"Draw a card for each experience counter you have, then discard a card\. "
+        rf"(?:{names}|this creature|this permanent) deals (?P<damage>[1-9][0-9]*) damage to each opponent\.",
+        " ".join(body.split()), re.I,
+    )
+    if match is None:
+        return None
+    return (EXPERIENCE_DRAW_DAMAGE_TEMPLATE, experience_draw_damage_effects(int(match["damage"])),
+            None, (EXPERIENCE_DRAW_DAMAGE_MECHANIC,))
 
 
 def experience_pump_template(body, source_name):
