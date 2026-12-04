@@ -9,12 +9,15 @@ import json
 from pathlib import Path
 import re
 from threading import RLock
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
 from ..native_rules import native as _native
 from ..util import stable_json
 from . import component_resolution, evidence_storage
 from .evidence_storage import read_evidence_document
+
+if TYPE_CHECKING:
+    from .capabilities import _NormalizedRegistryBacking
 
 
 CAPABILITY_EVIDENCE_SCHEMA_VERSION = 1
@@ -360,7 +363,7 @@ class _PreparedRegistry:
     source: bytes
     root: Path
     manifest: Any
-    backing: bytes
+    backing: _NormalizedRegistryBacking
 
 
 _SOURCE_MANIFEST_TYPE = getattr(_native, "CapabilitySourceManifest", None)
