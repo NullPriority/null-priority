@@ -9,6 +9,7 @@ const MAX_DEPTH: usize = 96;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WireMode {
+    AsciiInventory,
     Ordinary,
     CompiledActivation,
     ActivationCatalog,
@@ -109,7 +110,7 @@ impl Writer {
             let list = value.cast::<PyList>().ok()?;
             self.array(list.iter(), depth, limit)?;
         } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
-            if self.mode != WireMode::Ordinary {
+            if !matches!(self.mode, WireMode::Ordinary | WireMode::AsciiInventory) {
                 return None;
             }
             self.array(tuple.iter(), depth, limit)?;
@@ -180,6 +181,12 @@ impl Writer {
 
     fn utf8<'a>(&mut self, text: &'a Bound<'_, PyString>) -> Option<&'a str> {
         match text.to_str() {
+            Ok(value)
+                if self.mode == WireMode::AsciiInventory
+                    && (!value.is_ascii() || value.as_bytes().contains(&0x7f)) =>
+            {
+                None
+            }
             Ok(value) => Some(value),
             Err(_) => self.use_python_encoding().map(|()| ""),
         }
@@ -241,6 +248,39 @@ pub fn canonical_frozen_bytes<'py>(
     writer.mode = WireMode::Frozen(frozen_map.as_ptr() as usize);
     writer.append(value, 0, MAX_DEPTH)?;
     Some(PyBytes::new(value.py(), writer.output.as_bytes()))
+}
+
+#[pyfunction]
+pub fn canonical_semantic_handler_rows<'py>(
+    rows: &Bound<'py, PyList>,
+    columns: &Bound<'py, PyTuple>,
+) -> Option<Bound<'py, PyBytes>> {
+    let columns: Vec<(Bound<'py, PyString>, usize)> = columns.extract().ok()?;
+    let mut writer = Writer::ordinary();
+    writer.mode = WireMode::AsciiInventory;
+    writer.output.push_str("{\"handlers\":[");
+    for (index, row) in rows.iter().enumerate() {
+        let row = row.cast_exact::<PyTuple>().ok()?;
+        if row.len() != columns.len() {
+            return None;
+        }
+        if index != 0 {
+            writer.output.push(',');
+        }
+        writer.output.push('{');
+        for (field, (name, offset)) in columns.iter().enumerate() {
+            if field != 0 {
+                writer.output.push(',');
+            }
+            let key = writer.utf8(name)?;
+            write_string(&mut writer.output, key);
+            writer.output.push(':');
+            writer.append(&row.get_item(*offset).ok()?, 3, MAX_DEPTH)?;
+        }
+        writer.output.push('}');
+    }
+    writer.output.push_str("],\"schema_version\":1}");
+    Some(PyBytes::new(rows.py(), writer.output.as_bytes()))
 }
 
 #[pyfunction]

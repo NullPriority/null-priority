@@ -28,6 +28,8 @@ pub mod triggered_mana_variants;
 #[cfg(feature = "python")]
 mod python_oracle_selection;
 #[cfg(feature = "python")]
+mod python_compiled_activation;
+#[cfg(feature = "python")]
 mod python_read_copy;
 #[cfg(feature = "python")]
 mod python_recursion;
@@ -36,6 +38,8 @@ mod python_recursion;
 mod python_ability_fragments;
 #[cfg(feature = "python")]
 mod python_compiled_fragment_selection;
+#[cfg(feature = "python")]
+mod python_effect_shape;
 #[cfg(feature = "python")]
 mod python_frozen_value;
 #[cfg(feature = "python")]
@@ -49,6 +53,9 @@ mod python_projection_delta;
 
 #[cfg(feature = "python")]
 mod python_power_aggregate;
+
+#[cfg(feature = "python")]
+mod python_mana_pricing;
 
 #[cfg(feature = "python")]
 mod python_unit_mana;
@@ -124,6 +131,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("ORDINARY_MANA_PAYMENT_ABI", 1)?;
     module.add_function(wrap_pyfunction!(
         python_unit_mana::pay_ordinary_mana,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_mana_pricing::reduce_ordinary_mana_dict,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_mana_pricing::stock_ordinary_activation_prices,
         module
     )?)?;
     module.add("UNIT_MANA_QUOTE_ABI", 1)?;
@@ -247,9 +262,26 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_canonical_wire::canonical_frozen_bytes,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::canonical_semantic_handler_rows,
+        module
+    )?)?;
     module.add("CANONICAL_SEALED_ABI", 1)?;
     module.add("ACTIVATION_DESCRIPTOR_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        python_compiled_activation::collect_compiled_activated_abilities,
+        module
+    )?)?;
     module.add("RULES_DESCRIPTOR_CACHE_ABI", 1)?;
+    module.add_class::<python_effect_shape::DecodedEffectShape>()?;
+    module.add_function(wrap_pyfunction!(
+        python_effect_shape::read_decoded_effect_shape,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_effect_shape::contains_effect_shape,
+        module
+    )?)?;
     module.add("STATIC_COMPONENT_PRESENCE_ABI", 2)?;
     module.add_function(wrap_pyfunction!(
         python_static_presence::split_static_component_fragments,

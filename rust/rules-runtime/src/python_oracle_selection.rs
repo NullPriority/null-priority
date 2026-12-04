@@ -43,23 +43,24 @@ pub fn select_oracle_programs<'py>(
 ) -> PyResult<Bound<'py, PyList>> {
     let py = programs.py();
     let selected = PyList::empty(py);
+    let append = |program| selected.append(program);
     if let Ok(tuple) = programs.cast_exact::<PyTuple>() {
-        append_oracle_matches(
+        visit_oracle_matches(
             tuple.iter().map(Ok),
-            &selected,
             oracle_id,
             active_zone,
             event,
             handler_key.is_some(),
+            append,
         )?;
     } else {
-        append_oracle_matches(
+        visit_oracle_matches(
             programs.try_iter()?,
-            &selected,
             oracle_id,
             active_zone,
             event,
             handler_key.is_some(),
+            append,
         )?;
     }
     if let Some(handler_key) = handler_key.filter(|_| !selected.is_empty()) {
@@ -74,15 +75,15 @@ pub fn select_oracle_programs<'py>(
     Ok(selected)
 }
 
-fn append_oracle_matches<'py>(
+pub(crate) fn visit_oracle_matches<'py>(
     programs: impl Iterator<Item = PyResult<Bound<'py, PyAny>>>,
-    selected: &Bound<'py, PyList>,
     oracle_id: &Bound<'py, PyAny>,
     active_zone: Option<&Bound<'py, PyAny>>,
     event: Option<&Bound<'py, PyAny>>,
     require_handlers: bool,
+    mut visit: impl FnMut(Bound<'py, PyAny>) -> PyResult<()>,
 ) -> PyResult<()> {
-    let py = selected.py();
+    let py = oracle_id.py();
     for program in programs {
         let program = program?;
         if !program.getattr(intern!(py, "oracle_id"))?.eq(oracle_id)? {
@@ -104,7 +105,7 @@ fn append_oracle_matches<'py>(
         if require_handlers && !program.getattr(intern!(py, "handlers"))?.is_truthy()? {
             continue;
         }
-        selected.append(program)?;
+        visit(program)?;
     }
     Ok(())
 }

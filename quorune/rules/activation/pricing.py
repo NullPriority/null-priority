@@ -41,9 +41,11 @@ def _ordinary_prices(host, seat, source, ability, modifiers, response=None):
     base = base_activation_requirements(ability, announced_x=value or 0)
     coefficient = ability.generic_reduction_per_legendary_creature
     reduction = coefficient * max(0, host._legendary_creatures_controlled(seat)) if coefficient else 0
+    legendary = ()
+    if type(reduction) is not int or reduction != 0:
+        legendary = (ActivationManaReduction(FrozenMap({'GENERIC': reduction})),)
     prices = activation_cost_prices(base, modifiers,
-        own_reductions=(ActivationManaReduction(FrozenMap({'GENERIC': reduction})),
-            *ability_local_mana_reductions(host, seat, source, ability)))
+        own_reductions=(*legendary, *ability_local_mana_reductions(host, seat, source, ability)))
     from ..chosen_color_draw_price import priced_in_chosen_color
 
     return priced_in_chosen_color(host, source, ability, prices), value, modifiers

@@ -6,12 +6,41 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 from .replacement.immutable import FrozenMap
-from quorune.native_rules import translated_wire as _generated_decode
+from quorune.native_rules import native as _native, translated_wire as _generated_decode
 
 
 POWER_UP_CAPABILITY = 'activation.power_up.entered_turn_cost'
 POWER_UP_UNCOMPILED = 'power-up activation price and usage are unrepresented'
 MANA_KEYS = ('GENERIC', 'W', 'U', 'B', 'R', 'G', 'C')
+_NATIVE_REDUCTION = getattr(_native, 'reduce_ordinary_mana_dict', None)
+
+
+def _frozen_mana_member(name: str):
+    for owner in FrozenMap.__mro__:
+        namespace = vars(owner)
+        if name in namespace:
+            return namespace[name]
+    return None
+
+
+_FROZEN_MANA_READS = tuple(
+    (name, member, getattr(member, '__code__', None))
+    for name in ('_lookup', '__getattribute__', '__getattr__', '__getitem__', '__iter__', '__len__', 'get', 'values')
+    for member in (_frozen_mana_member(name),)
+)
+
+
+def stock_frozen_mana_reads() -> bool:
+    return all((member := _frozen_mana_member(name)) is original
+        and getattr(member, '__code__', None) is code for name, original, code in _FROZEN_MANA_READS)
+
+
+def stock_mana_fields(value):
+    if type(value) is dict:
+        return value
+    if type(value) is FrozenMap and stock_frozen_mana_reads():
+        return getattr(value, '_lookup', None)
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,14 +95,30 @@ def power_up_reduction_options(mana_cost: str) -> tuple[FrozenMap, ...]:
 
 
 def reduce_power_up_requirements(requirements, reduction):
+    if _NATIVE_REDUCTION is not None:
+        base_fields = stock_mana_fields(requirements)
+        discount_fields = stock_mana_fields(reduction)
+        if base_fields is not None and discount_fields is not None:
+            native = _NATIVE_REDUCTION(base_fields, discount_fields)
+            if native is not None:
+                return FrozenMap(native)
     if not isinstance(requirements,Mapping) or not isinstance(reduction,Mapping) or (set(requirements)|set(reduction))-set(MANA_KEYS):
         raise ValueError('Power-up reductions require ordinary mana components')
     if any(type(value) is not int or value<0 for value in (*requirements.values(),*reduction.values())):
         raise ValueError('Power-up mana amounts must be nonnegative integers')
-    result={key:requirements.get(key,0) for key in MANA_KEYS}
-    generic=reduction.get('GENERIC',0)
-    for key in MANA_KEYS[1:]:
-        amount=reduction.get(key,0);matched=min(result[key],amount)
-        result[key]-=matched;generic+=amount-matched
-    result['GENERIC']=max(0,result['GENERIC']-generic)
+    result = {key: requirements.get(key, 0) for key in MANA_KEYS}
+    apply_ordinary_mana_reduction(result, reduction)
     return FrozenMap(result)
+
+
+def apply_ordinary_mana_reduction(
+    requirements: dict[str, int], reduction: Mapping[str, int],
+) -> None:
+    """Apply admitted mana components to an owned, complete price."""
+    generic = reduction.get('GENERIC', 0)
+    for key in MANA_KEYS[1:]:
+        amount = reduction.get(key, 0)
+        matched = min(requirements[key], amount)
+        requirements[key] -= matched
+        generic += amount - matched
+    requirements['GENERIC'] = max(0, requirements['GENERIC'] - generic)

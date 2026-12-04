@@ -297,6 +297,80 @@ class CardProgramTrustTests(unittest.TestCase):
             self.assertFalse(shapes.contains_nested_key(tuple(parts), "count"))
         self.assertEqual((scry,), tuple(deferred))
 
+    def test_effect_shape_search_keeps_custom_hooks_and_short_circuit_order(self):
+        from collections import UserDict
+        from unittest.mock import patch
+
+        from quorune.rules import effect_shape_walkers as shapes
+
+        class Untouched(UserDict):
+            def get(self, key, default=None):
+                raise AssertionError("later mapping was inspected")
+
+            def __contains__(self, key):
+                raise AssertionError("later mapping was inspected")
+
+        self.assertTrue(shapes.contains_nested_key([{"target": None}, Untouched()], "target"))
+        self.assertTrue(shapes.contains_aftermath_kind([{"kind": "draw"}, Untouched()], "draw"))
+
+        keys = []
+
+        class CustomKey(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                keys.append(other)
+                return super().__eq__(other)
+
+        self.assertTrue(shapes.contains_nested_key({CustomKey("target"): None}, "target"))
+        self.assertEqual(["target"], keys)
+
+        comparisons = []
+
+        class CustomKind:
+            def __eq__(self, other):
+                comparisons.append(other)
+                return other == "draw"
+
+        self.assertTrue(shapes.contains_aftermath_kind([{"kind": CustomKind()}, Untouched()], "draw"))
+        self.assertEqual(["draw"], comparisons)
+        with patch.object(shapes, "Mapping", type("AlternateMapping", (), {})):
+            self.assertFalse(shapes.contains_nested_key({"target": None}, "target"))
+            self.assertFalse(shapes.contains_aftermath_kind({"kind": "draw"}, "draw"))
+
+    def test_effect_shape_cycles_use_reference_errors_and_lazy_iteration_stays_live(self):
+        from unittest.mock import patch
+
+        from quorune.rules import effect_shape_walkers as shapes
+
+        cycle = []
+        cycle.append(cycle)
+        self.assertTrue(shapes.contains_nested_key([{"target": None}, cycle], "target"))
+        self.assertTrue(shapes.contains_aftermath_kind([{"kind": "draw"}, cycle], "draw"))
+        with self.assertRaises(RecursionError):
+            shapes.contains_nested_key(cycle, "target")
+        with self.assertRaises(RecursionError):
+            shapes.contains_aftermath_kind(cycle, "draw")
+        with shapes.decoded_effect_shapes(), self.assertRaises(RecursionError):
+            tuple(shapes.nested_effects(cycle))
+
+        parent, child = {"op": "sequence"}, {"op": "draw"}
+        deferred = shapes.nested_effects(parent)
+        self.assertIs(parent, next(deferred))
+        parent["effects"] = [child]
+        self.assertEqual((child,), tuple(deferred))
+
+        deep = child
+        for _ in range(96):
+            deep = [deep]
+        self.assertTrue(shapes.contains_nested_key(deep, "op"))
+        with shapes.decoded_effect_shapes():
+            self.assertEqual((child,), tuple(shapes.nested_effects(deep)))
+        with patch.object(shapes, "_EffectShape", wraps=shapes._EffectShape) as factory:
+            with shapes.decoded_effect_shapes():
+                self.assertEqual((child,), tuple(shapes.nested_effects(child)))
+            factory.assert_called_once()
+
     def test_corrected_bare_subtype_anthem_supersedes_only_matching_reviewed_source(self):
         from dataclasses import replace
         from quorune.oracle_ir import generated_programs

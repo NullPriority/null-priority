@@ -190,10 +190,7 @@ def characteristic_source_rulings_cache(database):
     return frame.source_rulings_hashes
 
 
-def _compiled_descriptor_cache():
-    frame = _FRAME.get()
-    if frame is None:
-        return None
+def _compiled_descriptor_cache(frame):
     batch = _ORACLE_BATCH.get()
     if batch is not None and getattr(frame.host, "semantics", None) is batch.registry:
         return batch.compiled_descriptors
@@ -205,12 +202,14 @@ def _compiled_descriptor_cache():
 _native_read_compiled_descriptor = getattr(_quorune_rules_native, "read_compiled_descriptor", None)
 
 
-def read_compiled_descriptor(value, decode):
-    """Read a closed immutable model within the current rules read scope."""
+def read_compiled_descriptor(value, decode, *, can_reuse=None):
+    """Read a closed immutable model, checking reuse only inside a native scope."""
     if _native_read_compiled_descriptor is not None:
-        cache = _compiled_descriptor_cache()
-        if cache is not None:
-            return _native_read_compiled_descriptor(value, decode, cache)
+        frame = _FRAME.get()
+        if frame is not None and (can_reuse is None or can_reuse(value)):
+            return _native_read_compiled_descriptor(
+                value, decode, _compiled_descriptor_cache(frame),
+            )
     return decode(value)
 
 

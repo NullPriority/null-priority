@@ -64,6 +64,100 @@ from quorune.record import (
 )
 
 
+class DeclarationRestrictionReadScopeTests(unittest.TestCase):
+    @staticmethod
+    def wire():
+        from quorune.declaration_fragments import DeclarationObjectPredicate
+
+        return DeclarationRestrictionTemplate(
+            "synthetic-declaration", ("block", "attack"), "global",
+            subject=DeclarationObjectPredicate(types_any=("Creature", "Épée", "Creature"), token=True),
+        ).to_dict()
+
+    def test_unconditioned_wire_reuses_one_validated_model_with_detached_output(self):
+        from copy import deepcopy
+        from types import SimpleNamespace
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.native_rules import native
+
+        if native is None:
+            self.skipTest("Build the native scoped descriptor reader")
+        wire = self.wire()
+        host = SimpleNamespace()
+        with characteristic_read_frame(host):
+            first = DeclarationRestrictionTemplate.from_dict(wire)
+            self.assertIs(first, DeclarationRestrictionTemplate.from_dict(deepcopy(wire)))
+            self.assertIs(first, ability_fragment_from_dict({"kind": "declaration_restriction", "value": wire}))
+            emitted = first.to_dict()
+            emitted["subject"]["types_any"].append("Artifact")
+            self.assertEqual(wire, first.to_dict())
+            self.assertIsNot(first, DeclarationRestrictionTemplate.from_dict(emitted))
+            self.assertEqual(("Creature", "Épée", "Creature", "Artifact"),
+                             DeclarationRestrictionTemplate.from_dict(emitted).subject.types_any)
+        with characteristic_read_frame(host):
+            self.assertIsNot(first, DeclarationRestrictionTemplate.from_dict(wire))
+
+    def test_declaration_read_scope_keeps_custom_decoders_and_conditionals_live(self):
+        from collections import UserDict
+        from types import SimpleNamespace
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.declaration_fragments import DeclarationCombatCondition, DeclarationObjectPredicate
+
+        wire = self.wire()
+        conditional = {**wire, "condition": DeclarationCombatCondition("attacking_alone").to_dict()}
+        with characteristic_read_frame(SimpleNamespace()):
+            stock = DeclarationRestrictionTemplate.from_dict(wire)
+            self.assertIsNot(stock, DeclarationRestrictionTemplate.from_dict(UserDict(wire)))
+            self.assertIsNot(DeclarationRestrictionTemplate.from_dict(conditional),
+                             DeclarationRestrictionTemplate.from_dict(conditional))
+            decoder = DeclarationObjectPredicate.from_dict
+            with patch.object(DeclarationObjectPredicate, "from_dict", classmethod(
+                lambda cls, value: replace(decoder(value), token=False),
+            )):
+                self.assertIs(DeclarationRestrictionTemplate.from_dict(wire).subject.token, False)
+
+    def test_unscoped_and_python_only_reads_skip_memo_eligibility(self):
+        from types import SimpleNamespace
+        from quorune import characteristic_read_frames, declaration_fragments
+
+        wire = self.wire()
+        with patch.object(declaration_fragments, "_stock_unconditioned_restriction_codec") as eligibility:
+            self.assertEqual(wire, DeclarationRestrictionTemplate.from_dict(wire).to_dict())
+            with patch.object(characteristic_read_frames, "_native_read_compiled_descriptor", None):
+                with characteristic_read_frames.characteristic_read_frame(SimpleNamespace()):
+                    self.assertEqual(wire, DeclarationRestrictionTemplate.from_dict(wire).to_dict())
+            eligibility.assert_not_called()
+
+    def test_conditional_reads_skip_memo_selection(self):
+        from types import SimpleNamespace
+        from quorune import characteristic_read_frames
+        from quorune.declaration_fragments import DeclarationCombatCondition
+
+        wire = {**self.wire(), "condition": DeclarationCombatCondition("attacking_alone").to_dict()}
+        with characteristic_read_frames.characteristic_read_frame(SimpleNamespace()):
+            with patch.object(characteristic_read_frames, "_compiled_descriptor_cache") as cache:
+                self.assertEqual(wire, DeclarationRestrictionTemplate.from_dict(wire).to_dict())
+                cache.assert_not_called()
+
+    def test_legacy_wire_and_ordered_errors_keep_the_existing_decoder(self):
+        from types import SimpleNamespace
+        from quorune.ability_fragments import AbilityFragmentError
+        from quorune.characteristic_read_frames import characteristic_read_frame
+
+        wire = self.wire()
+        wire["subject"].pop("has_any_counter")
+        with characteristic_read_frame(SimpleNamespace()):
+            decoded = DeclarationRestrictionTemplate.from_dict(wire)
+            self.assertIsNone(decoded.subject.has_any_counter)
+            wire["subject"].update(types_any=[True], colors_any=())
+            with self.assertRaisesRegex(ValueError, "sequences must be arrays"):
+                DeclarationRestrictionTemplate.from_dict(wire)
+            wire["subject"]["colors_any"] = []
+            with self.assertRaisesRegex(AbilityFragmentError, "values must be strings") as caught:
+                ability_fragment_from_dict({"kind": "declaration_restriction", "value": wire})
+            self.assertIsInstance(caught.exception.__cause__, ValueError)
+
+
 class CombatDeclarationRestrictionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

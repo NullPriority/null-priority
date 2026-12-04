@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
+from hashlib import sha256
 import json
 import tempfile
 from pathlib import Path
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
@@ -45,6 +47,110 @@ from quorune.semantic_runtime.tap_state_handlers import (
     UntapPermanentHandler,
 )
 from quorune.semantics import SemanticProgram, _is_supported_effect_operation
+
+
+class SemanticHandlerInventoryTests(unittest.TestCase):
+    @staticmethod
+    def handler(operation, *, references=("120.1",)):
+        return SimpleNamespace(
+            operation=operation, handler_id=f"fixture.{operation}.v1", schema_version=1,
+            family="fixture.inventory", rule_references=references, capability_dependencies=("fixture.capability",),
+        )
+
+    @staticmethod
+    def wire(rows):
+        return json.dumps({"schema_version": 1, "handlers": rows}, sort_keys=True,
+                          separators=(",", ":")).encode("utf-8")
+
+    def test_stock_fingerprint_uses_exact_ascii_wire_and_keeps_metadata_live(self):
+        from quorune.semantic_runtime import registry as owner
+
+        if owner._NATIVE_HANDLER_ROWS is None:
+            self.skipTest("Build the native handler inventory encoder")
+        zeta = self.handler("zeta")
+        registry = SemanticHandlerRegistry((zeta, self.handler("alpha"))).freeze()
+        rows = registry.inventory()
+        expected = self.wire(rows)
+        fixture = [tuple(row[key] for key in owner._HANDLER_FIELDS) for row in rows]
+        self.assertEqual(expected, owner._NATIVE_HANDLER_ROWS(fixture, owner._CANONICAL_HANDLER_COLUMNS))
+        with patch.object(owner, "_NATIVE_HANDLER_ROWS", wraps=owner._NATIVE_HANDLER_ROWS) as encode:
+            self.assertEqual(sha256(expected).hexdigest(), registry.fingerprint)
+        encode.assert_called_once()
+
+        rows[1]["rule_references"].append("private edit")
+        rows[0]["capability_dependencies"].clear()
+        self.assertEqual(expected, self.wire(registry.inventory()))
+        zeta.rule_references = ("120.2", "121.3")
+        changed = self.wire(registry.inventory())
+        self.assertNotEqual(expected, changed)
+        self.assertEqual(sha256(changed).hexdigest(), registry.fingerprint)
+
+    def test_unicode_fallback_preserves_ascii_escapes_and_reads_extension_metadata_once(self):
+        from quorune.semantic_runtime import registry as owner
+
+        class DynamicReferences:
+            operation = "dynamic"
+            handler_id = "fixture.dynamic.v1"
+            schema_version = 1
+            family = "fixture.inventory"
+            capability_dependencies = ()
+            reads = 0
+
+            @property
+            def rule_references(self):
+                self.reads += 1
+                return ("Épée", "☂", "\x7f", "\ud800", "😀")
+
+        handler = DynamicReferences()
+        registry = SemanticHandlerRegistry((handler,)).freeze()
+        expected = self.wire(registry.inventory())
+        for escaped in (br"\u00c9", br"\u007f", br"\ud800", br"\ud83d\ude00"):
+            self.assertIn(escaped, expected)
+        handler.reads = 0
+        with patch.object(owner.json, "dumps", wraps=owner.json.dumps) as encoder:
+            self.assertEqual(sha256(expected).hexdigest(), registry.fingerprint)
+        encoder.assert_called_once()
+        self.assertEqual(1, handler.reads)
+        if owner._NATIVE_HANDLER_ROWS is not None:
+            row = registry.inventory()[0]
+            rows = [tuple(row[key] for key in owner._HANDLER_FIELDS)]
+            self.assertIsNone(owner._NATIVE_HANDLER_ROWS(rows, owner._CANONICAL_HANDLER_COLUMNS))
+            handler.reads = 0
+            self.assertEqual(sha256(expected).hexdigest(), registry.fingerprint)
+            self.assertEqual(1, handler.reads)
+
+    def test_handler_and_encoder_overrides_keep_the_public_inventory_authority(self):
+        from quorune.semantic_runtime import registry as owner
+
+        registry = SemanticHandlerRegistry((self.handler("alpha"),)).freeze()
+        descriptor = {**registry.describe("alpha"), "family": "fixture.override"}
+        with (
+            patch.object(registry, "describe", return_value=descriptor) as describe,
+            patch.object(owner, "_NATIVE_HANDLER_ROWS", side_effect=AssertionError("Bypassed describe")),
+        ):
+            self.assertEqual([descriptor], registry.inventory())
+            self.assertEqual(sha256(self.wire([descriptor])).hexdigest(), registry.fingerprint)
+        self.assertEqual(2, describe.call_count)
+
+        other = SemanticHandlerRegistry((self.handler("alpha", references=("613.1",)),)).freeze()
+        with (
+            patch.object(registry, "describe", other.describe),
+            patch.object(owner, "_NATIVE_HANDLER_ROWS", side_effect=AssertionError("Bypassed rebound describe")),
+        ):
+            self.assertEqual(other.inventory(), registry.inventory())
+            self.assertEqual(sha256(self.wire(other.inventory())).hexdigest(), registry.fingerprint)
+
+        with (
+            patch.object(owner.json, "dumps", return_value='"custom"') as encoder,
+            patch.object(owner, "_NATIVE_HANDLER_ROWS", side_effect=AssertionError("Bypassed JSON encoder")),
+        ):
+            self.assertEqual(sha256(b'"custom"').hexdigest(), registry.fingerprint)
+        self.assertIs(type(encoder.call_args.args[0]["handlers"][0]["rule_references"]), list)
+
+        mutable = SemanticHandlerRegistry((self.handler("alpha"),))
+        before = mutable.fingerprint
+        mutable.register(self.handler("beta"))
+        self.assertNotEqual(before, mutable.fingerprint)
 
 
 class TypedSemanticHandlerTests(unittest.TestCase):
