@@ -86,6 +86,23 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 
 
 class ContinuousEffectPerformanceTests(unittest.TestCase):
+    def test_empty_static_catalog_proof_refreshes_and_leaves_custom_readers_alone(self):
+        from quorune.characteristic_read_frames import pinned_oracle_program_reads
+        from quorune.compiled_ability_fragments import _STATIC_ORACLE_READER
+        from quorune.native_rules import native
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        oracle = "fixture:static-source"
+        with pinned_oracle_program_reads(semantics):
+            self.assertTrue(native.stock_oracle_catalog_is_empty(semantics, oracle, _STATIC_ORACLE_READER))
+            semantics.put(SemanticProgram("fixture:program", "Fixture program", oracle_id=oracle))
+            self.assertFalse(native.stock_oracle_catalog_is_empty(semantics, oracle, _STATIC_ORACLE_READER))
+        with mock.patch.object(semantics, "_oracle_candidates",
+                               side_effect=AssertionError("Custom reader was bypassed")) as override:
+            self.assertFalse(native.stock_oracle_catalog_is_empty(semantics, oracle, _STATIC_ORACLE_READER))
+            override.assert_not_called()
+
     def test_banding_removal_and_prohibition_keep_legendary_banding_rules(self):
         from quorune.banding_model import LEGENDARY_BANDING_KEYWORD
 

@@ -2,6 +2,28 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple, PyType};
 
+#[pyfunction]
+pub fn plain_static_component_source(source: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = source.py();
+    Ok(source
+        .getattr(intern!(py, "object_kind"))?
+        .eq(intern!(py, "card"))?
+        && source.getattr(intern!(py, "active_face"))?.is_none()
+        && source.getattr(intern!(py, "shared_type_doors"))?.is_none()
+        && source
+            .getattr(intern!(py, "permanent_composition"))?
+            .is_none()
+        && !source.getattr(intern!(py, "face_down"))?.is_truthy()?
+        && !source.getattr(intern!(py, "annotations"))?.is_truthy()?
+        && !source.getattr(intern!(py, "attachments"))?.is_truthy()?
+        && !source.getattr(intern!(py, "attached_to"))?.is_truthy()?
+        && !source
+            .getattr(intern!(py, "temporary_keywords"))?
+            .is_truthy()?
+        && !source.getattr(intern!(py, "counters"))?.is_truthy()?
+        && source.getattr(intern!(py, "suspected_at"))?.is_none())
+}
+
 pub(crate) fn is_static_program(program: &Bound<'_, PyAny>) -> PyResult<bool> {
     let py = program.py();
     let ability = program.getattr(intern!(py, "ability_id"))?;

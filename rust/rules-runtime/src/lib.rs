@@ -356,6 +356,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_static_presence::plain_static_component_source,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_compiled_fragment_selection::stock_oracle_catalog_is_empty,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_compiled_fragment_selection::merge_compiled_fragment_programs,
         module
     )?)?;

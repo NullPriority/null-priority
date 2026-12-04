@@ -14,10 +14,12 @@ from .continuous_stat_operations import has_expiring_stat_effect
 import copy
 from dataclasses import dataclass
 from functools import partial
+from inspect import getattr_static
 from types import MappingProxyType, MethodType
 from typing import Any, Mapping, Sequence
 
 from .carddb_characteristics import separate_custom_display_text
+from .carddb import CardRecord
 from .card_programs.runtime import (
     collect_card_program_continuous_effects,
     fixed_public_state_condition_matches,
@@ -39,6 +41,7 @@ from .ability_fragments import (
     static_component_keys_from_canonical,
 )
 from .characteristic_evaluation import evaluate_card_characteristics
+from .compiled_ability_fragments import _STATIC_ORACLE_READER
 from .continuous_effects import (
     ContinuousEffect,
     ContinuousEffectDuration,
@@ -58,6 +61,7 @@ from .model import CardInstance
 from .rules.source_speed_designations import current_source_designations
 from .object_query import ObjectQueryResult, object_query_result
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
+from .semantics import SemanticRegistry
 
 
 def _registered_static_component(semantics, oracle_id, presence):
@@ -152,19 +156,28 @@ def _only_trigger_grants(effects: Sequence[ContinuousEffect]) -> bool:
     return bool(effects)
 
 
-def _plain_static_component_source(source: CardInstance) -> bool:
+_STOCK_RUNTIME_HANDLER_READ = SemanticRegistry.runtime_handler_programs_for_oracle
+_STOCK_RUNTIME_HANDLER_CODE = _STOCK_RUNTIME_HANDLER_READ.__code__
+_STATIC_CATALOG_READERS = frozenset({
+    "_read_compiled_base", "_compiled_base_characteristics", "_compiled_ability_fragment_dicts", "card_record",
+})
+
+
+def _uses_stock_static_catalog(host):
+    from .engine import _STOCK_LIVE_OBSERVER_READERS, _uses_stock_live_observer_host
+
+    if not _uses_stock_live_observer_host(host):
+        return False
+    registry = host.semantics
     return (
-        source.object_kind == "card"
-        and source.active_face is None
-        and source.shared_type_doors is None
-        and source.permanent_composition is None
-        and not source.face_down
-        and not source.annotations
-        and not source.attachments
-        and not source.attached_to
-        and not source.temporary_keywords
-        and not source.counters
-        and source.suspected_at is None
+        type(registry) is SemanticRegistry and registry.runtime_handler_compatibility_enabled is False
+        and type(registry._programs) is dict
+        and getattr_static(registry, "runtime_handler_programs_for_oracle") is _STOCK_RUNTIME_HANDLER_READ
+        and _STOCK_RUNTIME_HANDLER_READ.__code__ is _STOCK_RUNTIME_HANDLER_CODE
+        and all(type(read) is MethodType and read.__self__ is host
+                and read.__func__ is reader and reader.__code__ is code
+                for name, reader, code in _STOCK_LIVE_OBSERVER_READERS if name in _STATIC_CATALOG_READERS
+                for read in (getattr(host, name),))
     )
 
 
@@ -502,6 +515,7 @@ class CharacteristicEvaluationHostMixin:
             not getattr(self.semantics, "runtime_handler_compatibility_enabled", True)
             and _only_trigger_grants(component_effects)
         )
+        read_empty_catalog = trigger_only and _uses_stock_static_catalog(self)
         result = {}
         program_presence = {}
         for seat in self.state.turn_order:
@@ -543,12 +557,28 @@ class CharacteristicEvaluationHostMixin:
                     else:
                         result[object_id] = ()
                     continue
+                record = None
+                plain_source = (
+                    read_empty_catalog and not active_effects and type(source) is CardInstance
+                    and source.zone == "battlefield" and _native.plain_static_component_source(source)
+                )
+                if plain_source:
+                    record = self.card_record(source)
+                    # A programless normal printing has no typed static fragments.
+                    # The already-proven trigger-only effects cannot add one.
+                    if (type(record) is CardRecord and record.layout == "normal" and not record.faces
+                            and record.oracle_id == source.oracle_id
+                            and _native.stock_oracle_catalog_is_empty(
+                                self.semantics, record.oracle_id, _STATIC_ORACLE_READER,
+                            )):
+                        result[object_id] = ()
+                        continue
                 base = self._read_compiled_base(source)
                 if (
                     trigger_only
                     and not active_effects
-                    and _plain_static_component_source(source)
-                    and (record := self.card_record(source)) is not None
+                    and (plain_source or _native.plain_static_component_source(source))
+                    and (record := record or self.card_record(source)) is not None
                     and not record.faces
                     and not any(
                         ability["ability_id"].startswith("intrinsic_")

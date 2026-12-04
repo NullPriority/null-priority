@@ -8,6 +8,29 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 
 #[pyfunction]
+pub fn stock_oracle_catalog_is_empty(
+    semantics: &Bound<'_, PyAny>,
+    oracle_id: &Bound<'_, PyAny>,
+    stock: &Bound<'_, PyTuple>,
+) -> PyResult<bool> {
+    let py = semantics.py();
+    let reader = semantics.getattr(intern!(py, "programs_for_oracle"))?;
+    if !is_stock_reader(&reader, semantics, stock)? {
+        return Ok(false);
+    }
+    let reader = semantics.getattr(intern!(py, "_oracle_candidates"))?;
+    Ok(
+        borrow_static_oracle_candidates(semantics, oracle_id, stock, &reader)?.is_some_and(
+            |value| {
+                value
+                    .cast_exact::<PyTuple>()
+                    .is_ok_and(|rows| rows.is_empty())
+            },
+        ),
+    )
+}
+
+#[pyfunction]
 #[pyo3(signature = (
     programs, programs_by_key, card, handler_zones, ability_zones, coverage_marker, arrival_event, oracle_id=None
 ))]
@@ -86,6 +109,19 @@ fn read_static_oracle_candidates<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = semantics.py();
     let read = semantics.getattr(intern!(py, "_oracle_candidates"))?;
+    match borrow_static_oracle_candidates(semantics, oracle_id, stock, &read)? {
+        Some(candidates) => Ok(candidates),
+        None => read.call1((oracle_id,)),
+    }
+}
+
+fn borrow_static_oracle_candidates<'py>(
+    semantics: &Bound<'py, PyAny>,
+    oracle_id: &Bound<'py, PyAny>,
+    stock: &Bound<'py, PyTuple>,
+    read: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = semantics.py();
     if let Ok(layout) = stock.get_item(6) {
         let layout = layout.cast_into::<PyTuple>()?;
         let kind = semantics.get_type();
@@ -97,7 +133,7 @@ fn read_static_oracle_candidates<'py>(
                 .getattr(intern!(py, "__base__"))?
                 .is(&py.get_type::<PyAny>())
             && matching_bound_function(
-                &read,
+                read,
                 semantics,
                 &stock.get_item(1)?,
                 &layout.get_item(0)?,
@@ -109,10 +145,11 @@ fn read_static_oracle_candidates<'py>(
                 semantics,
                 oracle_id,
                 &layout.get_item(2)?.cast_into::<PyTuple>()?,
-            );
+            )
+            .map(Some);
         }
     }
-    read.call1((oracle_id,))
+    Ok(None)
 }
 
 fn matching_bound_function<'py>(
