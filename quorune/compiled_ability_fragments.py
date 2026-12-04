@@ -28,6 +28,12 @@ from .semantics import SemanticRegistry, _STANDARD_ORACLE_READ
 
 _STANDARD_ORACLE_READ_CODE = _STANDARD_ORACLE_READ.__code__
 _STANDARD_NATIVE_ORACLE_SELECT = getattr(native, "select_oracle_programs", None)
+_STANDARD_NATIVE_STATIC_MERGE = getattr(native, "merge_compiled_fragment_programs", None)
+_NATIVE_STATIC_ORACLE_MERGE = getattr(native, "merge_current_static_oracle_programs", None)
+_STATIC_ORACLE_READER = (
+    SemanticRegistry, MethodType, _STANDARD_ORACLE_READ, _STANDARD_ORACLE_READ_CODE,
+    native, _STANDARD_NATIVE_ORACLE_SELECT,
+)
 
 
 class CompiledAbilityFragmentHost(Protocol):
@@ -74,9 +80,9 @@ def compiled_static_ability_fragments(
     return canonical_ability_fragments(_collect_static_fragments(host, card, face_name=face_name, record=record))
 
 
-def _merge_current_static_programs(semantics, oracle_id, card, programs_by_key, handler_zones, ability_zones):
-    from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
-
+def _merge_current_static_programs(
+    semantics, oracle_id, card, programs_by_key, handler_zones, ability_zones, arrival_event,
+):
     read = semantics.programs_for_oracle
     # Borrow the stock Oracle candidates without changing overridden reader
     # calls or bypassing the standard Oracle matcher for live program fields.
@@ -95,7 +101,7 @@ def _merge_current_static_programs(semantics, oracle_id, card, programs_by_key, 
         raise RuntimeError("Build the native rules extension to select compiled ability fragments")
     native.merge_compiled_fragment_programs(
         candidates, programs_by_key, card, handler_zones, ability_zones,
-        CURRENT_ABILITY_FRAGMENT_COVERAGE, GRAVEYARD_SOURCE_ARRIVAL_EVENT,
+        CURRENT_ABILITY_FRAGMENT_COVERAGE, arrival_event,
         oracle_id if borrowed else None,
     )
 
@@ -126,7 +132,7 @@ def _collect_static_fragments(
     doors = current_shared_type_doors(card)
     fragments: list[StaticAbilityFragment] = []
     semantics = host.semantics
-    programs_by_key = {}
+    programs_by_key = None
     if getattr(semantics, "runtime_handler_compatibility_enabled", True):
         programs_by_key = {
             program.key: program
@@ -156,7 +162,28 @@ def _collect_static_fragments(
         ability_zones.add(card.zone)
     if card.zone in PUBLIC_ZONES and not card.face_down:
         ability_zones.add(PUBLIC_DISCARD_DESTINATION_SCOPE)
-    _merge_current_static_programs(semantics, record.oracle_id, card, programs_by_key, handler_zones, ability_zones)
+    oracle_id = record.oracle_id
+    from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
+
+    if (
+        _NATIVE_STATIC_ORACLE_MERGE is not None
+        and native is _STATIC_ORACLE_READER[4]
+        and getattr(native, "merge_compiled_fragment_programs", None) is _STANDARD_NATIVE_STATIC_MERGE
+    ):
+        programs_by_key = _NATIVE_STATIC_ORACLE_MERGE(
+            semantics, oracle_id, card, handler_zones, ability_zones,
+            CURRENT_ABILITY_FRAGMENT_COVERAGE, GRAVEYARD_SOURCE_ARRIVAL_EVENT,
+            _STATIC_ORACLE_READER, programs_by_key,
+        )
+    else:
+        if programs_by_key is None:
+            programs_by_key = {}
+        _merge_current_static_programs(
+            semantics, oracle_id, card, programs_by_key, handler_zones, ability_zones,
+            GRAVEYARD_SOURCE_ARRIVAL_EVENT,
+        )
+    if not programs_by_key:
+        return fragments
     for program in (
         programs_by_key[key] for key in sorted(programs_by_key)
     ):

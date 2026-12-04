@@ -300,6 +300,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_compiled_fragment_selection::merge_current_static_oracle_programs,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_canonical_wire::rules_descriptor_cache_key,
         module
     )?)?;
