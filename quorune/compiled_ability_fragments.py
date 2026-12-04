@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import MethodType
 from typing import Any, Protocol
 
 from .ability_fragments import (
@@ -18,8 +19,14 @@ from .enchant_spec import (
     TypedEnchantSpec,
 )
 from .card_programs.admission import program_has_complete_card_program_admission
+from .native_rules import native
 from .off_battlefield_creatures import OFF_BATTLEFIELD_SELF_CREATURE_HANDLER
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
+from .semantics import SemanticRegistry, _STANDARD_ORACLE_READ
+
+
+_STANDARD_ORACLE_READ_CODE = _STANDARD_ORACLE_READ.__code__
+_STANDARD_NATIVE_ORACLE_SELECT = getattr(native, "select_oracle_programs", None)
 
 
 class CompiledAbilityFragmentHost(Protocol):
@@ -64,6 +71,31 @@ def compiled_static_ability_fragments(
 ) -> tuple[StaticAbilityFragment, ...]:
     """Return canonically ordered, trusted static fragments for the selected face."""
     return canonical_ability_fragments(_collect_static_fragments(host, card, face_name=face_name, record=record))
+
+
+def _merge_current_static_programs(semantics, oracle_id, card, programs_by_key, handler_zones, ability_zones):
+    from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
+
+    read = semantics.programs_for_oracle
+    # Borrow the stock Oracle candidates without changing overridden reader
+    # calls or bypassing the standard Oracle matcher for live program fields.
+    borrowed = (
+        type(semantics) is SemanticRegistry and native is not None
+        and type(read) is MethodType and read.__func__ is _STANDARD_ORACLE_READ
+        and read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE
+        and read.__func__.__globals__.get("_native") is native
+        and native.select_oracle_programs is _STANDARD_NATIVE_ORACLE_SELECT
+    )
+    candidates = semantics._oracle_candidates(oracle_id) if borrowed else read(oracle_id)
+    if (type(candidates) is tuple or type(candidates) is list) and not candidates:
+        return
+    if native is None:
+        raise RuntimeError("Build the native rules extension to select compiled ability fragments")
+    native.merge_compiled_fragment_programs(
+        candidates, programs_by_key, card, handler_zones, ability_zones,
+        CURRENT_ABILITY_FRAGMENT_COVERAGE, GRAVEYARD_SOURCE_ARRIVAL_EVENT,
+        oracle_id if borrowed else None,
+    )
 
 
 def _collect_static_fragments(
@@ -114,7 +146,6 @@ def _collect_static_fragments(
             }
         )
     from .discard_effect_origin import PUBLIC_DISCARD_DESTINATION_SCOPE
-    from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
     from .zone_transition_model import PUBLIC_ZONES
 
     handler_zones = {"battlefield", "all"}
@@ -123,16 +154,7 @@ def _collect_static_fragments(
         ability_zones.add(card.zone)
     if card.zone in PUBLIC_ZONES and not card.face_down:
         ability_zones.add(PUBLIC_DISCARD_DESTINATION_SCOPE)
-    for program in semantics.programs_for_oracle(record.oracle_id):
-        # Copies retain this printed ability through the arrival that precedes token cleanup.
-        copiable_arrival = (card.zone in {"battlefield", "stack"} and program.active_zone == "graveyard"
-                            and program.event == GRAVEYARD_SOURCE_ARRIVAL_EVENT)
-        if (
-            (program.active_zone in handler_zones and program.handlers)
-            or ((program.active_zone in ability_zones or copiable_arrival)
-                and CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage)
-        ):
-            programs_by_key[program.key] = program
+    _merge_current_static_programs(semantics, record.oracle_id, card, programs_by_key, handler_zones, ability_zones)
     for program in (
         programs_by_key[key] for key in sorted(programs_by_key)
     ):

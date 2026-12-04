@@ -32,6 +32,8 @@ mod python_recursion;
 #[cfg(feature = "python")]
 mod python_ability_fragments;
 #[cfg(feature = "python")]
+mod python_compiled_fragment_selection;
+#[cfg(feature = "python")]
 mod python_frozen_value;
 #[cfg(feature = "python")]
 mod python_static_presence;
@@ -237,6 +239,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         python_static_presence::static_component_program_present,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_compiled_fragment_selection::merge_compiled_fragment_programs,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
