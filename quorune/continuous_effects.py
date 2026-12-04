@@ -81,7 +81,13 @@ class CharacteristicState:
     )
     _copied_static_tracking: bool = field(default=False,init=False,repr=False,compare=False)
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self, *, _ordered_categories=None, _ordered_prohibited=None) -> dict[str, Any]:
+        if _ordered_categories is None:
+            card_types, subtypes, supertypes, colors = map(
+                sorted, (self.card_types, self.subtypes, self.supertypes, self.colors),
+            )
+        else:
+            card_types, subtypes, supertypes, colors = map(list, _ordered_categories)
         result = {
             "name": self.name,
             "controller": self.controller,
@@ -89,10 +95,10 @@ class CharacteristicState:
             "mana_value": self.mana_value,
             "text": self.text,
             "executable_text": self.executable_text,
-            "supertypes": sorted(self.supertypes),
-            "card_types": sorted(self.card_types),
-            "subtypes": sorted(self.subtypes),
-            "colors": sorted(self.colors),
+            "supertypes": supertypes,
+            "card_types": card_types,
+            "subtypes": subtypes,
+            "colors": colors,
             "abilities": list(self.abilities),
             "ability_fragments": canonical_ability_fragment_dicts(self.ability_fragments),
             "activated_abilities": [
@@ -105,7 +111,9 @@ class CharacteristicState:
             "copiable_values": dict(self.copiable_values),
         }
         if self.prohibited_keywords:
-            result['prohibited_keywords'] = sorted(self.prohibited_keywords)
+            result['prohibited_keywords'] = (
+                sorted(self.prohibited_keywords) if _ordered_prohibited is None else list(_ordered_prohibited)
+            )
         return result
 
 

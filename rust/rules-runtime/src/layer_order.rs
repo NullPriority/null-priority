@@ -21,6 +21,12 @@ fn reaches(start: usize, dependencies: &[Vec<usize>], remaining: &[bool]) -> Vec
 }
 
 pub fn order(rows: &[EffectRow], legacy: bool) -> Option<Order> {
+    let rows = rows.iter().collect::<Vec<_>>();
+    let (current, historical) = orders(&rows)?;
+    Some(if legacy { historical } else { current })
+}
+
+pub(crate) fn orders(rows: &[&EffectRow]) -> Option<(Order, Order)> {
     let mut groups = BTreeMap::<_, Vec<usize>>::new();
     let mut ids = HashMap::new();
     for (index, row) in rows.iter().enumerate() {
@@ -31,7 +37,11 @@ pub fn order(rows: &[EffectRow], legacy: bool) -> Option<Order> {
     }
     let mut result = Vec::with_capacity(rows.len());
     let mut cycles = Vec::new();
+    let mut historical_result = Vec::with_capacity(rows.len());
+    let mut historical_cycles = Vec::new();
     for ((layer, sublayer), mut group) in groups {
+        let group_start = result.len();
+        let mut historical_stalled = false;
         group.sort_unstable_by_key(|&i| (!rows[i].2, rows[i].3, rows[i].4.as_str()));
         let local_index: HashMap<_, _> = group
             .iter()
@@ -66,14 +76,17 @@ pub fn order(rows: &[EffectRow], legacy: bool) -> Option<Order> {
                 }
                 continue;
             }
-            if legacy {
+            if !historical_stalled {
+                // Historical records apply every remaining row in timestamp
+                // order at the first stall. Both versions share the prefix.
                 let rest = (0..group.len())
                     .filter(|&i| remaining[i])
                     .map(|i| group[i])
                     .collect::<Vec<_>>();
-                result.extend(&rest);
-                cycles.push(rest);
-                break;
+                historical_result.extend_from_slice(&result[group_start..]);
+                historical_result.extend(&rest);
+                historical_cycles.push(rest);
+                historical_stalled = true;
             }
             // At a stall, find the first strongly connected component with
             // no outside prerequisites, using the same ordering as ready rows.
@@ -98,6 +111,9 @@ pub fn order(rows: &[EffectRow], legacy: bool) -> Option<Order> {
                 dependencies[*index].retain(|item| !component.contains(item));
             }
         }
+        if !historical_stalled {
+            historical_result.extend_from_slice(&result[group_start..]);
+        }
     }
-    Some((result, cycles))
+    Some(((result, cycles), (historical_result, historical_cycles)))
 }

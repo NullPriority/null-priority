@@ -183,7 +183,8 @@ class ContinuousEffectModelTests(unittest.TestCase):
         with trace_native_layer_evaluation(native) as evaluate:
             actual = [read(identity) for identity, _, _ in cases]
         self.assertEqual(len(cases), evaluate.call_count)
-        self.assertTrue(all(call.kwargs == {"immutable_output": True} for call in evaluate.call_args_list))
+        self.assertTrue(all(call.kwargs == {"immutable_output": True, "effect_ids": True}
+                            for call in evaluate.call_args_list))
         arguments = evaluate.call_args_list[0].args
         layer_input, *remaining = arguments
         self.assertIs(type(layer_input), tuple)
@@ -226,6 +227,12 @@ class ContinuousEffectModelTests(unittest.TestCase):
         self.assertTrue(hit)
         assert_immutable_output(shared_wire)
         self.assertEqual(freeze_output(first_wire), shared_wire)
+        engine_wire, hit = native.evaluate_scoped_layers(*arguments, immutable_output=True, effect_ids=True)
+        self.assertTrue(hit)
+        self.assertEqual((("CE1",), ("source-only",), ()), engine_wire[3])
+        self.assertIs(engine_wire, native.evaluate_scoped_layers(
+            *arguments, immutable_output=True, effect_ids=True,
+        )[0])
         second_shared_wire, hit = native.evaluate_scoped_layers(legacy_input, *remaining, immutable_output=True)
         self.assertTrue(hit)
         self.assertIs(shared_wire, second_shared_wire)
@@ -259,6 +266,52 @@ class ContinuousEffectModelTests(unittest.TestCase):
         for result, (_, power, applied) in zip(actual, cases, strict=True):
             self.assertEqual(power, result.characteristics["power"])
             self.assertEqual(applied, result.applied_effects)
+
+    def test_native_layer_fragments_preserve_current_values_and_physical_grants(self):
+        from quorune import continuous_effects as owner, continuous_native as adapter
+        from quorune.ability_fragments import StaticComponentSpec, ability_fragment_to_dict
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Scoped native continuous layers are unavailable")
+
+        first, second = StaticComponentSpec("first"), StaticComponentSpec("second")
+
+        def effect(name, operation, stamp):
+            return ContinuousEffect(name, "fixture", Layer.ABILITY, "6", stamp, (operation,))
+
+        passive = effect("keyword", ContinuousOperation("add_ability", "Vigilance"), 1)
+        remove = effect("remove", ContinuousOperation("remove_ability_fragment", ability_fragment_to_dict(first)), 2)
+        grant = effect("grant", ContinuousOperation("add_ability_fragment", ability_fragment_to_dict(second)), 3)
+        clear = effect("clear", ContinuousOperation("remove_all_abilities"), 4)
+        cases = (
+            ((passive,), [first, first], [first, first]),
+            ((passive,), [second, second], [second, second]),
+            ((remove,), [first, second, first], [second]),
+            ((grant, remove), [first, second, first], [second, second]),
+            ((clear,), [first, second], []),
+        )
+
+        def read(effects, fragments):
+            base = CharacteristicState("Fixture", ability_fragments=list(fragments))
+            return evaluate_continuous_effects(base, effects), base
+
+        for effects, fragments, retained in cases:
+            with self.subTest(effects=effects):
+                with trace_native_layer_evaluation(native) as evaluate, patch.object(
+                    adapter, "_fragment_key", wraps=adapter._fragment_key,
+                ) as encode_key:
+                    result, state = read(effects, fragments)
+                evaluate.assert_called_once()
+                if grant not in effects:
+                    encode_key.assert_not_called()
+                with patch.object(owner, "_quorune_rules_native", None):
+                    reference, _ = read(effects, fragments)
+                self.assertEqual(reference, result)
+                self.assertEqual(retained, state.ability_fragments)
+                state.ability_fragments.clear()
+                self.assertEqual([ability_fragment_to_dict(fragment) for fragment in retained],
+                                 result.characteristics["ability_fragments"])
 
     def test_optional_native_layers_preserve_prepared_recipient_scope(self):
         from unittest.mock import patch

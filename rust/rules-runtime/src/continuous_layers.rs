@@ -8,11 +8,13 @@ use crate::{layer_order as order, stat_operations};
 #[cfg(feature = "python")]
 use pyo3::exceptions::PyTypeError;
 #[cfg(feature = "python")]
+use pyo3::intern;
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
 #[cfg(feature = "python")]
 use pyo3::sync::PyOnceLock;
 #[cfg(feature = "python")]
-use pyo3::types::{PyFrozenSet, PyList, PySet, PyString, PyTuple};
+use pyo3::types::{PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{
     Arc, Mutex,
@@ -59,6 +61,8 @@ struct CachedLayerResult {
     row: ResultRow,
     #[cfg(feature = "python")]
     immutable: PyOnceLock<Py<PyTuple>>,
+    #[cfg(feature = "python")]
+    with_effect_ids: PyOnceLock<Py<PyTuple>>,
 }
 
 impl CachedLayerResult {
@@ -67,13 +71,24 @@ impl CachedLayerResult {
             row,
             #[cfg(feature = "python")]
             immutable: PyOnceLock::new(),
+            #[cfg(feature = "python")]
+            with_effect_ids: PyOnceLock::new(),
         }
     }
 
     #[cfg(feature = "python")]
-    fn immutable_wire<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        self.immutable
-            .get_or_try_init(py, || immutable_layer_wire(py, &self.row))
+    fn immutable_wire<'py>(
+        &self,
+        py: Python<'py>,
+        program: Option<&LayerProgram>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let output = if program.is_some() {
+            &self.with_effect_ids
+        } else {
+            &self.immutable
+        };
+        output
+            .get_or_try_init(py, || immutable_layer_wire(py, &self.row, program))
             .map(|wire| wire.bind(py).clone())
     }
 }
@@ -199,24 +214,63 @@ fn read_layer_words(value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 type ScopedBaseInput<'py> = (
     Categories<Bound<'py, PyAny>>,
     (Stats, Option<i64>),
-    (Vec<Fragment>, BTreeMap<usize, Vec<usize>>),
+    (Bound<'py, PyAny>, Option<BTreeMap<usize, Vec<usize>>>),
     (Option<String>, String, String, String, Bound<'py, PyAny>),
-    (String, Option<String>, String, String, bool, bool),
+    Bound<'py, PyAny>,
 );
 
 #[cfg(feature = "python")]
-fn decode_scoped_base(input: &Bound<'_, PyAny>) -> PyResult<Base> {
+type Occurrence = (String, Option<String>, String, String, bool, bool);
+
+#[cfg(feature = "python")]
+fn decode_occurrence(value: &Bound<'_, PyAny>) -> PyResult<Occurrence> {
+    let Ok(context) = value.cast_exact::<PyDict>() else {
+        return value.extract();
+    };
+    let py = context.py();
+    let text = |key| -> PyResult<Option<String>> {
+        if let Some(item) = context.get_item(key)?
+            && item.is_truthy()?
+        {
+            let text = match item.cast_exact::<PyString>() {
+                Ok(text) => text.clone(),
+                Err(_) => item.str()?,
+            };
+            return Ok(Some(text.to_str()?.to_owned()));
+        }
+        Ok(None)
+    };
+    let flag = |key| -> PyResult<bool> {
+        match context.get_item(key)? {
+            Some(item) => item.is_truthy(),
+            None => Ok(false),
+        }
+    };
+    Ok((
+        text(intern!(py, "zone"))?.unwrap_or_else(|| "battlefield".into()),
+        text(intern!(py, "owner"))?,
+        text(intern!(py, "controller"))?.unwrap_or_default(),
+        text(intern!(py, "ref"))?.unwrap_or_else(|| "unrepresented".into()),
+        flag(intern!(py, "phased_out"))?,
+        flag(intern!(py, "token"))?,
+    ))
+}
+
+#[cfg(feature = "python")]
+fn decode_scoped_base(input: &Bound<'_, PyAny>) -> PyResult<(Base, bool)> {
     // Existing SDK and diagnostic callers may still supply the named fields.
     let Ok(fields) = input.cast_exact::<PyTuple>() else {
-        return input.extract();
+        return Ok((input.extract()?, false));
     };
     let (
         (card_types, subtypes, supertypes, colors),
         (pt, mana_value),
         (fragments, fragment_removals),
         (controller, name, text, executable_text, abilities),
-        (zone, context_owner, context_controller, reference, phased_out, token),
+        occurrence,
     ): ScopedBaseInput<'_> = fields.extract()?;
+    let (zone, context_owner, context_controller, reference, phased_out, token) =
+        decode_occurrence(&occurrence)?;
     // The old named abilities field accepted sequences. The live adapter uses
     // an exact list, and uncommon representations can return to Python.
     if !(abilities.is_exact_instance_of::<PyList>() || abilities.is_exact_instance_of::<PyTuple>())
@@ -225,7 +279,23 @@ fn decode_scoped_base(input: &Bound<'_, PyAny>) -> PyResult<Base> {
             "Prepared layer abilities require a sequence",
         ));
     }
-    Ok(Base {
+    let positions_only = fragment_removals.is_none();
+    let (fragments, fragment_removals) = if let Some(removals) = fragment_removals {
+        (fragments.extract()?, removals)
+    } else {
+        // No individual fragment participates in this program. The kernel
+        // only needs the original positions, which it can retain or clear.
+        let count = if let Ok(values) = fragments.cast_exact::<PyList>() {
+            values.len()
+        } else {
+            fragments.cast_exact::<PyTuple>()?.len()
+        };
+        (
+            (0..count).map(|index| (String::new(), index)).collect(),
+            BTreeMap::new(),
+        )
+    };
+    let base = Base {
         card_types: read_layer_words(&card_types)?,
         subtypes: read_layer_words(&subtypes)?,
         supertypes: read_layer_words(&supertypes)?,
@@ -245,7 +315,8 @@ fn decode_scoped_base(input: &Bound<'_, PyAny>) -> PyResult<Base> {
         reference,
         phased_out,
         token,
-    })
+    };
+    Ok((base, positions_only))
 }
 
 #[cfg_attr(feature = "python", pyclass(frozen))]
@@ -256,15 +327,15 @@ pub struct LayerProgram {
     legacy: Option<PreparedOrder>,
     absent: Vec<usize>,
     #[cfg(feature = "python")]
+    individual_fragments: bool,
+    #[cfg(feature = "python")]
     recipients: Option<EffectRecipients>,
 }
 
 impl LayerProgram {
     pub fn new(effects: Vec<Effect>, presorted: bool) -> Self {
-        let indexes: Vec<_> = (0..effects.len())
-            .filter(|&i| !effects[i].source_absent)
-            .collect();
-        let rows: Vec<_> = indexes.iter().map(|&i| effects[i].order.clone()).collect();
+        let (indexes, absent): (Vec<_>, Vec<_>) =
+            (0..effects.len()).partition(|&i| !effects[i].source_absent);
         let remap = |(ordered, cycles): PreparedOrder| {
             (
                 ordered.into_iter().map(|i| indexes[i]).collect(),
@@ -278,14 +349,19 @@ impl LayerProgram {
             let ordered = Some((indexes.clone(), Vec::new()));
             (ordered.clone(), ordered)
         } else {
-            (
-                order::order(&rows, false).map(remap),
-                order::order(&rows, true).map(remap),
-            )
+            let rows: Vec<_> = indexes.iter().map(|&i| &effects[i].order).collect();
+            match order::orders(&rows) {
+                Some((current, historical)) => (Some(remap(current)), Some(remap(historical))),
+                None => (None, None),
+            }
         };
-        let absent = (0..effects.len())
-            .filter(|&i| effects[i].source_absent)
-            .collect();
+        #[cfg(feature = "python")]
+        let individual_fragments = effects.iter().any(|effect| {
+            effect
+                .operations
+                .iter()
+                .any(|op| matches!(op.0, ADD_FRAGMENT | REMOVE_FRAGMENT))
+        });
         let identity = NEXT_PROGRAM.fetch_add(1, Ordering::Relaxed);
         Self {
             identity,
@@ -293,6 +369,8 @@ impl LayerProgram {
             sorted,
             legacy,
             absent,
+            #[cfg(feature = "python")]
+            individual_fragments,
             #[cfg(feature = "python")]
             recipients: None,
         }
@@ -324,7 +402,11 @@ pub fn evaluate_layers(
 }
 
 #[cfg(feature = "python")]
-fn immutable_layer_wire(py: Python<'_>, row: &ResultRow) -> PyResult<Py<PyTuple>> {
+fn immutable_layer_wire(
+    py: Python<'_>,
+    row: &ResultRow,
+    program: Option<&LayerProgram>,
+) -> PyResult<Py<PyTuple>> {
     let (
         (types, subtypes, supertypes, colors),
         pt,
@@ -341,13 +423,17 @@ fn immutable_layer_wire(py: Python<'_>, row: &ResultRow) -> PyResult<Py<PyTuple>
         PyTuple::new(py, supertypes)?,
         PyTuple::new(py, colors)?,
     );
+    let effect_values = |positions: &[usize]| match program {
+        Some(program) => PyTuple::new(py, positions.iter().map(|&i| &program.effects[i].order.4)),
+        None => PyTuple::new(py, positions),
+    };
     let cycles = cycles
         .iter()
-        .map(|cycle| PyTuple::new(py, cycle))
+        .map(|cycle| effect_values(cycle))
         .collect::<PyResult<Vec<_>>>()?;
     let application = (
-        PyTuple::new(py, used)?,
-        PyTuple::new(py, skipped)?,
+        effect_values(used)?,
+        effect_values(skipped)?,
         PyTuple::new(py, cycles)?,
     );
     let (name, controller, text, executable, abilities, prohibited, cleared, intrinsic, removed) =
@@ -382,17 +468,18 @@ fn to_cached_wire<'py>(
     py: Python<'py>,
     (result, hit): (Option<Arc<CachedLayerResult>>, bool),
     immutable_output: bool,
+    effect_ids: Option<&LayerProgram>,
 ) -> PyResult<(Option<Bound<'py, PyTuple>>, bool)> {
     let wire = result
         .as_deref()
         .map(|entry| {
-            if !immutable_output {
+            if !immutable_output && effect_ids.is_none() {
                 (&entry.row).into_pyobject(py)
             } else if hit {
-                entry.immutable_wire(py)
+                entry.immutable_wire(py, effect_ids)
             } else {
                 // A one-use Rust result does not retain a Python allocation.
-                immutable_layer_wire(py, &entry.row).map(|wire| wire.into_bound(py))
+                immutable_layer_wire(py, &entry.row, effect_ids).map(|wire| wire.into_bound(py))
             }
         })
         .transpose()?;
@@ -421,22 +508,30 @@ pub fn evaluate_cached_layers<'py>(
             track_temporary,
         ),
         false,
+        None,
     )
 }
 
 #[cfg(feature = "python")]
 #[pyfunction]
-#[pyo3(signature = (base, program, identity, vocab, legacy, track_temporary, *, immutable_output=false))]
+#[pyo3(signature = (base, program, identity, vocab, legacy, track_temporary, *, immutable_output=false, effect_ids=false))]
 pub fn evaluate_scoped_layers<'py>(
     py: Python<'py>,
-    #[pyo3(from_py_with = decode_scoped_base)] base: Base,
+    #[pyo3(from_py_with = decode_scoped_base)] base: (Base, bool),
     program: PyRef<'_, LayerProgram>,
     identity: (&str, &str),
     vocab: PyRef<'_, Vocabulary>,
     legacy: bool,
     track_temporary: bool,
     immutable_output: bool,
+    effect_ids: bool,
 ) -> PyResult<(Option<Bound<'py, PyTuple>>, bool)> {
+    let (base, positions_only) = base;
+    if positions_only && program.individual_fragments {
+        return Err(PyTypeError::new_err(
+            "Fragment operations require prepared fragment descriptors",
+        ));
+    }
     let Some(recipients) = &program.recipients else {
         return Ok((None, false));
     };
@@ -445,6 +540,7 @@ pub fn evaluate_scoped_layers<'py>(
         py,
         cached_mask(base, &program, active, &vocab, legacy, track_temporary),
         immutable_output,
+        effect_ids.then_some(&*program),
     )
 }
 
