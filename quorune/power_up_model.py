@@ -70,10 +70,19 @@ def reduce_power_up_requirements(requirements, reduction):
         raise ValueError('Power-up reductions require ordinary mana components')
     if any(type(value) is not int or value<0 for value in (*requirements.values(),*reduction.values())):
         raise ValueError('Power-up mana amounts must be nonnegative integers')
-    result={key:requirements.get(key,0) for key in MANA_KEYS}
-    generic=reduction.get('GENERIC',0)
-    for key in MANA_KEYS[1:]:
-        amount=reduction.get(key,0);matched=min(result[key],amount)
-        result[key]-=matched;generic+=amount-matched
-    result['GENERIC']=max(0,result['GENERIC']-generic)
+    result = {key: requirements.get(key, 0) for key in MANA_KEYS}
+    apply_ordinary_mana_reduction(result, reduction)
     return FrozenMap(result)
+
+
+def apply_ordinary_mana_reduction(
+    requirements: dict[str, int], reduction: Mapping[str, int],
+) -> None:
+    """Apply admitted mana components to an owned, complete price."""
+    generic = reduction.get('GENERIC', 0)
+    for key in MANA_KEYS[1:]:
+        amount = reduction.get(key, 0)
+        matched = min(requirements[key], amount)
+        requirements[key] -= matched
+        generic += amount - matched
+    requirements['GENERIC'] = max(0, requirements['GENERIC'] - generic)

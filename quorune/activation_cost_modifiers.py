@@ -15,7 +15,9 @@ from .continuous_conditions import (
 from .object_predicate import ObjectQuerySpec, object_query_capabilities
 from .public_characteristic_aggregate_model import PublicCharacteristicAggregateSpec
 from .target_cost_subject import TargetCostSubjectSpec
-from .power_up_model import reduce_power_up_requirements
+from .power_up_model import (
+    MANA_KEYS, apply_ordinary_mana_reduction, reduce_power_up_requirements,
+)
 from .replacement.immutable import FrozenMap, thaw_value
 from .activation_target_values import TargetActivationReduction, TARGET_ACTIVATION_VALUE_CAPABILITY
 
@@ -26,7 +28,6 @@ ACTIVATION_GENERIC_COST_EVENT = 'activation.mana_cost.modify'
 ABILITY_LOCAL_MANA_REDUCTION_CAPABILITY = 'activation.mana_cost.ability_local_public_count'
 ABILITY_LOCAL_PUBLIC_VALUE_CAPABILITY = 'activation.mana_cost.ability_local_public_value'
 OPPONENT_CONTROLLED_ACTIVATION_CAPABILITY = 'activation.mana_cost.opponent_controlled_count'
-MANA_KEYS = ('GENERIC', 'W', 'U', 'B', 'R', 'G', 'C')
 
 
 class ActivationManaCostData(Protocol):
@@ -393,13 +394,18 @@ class ActivationCostPrice:
     requirements: FrozenMap
 
 
-def _reduce_price(requirements, reduction: ActivationManaReduction, snow_payment: int):
+def _reduce_price(
+    requirements, reduction: ActivationManaReduction, snow_payment: int, *, admitted: bool,
+):
     before_generic = requirements['GENERIC']
     other_mana = snow_payment + sum(requirements[key] for key in MANA_KEYS[1:])
-    price = dict(reduce_power_up_requirements(requirements, reduction.mana))
+    if admitted:
+        apply_ordinary_mana_reduction(requirements, reduction.mana)
+    else:
+        requirements = dict(reduce_power_up_requirements(requirements, reduction.mana))
     minimum_generic = max(0, reduction.minimum_mana - other_mana)
-    price['GENERIC'] = max(price['GENERIC'], min(before_generic, minimum_generic))
-    return FrozenMap(price)
+    requirements['GENERIC'] = max(requirements['GENERIC'], min(before_generic, minimum_generic))
+    return requirements if admitted else FrozenMap(requirements)
 
 
 def activation_cost_prices(
@@ -421,22 +427,31 @@ def activation_cost_prices(
         raise ValueError('Activation-cost modifiers must be typed')
     if any(not isinstance(value, ActivationManaReduction) for value in own_reductions):
         raise ValueError('Activation mana reductions must be typed')
-    base = dict(reduce_power_up_requirements(requirements, {}))
-    base['GENERIC'] += sum(max(0, spec.generic_adjustment) for spec in modifiers)
+    base = reduce_power_up_requirements(requirements, {})
+    tax = sum(max(0, spec.generic_adjustment) for spec in modifiers)
+    if tax or type(tax) is not int:
+        base = FrozenMap({**base, 'GENERIC': base['GENERIC'] + tax})
     reductions = tuple(own_reductions) + tuple(
         ActivationManaReduction(FrozenMap({'GENERIC': -spec.generic_adjustment}), spec.minimum_mana)
         for spec in modifiers if spec.generic_adjustment < 0)
+    if not reductions:
+        return (ActivationCostPrice('minimum_first', base),)
+
     minimum = tuple(value for value in reductions if value.minimum_mana)
     unrestricted = tuple(value for value in reductions if not value.minimum_mana)
+    # Custom mappings or subclasses can expose different values on later reads.
+    admitted = (type(requirements) in (dict, FrozenMap) and type(tax) is int
+                and all(type(value) is ActivationManaReduction for value in reductions))
+    orders = [('minimum_first', minimum + unrestricted)]
+    if minimum and unrestricted or not admitted:
+        orders.append(('unrestricted_first', unrestricted + minimum))
     result = []
-    seen = set()
-    for name, ordered in (('minimum_first', (*minimum, *unrestricted)),
-            ('unrestricted_first', (*unrestricted, *minimum))):
-        price = FrozenMap(base)
+    for name, ordered in orders:
+        price = dict(base) if admitted else base
         for reduction in ordered:
-            price = _reduce_price(price, reduction, snow_payment)
-        identity = tuple(price[key] for key in MANA_KEYS)
-        if identity not in seen:
+            price = _reduce_price(price, reduction, snow_payment, admitted=admitted)
+        if admitted:
+            price = FrozenMap(price)
+        if not result or price != result[0].requirements:
             result.append(ActivationCostPrice(name, price))
-            seen.add(identity)
     return tuple(result)

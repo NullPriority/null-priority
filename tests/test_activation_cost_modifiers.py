@@ -1,6 +1,7 @@
 """Independent CR118.7a/601.2f ordered cost examples and finite price property."""
 from __future__ import annotations
 
+from collections import UserDict
 from dataclasses import replace
 import itertools
 import json
@@ -257,6 +258,35 @@ class ActivationCostModifierModelTests(unittest.TestCase):
         self.assertEqual({(0, 0), (1, 0)},
             {(p.requirements['GENERIC'], p.requirements['R']) for p in prices})
         with self.assertRaises(ValueError): ActivationManaReduction(FrozenMap({'R': 1}), 1)
+
+    def test_ordinary_reduction_keeps_large_integer_spillover_and_mapping_validation(self):
+        amount = 2**90
+        base = {'GENERIC': amount + 9, 'R': 2, 'C': 1}
+        reduction = ActivationManaReduction(UserDict({'R': amount + 2, 'U': 1}))
+        for requirements in (base, FrozenMap(base), UserDict(base)):
+            price, = activation_cost_prices(requirements, (), own_reductions=(reduction,))
+            self.assertEqual('minimum_first', price.order)
+            self.assertEqual({'GENERIC': 8, 'W': 0, 'U': 0, 'B': 0, 'R': 0, 'G': 0, 'C': 1},
+                dict(price.requirements))
+        with self.assertRaisesRegex(ValueError, 'ordinary mana components'):
+            activation_cost_prices(UserDict({'S': 1}), ())
+        with self.assertRaisesRegex(ValueError, 'nonnegative integers'):
+            activation_cost_prices(UserDict({'R': True}), ())
+
+    def test_custom_reduction_reads_remain_independent_for_both_order_probes(self):
+        class CustomReduction(ActivationManaReduction):
+            def __getattribute__(self, name):
+                if name == 'mana' and hasattr(self, 'reads'):
+                    self.reads.append(name)
+                    return UserDict({'GENERIC': len(self.reads)})
+                return super().__getattribute__(name)
+
+        reduction = CustomReduction(FrozenMap())
+        object.__setattr__(reduction, 'reads', [])
+        prices = activation_cost_prices({'GENERIC': 3}, (), own_reductions=(reduction,))
+        self.assertEqual(['mana', 'mana'], reduction.reads)
+        self.assertEqual([('minimum_first', 2), ('unrestricted_first', 1)],
+            [(price.order, price.requirements['GENERIC']) for price in prices])
 
     def test_every_bounded_reduction_permutation_has_a_represented_legal_price(self):
         # Independent rule fold: each effect sees the then-current mana vector;
