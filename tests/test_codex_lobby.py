@@ -21,6 +21,7 @@ from quorune.carddb import CardDatabase
 from quorune.record import replay_record
 from server import ServerSettings, create_app
 from server.codex_lobby import CodexLobbySettings
+from server.codex_pilot_provider import PILOT_INSTRUCTIONS
 
 
 _DECK = "Commander:\n1 Yargle and Multani\n\nDeck:\n99 Swamp"
@@ -497,8 +498,13 @@ class CodexLobbyTests(TestCase):
         self.assertEqual(2, len(calls))
         self.assertEqual([None, None], [call["thread_id"] for call in calls])
         for call in calls:
+            self.assertIn(PILOT_INSTRUCTIONS, call["prompt"])
+            self.assertNotIn("warm_prompt", call)
             prompt = json.loads(call["prompt"].splitlines()[-1])
             self.assertEqual("C", prompt["seat"])
+            self.assertEqual(_PROFILE, prompt["advisory_profile"])
+            self.assertIn("players", prompt["game"])
+            self.assertTrue(prompt["offers"])
             self.assertNotIn("capability", prompt)
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual((new_id, 1), db.execute(

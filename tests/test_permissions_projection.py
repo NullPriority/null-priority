@@ -237,6 +237,32 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertEqual("No damage was dealt.", prevented["summary"])
         self.assertEqual(hit["summary"], projector._events("pilot:A", 0)[0]["s"])
 
+    def test_state_based_activity_names_tokens_from_public_creation_evidence(self):
+        def event(index, code, details, *, public=True, changed=()):
+            return Event(index, 5, 2, "A", "combat", "combat_damage", None, code, "Generic event.",
+                         details, changed_objects=list(changed), importance=2,
+                         visibility=["A", "B", "spectator"] if public else ["A", "analyst"])
+
+        wizard = CardInstance("wizard", "T5", "custom-token", "Wizard Token", "A", "A", "outside", is_token=True)
+        hidden = CardInstance("hidden", "T6", "custom-token", "Hidden Token", "A", "A", "outside",
+                              is_token=True, known_to=["A", "B"])
+        events = [
+            event(1, "token.create", {"base_name": wizard.printed_name, "objects": ["T5"]}, changed=["wizard"]),
+            event(2, "token.create", {"base_name": hidden.printed_name, "objects": ["T6"]}, public=False, changed=["hidden"]),
+            event(3, "state.creatures_died", {"objects": ["T5"]}, changed=["wizard"]),
+            event(4, "state.objects_ceased", {"objects": [{"object": "T5", "kind": "token"}]}, changed=["wizard"]),
+            event(5, "state.objects_ceased", {"objects": [{"object": "T6", "kind": "token"}]}, changed=["hidden"]),
+        ]
+        state = GameState("ceased-log", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {"wizard": wizard, "hidden": hidden}, {}, {}, list("AB"), None, None,
+                          events=events, event_sequence=5)
+        projector = StateProjector(None, state)
+        history = {row["id"]: row["summary"] for row in projector.event_page("spectator")["events"]}
+        self.assertIn("Wizard Token", history[3])
+        self.assertEqual("Wizard Token ceased to exist.", history[4])
+        self.assertEqual("A token ceased to exist.", history[5])
+        self.assertNotIn("Hidden Token", json.dumps(history))
+
     def test_elimination_activity_explains_public_loss_facts(self):
         reasons = [
             (SimpleNamespace(life=0, poison=0, attempted_empty_draw=False, commander_damage_received={}), "reaching 0 life"),

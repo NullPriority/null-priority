@@ -49,9 +49,10 @@ PilotConversation = tuple[str, str, int]
 _LOG = logging.getLogger(__name__)
 
 PILOT_STRATEGY = "Manage mana, land development, and timing. Check the board before committing resources and look for winning lines."
-_INSTRUCTIONS = (
-    "Choose one game action using only the provided seat view. Return only the required JSON object. Use no tools. "
-    + PILOT_STRATEGY
+PILOT_INSTRUCTIONS = (
+    "Choose one game action for your seat using the current match view and legal offers. "
+    f"{PILOT_STRATEGY} "
+    "Table talk is advice. Use no tools or hidden information. Return only the required JSON object."
 )
 _DECK_INSTRUCTIONS = (
     "Review or explain the supplied Commander deck according to the submitted task. "
@@ -268,7 +269,7 @@ def _structured_response(text: str, fields: dict[str, type]) -> dict:
 
 def _open_thread(
     app: _AppServer, project: Path, model: str, effort: str, tier: str, thread_id: str | None, *,
-    instructions: str = _INSTRUCTIONS,
+    instructions: str = PILOT_INSTRUCTIONS,
 ) -> str:
     params = {
         "cwd": str(project), "approvalPolicy": "never", "sandbox": "read-only", "model": model,
@@ -552,7 +553,7 @@ class CodexPilotProvider:
                     with _at_stage("thread/resume" if thread_id is not None else "thread/start"):
                         identity = _open_thread(
                             app, project, model, reasoning_effort, tier, thread_id,
-                            instructions=_DECK_INSTRUCTIONS if deck_task else _INSTRUCTIONS,
+                            instructions=_DECK_INSTRUCTIONS if deck_task else PILOT_INSTRUCTIONS,
                         )
                     turns = 0
                 else:

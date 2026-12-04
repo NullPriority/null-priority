@@ -1199,6 +1199,8 @@ class StateProjector:
             if event.details.get("choice") == "command":
                 return f"{card} moved from {zone} to the command zone."
             return f"{card} stayed in {zone}."
+        if event.code == "state.objects_ceased":
+            return self._target_activity.ceased_summary(event, self._cast_target_label)
         if event.code in {"zone.move", "permanent.destroyed", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
             return self._zone_event_summary(event)
         if event.code == "combat.attack":
@@ -1214,7 +1216,7 @@ class StateProjector:
     def _zone_event_summary(self, event: Event) -> str:
         details = event.details
         ref = details.get("object")
-        name = self._cast_target_label(ref) if isinstance(ref, str) else "A card"
+        name = self._target_activity.label(event, ref, self._cast_target_label) if isinstance(ref, str) else "A card"
         zone_names = {"battlefield": "the battlefield", "graveyard": "the graveyard",
                       "library": "the library", "hand": "its owner's hand", "exile": "exile",
                       "command": "the command zone", "stack": "the stack"}
@@ -1259,7 +1261,7 @@ class StateProjector:
             cost = f" to cast {spell}" if spell != "an object" else " as a casting cost"
             return f"Sacrificed {name}{cost}."
         refs = [value for value in details.get("objects") or () if isinstance(value, str)]
-        names = [self._cast_target_label(value) for value in refs[:4]]
+        names = [self._target_activity.label(event, value, self._cast_target_label) for value in refs[:4]]
         if len(refs) > len(names):
             names.append(f"{len(refs) - len(names)} more permanents")
         if not names:
@@ -1413,7 +1415,8 @@ class StateProjector:
 
     def _refresh_target_activity(self) -> None:
         self._target_activity.refresh(
-            self.state.events, self.activity_decisions(), is_public=lambda event: self._event_visible(event, "spectator"),
+            self.state.events, self.activity_decisions(), self.state.cards,
+            is_public=lambda event: self._event_visible(event, "spectator"),
         )
 
     def _events(self, principal: str, after: int) -> list[dict[str, Any]]:

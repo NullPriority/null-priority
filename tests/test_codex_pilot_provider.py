@@ -89,6 +89,7 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertEqual(({"action_index": 0, "choices_json": "{}"}, _THREAD), self.choose())
         self.assertEqual("thread/start", app.calls[-2][0])
         self.assertFalse(app.calls[-2][1]["ephemeral"])
+        self.assertEqual(owner.PILOT_INSTRUCTIONS, app.calls[-2][1]["baseInstructions"])
         self.assertEqual("default", app.calls[-2][1]["serviceTier"])
         self.assertEqual("default", app.calls[-1][1]["serviceTier"])
         self.assertEqual(("high", "test-model", _SCHEMA), tuple(app.calls[-1][1][key] for key in
@@ -97,6 +98,7 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertEqual("thread/resume", app.calls[-2][0])
         self.assertEqual(_THREAD, app.calls[-2][1]["threadId"])
         self.assertIs(True, app.calls[-2][1]["excludeTurns"])
+        self.assertEqual(owner.PILOT_INSTRUCTIONS, app.calls[-2][1]["baseInstructions"])
         self.assertEqual("ultrafast", app.calls[-2][1]["serviceTier"])
         self.assertEqual("ultrafast", app.calls[-1][1]["serviceTier"])
         self.assertEqual("low", app.calls[-1][1]["effort"])

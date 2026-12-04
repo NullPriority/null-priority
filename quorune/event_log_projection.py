@@ -310,7 +310,7 @@ class TargetActivity:
         self._names: dict[str, list[tuple[int, str]]] = {}
         self._choices: dict[str, tuple[str, str, tuple[str, ...]]] = {}
 
-    def refresh(self, events: Sequence[Event], decisions: Sequence[Mapping],
+    def refresh(self, events: Sequence[Event], decisions: Sequence[Mapping], cards: Mapping[str, CardInstance],
                 *, is_public: Callable[[Event], bool]) -> None:
         if (events is not self._events or len(events) < self._event_count
                 or self._event_count and events[self._event_count - 1] is not self._last_event):
@@ -318,9 +318,8 @@ class TargetActivity:
             self._stacks.clear()
             self._names.clear()
         for event in events[self._event_count:]:
-            if event.code in _STACK_TARGET_EVENT_CODES or event.code == "zone.move":
-                if is_public(event):
-                    self._index_event(event)
+            if (event.code in _STACK_TARGET_EVENT_CODES or event.code in {"zone.move", "token.create"}) and is_public(event):
+                self._index_event(event, cards)
         self._events, self._event_count = events, len(events)
         self._last_event = events[-1] if events else None
         if (decisions is not self._decisions or len(decisions) < self._decision_count
@@ -332,8 +331,17 @@ class TargetActivity:
         self._decisions, self._decision_count = decisions, len(decisions)
         self._last_decision = decisions[-1] if decisions else None
 
-    def _index_event(self, event: Event) -> None:
+    def _index_event(self, event: Event, cards: Mapping[str, CardInstance]) -> None:
         details = event.details
+        if event.code == "token.create":
+            refs = _strings(details.get("objects"))
+            name = details.get("base_name")
+            for object_id in event.changed_objects:
+                card = cards.get(object_id)
+                if (card and card.is_token and not card.face_down and card.ref in refs
+                        and isinstance(name, str) and card.printed_name == name):
+                    self._names.setdefault(card.ref, []).append((event.event_id, name))
+            return
         if event.code == "zone.move":
             ref = details.get("object")
             if isinstance(ref, str) and (name := journaled_move_name(event, ref)):
@@ -402,19 +410,30 @@ class TargetActivity:
                 summary += f" targeting {names}"
         return summary + "."
 
+    def label(self, event: Event, ref: str, label_for: Callable[[str], str]) -> str:
+        current = label_for(ref)
+        if current != "an object":
+            return current
+        stack = self._stacks.get(ref)
+        if stack and stack[0].event_id <= event.event_id:
+            return stack[1]
+        return next((name for number, name in reversed(self._names.get(ref, ()))
+                     if number <= event.event_id), current)
+
     def labels(self, event: Event, refs: Sequence[str], label_for: Callable[[str], str]) -> str:
-        labels = []
-        for ref in refs:
-            current = label_for(ref)
-            if current == "an object":
-                stack = self._stacks.get(ref)
-                if stack and stack[0].event_id <= event.event_id:
-                    current = stack[1]
-                else:
-                    current = next((name for number, name in reversed(self._names.get(ref, ()))
-                                    if number <= event.event_id), current)
-            labels.append(current)
-        return ", ".join(labels)
+        return ", ".join(self.label(event, ref, label_for) for ref in refs)
+
+    def ceased_summary(self, event: Event, label_for: Callable[[str], str]) -> str:
+        names = []
+        for row in event.details.get("objects") or ():
+            ref = row.get("object") if isinstance(row, Mapping) else None
+            if isinstance(ref, str):
+                name = self.label(event, ref, label_for)
+                names.append(name if name != "an object" else "a token" if row.get("kind") == "token" else "a copy")
+        if not names:
+            return event.summary
+        text = " and ".join(names) if len(names) == 2 else ", ".join(names)
+        return text[0].upper() + text[1:] + " ceased to exist."
 
 
 def public_activity_target_label(state: GameState, ref: str, public_source: Callable[[str], CardInstance | None]) -> str:

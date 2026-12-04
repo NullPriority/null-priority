@@ -19,7 +19,7 @@ from quorune.runtime import GameActor
 from quorune.service import GameService
 from scripts.build_test_database import build_fixture_database
 from server.app import ProjectionHub
-from server.codex_pilot_provider import PILOT_STRATEGY, CodexPilotProviderError
+from server.codex_pilot_provider import PILOT_INSTRUCTIONS, CodexPilotProviderError
 from server.codex_seat_runner import _PilotFrame, _decision_prompt, _full_decision_frame, _idle_main_phase_pass, _read_decision, run_codex_seats
 
 
@@ -198,7 +198,7 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         inputs = {"thread_id": "thread-A", "generation": 5, "revision": 12, "full_prompt": json.dumps(current)}
         prompt = baseline.warm_prompt(current, **inputs)
         self.assertIsNotNone(prompt)
-        self.assertIn(PILOT_STRATEGY, prompt.split("\n", 1)[0])
+        self.assertIn(PILOT_INSTRUCTIONS, prompt.split("\n", 1)[0])
         self.assertLess(len(prompt), len(inputs["full_prompt"]))
         payload = json.loads(prompt.split("\n", 1)[1])
         fields = ("game", "events", "public_activity", "definitions")
