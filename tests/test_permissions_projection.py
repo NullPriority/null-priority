@@ -297,8 +297,8 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertEqual(hit["summary"], projector._events("pilot:A", 0)[0]["s"])
 
     def test_state_based_activity_names_tokens_from_public_creation_evidence(self):
-        def event(index, code, details, *, public=True, changed=()):
-            return Event(index, 5, 2, "A", "combat", "combat_damage", None, code, "Generic event.",
+        def event(index, code, details, *, public=True, changed=(), summary="Generic event.", actor=None):
+            return Event(index, 5, 2, "A", "combat", "combat_damage", actor, code, summary,
                          details, changed_objects=list(changed), importance=2,
                          visibility=["A", "B", "spectator"] if public else ["A", "analyst"])
 
@@ -308,18 +308,23 @@ class ProjectionCollectionTests(unittest.TestCase):
         events = [
             event(1, "token.create", {"base_name": wizard.printed_name, "objects": ["T5"]}, changed=["wizard"]),
             event(2, "token.create", {"base_name": hidden.printed_name, "objects": ["T6"]}, public=False, changed=["hidden"]),
-            event(3, "state.creatures_died", {"objects": ["T5"]}, changed=["wizard"]),
-            event(4, "state.objects_ceased", {"objects": [{"object": "T5", "kind": "token"}]}, changed=["wizard"]),
-            event(5, "state.objects_ceased", {"objects": [{"object": "T6", "kind": "token"}]}, changed=["hidden"]),
+            event(3, "permanent.characteristics", {"objects": ["T5"]}, changed=["wizard"],
+                  summary="Fixed characteristics changed until your next turn.", actor="A"),
+            event(4, "state.creatures_died", {"objects": ["T5"], "put_in_graveyard": ["T5"]}, changed=["wizard"]),
+            event(5, "state.objects_ceased", {"objects": [{"object": "T5", "kind": "token", "zone": "graveyard"}]}, changed=["wizard"]),
+            event(6, "state.creatures_died", {"objects": ["T6"], "put_in_graveyard": ["T6"]}, changed=["hidden"]),
+            event(7, "state.objects_ceased", {"objects": [{"object": "T6", "kind": "token", "zone": "exile"}]}, changed=["hidden"]),
         ]
         state = GameState("ceased-log", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
                           {"wizard": wizard, "hidden": hidden}, {}, {}, list("AB"), None, None,
-                          events=events, event_sequence=5)
+                          events=events, event_sequence=7)
         projector = StateProjector(None, state)
         history = {row["id"]: row["summary"] for row in projector.event_page("spectator")["events"]}
-        self.assertIn("Wizard Token", history[3])
-        self.assertEqual("Wizard Token ceased to exist.", history[4])
-        self.assertEqual("A token ceased to exist.", history[5])
+        self.assertEqual("Wizard Token changed characteristics until Seat A's next turn.", history[3])
+        self.assertEqual("Wizard Token went to the graveyard as a state-based action.", history[4])
+        self.assertEqual("Wizard Token ceased to exist.", history[5])
+        self.assertEqual("State-based actions applied to an object.", history[6])
+        self.assertEqual("A token ceased to exist.", history[7])
         self.assertNotIn("Hidden Token", json.dumps(history))
 
     def test_elimination_activity_explains_public_loss_facts(self):

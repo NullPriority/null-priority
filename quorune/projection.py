@@ -1207,6 +1207,14 @@ class StateProjector:
             return f"{card} stayed in {zone}."
         if event.code == "state.objects_ceased":
             return self._target_activity.ceased_summary(event, self._cast_target_label)
+        if event.code == "permanent.characteristics" and event.summary.startswith("Fixed characteristics changed "):
+            refs = [ref for ref in (event.details.get("objects") or ())[:4] if isinstance(ref, str)]
+            names = self._target_activity.labels(event, refs, self._cast_target_label)
+            if names and names != "an object":
+                duration = event.summary.removeprefix("Fixed characteristics changed ")
+                if duration == "until your next turn." and event.actor in self.state.players:
+                    duration = f"until Seat {event.actor}'s next turn."
+                return f"{names[:1].upper()}{names[1:]} changed characteristics {duration}"
         if event.code in {"zone.move", "permanent.destroyed", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
             return self._zone_event_summary(event)
         if event.code == "combat.attack":
@@ -1276,6 +1284,14 @@ class StateProjector:
             source = self._event_effect_source(event)
             reason = f" while {source} resolved" if source else ""
             return f"Sacrificed {', '.join(names)}{reason}."
+        if len(refs) == 1 and refs[0] in (details.get("put_in_graveyard") or ()):
+            for next_event in self._subsequent_public_events(event):
+                if next_event.code == "state.objects_ceased" and any(
+                    isinstance(row, Mapping) and row.get("object") == refs[0] and row.get("zone") == "graveyard"
+                    for row in next_event.details.get("objects") or ()
+                ):
+                    subject = names[0] if names[0] != "an object" else "A token or copy"
+                    return f"{subject} went to the graveyard as a state-based action."
         # This aggregate historically reports proposed ordinary moves. Use
         # the per-object destruction event for the cause and actual destination.
         return f"State-based actions applied to {', '.join(names)}."
