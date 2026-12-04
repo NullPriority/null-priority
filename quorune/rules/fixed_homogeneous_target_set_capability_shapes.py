@@ -396,6 +396,24 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
         if not owned:raise ValueError('Any-number target result or schema is malformed')
         return owned
     parameterized = isinstance(schema, Mapping) and "count_parameter" in schema
+    if parameterized:
+        from ..linked_exile_return_model import LINKED_EXILE_RETURN_OPERATION
+
+        if any(effect.get("op") == LINKED_EXILE_RETURN_OPERATION for effect in program.effects):
+            from ..replacement.immutable import thaw_value
+            from .linked_exile_return_shapes import (
+                announced_artifact_creature_return_target_schema, linked_exile_return_node_capabilities,
+            )
+
+            owned = linked_exile_return_node_capabilities(
+                effects=program.effects, target_schema=schema, mechanic_ids=program.coverage,
+            )
+            if (not owned or thaw_value(schema) != announced_artifact_creature_return_target_schema()
+                    or (program.event, program.active_zone) != ("resolve", "stack")
+                    or not program.ability_id.startswith("spell:") or program.cost_schema is not None
+                    or program.event_condition is not None or program.handlers):
+                raise ValueError("Announced linked exile requires its exact ordinary spell and paired return")
+            return owned
     from ..phasing_model import PHASE_OUT_OPERATION
     from .target_characteristic_sets import OPERATION
     effects = tuple(effect for effect in program.effects if effect.get("op") in {*_OPERATION_CAPABILITIES, OPERATION, PHASE_OUT_OPERATION}

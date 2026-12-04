@@ -51,6 +51,7 @@ class LinkedExileReturnCompilerTests(unittest.TestCase):
     def test_exact_announced_union_requires_paid_x_and_a_closed_linked_pair(self):
         from dataclasses import replace
 
+        from quorune.rules.fixed_homogeneous_target_set_capability_shapes import announced_target_runtime_dependencies
         from quorune.target_cardinality import ANNOUNCED_TARGET_SET_CAPABILITY
 
         registry = load_default_capability_registry()
@@ -62,6 +63,17 @@ class LinkedExileReturnCompilerTests(unittest.TestCase):
         self.assertEqual("exact", node.target_schema["count_parameter"]["selection"])
         self.assertIn(ANNOUNCED_TARGET_SET_CAPABILITY, node.capability_dependencies)
         self.assertIn("target.revalidate_resolution", node.capability_dependencies)
+        program = {
+            "effects": node.effects, "target_schema": node.target_schema, "coverage": node.mechanics,
+            "event": "resolve", "active_zone": "stack", "ability_id": "spell:front",
+            "cost_schema": None, "event_condition": None, "handlers": (),
+        }
+        runtime_required = announced_target_runtime_dependencies(SimpleNamespace(**program))
+        self.assertIn(ANNOUNCED_TARGET_SET_CAPABILITY, runtime_required)
+        self.assertTrue(set(runtime_required) <= set(node.capability_dependencies))
+        for altered in ({"event": "activate", "active_zone": "battlefield"}, {"effects": node.effects[:1]}):
+            with self.subTest(program=altered), self.assertRaises(ValueError):
+                announced_target_runtime_dependencies(SimpleNamespace(**{**program, **altered}))
         for altered in (
             {**node.target_schema, "types_any": ["creature"]},
             {**node.target_schema, "controller_relation": "you"},
