@@ -20,7 +20,7 @@ from quorune.service import GameService
 from scripts.build_test_database import build_fixture_database
 from server.app import ProjectionHub
 from server.codex_pilot_provider import CodexPilotProviderError
-from server.codex_seat_runner import _PilotFrame, _decision_prompt, _read_decision, run_codex_seats
+from server.codex_seat_runner import _PilotFrame, _decision_prompt, _idle_main_phase_pass, _read_decision, run_codex_seats
 
 
 def _profile(label: str = "advisory", limit: int = 4):
@@ -116,6 +116,26 @@ class _Actor:
 
 
 class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    def test_own_empty_main_does_not_float_mana_without_a_play(self):
+        tap = {"id": "mana", "action": "activate", "mana_ability": True, "cost_summary": {"tap": 1}}
+        actions = [{"id": "pass", "action": "pass"}, tap, {"id": "undo", "action": "undo_mana"}]
+        base = {"principal": "pilot:A", "view_revision": 2, "decision": {
+            "id": "d", "cap": "c", "kind": "priority", "actor": "A", "ctx": {},
+            "allow": ["pass", "activate", "undo_mana", "cast", "play_land"],
+        }}
+        main = {"turn": {"phase": "precombat_main", "active": "A"}, "stack": []}
+        for state, offers, expected in (
+            (main, actions, "pass"),
+            (main, actions + [{"id": "cast", "action": "cast"}], None),
+            (main, actions + [{"id": "land", "action": "play_land"}], None),
+            (main, actions + [{**tap, "id": "pay", "cost_summary": {"tap": 1, "mana": 1}}], None),
+            ({**main, "stack": [{"id": "s"}]}, actions, None),
+            ({**main, "turn": {"phase": "precombat_main", "active": "B"}}, actions, None),
+        ):
+            with self.subTest(state=state, offers=len(offers), expected=expected):
+                packet = {**base, "decision": {**base["decision"], "legal_actions": offers}, "state": state}
+                self.assertEqual(expected, _idle_main_phase_pass(_read_decision(packet, "A"), packet, "A"))
+
     def setUp(self):
         self.hub = ProjectionHub()
         self.actor = _Actor(self.hub)

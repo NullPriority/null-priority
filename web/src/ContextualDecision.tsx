@@ -97,6 +97,8 @@ function StandardDecision({
   const isCombat = isAttack || decision.kind === "combat.blockers";
   const field = form.fields[0];
   const operation = decision.ctx.operation;
+  const inspectedCards = operation === "inspect_target_library" ? asList(decision.ctx.objects) : [];
+  const visibleInspectedCards = inspectedCards.length ? projectedChoiceCards(view) : undefined;
   const isOptional = (operation === "offer_optional_effect" || operation === "offer_draw")
     && field?.name === "choice" && Array.isArray(field.options) && field.options.length > 0;
   const exactBoolean = asList(field?.legal_values).filter((value): value is boolean => typeof value === "boolean");
@@ -198,6 +200,14 @@ function StandardDecision({
       <CardTile value={land} view={view} compact showPrintedCost={false} />
     </div>}
     {!minimized && !checkingLandEntry && !isOptional && !binary && <div className="contextual-fields">
+      {inspectedCards.length > 0 && <div className="inspected-library-cards" role="group" aria-label="Privately viewed library cards">
+        {inspectedCards.map((object) => {
+          const ref = String(asRecord(object).id ?? "");
+          const card = visibleInspectedCards?.get(ref);
+          return card ? <CardTile key={ref} value={card} view={view} highResolution showPrintedCost={false} />
+            : <strong key={ref}>{String(asRecord(object).name ?? "")}</strong>;
+        })}
+      </div>}
       <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
         onInspect={onInspect} onEndInspection={onEndInspection} />
     </div>}

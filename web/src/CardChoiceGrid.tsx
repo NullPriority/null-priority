@@ -130,7 +130,7 @@ export function CardChoiceGrid({
                 }}>
                 {designation && <small>{designation}</small>}
                 {card
-                  ? <CardTile value={card} view={view} table showPrintedCost={!search} />
+                  ? <CardTile value={card} view={view} table highResolution={search} showPrintedCost={!search} />
                   : <strong>{name}</strong>}
                 {copy && <small>{copy}</small>}
                 {printing && <small>{printing}</small>}

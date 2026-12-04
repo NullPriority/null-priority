@@ -185,6 +185,9 @@ def _look(event: Event, state: GameState, player: str) -> CardEventPresentation:
         location = "their library" if viewer == player else f"Seat {player}’s library"
         text = f"{subject} looked privately at {prefix} of {location}"
     cause, _ = _effect_phrase(state, event.details.get("source_event"))
+    names = ", ".join(card.name for card in _revealed_cards(state, event)) if event.code == "library.look" else ""
+    if names and viewer in state.players:
+        return CardEventPresentation(event.code, viewer, f"{text}{cause}. Only {subject} saw: {names}.")
     return CardEventPresentation(event.code, viewer, text + cause + ".")
 
 

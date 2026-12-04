@@ -57,7 +57,9 @@ a string containing one compact JSON object. Use {} when there are no fields.
 Use choice/form metadata for exact field names, option values and card references.
 For modal targets submit modes and targets grouped by target-group ID. For lists,
 use the offered references, not the display objects. Include required choices.
-For priority pass, leave future pass/yield settings omitted.
+For priority pass, leave future pass/yield settings omitted. Prefer paying when
+committing a spell or ability. Float mana only for a concrete play in the current
+step or phase, such as saving it from a source that is about to leave.
 If retry is present, use its feedback to correct the answer for these offers.
 Return only the required structured response.
 """
@@ -427,6 +429,30 @@ def _forced_action(decision: _Decision) -> str | None:
     if (plain is not None and action["id"] == action["action"] == plain
             and not delegated_choice_fields(action, decision_kind=decision.kind, context=decision.context)):
         return action["id"]
+    return None
+
+
+def _idle_main_phase_pass(decision: _Decision, packet: Mapping[str, Any], seat: str) -> str | None:
+    state = packet.get("state")
+    if decision.kind != "priority" or not isinstance(state, Mapping) or state.get("stack") != []:
+        return None
+    turn = state.get("turn")
+    if (not isinstance(turn, Mapping) or turn.get("active") != seat
+            or turn.get("phase") not in {"precombat_main", "postcombat_main"}):
+        return None
+    pass_offer = next((offer for offer in decision.actions if offer["id"] == offer["action"] == "pass"), None)
+    if not pass_offer:
+        return None
+    pass_fields = delegated_choice_fields(pass_offer, decision_kind=decision.kind, context=decision.context)
+    if not pass_fields <= {"yield", "pass_turn_sequence", "ignored_activation_ids"}:
+        return None
+    actions = [offer for offer in decision.actions if offer["action"] not in {"pass", "concede", "undo_mana"}]
+    # Auto-payment already presents reachable spells and paid abilities in the menu.
+    # With only ordinary mana taps available, spare the AI a decision that can only float mana.
+    if actions and all(offer["action"] == "activate" and offer.get("mana_ability") is True
+                       and offer.get("cost_summary") == {"tap": 1}
+                       for offer in actions):
+        return pass_offer["id"]
     return None
 
 
@@ -871,7 +897,7 @@ async def run_codex_seats(
                 is_current = partial(_is_current, actor, hub, version, principal, decision)
             retries.select((seat, decision.revision, decision.decision_id))
             _remember_definitions(packet, known)
-            action_id = _forced_action(decision)
+            action_id = _forced_action(decision) or _idle_main_phase_pass(decision, packet, seat)
             choices: dict[str, Any] = {}
             binding = None
             provider_timing = None

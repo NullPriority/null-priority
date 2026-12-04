@@ -212,7 +212,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     gameId, view, active: !isSpectator && lifecycle?.status === "active", online: connection === "LIVE",
     preferences: accountTable.ready ? tablePreferences : { ...tablePreferences, autoPass: false },
     busy: busyDeciding || !accountTable.ready || loopPending || Boolean(loopPlayback),
-    shortcutHold: detectedLoopHold, observer: loopObserver, act,
+    shortcutHold: detectedLoopHold, observer: loopObserver, act, lastMove,
   });
   useEffect(() => {
     if (!rewindTimeline) return;
@@ -1430,7 +1430,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       {!isSpectator && lifecycle?.status === "active" && <PriorityControls priority={priorityAutomation}
         preferences={tablePreferences} activations={optionalActivations} onToggleStop={togglePriorityStop}
         onChange={setTablePreference} loopControls={<LoopControls controller={loop} />} opponentSeats={opponents.map(([seat]) => seat)} />}
-      <ZonePiles localDock seat={ownSeat} player={boardPlayer(ownSeat, ownPlayer)} hidden={false} selection={publicSelection}
+      <ZonePiles localDock seat={ownSeat} player={boardPlayer(ownSeat, ownPlayer)} view={view} hidden={false} selection={publicSelection}
         highlightedTargets={choiceRef ? [...stackTargets, choiceRef] : stackTargets} onOpen={(seat, zone) => setZoneBrowser({ seat, zone })}
         yourDeck={view.principal.startsWith("pilot:") && connection !== "STOPPED" && (!lifecycle || lifecycle.seat === ownSeat)
           ? <SubmittedDeckViewer key={`${gameId}:${guest.guest_id}:${view.principal}`} gameId={gameId} view={view} seat={ownSeat} /> : undefined} />
@@ -1524,7 +1524,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
               {choiceMinimized ? <button type="button" onClick={() => setMinimizedChoice(null)}>Show choice</button>
                 : view.decision.kind === "priority" ? <PriorityActionMenu actions={displayActions} window={actionWindow}
                   disabled={actionDisabled} manualMana={manualMana} showMana={manaActions.length > 0}
-                  onToggleMana={() => setTablePreference("autoMana", manualMana)} onChoose={chooseAction} />
+                  onToggleMana={() => setTablePreference("autoMana", manualMana)} onChoose={chooseAction}
+                  onFirstMain={priorityAutomation.canAdvanceAtPriority ? priorityAutomation.advanceToFirstMain : undefined} />
                 : <div className="action-tools">
                 {manaActions.length > 0 && (
                   <button

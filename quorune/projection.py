@@ -882,6 +882,9 @@ class StateProjector:
                 row.update(public_target_allocation_shares(item))
                 if not stack and (scope := self._source_priority_yield(item, principal)) is not None:
                     row["source_priority_yield"] = scope
+                if (principal == f"pilot:{item.controller}" and item.kind == "activated_ability"
+                        and item.context.get("builtin") == "fetch_land" and not item.targets):
+                    row["fetch_search"] = True
             if card is not None:
                 row.update(
                     {

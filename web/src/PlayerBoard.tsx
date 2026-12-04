@@ -394,7 +394,7 @@ export function PlayerBoard({
         </div> : <em>{mine && dropEnabled ? "Drop a playable card here" : "Empty battlefield"}</em>}
       </div>
       <footer className="zone-summary">
-        {!mine && onOpenZone && <ZonePiles seat={seat} player={player} hidden={hidden} selection={selection}
+        {!mine && onOpenZone && <ZonePiles seat={seat} player={player} view={view} hidden={hidden} selection={selection}
           highlightedTargets={highlightedTargets} onOpen={onOpenZone} />}
         {(mine || (active && landPlays > 0)) && <span>Land plays left <strong>{landPlays}</strong></span>}
         {!mine && Object.keys(mana).length > 0 && <span>Mana <strong>{Object.entries(mana).map(([color, amount]) => `${color}${amount}`).join(" ")}</strong></span>}

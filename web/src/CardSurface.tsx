@@ -169,6 +169,7 @@ export function CardTile({
   highlight = false,
   previewOnHover = true,
   artCrop = false,
+  highResolution = false,
   origin,
   attachment,
   showPrintedCost = true,
@@ -197,6 +198,7 @@ export function CardTile({
   highlight?: boolean;
   previewOnHover?: boolean;
   artCrop?: boolean;
+  highResolution?: boolean;
   origin?: string;
   attachment?: string;
   showPrintedCost?: boolean;
@@ -233,7 +235,8 @@ export function CardTile({
   const ref = String(card.id ?? "");
   const face = Number(card.face ?? 0);
   const artwork = useMatchArtworkCrop(value, face);
-  const imageSizes = artCrop ? ["art_crop", "normal"] : compact || table ? ["small", "normal"] : ["normal"];
+  const imageSizes = artCrop ? ["art_crop", "normal"] : highResolution ? ["large", "normal", "small"]
+    : compact || table ? ["small", "normal"] : ["normal"];
   const imageSource = artwork && !failedImages.includes(artwork.src) ? { size: "art_crop", url: artwork.src }
     : imageSizes.map((size) => ({ size, url: cardImageUrl(value, size, face, { tokenArt: view.tokenArt }) }))
       .find(({ url }) => url !== undefined && !failedImages.includes(url));
@@ -259,14 +262,16 @@ export function CardTile({
   const plusCounters = Number(counters["+1/+1"] ?? 0);
   const counterDescription = useId();
   const statDescription = useId();
-  const centerCounter = battlefield && (otherCounters.find(([name]) => name === "lore")
-    ?? otherCounters.find(([name]) => name === "wish"));
-  const remainingCounters = otherCounters.filter((counter) => counter !== centerCounter);
+  const loreCounter = battlefield && otherCounters.find(([name]) => name === "lore");
+  const centerCounter = battlefield && otherCounters.find(([name]) => name === "wish");
+  const remainingCounters = otherCounters.filter((counter) => counter !== centerCounter && counter !== loreCounter);
   const battlefieldCounters = [
     ...(plusCounters > 0 ? [["+1/+1", plusCounters] as const] : []),
     ...remainingCounters,
   ];
-  const describedBattlefieldCounters = centerCounter ? [centerCounter, ...battlefieldCounters] : battlefieldCounters;
+  const describedBattlefieldCounters = [
+    ...(loreCounter ? [loreCounter] : []), ...(centerCounter ? [centerCounter] : []), ...battlefieldCounters,
+  ];
   const describeCounter = ([name, amount]: readonly [string, JsonValue]) =>
     `${amount} ${name} ${Number(amount) === 1 ? "counter" : "counters"}`;
   const damage = Number(card.dmg ?? 0);
@@ -409,7 +414,7 @@ export function CardTile({
         {centerCounter && <div className="battlefield-art-counter-area" aria-hidden="true">
           <span className="battlefield-art-counter-marker" data-counter-type={centerCounter[0]} title={describeCounter(centerCounter)}>
             <span className="battlefield-art-counter-name">{centerCounter[0]}</span>
-            <span className="battlefield-art-counter-initial">{centerCounter[0] === "lore" ? "L" : "W"}</span>
+            <span className="battlefield-art-counter-initial">W</span>
             <strong>{String(centerCounter[1])}</strong>
           </span>
         </div>}
@@ -431,7 +436,11 @@ export function CardTile({
         {Boolean(card.prepared) && <span>PREPARED</span>}
       </div>
       {battlefield ? <>
-        {(stats || loyaltyBadge) && <div className="battlefield-card-footer">
+        {(stats || loyaltyBadge || loreCounter) && <div className="battlefield-card-footer">
+          {loreCounter && <span className="battlefield-lore-badge" title={describeCounter(loreCounter)} aria-hidden="true">
+            <span className="battlefield-lore-icon" />
+            <strong>{String(loreCounter[1])}</strong>
+          </span>}
           {stats ? <strong className="battlefield-current-stats" data-testid="card-current-stats"
             aria-label={statsDescription} title={statsDescription}>
             {statNumber(power, "power", temporaryPower)}

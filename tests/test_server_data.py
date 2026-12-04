@@ -1416,7 +1416,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
         faces = [
             {"name": side, "image_uris": {
                 size: f"https://cards.scryfall.io/{size}/{side.lower()}/print.jpg"
-                for size in ("normal", "small")
+                for size in ("normal", "small", "large")
             }}
             for side in ("Front", "Back")
         ]
@@ -1446,12 +1446,17 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
                     await cache.prefetch([(card, printing), (card, printing)])
                     warmed = list(requested)
                     path, mime = await cache.get(oracle[:8], face=1, size="small", printing=coordinates)
+                    for face in (0, 1):
+                        detail, mime = await cache.get(oracle[:8], face=face, size="large", printing=coordinates)
+                        self.assertEqual(b"\xff\xd8\xff" + faces[face]["image_uris"]["large"].encode(), detail.read_bytes())
                 self.assertEqual(warmed, requested)
                 self.assertEqual("image/jpeg", mime)
                 self.assertEqual(b"\xff\xd8\xff" + faces[1]["image_uris"]["small"].encode(), path.read_bytes())
                 self.assertEqual(provider, warmed[0])
-                self.assertCountEqual(list(faces[0]["image_uris"].values()), warmed[1:-1])
-                self.assertEqual(faces[1]["image_uris"]["small"], warmed[-1])
+                self.assertCountEqual(
+                    [*faces[0]["image_uris"].values(), faces[1]["image_uris"]["large"], faces[1]["image_uris"]["small"]],
+                    warmed[1:],
+                )
 
 
     async def test_adventure_uses_the_cached_front_image_for_both_faces(self):

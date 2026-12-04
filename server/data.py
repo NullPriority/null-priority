@@ -691,6 +691,7 @@ class CardImageCache:
     ) -> None:
         semaphore = asyncio.Semaphore(max(1, min(concurrency, 8)))
         front = {}
+        detail = {}
         alternate = {}
         for card, printing in cards:
             # Card tiles use the set/collector URL when the deck supplies both
@@ -707,9 +708,11 @@ class CardImageCache:
             # Printed image paths include the prefix supplied by the card tile.
             oracle = card.oracle_id[:8] if printing is not None else card.oracle_id
             front[oracle, printing, 0, "normal"] = None
+            detail[oracle, printing, 0, "large"] = None
             if len(card.faces) > 1 and card.layout not in SHARED_ART_LAYOUTS:
                 front[oracle, printing, 0, "small"] = None
                 for face in range(1, len(card.faces)):
+                    detail[oracle, printing, face, "large"] = None
                     alternate[oracle, printing, face, "small"] = None
 
         async def warm(oracle: str, printing: CardPrinting | None, face: int, size: str) -> None:
@@ -724,5 +727,5 @@ class CardImageCache:
                             return
 
         # Give opening-hand and front-face traffic a head start over flips.
-        for group in (front, alternate):
+        for group in (front, detail, alternate):
             await asyncio.gather(*(warm(*image) for image in group))
