@@ -233,6 +233,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_canonical_wire::canonical_frozen_bytes,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::canonical_semantic_handler_rows,
+        module
+    )?)?;
     module.add("CANONICAL_SEALED_ABI", 1)?;
     module.add("ACTIVATION_DESCRIPTOR_ABI", 1)?;
     module.add_function(wrap_pyfunction!(
