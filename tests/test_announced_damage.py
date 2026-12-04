@@ -714,6 +714,16 @@ class AnnouncedDamageTests(unittest.TestCase):
             validate_announced_damage_effect({**effect, ALLOCATED_DAMAGE_RIDERS_FIELD: True})
         with self.assertRaisesRegex(GameRuleError, "original allocated spell"):
             arbiter_resolution_effects((effect,))
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        without_owner = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        without_owner["capabilities"] = [
+            row for row in without_owner["capabilities"] if row["id"] != ALLOCATED_DAMAGE_RIDERS_CAPABILITY
+        ]
+        rejected = compile_oracle_card(
+            record, capability_registry=CapabilityRegistry(without_owner), capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", rejected.status)
         with patch("_quorune_rules_native.committed_allocated_damage_recipients", return_value=([], [])):
             with self.assertRaisesRegex(AssertionError, "committed damaged creature"):
                 self.test_allocated_damage_applies_ordered_riders_only_to_actual_recipients()

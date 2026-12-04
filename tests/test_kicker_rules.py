@@ -520,6 +520,11 @@ class PairedKickerPriceModelTests(unittest.TestCase):
                       has_adventure=False, keywords=(), phase="precombat_main", targets=(),
                       creature_target_controllers=(), mana_spent_total=5, physical_card=True)
         event = SpellCastEvent(**common, schema_version=9, paired_kicker_paid=selected)
+        from quorune.compiled_kicker import validate_kicker_commit
+
+        with mock.patch("quorune.compiled_kicker.compiled_kicker_spec", return_value=None):
+            with self.assertRaisesRegex(ValueError, "sealed Kicker contract changed"):
+                validate_kicker_commit(None, None, costs[-1])
         wire = event.to_context()
         self.assertEqual(["{G}", "{1}{U}"], wire[PAID_PAIRED_KICKER_PRICES])
         self.assertEqual(event, SpellCastEvent.from_context(wire))
