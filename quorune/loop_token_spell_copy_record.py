@@ -3,9 +3,9 @@
 from dataclasses import replace
 from typing import Any, Mapping
 
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval
-from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _TokenSpellCopyCycle, _replay_observed_priority_cycle
+from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _TokenSpellCopyCycle
 from .loop_token_projection import rebind_output_identities
 from .loop_token_spell_copy import (
     TokenSpellCopy, token_spell_copy_boundary, token_spell_copy_specimen, verify_token_spell_copy,
@@ -121,18 +121,15 @@ def _apply_token_spell_copy_record(session, record, holds, *, expected=None) -> 
     def verify(before, after):
         return verify_token_spell_copy(before, after, seat, outcome, _CYCLE_JOURNAL_FIELDS)
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(seats), verify=verify,
-            allow_candidate_growth=True, token_spell_copy=outcome,
-        )
-
     def project_middle(before):
         return certify_token_spell_copy(session.engine, seat, outcome) and _project_token_copies(
             session, before, seat, outcome, record.repeats - 2, holds,
         )
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=seats, verify=verify,
+        allow_candidate_growth=True, token_spell_copy=outcome, pin_deck_bindings=True,
+    )
 
 
 def execute_with_compact_token_spell_copy_record(session, proposal, holds) -> bool:

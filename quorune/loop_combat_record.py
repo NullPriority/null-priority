@@ -7,8 +7,8 @@ from typing import Any, Mapping
 from .loop_combat_closure import certify_combat_cycle
 from .loop_combat_outcome import public_combat_cycle_outcome
 from .loop_combat_projection import project_closed_combats
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
-from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _CombatCycle, _replay_observed_priority_cycle
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
+from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _CombatCycle
 from .rules.evidence import _capability_validation_snapshot
 
 
@@ -37,19 +37,15 @@ def _apply_combat_record(session, record, holds, *, expected=None) -> bool:
         observed = outcome
         return True
 
-    def native_repeat(boundary=None):
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=consented, verify=verify, _outer_boundary=boundary,
-        )
-
     def project_middle(before):
         if not certify_combat_cycle(session.engine, before, record.steps):
             return False
         assert observed is not None
         return project_closed_combats(session, before, observed, record.repeats - 1, holds)
 
-    return apply_observed_projection(
-        session, native_repeat, project_middle, pin_deck_bindings=True, first_repeat=native_repeat,
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=consented, verify=verify,
+        pin_deck_bindings=True,
     )
 
 

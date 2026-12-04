@@ -979,7 +979,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         return game, najeela
 
     def test_extra_combat_witness_matches_two_complete_public_transcripts(self):
-        from quorune import loop_combat_record
+        from quorune import loop_observed_record
         from quorune.loop_combat_outcome import CombatCycleOutcome
         from quorune.loop_observed_record import apply_observed_projection
         from quorune.loop_shortcut import _RollbackBoundary
@@ -1043,7 +1043,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         shortcut.respond(game, "pilot:C", {**ballot, "pass_repeats": 101})
         proposal = shortcut.respond(game, "pilot:D", {**ballot, "pass_repeats": 101})
         command_start = len(game.commands)
-        apply = loop_combat_record.apply_observed_projection
+        apply = loop_observed_record.apply_observed_projection
         safe_repeats = CombatCycleOutcome.safe_repeats
 
         def observe_boundaries(*args, **kwargs):
@@ -1055,7 +1055,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             return accepted
 
         with (patch.object(shortcut, "execute", side_effect=AssertionError("Expected the compact combat path")),
-              patch.object(loop_combat_record, "apply_observed_projection", side_effect=observe_boundaries)):
+              patch.object(loop_observed_record, "apply_observed_projection", side_effect=observe_boundaries)):
             shortcut.execute_approved(game, proposal, {})
         self.assertEqual((100, "before-damage", ("B",)), (proposal.completed_repeats, proposal.reached_step, proposal.held))
         self.assertEqual(("declare_blockers", "B", 688, 349), (

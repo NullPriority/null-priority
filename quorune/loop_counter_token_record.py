@@ -8,10 +8,10 @@ from typing import Any, Mapping
 
 from .loop_counter_token_closure import certify_counter_token_cycle
 from .loop_counter_token_outcome import public_counter_token_outcome
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval, open_projected_priority, settle_projected_window
 from .loop_shortcut import (
-    _CYCLE_JOURNAL_FIELDS, _MAX_PLAN_REPEATS, _CounterTokenCycle, _replay_observed_priority_cycle,
+    _CYCLE_JOURNAL_FIELDS, _MAX_PLAN_REPEATS, _CounterTokenCycle,
 )
 from .rules.evidence import _capability_validation_snapshot
 
@@ -101,14 +101,10 @@ def _apply_counter_token_record(session, record, holds, *, expected=None) -> boo
         observed = outcome
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(state.active_seats()), verify=verify,
-            accelerate_passes=True, allow_candidate_growth=True, leading_trigger_passes=True,
-        )
-
-    return apply_observed_projection(
-        session, native_repeat, lambda before: _project_repeats(session, before, record, holds),
+    return apply_observed_priority_projection(
+        session, record.steps, holds, lambda before: _project_repeats(session, before, record, holds),
+        consented=lambda: state.active_seats(), verify=verify, accelerate_passes=True,
+        allow_candidate_growth=True, leading_trigger_passes=True,
     )
 
 

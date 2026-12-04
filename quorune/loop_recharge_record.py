@@ -3,11 +3,11 @@
 from dataclasses import replace
 from typing import Any, Mapping
 
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval
 from .loop_recharge_closure import certify_recharge_interval
 from .loop_recharge_outcome import public_recharge_receipt, verify_recharge_cycle
-from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _RechargeCycle, _replay_observed_priority_cycle
+from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _RechargeCycle
 from .rules.evidence import _capability_validation_snapshot
 from .shortcut_priority import observed_stack_targets
 
@@ -78,12 +78,6 @@ def _apply_recharge_record(session, record, holds, *, expected=None) -> bool:
         observed = outcome
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=consented, verify=verify,
-            accelerate_passes=True, allow_candidate_growth=True, allow_automatic_passes=True,
-        )
-
     def project_middle(before):
         return (
             observed is not None and (before.players[observed.target].life - 1) // observed.damage >= record.repeats
@@ -91,7 +85,11 @@ def _apply_recharge_record(session, record, holds, *, expected=None) -> bool:
             and _project_recharges(session, before, seat, observed, record.repeats - 2, holds)
         )
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=consented, verify=verify,
+        accelerate_passes=True, allow_candidate_growth=True, allow_automatic_passes=True,
+        pin_deck_bindings=True,
+    )
 
 
 def execute_with_compact_recharge_record(session, proposal, holds) -> bool:

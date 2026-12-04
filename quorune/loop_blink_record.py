@@ -9,10 +9,10 @@ from .loop_blink_closure import certify_blink_mana_cycle
 from .loop_blink_outcome import public_blink_cycle_outcome
 from .loop_shortcut import (
     _BlinkCycle, _CYCLE_JOURNAL_FIELDS, _MAX_PLAN_REPEATS, _Proposal,
-    _cycle_player_mana_gain, _replay_observed_priority_cycle,
+    _cycle_player_mana_gain,
 )
 from .loop_entry_ping import EntryPing, observed_entry_ping
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval, open_projected_priority, settle_projected_window
 from .rules.evidence import _capability_validation_snapshot
 
@@ -121,20 +121,17 @@ def _apply_blink_record(
         observed, mana_gain, ping = outcome, gain, damage
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(state.active_seats()), verify=verify,
-            accelerate_passes=True, allow_candidate_growth=True, leading_trigger_passes=True,
-            narrow_mana_followups=True,
-        )
-
     def project_middle(before):
         if ping is not None and (ping.safe_repeats(before) < record.repeats
                                  or not certify_blink_mana_cycle(session.engine, seat, record.object_id, record.steps, ping)):
             return False
         return _project_blinks(session, before, record, mana_gain, holds, ping=ping)
 
-    return apply_observed_projection(session, native_repeat, project_middle)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=lambda: state.active_seats(),
+        verify=verify, accelerate_passes=True, allow_candidate_growth=True, leading_trigger_passes=True,
+        narrow_mana_followups=True,
+    )
 
 
 def execute_with_compact_blink_record(
