@@ -192,8 +192,14 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
 
         # An empty battlefield selection does not prove that this Oracle has
         # no program. Replay and callbacks retain the ordinary reader.
-        program = SemanticProgram(key="fixture:counter-hand", oracle_id=source.oracle_id,
-                                  label="Fixture hand observer", active_zone="hand", event=events[0])
+        program = SemanticProgram(
+            key="fixture:counter-hand",
+            label="Fixture hand observer",
+            oracle_id=source.oracle_id,
+            ability_id="trigger:fixture:counter-hand",
+            active_zone="hand",
+            event=events[0],
+        )
         engine.semantics.put(program)
         visited, events = reads()
         self.assertEqual(list(events), visited)
