@@ -180,6 +180,7 @@ from .selection.exile_cast import OneShotExileCastChoiceOwnerMixin
 from .selection.public_choice import PublicChoiceOwnerMixin
 from . import turn_counter_coordination
 from .impulse_access import temporary_play_permission_for_view
+from .rules.ward_experience import ward_price_on_resolution
 from .opponent_library_exile import current_opponent_library_exile_play_permission, opponent_library_exile_spend_context
 from . import untap_step_coordination
 from . import haste
@@ -3500,8 +3501,6 @@ class CommanderEngine(
             )
             return
         if item.semantic_key == "builtin:ward":
-            from .rules.ward_experience import ward_price_on_resolution
-
             self._begin_resolve_item(
                 item,
                 [

@@ -152,26 +152,7 @@ class SpellCastEvent:
                 field,
                 _identity(getattr(self, field), field=field),
             )
-        if self.schema_version == 8 or self.schema_version == 9 and self.physical_card is not None:
-            if type(self.physical_card) is not bool:
-                raise SpellCastEventError("Cast physical-card facts must be boolean")
-        elif self.physical_card is not None:
-            raise SpellCastEventError("Prior cast events cannot carry a physical-card fact")
-        if self.schema_version == 9:
-            if not isinstance(self.paired_kicker_paid, PairedKickerPaid) or self.kicked is not True:
-                raise SpellCastEventError("Version-nine cast events require the actual paired Kicker payment")
-        elif self.paired_kicker_paid is not None:
-            raise SpellCastEventError("Prior cast events cannot carry paired Kicker payment")
-        if self.schema_version in {7, 8, 9}:
-            if type(self.mana_spent_total) is not int or self.mana_spent_total<0:
-                raise SpellCastEventError('Version-seven cast events require actual nonnegative paid mana')
-        elif self.mana_spent_total is not None:
-            raise SpellCastEventError('Legacy cast events cannot carry paid-mana facts')
-        if self.treasure_mana_spent is not None and (
-            self.mana_spent_total is None or type(self.treasure_mana_spent) is not int
-            or not 0 < self.treasure_mana_spent <= self.mana_spent_total
-        ):
-            raise SpellCastEventError("Treasure payment requires its positive share of actual cast mana")
+        self._validate_payment_facts()
         object.__setattr__(
             self,
             "types",
@@ -287,6 +268,28 @@ class SpellCastEvent:
                 raise SpellCastEventError("Version-six cast events require an array of current creature target facts")
             object.__setattr__(self, "creature_target_controllers", tuple(sorted(set(
                 _references(self.creature_target_controllers, field="creature target controllers")))))
+
+    def _validate_payment_facts(self) -> None:
+        if self.schema_version == 8 or self.schema_version == 9 and self.physical_card is not None:
+            if type(self.physical_card) is not bool:
+                raise SpellCastEventError("Cast physical-card facts must be boolean")
+        elif self.physical_card is not None:
+            raise SpellCastEventError("Prior cast events cannot carry a physical-card fact")
+        if self.schema_version == 9:
+            if not isinstance(self.paired_kicker_paid, PairedKickerPaid) or self.kicked is not True:
+                raise SpellCastEventError("Version-nine cast events require the actual paired Kicker payment")
+        elif self.paired_kicker_paid is not None:
+            raise SpellCastEventError("Prior cast events cannot carry paired Kicker payment")
+        if self.schema_version in {7, 8, 9}:
+            if type(self.mana_spent_total) is not int or self.mana_spent_total<0:
+                raise SpellCastEventError('Version-seven cast events require actual nonnegative paid mana')
+        elif self.mana_spent_total is not None:
+            raise SpellCastEventError('Legacy cast events cannot carry paid-mana facts')
+        if self.treasure_mana_spent is not None and (
+            self.mana_spent_total is None or type(self.treasure_mana_spent) is not int
+            or not 0 < self.treasure_mana_spent <= self.mana_spent_total
+        ):
+            raise SpellCastEventError("Treasure payment requires its positive share of actual cast mana")
 
     def to_context(self) -> dict[str, Any]:
         context = {

@@ -285,10 +285,14 @@ def characteristic_read_frame(host):
         yield current
         return
     from .ability_fragments import compiled_fragment_read_scope
+    from .declaration_fragments import declaration_descriptor_read_scope
 
     token = _FRAME.set(_CharacteristicReadFrame(host))
     try:
-        with compiled_fragment_read_scope(read_compiled_descriptor, memo_unobserved=_fragment_descriptor_memo_unobserved):
+        with (
+            compiled_fragment_read_scope(read_compiled_descriptor, memo_unobserved=_fragment_descriptor_memo_unobserved),
+            declaration_descriptor_read_scope(read_compiled_descriptor),
+        ):
             yield _FRAME.get()
     finally:
         _FRAME.reset(token)

@@ -2,12 +2,30 @@ from __future__ import annotations
 
 """Closed domain values for combat declaration static abilities."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping
 
-from .characteristic_read_frames import read_compiled_descriptor
 from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
 from quorune.native_rules import native as _native, translated_wire as _generated_decode
+
+
+_DECLARATION_DESCRIPTOR_READER = ContextVar("quorune_declaration_descriptor_reader", default=None)
+
+
+@contextmanager
+def declaration_descriptor_read_scope(reader):
+    token = _DECLARATION_DESCRIPTOR_READER.set(reader)
+    try:
+        yield
+    finally:
+        _DECLARATION_DESCRIPTOR_READER.reset(token)
+
+
+def read_compiled_descriptor(value, decode, *, can_reuse=None):
+    reader = _DECLARATION_DESCRIPTOR_READER.get()
+    return decode(value) if reader is None else reader(value, decode, can_reuse=can_reuse)
 
 
 _STOCK_WIRE_LIST = list

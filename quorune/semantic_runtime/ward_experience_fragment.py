@@ -62,3 +62,21 @@ class WardExperienceStaticGrantHandler:
             origin=ContinuousEffectOrigin.STATIC_ABILITY, applies=ObjectQuerySpec(zones=("battlefield",)),
             relation=ContinuousEffectRelation.SOURCE_OBJECT, related_object=source,
         ),)
+
+
+
+def ward_fragment_handlers():
+    from .ability_fragments import (
+        WardManaAndLifeAbilityFragmentHandler, WardNonmanaAbilityFragmentHandler,
+        WardSacrificeAbilityFragmentHandler,
+    )
+    from .ward_blight_fragment import WardBlightAbilityFragmentHandler
+
+    return (
+        WardAbilityFragmentHandler(),
+        WardManaAndLifeAbilityFragmentHandler(),
+        WardExperienceAbilityFragmentHandler(),
+        WardNonmanaAbilityFragmentHandler(),
+        WardSacrificeAbilityFragmentHandler(),
+        WardBlightAbilityFragmentHandler(),
+    )

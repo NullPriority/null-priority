@@ -1513,8 +1513,7 @@ class AbilityFragmentRegistry(
 @lru_cache(maxsize=1)
 def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .crew_abilities import crew_toughness_fragment_handlers
-    from .ward_blight_fragment import WardBlightAbilityFragmentHandler
-    from .ward_experience_fragment import WardExperienceAbilityFragmentHandler
+    from .ward_experience_fragment import ward_fragment_handlers
 
     from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler, FixedCreatureSubtypeDefinitionHandler
     from .off_battlefield_creatures import OffBattlefieldSelfCreatureHandler
@@ -1609,12 +1608,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
                 family='ability.static.trigger_prohibition',capability_dependencies=('trigger.participation.prohibition',)),
             TypedTriggerParticipationAbilityFragmentHandler(**DUNGEON_ROOM_MULTIPLIER_COMPONENT),
             ToxicAbilityFragmentHandler(),
-            WardAbilityFragmentHandler(),
-            WardManaAndLifeAbilityFragmentHandler(),
-            WardExperienceAbilityFragmentHandler(),
-            WardNonmanaAbilityFragmentHandler(),
-            WardSacrificeAbilityFragmentHandler(),
-            WardBlightAbilityFragmentHandler(),
+            *ward_fragment_handlers(),
         )
     )
     return registry.freeze_with_capabilities(load_default_capability_registry())
