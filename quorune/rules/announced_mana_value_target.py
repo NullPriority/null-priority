@@ -43,6 +43,8 @@ _ACTIVATION_GRAVEYARD_X_LIMIT = {"schema_version": 4, "parameter": "x", "compari
                                  "scope": "own_graveyard_artifact_or_enchantment"}
 _ACTIVATION_SAGA_X_EQUAL = {"schema_version": 5, "parameter": "x", "comparison": "equal",
                             "scope": "own_graveyard_saga"}
+_NAMED_COUNTER_CREATURE_LIMIT = {"schema_version": 6, "parameter": "x", "comparison": "at_most",
+                                "scope": "battlefield_creature_paid_named_counters"}
 _FIXED_LIMIT_FIELDS = {"mana_value", "mana_value_min", "mana_value_max", "mana_value_equal"}
 _ARTIFACT_DESTROY_PRICE = {
     "text": "{X}{X}{1}", "mana": {"GENERIC": 1, **dict.fromkeys("WUBRGC", 0)},
@@ -117,7 +119,18 @@ def saga_activation_graveyard_schema():
 
 def has_activation_mana_value_target(schema) -> bool:
     return (has_activation_mana_value_equality(schema) or has_activation_graveyard_mana_value_limit(schema)
-            or has_activation_saga_graveyard_mana_value_equality(schema))
+            or has_activation_saga_graveyard_mana_value_equality(schema) or has_named_counter_creature_limit(schema))
+
+
+def has_named_counter_creature_limit(schema):
+    return _matches_limit(schema, _NAMED_COUNTER_CREATURE_LIMIT)
+
+
+def named_counter_creature_bounce_schema():
+    from ..compiler.direct_target import permanent_target_schema
+
+    return {**permanent_target_schema(types_any=("creature",)),
+            ANNOUNCED_MANA_VALUE_LIMIT: dict(_NAMED_COUNTER_CREATURE_LIMIT)}
 
 
 def _matches_limit(schema, descriptor) -> bool:
@@ -135,6 +148,10 @@ def has_activation_mana_value_equality(schema) -> bool:
 
 
 def _exact_activation_mana_value_price(cost, target_schema) -> bool:
+    if has_named_counter_creature_limit(target_schema):
+        from .named_counter_bounce import exact_named_counter_bounce_price
+
+        return exact_named_counter_bounce_price(cost)
     if has_activation_saga_graveyard_mana_value_equality(target_schema):
         return exact_saga_return_x_activation_price(cost)
     if has_energy_reanimation_target(target_schema):
@@ -174,7 +191,8 @@ def bind_announced_mana_value_limit(
     if ANNOUNCED_MANA_VALUE_LIMIT not in bound:
         return bound
     limit = bound.pop(ANNOUNCED_MANA_VALUE_LIMIT)
-    supported = (_ACTIVATION_X_EQUAL, _ACTIVATION_GRAVEYARD_X_LIMIT, ENERGY_REANIMATION_X_EQUAL, _ACTIVATION_SAGA_X_EQUAL) if activation else (
+    supported = (_ACTIVATION_X_EQUAL, _ACTIVATION_GRAVEYARD_X_LIMIT, ENERGY_REANIMATION_X_EQUAL,
+                 _ACTIVATION_SAGA_X_EQUAL, _NAMED_COUNTER_CREATURE_LIMIT) if activation else (
         _CAST_X_LIMIT, _OWN_GRAVEYARD_X_LIMIT, _DISTINCT_OWN_GRAVEYARD_X_LIMIT, _CAST_X_RETURN_EQUAL,
     )
     if (not isinstance(limit, Mapping) or dict(limit) not in supported
@@ -183,6 +201,11 @@ def bind_announced_mana_value_limit(
             or _FIXED_LIMIT_FIELDS.intersection(bound)
             or {"groups", "modes", "count_parameter"}.intersection(bound)):
         raise ValueError("Invalid announced X mana-value target")
+
+    if dict(limit) == _NAMED_COUNTER_CREATURE_LIMIT:
+        if thaw_value(schema) != named_counter_creature_bounce_schema() or type(bound.get("count")) is not int:
+            raise ValueError("A named-counter X requires exactly one battlefield creature")
+        return {**bound, "mana_value_max": announced_x}
 
     if dict(limit) == ENERGY_REANIMATION_X_EQUAL:
         if thaw_value(bound) != energy_reanimation_target_scope() or type(bound.get("count")) is not int:
@@ -285,6 +308,10 @@ def has_announced_mana_value_limit(schema: Any) -> bool:
 
 
 def announced_mana_value_capability(schema: Mapping[str, Any]) -> str:
+    if has_named_counter_creature_limit(schema):
+        from .activation_counter_cost import ANNOUNCED_NAMED_COUNTER_CAPABILITY
+
+        return ANNOUNCED_NAMED_COUNTER_CAPABILITY
     if has_cast_x_equality(schema):
         return CAST_X_EQUALITY_CAPABILITY
     if has_distinct_own_graveyard_mana_value_limit(schema):
@@ -366,7 +393,13 @@ def project_announced_mana_value_target(effects, schema, mechanics):
         return _project_distinct_graveyard_reanimation(effects, schema, mechanics)[1]
     activation = has_activation_mana_value_target(schema)
     bound = bind_announced_mana_value_limit(schema, 0, activation=activation)
-    if has_energy_reanimation_target(schema):
+    if has_named_counter_creature_limit(schema):
+        from .node_capability_shapes import targeted_return_to_hand_node_capabilities
+
+        if effects[0] != {"op": "bounce", "card": "$target.0"}:
+            raise ValueError("Announced named counters require their original creature return")
+        owns_result = targeted_return_to_hand_node_capabilities
+    elif has_energy_reanimation_target(schema):
         from .reanimation_capability_shapes import fixed_target_reanimation_node_capabilities
 
         if (effects[0] != {"op": "reanimate", "card": "$target.0", "controller": "$controller", "tapped": False}
@@ -408,6 +441,10 @@ def project_announced_mana_value_target(effects, schema, mechanics):
 
 
 def _activation_price_for(schema):
+    if has_named_counter_creature_limit(schema):
+        from .named_counter_bounce import exact_named_counter_bounce_price
+
+        return exact_named_counter_bounce_price, False
     if has_energy_reanimation_target(schema):
         return exact_energy_reanimation_price, True
     if has_activation_saga_graveyard_mana_value_equality(schema):

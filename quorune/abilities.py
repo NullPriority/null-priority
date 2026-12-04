@@ -213,6 +213,8 @@ class ActivatedAbility:
         validate_energy_reanimation_ability(self)
         from .rules.announced_artifact_sacrifice_return import validate_announced_artifact_sacrifice_ability
         validate_announced_artifact_sacrifice_ability(self)
+        from .rules.named_counter_bounce import validate_named_counter_bounce_ability
+        validate_named_counter_bounce_ability(self)
         validate_announced_hand_discard_ability(self)
         from .rules.selected_untap_price import validate_untap_activation
         validate_untap_activation(self)
@@ -273,8 +275,11 @@ class ActivatedAbility:
 
     @property
     def chooses_activation_x(self) -> bool:
+        from .rules.activation_counter_cost import announced_named_counter_cost
+
         return (self.loyalty_x or self.announced_x_symbols is not None or self.variable_colored_reveal_price is not None
                 or self.announced_energy_reanimation or announced_subtype_sacrifice_choice(self) is not None
+                or announced_named_counter_cost(self) is not None
                 or announced_hand_discard_choice(self) is not None
                 or any(choice.count_parameter is not None for choice in self.choices))
 

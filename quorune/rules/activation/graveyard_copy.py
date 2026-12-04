@@ -7,6 +7,7 @@ from ...targets import target_plan
 from ..announced_mana_value_target import (
     bind_announced_mana_value_limit,
     has_activation_graveyard_mana_value_limit, has_activation_mana_value_target,
+    has_named_counter_creature_limit,
 )
 from ..announced_artifact_copy import (
     announced_artifact_copy_target_schema, is_announced_artifact_copy_program,
@@ -53,9 +54,10 @@ def activation_public_targets(host, seat, source, ability, program, schema):
 
         return artifact_sacrifice_x_offer(host, seat, source, ability)
     graveyard_bound = has_activation_graveyard_mana_value_limit(schema)
+    named_counter_bound = has_named_counter_creature_limit(schema)
     if has_activation_mana_value_target(schema):
         schema = bind_announced_mana_value_limit(schema, 0, activation=True)
-        del schema["mana_value_max" if graveyard_bound else "mana_value"]
+        del schema["mana_value_max" if graveyard_bound or named_counter_bound else "mana_value"]
     acting = ability_targeting_source(host, source)
     public = host._public_target_schema(
         seat, schema, acting_source=acting, source_ref=source.ref, announcing_targets=True,
@@ -75,7 +77,12 @@ def activation_public_targets(host, seat, source, ability, program, schema):
         amount = int(mana_value)
         if not _target_x_is_payable(host, seat, source, ability, ref, amount):
             continue
-        maximum = _maximum_graveyard_target_x(host, seat, source, ability, ref, amount) if graveyard_bound else amount
+        if named_counter_bound:
+            from ..activation_counter_cost import named_counter_x
+
+            maximum = named_counter_x(source, ability.source_counter_removal_cost)
+        else:
+            maximum = _maximum_graveyard_target_x(host, seat, source, ability, ref, amount) if graveyard_bound else amount
         x_bounds[ref] = {"minimum": amount, "maximum": maximum}
     if not x_bounds:
         return None

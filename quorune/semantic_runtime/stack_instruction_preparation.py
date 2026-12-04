@@ -45,6 +45,13 @@ def _prepare_source_bound_effect(host, item, raw_effect):
             return True, bind_combat_damaged_controller_destruction(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.commander_entry_counter_riders import FIELD as COMMANDER_COUNTER_RIDERS, bind_commander_entry_counter_riders
+
+    if COMMANDER_COUNTER_RIDERS in raw_effect:
+        try:
+            return True, bind_commander_entry_counter_riders(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if regeneration.is_controlled_creature_regeneration(raw_effect):
         return True, regeneration.bind_controlled_creature_regeneration(host, item, raw_effect)
     return False, None

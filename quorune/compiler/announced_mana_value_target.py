@@ -158,6 +158,11 @@ def _activation_saga_return_template(ability, text):
 
 
 def announced_activation_mana_value_target_template(ability, text: str):
+    from .named_counter_bounce import named_counter_bounce_template
+
+    if result := named_counter_bounce_template(ability, text):
+        name, effects, target, mechanics = result
+        return _TEMPLATE_PREFIX + name, effects, target, mechanics
     if graveyard := _activation_saga_return_template(ability, text) or _activation_graveyard_return_template(ability, text):
         return graveyard
     if ability.announced_energy_reanimation:

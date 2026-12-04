@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 import test_qualified_hexproof as native
 import test_splice as splice_tests
 from test_controller_creature_keyword_absence import register_card
@@ -31,6 +32,175 @@ CONTROL = "River Claim"
 LAND_RETURN_ARCHITECT = "Tameshi, Reality Architect"
 PROFILE = "commander_review"
 FIXTURES = ROOT / "tests" / "fixtures"
+
+
+class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestCase):
+    FOUNDRY = "Trial Foundry"
+    COURIER = "Ember Courier"
+    DUAL = "Clockwork Navigator"
+    EMPTY = "Cinder Pebble"
+    ARCANE = "Aether Lesson"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        data = json.loads((FIXTURES / "bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        prototype = data["cards"][0]
+
+        def row(number, name, cost, types, text, **fields):
+            return {**prototype, "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name, "mana_cost": cost, "type_line": types, "oracle_text": text,
+                    "cmc": fields.pop("cmc", 0), "keywords": [], **fields}
+
+        cards = [
+            row(78120, cls.FOUNDRY, "", "Land", "{T}: Add {C}.\n"
+                "{T}: Choose target commander that entered the battlefield this turn. "
+                "Put a +1/+1 counter on it if it is a creature and a loyalty counter on it if it is a planeswalker.",
+                power=None, toughness=None, produced_mana=["C"]),
+            row(78121, cls.COURIER, "{2}{W}", "Creature — Scout", "Whenever you cast a Spirit or Arcane spell, "
+                "you may put an ember counter on this creature.\n"
+                "{1}, {T}, Remove X ember counters from this creature: Return target creature with mana value X "
+                "or less to its owner's hand.", cmc=3),
+            row(78122, cls.DUAL, "{2}{W}", "Legendary Creature Planeswalker — Advisor", "", cmc=3, loyalty="2"),
+            row(78123, cls.EMPTY, "", "Artifact Creature — Construct", ""),
+            row(78124, cls.ARCANE, "{W}", "Kindred Instant — Arcane Spirit", "Draw a card.", cmc=1,
+                power=None, toughness=None),
+        ]
+        fixture = directory / "authentic-counter-activations.json"
+        fixture.write_text(json.dumps({**data, "cards": [*data["cards"][:2], *cards], "rulings": []}), encoding="utf-8")
+        database = directory / "authentic-counter-activations.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        chief = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original counter activation cases", [
+            DeckEntry(chief, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [chief])
+
+    def activation(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (action for action in actions if action["id"].startswith(f"activate:{source.ref}:")
+                  and action.get("target_schema"))
+        return offer
+
+    def reject_unchanged(self, game, actor, command):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{actor}", command)
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_commander_entry_counter_riders_share_the_original_foreign_target_and_replay(self):
+        game = self.session(851201)
+        source = self.add(game.engine, self.FOUNDRY)
+        target = self.add(game.engine, self.DUAL, seat="B")
+        old = self.add(game.engine, "Generic Bound Commander", seat="C", ref="inactive-command")
+        decoy = self.add(game.engine, self.EMPTY, seat="B")
+        self.prepare(game, mana={})
+        self.assertGreater(game.state.turn_sequence, 0)
+        target.is_commander = old.is_commander = True
+        target.entered_battlefield_turn_sequence = decoy.entered_battlefield_turn_sequence = game.state.turn_sequence
+        target.counters["loyalty"] = 2
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        action = self.activation(game, source)
+        refs = action["target_schema"]["legal_refs"]
+        self.assertIn(target.ref, refs)
+        self.assertNotIn(old.ref, refs)
+        self.assertNotIn(decoy.ref, refs)
+        command = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
+        self.reject_unchanged(game, "D", command)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        final = game.state.cards[target.object_id]
+        self.assertEqual(("+1/+1", "loyalty"), tuple(sorted(final.counters)))
+        self.assertEqual((1, 3), (final.counters["+1/+1"], final.counters["loyalty"]))
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertTrue(any(event.code == "counter.add" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_commander_entry_rider_native_shape_distinguishes_none_one_both_and_old_incarnation(self):
+        from _quorune_rules_native import commander_entry_counter_riders
+        from quorune.rules.commander_entry_counter_riders import FIELD, INSTRUCTION, TARGET, node_capabilities
+
+        for creature, walker, expected in (
+            (False, False, []), (True, False, ["+1/+1"]),
+            (False, True, ["loyalty"]), (True, True, ["+1/+1", "loyalty"]),
+        ):
+            self.assertEqual(expected, commander_entry_counter_riders(True, 1, 1, creature, walker))
+        self.assertIsNone(commander_entry_counter_riders(False, 1, 1, True, True))
+        self.assertIsNone(commander_entry_counter_riders(True, 1, 2, True, True))
+        source = self.db.lookup(self.FOUNDRY)
+        node = next(n for n in compile_oracle_card(source, capability_registry=self.registry,
+                                                  capability_profile=PROFILE).faces[0].nodes if n.target_schema)
+        args = dict(effects=(INSTRUCTION,), target_schema=TARGET, mechanics=node.mechanics,
+                    active_zone="battlefield", cost_schema=node.cost)
+        self.assertTrue(node_capabilities(**args))
+        for changes in ({"effects": ({**INSTRUCTION, FIELD: True},)},
+                        {"target_schema": {**TARGET, "controller_relation": "you"}},
+                        {"cost_schema": {**node.cost, "tap_source": False}}):
+            self.assertFalse(node_capabilities(**{**args, **changes}))
+
+    def test_named_resource_activation_zero_and_overpayment_use_the_same_original_bounds(self):
+        for x in (0, 2):
+            with self.subTest(x=x):
+                game = self.session(851220 + x)
+                courier = self.add(game.engine, self.COURIER)
+                zero = self.add(game.engine, self.EMPTY, seat="C")
+                low = self.add(game.engine, "Generic Bound Commander", seat="B")
+                high = self.add(game.engine, self.DUAL, seat="D")
+                self.prepare(game, mana={"C": 1})
+                high.counters["loyalty"] = 2
+                courier.acquired_control_turn_count = -1
+                courier.counters.update(ember=2, charge=5)
+                self.assert_closed(game, courier)
+                self.checkpoint(game)
+                offer = self.activation(game, courier)
+                bounds = offer["target_schema"]["x_bounds_by_ref"]
+                self.assertEqual({"minimum": 0, "maximum": 2}, bounds[zero.ref])
+                self.assertEqual({"minimum": 1, "maximum": 2}, bounds[low.ref])
+                self.assertNotIn(high.ref, bounds)
+                target = zero if x == 0 else low
+                command = {"action_id": offer["id"], "targets": [target.ref], "pay": "auto", "x": x}
+                for invalid in ({"x": True}, {"x": 3}, {"x": 0, "targets": [low.ref]}):
+                    self.reject_unchanged(game, "A", {**command, **invalid})
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                source = game.state.cards[courier.object_id]
+                self.assertEqual(2 - x, source.counters.get("ember", 0))
+                self.assertEqual(5, source.counters["charge"])
+                self.assertTrue(source.tapped)
+                self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+                self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                self.assertTrue(any(event.code == "counter.remove" for event in game.state.events) if x else
+                                not any(event.code == "counter.remove" for event in game.state.events))
+                self.replay(game, load=True)
+
+    def test_qualified_cast_counter_decline_and_double_match_use_one_original_offer(self):
+        game = self.session(851231)
+        courier = self.add(game.engine, self.COURIER)
+        first = self.add(game.engine, self.ARCANE, zone="hand", ref="first-qualified-spell")
+        second = self.add(game.engine, self.ARCANE, zone="hand", ref="second-qualified-spell")
+        self.prepare(game, mana={"W": 2})
+        self.assert_closed(game, courier)
+        self.checkpoint(game)
+        for spell, choice, count in ((first, "decline", 0), (second, "accept", 1)):
+            self.cast(game, "A", spell)
+            decision = self.resolve(game)
+            self.assertEqual("semantic.choice", decision.kind)
+            self.assertEqual(["A"], list(decision.actors))
+            command = {"action_id": "choose", "choice": choice}
+            self.reject_unchanged(game, "B", command)
+            accepted = game.act("pilot:A", command)
+            self.assertTrue(accepted.ok, accepted.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(count, game.state.cards[courier.object_id].counters.get("ember", 0))
+        self.replay(game, load=True)
 
 
 class CastXEqualityCompilerTests(unittest.TestCase):

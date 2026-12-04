@@ -20,6 +20,13 @@ _ORDER_CHOICES = {LOWEST_COST: 'minimum_first', MINIMUM_COST: 'unrestricted_firs
 
 def _ordinary_prices(host, seat, source, ability, modifiers, response=None):
     value = ability.announced_x_minimum if response is None else chosen_activation_x(ability, response)
+    from ..activation_counter_cost import announced_named_counter_cost, named_counter_x
+
+    if (counter_cost := announced_named_counter_cost(ability)) is not None:
+        try:
+            named_counter_x(source, counter_cost, value)
+        except ValueError as exc:
+            raise ActivationProposalError(str(exc), status="unpayable", reason="named_counter_x_unpayable") from exc
     if ability.announced_energy_reanimation and value > host.state.players[seat].energy:
         raise ActivationProposalError(
             "The activating player cannot pay the announced energy",

@@ -1437,6 +1437,10 @@ def program_dynamic_runtime_requirements(program):
 
 
 def _paid_effect_runtime_requirements(program, required, blockers):
+    from ..rules.commander_entry_counter_riders import program_dependencies
+
+    try:required.update(program_dependencies(program))
+    except (KeyError,TypeError,ValueError) as exc:blockers.add(f"runtime_commander_entry_counter_riders:invalid:{exc}")
     try:
         required.update(paid_mana_resolution_dependencies(program))
     except (TypeError,ValueError) as exc:
