@@ -55,7 +55,7 @@ class _CharacteristicReadFrame:
     oracle_programs: dict[tuple[object, str], tuple[Any, ...]] | None = None
     card_rows: dict[tuple[object, int, str], Any] | None = None
     source_rulings_hashes: dict[tuple, str] | None = None
-    activation_descriptors: dict[tuple[object, str], Any] | None = None
+    compiled_descriptors: dict[object, dict[str, Any]] | None = None
     object_table: _ObjectTableRead | None = None
 
 
@@ -70,7 +70,7 @@ class _PinnedProgramReads:
     oracle_group_misses: dict[object, int] = field(default_factory=dict)
     trigger_events: dict[object, frozenset[str] | None] = field(default_factory=dict)
     state_observer_interest: dict[object, Any] = field(default_factory=dict)
-    activation_descriptors: dict[tuple[object, str], Any] = field(default_factory=dict)
+    compiled_descriptors: dict[object, dict[str, Any]] = field(default_factory=dict)
     source_rulings_hashes: dict[tuple, str] = field(default_factory=dict)
 
 
@@ -180,16 +180,28 @@ def characteristic_source_rulings_cache(database):
     return frame.source_rulings_hashes
 
 
-def characteristic_activation_descriptor_cache():
+def _compiled_descriptor_cache():
     frame = _FRAME.get()
     if frame is None:
         return None
     batch = _ORACLE_BATCH.get()
     if batch is not None and getattr(frame.host, "semantics", None) is batch.registry:
-        return batch.activation_descriptors
-    if frame.activation_descriptors is None:
-        frame.activation_descriptors = {}
-    return frame.activation_descriptors
+        return batch.compiled_descriptors
+    if frame.compiled_descriptors is None:
+        frame.compiled_descriptors = {}
+    return frame.compiled_descriptors
+
+
+_native_read_compiled_descriptor = getattr(_quorune_rules_native, "read_compiled_descriptor", None)
+
+
+def read_compiled_descriptor(value, decode):
+    """Read a closed immutable model within the current rules read scope."""
+    if _native_read_compiled_descriptor is not None:
+        cache = _compiled_descriptor_cache()
+        if cache is not None:
+            return _native_read_compiled_descriptor(value, decode, cache)
+    return decode(value)
 
 
 def read_native_object_table(rows, include_keywords, include_state, include_counters, prepare):

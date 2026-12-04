@@ -240,6 +240,32 @@ pub fn activation_descriptor_key(value: &Bound<'_, PyAny>) -> Option<String> {
 }
 
 #[pyfunction]
+pub fn read_compiled_descriptor<'py>(
+    value: &Bound<'py, PyAny>,
+    decode: &Bound<'py, PyAny>,
+    cache: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let Some(key) = activation_descriptor_key(value) else {
+        return decode.call1((value,));
+    };
+    let decoded = if let Some(decoded) = cache.get_item(decode)? {
+        decoded.cast_into_exact::<PyDict>()?
+    } else {
+        let decoded = PyDict::new(value.py());
+        cache.set_item(decode, &decoded)?;
+        decoded
+    };
+    if let Some(model) = decoded.get_item(&key)? {
+        return Ok(model);
+    }
+    let model = decode.call1((value,))?;
+    if decoded.len() < 256 {
+        decoded.set_item(key, &model)?;
+    }
+    Ok(model)
+}
+
+#[pyfunction]
 #[pyo3(signature = (value, python_encoder, *, characteristic_copy=false))]
 pub fn rules_descriptor_cache_key<'py>(
     value: &Bound<'py, PyAny>,

@@ -3,6 +3,7 @@ from __future__ import annotations
 from quorune.native_rules import native as _native, translated_wire as _generated_wire
 
 from .riot import GrantedRiotSpec, RIOT_GRANTED_FRAGMENT
+from .characteristic_read_frames import read_compiled_descriptor
 
 from dataclasses import dataclass
 from enum import Enum
@@ -975,6 +976,10 @@ def _read_fragment_mapping(model, value):
 _read_blocking_fragment = partial(_read_fragment_with_error, blocking_permission_from_dict, (ValueError,))
 
 
+def _read_compiled_fragment(model, value):
+    return read_compiled_descriptor(value, model.from_dict)
+
+
 _FRAGMENT_WIRE_LAYOUT = (
     (GrantedRiotSpec, RIOT_GRANTED_FRAGMENT, partial(_read_fragment_with_error, GrantedRiotSpec.from_dict, (ValueError,))),
     (LinkedExileActivatedGrant, LINKED_EXILE_ACTIVATION_FRAGMENT, partial(_read_fragment_with_error, LinkedExileActivatedGrant.from_dict, (ValueError,))),
@@ -985,7 +990,7 @@ _FRAGMENT_WIRE_LAYOUT = (
     (TypedEnchantSpec, 'enchant_typed'),
     (LinkedGraveyardCreatureEnchantSpec, 'enchant_linked_graveyard_creature'),
     (ProtectionSpec, 'protection'),
-    (GrantedActivatedAbilitySpec, 'granted_activated'),
+    (GrantedActivatedAbilitySpec, 'granted_activated', partial(_read_compiled_fragment, GrantedActivatedAbilitySpec)),
     (CrewPowerBonusSpec, CREW_POWER_BONUS_KIND),
     (CrewToughnessSpec, CREW_TOUGHNESS_KIND),
     (AttachedUntapRestraintSpec, 'attached_untap_restraint'),
@@ -999,7 +1004,7 @@ _FRAGMENT_WIRE_LAYOUT = (
     (ToxicSpec, TOXIC_ABILITY_FRAGMENT_KIND),
     (PartnerWithSpec, 'partner_with'),
     (DeckCopyLimitSpec, 'deck_copy_limit'),
-    (StaticComponentSpec, 'static_component'),
+    (StaticComponentSpec, 'static_component', partial(_read_compiled_fragment, StaticComponentSpec)),
     (StaticComponentScopeSpec, 'static_component_scope'),
     (CounterMaximumSpec, 'counter_maximum', partial(_read_fragment_model, CounterMaximumSpec, (CounterMaximumError,))),
     (LegendRuleExemptionSpec, 'legend_rule_exemption', partial(_read_fragment_model, LegendRuleExemptionSpec, (TypeError, ValueError))),

@@ -500,6 +500,44 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             self.assertIsNot(cached, read_compiled_activated_ability(original))
         self.assertEqual(source.to_dict(), cached.to_dict())
 
+    def test_compiled_fragment_reads_preserve_wire_order_and_frame_lifetime(self):
+        from copy import deepcopy
+
+        from quorune.ability_fragments import (
+            StaticComponentSpec, ability_fragment_from_dict, ability_fragment_to_dict,
+            canonical_ability_fragments,
+        )
+        from quorune.granted_activation_model import GrantedActivatedAbilitySpec
+
+        host = object()
+        static = ability_fragment_to_dict(StaticComponentSpec("fixture:static"))
+        grant = ability_fragment_to_dict(GrantedActivatedAbilitySpec(
+            ability_id="fixture", semantic_key="fixture:grant", cost_text="{W}", effect_text="Fixture",
+        ))
+        grant["value"]["mana"] = {"w": 1, "W": 2}
+        reversed_grant = deepcopy(grant)
+        reversed_grant["value"]["mana"] = {"W": 2, "w": 1}
+
+        with characteristic_read_frame(host):
+            first = ability_fragment_from_dict(static)
+            duplicate = canonical_ability_fragments([static, deepcopy(static)])
+            self.assertEqual((first, first), duplicate)
+            self.assertIs(first, duplicate[0])
+            self.assertIs(first, duplicate[1])
+            first_wire = ability_fragment_to_dict(first)
+            first_wire["value"]["semantic_key"] = "changed"
+            self.assertEqual("fixture:static", ability_fragment_from_dict(static).semantic_key)
+            self.assertEqual("changed", ability_fragment_from_dict(first_wire).semantic_key)
+
+            first_grant = ability_fragment_from_dict(grant)
+            self.assertIs(first_grant, ability_fragment_from_dict(deepcopy(grant)))
+            self.assertEqual((("W", 2),), first_grant.mana)
+            self.assertEqual((("W", 1),), ability_fragment_from_dict(reversed_grant).mana)
+
+        with characteristic_read_frame(host):
+            self.assertIsNot(first, ability_fragment_from_dict(static))
+            self.assertIsNot(first_grant, ability_fragment_from_dict(grant))
+
     def test_source_rulings_refresh_after_external_catalog_commit(self):
         import sqlite3
         import tempfile

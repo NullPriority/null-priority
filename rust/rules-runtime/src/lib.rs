@@ -223,6 +223,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_canonical_wire::read_compiled_descriptor,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_canonical_wire::canonical_sealed_bytes,
         module
     )?)?;

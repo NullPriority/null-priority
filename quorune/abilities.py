@@ -38,7 +38,7 @@ from .activated_ability_descriptor import (
     SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER,
     TOP_LIBRARY_EXILE_FIELD, decode_source_counter_placement_cost, source_library_bottom_mana_price, validate_activated_ability_descriptor,
 )
-from .characteristic_read_frames import characteristic_activation_descriptor_cache
+from .characteristic_read_frames import read_compiled_descriptor
 from . import native_rules
 from .cumulative_counter_upkeep import CounterPlacementCostSpec
 from .activation_cost_modifiers import (
@@ -575,19 +575,7 @@ def read_compiled_activated_ability(value: Mapping[str, Any]) -> ActivatedAbilit
         ))
     ):
         return decode(value)
-    cache = characteristic_activation_descriptor_cache()
-    if cache is None:
-        return decode(value)
-    descriptor = native.activation_descriptor_key(value)
-    if descriptor is None:
-        return decode(value)
-    key = (decode, descriptor)
-    if key in cache:
-        return cache[key]
-    ability = decode(value)
-    if len(cache) < 256:
-        cache[key] = ability
-    return ability
+    return read_compiled_descriptor(value, decode)
 
 
 def _validate_fixed_source_destination(ability: ActivatedAbility) -> None:
