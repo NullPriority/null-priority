@@ -30,7 +30,9 @@ from .ability_fragments import (
     canonical_ability_fragments,
 )
 from .abilities import read_compiled_activated_ability
-from .characteristic_read_frames import DetachedLibraryEvaluation, _copy_root_read, copy_detached_library_base
+from .characteristic_read_frames import (
+    DetachedLibraryEvaluation, _copy_root_read, copy_characteristic_base, copy_detached_library_base,
+)
 from .defined_token_faces import DEFINED_TOKEN_FACES_FIELD, defined_token_current_characteristics
 from .characteristic_fragments import (
     AllCreatureTypesCharacteristicDefinitionSpec,
@@ -913,7 +915,7 @@ def evaluate_card_characteristics(
             and type(base.get("ability_fragments")) in (list, tuple) and not base["ability_fragments"]
             and type(base.get("activated_abilities")) in (list, tuple) and not base["activated_abilities"]):
         owned = copy_detached_library_base(base, _copy_root_read)
-    result = owned if owned is not None else _copy_root_read(dict(base), deepcopy_compatible=True)
+    result = owned if owned is not None else copy_characteristic_base(base, _copy_root_read, dict)
     overrides, added_types, added_subtypes = _annotation_terms(card)
     fragments = canonical_ability_fragments(overrides.get("ability_fragments", result.get("ability_fragments", ())))
     has_colorless_definition = any(isinstance(fragment, ColorlessCharacteristicDefinitionSpec) for fragment in fragments)

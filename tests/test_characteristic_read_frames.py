@@ -1643,6 +1643,129 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "dictionary changed size"):
             _copy_root_read(edited)
 
+    def test_characteristic_mapping_copy_distinguishes_shallow_root_and_source_cycles(self):
+        from quorune import characteristic_read_frames as frames
+
+        if frames._COPY_MAPPING_ROOT is None:
+            self.skipTest("Native characteristic mapping copy is unavailable")
+        shared = []
+        source = {"first": shared, "again": shared}
+        source["source"] = source
+        shared.append(source)
+        with patch.object(frames, "_COPY_MAPPING_ROOT", wraps=frames._COPY_MAPPING_ROOT) as fuse:
+            detached = frames.copy_characteristic_base(source, frames._copy_root_read, dict)
+        fuse.assert_called_once()
+        self.assertEqual(list(source), list(detached))
+        self.assertIsNot(source, detached["source"])
+        self.assertIsNot(detached, detached["source"])
+        self.assertIs(detached["source"], detached["source"]["source"])
+        self.assertIs(detached["source"], detached["first"][0])
+        self.assertIs(detached["first"], detached["again"])
+        self.assertIs(detached["first"], detached["source"]["first"])
+        self.assertIsNot(shared, detached["first"])
+        detached["first"].append("isolated")
+        self.assertEqual(1, len(shared))
+
+    def test_characteristic_mapping_copy_falls_back_on_the_unmodified_shallow_root(self):
+        from quorune import characteristic_read_frames as frames
+
+        if frames._COPY_MAPPING_ROOT is None:
+            self.skipTest("Native characteristic mapping copy is unavailable")
+        shared = []
+        calls = []
+
+        class ObserveCopy:
+            def __deepcopy__(self, memo):
+                calls.append(True)
+                source["new"] = 1
+                copied = memo[id(shared)]
+                copied.append("through hook")
+                return copied
+
+        source = {"first": shared, "extension": ObserveCopy(), "again": shared}
+        detached = frames.copy_characteristic_base(source, frames._copy_root_read, dict)
+        self.assertEqual([True], calls)
+        self.assertNotIn("new", detached)
+        self.assertEqual(1, source["new"])
+        self.assertIs(detached["first"], detached["extension"])
+        self.assertIs(detached["first"], detached["again"])
+        self.assertEqual(["through hook"], detached["first"])
+        self.assertEqual([], shared)
+
+    def test_characteristic_mapping_copy_preserves_the_compatible_depth_cutoff(self):
+        from quorune import characteristic_read_frames as frames
+
+        if frames._COPY_MAPPING_ROOT is None:
+            self.skipTest("Native characteristic mapping copy is unavailable")
+
+        def nested(depth):
+            value = None
+            for _ in range(depth):
+                value = [value]
+            return {"nested": value}
+
+        with patch.object(frames, "deepcopy", return_value={"fallback": True}) as fallback:
+            plain = nested(99)
+            self.assertEqual(plain, frames.copy_characteristic_base(plain, frames._copy_root_read, dict))
+            fallback.assert_not_called()
+            deep = nested(100)
+            self.assertEqual({"fallback": True}, frames.copy_characteristic_base(deep, frames._copy_root_read, dict))
+            fallback.assert_called_once()
+            self.assertIsNot(deep, fallback.call_args.args[0])
+            self.assertIs(deep["nested"], fallback.call_args.args[0]["nested"])
+
+    def test_characteristic_mapping_copy_keeps_replaced_evaluator_and_native_copiers(self):
+        from quorune import characteristic_evaluation as evaluator
+        from quorune import characteristic_read_frames as frames
+        from quorune.model import CardInstance
+
+        if frames._COPY_MAPPING_ROOT is None:
+            self.skipTest("Native characteristic mapping copy is unavailable")
+        card = CardInstance("card", "logical", "fixture", "Synthetic", "A", "A", "library")
+        base = {"name": "Synthetic", "type_line": "Creature", "keywords": ["Flying"]}
+        native = frames._quorune_rules_native
+        with patch.object(frames, "_COPY_MAPPING_ROOT", wraps=frames._COPY_MAPPING_ROOT) as fuse:
+            with patch.object(evaluator, "_copy_root_read", wraps=frames._copy_root_read) as replaced:
+                expected = evaluator.evaluate_card_characteristics(card, base)
+                replaced.assert_called_once()
+                self.assertIsNot(base, replaced.call_args.args[0])
+                self.assertIs(base["keywords"], replaced.call_args.args[0]["keywords"])
+                self.assertEqual({"deepcopy_compatible": True}, replaced.call_args.kwargs)
+            with patch.object(native, "copy_characteristic_snapshot", wraps=native.copy_characteristic_snapshot) as replaced:
+                self.assertEqual(expected, evaluator.evaluate_card_characteristics(card, base))
+                replaced.assert_called_once()
+            fuse.assert_not_called()
+
+    def test_characteristic_mapping_copy_keeps_the_evaluators_live_mapping_constructor(self):
+        from quorune import characteristic_evaluation as evaluator
+        from quorune import characteristic_read_frames as frames
+        from quorune.model import CardInstance
+
+        card = CardInstance("card", "logical", "fixture", "Synthetic", "A", "A", "library")
+        base = {"name": "Synthetic", "type_line": "Creature", "keywords": ["Flying"]}
+        seen = []
+
+        def replaced_copy(*args, **kwargs):
+            self.fail("The existing copier must be captured before the constructor runs")
+
+        def construct(value):
+            result = dict(value)
+            if value is base:
+                seen.append(value)
+                result["name"] = "Constructor output"
+                evaluator._copy_root_read = replaced_copy
+            return result
+
+        with (
+            patch.object(evaluator, "dict", construct, create=True),
+            patch.object(evaluator, "_copy_root_read", frames._copy_root_read),
+            patch.object(frames, "_COPY_MAPPING_ROOT") as fuse,
+        ):
+            result = evaluator.evaluate_card_characteristics(card, base)
+        fuse.assert_not_called()
+        self.assertEqual([base], seen)
+        self.assertEqual("Constructor output", result["name"])
+
     def test_snapshot_fallback_visits_live_source_after_a_nested_hook(self):
         from copy import deepcopy
         from quorune.characteristic_read_frames import _copy_root_read

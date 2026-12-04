@@ -441,6 +441,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_read_copy::copy_characteristic_mapping_snapshot,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_read_copy::same_ordered_objects,
         module
     )?)?;

@@ -209,28 +209,37 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
         // Updating a cloned table can compare other keys with the same hash.
         // Check every key before any insertion can run a custom comparison.
-        if !dict
-            .iter()
-            .all(|(key, _)| key.is_exact_instance_of::<PyString>())
-        {
+        if !plain_dictionary_keys(dict) {
             return Ok(None);
         }
         // Copy the table once. Only non-scalar values may need replacement
         // and this path never runs a Python deepcopy hook during traversal.
         let result = dict.copy()?;
         self.remember(identity, result.clone().into_any())?;
+        let complete = self.detach_builtin_dictionary_values(dict, depth, |key, value| {
+            result.set_item(key, value)
+        })?;
+        Ok(complete.then(|| result.into_any()))
+    }
+
+    fn detach_builtin_dictionary_values(
+        &mut self,
+        dict: &Bound<'py, PyDict>,
+        depth: usize,
+        mut replace: impl FnMut(Bound<'py, PyAny>, Bound<'py, PyAny>) -> PyResult<()>,
+    ) -> PyResult<bool> {
         for (key, value) in dict.iter() {
             if is_atom::<JOURNAL>(&value) {
                 continue;
             }
             let Some(detached) = self.copy(&value, depth + 1)? else {
-                return Ok(None);
+                return Ok(false);
             };
             if !detached.is(&value) {
-                result.set_item(key, detached)?;
+                replace(key, detached)?;
             }
         }
-        Ok(Some(result.into_any()))
+        Ok(true)
     }
 
     fn copy_pairs(
@@ -266,6 +275,11 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         }
         Ok(Some(result.clone().into_any()))
     }
+}
+
+fn plain_dictionary_keys(dict: &Bound<'_, PyDict>) -> bool {
+    dict.iter()
+        .all(|(key, _)| key.is_exact_instance_of::<PyString>())
 }
 
 fn live_dict_items<'py>(
@@ -338,6 +352,38 @@ pub fn copy_characteristic_snapshot<'py>(
         Some(copied) => Ok(copied),
         None => deepcopy.call1((value,)),
     }
+}
+
+#[pyfunction]
+pub fn copy_characteristic_mapping_snapshot<'py>(
+    base: &Bound<'py, PyAny>,
+    deepcopy: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let base = base.cast_exact::<PyDict>()?;
+    let root = base
+        .get_type()
+        .call1((base,))?
+        .cast_into_exact::<PyDict>()?;
+    let replacements = if plain_dictionary_keys(&root) {
+        // Nothing reachable from this new shallow root refers to the root
+        // itself. A backedge to base must copy base as a distinct child.
+        let mut copy = ReadCopy::<true>::new(true, None);
+        let mut replacements = Vec::new();
+        let complete = copy.detach_builtin_dictionary_values(&root, 0, |key, value| {
+            replacements.push((key, value));
+            Ok(())
+        })?;
+        complete.then_some(replacements)
+    } else {
+        None
+    };
+    let Some(replacements) = replacements else {
+        return deepcopy.call1((&root,));
+    };
+    for (key, value) in replacements {
+        root.set_item(key, value)?;
+    }
+    Ok(root.into_any())
 }
 
 #[pyfunction]

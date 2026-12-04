@@ -366,15 +366,30 @@ def _copy_root_read(value, *, deepcopy_compatible=False):
 _STOCK_ROOT_COPY = _copy_root_read
 _STOCK_ROOT_COPY_CODE = _copy_root_read.__code__
 _STOCK_NATIVE_ROOT_COPY = getattr(_quorune_rules_native, "copy_characteristic_snapshot", None)
+_STOCK_ROOT_MAPPING = dict
+_COPY_MAPPING_ROOT = getattr(_quorune_rules_native, "copy_characteristic_mapping_snapshot", None)
 _COPY_LIBRARY_FIELDS = getattr(_quorune_rules_native, "copy_characteristic_read", None)
 _PROJECT_LIBRARY_FIELDS = getattr(_quorune_rules_native, "project_cached_characteristic_fields", None)
 
 
+def _uses_stock_root_copy(full_copy):
+    return (full_copy is _STOCK_ROOT_COPY and _copy_root_read is _STOCK_ROOT_COPY
+            and _copy_root_read.__code__ is _STOCK_ROOT_COPY_CODE
+            and _STOCK_NATIVE_ROOT_COPY is not None
+            and getattr(_quorune_rules_native, "copy_characteristic_snapshot", None) is _STOCK_NATIVE_ROOT_COPY)
+
+
+def copy_characteristic_base(value, full_copy, construct):
+    """Detach the evaluator's shallow snapshot in the existing copy owner."""
+    if (_COPY_MAPPING_ROOT is not None and construct is _STOCK_ROOT_MAPPING
+            and type(value) is _STOCK_ROOT_MAPPING and _uses_stock_root_copy(full_copy)):
+        return _COPY_MAPPING_ROOT(value, deepcopy)
+    return full_copy(construct(value), deepcopy_compatible=True)
+
+
 def copy_detached_library_base(value, full_copy):
     if (_COPY_LIBRARY_FIELDS is not None and _PROJECT_LIBRARY_FIELDS is not None
-            and full_copy is _STOCK_ROOT_COPY and _copy_root_read is _STOCK_ROOT_COPY
-            and _copy_root_read.__code__ is _STOCK_ROOT_COPY_CODE
-            and _quorune_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY):
+            and _uses_stock_root_copy(full_copy)):
         return _COPY_LIBRARY_FIELDS(value, deepcopy_compatible=True)
     return None
 
