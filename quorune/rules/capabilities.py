@@ -183,6 +183,9 @@ from ..util import stable_json
 from .. import util
 from . import component_resolution
 from .capability_mechanic_gates import (
+    _shape_gated_covered_mechanics,
+    _fixed_modal_covered_mechanics,
+    _return_to_hand_covered_mechanics,
     _CREW_MECHANIC,
     _STATION_MECHANIC,
     _ECHO_MECHANIC,
@@ -1321,121 +1324,6 @@ def capability_dependencies_for_node(
         if _contains_aftermath_kind(effects, "place_counters") or "counter" in all_operations:
             dependencies.add("counter.placement.quantity_replacement")
     return tuple(sorted(dependencies))
-
-
-def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
-    from .special_node_shapes import special_node_covered_mechanics
-    from .recruit import CAPABILITY as recruit_capability, MECHANIC as recruit_mechanic
-    from .target_library_shuffle import shuffle_covered_mechanics
-    from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_CAPABILITY, DAMAGE_DEATH_EXILE_MECHANIC
-    from ..resolution_conditions import CAST_FACT_CONDITION_MECHANICS
-    from .destruction_result_model import DESTRUCTION_RESULT_CAPABILITY, DESTRUCTION_RESULT_MECHANIC
-    from .public_exile_result_model import PUBLIC_EXILE_RESULT_CAPABILITY, PUBLIC_EXILE_RESULT_MECHANIC
-    from .affected_library_search_batch import EXILE_LAND_SEARCH_CAPABILITY, EXILE_LAND_SEARCH_MECHANIC
-    from .revealed_library_top import REVEAL_TOP_CAPABILITY, REVEAL_TOP_MECHANIC
-    from ..event_card_return import DEATH_LAND_EXILE_CAPABILITY, DEATH_LAND_EXILE_MECHANIC
-
-    mapping = {
-        DAMAGE_DEATH_EXILE_CAPABILITY: DAMAGE_DEATH_EXILE_MECHANIC,
-        recruit_capability: recruit_mechanic,
-        DEATH_LAND_EXILE_CAPABILITY: DEATH_LAND_EXILE_MECHANIC,
-        DESTRUCTION_RESULT_CAPABILITY: DESTRUCTION_RESULT_MECHANIC,
-        PUBLIC_EXILE_RESULT_CAPABILITY: PUBLIC_EXILE_RESULT_MECHANIC,
-        EXILE_LAND_SEARCH_CAPABILITY: EXILE_LAND_SEARCH_MECHANIC,
-        REVEAL_TOP_CAPABILITY: REVEAL_TOP_MECHANIC,
-        'resolution.target_set.ordered_results':'shared-target-set-result-sequence',
-        'zone.reanimate.entry_counters':'fixed-target-entry-counter-reanimation',
-        'zone.reanimate.conditional_entry_counters':'conditional-target-entry-counter-reanimation',
-        REANIMATION_FOLLOWUP_CAPABILITY: REANIMATION_FOLLOWUP_MECHANIC,
-        'target.set.one_per_player':'fixed-per-player-target-set',
-        FACE_UP_EFFECT_CAPABILITY: FACE_UP_EFFECT_MECHANIC,
-        PREPARED_POWER_DAMAGE_CAPABILITY: PREPARED_POWER_DAMAGE_MECHANIC,
-        'damage.creature_power.reciprocal_sequence': 'sequential-reciprocal-power-damage',
-        'resolution.effect_program.conditional_target_preparation': 'conditional-target-power-preparation',
-        'resolution.effect.current_target_self_replacement': 'current-target-self-replacement',
-        PREPARATION_RESULT_CAPABILITY: PREPARATION_RESULT_MECHANIC,
-        'card.return.opponent_graveyard_to_owner_hand': 'opposing-graveyard-return-then-targeted-result',
-        'permanent.untap.fixed_land_choice':'fixed-untargeted-land-untap',
-        'trigger.state.fixed_public_condition':'fixed-public-state-trigger',
-        FIXED_OPTIONAL_EFFECT_CAPABILITY: FIXED_OPTIONAL_EFFECT_MECHANIC,
-        FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY: FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC,
-        "trigger.source.fixed_maintenance": "fixed-source-maintenance",
-        "trigger.entry.fixed_kicked_result": "fixed-kicked-entry-trigger",
-        'counter.producer.tribute_entry': 'tribute',
-        'trigger.event.normalized_target_announcement': 'trigger-event-normalized-target-announcement',
-        'trigger.event.normalized_counter_placement': 'trigger-event-normalized-counter-placement',
-        **CAST_FACT_CONDITION_MECHANICS,
-        'resolution.target_controller_information': 'fixed-target-controller-information',
-        'resolution.target_owner_information': 'fixed-target-owner-information',
-        'resolution.effect_program.target_recipient_result': 'fixed-target-recipient-result',
-        'trigger.keyword.provoke.fixed': 'provoke',
-        'choice.controller.bounded_return_owner_hand': 'bounded-controlled-return',
-        'zone.return.fixed_event_card': 'fixed-event-card-return',
-        'zone.return.fixed_event_battlefield': 'fixed-event-battlefield-return',
-        'zone.return.attachment_departure_source': 'attachment-departure-source-return',
-        'zone.return.attachment_death_and_transform': 'attachment-death-return-and-transform',
-        IMPULSE_ACCESS_CAPABILITY_ID: IMPULSE_ACCESS_MECHANIC_ID,
-        "library.select.fixed_controller": FIXED_LIBRARY_SELECTION_MECHANIC,
-        MONARCH_DESIGNATION_CAPABILITY: MONARCH_MECHANIC,
-        RING_TEMPTATION_CAPABILITY: RING_MECHANIC,
-        CHAMPION_CAPABILITY: CHAMPION_MECHANIC,
-        ENDURE_CAPABILITY: ENDURE_MECHANIC,
-        BLIGHT_CAPABILITY: BLIGHT_MECHANIC,
-        OPPONENT_BLIGHT_CAPABILITY: OPPONENT_BLIGHT_MECHANIC,
-        EVENT_PLAYER_CHOICE_CAPABILITY: EVENT_PLAYER_CHOICE_MECHANIC,
-        "permanent.return.owner_hand": FIXED_SELF_RETURN_MECHANIC,
-        "continuous.resolution.temporary_target_interactions": "temporary-target-interaction",
-        "continuous.resolution.chosen_land_count_target_modifier": "chosen-land-count-target-modifier",
-        "continuous.resolution.chosen_color_target_grants": "chosen-color-temporary-target-grants",
-        "continuous.resolution.source_keyword_choice": "temporary-source-keyword-choice",
-        'damage.batch.fixed_target_and_controller': 'fixed-target-controller-damage',
-        "continuous.resolution.source_protection_choice": "temporary-source-protection-choice",
-        "continuous.resolution.source_fixed_protection": "temporary-source-fixed-protection",
-        "resolution.effect_program.bound_references": "bound-effect-program",
-        "counter.removal.all_named_target_effect": "all-named-target-counter-removal",
-        "counter.removal.optional_target_all_effect": "optional-target-all-counter-removal",
-        "life.gain.fixed_public_scope": "fixed-public-life-gain",
-        "hand.reveal.colored_count_result": "colored-hand-reveal-results",
-        "casting.fact.fixed_alternative_paid": "paid-alternative-cast-results",
-    }
-    covered: set[str] = set()
-    if "continuous.resolution.target_vehicle_animation" in supplied:
-        covered.update({"fixed-targeted-vehicle-animation", "cr-115-targets", "cr-611-continuous-effects"})
-    if "token.creation.fixed_vehicle_crew" in supplied:
-        covered.update({"fixed-vehicle-token", "cr-111-tokens"})
-    if "resolution.target_controller.sacrifice_artifact_creature_search" in supplied:
-        covered.update({"target-artifact-creature-controller-sacrifice", "cr-701-sacrifice"})
-    return covered | {
-        mechanic
-        for capability, mechanic in mapping.items()
-        if capability in supplied
-    } | fixed_library_search_covered_mechanics(supplied) | control_covered_mechanics(supplied) | fixed_event_player_result_covered_mechanics(supplied) | shuffle_covered_mechanics(supplied) | special_node_covered_mechanics(supplied) | {
-        mechanic for capability, mechanic in LIBRARY_RESULT_MECHANICS.items() if capability in supplied
-    }
-
-
-def _fixed_modal_covered_mechanics(supplied: set[str]) -> set[str]:
-    mapping = {
-        FIXED_CHOOSE_ONE_MODAL_CAPABILITY: FIXED_CHOOSE_ONE_MODAL_MECHANIC,
-        FIXED_NONREPEATING_MODAL_CAPABILITY: FIXED_NONREPEATING_MODAL_MECHANIC,
-    }
-    return {mechanic for capability, mechanic in mapping.items() if capability in supplied}
-
-
-def _return_to_hand_covered_mechanics(supplied: set[str]) -> set[str]:
-    covered: set[str] = set()
-    if supplied.intersection(
-        {
-            "card.return.own_graveyard_to_owner_hand",
-            "permanent.return.owner_hand",
-        }
-    ):
-        covered.add("return-to-owner-hand")
-    if _entry.FIXED_ENTRY_RETURN_CAPABILITY in supplied:
-        covered.update(
-            {_entry.FIXED_ENTRY_RETURN_MECHANIC, "return-to-owner-hand", SPELL_CASTER_LAND_RETURN_MECHANIC, "upkeep-participant-creature-return"}
-        )
-    return covered
 
 
 def capability_covered_mechanics(
