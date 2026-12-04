@@ -3,7 +3,9 @@ from .event_counter_reference import event_counter_recipient_context
 from .rules.block_trigger_multiplicity import block_trigger_already_collected
 from .rules.opposing_end_step_advantage import counted_public_trigger_coverage
 from .entry_copy import copiable_oracle_id
-from .characteristic_read_frames import characteristic_read_frame, release_characteristic_reads, characteristic_read_method
+from .characteristic_read_frames import (
+    characteristic_read_frame, characteristic_read_method, read_characteristic_field, release_characteristic_reads,
+)
 from .evoke import is_evoked_annotation
 from .state_trigger_model import STATE_TRIGGER_EVENT
 from .triggered_mana_model import SOURCE_MANA_TAP_EVENT, source_mana_tap_observer_mismatch
@@ -712,7 +714,7 @@ def trigger_multiplier_participations(
         if permanent.controller != controller or permanent.phased_out:
             continue
         fragments = canonical_ability_fragments(
-            host._effective_card_data(permanent).get("ability_fragments", ())
+            read_characteristic_field(host, permanent, "ability_fragments", ())
         )
         for spec in fragments:
             if not isinstance(spec, TriggerMultiplierSpec):
@@ -758,7 +760,7 @@ def applicable_trigger_multipliers(
         str(value).casefold() for value in context.get("types", [])
     }
     source_types, source_subtypes, _ = host._type_parts(
-        str(host._effective_card_data(source).get("type_line") or "")
+        str(read_characteristic_field(host, source, "type_line") or "")
     )
     result: list[StaticTriggerParticipation] = []
     for participation in trigger_multiplier_participations(
