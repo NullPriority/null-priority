@@ -788,6 +788,47 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
 
 
 class RuntimeTrustManifestSchemaTests(unittest.TestCase):
+    def test_registry_fingerprint_preserves_canonical_bytes_and_live_values(self):
+        from hashlib import sha256
+        from quorune.record_trust import semantics_fingerprint
+        from quorune import semantics
+
+        if semantics._NATIVE_SEMANTIC_PROGRAM_MAP is None:
+            self.skipTest("native semantic fingerprint encoding is unavailable")
+
+        registry = semantics.SemanticRegistry(include_builtin_packs=False)
+        first = registry.put(semantics.SemanticProgram(key="z", label="Départ"))
+        second = registry.put(semantics.SemanticProgram(key="a", label="Arrival"))
+        first.trigger_limit = {"second": 2, "first": 1}
+        second.capability_dependencies = ["example"]
+        second.capability_closure = {"value": {"z": 2, "a": 1}}
+
+        def expected():
+            return json.dumps(
+                {"schema_version": 1, "programs": {"z": first.to_dict(), "a": second.to_dict()}},
+                sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+            ).encode("utf-8")
+
+        encoded = semantics.canonical_registry_program_bytes(registry, 1)
+        self.assertEqual(expected(), encoded)
+        with patch("quorune.record_trust.canonical_registry_program_bytes",
+                   wraps=semantics.canonical_registry_program_bytes) as native_encode:
+            self.assertEqual(sha256(encoded).hexdigest(), semantics_fingerprint(registry))
+        native_encode.assert_called_once_with(registry, 1)
+        second.capability_closure["value"]["a"] = 7
+        self.assertEqual(expected(), semantics.canonical_registry_program_bytes(registry, 1))
+        self.assertNotEqual(encoded, expected())
+        self.assertEqual(sha256(expected()).hexdigest(), semantics_fingerprint(registry))
+
+        with patch.object(registry, "get", wraps=registry.get) as read:
+            self.assertIsNone(semantics.canonical_registry_program_bytes(registry, 1))
+            self.assertEqual(sha256(expected()).hexdigest(), semantics_fingerprint(registry))
+        self.assertEqual([("a",), ("a",), ("z",), ("z",)], [call.args for call in read.call_args_list])
+
+        first.trigger_limit["large"] = 2**80
+        self.assertIsNone(semantics.canonical_registry_program_bytes(registry, 1))
+        self.assertEqual(sha256(expected()).hexdigest(), semantics_fingerprint(registry))
+
     def test_manifest_runtime_trust_copy_preserves_order_aliases_and_ownership(self):
         from quorune import record
         from quorune.model import PlayerState

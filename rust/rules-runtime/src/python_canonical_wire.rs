@@ -4,8 +4,10 @@ use crate::canonical_wire::write_string;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
 use pyo3::{intern, prelude::*};
 use std::fmt::Write;
+use std::ops::Range;
 
 const MAX_DEPTH: usize = 96;
+type SortedDictRows<'py> = (String, Vec<(Range<usize>, Bound<'py, PyAny>)>);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WireMode {
@@ -120,6 +122,19 @@ impl Writer {
         Some(())
     }
 
+    fn sorted_dict_rows<'py>(&mut self, dict: &Bound<'py, PyDict>) -> Option<SortedDictRows<'py>> {
+        let mut keys = String::new();
+        let mut rows = Vec::with_capacity(dict.len());
+        for (key, value) in dict.iter() {
+            let key = key.cast_into_exact::<PyString>().ok()?;
+            let start = keys.len();
+            keys.push_str(self.utf8(&key)?);
+            rows.push((start..keys.len(), value));
+        }
+        rows.sort_unstable_by(|left, right| keys[left.0.clone()].cmp(&keys[right.0.clone()]));
+        Some((keys, rows))
+    }
+
     fn object(&mut self, dict: &Bound<'_, PyDict>, depth: usize, limit: usize) -> Option<()> {
         if self.mode == WireMode::CharacteristicCopy && depth == 1 {
             return None;
@@ -138,15 +153,7 @@ impl Writer {
                 self.append(&item, depth + 1, limit)?;
             }
         } else {
-            let mut keys = String::new();
-            let mut rows = Vec::with_capacity(dict.len());
-            for (key, value) in dict.iter() {
-                let key = key.cast_into_exact::<PyString>().ok()?;
-                let start = keys.len();
-                keys.push_str(self.utf8(&key)?);
-                rows.push((start..keys.len(), value));
-            }
-            rows.sort_unstable_by(|left, right| keys[left.0.clone()].cmp(&keys[right.0.clone()]));
+            let (keys, rows) = self.sorted_dict_rows(dict)?;
             for (index, (range, item)) in rows.iter().enumerate() {
                 if index != 0 {
                     self.output.push(',');
@@ -281,6 +288,76 @@ pub fn canonical_semantic_handler_rows<'py>(
     }
     writer.output.push_str("],\"schema_version\":1}");
     Some(PyBytes::new(rows.py(), writer.output.as_bytes()))
+}
+
+#[pyfunction]
+pub fn canonical_semantic_program_map<'py>(
+    programs: &Bound<'py, PyAny>,
+    program_type: &Bound<'py, PyType>,
+    read_fields: &Bound<'py, PyAny>,
+    columns: &Bound<'py, PyTuple>,
+    optional_positions: (usize, usize, usize),
+    schema_version: u32,
+) -> Option<Bound<'py, PyBytes>> {
+    let programs = programs.cast_exact::<PyDict>().ok()?;
+    let (trigger, dependencies, closure) = optional_positions;
+    let mut writer = Writer::ordinary();
+    let mut fields = Vec::with_capacity(columns.len());
+    for column in columns.iter() {
+        let name = column.cast_exact::<PyString>().ok()?;
+        let mut field = String::new();
+        write_string(&mut field, writer.utf8(name)?);
+        field.push(':');
+        fields.push(field);
+    }
+
+    let (keys, rows) = writer.sorted_dict_rows(programs)?;
+    writer.output.push_str("{\"programs\":{");
+    let mut separator = "";
+    for (range, program) in rows {
+        let key = &keys[range];
+        // The stock registry returns no declaration for a falsey key.
+        if key.is_empty() || program.is_none() {
+            continue;
+        }
+        if !program.get_type().is(program_type) {
+            return None;
+        }
+        let values = read_fields
+            .call1((program,))
+            .ok()?
+            .cast_into_exact::<PyTuple>()
+            .ok()?;
+        if values.len() != fields.len() {
+            return None;
+        }
+        let limit = values.get_item(trigger).ok()?;
+        let has_trigger_limit = !limit.is_none();
+        if has_trigger_limit {
+            limit.cast_exact::<PyDict>().ok()?;
+        }
+        let dependencies_value = values.get_item(dependencies).ok()?;
+        let has_dependencies = !dependencies_value.cast_exact::<PyList>().ok()?.is_empty();
+        writer.output.push_str(separator);
+        separator = ",";
+        write_string(&mut writer.output, key);
+        writer.output.push_str(":{");
+        let mut field_separator = "";
+        for (index, (field, value)) in fields.iter().zip(values.iter()).enumerate() {
+            if (index == trigger && !has_trigger_limit)
+                || ((index == dependencies || index == closure) && !has_dependencies)
+            {
+                continue;
+            }
+            writer.output.push_str(field_separator);
+            field_separator = ",";
+            writer.output.push_str(field);
+            writer.append(&value, 3, MAX_DEPTH)?;
+        }
+        writer.output.push('}');
+    }
+    write!(writer.output, "}},\"schema_version\":{schema_version}}}").ok()?;
+    Some(PyBytes::new(programs.py(), writer.output.as_bytes()))
 }
 
 #[pyfunction]

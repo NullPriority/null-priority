@@ -305,6 +305,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_canonical_wire::canonical_semantic_program_map,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_semantic_snapshot::prepare_semantic_snapshot_rows,
         module
     )?)?;

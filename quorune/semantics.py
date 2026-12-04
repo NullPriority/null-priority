@@ -248,6 +248,19 @@ def _validate_program_event_subscriptions(
         )
 
 
+_PROGRAM_WIRE_FIELDS = (
+    "key", "label", "effects", "destination", "requires_arbiter", "notes", "version",
+    "oracle_id", "ability_id", "active_zone", "event", "semantic_schema_version",
+    "trust_level", "provenance", "tests", "handlers", "target_schema", "cost_schema",
+    "event_condition", "coverage",
+)
+_PROGRAM_OPTIONAL_FIELDS = ("trigger_limit", "capability_dependencies", "capability_closure")
+_PROGRAM_WIRE_VALUES = attrgetter(*_PROGRAM_WIRE_FIELDS)
+_PROGRAM_CANONICAL_FIELDS = tuple(sorted((*_PROGRAM_WIRE_FIELDS, *_PROGRAM_OPTIONAL_FIELDS)))
+_PROGRAM_CANONICAL_VALUES = attrgetter(*_PROGRAM_CANONICAL_FIELDS)
+_PROGRAM_OPTIONAL_POSITIONS = tuple(_PROGRAM_CANONICAL_FIELDS.index(name) for name in _PROGRAM_OPTIONAL_FIELDS)
+
+
 @dataclass(slots=True)
 class SemanticProgram:
     key: str
@@ -424,28 +437,7 @@ class SemanticProgram:
                 raise ValueError("Trusted semantics require characterization tests")
 
     def to_dict(self) -> dict[str, Any]:
-        value = {
-            "key": self.key,
-            "label": self.label,
-            "effects": self.effects,
-            "destination": self.destination,
-            "requires_arbiter": self.requires_arbiter,
-            "notes": self.notes,
-            "version": self.version,
-            "oracle_id": self.oracle_id,
-            "ability_id": self.ability_id,
-            "active_zone": self.active_zone,
-            "event": self.event,
-            "semantic_schema_version": self.semantic_schema_version,
-            "trust_level": self.trust_level,
-            "provenance": self.provenance,
-            "tests": self.tests,
-            "handlers": self.handlers,
-            "target_schema": self.target_schema,
-            "cost_schema": self.cost_schema,
-            "event_condition": self.event_condition,
-            "coverage": self.coverage,
-        }
+        value = dict(zip(_PROGRAM_WIRE_FIELDS, _PROGRAM_WIRE_VALUES(self)))
         if self.trigger_limit is not None:
             value["trigger_limit"] = dict(self.trigger_limit)
         if self.capability_dependencies:
@@ -1063,3 +1055,38 @@ def _uses_stock_candidate_reader(registry, read):
             and read.__func__ is read_oracle_program_candidates
             and read.__func__.__code__ is _STANDARD_ORACLE_CANDIDATE_CODE)
 _PROGRAM_KEY = attrgetter("key")
+
+_NATIVE_SEMANTIC_PROGRAM_MAP = getattr(_native, "canonical_semantic_program_map", None)
+_STOCK_PROGRAM_FIELDS = _PROGRAM_WIRE_FIELDS
+_STOCK_PROGRAM_VALUES = _PROGRAM_WIRE_VALUES
+_STOCK_FINGERPRINT_READERS = tuple(
+    (model, method.__name__, method, method.__code__)
+    for model, method in (
+        (SemanticRegistry, SemanticRegistry.keys),
+        (SemanticRegistry, SemanticRegistry.get),
+        (SemanticProgram, SemanticProgram.to_dict),
+    )
+)
+
+
+def canonical_registry_program_bytes(registry, schema_version):
+    """Encode stock declarations without building a wire dictionary for each program."""
+    if (_NATIVE_SEMANTIC_PROGRAM_MAP is None or type(registry) is not SemanticRegistry
+            or SemanticRegistry.__bases__ != (object,)
+            or SemanticRegistry.__getattribute__ is not object.__getattribute__
+            or _PROGRAM_WIRE_FIELDS is not _STOCK_PROGRAM_FIELDS
+            or _PROGRAM_WIRE_VALUES is not _STOCK_PROGRAM_VALUES):
+        return None
+    model = vars(SemanticRegistry)
+    if "__getattr__" in model or "_programs" in model:
+        return None
+    namespace = vars(registry)
+    if (not all(type(key) is str for key in namespace) or "keys" in namespace or "get" in namespace
+            or any(vars(owner).get(name) is not method or method.__code__ is not code
+                   for owner, name, method, code in _STOCK_FINGERPRINT_READERS)
+            or not _stock_snapshot_slots(SemanticProgram, _PROGRAM_CANONICAL_FIELDS)):
+        return None
+    return _NATIVE_SEMANTIC_PROGRAM_MAP(
+        namespace.get("_programs"), SemanticProgram, _PROGRAM_CANONICAL_VALUES,
+        _PROGRAM_CANONICAL_FIELDS, _PROGRAM_OPTIONAL_POSITIONS, schema_version,
+    )
