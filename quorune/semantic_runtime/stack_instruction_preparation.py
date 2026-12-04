@@ -25,9 +25,12 @@ def _prepare_source_bound_effect(host, item, raw_effect):
     from ..rules.attack_batches import OTHER_ATTACK_DRAW_FIELD, bind_other_attack_draw
     from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_FIELD, bind_declared_defender_token
     from ..rules.qualified_library_cast import bind_spent_colors_library_cast, is_spent_colors_library_cast
+    from ..rules.linked_exile_copy import bind_announced_linked_exile_copy, uses_announced_linked_exile_copy
 
     if is_spent_colors_library_cast(raw_effect):
         return True, bind_spent_colors_library_cast(host, item, raw_effect)
+    if raw_effect.get("op") == "choose_objects" and uses_announced_linked_exile_copy(raw_effect):
+        return True, bind_announced_linked_exile_copy(host, item, raw_effect)
 
     if DECLARED_DEFENDER_TOKEN_FIELD in raw_effect:
         try:

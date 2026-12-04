@@ -40,9 +40,17 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "linked-exile-copy.sqlite3"
         fixtures = ROOT / "tests/fixtures"
+        original = Path(cls.temporary.name) / "untargeted-linked-copy.json"
+        original.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [{
+            "oracle_id": "00000000-0000-4000-8000-000000001301", "name": "Costuming Shade",
+            "mana_cost": "{1}{B}", "cmc": 2, "type_line": "Creature — Shade", "power": "2", "toughness": "2",
+            "oracle_text": "{X}: Choose a creature card exiled with this creature with mana value X. This creature becomes a copy of that card.",
+            "colors": ["B"], "color_identity": ["B"], "layout": "normal", "released_at": "2026-01-01",
+            "legalities": {"commander": "legal"},
+        }]}), encoding="utf-8")
         build_fixture_database([
             fixtures / "bound-effect-program-cards.json", fixtures / "linked-exile-copy-cards.json",
-            fixtures / "announced-x-copy-entry-cards.json",
+            fixtures / "announced-x-copy-entry-cards.json", original,
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -76,6 +84,58 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.prepare(game, mana={"C": mana})
         self.checkpoint(game)
         return game, source, first, second, decoy, hidden
+
+    def test_untargeted_paid_copy_chooses_only_current_exact_link_at_resolution(self):
+        from quorune.linked_ability_exile_model import OPPOSING_HAND_CREATURE_EXILE_PAIR
+
+        game = self.session(607_250_21)
+        engine = game.engine
+        source = self.add(engine, "Costuming Shade", ref="UNANNOUNCED-COPY")
+        source.counters["+1/+1"] = 1
+        current = self.add(engine, self.first_model, seat="C", zone="exile", ref="CURRENT-LINK")
+        stale = self.add(engine, self.first_model, seat="B", zone="exile", ref="STALE-LINK")
+        foreign = self.add(engine, self.first_model, seat="D", zone="exile", ref="FOREIGN-LINK")
+        different = self.add(engine, self.second_model, seat="D", zone="exile", ref="OTHER-VALUE")
+        identity = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+        record_linked_ability_exile(engine, source=identity, ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR,
+            objects=tuple(ExiledObjectIdentity(card.object_id, card.ref, card.logical_object_id)
+                          for card in (current, stale, different)))
+        owner = ZoneTransitionOwner(engine)
+        owner.move_card(stale.object_id, "graveyard", reason="Unlink the first exile")
+        owner.move_card(stale.object_id, "exile", reason="A later exile has a new incarnation")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 3})
+        self.checkpoint(game)
+
+        def activate(value):
+            offer = self.quote(game, source)
+            self.assertFalse(offer.get("target_schema"))
+            outcome = game.act("pilot:A", {"action_id": offer["id"], "x": value, "pay": "auto"})
+            self.assertTrue(outcome.ok, outcome.summary)
+            self.assertEqual([], list(game.state.stack[-1].targets))
+            self.assertEqual(value, game.state.stack[-1].x_value)
+
+        activate(0)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("Costuming Shade", engine.display_name(source.object_id))
+        activate(1)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        available, = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        self.assertEqual([current.ref], available["choice_schema"]["legal_refs"])
+        before = authoritative_state_hash(game.state)
+        for actor, ref in (("A", stale.ref), ("A", foreign.ref), ("B", current.ref)):
+            self.assertFalse(game.act("pilot:" + actor, {"action_id": "choose", "objects": [ref]}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        chosen = game.act("pilot:A", {"action_id": "choose", "objects": [current.ref]})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertIsNone(self.resolve(game))
+        card = game.state.cards[source.object_id]
+        self.assertEqual(source.logical_object_id, card.logical_object_id)
+        self.assertEqual(self.first_model, game.engine.display_name(card.object_id))
+        self.assertEqual(1, card.counters["+1/+1"])
+        self.assertFalse(any("exiled with" in ability.effect_text for ability in game.engine._activated_abilities(card)))
+        self.replay(game, load=True)
 
     def test_paid_linked_copy_retains_its_activation_and_survives_cleanup(self):
         game, source, first, second, decoy, hidden = self._linked_setup(607_250_01, mana=4)
