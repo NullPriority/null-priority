@@ -22,9 +22,14 @@ from ...characteristic_read_frames import read_characteristic_fields
 from ...continuous_effect_model import Layer
 from ...granted_activation_model import (
     GRANTED_NINJUTSU_VERSION, GRANTED_UNEARTH_VERSION, GRANTOR_REDIRECTION_CAPABILITY, GRANTOR_REDIRECTION_VERSION,
+    GrantedActivatedAbilitySpec,
 )
 from ...intrinsic_land_abilities import intrinsic_land_mana_abilities
 from ...util import normalize_mana_bundle
+
+
+_GRANTED_MANA_BUNDLE = GrantedActivatedAbilitySpec.mana_bundle
+_GRANTED_MANA_BUNDLE_CODE = _GRANTED_MANA_BUNDLE.fget.__code__
 
 
 class ActivatedAbilityQueryHost(Protocol):
@@ -255,6 +260,9 @@ def _typed_granted_abilities(
             ability_id = f'{ability_id}#equipment-{suffix}'
         ordinal = counts.get(ability_id, 0) + 1
         counts[ability_id] = ordinal
+        mana = (spec.mana_bundle if type(spec) is GrantedActivatedAbilitySpec
+                and GrantedActivatedAbilitySpec.mana_bundle is _GRANTED_MANA_BUNDLE
+                and _GRANTED_MANA_BUNDLE.fget.__code__ is _GRANTED_MANA_BUNDLE_CODE else None)
         result.append(
             ActivatedAbility(
                 ability_id=(
@@ -268,7 +276,7 @@ def _typed_granted_abilities(
                 effect_text=spec.effect_text,
                 zones=spec.activation_zones,
                 mana={
-                    key: spec.mana_bundle.get(key, 0)
+                    key: (mana if mana is not None else spec.mana_bundle).get(key, 0)
                     for key in ("GENERIC", "W", "U", "B", "R", "G", "C")
                 },
                 tap_source=spec.tap_source,

@@ -119,6 +119,20 @@ def normalize_granted_cost_choices(choices):
 def _mana_pairs(
     value: Mapping[str, Any] | Iterable[tuple[str, int]],
 ) -> tuple[tuple[str, int], ...]:
+    # Bound grants can carry the normalized tuple from an existing fragment.
+    # Keep it only when exact, ordered pairs already satisfy the wire rules.
+    if type(value) is tuple:
+        previous = ""
+        for pair in value:
+            if type(pair) is not tuple or len(pair) != 2:
+                break
+            key, amount = pair
+            if (type(key) is not str or key not in _MANA_KEYS or key <= previous
+                    or type(amount) is not int or amount <= 0):
+                break
+            previous = key
+        else:
+            return value
     items = value.items() if isinstance(value, Mapping) else value
     normalized: dict[str, int] = {}
     for raw_key, raw_amount in items:

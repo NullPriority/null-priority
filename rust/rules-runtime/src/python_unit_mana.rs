@@ -1,9 +1,10 @@
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyFrozenSet, PyInt, PySet, PyString, PyTuple};
+use pyo3::types::{PyDict, PyFrozenSet, PyInt, PySet, PyString, PyTuple, PyType};
 use std::collections::HashMap;
 
 use crate::mana_search::{self, Pool};
+use crate::ordered_mana::{self, FundingMode, OrderedStep};
 
 type ColorKeys<'py> = [&'py Bound<'py, PyString>; 6];
 
@@ -57,6 +58,23 @@ fn exact_payment_fields(value: &Bound<'_, PyAny>, allows_generic: bool) -> Optio
         }
     }
     Some((colors, generic))
+}
+
+fn exact_funding_demand(
+    demand: &Bound<'_, PyAny>,
+    frozen_map: Option<&Bound<'_, PyType>>,
+) -> Option<(Pool, i64)> {
+    let raw = if frozen_map.is_some_and(|kind| demand.get_type().is(kind)) {
+        demand.getattr(intern!(demand.py(), "_lookup")).ok()?
+    } else {
+        demand.clone()
+    };
+    // These price options were normalized to six mana types and generic. An
+    // incomplete or replaced mapping needs the ordinary ownership path.
+    if raw.cast_exact::<PyDict>().ok()?.len() != 7 {
+        return None;
+    }
+    exact_payment_fields(&raw, true)
 }
 
 #[pyfunction]
@@ -245,4 +263,60 @@ pub fn exact_mana_payments<'py>(
         amounts,
         nonnegative_amount(generic)?,
     )))
+}
+
+#[pyfunction]
+#[pyo3(signature = (pool, demand, frozen_map=None))]
+pub fn exact_mana_payments_from_demand(
+    pool: &Bound<'_, PyAny>,
+    demand: &Bound<'_, PyAny>,
+    frozen_map: Option<&Bound<'_, PyType>>,
+) -> Option<ExactManaPayments> {
+    let (fixed, generic) = exact_funding_demand(demand, frozen_map)?;
+    Some(ExactManaPayments(mana_search::ManaPaymentBundles::new(
+        nonnegative_pool(pool, &color_keys(pool.py()))?,
+        fixed,
+        generic,
+    )))
+}
+
+type FundingFields<'py> = (Bound<'py, PyAny>, Option<Bound<'py, PyAny>>);
+
+#[pyfunction]
+#[pyo3(signature = (groups, initial, fixed, generic, reserve, frozen_map=None))]
+pub fn ordered_fixed_mana_from_fields<'py>(
+    py: Python<'py>,
+    groups: Vec<Vec<FundingFields<'py>>>,
+    initial: &Bound<'py, PyAny>,
+    fixed: &Bound<'py, PyAny>,
+    generic: &Bound<'py, PyAny>,
+    reserve: &Bound<'py, PyAny>,
+    frozen_map: Option<&Bound<'py, PyType>>,
+) -> Option<(bool, Vec<OrderedStep>, Pool)> {
+    let keys = color_keys(py);
+    let initial = nonnegative_pool(initial, &keys)?;
+    let fixed = nonnegative_pool(fixed, &keys)?;
+    let reserve = nonnegative_pool(reserve, &keys)?;
+    let generic = nonnegative_amount(generic)?;
+    let modes = groups
+        .into_iter()
+        .map(|group| {
+            group
+                .into_iter()
+                .map(|(gain, option)| {
+                    Some(FundingMode {
+                        gain: exact_payment_fields(&gain, false)?.0,
+                        price: match option {
+                            Some(option) => Some(exact_funding_demand(
+                                &option.getattr(intern!(py, "requirements")).ok()?,
+                                frozen_map,
+                            )?),
+                            None => None,
+                        },
+                    })
+                })
+                .collect::<Option<Vec<_>>>()
+        })
+        .collect::<Option<Vec<_>>>()?;
+    py.detach(|| ordered_mana::ordered_unrestricted(&modes, initial, fixed, generic, reserve))
 }

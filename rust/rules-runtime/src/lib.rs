@@ -93,6 +93,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_unit_mana::exact_mana_payments,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_unit_mana::exact_mana_payments_from_demand,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_unit_mana::ordered_fixed_mana_from_fields,
+        module
+    )?)?;
     module.add("ORDINARY_MANA_PAYMENT_ABI", 1)?;
     module.add_function(wrap_pyfunction!(
         python_unit_mana::pay_ordinary_mana,
