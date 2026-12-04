@@ -1,6 +1,7 @@
 """The controlled-creature counter resolves within the same ability before Proliferate."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -139,3 +140,109 @@ class EquippedCounterProliferateTests(InheritedNativeFixture, unittest.TestCase)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(2, game.state.players["B"].poison)
         self.replay(game, load=True)
+
+class SelfEntryTapProliferateTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        cards = [r for r in base["cards"] if r["name"] in {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}]
+        cards.append({
+            "oracle_id": "00000000-0000-4000-8000-000000063320", "name": "Silt Bench Assistant",
+            "mana_cost": "{W}", "cmc": 1, "type_line": "Creature — Human", "power": "1", "toughness": "3",
+            "oracle_text": "When Silt Bench Assistant enters, you may tap it. If you do, proliferate.",
+            "colors": ["W"], "color_identity": ["W"], "keywords": [], "legalities": {"commander": "legal"},
+            "layout": "normal", "released_at": "2024-01-01",
+        })
+        fixture = root / "self-tap.json"
+        fixture.write_text(json.dumps({**base, "cards": cards}), encoding="utf-8")
+        path = root / "self-tap.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic tap", [DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _entry(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, "Silt Bench Assistant", zone="hand")
+        target = self.add(game.engine, "Generic Bound Body", seat="B", ref="synthetic-counter-holder")
+        target.counters["charge"] = 1
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        return game, source, target
+
+    def test_committed_self_tap_logs_before_proliferating_and_replays(self):
+        game, source, target = self._entry(633201)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        before = authoritative_state_hash(game.state)
+        tap = {"action_id": "choose", "choice": "tap"}
+        self.assertFalse(game.act("pilot:B", tap).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        accepted = game.act("pilot:A", tap)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(1, sum(e.code == "permanent.tap" and e.details.get("object") == source.ref for e in game.state.events))
+        self.assertEqual("proliferate", game.packet("pilot:A", full=True)["decision"]["ctx"]["operation"])
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "objects": [target.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"charge": 2}, game.state.cards[target.object_id].counters)
+        self.replay(game)
+
+    def test_declined_or_already_tapped_entry_never_proliferates(self):
+        for index, stale in enumerate((False, True)):
+            with self.subTest(already_tapped=stale):
+                game, source, target = self._entry(633202 + index)
+                if stale:
+                    self.resolve_top(game)
+                    game.state.cards[source.object_id].tapped = True
+                    self.checkpoint(game)
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual({"charge": 1}, game.state.cards[target.object_id].counters)
+                self.assertEqual(stale, game.state.cards[source.object_id].tapped)
+                self.replay(game)
+
+    def test_native_receipt_requires_a_real_tap_on_the_same_incarnation(self):
+        from quorune.native_rules import native
+        before = ("original@1", True, False, False)
+        after = ("original@1", True, False, True)
+        self.assertTrue(native.committed_tap_transition("original@1", before, after))
+        self.assertFalse(native.committed_tap_transition("original@1", after, after))
+        self.assertFalse(native.committed_tap_transition("original@2", before, after))
+        self.assertFalse(native.committed_tap_transition("original@1", None, after))
+
+    def test_mutation_suppressing_the_committed_tap_loses_the_followup(self):
+        from unittest.mock import patch
+
+        game, source, _ = self._entry(633204)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        with patch("quorune.semantic_choices.optional_entry_tap_proliferate.native.committed_tap_transition",
+                   return_value=False):
+            outcome = game.act("pilot:A", {"action_id": "choose", "choice": "tap"})
+        self.assertTrue(outcome.ok, outcome.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        with self.assertRaisesRegex(AssertionError, "required proliferate choice disappeared"):
+            self.assertEqual("semantic.choice", game.state.pending_decision.kind, "required proliferate choice disappeared")
+
+    def test_exact_entry_tap_contract_denies_altered_subject(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.optional_entry_tap_proliferate import CAPABILITY
+
+        card = self.db.lookup("Silt Bench Assistant")
+        exact = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, [(q.kind, q.blockers) for q in exact.material_residuals])
+        self.assertIn(CAPABILITY, exact.faces[0].nodes[0].capability_dependencies)
+        altered = replace(card, oracle_text=card.oracle_text.replace("tap it", "tap target creature"))
+        rejected = compile_oracle_card(altered, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertNotEqual("exact", rejected.status)

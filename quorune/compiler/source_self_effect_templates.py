@@ -194,6 +194,10 @@ def _unconditional_entry_mill_or_discard(body):
 
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+    if event_phrase == "enters" and " ".join(body.casefold().split()) == "you may tap it. if you do, proliferate.":
+        from ..rules.optional_entry_tap_proliferate import INSTRUCTION
+
+        return "optional-entry-tap-proliferate-v1", (INSTRUCTION,), None, (), None
     if event_phrase == "enters" and body.strip().casefold() == "recruit.":
         from ..rules.recruit import COMPILED_EFFECT, MECHANIC, TEMPLATE
 

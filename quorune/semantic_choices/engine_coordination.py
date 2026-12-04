@@ -1124,6 +1124,8 @@ class SemanticChoiceCoordinationMixin:
             require_optional_source_damage_choice(self, item, effect)
             from ..rules.entry_permanent_results import require_untapped_entry_tap_choice
             require_untapped_entry_tap_choice(self, item, effect)
+            from ..rules.optional_entry_tap_proliferate import require_entry_tap_proliferate
+            require_entry_tap_proliferate(self, item, effect)
             from ..rules.collective_source_damage import bind_collective_source_damage
             from ..rules.combat_damage_entry_history import bind_entry_exempt_draw_discard
             effect = bind_collective_source_damage(self, item, effect)
@@ -1307,6 +1309,8 @@ class SemanticChoiceCoordinationMixin:
             from ..rules.entry_permanent_results import require_untapped_entry_tap_choice
             try:
                 require_untapped_entry_tap_choice(self, item, continuation.effect, resuming_actor=seat)
+                from ..rules.optional_entry_tap_proliferate import require_entry_tap_proliferate
+                require_entry_tap_proliferate(self, item, continuation.effect, resuming_actor=seat)
                 bind_event_player_payment_choice(item, continuation.effect, resuming_actor=seat)
             except (ValueError, TypeError, KeyError) as exc:
                 raise GameRuleError(str(exc)) from exc

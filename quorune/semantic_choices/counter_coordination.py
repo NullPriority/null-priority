@@ -317,7 +317,12 @@ def continue_semantic_completion(
     from ..rules.casting.assist_costs import ASSIST_HELPER_FIELD
     from ..targeted_graveyard_cast_model import any_type_paid_graveyard_cast
 
+    from ..rules.optional_entry_tap_proliferate import OPERATION as ENTRY_TAP_PROLIFERATE
+    from .optional_entry_tap_proliferate import entry_tap_snapshot, with_committed_entry_tap
+
+    entry_tap = continuation.effect.get("op") == ENTRY_TAP_PROLIFERATE
     for index in range(start_index, len(intents)):
+        before_tap = entry_tap_snapshot(host, item.source_object_id) if entry_tap else None
         intent = intents[index]
         selections = replacement_selections if index == start_index else ()
         if selections or expected is not None:
@@ -347,6 +352,8 @@ def continue_semantic_completion(
                 from .resolution_mana import record_optional_target_mana_committed
 
                 record_optional_target_mana_committed(host, item, actor, continuation.effect, intent, result)
+            if entry_tap:
+                completion = with_committed_entry_tap(completion, host, item, continuation.effect, before_tap)
             completion = _with_committed_quantity_followup(host, completion, intent, index, result, effect=continuation.effect)
             if waiting:
                 from .completed_choice import encode_remaining_completion,finish_choice_intent_returns
