@@ -10,6 +10,64 @@ from quorune.characteristic_read_frames import characteristic_read_frame, memoiz
 
 
 class CharacteristicReadFrameTests(unittest.TestCase):
+    def test_cold_library_facts_keep_complete_detached_cache(self):
+        from quorune import characteristic_read_frames as frames
+        from quorune.characteristic_evaluation import evaluate_card_characteristics
+        from quorune.model import CardInstance
+
+        card = CardInstance("card", "incarnation", "fixture-library", "Synthetic", "A", "A", "library")
+        base = {"name": "Synthetic", "type_line": "Creature", "keywords": ["Flying", "Flying"],
+                "colors": ["U"], "mana_value": 2, "power": "2", "toughness": "3", "oracle_text": "Fixture",
+                "ability_fragments": [], "activated_abilities": []}
+        fields = ("type_line", "keywords", "colors", "mana_value", "power", "toughness")
+        previous = evaluate_card_characteristics(card, base)
+        host = object()
+        key = ("card", id(card))
+        read = lambda: evaluate_card_characteristics(card, base, _retain_unlayered_library=True)
+        with characteristic_read_frame(host):
+            selected, temporary_pt = memoized_characteristic_read(host, key, read, library_fields=fields)
+            self.assertEqual({name: previous[name] for name in fields}, selected)
+            self.assertIsNone(temporary_pt)
+            selected["keywords"].append("Haste")
+            base["colors"].append("G")
+            complete, _ = memoized_characteristic_read(host, key, lambda: self.fail("complete cache entry lost"))
+            self.assertEqual(previous, complete)
+            self.assertEqual("Fixture", complete["oracle_text"])
+            self.assertIsInstance(read(), frames.DetachedLibraryEvaluation)
+
+    def test_library_facts_preserve_layered_descriptor_and_custom_copy_fallbacks(self):
+        from quorune.ability_fragments import AbilityFragmentError
+        from quorune.characteristic_evaluation import evaluate_card_characteristics
+        from quorune.continuous_effects import ContinuousEffect, ContinuousOperation, Layer
+        from quorune.model import CardInstance
+
+        card = CardInstance("card", "incarnation", "fixture-library", "Synthetic", "A", "A", "library")
+        base = {"name": "Synthetic", "type_line": "Creature", "keywords": [], "colors": ["U"],
+                "mana_value": 2, "power": "2", "toughness": "3", "ability_fragments": [], "activated_abilities": []}
+        colorless = ContinuousEffect(
+            effect_id="synthetic-color", source_id="other", layer=Layer.COLOR, sublayer="5", timestamp=1,
+            operations=(ContinuousOperation("remove_all_colors"),),
+        )
+        layered = evaluate_card_characteristics(card, base, runtime_effects=(colorless,), _retain_unlayered_library=True)
+        self.assertEqual([], layered["colors"])
+        self.assertEqual(evaluate_card_characteristics(card, base, runtime_effects=(colorless,)), layered)
+
+        for request in (False, True):
+            malformed = {**base, "ability_fragments": [{"kind": "synthetic-invalid"}]}
+            with self.assertRaisesRegex(AbilityFragmentError, "exactly kind and value"):
+                evaluate_card_characteristics(card, malformed, _retain_unlayered_library=request)
+
+        calls = []
+
+        class CopyAware:
+            def __deepcopy__(self, memo):
+                calls.append(memo)
+                return "copied extension"
+
+        fallback = evaluate_card_characteristics(card, {**base, "extension": CopyAware()}, _retain_unlayered_library=True)
+        self.assertEqual("copied extension", fallback["extension"])
+        self.assertEqual(1, len(calls))
+
     def test_ordered_membership_preserves_identity_and_custom_sequence_hooks(self):
         from quorune import native_rules
 

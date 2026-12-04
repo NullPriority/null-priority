@@ -5,7 +5,7 @@ from .native_rules import native as _native
 from .ring_effects import ring_legendary_effects
 from .ring_state import current_ring_rule_views
 from .characteristic_read_frames import (
-    CHARACTERISTIC_SELECTION_MISS, cached_characteristic_selection,
+    CHARACTERISTIC_SELECTION_MISS, DetachedLibraryEvaluation, cached_characteristic_selection,
     memoized_characteristic_read, read_characteristic_field,
     read_compiled_characteristics, read_object_query_characteristics,
 )
@@ -14,7 +14,7 @@ from .continuous_stat_operations import has_expiring_stat_effect
 import copy
 from dataclasses import dataclass
 from functools import partial
-from types import MappingProxyType
+from types import MappingProxyType, MethodType
 from typing import Any, Mapping, Sequence
 
 from .carddb_characteristics import separate_custom_display_text
@@ -302,7 +302,8 @@ class CharacteristicEvaluationHostMixin:
         modified: bool = False,
         _enforce_static_component_applicability: bool = True,
         temporary_pt: dict[str, int | None] | None = None,
-    ) -> dict[str, Any]:
+        _retain_unlayered_library: bool = False,
+    ) -> dict[str, Any] | DetachedLibraryEvaluation:
         """Delegate CR 613 evaluation to its rules-owned subsystem."""
 
         query_layer_reached = (
@@ -332,26 +333,30 @@ class CharacteristicEvaluationHostMixin:
             and any(uses_live_type_dependencies(effect) for effect in runtime_effects)
             else None
         )
-        return separate_custom_display_text(
+        evaluate = (partial(evaluate_card_characteristics, _retain_unlayered_library=True)
+                    if _retain_unlayered_library else evaluate_card_characteristics)
+        evaluated = evaluate(
             card,
-            evaluate_card_characteristics(
-                card,
-                base,
-                runtime_effects=runtime_effects,
-                ignore_face_down=ignore_face_down,
-                query_count_resolver=resolver,
-                maximum_layer=maximum_layer,
-                include_base_power=include_base_power,
-                enchanted=enchanted,
-                equipped=equipped,
-                modified=modified,
-                active_player=self.state.active_player,
-                type_order=type_order,
-                linked_exile_resolver=self._resolve_linked_exile_characteristics,
-                dependency_order_version=getattr(self.state, 'continuous_dependency_order_version', None),
-                temporary_pt=temporary_pt,
-            ),
+            base,
+            runtime_effects=runtime_effects,
+            ignore_face_down=ignore_face_down,
+            query_count_resolver=resolver,
+            maximum_layer=maximum_layer,
+            include_base_power=include_base_power,
+            enchanted=enchanted,
+            equipped=equipped,
+            modified=modified,
+            active_player=self.state.active_player,
+            type_order=type_order,
+            linked_exile_resolver=self._resolve_linked_exile_characteristics,
+            dependency_order_version=getattr(self.state, 'continuous_dependency_order_version', None),
+            temporary_pt=temporary_pt,
         )
+        # The detached result has empty annotations, so the custom-display
+        # adapter would only allocate another dictionary.
+        if _retain_unlayered_library and type(evaluated) is DetachedLibraryEvaluation:
+            return evaluated
+        return separate_custom_display_text(card, evaluated)
 
     def _resolve_linked_exile_characteristics(self, value, *, statistics):
         from .rules.linked_exile_characteristics import resolve_linked_exile_characteristics
@@ -893,6 +898,7 @@ class CharacteristicEvaluationHostMixin:
         include_base_power: bool = False,
         _enforce_static_component_applicability: bool = True,
         _selection: tuple[str | tuple[str, ...], Any] | None = None,
+        _library_fields: tuple[str, ...] | None = None,
     ) -> Any:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
         key = ('card', id(card), printed_entry_characteristics, ignore_face_down,
@@ -901,10 +907,19 @@ class CharacteristicEvaluationHostMixin:
             cached = cached_characteristic_selection(self, key, *_selection)
             if cached is not CHARACTERISTIC_SELECTION_MISS:
                 return cached
-        result = memoized_characteristic_read(self, key, lambda: self._read_effective_card_data(
-            card, printed_entry_characteristics=printed_entry_characteristics,
-            ignore_face_down=ignore_face_down, maximum_layer=maximum_layer, include_base_power=include_base_power,
-            _enforce_static_component_applicability=_enforce_static_component_applicability), identity=card)
+        def read():
+            evaluate = self._read_effective_card_data
+            if _library_fields is not None:
+                evaluate = partial(evaluate, _retain_unlayered_library=True)
+            return evaluate(
+                card, printed_entry_characteristics=printed_entry_characteristics,
+                ignore_face_down=ignore_face_down, maximum_layer=maximum_layer, include_base_power=include_base_power,
+                _enforce_static_component_applicability=_enforce_static_component_applicability,
+            )
+
+        memoize = (memoized_characteristic_read if _library_fields is None else
+                   partial(memoized_characteristic_read, library_fields=_library_fields))
+        result = memoize(self, key, read, identity=card)
         if _selection is None:
             return result
         selection, default = _selection
@@ -968,7 +983,8 @@ class CharacteristicEvaluationHostMixin:
         self, value: str | CardInstance, *, printed_entry_characteristics: bool = False,
         ignore_face_down: bool = False, maximum_layer: Layer | None = None,
         include_base_power: bool = False, _enforce_static_component_applicability: bool = True,
-    ) -> tuple[dict[str, Any], dict[str, int | None] | None]:
+        _retain_unlayered_library: bool = False,
+    ) -> tuple[dict[str, Any], dict[str, int | None] | None] | DetachedLibraryEvaluation:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
         boundary = getattr(self.state, "characteristic_query_boundary_version", None)
         default_front = (
@@ -1043,7 +1059,10 @@ class CharacteristicEvaluationHostMixin:
             )
             else (False, False, False)
         )
-        base = self._apply_layered_characteristic_annotations(
+        apply_layers = self._apply_layered_characteristic_annotations
+        if _retain_unlayered_library:
+            apply_layers = partial(apply_layers, _retain_unlayered_library=True)
+        base = apply_layers(
             card,
             base,
             runtime_effects=runtime_effects,
@@ -1058,6 +1077,10 @@ class CharacteristicEvaluationHostMixin:
                 _enforce_static_component_applicability
             ),
         )
+        # The library result cannot run battlefield dynamic characteristics.
+        # Its complete mapping remains available to the ordinary cache owner.
+        if _retain_unlayered_library and type(base) is DetachedLibraryEvaluation:
+            return base
         if maximum_layer is None:
             base = apply_dynamic_characteristic_fragments(self, card, base)
         if (
@@ -1078,6 +1101,47 @@ class CharacteristicEvaluationHostMixin:
 _STANDARD_READ_COMPILED_BASE = CharacteristicEvaluationHostMixin._read_compiled_base
 _STANDARD_EFFECTIVE_CARD_DATA = CharacteristicEvaluationHostMixin._effective_card_data
 _STANDARD_EFFECTIVE_CARD_EVALUATION = CharacteristicEvaluationHostMixin._effective_card_evaluation
+_LIBRARY_READ_METHODS = tuple(
+    (name, method, method.__code__)
+    for name in ("_effective_card_data", "_effective_card_evaluation", "_read_effective_card_data",
+                 "_apply_layered_characteristic_annotations")
+    for method in (getattr(CharacteristicEvaluationHostMixin, name),)
+)
+_STOCK_LAYER_EVALUATOR = evaluate_card_characteristics
+_STOCK_LAYER_EVALUATOR_CODE = evaluate_card_characteristics.__code__
+_STOCK_LIBRARY_DISPLAY = separate_custom_display_text
+_STOCK_LIBRARY_DISPLAY_CODE = separate_custom_display_text.__code__
+_STOCK_LIBRARY_DYNAMIC = apply_dynamic_characteristic_fragments
+_STOCK_LIBRARY_DYNAMIC_CODE = apply_dynamic_characteristic_fragments.__code__
+_LIBRARY_FACTS_AVAILABLE = (
+    getattr(_native, "copy_characteristic_read", None) is not None
+    and getattr(_native, "project_cached_characteristic_fields", None) is not None
+)
+
+
+def read_library_choice_facts(host, card, fields):
+    """Read selected facts for a library row that its choice owner authorized."""
+    from .engine import CommanderEngine
+
+    if (_LIBRARY_FACTS_AVAILABLE and type(host) is CommanderEngine
+            and CommanderEngine.__getattribute__ is object.__getattribute__
+            and type(card) is CardInstance and type(card.zone) is str and card.zone == "library"
+            and type(card.object_kind) is str and card.object_kind == "card"
+            and card.is_token is False and card.face_down is False and card.phased_out is False
+            and card.active_face is None and card.shared_type_doors is None
+            and card.permanent_composition is None and type(card.annotations) is dict and not card.annotations
+            and type(card.counters) is dict and not card.counters
+            and evaluate_card_characteristics is _STOCK_LAYER_EVALUATOR
+            and evaluate_card_characteristics.__code__ is _STOCK_LAYER_EVALUATOR_CODE
+            and separate_custom_display_text is _STOCK_LIBRARY_DISPLAY
+            and separate_custom_display_text.__code__ is _STOCK_LIBRARY_DISPLAY_CODE
+            and apply_dynamic_characteristic_fragments is _STOCK_LIBRARY_DYNAMIC
+            and apply_dynamic_characteristic_fragments.__code__ is _STOCK_LIBRARY_DYNAMIC_CODE
+            and all(type(read) is MethodType and read.__self__ is host
+                    and read.__func__ is method and method.__code__ is code
+                    for name, method, code in _LIBRARY_READ_METHODS for read in (getattr(host, name),))):
+        return host._effective_card_evaluation(card, _library_fields=fields)[0]
+    return host._effective_card_data(card)
 
 
 __all__ = ["CharacteristicEvaluationHostMixin"]

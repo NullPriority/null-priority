@@ -78,6 +78,9 @@ from .model import (
 from .targeted_exile_land_entry import exile_land_entry_life_facts
 
 
+_LIBRARY_CHOICE_FIELDS = ("type_line", "colors", "keywords", "mana_value", "power", "toughness")
+
+
 class SemanticChoiceCoordinationMixin:
     @characteristic_read_method
     def _semantic_choice_object_rows(
@@ -136,6 +139,7 @@ class SemanticChoiceCoordinationMixin:
         from ..rules.library_selection_capability_shapes import (
             PINNED_DOUBLE_FACED_CARD_LAYOUTS, is_private_land_or_double_faced_selection,
         )
+        from ..characteristic_evaluation_host import read_library_choice_facts
 
         layout_candidates = (
             set(self.state.players[actor].zones["library"][-choice_effect["look_count"]:])
@@ -168,6 +172,8 @@ class SemanticChoiceCoordinationMixin:
                 effective = revealed_top_effective_data(self, card)
             elif card.zone == "hand" and choice_effect.get("op") in {"put_card_from_hand", PRIVATE_HAND_COLLECTION_OPERATION}:
                 effective = private_hand_entry_characteristics(self, card)
+            elif card.zone == "library":
+                effective = read_library_choice_facts(self, card, _LIBRARY_CHOICE_FIELDS)
             else:
                 effective = self._effective_card_data(card)
             types, subtypes, supertypes = self._type_parts(

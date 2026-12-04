@@ -30,7 +30,7 @@ from .ability_fragments import (
     canonical_ability_fragments,
 )
 from .abilities import read_compiled_activated_ability
-from .characteristic_read_frames import _copy_root_read
+from .characteristic_read_frames import DetachedLibraryEvaluation, _copy_root_read, copy_detached_library_base
 from .defined_token_faces import DEFINED_TOKEN_FACES_FIELD, defined_token_current_characteristics
 from .characteristic_fragments import (
     AllCreatureTypesCharacteristicDefinitionSpec,
@@ -749,6 +749,14 @@ def _normalized_unlayered_characteristics(result):
     return result
 
 
+_STOCK_UNLAYERED_NORMALIZERS = tuple(
+    (method, method.__code__) for method in (
+        _normalized_unlayered_characteristics, unique_preserving_order,
+        canonical_ability_fragments, canonical_ability_fragment_dicts,
+    )
+)
+
+
 def _card_characteristic_query_context(card, *, enchanted=False, equipped=False, modified=False, ignore_face_down=False):
     return {
         "object_id": card.object_id,
@@ -885,7 +893,8 @@ def evaluate_card_characteristics(
     linked_exile_resolver=None,
     dependency_order_version: int | None = CONTINUOUS_DEPENDENCY_ORDER_VERSION,
     temporary_pt: dict[str, int | None] | None = None,
-) -> dict[str, Any]:
+    _retain_unlayered_library: bool = False,
+) -> dict[str, Any] | DetachedLibraryEvaluation:
     """Evaluate one object's declarative CR 613 characteristic state.
 
     The owner is independent of CommanderEngine so authoritative rules and
@@ -894,7 +903,17 @@ def evaluate_card_characteristics(
     the immutable continuous-effect journal.
     """
 
-    result = _copy_root_read(dict(base), deepcopy_compatible=True)
+    owned = None
+    if (_retain_unlayered_library and type(base) is dict and not runtime_effects
+            and all(current is stock and current.__code__ is code for current, (stock, code) in zip(
+                (_normalized_unlayered_characteristics, unique_preserving_order,
+                 canonical_ability_fragments, canonical_ability_fragment_dicts), _STOCK_UNLAYERED_NORMALIZERS,
+            ))
+            and card.zone == "library" and type(card.annotations) is dict and not card.annotations
+            and type(base.get("ability_fragments")) in (list, tuple) and not base["ability_fragments"]
+            and type(base.get("activated_abilities")) in (list, tuple) and not base["activated_abilities"]):
+        owned = copy_detached_library_base(base, _copy_root_read)
+    result = owned if owned is not None else _copy_root_read(dict(base), deepcopy_compatible=True)
     overrides, added_types, added_subtypes = _annotation_terms(card)
     fragments = canonical_ability_fragments(overrides.get("ability_fragments", result.get("ability_fragments", ())))
     has_colorless_definition = any(isinstance(fragment, ColorlessCharacteristicDefinitionSpec) for fragment in fragments)
@@ -936,7 +955,10 @@ def evaluate_card_characteristics(
     if not layered:
         if include_base_power:
             result["base_power"] = _numeric(result.get("power"))
-        return _normalized_unlayered_characteristics(result)
+        result = _normalized_unlayered_characteristics(result)
+        if owned is not None and card.zone == "library" and not card.annotations:
+            return DetachedLibraryEvaluation(result)
+        return result
 
     state = _base_characteristic_state(card,result,resolve_undefined_stats=(
         maximum_layer is None or maximum_layer>=Layer.POWER_TOUGHNESS))

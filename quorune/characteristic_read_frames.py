@@ -334,6 +334,22 @@ def _copy_root_read(value, *, deepcopy_compatible=False):
     )
 
 
+_STOCK_ROOT_COPY = _copy_root_read
+_STOCK_ROOT_COPY_CODE = _copy_root_read.__code__
+_STOCK_NATIVE_ROOT_COPY = getattr(_quorune_rules_native, "copy_characteristic_snapshot", None)
+_COPY_LIBRARY_FIELDS = getattr(_quorune_rules_native, "copy_characteristic_read", None)
+_PROJECT_LIBRARY_FIELDS = getattr(_quorune_rules_native, "project_cached_characteristic_fields", None)
+
+
+def copy_detached_library_base(value, full_copy):
+    if (_COPY_LIBRARY_FIELDS is not None and _PROJECT_LIBRARY_FIELDS is not None
+            and full_copy is _STOCK_ROOT_COPY and _copy_root_read is _STOCK_ROOT_COPY
+            and _copy_root_read.__code__ is _STOCK_ROOT_COPY_CODE
+            and _quorune_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY):
+        return _COPY_LIBRARY_FIELDS(value, deepcopy_compatible=True)
+    return None
+
+
 CHARACTERISTIC_SELECTION_MISS = object()
 # Inputs consumed by public object rows, rule names and quantity reducers.
 _OBJECT_QUERY_FIELDS = (
@@ -392,15 +408,20 @@ def read_object_query_characteristics(host, card, **options):
 _CHARACTERISTIC_READ_MISS = object()
 
 
-def memoized_characteristic_read(host, key, read, *, identity=None):
+@dataclass(frozen=True, slots=True)
+class DetachedLibraryEvaluation:
+    fields: dict[str, Any]
+
+
+def memoized_characteristic_read(host, key, read, *, identity=None, library_fields=None):
     frame = _FRAME.get()
     if frame is not None and frame.host is host:
-        return _read_in_frame(frame, key, read, identity, retain=True)
+        return _read_in_frame(frame, key, read, identity, retain=True, library_fields=library_fields)
     with characteristic_read_frame(host) as frame:
-        return _read_in_frame(frame, key, read, identity, retain=False)
+        return _read_in_frame(frame, key, read, identity, retain=False, library_fields=library_fields)
 
 
-def _read_in_frame(frame, key, read, identity, *, retain):
+def _read_in_frame(frame, key, read, identity, *, retain, library_fields=None):
     if identity is not None:
         frame.identities[id(identity)] = identity
     cached = frame.values.get(key, _CHARACTERISTIC_READ_MISS)
@@ -409,10 +430,23 @@ def _read_in_frame(frame, key, read, identity, *, retain):
     # An in-progress read retains its existing recursion/error behavior;
     # no provisional value becomes authority for another query.
     if key in frame.active:
-        return read()
+        value = read()
+        return (value.fields, None) if library_fields is not None and type(value) is DetachedLibraryEvaluation else value
     frame.active.add(key)
     try:
         value = read()
+        if library_fields is not None and type(value) is DetachedLibraryEvaluation:
+            value = (value.fields, None)
+            if _PROJECT_LIBRARY_FIELDS is not None:
+                selected = _PROJECT_LIBRARY_FIELDS(
+                    value, library_fields, CHARACTERISTIC_SELECTION_MISS,
+                )
+                if selected is not CHARACTERISTIC_SELECTION_MISS:
+                    # The native copier detached the complete result from its
+                    # base and detached the exposed fields from that result.
+                    if retain:
+                        frame.values[key] = value
+                    return selected, None
         if retain:
             frame.values[key] = _copy_root_read(value)
         return value
