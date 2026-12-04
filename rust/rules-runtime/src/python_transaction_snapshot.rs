@@ -105,19 +105,46 @@ pub fn borrow_turn_history_fields<'py>(
     definition: &Bound<'py, PyDict>,
     fields: &Bound<'py, PyTuple>,
 ) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let payload = PyDict::new(event.py());
+    let stock = visit_stock_dataclass_fields(
+        event,
+        stock_mro,
+        members,
+        Some(base_members),
+        definition,
+        fields,
+        |name, value, wire_array| {
+            if !is_atom::<true>(&value) && !(wire_array && is_plain_history_tuple(&value)) {
+                return Ok(false);
+            }
+            payload.set_item(name, value)?;
+            Ok(true)
+        },
+    )?;
+    Ok(stock.then_some(payload))
+}
+
+fn visit_stock_dataclass_fields<'py>(
+    event: &Bound<'py, PyAny>,
+    stock_mro: &Bound<'py, PyTuple>,
+    members: &Bound<'py, PyAny>,
+    base_members: Option<&Bound<'py, PyAny>>,
+    definition: &Bound<'py, PyDict>,
+    fields: &Bound<'py, PyTuple>,
+    mut visit: impl FnMut(Bound<'py, PyString>, Bound<'py, PyAny>, bool) -> PyResult<bool>,
+) -> PyResult<bool> {
     let py = event.py();
-    if !event
-        .get_type()
-        .getattr(intern!(py, "__mro__"))?
-        .is(stock_mro)
+    let event_type = event.get_type();
+    if !event_type.is(&stock_mro.get_item(0)?)
+        || !event_type.getattr(intern!(py, "__mro__"))?.is(stock_mro)
     {
-        return Ok(None);
+        return Ok(false);
     }
-    for class_members in [members, base_members] {
+    for class_members in std::iter::once(members).chain(base_members) {
         if class_members.contains(intern!(py, "__getattribute__"))?
             || class_members.contains(intern!(py, "__getattr__"))?
         {
-            return Ok(None);
+            return Ok(false);
         }
     }
     let lookup = members.getattr(intern!(py, "get"))?;
@@ -126,9 +153,8 @@ pub fn borrow_turn_history_fields<'py>(
         .is(definition)
         || definition.len() != fields.len()
     {
-        return Ok(None);
+        return Ok(false);
     }
-    let payload = PyDict::new(py);
     for ((recorded_name, recorded_field), field) in definition.iter().zip(fields.iter()) {
         let (name, field, slot, wire_array) = field.extract::<(
             Bound<'py, PyString>,
@@ -140,21 +166,83 @@ pub fn borrow_turn_history_fields<'py>(
             || !recorded_field.is(&field)
             || !lookup.call1((&name,))?.is(&slot)
         {
-            return Ok(None);
+            return Ok(false);
         }
         // The stock member descriptor cannot run a user getter. An uninitialized
         // slot is left to the original asdict path, which owns error ordering.
         let value = match event.getattr(&name) {
             Ok(value) => value,
-            Err(error) if error.is_instance_of::<PyAttributeError>(py) => return Ok(None),
+            Err(error) if error.is_instance_of::<PyAttributeError>(py) => return Ok(false),
             Err(error) => return Err(error),
         };
-        if !is_atom::<true>(&value) && !(wire_array && is_plain_history_tuple(&value)) {
-            return Ok(None);
+        if !visit(name, value, wire_array)? {
+            return Ok(false);
         }
-        payload.set_item(name, value)?;
     }
-    Ok(Some(payload))
+    Ok(true)
+}
+
+type CheckpointDtoLayout<'py> = (
+    Bound<'py, PyTuple>,
+    Bound<'py, PyAny>,
+    Bound<'py, PyDict>,
+    Bound<'py, PyTuple>,
+);
+
+type NestedPlayerLayouts<'py> = (CheckpointDtoLayout<'py>, CheckpointDtoLayout<'py>);
+
+fn visit_checkpoint_dto<'py>(
+    value: &Bound<'py, PyAny>,
+    (mro, members, definition, fields): &CheckpointDtoLayout<'py>,
+    visit: impl FnMut(Bound<'py, PyString>, Bound<'py, PyAny>, bool) -> PyResult<bool>,
+) -> PyResult<bool> {
+    visit_stock_dataclass_fields(value, mro, members, None, definition, fields, visit)
+}
+
+fn copy_checkpoint_dto<'py>(
+    value: &Bound<'py, PyAny>,
+    layout: &CheckpointDtoLayout<'py>,
+    nested: Option<&NestedPlayerLayouts<'py>>,
+    copy: &mut ReadCopy<'py, '_, false>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let payload = PyDict::new(value.py());
+    let stock = visit_checkpoint_dto(value, layout, |name, field, _| {
+        let copied = match (name.to_str()?, nested) {
+            ("yield_policy", Some((policy, _))) => {
+                copy_checkpoint_dto(&field, policy, None, copy)?.map(Bound::into_any)
+            }
+            ("dungeon_journey", Some((_, journey))) if !field.is_none() => {
+                let plain = visit_checkpoint_dto(&field, journey, |_, value, _| {
+                    Ok(is_atom::<false>(&value)
+                        || value
+                            .cast_exact::<PyTuple>()
+                            .is_ok_and(|items| items.is_empty()))
+                })?;
+                // The player owner still calls the explicit dungeon serializer.
+                plain.then_some(field)
+            }
+            _ => copy.copy(&field, 0)?,
+        };
+        let Some(copied) = copied else {
+            return Ok(false);
+        };
+        payload.set_item(name, copied)?;
+        Ok(true)
+    })?;
+    Ok(stock.then_some(payload))
+}
+
+#[pyfunction]
+#[pyo3(signature = (value, layout, nested=None))]
+pub fn copy_player_checkpoint_fields<'py>(
+    value: &Bound<'py, PyAny>,
+    layout: CheckpointDtoLayout<'py>,
+    nested: Option<NestedPlayerLayouts<'py>>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    // Dataclass asdict creates separate copies for repeated container inputs.
+    let mut copy = ReadCopy::<false>::new(false, None);
+    copy.copy_atomic_tuples = true;
+    copy_checkpoint_dto(value, &layout, nested.as_ref(), &mut copy)
 }
 
 struct EmptyCardFields<'py> {

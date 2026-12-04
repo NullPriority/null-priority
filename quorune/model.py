@@ -12,6 +12,7 @@ from .composition_storage import PermanentCompositionStorage
 from .dungeon_progress import DungeonJourney
 from .creature_subtypes import canonical_creature_subtype
 from .mandatory_loop_model import MandatoryLinkedLoopWatch
+from .native_rules import native as _native
 from .spell_resolution_name_model import SpellResolutionNameLedger
 from .spell_resolution_name_codec import read_resolution_name_ledger, resolution_name_state_fields
 from .sealed_journal import OpportunityJournal, SealedJournal, SealedJournalRow, seal_journal_row
@@ -487,6 +488,38 @@ _CARD_INSTANCE_FIELDS = tuple(field.name for field in fields(CardInstance))
 _CARD_SERIALIZED_FIELDS = frozenset(("printing", "permanent_composition", "shared_type_doors", "phasing_record"))
 
 
+_NATIVE_PLAYER_CHECKPOINT = getattr(_native, "copy_player_checkpoint_fields", None)
+_STANDARD_DTO_ASDICT = asdict
+_STANDARD_DTO_ASDICT_CODE = asdict.__code__
+_DTO_ASDICT_GLOBALS = asdict.__globals__
+_STANDARD_DTO_ASDICT_INNER = _DTO_ASDICT_GLOBALS.get("_asdict_inner")
+_STANDARD_DTO_ASDICT_INNER_CODE = getattr(_STANDARD_DTO_ASDICT_INNER, "__code__", None)
+
+
+def _checkpoint_dto_layout(model):
+    members = vars(model)
+    return (
+        model.__mro__, members, model.__dataclass_fields__,
+        tuple((entry.name, entry, members[entry.name], False) for entry in fields(model)),
+    )
+
+
+def _copy_checkpoint_dto(value, layout, nested=None):
+    if (
+        _NATIVE_PLAYER_CHECKPOINT is None
+        or asdict is not _STANDARD_DTO_ASDICT
+        or asdict.__code__ is not _STANDARD_DTO_ASDICT_CODE
+        or asdict.__kwdefaults__ is None
+        or asdict.__kwdefaults__.get("dict_factory") is not dict
+        or _DTO_ASDICT_GLOBALS.get("fields") is not fields
+        or _DTO_ASDICT_GLOBALS.get("_asdict_inner") is not _STANDARD_DTO_ASDICT_INNER
+        or _STANDARD_DTO_ASDICT_INNER_CODE is None
+        or _STANDARD_DTO_ASDICT_INNER.__code__ is not _STANDARD_DTO_ASDICT_INNER_CODE
+    ):
+        return None
+    return _NATIVE_PLAYER_CHECKPOINT(value, layout, nested)
+
+
 @dataclass(slots=True)
 class YieldPolicy:
     mode: str = "none"
@@ -513,6 +546,10 @@ class YieldPolicy:
     note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
+        if type(self) is YieldPolicy:
+            payload = _copy_checkpoint_dto(self, _YIELD_POLICY_LAYOUT)
+            if payload is not None:
+                return payload
         return asdict(self)
 
     @classmethod
@@ -604,8 +641,16 @@ class PlayerState:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        payload = asdict(self)
-        payload["yield_policy"] = self.yield_policy.to_dict()
+        payload = None
+        if (
+            type(self) is PlayerState
+            and _YIELD_POLICY_LAYOUT[1].get("to_dict") is _YIELD_POLICY_TO_DICT
+            and _YIELD_POLICY_TO_DICT.__code__ is _YIELD_POLICY_TO_DICT_CODE
+        ):
+            payload = _copy_checkpoint_dto(self, _PLAYER_CHECKPOINT_LAYOUT, _PLAYER_NESTED_LAYOUTS)
+        if payload is None:
+            payload = asdict(self)
+            payload["yield_policy"] = self.yield_policy.to_dict()
         if not self.counters:
             # Preserve historical Game Record v3 checkpoint payloads until a
             # represented non-legacy player counter actually exists.
@@ -630,6 +675,13 @@ class PlayerState:
         if "dungeon_journey" in payload:
             payload["dungeon_journey"] = DungeonJourney.from_dict(payload["dungeon_journey"])
         return cls(**payload)
+
+
+_YIELD_POLICY_LAYOUT = _checkpoint_dto_layout(YieldPolicy)
+_YIELD_POLICY_TO_DICT = YieldPolicy.to_dict
+_YIELD_POLICY_TO_DICT_CODE = _YIELD_POLICY_TO_DICT.__code__
+_PLAYER_CHECKPOINT_LAYOUT = _checkpoint_dto_layout(PlayerState)
+_PLAYER_NESTED_LAYOUTS = (_YIELD_POLICY_LAYOUT, _checkpoint_dto_layout(DungeonJourney))
 
 
 @dataclass(slots=True)

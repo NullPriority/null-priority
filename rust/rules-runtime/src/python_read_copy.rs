@@ -27,6 +27,7 @@ struct ReadCopy<'py, 'config, const MEMOIZE: bool = true, const JOURNAL: bool = 
     deepcopy: Option<&'config Bound<'py, PyAny>>,
     deepcopy_compatible: bool,
     use_python_recursion_limit: bool,
+    copy_atomic_tuples: bool,
 }
 
 impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
@@ -40,6 +41,7 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             deepcopy,
             deepcopy_compatible,
             use_python_recursion_limit: deepcopy.is_some(),
+            copy_atomic_tuples: false,
         }
     }
 
@@ -149,7 +151,12 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
             let mut remaining = tuple.iter_borrowed();
             let Some(first_nested) = remaining.find(|item| !is_atom::<JOURNAL>(item)) else {
-                return Ok(Some(value.clone()));
+                let copied = if self.copy_atomic_tuples {
+                    PyTuple::new(value.py(), tuple.iter_borrowed())?.into_any()
+                } else {
+                    value.clone()
+                };
+                return Ok(Some(copied));
             };
             // Keep the classified scalar prefix and resume at the first
             // nested value. Tuple membership stays fixed during copying.

@@ -57,6 +57,87 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
             annotations={'nested': {'values': [3]}}, action_opportunities={'nested': [4]},
         )
 
+    def test_stock_player_checkpoint_copies_nested_fields_once_and_preserves_wire(self):
+        import sys
+
+        from quorune import model
+        from quorune.dungeon_catalog import DungeonId
+        from quorune.dungeon_progress import DungeonJourney, DungeonRoomRef, DungeonVisit
+
+        player = model.PlayerState("A", "Synthetic player", dungeon_journey=DungeonJourney(completed=1))
+        shared = ["private"]
+        player.stats = {"first": shared, "second": shared, "tuple": tuple(["value"])}
+        player.zones["hand"].append("card-ref")
+        player.yield_policy.note = "synthetic"
+        with patch.object(model, "_NATIVE_PLAYER_CHECKPOINT", None):
+            expected = player.to_dict()
+            expected_policy = player.yield_policy.to_dict()
+
+        calls = []
+
+        def observe(frame, event, _):
+            if event == "call" and frame.f_code is model.asdict.__code__:
+                calls.append(True)
+
+        previous = sys.getprofile()
+        try:
+            sys.setprofile(observe)
+            actual = player.to_dict()
+            policy = player.yield_policy.to_dict()
+        finally:
+            sys.setprofile(previous)
+        self.assertEqual(json.dumps(expected), json.dumps(actual))
+        self.assertEqual(json.dumps(expected_policy), json.dumps(policy))
+        if model._NATIVE_PLAYER_CHECKPOINT is not None:
+            self.assertEqual([], calls)
+        self.assertNotIn("counters", actual)
+        self.assertNotIn("last_upkeep_timestamp", actual)
+        self.assertNotIn("attachments", actual)
+        self.assertIsNot(actual["stats"]["tuple"], player.stats["tuple"])
+        actual["stats"]["first"].append("output-only")
+        actual["zones"]["hand"].clear()
+        actual["yield_policy"]["note"] = "output-only"
+        self.assertEqual(["private"], actual["stats"]["second"])
+        self.assertEqual(expected, player.to_dict())
+
+        dungeon = next(iter(DungeonId))
+        player.dungeon_journey = DungeonJourney(DungeonVisit(DungeonRoomRef(dungeon, 0), 1))
+        with patch.object(model, "_NATIVE_PLAYER_CHECKPOINT", None):
+            active_wire = player.to_dict()
+        self.assertEqual(json.dumps(active_wire), json.dumps(player.to_dict()))
+        self.assertEqual(dungeon.value, active_wire["dungeon_journey"]["active"]["room"]["dungeon"])
+
+    def test_player_checkpoint_keeps_custom_copy_and_serializer_order(self):
+        from quorune.model import PlayerState, YieldPolicy
+
+        calls = []
+        player = PlayerState("A", "Synthetic player")
+
+        class CopyHook:
+            def __deepcopy__(self, memo):
+                calls.append("copy")
+                return len(calls)
+
+        player.yield_policy.note = CopyHook()
+        self.assertEqual(2, player.to_dict()["yield_policy"]["note"])
+        self.assertEqual(["copy", "copy"], calls)
+
+        def replaced_serializer(policy):
+            calls.append("serialize")
+            player.attachments.append("source")
+            return {"note": "override"}
+
+        with patch.object(YieldPolicy, "to_dict", replaced_serializer):
+            payload = player.to_dict()
+        self.assertEqual(["copy", "copy", "copy", "serialize"], calls)
+        self.assertEqual(["source"], player.attachments)
+        self.assertEqual([], payload["attachments"])
+        self.assertEqual({"note": "override"}, payload["yield_policy"])
+
+        with patch.object(PlayerState, "stats", property(lambda _: calls.append("getter") or {"observed": True})):
+            self.assertEqual({"observed": True}, player.to_dict()["stats"])
+        self.assertEqual(1, calls.count("getter"))
+
     def test_checkpoint_skips_discarded_event_and_capability_serializers(self):
         from quorune.record import checkpoint_state
 
