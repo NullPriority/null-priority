@@ -1560,3 +1560,135 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
                               capability_profile=profile).status)
         self.assertEqual("exact", compile_oracle_card(ordinary, capability_registry=registry,
                            capability_profile=profile).status)
+
+_CONTROLLED_LAND_BODY = (
+    "When this artifact enters, you gain 1 life.\n"
+    "{1}, Sacrifice this artifact: Choose a basic land type. Each land you control becomes that type until end of turn."
+)
+
+
+class ControlledLandTypeChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        template = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_text(encoding='utf-8'))
+        fixture = folder / 'original-controlled-land-type.json'
+        cards = [*template['cards'][:2], {
+            'oracle_id': '00000000-0000-4000-8000-000000092250', 'name': 'Survey Decanter',
+            'type_line': 'Artifact', 'mana_cost': '{3}', 'cmc': 3, 'oracle_text': _CONTROLLED_LAND_BODY,
+            'keywords': [], 'colors': [], 'color_identity': [], 'layout': 'normal',
+            'released_at': '2026-01-01', 'legalities': {'commander': 'legal'},
+        }, {
+            'oracle_id': '00000000-0000-4000-8000-000000092251', 'name': 'Survey Promontory',
+            'type_line': 'Legendary Land — Desert', 'mana_cost': '', 'cmc': 0, 'oracle_text': '{T}: Add {C}.',
+            'keywords': [], 'colors': [], 'color_identity': [], 'produced_mana': ['C'], 'layout': 'normal',
+            'released_at': '2026-01-01', 'legalities': {'commander': 'legal'},
+        }]
+        cards.append({**cards[-1], 'oracle_id': '00000000-0000-4000-8000-000000092252',
+                      'name': 'Harbor Tract', 'type_line': 'Land — Desert'})
+        fixture.write_text(json.dumps({**template, 'cards': cards, 'rulings': []}), encoding='utf-8')
+        database = folder / 'original-controlled-land-type.sqlite3'
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Original controlled land setting', [
+            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
+        ], [commander])
+
+    def test_controlled_land_choice_is_untargeted_and_withdraws_independently(self):
+        from quorune.rules import capabilities
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        source = self.db.lookup('Survey Decanter')
+        compiled = compile_oracle_card(source, capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('exact', compiled.status, compiled.material_residuals)
+        enter, choice = compiled.faces[0].nodes
+        self.assertEqual('triggered_ability', enter.kind)
+        self.assertIsNone(choice.target_schema)
+        self.assertTrue(choice.cost['sacrifice_source'])
+        self.assertIn(CONTROLLED_LAND_TYPE_CHOICE_CAPABILITY, choice.capability_dependencies)
+        raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding='utf-8'))
+        row, = [row for row in raw['capabilities'] if row['id'] == CONTROLLED_LAND_TYPE_CHOICE_CAPABILITY]
+        row.update(status='blocked', blockers=['controlled land choice authority withdrawn'])
+        registry = CapabilityRegistry(raw)
+        registry.mark_evidence_verified(self.registry.evidence_fingerprint)
+        rejected = compile_oracle_card(source, capability_registry=registry, capability_profile='commander_review')
+        self.assertEqual('partial', rejected.status)
+        self.assertEqual('triggered_ability', rejected.faces[0].nodes[0].kind)
+        self.assertEqual([2], [row.span.line for row in rejected.material_residuals])
+        open_scope = replace(source, oracle_text=_CONTROLLED_LAND_BODY.replace('land you control', 'land'))
+        self.assertNotEqual('exact', compile_oracle_card(open_scope, capability_registry=self.registry,
+                                                       capability_profile='commander_review').status)
+
+    def _choice_scene(self):
+        game = self.session(9225001)
+        source = self.add(game.engine, 'Survey Decanter', ref='decanter')
+        first = self.add(game.engine, 'Survey Promontory', ref='controlled-original')
+        borrowed = self.add(game.engine, 'Harbor Tract', seat='B', ref='borrowed-original')
+        foreign = self.add(game.engine, 'Harbor Tract', seat='B', ref='foreign-original')
+        late = self.add(game.engine, 'Harbor Tract', zone='hand', ref='later-land')
+        game.engine.change_control(borrowed.object_id, 'A', reason='Original borrowed permanent fixture')
+        self.assert_closed(game, source)
+        self.prepare(game, mana={'C': 1})
+        self.checkpoint(game)
+        actions = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+        action, = [entry for entry in actions if entry['id'].startswith(f'activate:{source.ref}:')]
+        self.assertIsNone(action.get('target_schema'))
+        accepted = game.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual('graveyard', game.state.cards[source.object_id].zone)
+        pending = self.resolve(game)
+        self.assertEqual(('semantic.choice', ['A']), (pending.kind, pending.actors))
+        return game, first, borrowed, foreign, late
+
+    def test_controlled_land_choice_locks_membership_and_replays_after_payment(self):
+        from quorune.basic_land_types import BASIC_LAND_MANA
+        from quorune.record import authoritative_state_hash
+
+        game, first, borrowed, foreign, late = self._choice_scene()
+        before = authoritative_state_hash(game.state)
+        for principal, name in (('pilot:B', 'Forest'), ('pilot:A', 'Dunes')):
+            result = game.act(principal, {'action_id': 'choose', 'land_type': name})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        accepted = game.act('pilot:A', {'action_id': 'choose', 'land_type': 'Forest'})
+        self.assertTrue(accepted.ok, accepted.summary)
+        game = self.replay(game, load=True)
+
+        land_effect, = [effect for effect in game.state.continuous_effects
+                        if any(op.op == 'set_basic_land_types' for op in effect.operations)]
+        self.assertEqual({first.object_id, borrowed.object_id}, {identity.object_id for identity in land_effect.locked_objects})
+        for card in (first, borrowed):
+            subject = game.state.cards[card.object_id]
+            current = game.engine._effective_card_data(subject)
+            expected = 'Legendary Land — Forest' if card.object_id == first.object_id else 'Land — Forest'
+            self.assertEqual(expected, current['type_line'])
+            self.assertEqual(subject.printed_name, current['name'])
+        first_abilities = game.engine._activated_abilities(game.state.cards[first.object_id])
+        produced = {color for ability in first_abilities for color in ability.fixed_mana_outputs}
+        self.assertEqual({BASIC_LAND_MANA['forest']}, produced)
+
+        game.engine.change_control(first.object_id, 'B', reason='Control changes after roster committed')
+        game.engine.move_card(borrowed.object_id, 'exile', reason='A recipient leaves its original incarnation')
+        game.engine.move_card(borrowed.object_id, 'battlefield', controller='A', reason='The land returns independently')
+        game.engine.move_card(late.object_id, 'battlefield', controller='A', reason='A new land enters after resolution')
+        self.assertIn('Forest', game.engine._effective_card_data(game.state.cards[first.object_id])['type_line'])
+        for card in (foreign, borrowed, late):
+            self.assertIn('Desert', game.engine._effective_card_data(game.state.cards[card.object_id])['type_line'])
+        self.checkpoint(game)
+        self.replay(game, load=True)
+
+    def test_controlled_land_membership_mutation_is_detected(self):
+        from quorune.rules import target_land_type
+
+        select = target_land_type._current_controlled_lands
+
+        def include_foreign(host, controller):
+            return (*select(host, controller), *select(host, 'B'))
+
+        with patch.object(target_land_type, '_current_controlled_lands', side_effect=include_foreign):
+            with self.assertRaises(AssertionError):
+                self.test_controlled_land_choice_locks_membership_and_replays_after_payment()
