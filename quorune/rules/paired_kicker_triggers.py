@@ -1,6 +1,7 @@
 """Two closed targeted results consuming an exact committed kicker option."""
 
 import re
+from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
@@ -34,7 +35,7 @@ def _price_from_condition(condition):
 
 
 def paired_kicker_trigger_dependencies(effects, target_schema):
-    if not target_schema or type(target_schema.get("count")) is not int:
+    if not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int:
         return ()
     exclusion = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
                  "controller_relation": "opponent"}
@@ -54,10 +55,10 @@ def paired_kicker_trigger_dependencies(effects, target_schema):
 def paired_kicker_trigger_program_dependencies(program, subscriptions):
     from .spell_cast_events import _uses_cast_condition_field
 
-    price = _price_from_condition(program.event_condition)
-    if (price is None and CAPABILITY not in program.capability_dependencies
+    if (CAPABILITY not in program.capability_dependencies
             and not _uses_cast_condition_field(program.event_condition, PRICE_FIELD)):
         return ()
+    price = _price_from_condition(program.event_condition)
     dependencies = paired_kicker_trigger_dependencies(program.effects, program.target_schema)
     if (price is None or not dependencies or subscriptions is not None
             or (program.event, program.active_zone) != ("spell.cast", "stack")
