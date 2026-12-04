@@ -191,6 +191,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const previewDialogRef = useRef<HTMLElement | null>(null);
   const activityDialogHost = useRef<HTMLElement | null>(null);
   const stackToggleRef = useRef<HTMLButtonElement | null>(null);
+  const rewindToggleRef = useRef<HTMLButtonElement | null>(null);
   const draggedCardRef = useRef("");
   const dragOverOwnBattlefieldRef = useRef(false);
   const lastDroppedCardRef = useRef("");
@@ -198,6 +199,31 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const loopObserver = useRef<((result: ObservedTableAction) => void) | null>(null);
   const manualMana = !tablePreferences.autoMana;
   const isSpectator = view?.principal === "spectator" || lifecycle?.spectator === true;
+  const rewindSeat = !isSpectator ? tableSeat(lifecycle?.seat ?? view?.principal.split(":").at(-1)) : undefined;
+  const rewindPaused = lifecycle?.status === "paused" && lifecycle.pause_reason?.label === "A rewind vote is open";
+  const recoveringRewind = Boolean(rewindSeat && rewindPaused && (!lifecycle?.rewind || lifecycle.rewind.status === "freezing"));
+  useEffect(() => {
+    if (!recoveringRewind) return;
+    const abort = new AbortController();
+    let timer: number | undefined;
+    async function refresh() {
+      try {
+        const { game } = await api.game(gameId, abort.signal);
+        if (abort.signal.aborted) return;
+        const rewind = game.rewind;
+        if (game.seat === rewindSeat && rewind && rewind.status !== "freezing") {
+          setLifecycle((current) => current?.game_id === gameId && current.status === "paused"
+            && (!current.rewind || current.rewind.status === "freezing") ? { ...current, rewind } : current);
+          return;
+        }
+      } catch {
+        if (abort.signal.aborted) return;
+      }
+      timer = window.setTimeout(() => void refresh(), 2000);
+    }
+    void refresh();
+    return () => { abort.abort(); window.clearTimeout(timer); };
+  }, [gameId, recoveringRewind, rewindSeat]);
   const liveTable = !isSpectator && connection === "LIVE" && lifecycle?.status === "active";
   const detectedLoopSeat = view?.principal.startsWith("pilot:") ? view.principal.slice("pilot:".length) : lifecycle?.seat ?? "";
   const detectedLoop = useDetectedLoop(gameId, liveTable, lifecycle?.loop_version);
@@ -311,6 +337,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
 
   useEffect(() => {
     let stopped = false;
+    let receivedLifecycle = false;
     let socket: WebSocket | null = null;
     let terminal = false;
     let retry = 250;
@@ -358,7 +385,10 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           setNotice("");
           return;
         }
-        if (message.game) setLifecycle(message.game);
+        if (message.game) {
+          receivedLifecycle = true;
+          setLifecycle(message.game);
+        }
         if (message.type !== "projection" || !message.packet) return;
         ingestChain.current = ingestChain.current
           .then(async () => {
@@ -401,7 +431,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     }
     api.game(gameId)
       .then((result) => {
-        if (!stopped) setLifecycle(result.game);
+        if (!stopped && !receivedLifecycle) setLifecycle(result.game);
       })
       .catch((caught) => {
         if (stopped) return;
@@ -1020,8 +1050,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           {!isSpectator && <AutomationControls autoPass={tablePreferences.autoPass} autoMana={tablePreferences.autoMana}
             onAutoPass={() => setTablePreference("autoPass", !tablePreferences.autoPass)}
             onAutoMana={() => setTablePreference("autoMana", !tablePreferences.autoMana)} />}
-          {lifecycle?.seat && <RewindControl gameId={gameId} seat={lifecycle.seat}
-            revision={view.viewRevision} proposal={lifecycle.rewind} />}
+          {rewindSeat && <RewindControl gameId={gameId} seat={rewindSeat}
+            revision={view.viewRevision} proposal={lifecycle?.rewind} opener={rewindToggleRef} recovering={recoveringRewind} />}
         </div>}
         <span data-testid="game-status" className={`game-status ${lifecycle?.status ?? "loading"}`}>
           {statusLabel}
@@ -1242,6 +1272,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           <strong>{codexPause ? "Codex seat paused"
             : lifecycle.pause_reason?.kind === "administrative_stop" ? "Match stopped" : "Rules boundary reached"}</strong>
           <span>{lifecycle.pause_reason?.label ?? "Waiting for the room owner to resume."}</span>
+          {rewindPaused && rewindSeat && <button type="button" className="secondary-button"
+            onClick={() => rewindToggleRef.current?.click()}>Review rewind vote</button>}
         </div>
       )}
       {lifecycle?.status === "active" && lifecycle.practice?.blocked && (

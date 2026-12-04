@@ -27,6 +27,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
   let loopResult: GameLifecycle["loop_result"];
   let currentLoop: DetectedLoop | null = null;
   let rewind: RewindProposalState | undefined;
+  let rewindPause = false;
   const rewindVotes: unknown[] = [];
   const talkMessages: { id: string; from_seat: string; to_seat: string; message: string }[] = [];
   const loopResponses: LoopResponse[] = [];
@@ -40,7 +41,9 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     seat: "A", spectator: false, role: "player", owner: true, can_stop: true, can_resume: false, rewind,
     created_at: "2026-11-28T12:00:00Z", updated_at: "2026-11-28T12:00:00Z", turn_sequence: 1,
     active_player: activeSeat, phase, step, pending_principals: ["pilot:A"],
-    winner: null, game_over: false, draw: false, pause_reason: null, commands: commands.length, decisions: 0, events: 0,
+    winner: null, game_over: false, draw: false,
+    pause_reason: rewindPause ? { kind: "administrative_stop", label: "A rewind vote is open" } : null,
+    commands: commands.length, decisions: 0, events: 0,
     persistence: { pending: false, pending_seconds: null, last_total_seconds: null,
       last_authoritative_seconds: null, last_derived_review_seconds: null },
   });
@@ -107,6 +110,12 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     showRewind(proposal: RewindProposalState) {
       rewind = proposal;
       stream!.send(JSON.stringify({ type: "lifecycle", game: lifecycle() }));
+    },
+    pauseBeforeRewindArrives(proposal: RewindProposalState) {
+      status = "paused";
+      rewindPause = true;
+      stream!.send(JSON.stringify({ type: "lifecycle", game: { ...lifecycle(), seat: null, rewind: undefined } }));
+      rewind = proposal;
     },
     showLoop(loop: DetectedLoop | null, holds = loopHolds, result = loopResult) {
       currentLoop = loop;
@@ -616,6 +625,26 @@ test("a rewind vote opens for the other human once for each proposal", async ({ 
   await expect.poll(() => fixture.rewindVotes).toEqual([{ proposal_id: "second-vote", approve: true }]);
 });
 
+test("recovers a missing rewind proposal and keeps the vote reachable from the pause banner", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  const proposal: RewindProposalState = {
+    id: "vote-after-pause", status: "pending", from_revision: 35, from_turn: 4, proposer: "B",
+    target: { command: 20, revision: 20, turn: 3, seat: "B", active_seat: "A", phase: "combat",
+      step: "declare_blockers", decision: "combat.blockers", action: "block", resolved: [] },
+    voters: [{ name: "Fixture player", seat: "A" }, { name: "Other player", seat: "B" }], votes: { B: true },
+  };
+  fixture.pauseBeforeRewindArrives(proposal);
+  const dialog = page.getByRole("dialog", { name: "Rewind match" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("1 of 2 human players approved.");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByTestId("paused-banner").getByRole("button", { name: "Review rewind vote" }).click();
+  await dialog.getByRole("button", { name: "Approve rewind" }).click();
+  await expect.poll(() => fixture.rewindVotes).toEqual([{ proposal_id: proposal.id, approve: true }]);
+});
+
 test("the sidebar sizes a short stack to its entries and keeps the activity open on popout", async ({ page }) => {
   await page.setViewportSize({ width: 1520, height: 900 });
   const fixture = await table(page);
@@ -642,6 +671,22 @@ test("the sidebar sizes a short stack to its entries and keeps the activity open
   } finally {
     await viewer.close();
   }
+});
+
+test("recent activity fills the sidebar when the card viewer has no card", async ({ page }) => {
+  await page.setViewportSize({ width: 1520, height: 900 });
+  const fixture = await table(page);
+  await fixture.publish(null);
+  const sidebar = page.getByRole("complementary", { name: "Stack, card viewer and game activity" });
+  const viewer = sidebar.getByRole("region", { name: "Card viewer" });
+  const activity = sidebar.getByTestId("activity-panel");
+  await expect(viewer.getByTestId("card-inspector")).toHaveCount(0);
+  await expect.poll(async () => (await activity.getByRole("list", { name: "Recent activity" }).boundingBox())!.height
+    / (await sidebar.boundingBox())!.height).toBeGreaterThan(.8);
+
+  await fixture.publish(null, "active", [], [{ id: "A19", n: "Sol Ring", t: "Artifact" }]);
+  await page.locator('[data-card-ref="A19"]').hover();
+  await expect(viewer.getByTestId("card-inspector")).toContainText("Sol Ring");
 });
 
 test("mixed tapped creatures stay in place as lane overflow changes", async ({ baseURL }) => {

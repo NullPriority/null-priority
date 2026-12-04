@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type RewindOptions, type RewindProposalState, type RewindTarget } from "./api";
 import "./game-rewind.css";
@@ -28,12 +28,12 @@ function distance(from: number, to: number) {
   return count === 0 ? "Earlier this turn" : count + (count === 1 ? " turn back" : " turns back");
 }
 
-export function RewindControl({ gameId, seat, revision, proposal }: {
+export function RewindControl({ gameId, seat, revision, proposal, opener, recovering }: {
   gameId: string; seat: string; revision: number; proposal?: RewindProposalState;
+  opener: RefObject<HTMLButtonElement | null>; recovering: boolean;
 }) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
   const prompted = useRef<string | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -63,7 +63,7 @@ export function RewindControl({ gameId, seat, revision, proposal }: {
   }, [awaitingVote, proposalId]);
 
   useEffect(() => {
-    if (!open || active) return;
+    if (!open || active || recovering) return;
     const abort = new AbortController();
     setOptions(undefined);
     setSelection(undefined);
@@ -73,7 +73,7 @@ export function RewindControl({ gameId, seat, revision, proposal }: {
       if (!abort.signal.aborted) setProblem("Couldn’t load the saved decision timeline.");
     });
     return () => abort.abort();
-  }, [active, gameId, offset, open, retry]);
+  }, [active, gameId, offset, open, recovering, retry]);
 
   function refresh() {
     setProblem("");
@@ -152,7 +152,7 @@ export function RewindControl({ gameId, seat, revision, proposal }: {
               onClick={() => void vote(false)}>{proposal.proposer === seat ? "Cancel proposal" : "Decline"}</button>
           </div>}
         </section>}
-        {!active && !waitingForStream && <section className="rewind-picker">
+        {!active && !waitingForStream && !recovering && <section className="rewind-picker">
           {!options && !problem && <p role="status">Loading saved decisions…</p>}
           {options && !options.enabled && <p>Rewind requires at least two human players in an active match.</p>}
           {options?.enabled && <>
@@ -181,7 +181,7 @@ export function RewindControl({ gameId, seat, revision, proposal }: {
             </div>}
           </>}
         </section>}
-        {waitingForStream && <p role="status">Opening the rewind vote…</p>}
+        {(waitingForStream || recovering && !active) && <p role="status">Opening the rewind vote…</p>}
       </>}
     </dialog>, document.body)}
   </>;

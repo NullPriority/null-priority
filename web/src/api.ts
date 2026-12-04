@@ -914,8 +914,8 @@ export const api = {
     }),
   start: (roomId: string, options: RoomStartOptions = {}) =>
     requestJson<{ game_id: string }>(`/api/v1/rooms/${roomId}/start`, "POST", options),
-  game: (gameId: string) =>
-    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}`),
+  game: (gameId: string, signal?: AbortSignal) =>
+    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}`, { cache: "no-store", signal }),
   leaveGameRoom: (gameId: string) =>
     request<{ left: boolean }>(`/api/v1/games/${encodeURIComponent(gameId)}/room-membership`, {
       method: "DELETE",
