@@ -365,6 +365,23 @@ class AbilityFragmentModelTests(unittest.TestCase):
                     object(), object(), record=object(), error_type=GameRuleError, _keyword_hint=True,
                 )
 
+    def test_compiled_keyword_hint_honors_injected_descriptor_reader(self):
+        from quorune import ability_fragments as owner
+        from quorune.static_component_scope import StaticComponentScopeSpec
+
+        printed = StaticComponentSpec("fixture:printed")
+        calls = []
+
+        def read(value, decode):
+            calls.append((value, decode))
+            return StaticComponentScopeSpec("fixture:printed", (), ("Flying",))
+
+        with owner.compiled_fragment_read_scope(read):
+            wire, no_scope = owner._compiled_fragment_wire_hint([printed])
+            self.assertFalse(no_scope)
+            self.assertEqual(("Flying",), owner.static_keyword_scope_keywords(wire))
+        self.assertEqual([(wire[0]["value"], StaticComponentSpec.from_dict)], calls)
+
     def test_compiled_keyword_hint_preserves_dynamic_pinned_memo_selection(self):
         from types import SimpleNamespace
 

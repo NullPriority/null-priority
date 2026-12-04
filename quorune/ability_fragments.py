@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from inspect import getattr_static
-
 from quorune.native_rules import native as _native, translated_wire as _generated_wire
 
-from . import characteristic_read_frames as _read_frames
 from .riot import GrantedRiotSpec, RIOT_GRANTED_FRAGMENT
 
 from contextlib import contextmanager
@@ -984,9 +981,9 @@ _COMPILED_FRAGMENT_READER = ContextVar('quorune_compiled_fragment_reader', defau
 
 
 @contextmanager
-def compiled_fragment_read_scope(read):
-    """Use the caller's scoped descriptor reader for compiled fragments."""
-    token = _COMPILED_FRAGMENT_READER.set(read)
+def compiled_fragment_read_scope(read, *, memo_unobserved=None):
+    """Use the caller's descriptor reader and its optional memo reuse proof."""
+    token = _COMPILED_FRAGMENT_READER.set((read, memo_unobserved))
     try:
         yield
     finally:
@@ -995,8 +992,8 @@ def compiled_fragment_read_scope(read):
 
 def _read_compiled_fragment(model, value):
     decode = model.from_dict
-    read = _COMPILED_FRAGMENT_READER.get()
-    return read(value, decode) if read is not None else decode(value)
+    reader = _COMPILED_FRAGMENT_READER.get()
+    return reader[0](value, decode) if reader is not None else decode(value)
 
 
 _FRAGMENT_WIRE_LAYOUT = (
@@ -1133,34 +1130,16 @@ _STOCK_PRINTED_MEMBERS = tuple(
     for member in (vars(StaticComponentSpec).get(name),)
     for function in (getattr(member, "__func__", member),)
 )
-_STOCK_FRAGMENT_CACHE_READER = read_compiled_descriptor
-_STOCK_FRAGMENT_CACHE_CODE = read_compiled_descriptor.__code__
 _STOCK_FRAGMENT_ADAPTER = _read_compiled_fragment
 _STOCK_FRAGMENT_ADAPTER_CODE = _STOCK_FRAGMENT_ADAPTER.__code__
-_STOCK_NATIVE_DESCRIPTOR_CACHE = _read_frames._native_read_compiled_descriptor
-_STOCK_DESCRIPTOR_CACHE_SELECTOR = _read_frames._compiled_descriptor_cache
-_STOCK_DESCRIPTOR_CACHE_SELECTOR_CODE = _STOCK_DESCRIPTOR_CACHE_SELECTOR.__code__
 
 
 def _printed_fragment_memo_is_unobserved() -> bool:
-    frame = _read_frames._FRAME.get()
-    if frame is None or _STOCK_NATIVE_DESCRIPTOR_CACHE is None:
+    reader = _COMPILED_FRAGMENT_READER.get()
+    if reader is None:
         return True
-    select_cache = _read_frames._compiled_descriptor_cache
-    if (select_cache is not _STOCK_DESCRIPTOR_CACHE_SELECTOR
-            or select_cache.__code__ is not _STOCK_DESCRIPTOR_CACHE_SELECTOR_CODE):
-        return False
-    batch = _read_frames._ORACLE_BATCH.get()
-    if batch is None:
-        cache = frame.compiled_descriptors
-    elif (type(frame.host).__getattribute__ is object.__getattribute__
-          and getattr_static(frame.host, "semantics", None) is batch.registry
-          and getattr_static(type(batch.registry), "__get__", None) is None):
-        cache = batch.compiled_descriptors
-    else:
-        # The live reader may invoke a semantics descriptor to choose the memo.
-        return False
-    return cache is None or _STOCK_PRINTED_FROM_DICT not in cache
+    read, memo_unobserved = reader
+    return memo_unobserved is not None and memo_unobserved(read, _STOCK_PRINTED_FROM_DICT)
 
 
 def _compiled_fragment_wire_hint(values) -> tuple[list[dict[str, Any]], bool]:
@@ -1178,11 +1157,8 @@ def _compiled_fragment_wire_hint(values) -> tuple[list[dict[str, Any]], bool]:
     )
     if (no_scope and Mapping is _STOCK_FRAGMENT_MAPPING
             and StaticComponentScopeSpec is _STOCK_KEYWORD_SCOPE_MODEL
-            and read_compiled_descriptor is _STOCK_FRAGMENT_CACHE_READER
-            and read_compiled_descriptor.__code__ is _STOCK_FRAGMENT_CACHE_CODE
             and _read_compiled_fragment is _STOCK_FRAGMENT_ADAPTER
-            and _read_compiled_fragment.__code__ is _STOCK_FRAGMENT_ADAPTER_CODE
-            and _read_frames._native_read_compiled_descriptor is _STOCK_NATIVE_DESCRIPTOR_CACHE):
+            and _read_compiled_fragment.__code__ is _STOCK_FRAGMENT_ADAPTER_CODE):
         return wire, _printed_fragment_memo_is_unobserved()
     return wire, False
 
