@@ -731,7 +731,7 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
   const panel = page.getByTestId("deck-artwork");
   await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
   await panel.getByLabel("Image format").selectOption("illustration");
-  await panel.getByLabel("Original PNG").setInputFiles({
+  await panel.getByLabel("Original image", { exact: true }).setInputFiles({
     name: "original.png", mimeType: "image/png", buffer: Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgCP0PAAGtAVWRWINUAAAAAElFTkSuQmCC", "base64",
     ),
@@ -763,7 +763,9 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
     await expect(revoke).toBeVisible();
     await reader.reload();
     await reader.getByText("Shared artwork (1)", { exact: true }).click();
-    const image = reader.getByRole("img", { name: "Mountain artwork", exact: true });
+    const image = reader.getByRole("figure", { name: "Mountain", exact: true })
+      .getByRole("img", { name: "Mountain artwork", exact: true });
+    await expect(reader.getByLabel("Selected card").getByRole("img", { name: "Mountain artwork", exact: true })).toBeVisible();
     await expect(image).toBeVisible();
     await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(1);
     await expect(reader.getByText("Private artwork revision name", { exact: true })).toHaveCount(0);
@@ -877,7 +879,8 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
       return canvas.toDataURL("image/png").split(",")[1];
     }), "base64"),
   };
-  await artwork.getByLabel("Original PNG", { exact: true }).setInputFiles(png);
+  await artwork.getByLabel("Image format", { exact: true }).selectOption("illustration");
+  await artwork.getByLabel("Original image", { exact: true }).setInputFiles(png);
   await artwork.getByRole("button", { name: "Import candidate", exact: true }).click();
   const frame = artwork.getByTestId("artwork-card-face");
   await expect(frame.getByText("Krenko, Tin Street Kingpin", { exact: true })).toBeVisible();
