@@ -44,8 +44,11 @@ def is_single_experience_reward(effects, target_schema):
 
 
 def subtype_attack_death_experience_program_dependencies(program):
+    declared = CAPABILITY in program.capability_dependencies
+    if not declared and program.event != ATTACK_EVENT:
+        return ()
     subscriptions = FixedEventSubscriptionSet.from_condition(program.event_condition)
-    if CAPABILITY not in program.capability_dependencies and (
+    if not declared and (
         subscriptions is None or not all(subscriptions.subscription_for(event) for event in (ATTACK_EVENT, DEATH_EVENT))
         or not is_single_experience_reward(program.effects, program.target_schema)
     ):

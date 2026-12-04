@@ -719,6 +719,10 @@ class ExperienceCompoundActivationTests(InheritedNativeFixture, unittest.TestCas
         wider_scope = replace(card, oracle_text=_EXPERIENCE_RESULT.replace('each opponent', 'each player'))
         self.assertNotEqual('exact', compile_oracle_card(wider_scope, capability_registry=self.registry,
                                                        capability_profile='commander_review').status)
+        compiler_owner = "quorune.compiler.experience_results.experience_draw_damage_template"
+        with patch(compiler_owner, return_value=None):
+            result = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertTrue(result.material_residuals)
 
 class CombatCastExperienceNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
@@ -798,6 +802,25 @@ class CombatCastExperienceNativeTests(InheritedNativeFixture, unittest.TestCase)
                 registry.mark_evidence_verified(self.registry.evidence_fingerprint)
                 result = compile_oracle_card(source, capability_registry=registry, capability_profile='commander_review')
                 self.assertEqual([withdrawn_line], [residual.span.line for residual in result.material_residuals])
+
+    def test_firebending_amount_and_combat_cast_phase_mutations_are_detected(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.source_power_firebending import source_power_firebending_effect
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup("Cinder Harbor Veteran")
+        report, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        (attack,) = semantics.programs_for_oracle(record.oracle_id, event="creature.attacks")
+        (combat_cast,) = semantics.programs_for_oracle(record.oracle_id, event="spell.cast")
+        mutations = (
+            replace(attack, effects=(source_power_firebending_effect(),)),
+            replace(combat_cast, event_condition=combat_cast.event_condition["all"][0]),
+        )
+        for mutant in mutations:
+            with self.subTest(event=mutant.event):
+                result = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(result["strict"], result)
 
 
 class ScheduledAndGroupedExperienceNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -948,6 +971,43 @@ class ScheduledAndGroupedExperienceNativeTests(InheritedNativeFixture, unittest.
                 self.assertEqual(amount, game.state.cards[foreign.object_id].counters.get("+1/+1", 0))
                 self.replay(game, load=True)
 
+    def test_grouped_experience_and_schedules_reject_changed_carriers_and_missing_owners(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.airbend import OTHER_CREATURE_CAPABILITY, airbend_targeted_creature_schema
+        from quorune.rules.event_subscriptions import NONDEATH_EXPERIENCE_CAPABILITY, grouped_nondeath_departure_condition
+        from quorune.rules.experience_attack_death import CAPABILITY as ATTACK_DEATH_CAPABILITY
+        from quorune.rules.experience_scheduled_results import COUNTER_CAPABILITY, TOKEN_CAPABILITY, experience_step_condition
+        from test_controller_creature_keyword_absence import register_card
+
+        for name, behaviors in (
+            ("Saltwind Listener", (
+                ("permanent.enter.self", OTHER_CREATURE_CAPABILITY, {"target_schema": airbend_targeted_creature_schema()}),
+                ("permanent.leave", NONDEATH_EXPERIENCE_CAPABILITY,
+                 {"event_condition": grouped_nondeath_departure_condition()}),
+                ("step.begin", TOKEN_CAPABILITY, {"event_condition": experience_step_condition("end_step")}),
+            )),
+            ("Maple Patrol Elder", (
+                ("creature.attacks", ATTACK_DEATH_CAPABILITY, {"coverage": ("one_or_more_event_batch",)}),
+                ("step.begin", COUNTER_CAPABILITY, {"target_schema": None}),
+            )),
+        ):
+            record = self.db.lookup(name)
+            report, semantics = register_card(self.db, self.registry, name)
+            self.assertTrue(report["strict_capability_ready"], report["blockers"])
+            for event, capability, change in behaviors:
+                with self.subTest(event=event, capability=capability):
+                    (program,) = semantics.programs_for_oracle(record.oracle_id, event=event)
+                    self.assertIn(capability, program.capability_dependencies)
+                    dependencies = tuple(dependency for dependency in program.capability_dependencies if dependency != capability)
+                    for mutant in (replace(program, **change), replace(
+                        program, capability_dependencies=dependencies,
+                        capability_closure=self.registry.closure(dependencies, profile="commander_review").to_dict(),
+                    )):
+                        result = bind_semantic_program_runtime(
+                            mutant, capability_registry=self.registry, profile="commander_review",
+                        )
+                        self.assertFalse(result["strict"], result)
+
 
 class PairedKickerSourceCastNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
@@ -1010,6 +1070,8 @@ class PairedKickerSourceCastNativeTests(InheritedNativeFixture, unittest.TestCas
                 self.assertTrue(result.ok, result.summary)
                 choices = []
                 for _ in range(mask.bit_count() + int(mask == 3)):
+                    if len(choices) == mask.bit_count():
+                        break
                     pending = self.resolve(game)
                     self.assertIn(pending.kind, {"trigger.order", "semantic.target"})
                     if pending.kind == "trigger.order":
@@ -1038,3 +1100,25 @@ class PairedKickerSourceCastNativeTests(InheritedNativeFixture, unittest.TestCas
                 self.assertEqual("hand" if mask & 2 else "battlefield", game.state.cards[opponent_creature.object_id].zone)
                 self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
                 self.replay(game, load=True)
+
+    def test_independent_cast_trigger_requires_its_exact_source_condition_and_target_owner(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.paired_kicker_triggers import CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        source = self.db.lookup("Harbor Crosswind")
+        report, semantics = register_card(self.db, self.registry, source.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        programs = semantics.programs_for_oracle(source.oracle_id, event="spell.cast")
+        self.assertEqual(2, len(programs))
+        for program in programs:
+            self.assertIn(CAPABILITY, program.capability_dependencies)
+            dependencies = tuple(dependency for dependency in program.capability_dependencies if dependency != CAPABILITY)
+            for mutant in (
+                replace(program, event_condition={"all": program.event_condition["all"][1:]}),
+                replace(program, target_schema={**program.target_schema, "controller_relation": "you"}),
+                replace(program, capability_dependencies=dependencies,
+                        capability_closure=self.registry.closure(dependencies, profile="commander_review").to_dict()),
+            ):
+                result = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(result["strict"], result)
