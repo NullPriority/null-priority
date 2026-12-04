@@ -829,6 +829,55 @@ class RuntimeTrustManifestSchemaTests(unittest.TestCase):
         self.assertIsNone(semantics.canonical_registry_program_bytes(registry, 1))
         self.assertEqual(sha256(expected()).hexdigest(), semantics_fingerprint(registry))
 
+    def test_registry_fingerprint_preserves_live_serializer_overrides(self):
+        from quorune import record_trust, semantics
+
+        registry = semantics.SemanticRegistry(include_builtin_packs=False)
+        first = registry.put(semantics.SemanticProgram(key="a", label="First"))
+        second = registry.put(semantics.SemanticProgram(key="z", label="Second"))
+        second.trigger_limit = {"count": 1}
+
+        def expected(programs):
+            return record_trust._canonical_hash({"schema_version": 1, "programs": programs})
+
+        first_wire, second_wire = first.to_dict(), second.to_dict()
+        with patch.object(semantics, "sorted", return_value=["z"], create=True) as ordered:
+            self.assertEqual(expected({"z": second_wire}), record_trust.semantics_fingerprint(registry))
+        ordered.assert_called_once()
+
+        altered = {**second_wire, "trigger_limit": {"count": 1, "custom": True}}
+        with patch.object(semantics, "dict", return_value=altered["trigger_limit"], create=True) as construct:
+            self.assertEqual(
+                expected({"a": first_wire, "z": altered}), record_trust.semantics_fingerprint(registry),
+            )
+        construct.assert_called_once_with(second.trigger_limit)
+
+        untouched = expected({"a": first_wire, "z": second_wire})
+
+        class OffSwitch:
+            calls = 0
+
+            def __bool__(self):
+                self.calls += 1
+                return False
+
+        switch = OffSwitch()
+        with patch.object(record_trust.util, "_native_canonical_enabled", switch):
+            self.assertEqual(untouched, record_trust.semantics_fingerprint(registry))
+        self.assertEqual(1, switch.calls)
+
+        class InstanceReader:
+            def __get__(self, instance, owner):
+                if instance is None:
+                    raise AssertionError("Stock proof must not execute a class descriptor")
+                return lambda name: object.__getattribute__(instance, name)
+
+        semantics.SemanticRegistry.__getattribute__ = InstanceReader()
+        try:
+            self.assertEqual(untouched, record_trust.semantics_fingerprint(registry))
+        finally:
+            del semantics.SemanticRegistry.__getattribute__
+
     def test_manifest_runtime_trust_copy_preserves_order_aliases_and_ownership(self):
         from quorune import record
         from quorune.model import PlayerState

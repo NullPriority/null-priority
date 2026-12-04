@@ -256,6 +256,8 @@ _PROGRAM_WIRE_FIELDS = (
 )
 _PROGRAM_OPTIONAL_FIELDS = ("trigger_limit", "capability_dependencies", "capability_closure")
 _PROGRAM_WIRE_VALUES = attrgetter(*_PROGRAM_WIRE_FIELDS)
+_PROGRAM_WIRE_DICT = dict
+_PROGRAM_WIRE_ZIP = zip
 _PROGRAM_CANONICAL_FIELDS = tuple(sorted((*_PROGRAM_WIRE_FIELDS, *_PROGRAM_OPTIONAL_FIELDS)))
 _PROGRAM_CANONICAL_VALUES = attrgetter(*_PROGRAM_CANONICAL_FIELDS)
 _PROGRAM_OPTIONAL_POSITIONS = tuple(_PROGRAM_CANONICAL_FIELDS.index(name) for name in _PROGRAM_OPTIONAL_FIELDS)
@@ -437,7 +439,7 @@ class SemanticProgram:
                 raise ValueError("Trusted semantics require characterization tests")
 
     def to_dict(self) -> dict[str, Any]:
-        value = dict(zip(_PROGRAM_WIRE_FIELDS, _PROGRAM_WIRE_VALUES(self)))
+        value = _PROGRAM_WIRE_DICT(_PROGRAM_WIRE_ZIP(_PROGRAM_WIRE_FIELDS, _PROGRAM_WIRE_VALUES(self)))
         if self.trigger_limit is not None:
             value["trigger_limit"] = dict(self.trigger_limit)
         if self.capability_dependencies:
@@ -1057,6 +1059,7 @@ def _uses_stock_candidate_reader(registry, read):
 _PROGRAM_KEY = attrgetter("key")
 
 _NATIVE_SEMANTIC_PROGRAM_MAP = getattr(_native, "canonical_semantic_program_map", None)
+_STOCK_REGISTRY_SORT = sorted
 _STOCK_PROGRAM_FIELDS = _PROGRAM_WIRE_FIELDS
 _STOCK_PROGRAM_VALUES = _PROGRAM_WIRE_VALUES
 _STOCK_FINGERPRINT_READERS = tuple(
@@ -1073,12 +1076,12 @@ def canonical_registry_program_bytes(registry, schema_version):
     """Encode stock declarations without building a wire dictionary for each program."""
     if (_NATIVE_SEMANTIC_PROGRAM_MAP is None or type(registry) is not SemanticRegistry
             or SemanticRegistry.__bases__ != (object,)
-            or SemanticRegistry.__getattribute__ is not object.__getattribute__
+            or sorted is not _STOCK_REGISTRY_SORT or dict is not _PROGRAM_WIRE_DICT
             or _PROGRAM_WIRE_FIELDS is not _STOCK_PROGRAM_FIELDS
             or _PROGRAM_WIRE_VALUES is not _STOCK_PROGRAM_VALUES):
         return None
     model = vars(SemanticRegistry)
-    if "__getattr__" in model or "_programs" in model:
+    if "__getattribute__" in model or "__getattr__" in model or "_programs" in model:
         return None
     namespace = vars(registry)
     if (not all(type(key) is str for key in namespace) or "keys" in namespace or "get" in namespace

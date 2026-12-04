@@ -314,7 +314,7 @@ _STOCK_NATIVE_JSON_BYTES = getattr(_native, "canonical_json_bytes", None)
 
 
 def semantics_fingerprint(registry: SemanticRegistry) -> str:
-    if (_STOCK_NATIVE_JSON_BYTES is not None and util._native_canonical_enabled
+    if (_STOCK_NATIVE_JSON_BYTES is not None and util._native_canonical_enabled is True
             and util.native_rules.native is _native
             and getattr(_native, "canonical_json_bytes", None) is _STOCK_NATIVE_JSON_BYTES
             and stable_json_bytes is _STOCK_STABLE_BYTES
