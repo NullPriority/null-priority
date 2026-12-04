@@ -183,7 +183,13 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
     ):
         return paid_cast
+    from .paired_kicker_triggers import paired_kicker_trigger_node
 
+    if paired := paired_kicker_trigger_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return paired
     from .cast_power_discover import cast_creature_discover_node
 
     if discover := cast_creature_discover_node(

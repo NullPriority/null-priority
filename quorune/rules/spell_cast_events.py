@@ -804,12 +804,15 @@ def recheck_source_kicked_cast(context, source_object_id) -> bool:
 
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
     from .treasure_paid_cast import treasure_cast_dependencies
+    from .paired_kicker_triggers import paired_kicker_trigger_program_dependencies
     from .discover_capability_shapes import (
         CAST_CREATURE_DISCOVER_CAPABILITY, CAST_CREATURE_DISCOVER_MECHANIC, cast_creature_discover_dependencies,
     )
 
     if treasure := treasure_cast_dependencies(program, subscriptions):
         return treasure
+    if paired := paired_kicker_trigger_program_dependencies(program, subscriptions):
+        return paired
 
     condition = program.event_condition
     if (ENTRY_NUMBER_CAST_CAPABILITY in program.capability_dependencies

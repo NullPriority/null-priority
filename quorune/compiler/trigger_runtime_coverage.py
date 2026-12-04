@@ -168,7 +168,10 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
     from ..rules.event_subscriptions import CONTROLLER_FOOD_SACRIFICE_GROUP_CAPABILITY
     from ..attack_batch_model import ANY_PLAYER_ATTACK_BATCH_VARIANT, OPTIONAL_ATTACK_BATCH_STRIKE_COVERAGE
     from ..rules.attack_batches import OTHER_ATTACK_DRAW_VARIANT
+    from ..rules.experience_attack_death import VARIANT as SUBTYPE_ATTACK_DEATH_EXPERIENCE
 
+    if binding.variant == SUBTYPE_ATTACK_DEATH_EXPERIENCE:
+        values.extend(("one_or_more_event_batch", "fixed_multi_event_subscription", CURRENT_ABILITY_FRAGMENT_COVERAGE))
     if binding.variant == ANY_PLAYER_ATTACK_BATCH_VARIANT:
         values.extend(("one_or_more_event_batch", OPTIONAL_ATTACK_BATCH_STRIKE_COVERAGE,
                        CURRENT_ABILITY_FRAGMENT_COVERAGE))

@@ -237,6 +237,11 @@ def reviewed_contextual_effect_template(
 
         if offer := tempting_draw_token_template(text):
             return offer
+    if source_context.get("source_is_permanent"):
+        from .experience_results import experience_draw_damage_template
+
+        if experience := experience_draw_damage_template(text, card_name):
+            return experience
 
     def atomic_with_characteristics(body: str) -> CompiledEffectTemplate:
         from .fight_excess_mana_templates import fight_excess_mana_template

@@ -85,6 +85,8 @@ def matched_arrival_identities(context):
 def coalesce_trigger_aggregation(item, pending):
     """Extend the matching group while retaining each original trigger instance."""
     aggregation = item.context.get("one_or_more_aggregation_id")
+    if aggregation is None:
+        return False
     matching = (
         existing for existing in pending
         if existing.semantic_key == item.semantic_key
@@ -106,7 +108,9 @@ def coalesce_trigger_aggregation(item, pending):
 
 def capture_trigger_aggregation_context(stack_context, program, source, event, context):
     """Capture the source and occurrence identity for one aggregate trigger."""
-    if "one_or_more_event_batch" in program.coverage:
+    from .experience_attack_death import retains_individual_experience_death
+
+    if "one_or_more_event_batch" in program.coverage and not retains_individual_experience_death(program, event):
         try:
             stack_context.update(matching_arrival_member_context(program, event, context))
         except ValueError as exc:
