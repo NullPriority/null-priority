@@ -199,6 +199,21 @@ pub fn canonical_json(value: &Bound<'_, PyAny>) -> Option<String> {
     Some(writer.output)
 }
 
+pub(crate) fn canonical_ability_fragment_key(
+    kind: &Bound<'_, PyAny>,
+    value: &Bound<'_, PyAny>,
+) -> Option<String> {
+    // The envelope owns these two keys. Use the same writer and nesting
+    // limit as the ordinary dictionary encoder for the two values.
+    let mut writer = Writer::ordinary();
+    writer.output.push_str("{\"kind\":");
+    writer.append(kind, 1, MAX_DEPTH)?;
+    writer.output.push_str(",\"value\":");
+    writer.append(value, 1, MAX_DEPTH)?;
+    writer.output.push('}');
+    Some(writer.output)
+}
+
 #[pyfunction]
 pub fn canonical_json_bytes<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyBytes>> {
     let mut writer = Writer::ordinary();

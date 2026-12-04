@@ -1,12 +1,28 @@
-use crate::python_canonical_wire::canonical_json;
+use crate::python_canonical_wire::canonical_ability_fragment_key;
+use crate::python_static_presence::partition_static_component_fragments;
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList, PySet, PyString, PyTuple, PyType};
+use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PySet, PyString, PyTuple, PyType};
+
+struct FragmentWire<'py> {
+    tag: Bound<'py, PyAny>,
+    value: Bound<'py, PyAny>,
+}
+
+impl<'py> FragmentWire<'py> {
+    fn envelope(&self) -> PyResult<Bound<'py, PyDict>> {
+        let py = self.tag.py();
+        let wire = PyDict::new(py);
+        wire.set_item(intern!(py, "kind"), &self.tag)?;
+        wire.set_item(intern!(py, "value"), &self.value)?;
+        Ok(wire)
+    }
+}
 
 struct OrderedFragment<'py> {
     key: Vec<u8>,
     fragment: Bound<'py, PyAny>,
-    wire: Option<Bound<'py, PyDict>>,
+    wire: Option<FragmentWire<'py>>,
 }
 
 struct FragmentCodec<'py> {
@@ -17,6 +33,7 @@ struct FragmentCodec<'py> {
     error: Bound<'py, PyType>,
     thaw: Bound<'py, PyAny>,
     python_encoder: Bound<'py, PyAny>,
+    encoder_codes: Option<Bound<'py, PyDict>>,
 }
 
 impl<'py> FragmentCodec<'py> {
@@ -29,6 +46,10 @@ impl<'py> FragmentCodec<'py> {
             error: layout.get_item(4)?.cast_into::<PyType>()?,
             thaw: layout.get_item(5)?,
             python_encoder: layout.get_item(6)?,
+            encoder_codes: layout
+                .get_item(7)
+                .ok()
+                .and_then(|value| value.cast_into_exact().ok()),
         })
     }
 
@@ -37,6 +58,10 @@ impl<'py> FragmentCodec<'py> {
     }
 
     fn encode(&self, fragment: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
+        self.encode_parts(fragment)?.envelope()
+    }
+
+    fn encode_parts(&self, fragment: &Bound<'py, PyAny>) -> PyResult<FragmentWire<'py>> {
         let py = fragment.py();
         let kind = fragment.get_type();
         let tag = if let Some(tag) = self.by_type.get_item(&kind)? {
@@ -61,13 +86,8 @@ impl<'py> FragmentCodec<'py> {
                 }
             }
         };
-        let wire = PyDict::new(py);
-        wire.set_item(intern!(py, "kind"), tag)?;
-        wire.set_item(
-            intern!(py, "value"),
-            fragment.call_method0(intern!(py, "to_dict"))?,
-        )?;
-        Ok(wire)
+        let value = fragment.call_method0(intern!(py, "to_dict"))?;
+        Ok(FragmentWire { tag, value })
     }
 
     fn decode(&self, value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
@@ -173,19 +193,21 @@ impl<'py> FragmentCodec<'py> {
         fragments: Vec<Bound<'py, PyAny>>,
         stable_models: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Vec<OrderedFragment<'py>>> {
-        let mut reusable =
-            stable_models.is_some_and(|models| stable_fragment_encoders(&fragments, models));
+        let mut reusable = stable_models.is_some_and(|models| {
+            stable_fragment_encoders(&fragments, models, self.encoder_codes.as_ref())
+        });
         let retained_sort_wires = reusable;
         let mut ordered = Vec::with_capacity(fragments.len());
         for fragment in fragments {
-            let wire = self.encode(&fragment)?;
-            let key = if let Some(encoded) = canonical_json(wire.as_any()) {
+            let wire = self.encode_parts(&fragment)?;
+            let key = if let Some(encoded) = canonical_ability_fragment_key(&wire.tag, &wire.value)
+            {
                 encoded.into_bytes()
             } else {
                 // Python callbacks may change later wire values. Preserve the
                 // original second pass when this batch needs a custom encoder.
                 reusable = false;
-                self.python_sort_key(&wire)?
+                self.python_sort_key(&wire.envelope()?)?
             };
             ordered.push(OrderedFragment {
                 key,
@@ -223,6 +245,7 @@ pub fn decode_ability_fragment<'py>(
 fn stable_fragment_encoders<'py>(
     fragments: &[Bound<'py, PyAny>],
     models: &Bound<'py, PyDict>,
+    encoder_codes: Option<&Bound<'py, PyDict>>,
 ) -> bool {
     let mut previous: Option<Bound<'py, PyType>> = None;
     for fragment in fragments {
@@ -241,6 +264,19 @@ fn stable_fragment_encoders<'py>(
         let Ok(signature) = signature.cast_into_exact::<PyTuple>() else {
             return false;
         };
+        if let Some(codes) = encoder_codes {
+            let Some(expected) = codes.get_item(&kind).ok().flatten() else {
+                return false;
+            };
+            let py = fragment.py();
+            if !kind
+                .getattr(intern!(py, "to_dict"))
+                .and_then(|encoder| encoder.getattr(intern!(py, "__code__")))
+                .is_ok_and(|code| code.is(&expected))
+            {
+                return false;
+            }
+        }
         for pair in signature.iter() {
             let Ok((name, expected)) = pair.extract::<(Bound<'_, PyString>, Bound<'_, PyAny>)>()
             else {
@@ -274,6 +310,84 @@ fn can_skip_sort(
         return Ok(event.is_none() || event.is_exact_instance_of::<PyString>());
     }
     Ok(false)
+}
+
+fn is_plain_text(value: &Bound<'_, PyAny>) -> bool {
+    value
+        .cast_exact::<PyString>()
+        .is_ok_and(|text| text.to_str().is_ok())
+}
+
+fn is_native_integer(value: &Bound<'_, PyAny>) -> bool {
+    value
+        .cast_exact::<PyInt>()
+        .is_ok_and(|number| number.extract::<i64>().is_ok())
+}
+
+fn flat_static_batch<'py>(
+    fragments: &[Bound<'py, PyAny>],
+    static_component: &Bound<'py, PyType>,
+    stable_models: &Bound<'py, PyDict>,
+    encoder_codes: Option<&Bound<'py, PyDict>>,
+) -> PyResult<bool> {
+    if !fragments
+        .iter()
+        .all(|fragment| fragment.get_type().is(static_component))
+        || encoder_codes.is_none()
+        || !stable_fragment_encoders(fragments, stable_models, encoder_codes)
+    {
+        return Ok(false);
+    }
+    // With no parent scopes, partitioning exposes only a set. Keep the full
+    // canonical path if any data would need the Python encoder or a custom slot.
+    for fragment in fragments {
+        let py = fragment.py();
+        let version = fragment.getattr(intern!(py, "schema_version"))?;
+        let event = fragment.getattr(intern!(py, "event"))?;
+        let timestamp = fragment.getattr(intern!(py, "grant_timestamp"))?;
+        if !is_native_integer(&version)
+            || !is_plain_text(&fragment.getattr(intern!(py, "semantic_key"))?)
+            || !(event.is_none() || is_plain_text(&event))
+            || !(timestamp.is_none() || is_native_integer(&timestamp))
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[pyfunction]
+#[pyo3(signature = (values, static_component, fragment_types, layout, stable_models, scope_type=None))]
+pub fn canonical_static_component_parts<'py>(
+    values: &Bound<'py, PyAny>,
+    static_component: &Bound<'py, PyType>,
+    fragment_types: &Bound<'py, PyTuple>,
+    layout: &Bound<'py, PyTuple>,
+    stable_models: &Bound<'py, PyDict>,
+    scope_type: Option<&Bound<'py, PyType>>,
+) -> PyResult<(Bound<'py, PySet>, Bound<'py, PyTuple>)> {
+    let codec = FragmentCodec::from_layout(layout)?;
+    let fragments = codec.decode_fragments(values, fragment_types)?;
+    if can_skip_sort(&fragments, static_component)?
+        || flat_static_batch(
+            &fragments,
+            static_component,
+            stable_models,
+            codec.encoder_codes.as_ref(),
+        )?
+    {
+        return partition_static_component_fragments(
+            fragments.into_iter().map(Ok),
+            static_component,
+            scope_type,
+        );
+    }
+    let ordered = codec.ordered(fragments, None)?;
+    partition_static_component_fragments(
+        ordered.into_iter().map(|row| Ok(row.fragment)),
+        static_component,
+        scope_type,
+    )
 }
 
 #[pyfunction]
@@ -312,7 +426,7 @@ pub fn canonical_ability_fragment_dicts<'py>(
     let ordered = codec.ordered(fragments, Some(stable_models))?;
     for row in ordered {
         let wire = match row.wire {
-            Some(wire) => wire,
+            Some(wire) => wire.envelope()?,
             None => codec.encode(&row.fragment)?,
         };
         output.append(wire)?;

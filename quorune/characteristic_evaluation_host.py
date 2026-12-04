@@ -34,7 +34,7 @@ from .ability_fragments import (
     ability_fragment_from_dict,
     ability_fragment_to_dict,
     canonical_ability_fragments,
-    static_component_parts_from_canonical,
+    static_component_parts,
     static_component_keys,
     static_component_keys_from_canonical,
 )
@@ -771,9 +771,7 @@ class CharacteristicEvaluationHostMixin:
     ) -> tuple[ContinuousEffect, ...]:
         """Remove every payload owned only by an inapplicable component."""
 
-        declared, parent_scopes = static_component_parts_from_canonical(
-            canonical_ability_fragments(self._declared_component_fragments(card, base)),
-        )
+        declared, parent_scopes = static_component_parts(self._declared_component_fragments(card, base))
         inactive = sorted(declared - set(applicable_keys))
         operations: list[ContinuousOperation] = []
         for semantic_key in inactive:

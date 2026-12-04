@@ -1050,8 +1050,6 @@ def _fragment_wire_config():
     return by_type, by_tag, tuple(ordered), Mapping, AbilityFragmentError, thaw_value, stable_json
 
 
-_FRAGMENT_WIRE_CONFIG = _fragment_wire_config()
-
 # These frozen models build their wire value directly from immutable slots.
 # A replaced encoder or slot descriptor falls back to a separate output pass.
 _STABLE_WIRE_MODELS = {
@@ -1059,6 +1057,8 @@ _STABLE_WIRE_MODELS = {
                  for field in ("__getattribute__", "to_dict", *model.__slots__))
     for model in (StaticComponentSpec, CopiableProgramSourceSpec, CopiableStaticInstanceSpec)
 }
+_STABLE_WIRE_ENCODER_CODES = {model: model.to_dict.__code__ for model in _STABLE_WIRE_MODELS}
+_FRAGMENT_WIRE_CONFIG = (*_fragment_wire_config(), _STABLE_WIRE_ENCODER_CODES)
 
 
 def ability_fragment_to_dict(fragment: StaticAbilityFragment) -> dict[str, Any]:
@@ -1112,11 +1112,29 @@ def static_component_parts_from_canonical(
     )
 
 
+def static_component_parts(
+    values: Iterable[StaticAbilityFragment | Mapping[str, Any]],
+    *,
+    include_scopes: bool = True,
+) -> tuple[set[str], tuple[StaticComponentScopeSpec, ...]]:
+    """Decode declared identities and retain parent scopes in canonical order."""
+    partition = getattr(_native, "canonical_static_component_parts", None)
+    if partition is None:
+        # A standalone ABI v3 extension can still use these two existing exports.
+        return static_component_parts_from_canonical(canonical_ability_fragments(values), include_scopes=include_scopes)
+    if type(values) in (tuple, list) and not values:
+        return set(), ()
+    return partition(
+        values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG,
+        _STABLE_WIRE_MODELS, StaticComponentScopeSpec if include_scopes else None,
+    )
+
+
 def declared_static_component_keys(
     values: Iterable[StaticAbilityFragment | Mapping[str, Any]],
 ) -> tuple[str, ...]:
     """Return static CardProgram identities before parent applicability."""
-    keys, _ = static_component_parts_from_canonical(canonical_ability_fragments(values), include_scopes=False)
+    keys, _ = static_component_parts(values, include_scopes=False)
     return tuple(sorted(keys))
 
 
@@ -1126,9 +1144,10 @@ def static_component_keys(
     source_designations: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
     """Return effective static identities after shared parent applicability."""
-    return static_component_keys_from_canonical(
-        canonical_ability_fragments(values), source_designations=source_designations,
-    )
+    if type(values) in (tuple, list) and not values and _native is not None:
+        return ()
+    keys, scopes = static_component_parts(values)
+    return _apply_static_component_scopes(keys, scopes, source_designations)
 
 
 def static_component_keys_from_canonical(
@@ -1137,7 +1156,13 @@ def static_component_keys_from_canonical(
     source_designations: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
     """Apply parent scopes to an already validated characteristic snapshot."""
+    if type(fragments) in (tuple, list) and not fragments and _native is not None:
+        return ()
     keys, scopes = static_component_parts_from_canonical(fragments)
+    return _apply_static_component_scopes(keys, scopes, source_designations)
+
+
+def _apply_static_component_scopes(keys, scopes, source_designations):
     return surviving_static_scope_keys(keys, scopes, source_designations) if scopes else tuple(sorted(keys))
 
 
@@ -1501,6 +1526,7 @@ __all__ = [
     "protection_specs",
     "spell_cast_keyword_trigger_specs",
     "static_component_keys",
+    "static_component_parts",
     "static_keyword_scope_keywords",
     "toxic_specs",
 ]

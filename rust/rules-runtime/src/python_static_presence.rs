@@ -58,10 +58,18 @@ pub fn split_static_component_fragments<'py>(
     component_type: &Bound<'py, PyType>,
     scope_type: Option<&Bound<'py, PyType>>,
 ) -> PyResult<(Bound<'py, PySet>, Bound<'py, PyTuple>)> {
-    let py = fragments.py();
+    partition_static_component_fragments(fragments.try_iter()?, component_type, scope_type)
+}
+
+pub(crate) fn partition_static_component_fragments<'py>(
+    fragments: impl Iterator<Item = PyResult<Bound<'py, PyAny>>>,
+    component_type: &Bound<'py, PyType>,
+    scope_type: Option<&Bound<'py, PyType>>,
+) -> PyResult<(Bound<'py, PySet>, Bound<'py, PyTuple>)> {
+    let py = component_type.py();
     let keys = PySet::empty(py)?;
     let mut scopes = Vec::new();
-    for fragment in fragments.try_iter()? {
+    for fragment in fragments {
         let fragment = fragment?;
         if fragment.is_instance(component_type.as_any())? {
             keys.add(fragment.getattr(intern!(py, "semantic_key"))?)?;

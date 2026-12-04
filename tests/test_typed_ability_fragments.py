@@ -238,6 +238,73 @@ class AbilityFragmentModelTests(unittest.TestCase):
                 canonical_ability_fragment_dicts((plain, {"kind": "static_component"}))
             self.assertEqual([], calls)
 
+    def test_canonical_static_parts_skip_flat_sorting_and_retain_scope_order(self):
+        import sys
+        from unittest.mock import patch
+
+        from quorune import ability_fragments as owner
+        from quorune.static_component_scope import StaticComponentApplicabilitySpec, StaticComponentScopeSpec
+
+        plain = StaticComponentSpec("fixture:parent")
+        child = StaticComponentSpec("fixture:child")
+        flat = (wrapped(child), plain, child)
+        encoder = StaticComponentSpec.to_dict.__code__
+        encodes = []
+
+        def profile(frame, event, _):
+            if event == "call" and frame.f_code is encoder:
+                encodes.append(frame.f_locals["self"])
+
+        original = sys.getprofile()
+        sys.setprofile(profile)
+        try:
+            keys, scopes = owner.static_component_parts(flat)
+        finally:
+            sys.setprofile(original)
+        self.assertEqual(({"fixture:parent", "fixture:child"}, ()), (keys, scopes))
+        if hasattr(owner._native, "canonical_static_component_parts"):
+            self.assertEqual([], encodes)
+
+        applicability = StaticComponentApplicabilitySpec("source_numeric_designation_at_least", "class_level", 2)
+        one = StaticComponentScopeSpec("fixture:parent", ("fixture:child",), (), applicability)
+        two = StaticComponentScopeSpec("fixture:child", (), ("Flying",))
+        mixed = (wrapped(two), *flat, one, wrapped(one))
+        reference = owner.static_component_parts_from_canonical(canonical_ability_fragments(mixed))
+        self.assertEqual(reference, owner.static_component_parts(mixed))
+        self.assertEqual(("fixture:child", "fixture:parent"), owner.declared_static_component_keys(iter(mixed)))
+        self.assertEqual(("fixture:parent",), owner.static_component_keys(mixed, source_designations={"class_level": 1}))
+        self.assertEqual(("fixture:child", "fixture:parent"), owner.static_component_keys(mixed, source_designations={"class_level": 2}))
+        with patch.object(owner._native, "canonical_static_component_parts", None, create=True):
+            self.assertEqual(reference, owner.static_component_parts(mixed))
+        with self.assertRaisesRegex(AbilityFragmentError, "exactly kind and value"):
+            owner.static_component_parts((*flat, {"kind": "static_component"}))
+
+    def test_in_place_encoder_changes_do_not_reuse_wire_or_skip_identity_validation(self):
+        from unittest.mock import patch
+
+        from quorune import ability_fragments as owner
+
+        def changed(fragment):
+            calls = globals()["_fragment_encoder_witness"]
+            calls.append(fragment.semantic_key)
+            return {"schema_version": 1, "semantic_key": f"{fragment.semantic_key}:{len(calls)}"}
+
+        rows = (StaticComponentSpec("z"), StaticComponentSpec("a"))
+        encoder = StaticComponentSpec.to_dict
+        original = encoder.__code__
+        with patch.object(owner, "_fragment_encoder_witness", [], create=True):
+            try:
+                encoder.__code__ = changed.__code__
+                self.assertEqual(({"a", "z"}, ()), owner.static_component_parts(rows))
+                self.assertEqual(["z", "a"], owner._fragment_encoder_witness)
+                owner._fragment_encoder_witness.clear()
+                if hasattr(owner._native, "canonical_static_component_parts"):
+                    projected = owner.canonical_ability_fragment_dicts(rows)
+                    self.assertEqual(["z", "a", "a", "z"], owner._fragment_encoder_witness)
+                    self.assertEqual(["a:3", "z:4"], [wire["value"]["semantic_key"] for wire in projected])
+            finally:
+                encoder.__code__ = original
+
     def test_linked_graveyard_enchant_descriptor_is_closed_and_round_trips(
         self,
     ):

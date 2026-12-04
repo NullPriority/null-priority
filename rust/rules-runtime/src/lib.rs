@@ -193,6 +193,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_ability_fragments::canonical_static_component_parts,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_frozen_value::thaw_frozen_value,
         module
     )?)?;
