@@ -456,6 +456,11 @@ def _release_worker(future: asyncio.Task, slots: tuple[asyncio.Semaphore, ...]) 
         future.exception()
 
 
+def _thread_is_for_seat(owners: dict[str, str], thread_id: Any, seat: str) -> bool:
+    return (isinstance(thread_id, str) and 0 < len(thread_id) <= 128
+            and owners.setdefault(thread_id, seat) == seat)
+
+
 def _start_provider_turn(
     choose, profile: CodexSeatProfile, binding: CodexCallReservation, prompt: str,
     payload: dict[str, Any], decision: _Decision, game_id: str, seat: str,
@@ -893,10 +898,7 @@ async def run_codex_seats(
                     unstarted_reservation = (used, generation)
                     if not await is_current():
                         continue
-                    if thread_id is not None and (
-                        not isinstance(thread_id, str) or not thread_id or len(thread_id) > 128
-                        or thread_owners.setdefault(thread_id, seat) != seat
-                    ):
+                    if thread_id is not None and not _thread_is_for_seat(thread_owners, thread_id, seat):
                         raise _SeatPause("its Codex thread identity could not be verified")
                     worker = _start_provider_turn(
                         choose, profile, binding, prompt, payload, decision, game_id, seat,
@@ -908,10 +910,8 @@ async def run_codex_seats(
                     provider_done = perf_counter() if _logger.isEnabledFor(logging.DEBUG) else None
                     if authorize is not None:
                         await asyncio.to_thread(authorize)
-                    if (not isinstance(returned_thread, str) or not returned_thread or len(returned_thread) > 128
-                            or returned_thread == retries.replaced_thread
-                            or thread_id is not None and returned_thread != thread_id
-                            or thread_owners.setdefault(returned_thread, seat) != seat):
+                    if (returned_thread == retries.replaced_thread or thread_id is not None and returned_thread != thread_id
+                            or not _thread_is_for_seat(thread_owners, returned_thread, seat)):
                         raise _SeatPause("its Codex thread identity could not be verified")
                     if not await is_current():
                         continue
