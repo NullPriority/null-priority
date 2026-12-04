@@ -11022,24 +11022,14 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1244-resolving-owned-zone-and-cycling-cohorts",
-      "compiler_version": "oracle-ir-v1244",
+      "transition_id": "oracle-ir-v1246-rust-backed-requested-card-batch",
+      "compiler_version": "oracle-ir-v1246",
       "bundle_id": null,
       "candidate_ids": [],
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "Verify source-owned zone, combat-band, cycling and Recruit behavior across the established pinned catalog transition.",
-      "catalog_snapshot_change": {
-        "base": {
-          "oracle_source_sha256": "9d44ab29ff15a239d48f190ec59adb8046049d9a18e8010b793a96361749295d",
-          "rulings_source_sha256": "8e4f6b41785ce7ca1fd881372598e48410e2643e95aa893668a784827deeb3ea"
-        },
-        "head": {
-          "oracle_source_sha256": "f641b253b3cdfd294af4fbeb9b2bc1218cf70b32521127d61f5cf56a7c254139",
-          "rulings_source_sha256": "72ff5bb5e01bbabb28d9aeab750de99b7476a93a546fee6a81901d2730e23721"
-        }
-      }
+      "non_harvest_reason": "Codify the manually requested cards through existing typed owners and scoped native rules with the same pinned catalog."
     },
     "forecast_corrections": [
       {
