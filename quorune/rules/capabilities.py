@@ -26,7 +26,7 @@ import json
 import marshal
 from pathlib import Path
 import re
-from types import MappingProxyType
+from types import FunctionType, MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
 from weakref import WeakKeyDictionary
 
@@ -737,6 +737,21 @@ _STOCK_NATIVE_CAPABILITY_GRAPH = getattr(_quorune_rules_native, "CapabilityGraph
 _DETACH_CAPABILITY_ROWS = marshal.loads
 
 
+def _capability_copy_policy():
+    encoder = json._default_encoder
+    methods = vars(type(encoder))
+    functions = (json.dumps, methods.get("encode"), methods.get("iterencode"), json.encoder.c_make_encoder)
+    return (
+        tuple((name, id(value)) for name, value in vars(encoder).items()),
+        tuple((id(function), function.__code__ if type(function) is FunctionType else None) for function in functions),
+    )
+
+
+_STOCK_CAPABILITY_ENCODER = json._default_encoder
+_STOCK_CAPABILITY_ENCODER_MODULE = json.encoder
+_STOCK_CAPABILITY_COPY_POLICY = _capability_copy_policy()
+
+
 @dataclass(frozen=True, slots=True)
 class _NormalizedRegistryBacking:
     profiles: tuple[str, ...]
@@ -751,6 +766,11 @@ def _make_capability_graph(graph_type, capabilities):
         (identity, row["status"], row["supported_profiles"], row["blockers"], row["dependencies"])
         for identity, row in capabilities.items()
     ])
+
+
+def _owns_capability_rows(registry) -> bool:
+    return (type(registry) is CapabilityRegistry
+            and vars(CapabilityRegistry).get("_capabilities") is _STOCK_CAPABILITY_ROWS_PROPERTY)
 
 
 class CapabilityRegistry:
@@ -798,7 +818,15 @@ class CapabilityRegistry:
         capability_rows = raw.get("capabilities")
         if not isinstance(capability_rows, list):
             raise CapabilityRegistryError("capabilities must be a list")
-        self._capabilities: dict[str, dict[str, Any]] = {}
+        capabilities: dict[str, dict[str, Any]] = {}
+        if _owns_capability_rows(self):
+            self._capability_rows = capabilities
+            validate = self._validate_capability
+            if (getattr(validate, "__func__", None) is not _STOCK_CAPABILITY_ROW_VALIDATOR
+                    or validate.__code__ is not _STOCK_CAPABILITY_ROW_VALIDATOR_CODE):
+                self._capability_rows_exposed = True
+        else:
+            self._capabilities = capabilities
         for index, candidate in enumerate(capability_rows):
             if not isinstance(candidate, Mapping):
                 raise CapabilityRegistryError(
@@ -806,11 +834,11 @@ class CapabilityRegistry:
                 )
             row = self._validate_capability(dict(candidate), index=index)
             capability_id = str(row["id"])
-            if capability_id in self._capabilities:
+            if capability_id in self._registry_rows():
                 raise CapabilityRegistryError(
                     f"Duplicate capability id: {capability_id}"
                 )
-            self._capabilities[capability_id] = row
+            self._registry_rows()[capability_id] = row
 
         self._aggregates: dict[str, tuple[str, ...]] = {}
         aggregate_rows = raw.get("aggregates")
@@ -841,7 +869,7 @@ class CapabilityRegistry:
                 required=True,
             )
 
-        validate_capability_graph(self._capabilities, self._aggregates, CapabilityRegistryError)
+        validate_capability_graph(self._registry_rows(), self._aggregates, CapabilityRegistryError)
         self._fingerprint = _hash(raw)
         self._evidence_fingerprint: str | None = None
 
@@ -994,7 +1022,7 @@ class CapabilityRegistry:
         return cls(value)
 
     def _normalized_backing(self) -> _NormalizedRegistryBacking:
-        capabilities = self._capabilities
+        capabilities = self._registry_rows()
         graph = None
         if _STOCK_NATIVE_CAPABILITY_GRAPH is not None:
             try:
@@ -1018,32 +1046,72 @@ class CapabilityRegistry:
     def _detach_normalized_backing(self) -> None:
         state = vars(self)
         backing = state.get("_verified_backing")
-        if backing is not None:
+        if backing is not None and ("_capability_rows" not in state or "_aggregates" not in state):
             capabilities, aggregates = _DETACH_CAPABILITY_ROWS(backing.rows)
-            state.setdefault("_capabilities", capabilities)
+            state.setdefault("_capability_rows", capabilities)
             state.setdefault("_aggregates", aggregates)
-            state.pop("_verified_backing", None)
+
+    def _expose_capability_rows(self) -> None:
+        self._detach_normalized_backing()
+        state = vars(self)
+        state.pop("_verified_backing", None)
+        if state.get("_capability_rows_exposed"):
+            return
+        state["_capability_rows_exposed"] = True
+        if type(self) is CapabilityRegistry:
+            _NATIVE_CAPABILITY_GRAPHS.pop(self, None)
+
+    @property
+    def _capabilities(self) -> dict[str, dict[str, Any]]:
+        self._expose_capability_rows()
+        return self._capability_rows
+
+    @_capabilities.setter
+    def _capabilities(self, rows):
+        self._expose_capability_rows()
+        vars(self).pop("_capabilities", None)
+        self._capability_rows = rows
+
+    @_capabilities.deleter
+    def _capabilities(self):
+        self._expose_capability_rows()
+        if "_capabilities" in vars(self):
+            del vars(self)["_capabilities"]
+            return
+        del self._capability_rows
 
     def __getattr__(self, name):
-        if name in ("_capabilities", "_aggregates"):
+        if name in ("_capability_rows", "_aggregates"):
             self._detach_normalized_backing()
             state = vars(self)
+            if name == "_capability_rows" and "_capabilities" in state:
+                state[name] = state.pop("_capabilities")  # Older pickle state.
+                state["_capability_rows_exposed"] = True
             if name in state:
                 return state[name]
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}", name=name, obj=self)
 
     def __delattr__(self, name):
-        if name in ("_capabilities", "_aggregates"):
+        if name == "_aggregates":
             self._detach_normalized_backing()
+            vars(self).pop("_verified_backing", None)
         object.__delattr__(self, name)
 
     def __getstate__(self):
-        self._detach_normalized_backing()
+        # A shallow copy can retain these same mutable rows.
+        self._expose_capability_rows()
         return object.__getstate__(self)
 
+    def _registry_rows(self):
+        return self._capability_rows if _owns_capability_rows(self) else self._capabilities
+
+    def _stock_defensive_capability_copies(self) -> bool:
+        return (_owns_capability_rows(self) and json._default_encoder is _STOCK_CAPABILITY_ENCODER
+                and json.encoder is _STOCK_CAPABILITY_ENCODER_MODULE
+                and _capability_copy_policy() == _STOCK_CAPABILITY_COPY_POLICY)
+
     def _unexposed_backing(self) -> _NormalizedRegistryBacking | None:
-        state = vars(self)
-        return state.get("_verified_backing") if "_capabilities" not in state else None
+        return vars(self).get("_verified_backing")
 
     @property
     def fingerprint(self) -> str:
@@ -1065,14 +1133,18 @@ class CapabilityRegistry:
         self._evidence_fingerprint = str(fingerprint)
 
     def capability(self, capability_id: str) -> dict[str, Any] | None:
-        row = self._capabilities.get(capability_id)
+        rows = self._capability_rows if self._stock_defensive_capability_copies() else self._capabilities
+        row = rows.get(capability_id)
         return json.loads(json.dumps(row)) if row is not None else None
 
     def capabilities(self) -> list[dict[str, Any]]:
-        return [
-            json.loads(json.dumps(self._capabilities[capability_id]))
-            for capability_id in sorted(self._capabilities)
-        ]
+        if self._stock_defensive_capability_copies():
+            rows = self._capability_rows
+            read = rows.__getitem__
+        else:
+            rows = self._capabilities
+            read = lambda capability_id: self._capabilities[capability_id]
+        return [json.loads(json.dumps(read(capability_id))) for capability_id in sorted(rows)]
 
     def aggregate_dependencies(self, mechanic_id: str) -> tuple[str, ...]:
         return self._aggregates.get(mechanic_id, ())
@@ -1093,7 +1165,9 @@ class CapabilityRegistry:
             {"capability_evidence": "unverified"}
         )
         members = None
-        if _quorune_rules_native is not None and type(self) is CapabilityRegistry and type(profile) is str:
+        state = vars(self)
+        if (_quorune_rules_native is not None and _owns_capability_rows(self) and type(profile) is str
+                and not state.get("_capability_rows_exposed") and "_capabilities" not in state):
             try:
                 graph = _NATIVE_CAPABILITY_GRAPHS.get(self)
                 if graph is None:
@@ -1103,7 +1177,7 @@ class CapabilityRegistry:
                             and graph_type is _STOCK_NATIVE_CAPABILITY_GRAPH):
                         graph = backing.graph
                     else:
-                        graph = _make_capability_graph(graph_type, self._capabilities)
+                        graph = _make_capability_graph(graph_type, self._registry_rows())
                     _NATIVE_CAPABILITY_GRAPHS[self] = graph
                 ids, reasons = graph.resolve(requested_ids, profile)
                 members = tuple(ids), tuple(reasons)
@@ -1114,7 +1188,7 @@ class CapabilityRegistry:
             blocker_ids = tuple(sorted((*blocker_ids, "evidence_index:unverified")))
         backing = self._unexposed_backing()
         if backing is None:
-            rows = (self._capabilities[capability_id] for capability_id in reachable_ids)
+            rows = (self._registry_rows()[capability_id] for capability_id in reachable_ids)
             fields = ((row["version"], row["status"]) for row in rows)
         else:
             fields = (backing.closure_fields[capability_id] for capability_id in reachable_ids)
@@ -1150,13 +1224,20 @@ class CapabilityRegistry:
         reachable: set[str] = set()
         blockers: set[str] = set()
 
-        def visit(capability_id: str) -> None:
+        pending = [iter(requested_ids)]
+        while pending:
+            try:
+                dependency = next(pending[-1])
+            except StopIteration:
+                pending.pop()
+                continue
+            capability_id = str(dependency)
             if capability_id in reachable:
-                return
-            row = self._capabilities.get(capability_id)
+                continue
+            row = self._registry_rows().get(capability_id)
             if row is None:
                 blockers.add(f"missing:{capability_id}")
-                return
+                continue
             reachable.add(capability_id)
             if profile not in row["supported_profiles"]:
                 blockers.add(f"profile:{capability_id}:{profile}")
@@ -1166,11 +1247,7 @@ class CapabilityRegistry:
                 f"blocker:{capability_id}:{blocker}"
                 for blocker in row["blockers"]
             )
-            for dependency in row["dependencies"]:
-                visit(str(dependency))
-
-        for capability_id in requested_ids:
-            visit(capability_id)
+            pending.append(iter(row["dependencies"]))
         return tuple(sorted(reachable)), tuple(sorted(blockers))
 
     def aggregate_closure(
@@ -1186,6 +1263,11 @@ class CapabilityRegistry:
         return self.closure(
             self._aggregates[mechanic_id], profile=profile
         )
+
+
+_STOCK_CAPABILITY_ROWS_PROPERTY = CapabilityRegistry._capabilities
+_STOCK_CAPABILITY_ROW_VALIDATOR = CapabilityRegistry._validate_capability
+_STOCK_CAPABILITY_ROW_VALIDATOR_CODE = _STOCK_CAPABILITY_ROW_VALIDATOR.__code__
 
 
 def load_default_capability_registry() -> CapabilityRegistry:
@@ -1212,6 +1294,8 @@ def _registry_preparation_policy():
         CapabilityRegistry._validate_capability, CapabilityRegistry._normalized_backing,
         getattr(CapabilityRegistry._from_normalized_backing, "__func__", CapabilityRegistry._from_normalized_backing),
         CapabilityRegistry._detach_normalized_backing, CapabilityRegistry._unexposed_backing,
+        CapabilityRegistry._expose_capability_rows, CapabilityRegistry._registry_rows, _capability_copy_policy,
+        _owns_capability_rows,
         CapabilityRegistry.__getattr__, _make_capability_graph, _NormalizedRegistryBacking,
         getattr(_quorune_rules_native, "CapabilityGraph", None), MappingProxyType, _DETACH_CAPABILITY_ROWS,
         _component_source_snapshot, _validate_trusted_capability, _require_exact_fields, _strings, _hash,
@@ -1222,7 +1306,8 @@ def _registry_preparation_policy():
     )
     return (
         tuple((function, getattr(function, "__code__", None)) for function in functions),
-        CapabilityRegistry, CapabilityRegistryError, Mapping, _CAPABILITY_ID, _EFFECTIVE_DATE,
+        CapabilityRegistry, vars(CapabilityRegistry).get("_capabilities"),
+        CapabilityRegistryError, Mapping, _CAPABILITY_ID, _EFFECTIVE_DATE,
         CAPABILITY_REGISTRY_SCHEMA_VERSION, frozenset(CAPABILITY_STATUSES),
         frozenset(DEPENDENCY_FAIL_CLOSED_STATUSES), frozenset(IMPLEMENTATION_MUTATION_STATUSES),
         frozenset(EVIDENCE_FIELDS.items()), frozenset(MINIMUM_TRUSTED_REGISTRY_EVIDENCE),

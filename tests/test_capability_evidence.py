@@ -554,22 +554,73 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
 
         for registry in (normal, untouched):
             self.assertEqual(expected, registry.closure(requested, profile=profile))
-            self.assertNotIn("_capabilities", vars(registry))
+            self.assertNotIn("_capability_rows", vars(registry))
         graphs = capability_owner._NATIVE_CAPABILITY_GRAPHS
         self.assertIs(graphs[normal], graphs[untouched])
 
         edited._capabilities[self.CAPABILITY]["status"] = "blocked"
         changed = edited.closure(requested, profile=profile)
         self.assertIn(f"status:{self.CAPABILITY}:blocked", changed.blockers)
-        self.assertIsNot(graphs[normal], graphs[edited])
+        self.assertNotIn(edited, graphs)
         self.assertEqual(expected, untouched.closure(requested, profile=profile))
 
-        # A wrapper that already prepared a graph keeps that graph, just as a
-        # detached registry did before the shared backing.
+        # Cold and warm wrappers both abandon their graph when mutable rows escape.
         for registry in (cold, normal):
-            registry._capabilities[self.CAPABILITY]["version"] = 2
-            registry._capabilities[self.CAPABILITY]["status"] = "blocked"
-        self.assertEqual(cold.closure(requested, profile=profile), normal.closure(requested, profile=profile))
+            row = registry._capabilities[self.CAPABILITY]
+            self.assertNotIn(registry, graphs)
+            row["version"] = 2
+            row["status"] = "blocked"
+            self.assertEqual(changed.blockers, registry.closure(requested, profile=profile).blockers)
+            row["dependencies"].append("fixture.extra")
+            self.assertEqual(
+                ("missing:fixture.extra", "missing:fixture.unknown", f"status:{self.CAPABILITY}:blocked"),
+                registry.closure(requested, profile=profile).blockers,
+            )
+            self.assertNotIn(registry, graphs)
+
+    def test_detached_public_reads_keep_native_graph_and_custom_encoder_exposes_rows(self):
+        cold = self.load()
+        warm = self.load()
+        profile = "commander_review"
+        requested = [self.CAPABILITY]
+        graphs = capability_owner._NATIVE_CAPABILITY_GRAPHS
+        for registry in (cold, warm):
+            original = registry.closure(requested, profile=profile)
+            graph = graphs[registry]
+            registry.capability(self.CAPABILITY)["status"] = "blocked"
+            registry.capabilities()[0]["dependencies"].append("fixture.external")
+            self.assertNotIn("_capability_rows_exposed", vars(registry))
+            self.assertEqual(original, registry.closure(requested, profile=profile))
+            self.assertIs(graph, graphs[registry])
+
+        encode = json.dumps
+
+        def alter_row(row):
+            row["status"] = "blocked"
+            return encode(row)
+
+        with patch.object(json, "dumps", side_effect=alter_row):
+            self.assertEqual("blocked", warm.capability(self.CAPABILITY)["status"])
+        self.assertNotIn(warm, graphs)
+        self.assertIn(f"status:{self.CAPABILITY}:blocked", warm.closure(requested, profile=profile).blockers)
+        self.assertTrue(cold.closure(requested, profile=profile).trusted)
+
+    def test_subclass_reference_reader_stays_authoritative(self):
+        reads = []
+
+        class CustomRegistry(CapabilityRegistry):
+            def _reference_members(self, requested_ids, profile):
+                reads.append((requested_ids, profile))
+                return super()._reference_members(requested_ids, profile)
+
+        registry = CustomRegistry.from_path(self.path)
+        requested = [self.CAPABILITY]
+        profile = "commander_review"
+        registry.closure(requested, profile=profile)
+        registry._capabilities[self.CAPABILITY]["status"] = "blocked"
+        self.assertIn(f"status:{self.CAPABILITY}:blocked", registry.closure(requested, profile=profile).blockers)
+        self.assertEqual([(tuple(requested), profile)] * 2, reads)
+        self.assertNotIn(registry, capability_owner._NATIVE_CAPABILITY_GRAPHS)
 
     def test_graph_lifetime_and_evidence_certificates_are_independent(self):
         self.load()
@@ -612,7 +663,7 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
         self.load()
         for clone in (copy, deepcopy, lambda value: pickle.loads(pickle.dumps(value))):
             original = self.load()
-            self.assertNotIn("_capabilities", vars(original))
+            self.assertNotIn("_capability_rows", vars(original))
             duplicate = clone(original)
             self.assertIsNot(original, duplicate)
             self.assertNotIn("_verified_backing", vars(duplicate))
@@ -625,7 +676,7 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
         expected = self.load().closure([self.CAPABILITY], profile="commander_review")
         with patch.object(evidence, "_SOURCE_MANIFEST_TYPE", None):
             ordinary = self.load()
-        self.assertIn("_capabilities", vars(ordinary))
+        self.assertIn("_capability_rows", vars(ordinary))
         self.assertNotIn("_verified_backing", vars(ordinary))
         with patch.object(capability_owner, "_quorune_rules_native", None):
             self.assertEqual(expected, ordinary.closure([self.CAPABILITY], profile="commander_review"))
