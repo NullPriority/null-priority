@@ -2,7 +2,7 @@
 title: "Compact CI card dependencies"
 status: "generated"
 authoritative_source: "tests/fixtures/compact-ci-fixtures.json and platform/test-shards.json"
-verified: "93e7f1b0738e1f197d269eea536b6ae2d001e27a6a83664cfe60f8f274f94198"
+verified: "3dfc117138b6bb4212d4a376868a4bab24e0c0f05a68cf517480e6598595d15b"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---

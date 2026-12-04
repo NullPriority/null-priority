@@ -1,0 +1,455 @@
+import type { ArtworkFace } from "./ArtworkCardFace";
+import { glyphFor } from "./ManaText";
+import { manaOutlineFromArtwork, roundGoldBevel } from "./overartFinish";
+import { overartTrim, type OverartLetteringLayout } from "./overartGeometry";
+import { drawOriginalPicture, type PicturePlacement } from "./overartSourcePicture";
+import { extractPrintedGoldTitle, type TitleBounds } from "./printedTitle";
+import { drawSubtitleInk } from "./subtitleInk";
+
+type Layer = { label: string; png: string };
+type Glyph = { text: string; family?: string; ink: string; circle: string };
+type WordRun = { text: string; glyph?: Glyph; width: number };
+export type LetteringProofRows = {
+  title_top: number; title_left: number; title_right: number; type_top: number;
+  subtitle_left: number; subtitle_center: number; rules_top: number;
+};
+
+const ink = "#171109";
+const bodyFont = '"Matrix II Book", "Matrix II", "Times New Roman", Georgia, serif';
+const typeFont = '"ITC Stone Serif", "Times New Roman", Georgia, serif';
+
+function drawing(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("This browser could not create a lettering layer.");
+  ctx.fontKerning = "normal";
+  return { canvas, ctx };
+}
+
+function smallCaps(ctx: CanvasRenderingContext2D, text: string, size: number, family: string, ratio: number) {
+  const runs: { text: string; font: string; x: number; ascent: number }[] = [];
+  const fullFont = `bold ${size}px ${family}`;
+  const smallFont = `bold ${size * ratio}px ${family}`;
+  let width = 0;
+  let ascent = 0;
+  let descent = 0;
+  let inkLeft = Infinity, inkRight = -Infinity;
+  for (const span of text.match(/\p{Ll}+|[^\p{Ll}]+/gu) ?? []) {
+    const font = /^\p{Ll}/u.test(span) ? smallFont : fullFont;
+    const capitals = span.toUpperCase();
+    ctx.font = font;
+    const metrics = ctx.measureText(capitals);
+    const previous = runs.at(-1);
+    const previousLetter = previous?.text.at(-1);
+    const nextLetter = capitals[0];
+    if (previousLetter && /\p{L}/u.test(previousLetter) && /\p{L}/u.test(nextLetter)) {
+      ctx.font = smallFont;
+      width += ctx.measureText(previousLetter + nextLetter).width
+        - ctx.measureText(previousLetter).width - ctx.measureText(nextLetter).width;
+    }
+    runs.push({ text: capitals, font, x: width, ascent: metrics.actualBoundingBoxAscent });
+    inkLeft = Math.min(inkLeft, width - metrics.actualBoundingBoxLeft);
+    inkRight = Math.max(inkRight, width + metrics.actualBoundingBoxRight);
+    width += metrics.width;
+    ascent = Math.max(ascent, metrics.actualBoundingBoxAscent);
+    descent = Math.max(descent, metrics.actualBoundingBoxDescent);
+  }
+  return { runs, width, ascent, descent, inkLeft, inkRight };
+}
+
+function drawSmallCaps(ctx: CanvasRenderingContext2D, line: ReturnType<typeof smallCaps>,
+  x: number, y: number, maxWidth: number, treatment: "ink" | "gold" | "embossed" = "ink", alignInk = false) {
+  const widthScale = treatment === "embossed" ? .64 : 1;
+  const scale = Math.min(widthScale, maxWidth / Math.max(1, line.width));
+  const left = alignInk || treatment === "embossed" ? x - line.inkLeft * scale : x;
+  const top = treatment === "embossed" ? y - (line.ascent + line.descent) / 2 : y;
+  ctx.save();
+  ctx.translate(left, top + line.ascent);
+  ctx.scale(scale, 1);
+  const mask = treatment === "embossed" ? drawing(ctx.canvas.width, ctx.canvas.height).ctx : undefined;
+  if (mask) {
+    mask.setTransform(ctx.getTransform());
+    mask.textBaseline = ctx.textBaseline;
+    mask.textAlign = ctx.textAlign;
+  }
+  if (treatment !== "ink") {
+    for (const run of line.runs) {
+      ctx.font = run.font;
+      ctx.strokeText(run.text, run.x, 0);
+    }
+  }
+  for (const run of line.runs) {
+    ctx.font = run.font;
+    if (treatment === "embossed" && run.ascent > 0) {
+      const gold = ctx.createLinearGradient(0, -run.ascent, 0, 0);
+      gold.addColorStop(0, "#ffedaa");
+      gold.addColorStop(.31, "#f9d77a");
+      gold.addColorStop(.59, "#edbd53");
+      gold.addColorStop(1, "#bd8126");
+      ctx.fillStyle = gold;
+    }
+    ctx.fillText(run.text, run.x, 0);
+    if (mask) {
+      mask.font = run.font;
+      mask.fillText(run.text, run.x, 0);
+    }
+  }
+  ctx.restore();
+  const bounds = { left: left + line.inkLeft * scale, right: left + line.inkRight * scale, top,
+    bottom: top + line.ascent + line.descent };
+  if (mask) roundGoldBevel(ctx, mask, bounds);
+  return bounds;
+}
+
+async function decodeFile(file: File) {
+  if (file.size > 5 * 1024 * 1024) throw new Error("Choose an artwork image no larger than 5 MiB.");
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function loadGlyphs(text: string) {
+  const result = new Map<string, Glyph>();
+  const probe = document.createElement("i");
+  probe.hidden = true;
+  document.body.append(probe);
+  try {
+    for (const token of new Set(text.match(/\{[^{}]+\}/gu))) {
+      const glyph = glyphFor(token.slice(1, -1).toUpperCase());
+      if (!glyph) continue;
+      probe.className = "ms ms-cost ms-" + glyph[0];
+      const character = getComputedStyle(probe, "::before").content;
+      if (character === "none" || character === "normal") continue;
+      const computed = getComputedStyle(probe);
+      result.set(token, { text: character.slice(1, -1), family: computed.fontFamily,
+        ink: computed.color, circle: computed.backgroundColor });
+    }
+  } finally {
+    probe.remove();
+  }
+  await Promise.all([...new Set([...result.values()].map(glyph => glyph.family))]
+    .filter(family => family).map(family => document.fonts.load("24px " + family)));
+  return result;
+}
+
+function drawGlyph(ctx: CanvasRenderingContext2D, glyph: Glyph, x: number, y: number, size: number, outline?: string) {
+  ctx.save();
+  const center = x + size / 2;
+  const disk = (radius: number, color: string) => {
+    ctx.beginPath();
+    ctx.arc(center, y, radius * size, 0, 2 * Math.PI);
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  if (outline) disk(.565, outline);
+  const circle = glyph.circle === "rgba(0, 0, 0, 0)" || glyph.circle === "transparent" ? "#eee0c7" : glyph.circle;
+  disk(.5, circle);
+  if (!outline) {
+    ctx.strokeStyle = "#23190f";
+    ctx.lineWidth = size * .04;
+    ctx.stroke();
+  }
+  ctx.fillStyle = glyph.ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = size * .78 + "px " + (glyph.family ?? bodyFont);
+  ctx.fillText(glyph.text, center, y + size * .03);
+  ctx.restore();
+}
+
+function layoutRules(ctx: CanvasRenderingContext2D, rules: string, frameWidth: number, size: number,
+  glyphs: Map<string, Glyph>) {
+  const lines: WordRun[][] = [];
+  for (const paragraph of rules.split(/\r?\n/u).filter(line => line.trim())) {
+    let line: WordRun[] = [];
+    let used = 0;
+    for (const word of paragraph.trim().split(/\s+/u)) {
+      const segments = word.split(/(\{[^{}]+\})/gu).filter(Boolean).map(text => {
+        const glyph = glyphs.get(text);
+        return { text, glyph, width: glyph ? size + 2 : ctx.measureText(text).width };
+      });
+      const wordWidth = segments.reduce((sum, segment) => sum + segment.width, 0);
+      if (wordWidth > frameWidth) return undefined;
+      const space = ctx.measureText(" ").width;
+      if (used && used + space + wordWidth > frameWidth) {
+        lines.push(line);
+        line = [];
+        used = 0;
+      }
+      if (used) {
+        line.push({ text: " ", width: space });
+        used += space;
+      }
+      line.push(...segments);
+      used += wordWidth;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+function writeRules(ctx: CanvasRenderingContext2D, rules: string, h: number, glyphs: Map<string, Glyph>,
+  left: number, right: number, top: number, bottom: number, compact: boolean) {
+  const boxWidth = right - left;
+  ctx.fillStyle = ink;
+  ctx.textBaseline = compact ? "alphabetic" : "top";
+  for (let size = Math.round(h * (compact ? .020 : .024)); size >= Math.round(h * .014); size--) {
+    ctx.font = size + "px " + bodyFont;
+    const lines = layoutRules(ctx, rules, boxWidth, size, glyphs);
+    const metrics = ctx.measureText("Hgjpqy");
+    const inkHeight = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
+    const pitch = compact ? Math.max(Math.round(size * .96), Math.ceil(inkHeight) + 1) : Math.ceil(size * 1.1);
+    if (!lines || (compact ? (lines.length - 1) * pitch + inkHeight : lines.length * pitch) > bottom - top) continue;
+    lines.forEach((line, index) => {
+      let x = left;
+      const y = top + index * pitch;
+      for (const run of line) {
+        if (run.glyph) drawGlyph(ctx, run.glyph, x, y + size * .52, size * .91);
+        else ctx.fillText(run.text, x, y + (compact ? metrics.actualBoundingBoxAscent : 0));
+        x += run.width;
+      }
+    });
+    return;
+  }
+  throw new Error("The entire rules text will not fit the selected rules panel.");
+}
+
+function erasePrintedDivider(ctx: CanvasRenderingContext2D, source: number, textLeft: number, textRight: number) {
+  const { width: w, height: h } = ctx.canvas;
+  const radius = Math.max(5, Math.ceil(h * .008));
+  const top = Math.round(source * h) - radius;
+  const left = Math.max(0, Math.floor(w * (textLeft - .045)));
+  const span = Math.min(w, Math.ceil(w * (textRight + .04))) - left;
+  const image = ctx.getImageData(left, top, span, 2 * radius + 1);
+  const { data, height } = image;
+  const rowLightness = (y: number) => {
+    let sum = 0;
+    const start = Math.floor(span * .29), end = Math.ceil(span * .71);
+    for (let x = start; x < end; x++) {
+      const i = (y * span + x) * 4;
+      sum += .23 * data[i] + .65 * data[i + 1] + .12 * data[i + 2];
+    }
+    return sum / (end - start);
+  };
+  const rows = Array.from({ length: height }, (_, y) => rowLightness(y));
+  const paper = (rows[0] + rows[height - 1]) / 2;
+  const darkest = rows.indexOf(Math.min(...rows));
+  let first = darkest, last = first;
+  if (first === 0 || first === height - 1 || paper - rows[first] < 22) return false;
+  while (first > 1 && rows[first - 1] < paper - 2.5) first--;
+  while (last < height - 2 && rows[last + 1] < paper - 2.5) last++;
+  if (last - first > Math.ceil(.005 * h)) return false;
+  const halo = Math.max(2, Math.round(.0033 * h));
+  first = Math.max(1, first - halo);
+  last = Math.min(height - 2, last + halo);
+  for (let x = 0; x < span; x++) {
+    const before = x * 4;
+    const after = ((height - 1) * span + x) * 4;
+    const core = (darkest * span + x) * 4;
+    if (data[before + 1] < 132 || data[after + 1] < 132
+      || data[core + 1] > Math.min(data[before + 1], data[after + 1]) - 11) continue;
+    for (let y = first; y <= last; y++) {
+      const blend = y / (height - 1);
+      const pixel = (y * span + x) * 4;
+      for (let c = 0; c < 3; c++) data[pixel + c] = data[before + c] + (data[after + c] - data[before + c]) * blend;
+    }
+  }
+  ctx.putImageData(image, left, top);
+  return true;
+}
+
+export async function composeTransparentCard(backingFile: File, foregroundFile: File | undefined, face: ArtworkFace,
+  title: string, rowPercent: number, titleSource?: { file: File; bounds: TitleBounds },
+  overartLayout?: OverartLetteringLayout, inset = 0, originalPicture?: { file: File; placement: PicturePlacement },
+  underprintFile?: File) {
+  if (!(rowPercent >= 8 && rowPercent <= 25)) throw new Error("Choose a valid subtitle position.");
+  const titleLeft = overartLayout ? overartLayout.titleLeft / 100 : .074;
+  const titleCenterY = overartLayout ? overartLayout.titleCenterY / 100 : .062;
+  const titleHeight = overartLayout ? overartLayout.titleHeight / 100 : .036;
+  const typeTop = overartLayout ? overartLayout.typeTop / 100 : .751;
+  let statsDivider = overartLayout ? overartLayout.statsDivider / 100 : .91;
+  const rulesLeft = overartLayout ? overartLayout.rulesLeft / 100 : .084;
+  const rulesRight = overartLayout ? overartLayout.rulesRight / 100 : .914;
+  const manaRight = overartLayout ? overartLayout.manaRight / 100 : .94;
+  const manaRow = overartLayout ? overartLayout.manaRow / 100 : rowPercent / 100;
+  const subtitleAnchor = overartLayout ? overartLayout.subtitleLeft / 100 : .07;
+  if (!(titleCenterY >= .035 && titleCenterY <= .108 && titleHeight >= .021 && titleHeight <= .043
+    && titleLeft >= .045 && titleLeft <= .24 && typeTop >= .64 && typeTop <= .85
+    && statsDivider >= .83 && statsDivider <= .945 && statsDivider - typeTop >= .065
+    && rulesLeft >= .045 && rulesLeft <= .24 && rulesRight >= .86 && rulesRight <= .97 && manaRight >= .42 && manaRight <= .96
+    && manaRow >= .07 && manaRow <= .25 && subtitleAnchor >= .045 && subtitleAnchor <= .30)) {
+    throw new Error("Set the title and rules positions within the blank, with room below the type line.");
+  }
+  const [backing, foreground, glyphs, printedTitle, original, underprint] = await Promise.all([
+    decodeFile(backingFile), foregroundFile ? decodeFile(foregroundFile) : undefined, loadGlyphs(face.mana_cost + face.oracle_text),
+    titleSource ? decodeFile(titleSource.file) : undefined,
+    originalPicture ? decodeFile(originalPicture.file) : undefined,
+    underprintFile ? decodeFile(underprintFile) : undefined,
+  ]);
+  const fullWidth = backing.naturalWidth, fullHeight = backing.naturalHeight;
+  const { left, top, width: w, height: h } = overartTrim(fullWidth, fullHeight, inset);
+  if (w < 250 || h < 350 || fullWidth > 4096 || fullHeight > 4096 || fullWidth * fullHeight > 8_000_000) {
+    throw new Error("Choose a portrait backing from 250 × 350 pixels through the artwork size limit.");
+  }
+  if (foreground && (foreground.naturalWidth !== fullWidth || foreground.naturalHeight !== fullHeight)) {
+    throw new Error("The foreground PNG must match the backing dimensions.");
+  }
+  if (underprint && (!overartLayout || underprint.naturalWidth !== fullWidth || underprint.naturalHeight !== fullHeight)) {
+    throw new Error("The rules underprint PNG must match the Overframe backing dimensions.");
+  }
+  const result = drawing(w, h);
+  const expanded = inset ? drawing(fullWidth, fullHeight).ctx : undefined;
+  expanded?.drawImage(backing, 0, 0);
+  const layers: Layer[] = [];
+  const push = (label: string, layer: HTMLCanvasElement, lettering = true) => {
+    const png = layer.toDataURL("image/png");
+    layers.push({ label, png });
+    result.ctx.drawImage(layer, 0, 0);
+    if (lettering) expanded?.drawImage(layer, left, top);
+  };
+  const art = drawing(w, h);
+  art.ctx.drawImage(backing, left, top, w, h, 0, 0, w, h);
+  const stat = face.power != null && face.toughness != null ? face.power + "/" + face.toughness
+    : face.loyalty ?? face.defense;
+  const sourceDivider = overartLayout?.sourceDivider;
+  let redrawnDivider = false;
+  if (stat && sourceDivider !== undefined && Math.abs(sourceDivider / 100 - statsDivider) > .004) {
+    redrawnDivider = erasePrintedDivider(art.ctx, sourceDivider / 100, rulesLeft, rulesRight);
+    if (redrawnDivider) expanded?.drawImage(art.canvas, left, top);
+    else statsDivider = sourceDivider / 100;
+  }
+  push("Artwork backing", art.canvas, false);
+  if (original && originalPicture) {
+    const sourceLayer = drawing(w, h);
+    drawOriginalPicture(sourceLayer.ctx, original, originalPicture.placement, typeTop - .017);
+    push("Original picture", sourceLayer.canvas);
+  }
+  if (foreground) {
+    const artFront = drawing(w, h);
+    artFront.ctx.drawImage(foreground, left, top, w, h, 0, 0, w, h);
+    push("Foreground artwork", artFront.canvas, false);
+    expanded?.drawImage(foreground, 0, 0);
+  }
+  if (underprint) {
+    const x = rulesLeft * w;
+    const y = (typeTop - .014) * h;
+    const width = (rulesRight - rulesLeft) * w;
+    const height = (Math.min(.965, statsDivider + .045) * h) - y;
+    const subject = drawing(w, h);
+    subject.ctx.beginPath();
+    subject.ctx.roundRect(x, y, width, height, .008 * w);
+    subject.ctx.clip();
+    subject.ctx.drawImage(underprint, left, top, w, h, 0, 0, w, h);
+    push("Rules underprint", subject.canvas);
+    const paper = drawing(w, h);
+    paper.ctx.beginPath();
+    paper.ctx.roundRect(x, y, width, height, .008 * w);
+    paper.ctx.fillStyle = "rgba(236, 217, 185, 0.84)";
+    paper.ctx.fill();
+    push("Rules paper", paper.canvas);
+  }
+
+  const cost = face.mana_cost.match(/\{[^{}]+\}/gu) ?? [];
+  const step = Math.min(.048 * w, (overartLayout ? .27 : .43) * w / Math.max(1, cost.length));
+  const size = step * (overartLayout ? .78 : .9);
+  const manaLeft = manaRight * w - (cost.length - 1) * step - size * (overartLayout ? 1.095 : 1);
+  const manaOutline = overartLayout && cost.length
+    ? manaOutlineFromArtwork(result.ctx, manaLeft + size / 2, h * manaRow, size, step, cost.length) : undefined;
+
+  const header = drawing(w, h);
+  const name = title.trim() || face.name;
+  let titleBounds = { top: titleCenterY * h, left: .055 * w, right: .865 * w };
+  if (printedTitle && titleSource) {
+    extractPrintedGoldTitle(printedTitle, header.ctx, titleSource.bounds);
+    titleBounds = { top: titleSource.bounds.top * h / 100, left: titleSource.bounds.left * w / 100,
+      right: titleSource.bounds.right * w / 100 };
+  } else {
+    header.ctx.textBaseline = "alphabetic";
+    const headFont = '"Matrix II", "Times New Roman", Georgia, serif';
+    await document.fonts.load("bold 24px " + headFont);
+    header.ctx.font = "bold 100px " + headFont;
+    const capMetrics = header.ctx.measureText("H");
+    const capHeight = capMetrics.actualBoundingBoxAscent + capMetrics.actualBoundingBoxDescent;
+    const titleSize = Math.round(titleHeight * h * 100 / Math.max(1, capHeight));
+    const titleLine = smallCaps(header.ctx, name, titleSize, headFont, .74);
+    header.ctx.strokeStyle = overartLayout ? "#3b210f" : "#271b0c";
+    header.ctx.lineWidth = Math.max(1, w * (overartLayout ? .0047 : .0048));
+    header.ctx.lineJoin = "round";
+    header.ctx.fillStyle = "#f4d45b";
+    const titleWidth = overartLayout ? .925 - titleLeft : .77;
+    titleBounds = drawSmallCaps(header.ctx, titleLine, titleLeft * w, titleCenterY * h, titleWidth * w,
+      overartLayout ? "embossed" : "gold");
+  }
+  push("Title", header.canvas);
+
+  let subtitleLeft = subtitleAnchor * w;
+  if (name !== face.name) {
+    const subtitle = drawing(w, h);
+    const subtitleCenter = h * (rowPercent + (overartLayout ? 0 : .6)) / 100;
+    const anchor = subtitleAnchor * w;
+    const sharesRow = Boolean(overartLayout && cost.length && Math.abs(subtitleCenter - h * manaRow) < Math.max(size, .025 * h));
+    let subtitleWidth = .30 * w;
+    if (sharesRow && manaLeft > anchor + .07 * w) subtitleWidth = Math.min(subtitleWidth, manaLeft - anchor - .018 * w);
+    const bounds = await drawSubtitleInk(subtitle.ctx, face.name, overartLayout ? anchor : Math.round(anchor),
+      subtitleCenter, subtitleWidth, h, Boolean(overartLayout), overartLayout ? h * overartLayout.subtitleHeight / 100 : undefined);
+    subtitleLeft = bounds.left;
+    push("Subtitle", subtitle.canvas);
+  }
+
+  if (cost.length) {
+    const mana = drawing(w, h);
+    const y = h * manaRow;
+    cost.forEach((token, index) => drawGlyph(mana.ctx, glyphs.get(token) ?? {
+      text: token.slice(1, -1), ink: "#171109", circle: "#eee0c7",
+    }, (overartLayout ? manaLeft + index * step : manaRight * w - (cost.length - index) * step), y, size, manaOutline));
+    push("Mana cost", mana.canvas);
+  }
+
+  const kind = drawing(w, h);
+  kind.ctx.textBaseline = "alphabetic";
+  kind.ctx.fillStyle = ink;
+  const type = "[" + face.type_line.replace(" — ", overartLayout ? " / " : "/") + "]";
+  const typeLine = smallCaps(kind.ctx, type, Math.round(h * .0265), typeFont, .84);
+  const typeLeft = overartLayout ? rulesLeft : .082;
+  const typeBounds = drawSmallCaps(kind.ctx, typeLine, w * typeLeft, h * typeTop,
+    w * ((overartLayout ? rulesRight : .912) - typeLeft), "ink", Boolean(overartLayout));
+  push("Type", kind.canvas);
+
+  const rulesTop = overartLayout ? typeBounds.bottom + .0035 * h : h * (typeTop + .028);
+  if (face.oracle_text) {
+    const rules = drawing(w, h);
+    writeRules(rules.ctx, face.oracle_text, h, glyphs, w * rulesLeft, w * rulesRight, rulesTop,
+      h * (statsDivider - .006), Boolean(overartLayout));
+    push("Rules", rules.canvas);
+  }
+
+  if (stat) {
+    const stats = drawing(w, h);
+    if (redrawnDivider) {
+      stats.ctx.fillStyle = "#392514";
+      stats.ctx.fillRect(w * (rulesLeft - .012), h * statsDivider, w * (rulesRight - rulesLeft + .024), Math.max(1, h * .0018));
+    }
+    stats.ctx.font = "bold " + Math.round(h * .027) + "px " + typeFont;
+    stats.ctx.textBaseline = "alphabetic";
+    stats.ctx.textAlign = "right";
+    stats.ctx.fillStyle = ink;
+    const measured = stats.ctx.measureText(stat);
+    const baseline = overartLayout ? h * (statsDivider + .004) + measured.actualBoundingBoxAscent : h * (statsDivider + .025);
+    stats.ctx.fillText(stat, w * (overartLayout ? rulesRight : .918) - (overartLayout ? measured.actualBoundingBoxRight : 0), baseline);
+    push("Printed stats", stats.canvas);
+  }
+
+  const proof: LetteringProofRows = {
+    title_top: 100 * titleBounds.top / h, title_left: 100 * titleBounds.left / w, title_right: 100 * titleBounds.right / w,
+    type_top: 100 * typeTop, subtitle_left: 100 * subtitleLeft / w, subtitle_center: rowPercent, rules_top: 100 * rulesTop / h,
+  };
+  return { image: result.canvas.toDataURL("image/png"), expandedImage: expanded?.canvas.toDataURL("image/png"), layers, proof };
+}

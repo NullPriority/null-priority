@@ -109,6 +109,9 @@ class ArtworkImage:
     presentation: ArtworkPresentation | None
     frame: ArtworkFrame | None = None
     crop: ArtworkCrop | None = None
+    overart_source: Literal["printing", "cropped"] | None = None
+    overart_blank: bool = False
+    overart_bleed: bool = False
 
 
 _SCHEMA = """
@@ -193,6 +196,16 @@ CREATE TABLE IF NOT EXISTS art_candidate_face_pins (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
   face_digest TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS art_overart_blanks (
+  candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS art_overart_bleed (
+  candidate TEXT PRIMARY KEY REFERENCES art_overart_blanks(candidate) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS art_overart_sources (
+  candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
+  format TEXT NOT NULL CHECK (format IN ('printing', 'cropped'))
+);
 CREATE TABLE IF NOT EXISTS art_revision_face_pins (
   revision TEXT NOT NULL, oracle TEXT NOT NULL, face INTEGER NOT NULL,
   face_digest TEXT NOT NULL,
@@ -265,11 +278,17 @@ class ArtworkStore:
         row = db.execute(
             """SELECT c.*, portrait.kind AS presentation_kind, portrait.face_digest AS presentation_digest,
                       portrait.display_name, portrait.reviewed_asset, pin.face_digest AS plain_face_digest,
-                      crop.specification AS crop_specification, generation.expires_at, generation.failure, COALESCE(brief.reference, '') AS reference
+                      crop.specification AS crop_specification, generation.expires_at, generation.failure,
+                      blank.candidate IS NOT NULL AS overart_blank, source.format AS overart_source,
+                      bleed.candidate IS NOT NULL AS overart_bleed,
+                      COALESCE(brief.reference, '') AS reference
                FROM art_candidates c LEFT JOIN art_candidate_presentations portrait ON portrait.candidate=c.id
                LEFT JOIN art_candidate_face_pins pin ON pin.candidate=c.id
                LEFT JOIN art_candidate_crops crop ON crop.candidate=c.id
                LEFT JOIN art_generation_progress generation ON generation.candidate=c.id
+               LEFT JOIN art_overart_blanks blank ON blank.candidate=c.id
+               LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
+               LEFT JOIN art_overart_sources source ON source.candidate=c.id
                LEFT JOIN art_candidate_references brief ON brief.candidate=c.id
                WHERE c.owner=? AND c.deck=? AND c.digest=? AND c.id=?""", (*deck.key, candidate),
         ).fetchone()
@@ -278,12 +297,14 @@ class ArtworkStore:
         return row
 
     @staticmethod
-    def _generation_state(row: sqlite3.Row) -> dict[str, str]:
+    def _generation_state(row: sqlite3.Row) -> dict[str, str | bool]:
         if row["status"] == "pending" and (row["expires_at"] is None or row["expires_at"] <= time()):
             return {"status": "failed", "failure": "generation_interrupted"}
-        result = {"status": row["status"]}
+        result: dict[str, str | bool] = {"status": row["status"]}
         if row["status"] == "failed" and row["failure"]:
             result["failure"] = row["failure"]
+            if row["origin"] == "feedback" and row["asset"] is not None:
+                result["editable_draft"] = True
         return result
 
     @staticmethod
@@ -294,7 +315,7 @@ class ArtworkStore:
             (candidate, time() + _GENERATION_EXPIRY_SECONDS),
         )
 
-    def generation_status(self, deck: ArtworkDeck, candidate: str) -> dict[str, str]:
+    def generation_status(self, deck: ArtworkDeck, candidate: str) -> dict[str, str | bool]:
         with self.connection() as db:
             return self._generation_state(self._candidate(db, deck, candidate))
 
@@ -315,17 +336,27 @@ class ArtworkStore:
             profile = self._profile(db, deck)
             candidates = []
             for row in db.execute(
-                """SELECT c.id, c.oracle, c.face, c.origin, c.status, c.approved, c.attempt,
+                """SELECT c.id, c.oracle, c.face, c.origin, c.status, c.approved, c.attempt, c.asset,
                           portrait.kind AS presentation_kind, portrait.display_name,
-                          generation.expires_at, generation.failure
+                          generation.expires_at, generation.failure, blank.candidate IS NOT NULL AS overart_blank,
+                          source.format AS overart_source, bleed.candidate IS NOT NULL AS overart_bleed
                    FROM art_candidates c LEFT JOIN art_candidate_presentations portrait ON portrait.candidate=c.id
                    LEFT JOIN art_generation_progress generation ON generation.candidate=c.id
+                   LEFT JOIN art_overart_blanks blank ON blank.candidate=c.id
+                   LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
+                   LEFT JOIN art_overart_sources source ON source.candidate=c.id
                    WHERE c.owner=? AND c.deck=? AND c.digest=? ORDER BY c.rowid DESC""", deck.key,
             ):
                 value = {key: row[key] for key in ("id", "oracle", "face", "origin", "status", "approved", "attempt")}
                 value.update(self._generation_state(row))
                 if row["presentation_kind"] is not None:
                     value.update(kind=row["presentation_kind"], display_name=row["display_name"])
+                if row["overart_blank"]:
+                    value["overart_blank"] = True
+                if row["overart_bleed"]:
+                    value["overart_bleed"] = True
+                if row["overart_source"]:
+                    value["overart_source"] = row["overart_source"]
                 candidates.append(value)
             revisions = [
                 {
@@ -388,7 +419,7 @@ class ArtworkStore:
     def add_upload(
         self, deck: ArtworkDeck, oracle: str, face: int, png: bytes, *,
         presentation: ArtworkPresentation | None = None, crop: ArtworkCrop | None = None,
-        origin: Literal["import", "adjustment"] = "import",
+        origin: Literal["import", "adjustment"] = "import", overart_source: Literal["printing", "cropped"] | None = None,
     ) -> str:
         candidate = uuid4().hex
         with self.connection(write=True) as db:
@@ -398,6 +429,8 @@ class ArtworkStore:
                 (candidate, *deck.key, oracle, face, origin, self._asset(db, png)),
             )
             self._add_presentation(db, candidate, presentation, crop=crop)
+            if overart_source is not None:
+                db.execute("INSERT INTO art_overart_sources VALUES (?,?)", (candidate, overart_source))
         return candidate
 
     @staticmethod
@@ -418,7 +451,7 @@ class ArtworkStore:
     def begin_generation(
         self, deck: ArtworkDeck, oracle: str, face: int, subject: str, *, candidate: str | None = None,
         presentation: ArtworkPresentation | None = None, feedback_face_digest: str | None = None,
-        crop: ArtworkCrop | None = None,
+        crop: ArtworkCrop | None = None, overart_blank: bool = False, overart_bleed: bool = False,
     ) -> tuple[str, int, str, str, str]:
         with self.connection(write=True) as db:
             if candidate is not None:
@@ -448,6 +481,10 @@ class ArtworkStore:
             )
             self._add_presentation(db, candidate, presentation, crop=crop)
             self._write_candidate_reference(db, candidate, reference)
+            if overart_blank:
+                db.execute("INSERT INTO art_overart_blanks VALUES (?)", (candidate,))
+                if overart_bleed:
+                    db.execute("INSERT INTO art_overart_bleed VALUES (?)", (candidate,))
             if feedback_face_digest is not None:
                 db.execute("INSERT INTO art_candidate_face_pins VALUES(?,?)", (candidate, feedback_face_digest))
             self._start_generation_attempt(db, candidate)
@@ -455,6 +492,7 @@ class ArtworkStore:
 
     def finish_generation(
         self, deck: ArtworkDeck, candidate: str, attempt: int, png: bytes | None, *, failure: str | None = None,
+        draft_png: bytes | None = None,
     ) -> None:
         with self.connection(write=True) as db:
             row = db.execute(
@@ -465,7 +503,7 @@ class ArtworkStore:
             if row is not None:
                 db.execute(
                     "UPDATE art_candidates SET status=?, asset=? WHERE id=?",
-                    ("ready" if png else "failed", self._asset(db, png) if png else None, candidate),
+                    ("ready" if png else "failed", self._asset(db, png or draft_png) if png or draft_png else None, candidate),
                 )
                 db.execute("UPDATE art_generation_progress SET failure=? WHERE candidate=?",
                            (None if png else failure, candidate))
@@ -478,6 +516,8 @@ class ArtworkStore:
             row = self._candidate(db, deck, candidate)
             if row["status"] != "ready":
                 raise ArtworkConflict("Open a finished candidate before reviewing it.")
+            if approved and (row["overart_blank"] or row["overart_source"]):
+                raise ArtworkConflict("Apply lettering and import the complete card before approving it.")
             if row["presentation_kind"] is not None:
                 expected = row["asset"], row["presentation_digest"], row["display_name"]
                 if approved and presentation_review != expected:
@@ -520,6 +560,7 @@ class ArtworkStore:
         sealed_face = row["presentation_digest"] or row["plain_face_digest"]
         if (
             row["origin"] not in {"feedback", "adjustment"}
+            or row["presentation_kind"] == "full_card"
             or (row["oracle"], row["face"], sealed_face) != (oracle, face, face_digest)
         ):
             raise ArtworkConflict("The edited illustration does not match this card face.")
@@ -709,4 +750,7 @@ class ArtworkStore:
                 raise ArtworkNotFound("Artwork image not found.")
             png = db.execute("SELECT png FROM art_assets WHERE hash=?", (row["asset"],)).fetchone()["png"]
             return ArtworkImage(row["oracle"], row["face"], png, row["asset"], ArtworkPresentation.from_row(row),
-                                frame, ArtworkCrop.from_storage(row["crop_specification"]))
+                                frame, ArtworkCrop.from_storage(row["crop_specification"]),
+                                overart_source=row["overart_source"] if face is None else None,
+                                overart_blank=face is None and bool(row["overart_blank"]),
+                                overart_bleed=face is None and bool(row["overart_bleed"]))

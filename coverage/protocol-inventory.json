@@ -2625,7 +2625,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "3d79802fe03c62501bf324cedc9f80724c63e4715334d22a5924fae28cff4d7f",
+  "source_fingerprint": "6a82a37fa2c7445429fec8c54774b28dbd2dd75bbe3a864ef48a1748c765eb08",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

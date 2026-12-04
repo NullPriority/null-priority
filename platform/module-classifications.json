@@ -51575,6 +51575,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/overart_template.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/permissions.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -52119,5 +52136,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "d902347f07e9262f7bb4abdd43da8876c6885aab46a4bb9aca3562fbcb29ddf3"
+  "fingerprint": "c8f8d1689b1dc5bc3a7b649597a9f50ad8eccff8a2d79b5d0569492e8be3bb65"
 }

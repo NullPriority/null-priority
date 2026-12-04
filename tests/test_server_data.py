@@ -2086,14 +2086,15 @@ class CodexArtworkTransportTests(unittest.TestCase):
                 {"id": 1, "result": {}},
                 {"id": 2, "result": {"account": {"type": account}}},
                 {"id": 3, "result": {"config": config}},
-                {"id": 4, "result": {
+                {"id": 4, "result": {"data": [{"model": "fixture-image-model", "isDefault": True, "hidden": False}]}},
+                {"id": 5, "result": {
                     "thread": {"id": self.thread_id, "ephemeral": False},
-                    "model": "gpt-6.2-sol", "modelProvider": "openai",
+                    "model": "fixture-image-model", "modelProvider": "openai",
                     "sandbox": {"type": "readOnly", "networkAccess": False},
                     "approvalPolicy": "never", "cwd": str(thread_cwd or self.directory / "Null Priority Artwork"),
                 }},
                 *early,
-                {"id": 5, "result": {"turn": {"id": self.turn_id}}},
+                {"id": 6, "result": {"turn": {"id": self.turn_id}}},
                 *([self.image()] if events is None else events),
                 {"method": "turn/completed", "params": {
                     "threadId": self.thread_id, "turn": {"id": self.turn_id, "status": "completed"},
@@ -2125,18 +2126,19 @@ class CodexArtworkTransportTests(unittest.TestCase):
         self.assertEqual(str(self.home), environment["CODEX_HOME"])
         self.assertTrue(set(environment).issubset(self.codex._CHILD_ENVIRONMENT | {"CODEX_HOME"}))
         sent = self.sent(process)
-        self.assertEqual(["initialize", "initialized", "account/read", "config/read", "thread/start", "turn/start"],
+        self.assertEqual(["initialize", "initialized", "account/read", "config/read", "model/list", "thread/start", "turn/start"],
                          [row["method"] for row in sent])
         self.assertEqual({"refreshToken": False}, sent[2]["params"])
         project = self.directory / "Null Priority Artwork"
         self.assertEqual(str(project), sent[3]["params"]["cwd"])
-        self.assertEqual(str(project), sent[4]["params"]["cwd"])
+        self.assertEqual(str(project), sent[5]["params"]["cwd"])
+        self.assertEqual("fixture-image-model", sent[5]["params"]["model"])
         scratch = launch.call_args.kwargs["cwd"]
         self.assertNotEqual(project, scratch)
         self.assertFalse(scratch.exists())
         self.assertEqual([], list(project.iterdir()))
         self.assertEqual(("read-only", "never", False),
-                         tuple(sent[4]["params"][key] for key in ("sandbox", "approvalPolicy", "ephemeral")))
+                         tuple(sent[5]["params"][key] for key in ("sandbox", "approvalPolicy", "ephemeral")))
         text, skill = sent[-1]["params"]["input"]
         self.assertIn('"subject": "Fern"', text["text"])
         self.assertEqual({"type": "skill", "name": "imagegen",
@@ -2171,8 +2173,8 @@ class CodexArtworkTransportTests(unittest.TestCase):
             self.assertEqual(self.png, image)
             rows = self.sent(process)
             self.assertEqual(str(project), rows[3]["params"]["cwd"])
-            self.assertEqual(str(project), rows[4]["params"]["cwd"])
-            self.assertNotIn("threadId", rows[4]["params"])
+            self.assertEqual(str(project), rows[5]["params"]["cwd"])
+            self.assertNotIn("threadId", rows[5]["params"])
             self.assertEqual(["thread/start", "turn/start"], [row["method"] for row in rows[-2:]])
             turns.append(rows[-1]["params"]["threadId"])
             scratches.append(launched.call_args.kwargs["cwd"])

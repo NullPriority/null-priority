@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 import re
+import struct
 from typing import Annotated, Callable, Literal, Protocol
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
@@ -30,6 +31,7 @@ from .deck_artwork_media import (
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
+from .overart_template import amber_overart_template
 from .permissions import has_permission, require_live_permission
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreNotFound
@@ -91,9 +93,22 @@ class FaceRequest(RevisionCheck):
     display_name: str | None = Field(default=None, max_length=DISPLAY_NAME_LIMIT)
 
 
+class OverartProofRows(StrictModel):
+    title_top: float = Field(ge=.5, le=11)
+    title_left: float = Field(default=5.5, ge=0, le=98)
+    title_right: float = Field(default=86.5, ge=2, le=100)
+    type_top: float = Field(ge=64, le=85)
+    rules_top: float | None = Field(default=None, ge=65, le=89)
+    subtitle_left: float = Field(default=7, ge=4.5, le=78)
+    subtitle_center: float | None = Field(default=None, ge=8, le=25)
+
+
 class ImportRequest(FaceRequest):
     kind: Literal["illustration", "full_card"] = "illustration"
     png: str = Field(min_length=1, max_length=_MAX_BASE64)
+    overart_source: Literal["printing", "cropped"] | None = None
+    lettered_from: _ID | None = None
+    lettering_rows: OverartProofRows | None = None
 
 
 class GenerateRequest(FaceRequest):
@@ -108,7 +123,57 @@ class IllustrationSourceRequest(FaceRequest):
 
 
 class FeedbackRequest(IllustrationSourceRequest):
+    kind: Literal["illustration", "full_card"] | None = None
+    layout: Literal["overframe_title_band", "text_free_backing", "yugioh_overart_blank"] | None = None
+    overart_source: Literal["printing", "cropped", "blank"] | None = None
+    overart_bleed: bool = Field(default=False, strict=True)
+    overframe_row_percent: int | None = Field(default=None, strict=True, ge=8, le=25)
     feedback: str = Field(min_length=1, max_length=ARTWORK_THEME_LENGTH_LIMIT)
+
+
+def _overart_blank_prompt(source: str, feedback: str, extend_beyond_trim: bool, already_extended: bool) -> str:
+    instructions = {
+        "printing": "Use the illustration within the attached standard card as the art to extend. Rebuild the card structure around that illustration and outpaint beyond its current picture window. Leave the original printed header, attribute, stars, set marks, rules and stats out of the new canvas.",
+        "cropped": "Use the attached cropped illustration as the central art to extend. Outpaint beyond the crop. Build the frame and paper panel around it.",
+        "blank": "Revise the attached overart blank. Keep its artwork, layout and lettering clearance wherever the visual edit below does not call for a change.",
+    }
+    foreground_scale = (
+        "Scale the entire existing subject up uniformly about 25 percent relative to its conventional fit in the picture window. "
+        "Keep its anatomy and relative proportions fixed. Let the larger silhouette deliberately eclipse the header or side rail. "
+        if source != "blank" else "Preserve the current foreground scale unless the visual direction requests a change. "
+    )
+    finish = "Show only the finished blank with no surface or surrounding margin. "
+    if already_extended:
+        finish = "Preserve the existing extended art outside the inset physical card trim, without enlarging the canvas again. "
+    elif extend_beyond_trim:
+        finish = (
+            "Outpaint the finished card to 110% of its original width and height overall. Center the old trim at 4.55% "
+            "inside each edge of the new canvas, so the actual frame and rules panel are still in the old trim. Keep the "
+            "source around that trim the same size relative to the trim. Continue the cropped subject and light streaks "
+            "past the trim into the new outer area. Only the original card frame belongs inside the old trim. The added "
+            "area must be illustrated extension, with no duplicate border, paper, black matte, or mockup. "
+        )
+    return (
+        "Create one straight-on, edge-to-edge, portrait 5:7 card blank. The attached source is the edit target. "
+        + instructions[source] + " The selected picture is the authority for the character. Keep its visible pose, "
+        "anatomy, proportions, silhouette landmarks, ink, materials and palette. It should remain recognizable side by "
+        "side with the original. Extend a clipped form only from its actual edge, following the existing centerline, "
+        "perspective, taper and surface seams. Continue the scenery where the missing anatomy is ambiguous. "
+        + foreground_scale + "Outpaint the surrounding scene. Bring at least one large recognizable part of the subject into the foreground so "
+        "it physically covers part of the recessed picture molding and the visible copper-orange outer rail. Add another "
+        "connected overlap at a different edge. The subject itself must break the frame. Let light or smaller forms support "
+        "the main crossings. Use a sharp silhouette and local contact shadow to make the frame sit behind the art. "
+        "The subject can cover part of the title band. Preserve a quiet area for lettering and exposed copper elsewhere. "
+        "Keep a shallow embossed title strip behind the art at 4–10.5% of card height. On the left leave a clear "
+        "lane about 3.5–4.5% of card height between its bottom bevel and the inner art window for the subtitle. "
+        "The mana group uses the right end of that row. Put a wide cream rules field from 74% to 94% of card height. Keep its "
+        "raised molding and corner mounts in front of the overart, including where the artwork crosses the panel. A faint "
+        "foreground detail may continue over one corner of that paper as a translucent underprint beneath the future ink. "
+        "Fade it into the paper as it enters the text area and keep that area pale. Put a fine horizontal separator at "
+        "91% of card height and leave room below for stats. "
+        "All lettering is added later. Leave zero letters, numbers, symbols, logos, badges, watermarks, or placeholder marks. "
+        + finish + "Visual edit direction: " + feedback
+    )
 
 
 class ArtworkCropInput(StrictModel):
@@ -512,31 +577,35 @@ def _register_generation_routes(
         return _private(store.generation_status(owned.key, candidate))
 
 
-def _register_feedback_routes(
-    router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
-    *, edit_illustration: Callable[..., bytes] | None, codex_pairing: CodexArtworkPairing | None,
-) -> None:
-    def source_illustration(body: IllustrationSourceRequest, owned: OwnedArtworkDeck) -> tuple[ArtworkImage, dict, str]:
-        if (body.candidate is None) == (body.revision is None):
-            raise ArtworkConflict("Open the exact illustration you want to edit.")
-        source = (store.image(owned.key, body.candidate) if body.candidate is not None else
-                  store.image(owned.key, body.revision, face=(body.oracle, body.face)))
-        if (source.oracle, source.face, source.asset) != (body.oracle, body.face, body.image_sha256):
-            raise ArtworkConflict("The source image changed. Reopen its preview before editing it.")
-        fields = _face_fields(owned.cards, body.oracle, body.face)
-        digest = portrait_face_digest(body.oracle, PrintedCardFace.from_view(fields))
-        presentation = source.presentation
-        if presentation is not None and (presentation.kind != "illustration" or presentation.face_digest != digest):
-            raise ArtworkConflict("Open a current illustration to request an image edit.")
-        return source, fields, digest
+def _artwork_edit_source(store: ArtworkStore, body: IllustrationSourceRequest, owned: OwnedArtworkDeck) -> tuple[ArtworkImage, dict, str]:
+    if (body.candidate is None) == (body.revision is None):
+        raise ArtworkConflict("Open the exact image you want to edit.")
+    source = (store.image(owned.key, body.candidate) if body.candidate is not None else
+              store.image(owned.key, body.revision, face=(body.oracle, body.face)))
+    if (source.oracle, source.face, source.asset) != (body.oracle, body.face, body.image_sha256):
+        raise ArtworkConflict("The source image changed. Reopen its preview before editing it.")
+    fields = _face_fields(owned.cards, body.oracle, body.face)
+    digest = portrait_face_digest(body.oracle, PrintedCardFace.from_view(fields))
+    presentation = source.presentation
+    if presentation is not None and presentation.face_digest != digest:
+        raise ArtworkConflict("Open a current card face to request an image edit.")
+    return source, fields, digest
 
+
+def _register_adjustment_routes(
+    router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
+) -> None:
     @router.post("/candidates/adjustment", dependencies=[Depends(_csrf)])
     def adjust_candidate(
         body: ArtworkAdjustmentRequest, owned: OwnedArtworkDeck = Depends(owned_deck),
     ) -> JSONResponse:
         owned.check_revision(body)
         owned.require_face(body.oracle, body.face)
-        source, fields, digest = source_illustration(body, owned)
+        source, fields, digest = _artwork_edit_source(store, body, owned)
+        if source.overart_blank or source.overart_source:
+            raise ArtworkConflict("Use the Yu-Gi-Oh! overart workflow to change this image.")
+        if source.presentation is not None and source.presentation.kind == FULL_CARD_KIND:
+            raise ArtworkConflict("Use Codex feedback to change a complete card image.")
         existing_name = source.presentation.display_name if source.presentation is not None else None
         name = _display_name(body.display_name, fields) if "display_name" in body.model_fields_set else existing_name
         crop = source.crop
@@ -552,46 +621,6 @@ def _register_feedback_routes(
         )
         return _private({"candidate": candidate}, status=201)
 
-    @router.post("/candidates/feedback", dependencies=[Depends(_csrf)])
-    def feedback_candidate(
-        body: FeedbackRequest, request: Request, background: BackgroundTasks,
-        owned: OwnedArtworkDeck = Depends(owned_deck),
-    ) -> JSONResponse:
-        authorize = _codex_authorizer(request, owned.key.owner, codex_pairing)
-        owned.check_revision(body)
-        owned.require_face(body.oracle, body.face)
-        feedback = body.feedback.strip()
-        if not feedback:
-            raise ArtworkConflict("Describe the change you want in the illustration.")
-        if edit_illustration is None:
-            raise ArtworkConflict("The artwork provider cannot edit illustrations.")
-        source, fields, digest = source_illustration(body, owned)
-        presentation = source.presentation
-        candidate, attempt, theme, reference, _ = store.begin_generation(
-            owned.key, body.oracle, body.face, feedback, presentation=presentation, feedback_face_digest=digest,
-            crop=source.crop,
-        )
-
-        def generate_edit() -> None:
-            failure = "generation_failed"
-            try:
-                authorize()
-                png = clean_artwork_png(edit_illustration(image=source.png, feedback=feedback, theme=theme,
-                                                         reference=reference, subject=fields["name"]))
-                authorize()
-            except HTTPException:
-                png = None
-                failure = "generation_cancelled"
-            except TimeoutError:
-                png = None
-                failure = "generation_timeout"
-            except Exception:
-                png = None
-            store.finish_generation(owned.key, candidate, attempt, png, failure=failure)
-
-        background.add_task(generate_edit)
-        return _private({"candidate": candidate, "status": "pending"}, status=202)
-
     @router.put("/selection/edited-face", dependencies=[Depends(_csrf)])
     def replace_selected_face(body: UseFeedbackRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         owned.check_revision(body)
@@ -602,6 +631,138 @@ def _register_feedback_routes(
             f"Artwork update for {printed.name}"[:80],
         )
         return _private({"revision": revision})
+
+
+def _register_feedback_routes(
+    router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
+    *, edit_illustration: Callable[..., bytes] | None, edit_full_card: Callable[..., bytes] | None,
+    read_portrait: PortraitReader | None, codex_pairing: CodexArtworkPairing | None,
+    edit_with_template: Callable[..., bytes] | None,
+) -> None:
+    @router.post("/candidates/feedback", dependencies=[Depends(_csrf)])
+    def feedback_candidate(
+        body: FeedbackRequest, request: Request, background: BackgroundTasks,
+        owned: OwnedArtworkDeck = Depends(owned_deck),
+    ) -> JSONResponse:
+        authorize = _codex_authorizer(request, owned.key.owner, codex_pairing)
+        owned.check_revision(body)
+        owned.require_face(body.oracle, body.face)
+        feedback = body.feedback.strip()
+        if not feedback:
+            raise ArtworkConflict("Describe the change you want in the image.")
+        source, fields, digest = _artwork_edit_source(store, body, owned)
+        original = source.presentation
+        original_kind = original.kind if original is not None else "illustration"
+        overart_blank = body.layout == "yugioh_overart_blank"
+        backing_only = overart_blank or body.layout == "text_free_backing"
+        kind = "illustration" if backing_only else body.kind or original_kind
+        if overart_blank != (body.overart_source is not None):
+            raise ArtworkConflict("Choose the input format for the Yu-Gi-Oh! overart blank.")
+        if body.overart_bleed and body.overart_source != "blank":
+            raise ArtworkConflict("Review the overart blank before extending it beyond trim.")
+        expected_source = "blank" if source.overart_blank else source.overart_source
+        if expected_source is not None and body.overart_source != expected_source:
+            raise ArtworkConflict("Open the matching overart source or blank before requesting the edit.")
+        if body.overframe_row_percent is not None and body.layout != "overframe_title_band":
+            raise ArtworkConflict("Row position is available with the Overframe title band.")
+        if body.layout == "overframe_title_band" and kind != FULL_CARD_KIND:
+            raise ArtworkConflict("The selected layout applies to complete cards.")
+        if original_kind == FULL_CARD_KIND and kind != FULL_CARD_KIND and not backing_only:
+            raise ArtworkConflict("A complete card edit must remain a complete card.")
+        if backing_only:
+            if edit_full_card is None:
+                raise ArtworkConflict("Preparing a text-free backing requires Codex.")
+            presentation = (ArtworkPresentation("illustration", digest, _display_name(body.display_name, fields))
+                            if overart_blank else None)
+        elif kind == FULL_CARD_KIND:
+            if edit_full_card is None or read_portrait is None:
+                raise ArtworkConflict("Complete card edits require Codex and local text verification.")
+            name = (_display_name(body.display_name, fields) if "display_name" in body.model_fields_set
+                    else original.display_name if original is not None else None)
+            printed = PrintedCardFace.from_view(fields)
+            presentation = ArtworkPresentation(FULL_CARD_KIND, digest, name)
+        else:
+            if edit_illustration is None:
+                raise ArtworkConflict("The artwork provider cannot edit illustrations.")
+            presentation = original
+        extended = overart_blank and (body.overart_bleed or source.overart_bleed)
+        candidate, attempt, theme, reference, _ = store.begin_generation(
+            owned.key, body.oracle, body.face, feedback, presentation=presentation, feedback_face_digest=digest,
+            crop=None if kind == FULL_CARD_KIND or backing_only else source.crop, overart_blank=overart_blank,
+            overart_bleed=extended,
+        )
+
+        def generate_edit() -> None:
+            png = None
+            draft = None
+            failure = "generation_failed"
+            try:
+                authorize()
+                if overart_blank:
+                    assert edit_full_card is not None and body.overart_source is not None
+                    prompt = _overart_blank_prompt(body.overart_source, feedback, extended, source.overart_bleed)
+                    if body.overart_source == "cropped" and edit_with_template is not None:
+                        prompt += ("\nThe second image is the reusable Amber Overframe layout. Use its title and rules "
+                                   "geometry, matte copper, and raised paper lip. Subject, lighting, and color come from "
+                                   "the first image. Bring that original art across the template at selected edges.")
+                        rendered = edit_with_template(image=source.png, template=amber_overart_template(), prompt=prompt)
+                    else:
+                        rendered = edit_full_card(image=source.png, prompt=prompt)
+                    png = clean_artwork_png(rendered)
+                    width, height = struct.unpack_from(">II", png, 16)
+                    if width < 250 or height < 350 or not .63 <= width / height <= .80:
+                        raise ValueError("The overart blank must use a portrait card canvas.")
+                elif backing_only:
+                    assert edit_full_card is not None
+                    prompt = (
+                        "Produce a text-free backing by editing the exact authorized attached card image. "
+                        "Remove only the printed title and subtitle, mana and game symbols, type line, rules "
+                        "and stats. Inpaint the continuous original illustration and paper where their ink "
+                        "was visible. Preserve the composition, trim, title emboss, lightning, figure, wing "
+                        "and frame with no repaint outside those small areas. Preserve the faint wing within "
+                        "the rules paper and the panel dividers. Leave every type area blank for separate "
+                        "transparent PNG overlays. Do not add lettering. " + feedback
+                    )
+                    png = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
+                elif kind == FULL_CARD_KIND:
+                    assert edit_full_card is not None and read_portrait is not None
+                    prompt = (
+                        "The attached PNG is the sole edit target. Preserve the supplied illustration and all "
+                        "visual choices outside the requested changes. If the input is an illustration, build "
+                        "a distinct complete card around it. Keep the visual subject central and use intentional "
+                        "foreground overlap without obscuring the lettering. Make the output a straight-on 5:7 "
+                        "finished card with clean edges and high title and rules contrast. Use artwork the owner "
+                        "has permission to adapt.\n\nRequested visual edit: " + feedback + "\n\n"
+                        + portrait_prompt(
+                            printed, theme, name, allow_bracketed_type=True,
+                            overframe_title_band=body.layout == "overframe_title_band",
+                            overframe_row_percent=body.overframe_row_percent or 12,
+                        )
+                    )
+                    draft = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
+                    authorize()
+                    failure = "text_check_failed"
+                    verify_portrait(draft, printed, read_portrait, name)
+                    png, draft = draft, None
+                else:
+                    assert edit_illustration is not None
+                    png = clean_artwork_png(edit_illustration(image=source.png, feedback=feedback, theme=theme,
+                                                             reference=reference, subject=fields["name"]))
+                authorize()
+            except HTTPException:
+                png = draft = None
+                failure = "generation_cancelled"
+            except TimeoutError:
+                png = draft = None
+                failure = "generation_timeout"
+            except PortraitVerificationUnavailable:
+                failure = "text_check_unavailable"
+            except Exception:
+                png = None
+            store.finish_generation(owned.key, candidate, attempt, png, failure=failure, draft_png=draft)
+
+        background.add_task(generate_edit)
+        return _private({"candidate": candidate, "status": "pending"}, status=202)
 
 
 def _register_publication_routes(
@@ -629,6 +790,96 @@ def _register_publication_routes(
         })
 
 
+def _register_candidate_routes(
+    router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
+    *, read_portrait: PortraitReader | None,
+) -> None:
+    write = [Depends(_csrf)]
+
+    @router.post("/candidates/import", dependencies=write)
+    async def upload(request: Request, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > _MAX_IMPORT_REQUEST:
+                raise HTTPException(413, "Choose a PNG image up to 5 MiB.")
+            raw.extend(chunk)
+        try:
+            body = ImportRequest.model_validate_json(bytes(raw))
+        except ValidationError as exc:
+            raise HTTPException(422, "The artwork upload is invalid.") from exc
+
+        def import_candidate() -> str:
+            owned.check_revision(body)
+            owned.require_face(body.oracle, body.face)
+            if body.overart_source is not None and body.kind != "illustration":
+                raise ArtworkConflict("Import the Yu-Gi-Oh! source separately from the finished MTG card.")
+            if body.lettering_rows is not None and body.lettered_from is None:
+                raise ArtworkConflict("Choose the matching overart blank before verifying its lettering.")
+            if body.lettered_from is not None:
+                blank = store.image(owned.key, body.lettered_from)
+                if body.kind != FULL_CARD_KIND or not blank.overart_blank or (blank.oracle, blank.face) != (body.oracle, body.face):
+                    raise ArtworkConflict("Apply lettering to the blank for this exact MTG face.")
+            try:
+                png = clean_artwork_png(base64.b64decode(body.png, validate=True))
+            except (ValueError, binascii.Error) as exc:
+                raise HTTPException(422, "The artwork upload must be a supported PNG.") from exc
+            fields = _face_fields(owned.cards, body.oracle, body.face)
+            name = _display_name(body.display_name, fields)
+            if body.kind == FULL_CARD_KIND:
+                if read_portrait is None:
+                    raise HTTPException(503, "Full-card text verification is unavailable on this server.")
+                try:
+                    rows = body.lettering_rows
+                    if rows and rows.title_right - rows.title_left < 1:
+                        raise ValueError("Choose a valid title area before importing for text review.")
+                    if rows and rows.rules_top is not None and not rows.type_top < rows.rules_top <= rows.type_top + 5:
+                        raise ValueError("Place the rules below the type line before importing for text review.")
+                    verify_portrait(png, PrintedCardFace.from_view(fields), read_portrait, name,
+                                    review_isolated_mana=body.lettered_from is not None,
+                                    overart_rows=(rows.title_top, rows.type_top) if rows else None,
+                                    overart_title_columns=(rows.title_left, rows.title_right) if rows else None,
+                                    overart_rules_top=rows.rules_top if rows else None,
+                                    overart_subtitle=(rows.subtitle_left, rows.subtitle_center)
+                                    if rows and rows.subtitle_center is not None else None)
+                except PortraitVerificationUnavailable as exc:
+                    raise HTTPException(503, str(exc)) from exc
+                except ValueError as exc:
+                    raise HTTPException(422, str(exc)) from exc
+            presentation = _presentation(body.oracle, fields, body.kind, name)
+            return store.add_upload(owned.key, body.oracle, body.face, png, presentation=presentation,
+                                    overart_source=body.overart_source)
+
+        return _private({"candidate": await run_in_threadpool(import_candidate)}, status=201)
+
+    @router.put("/candidates/{candidate}/review", dependencies=write)
+    def review(candidate: _ID, body: ReviewRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        attestation = None
+        plain_face_digest = None
+        if body.approved:
+            oracle, face, presentation = store.candidate_presentation(owned.key, candidate)
+            fields = _face_fields(owned.cards, oracle, face)
+            printed = PrintedCardFace.from_view(fields)
+            digest = portrait_face_digest(oracle, printed)
+            if presentation is None:
+                plain_face_digest = digest
+            elif (body.image_sha256 and body.legibility_confirmed
+                  and (presentation.kind != FULL_CARD_KIND or _reviewed_exact_symbols(body, printed))):
+                attestation = body.image_sha256, digest, _display_name(body.display_name, fields)
+        store.review(owned.key, candidate, body.approved, presentation_review=attestation,
+                     plain_face_digest=plain_face_digest)
+        return _private({"ok": True})
+
+    @router.delete("/candidates/{candidate}", dependencies=write)
+    def remove(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        store.remove(owned.key, candidate)
+        return _private({"ok": True})
+
+    @router.get("/candidates/{candidate}/image")
+    def candidate_image(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        return _private(_artwork_image(owned.cards, store.image(owned.key, candidate)))
+
+
 def register_deck_artwork_routes(
     app: FastAPI, storage: Path, *, provider: ArtworkProvider | None = None,
     codex_pairing: CodexArtworkPairing | None = None,
@@ -638,6 +889,7 @@ def register_deck_artwork_routes(
     batches = DeckArtworkBatches(store, request_limit=batch_request_limit)
     read_portrait = windows_portrait_reader()
     generate_portrait = getattr(provider, "generate_full_card", None)
+    edit_portrait = getattr(provider, "edit_full_card", None)
     router = APIRouter(prefix="/api/v1/me/decks/{deck_id}/artwork")
     write = [Depends(_csrf)]
 
@@ -679,6 +931,8 @@ def register_deck_artwork_routes(
         elif provider is not None:
             workspace["generation_provider"] = "openai"
         workspace["editing_available"] = workspace["generation_available"] and callable(getattr(provider, "edit_illustration", None))
+        workspace["overart_editing_available"] = workspace["generation_available"] and callable(edit_portrait)
+        workspace["full_card_editing_available"] = workspace["overart_editing_available"] and read_portrait is not None
         return _private(workspace)
 
     @router.get("/faces/{oracle}/{face}")
@@ -697,75 +951,13 @@ def register_deck_artwork_routes(
         store.theme(owned.key, _theme_brief(body.theme), reference=body.reference)
         return _private({"ok": True})
 
-    @router.post("/candidates/import", dependencies=write)
-    async def upload(request: Request, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        raw = bytearray()
-        async for chunk in request.stream():
-            if len(raw) + len(chunk) > _MAX_IMPORT_REQUEST:
-                raise HTTPException(413, "Choose a PNG image up to 5 MiB.")
-            raw.extend(chunk)
-        try:
-            body = ImportRequest.model_validate_json(bytes(raw))
-        except ValidationError as exc:
-            raise HTTPException(422, "The artwork upload is invalid.") from exc
-
-        def import_candidate() -> str:
-            owned.check_revision(body)
-            owned.require_face(body.oracle, body.face)
-            try:
-                png = clean_artwork_png(base64.b64decode(body.png, validate=True))
-            except (ValueError, binascii.Error) as exc:
-                raise HTTPException(422, "The artwork upload must be a supported PNG.") from exc
-            fields = _face_fields(owned.cards, body.oracle, body.face)
-            name = _display_name(body.display_name, fields)
-            if body.kind == FULL_CARD_KIND:
-                if read_portrait is None:
-                    raise HTTPException(503, "Full-card text verification is unavailable on this server.")
-                try:
-                    verify_portrait(png, PrintedCardFace.from_view(fields), read_portrait, name)
-                except PortraitVerificationUnavailable as exc:
-                    raise HTTPException(503, str(exc)) from exc
-                except ValueError as exc:
-                    raise HTTPException(422, str(exc)) from exc
-            presentation = _presentation(body.oracle, fields, body.kind, name)
-            return store.add_upload(owned.key, body.oracle, body.face, png, presentation=presentation)
-
-        return _private({"candidate": await run_in_threadpool(import_candidate)}, status=201)
-
+    _register_candidate_routes(router, store, owned_deck, read_portrait=read_portrait)
     _register_generation_routes(
         router, store, owned_deck, provider=provider, codex_pairing=codex_pairing,
         read_portrait=read_portrait, generate_portrait=generate_portrait,
     )
     _register_batch_routes(router, batches, owned_deck, provider=provider, codex_pairing=codex_pairing)
     register_artwork_direction_routes(router, store, owned_deck)
-
-    @router.put("/candidates/{candidate}/review", dependencies=write)
-    def review(candidate: _ID, body: ReviewRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        owned.check_revision(body)
-        attestation = None
-        plain_face_digest = None
-        if body.approved:
-            oracle, face, presentation = store.candidate_presentation(owned.key, candidate)
-            fields = _face_fields(owned.cards, oracle, face)
-            printed = PrintedCardFace.from_view(fields)
-            digest = portrait_face_digest(oracle, printed)
-            if presentation is None:
-                plain_face_digest = digest
-            elif (body.image_sha256 and body.legibility_confirmed
-                  and (presentation.kind != FULL_CARD_KIND or _reviewed_exact_symbols(body, printed))):
-                attestation = body.image_sha256, digest, _display_name(body.display_name, fields)
-        store.review(owned.key, candidate, body.approved, presentation_review=attestation,
-                     plain_face_digest=plain_face_digest)
-        return _private({"ok": True})
-
-    @router.delete("/candidates/{candidate}", dependencies=write)
-    def remove(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        store.remove(owned.key, candidate)
-        return _private({"ok": True})
-
-    @router.get("/candidates/{candidate}/image")
-    def candidate_image(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        return _private(_artwork_image(owned.cards, store.image(owned.key, candidate)))
 
     @router.post("/revisions", dependencies=write)
     def create_revision(body: CreateRevisionRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
@@ -788,7 +980,11 @@ def register_deck_artwork_routes(
         return _private(_artwork_image(owned.cards, image))
 
     editor = getattr(provider, "edit_illustration", None)
+    template_editor = getattr(provider, "edit_overart_with_template", None)
     _register_feedback_routes(router, store, owned_deck, edit_illustration=editor if callable(editor) else None,
-                              codex_pairing=codex_pairing)
+                              edit_full_card=edit_portrait if callable(edit_portrait) else None,
+                              read_portrait=read_portrait, codex_pairing=codex_pairing,
+                              edit_with_template=template_editor if callable(template_editor) else None)
+    _register_adjustment_routes(router, store, owned_deck)
     _register_publication_routes(app, router, owned_deck)
     app.include_router(router)

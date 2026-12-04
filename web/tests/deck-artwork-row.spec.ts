@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { projectedPacket } from "./support/playtest";
 import { openGameMenu } from "./support/startup";
@@ -210,7 +211,8 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
       g.beginPath(); g.arc(90, 90, 40, 0, 2 * Math.PI); g.fill();
       return canvas.toDataURL("image/png").split(",")[1];
     });
-    await panel.getByLabel("Original PNG").setInputFiles({
+    await panel.getByLabel("Image format", { exact: true }).selectOption("illustration");
+    await panel.getByLabel("Original image", { exact: true }).setInputFiles({
       name: "lantern.png", mimeType: "image/png", buffer: Buffer.from(data, "base64"),
     });
   }
@@ -221,7 +223,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await panel.getByLabel("Mana symbols you see in the image").fill("{2/W}{2/U}{2/B}{2/R}{2/G}");
     await panel.getByLabel("Rules symbols you see in the image").fill("{2/W}{W}");
     await panel.getByLabel("Mana and other symbols match the canonical face.").check();
-    await panel.getByLabel("Both names and all text are readable and the full frame is visible.").check();
+    await panel.getByLabel("Both names and all text are readable, and the full card is visible.").check();
   } else {
     await panel.getByLabel("The alternate title and canonical name are correct.").check();
   }
@@ -870,4 +872,276 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
   expect(rules).not.toBeNull();
   expect(bounds!.y).toBeLessThan(rules!.y);
   expect(bounds!.y + bounds!.height).toBeGreaterThanOrEqual(rules!.y + rules!.height - 1);
+});
+
+
+test("revises the same complete-card draft with Codex before allowing approval", async ({ page }) => {
+  const canonical = "Yargle and Multani", title = "The Copper Lantern";
+  await page.route("**/api/v1/cards/*/image?*", route => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Card edit reviewer");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+  await workspace.getByLabel("Deck name", { exact: true }).fill("Complete-card feedback fixture");
+  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill("Commander:\n1 " + canonical + "\nMainboard:\n99 Swamp");
+  await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  const art = workspace.getByRole("button", { name: "Artwork for " + canonical, exact: true });
+  await expect(art).toBeVisible();
+
+  const decks = (await owned(page, "/api/v1/me/decks")).body.decks;
+  const id = decks.find((row: { name: string }) => row.name === "Complete-card feedback fixture").id;
+  const path = "/api/v1/me/decks/" + id + "/artwork";
+  const initial = (await owned(page, path)).body;
+  const oracle = initial.cards.find((row: { name: string }) => row.name === canonical).oracle;
+  const face = (await owned(page, path + "/faces/" + oracle + "/0")).body.card;
+  const first = "1".repeat(32), second = "2".repeat(32);
+  const draftHash = "a".repeat(64), finalHash = "b".repeat(64);
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 560;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#704c31";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#100d08";
+    ctx.fillRect(30, 64, 6, 6);
+    return canvas.toDataURL().split(",")[1];
+  });
+
+  let sourceId = "", sourceHash = "", submitted = 0;
+  await page.route(url => url.pathname.startsWith(path), async route => {
+    const suffix = new URL(route.request().url()).pathname.slice(path.length);
+    if (!suffix) {
+      const response = await route.fetch();
+      const body = await response.json();
+      const rows = [first, second].slice(0, submitted).map((candidate, index) => ({
+        id: candidate, oracle, face: 0, origin: "feedback", approved: false, kind: "full_card", display_name: title,
+        status: index ? "ready" : "failed", editable_draft: !index,
+      }));
+      return route.fulfill({ response, json: {
+        ...body, candidates: [...rows, ...body.candidates], generation_provider: "codex", generation_available: true,
+        full_card_editing_available: true,
+      } });
+    }
+    if (suffix === "/candidates/feedback") {
+      const request = route.request().postDataJSON();
+      expect(request).toMatchObject({
+        deck_revision: initial.deck_revision, oracle, face: 0, kind: "full_card", display_name: title,
+        layout: "overframe_title_band", overframe_row_percent: submitted ? 15 : 12,
+        candidate: submitted ? first : sourceId, image_sha256: submitted ? draftHash : sourceHash,
+        feedback: submitted ? "Correct the spelling only." : "Apply the selected Overframe title-band layout and preserve the source artwork.",
+      });
+      const candidate = submitted++ ? second : first;
+      return route.fulfill({ status: 202, json: { candidate, status: "pending" } });
+    }
+    if (suffix === "/candidates/" + first + "/status") {
+      return route.fulfill({ json: { status: "failed", failure: "text_check_failed", editable_draft: true } });
+    }
+    if (suffix === "/candidates/" + second + "/status") return route.fulfill({ json: { status: "ready" } });
+    if (suffix === "/candidates/" + first + "/image" || suffix === "/candidates/" + second + "/image") {
+      return route.fulfill({ json: {
+        png: image, image_sha256: suffix.includes(first) ? draftHash : finalHash,
+        card: { ...face, artwork_kind: "full_card", display_name: title },
+      } });
+    }
+    return route.continue();
+  });
+
+  await art.click();
+  const panel = page.getByTestId("deck-artwork");
+  await panel.getByLabel("Image format", { exact: true }).selectOption("illustration");
+  await expect(panel.getByRole("link", { name: "Browse the YGOPRODeck card database" })).toHaveAttribute("href", "https://ygoprodeck.com/card-database/?num=24&offset=0");
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 560;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#704c31";
+    ctx.fillRect(0, 0, 400, 560);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  await panel.getByLabel("Original image", { exact: true }).setInputFiles({
+    name: "original-lantern.jpg", mimeType: "image/jpeg", buffer: Buffer.from(jpeg, "base64"),
+  });
+  await panel.getByRole("button", { name: "Import candidate", exact: true }).click();
+  const edit = panel.getByLabel("Feedback for this image", { exact: true });
+  await expect(edit).toBeVisible();
+  sourceId = (await owned(page, path)).body.candidates.find((row: { origin: string }) => row.origin === "import").id;
+  sourceHash = (await owned(page, path + "/candidates/" + sourceId + "/image")).body.image_sha256;
+  await panel.getByLabel("Alternate title on complete card").fill(title);
+  await panel.getByLabel("Complete-card layout").selectOption("overframe_title_band");
+  const position = panel.getByLabel("Subtitle and mana row (% from top)", { exact: true });
+  await expect(position).toHaveValue("12");
+  await panel.getByRole("button", { name: "Compose complete card with Codex", exact: true }).click();
+  await expect(panel.getByText(/Text needs correction/)).toBeVisible();
+  await expect(panel.getByRole("img", { name: "Complete card for " + title + " (" + canonical + ")" })).toBeVisible();
+  await expect(panel.getByLabel("Mana symbols you see in the image")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Download 609.6 ppi print PNG" })).toHaveCount(0);
+
+  await panel.getByText("Restore artwork behind the subtitle", { exact: true }).click();
+  const matching = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 560;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#144159";
+    ctx.fillRect(0, 0, 400, 560);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await panel.getByLabel("Matching source image").setInputFiles({
+    name: "matching.png", mimeType: "image/png", buffer: Buffer.from(matching, "base64"),
+  });
+  await panel.getByRole("button", { name: "Preview restored subtitle", exact: true }).click();
+  const restored = panel.getByRole("img", { name: "Card with restored source artwork behind the subtitle" });
+  await expect(restored).toBeVisible();
+  const transparentSubtitle = panel.getByRole("link", { name: "Download transparent subtitle PNG", exact: true });
+  const alpha = (await transparentSubtitle.getAttribute("href"))!;
+  const restoredSamples = await restored.evaluate(async (element, overlay) => {
+    async function pixels(src: string) {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(image, 0, 0);
+      return ctx;
+    }
+    const flat = await pixels((element as HTMLImageElement).src);
+    const transparent = await pixels(overlay);
+    const data = transparent.getImageData(0, 0, 400, 560).data;
+    let ink = 0, top = 560, bottom = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      if (!data[i]) continue;
+      const y = Math.floor((i - 3) / 4 / 400);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+      ink++;
+    }
+    return { restored: [...flat.getImageData(90, 62, 1, 1).data],
+      unedited: [...flat.getImageData(200, 100, 1, 1).data],
+      clear: [...transparent.getImageData(200, 100, 1, 1).data], ink, top, bottom };
+  }, alpha);
+  expect(restoredSamples.restored).toEqual([20, 65, 89, 255]);
+  expect(restoredSamples.unedited).toEqual([112, 76, 49, 255]);
+  expect(restoredSamples.clear).toEqual([0, 0, 0, 0]);
+  expect(restoredSamples.ink).toBeGreaterThan(40);
+  expect(restoredSamples.top).toBeGreaterThanOrEqual(63);
+  expect(restoredSamples.bottom).toBeLessThanOrEqual(79);
+
+  await panel.getByText("Transparent PNG lettering", { exact: true }).click();
+  await panel.getByLabel("Text-free backing image", { exact: true }).setInputFiles({
+    name: "backing.png", mimeType: "image/png", buffer: Buffer.from(matching, "base64"),
+  });
+  const foreground = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 560;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#b83b35";
+    ctx.fillRect(0, 0, 400, 100);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await panel.getByLabel("Foreground artwork PNG (optional)", { exact: true }).setInputFiles({
+    name: "foreground.png", mimeType: "image/png", buffer: Buffer.from(foreground, "base64"),
+  });
+  await panel.getByLabel("Layered card title", { exact: true }).fill(title);
+  await panel.getByRole("button", { name: "Compose transparent card layers", exact: true }).click();
+  const composite = panel.getByRole("img", { name: "Card assembled from separate artwork and lettering layers" });
+  await expect(composite).toBeVisible();
+  for (const label of ["Artwork backing", "Foreground artwork", "Title", "Subtitle", "Mana cost", "Type", "Printed stats"]) {
+    await expect(panel.getByRole("link", { name: label + " PNG", exact: true })).toHaveAttribute("href", /^data:image\/png;base64,/);
+  }
+  const titleLayer = (await panel.getByRole("link", { name: "Title PNG", exact: true }).getAttribute("href"))!;
+  const layering = await composite.evaluate(async (element, titlePng) => {
+    async function header(src: string) {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = 400; canvas.height = 100;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(image, 0, 0);
+      return ctx.getImageData(0, 0, 400, 100).data;
+    }
+    const [image, title] = await Promise.all([header((element as HTMLImageElement).src), header(titlePng)]);
+    let ink = 0;
+    for (let i = 0; i < title.length; i += 4) {
+      if (title[i + 3] === 255 && image[i] === title[i] && image[i + 1] === title[i + 1] && image[i + 2] === title[i + 2]) ink++;
+    }
+    return { foreground: [...image.slice(0, 4)], transparent: title[3], ink };
+  }, titleLayer);
+  expect(layering.foreground).toEqual([184, 59, 53, 255]);
+  expect(layering.transparent).toBe(0);
+  expect(layering.ink).toBeGreaterThan(100);
+
+  const originalTitle = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 560;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#ffa957";
+    ctx.fillRect(0, 0, 400, 560);
+    for (let x = 40; x < 200; x += 16) {
+      ctx.fillStyle = "#21190b";
+      ctx.fillRect(x, 36, 8, 21);
+      ctx.fillStyle = "#f8d832";
+      ctx.fillRect(x + 2, 38, 4, 17);
+    }
+    return canvas.toDataURL().split(",")[1];
+  });
+  await panel.getByLabel("Original printing for the gold title (optional)", { exact: true }).setInputFiles({
+    name: "authorized-printing.png", mimeType: "image/png", buffer: Buffer.from(originalTitle, "base64"),
+  });
+  await panel.getByRole("button", { name: "Compose transparent card layers", exact: true }).click();
+  await expect(composite).toBeVisible();
+  const sample = await panel.getByRole("link", { name: "Title PNG", exact: true }).evaluate(async element => {
+    const image = new Image();
+    image.src = (element as HTMLAnchorElement).href;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(image, 0, 0);
+    return {
+      gold: [...ctx.getImageData(43, 44, 1, 1).data],
+      outline: ctx.getImageData(41, 44, 1, 1).data[3],
+      removedBacking: ctx.getImageData(39, 44, 1, 1).data[3],
+      outsideCrop: ctx.getImageData(50, 65, 1, 1).data[3],
+    };
+  });
+  expect(sample.gold).toEqual([248, 216, 50, 255]);
+  expect(sample.outline).toBeGreaterThan(100);
+  expect(sample.removedBacking).toBe(0);
+  expect(sample.outsideCrop).toBe(0);
+
+  await position.fill("15");
+  await edit.fill("Correct the spelling only.");
+  await panel.getByRole("button", { name: "Edit this complete card with Codex", exact: true }).click();
+  await expect(panel.getByText(/Complete card · text verified/)).toBeVisible();
+  await expect(panel.getByLabel("Mana symbols you see in the image")).toBeVisible();
+  await expect(panel.getByText("Earlier image", { exact: true })).toBeVisible();
+  expect(submitted).toBe(2);
+  const print = panel.getByRole("button", { name: "Download 609.6 ppi print PNG", exact: true });
+  const [download] = await Promise.all([page.waitForEvent("download"), print.click()]);
+  expect(download.suggestedFilename()).toBe("The-Copper-Lantern-609.6ppi.png");
+  const png = await readFile((await download.path())!);
+  expect(png.readUInt32BE(16)).toBe(1512);
+  expect(png.readUInt32BE(20)).toBe(2112);
+  let density: number[] | undefined;
+  for (let offset = 8; offset < png.length; offset += png.readUInt32BE(offset) + 12) {
+    if (png.toString("ascii", offset + 4, offset + 8) === "pHYs") {
+      expect(density).toBeUndefined();
+      density = [png.readUInt32BE(offset + 8), png.readUInt32BE(offset + 12), png[offset + 16]];
+    }
+  }
+  expect(density).toEqual([24000, 24000, 1]);
+
 });

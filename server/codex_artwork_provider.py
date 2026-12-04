@@ -53,13 +53,13 @@ _PROJECT_NAME = "Null Priority Artwork"
 @dataclass(frozen=True, slots=True)
 class CodexArtworkSettings:
     binary: Path
-    model: str = "gpt-6.2-sol"
+    model: str | None = None
     project_parent: Path | None = None
 
     def __post_init__(self) -> None:
         if not self.binary.is_absolute() or self.binary.name.casefold() != "codex.exe":
             raise ValueError("Configure the absolute path to the Codex Desktop executable.")
-        if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}", self.model) is None:
+        if self.model is not None and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}", self.model) is None:
             raise ValueError("Configure a valid Codex artwork model.")
         if self.project_parent is not None and (
             not self.project_parent.is_absolute() or self.project_parent.anchor.startswith(("//", "\\\\"))
@@ -367,11 +367,30 @@ class CodexArtworkProvider:
             timeout=_PORTRAIT_TIMEOUT, finish_with_image=True,
         )
 
-    def _generate(self, prompt: str, *, timeout: float, finish_with_image: bool, reference_png: bytes | None = None) -> bytes:
+    def edit_full_card(self, *, image: bytes, prompt: str) -> bytes:
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > 16 * 1024:
+            raise ArtworkGenerationError("The complete card edit is outside the supported limits.")
+        return self._generate(
+            "Use the native image tool once to edit the attached source PNG. Return the revised PNG.\n\n" + prompt,
+            timeout=_PORTRAIT_TIMEOUT, finish_with_image=True, reference_png=clean_artwork_png(image),
+        )
+
+    def edit_overart_with_template(self, *, image: bytes, template: bytes, prompt: str) -> bytes:
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > 16 * 1024:
+            raise ArtworkGenerationError("The Overframe edit is outside the supported limits.")
+        return self._generate(
+            "Use the native image tool once. The first attached PNG is the source artwork. "
+            "The second is a layout template. Return exactly one text-free card PNG.\n\n" + prompt,
+            timeout=_PORTRAIT_TIMEOUT, finish_with_image=True, reference_png=clean_artwork_png(image),
+            template_png=clean_artwork_png(template),
+        )
+
+    def _generate(self, prompt: str, *, timeout: float, finish_with_image: bool, reference_png: bytes | None = None,
+                  template_png: bytes | None = None) -> bytes:
         if not self.slots.acquire(blocking=False):
             raise ArtworkGenerationError("Artwork generation is busy. Try again shortly.")
         try:
-            return self._generate_png(prompt, timeout, finish_with_image, reference_png)
+            return self._generate_png(prompt, timeout, finish_with_image, reference_png, template_png)
         except TimeoutError:
             raise TimeoutError("Codex artwork generation timed out.") from None
         except (OSError, TypeError, ValueError, RecursionError):
@@ -380,7 +399,7 @@ class CodexArtworkProvider:
             self.slots.release()
 
     def _generate_png(self, prompt: str, timeout: float, finish_with_image: bool,
-                      reference_png: bytes | None = None) -> bytes:
+                      reference_png: bytes | None = None, template_png: bytes | None = None) -> bytes:
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True)
         skill = home / "skills" / ".system" / "imagegen" / "SKILL.md"
         if skill.resolve(strict=True) != skill or not skill.is_file():
@@ -394,6 +413,9 @@ class CodexArtworkProvider:
             reference = work / "source-illustration.png" if reference_png is not None else None
             if reference is not None and reference_png is not None:
                 reference.write_bytes(reference_png)
+            template = work / "overart-layout.png" if template_png is not None else None
+            if template is not None and template_png is not None:
+                template.write_bytes(template_png)
             process = subprocess.Popen(
                 _arguments(self.settings.binary.resolve(strict=True), home),
                 cwd=work, env=_child_environment(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -403,13 +425,13 @@ class CodexArtworkProvider:
             try:
                 app.start()
                 return self._request_png(app, project, home, skill, prompt, finish_with_image=finish_with_image,
-                                         reference=reference)
+                                         reference=reference, template=template)
             finally:
                 app.close()
 
     def _request_png(
         self, app: _AppServer, project: Path, home: Path, skill: Path, prompt: str, *, finish_with_image: bool,
-        reference: Path | None = None,
+        reference: Path | None = None, template: Path | None = None,
     ) -> bytes:
         app.request("initialize", {
             "clientInfo": {"name": "null_priority_artwork", "version": "1.0.0"},
@@ -420,13 +442,22 @@ class CodexArtworkProvider:
         if not isinstance(account, dict) or account.get("type") != "chatgpt":
             raise ArtworkGenerationError("A managed ChatGPT sign-in is required for Codex artwork.")
         _verify_config(_object(app.request("config/read", {"cwd": str(project), "includeLayers": False}).get("config")))
+        model = self.settings.model
+        if model is None:
+            catalog = app.request("model/list", {"limit": 100}).get("data")
+            if not isinstance(catalog, list):
+                raise ArtworkGenerationError("Codex did not return the signed-in model catalog.")
+            model = next((entry.get("model") for entry in catalog
+                          if isinstance(entry, dict) and entry.get("isDefault") and not entry.get("hidden")), None)
+            if not isinstance(model, str) or re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}", model) is None:
+                raise ArtworkGenerationError("The signed-in Codex account has no default model for artwork.")
         started = app.request("thread/start", {
             "cwd": str(project), "approvalPolicy": "never", "sandbox": "read-only",
-            "ephemeral": False, "model": self.settings.model,
+            "ephemeral": False, "model": model,
         })
         thread = _object(started.get("thread"))
         sandbox = _object(started.get("sandbox"))
-        if (started.get("modelProvider") != "openai" or started.get("model") != self.settings.model
+        if (started.get("modelProvider") != "openai" or started.get("model") != model
                 or started.get("approvalPolicy") != "never" or sandbox.get("type") != "readOnly"
                 or sandbox.get("networkAccess", False) is not False or thread.get("ephemeral") is not False
                 or Path(started.get("cwd", "")) != project):
@@ -439,6 +470,8 @@ class CodexArtworkProvider:
         ]
         if reference is not None:
             inputs.append({"type": "localImage", "path": str(reference)})
+        if template is not None:
+            inputs.append({"type": "localImage", "path": str(template)})
         turn = app.request("turn/start", {"threadId": thread_id, "input": inputs}, events=events)
         turn_id = _identifier(_object(turn.get("turn")).get("id"))
 

@@ -98,6 +98,8 @@ class PortraitReading:
     png_sha256: str
     dimensions: tuple[int, int]
     lines: tuple[str, ...]
+    line_y: tuple[float, ...] = ()
+    line_x: tuple[float, ...] = ()
 
 
 PortraitReader = Callable[[bytes], PortraitReading]
@@ -136,9 +138,9 @@ def _glyph(token: str, *, cost: bool = False) -> str:
     numeric = re.match(r"\d+(?=/)", token)
     fragment = rf"{_OCR_GLYPH_FRAGMENT}{{1,2}}"
     if cost and token in {"W", "U", "B", "R", "G", "C"}:
-        # Windows OCR can read the circle around a colored icon as a zero.
-        # Approval still checks the exact mana symbols against the printed face.
-        fragment = rf"(?:{fragment}|[0Oo])"
+        # Windows OCR can read a colored symbol's circle or outline as a
+        # rounded fragment. Approval still checks the exact visible symbols.
+        fragment = rf"(?:{fragment}|[0Oo]|[Aa][Ee0Oo])"
     if numeric:
         # A split glyph can appear as its numeral plus one misread symbol.
         fragment = rf"(?:{fragment}|{numeric[0]}(?:[0-9]|{_OCR_GLYPH_FRAGMENT})?)"
@@ -175,23 +177,60 @@ def portrait_cache_key(asset: str, face_digest: str, kind: str, display_name: st
     return sha256(material.encode("utf-8")).hexdigest()
 
 
-def _transcript_matches(lines: tuple[str, ...], face: PrintedCardFace, title: str | None) -> bool:
+def _bracketed_type(type_line: str) -> str:
+    return "[" + type_line.replace(" — ", "/", 1) + "]"
+
+
+def _matches_type(value: str, face: PrintedCardFace, allow_trimmed_brackets: bool) -> bool:
+    observed = _prose(value)
+    compact = re.sub(r"\s*([\[\]/])\s*", r"\1", observed).casefold()
+    bracketed = _bracketed_type(face.type_line).casefold()
+    return observed == _prose(face.type_line) or compact == bracketed or (
+        allow_trimmed_brackets and compact.removeprefix("[").removesuffix("]") == bracketed[1:-1]
+    )
+
+
+def _transcript_matches(lines: tuple[str, ...], face: PrintedCardFace, title: str | None, *,
+                        review_isolated_mana: bool = False) -> bool:
     lines = tuple(_normal_text(line) for line in lines if _normal_text(line))
     if len(lines) < 2:
         return False
-    first = _prose(lines[0])
     printed_title = _prose(title or face.name)
-    if not first.startswith(printed_title):
-        return False
-    if not _cost_matches(first[len(printed_title):], face.mana_cost):
-        return False
+    first = _prose(lines[0])
     tail = lines[1:]
-    if title:
-        if len(tail) < 2 or _prose(tail[0]) != _prose(face.name):
+    observed_cost = ""
+    # Small caps can report letter case differently while leaving the name intact.
+    if len(first) < len(printed_title) and printed_title.casefold().startswith(first.casefold()):
+        # A mana cluster beside a two-line title may be read between the lines.
+        if face.mana_cost and _cost_matches(tail[0], face.mana_cost):
+            observed_cost, tail = tail[0], tail[1:]
+        if not tail:
             return False
+        first = _prose(first + " " + tail[0])
         tail = tail[1:]
+    if first[:len(printed_title)].casefold() != printed_title.casefold():
+        return False
+    observed_cost += " " + first[len(printed_title):]
+    if title:
+        # A long alternate title can leave its mana pips beside the subtitle.
+        # Windows OCR can also report the pips as a separate line.
+        canonical = _prose(face.name)
+        for position, line in enumerate(tail[:2]):
+            normalized = _prose(line)
+            if normalized[:len(canonical)].casefold() == canonical.casefold():
+                observed_cost = " ".join((observed_cost, *tail[:position], normalized[len(canonical):]))
+                tail = tail[position + 1:]
+                break
+        else:
+            return False
+    if face.mana_cost and tail and _cost_matches(observed_cost + " " + tail[0], face.mana_cost):
+        tail = tail[1:]
+    elif not _cost_matches(observed_cost, face.mana_cost) and not (
+        review_isolated_mana and not observed_cost.strip() and re.search(r"\{[0-9]+\}", face.mana_cost or "")
+    ):
+        return False
     for index in range(1, len(tail) + 1):
-        if _prose(" ".join(tail[:index])) == _prose(face.type_line):
+        if _matches_type(" ".join(tail[:index]), face, review_isolated_mana):
             break
     else:
         return False
@@ -203,7 +242,11 @@ def _transcript_matches(lines: tuple[str, ...], face: PrintedCardFace, title: st
     return _rules_match(" ".join(rest), face.rules)
 
 
-def verify_portrait(png: bytes, face: PrintedCardFace, reader: PortraitReader, display_name: str | None = None) -> None:
+def verify_portrait(png: bytes, face: PrintedCardFace, reader: PortraitReader, display_name: str | None = None, *,
+                    review_isolated_mana: bool = False, overart_rows: tuple[float, float] | None = None,
+                    overart_subtitle: tuple[float, float] | None = None,
+                    overart_title_columns: tuple[float, float] | None = None,
+                    overart_rules_top: float | None = None) -> None:
     """Read title, subtitle, type, rules and stats in order from the exact portrait."""
     width, height = struct.unpack_from(">II", png, 16)
     if width * 7 != height * 5:
@@ -211,26 +254,60 @@ def verify_portrait(png: bytes, face: PrintedCardFace, reader: PortraitReader, d
     observed = reader(png)
     if observed.png_sha256 != sha256(png).hexdigest() or observed.dimensions != (width, height):
         raise PortraitVerificationUnavailable("The text check did not match these image bytes.")
-    if not _transcript_matches(observed.lines, face, display_name):
+    matches = _transcript_matches(observed.lines, face, display_name, review_isolated_mana=review_isolated_mana)
+    if not matches and review_isolated_mana and overart_rows and isinstance(reader, _WindowsPortraitReader):
+        matches = reader.read_overart(png, observed, face, display_name, overart_rows, overart_subtitle,
+                                     overart_title_columns, overart_rules_top)
+    if not matches:
         raise ValueError(
             "The text check could not match the titles, numbers, type, rules or stats. "
             "Check the lettering and try a corrected PNG."
         )
 
 
-def portrait_prompt(face: PrintedCardFace, theme: str, display_name: str | None = None) -> str:
+def portrait_prompt(
+    face: PrintedCardFace, theme: str, display_name: str | None = None, *, allow_bracketed_type: bool = False,
+    overframe_title_band: bool = False, overframe_row_percent: int = 12,
+) -> str:
+    type_format = (
+        f"If the requested edit calls for a bracketed type label, print exactly {_bracketed_type(face.type_line)} "
+        "as the first line of the rules panel. If the attached card already has this exact label, keep it unless "
+        "the edit requests a different format. Print only one type label. "
+        if allow_bracketed_type and not overframe_title_band else ""
+    )
+    type_label = _bracketed_type(face.type_line) if overframe_title_band else face.type_line
     theme_text = f"Art direction: {theme}\n" if theme else ""
     subtitle = (f"Canonical subtitle: {face.name}\n" if display_name else "")
-    title_rule = ("Set the canonical subtitle in smaller, translucent lettering directly below the alternate title. "
+    title_rule = ("The alternate title can use two lines at a readable size. Put the smaller canonical subtitle directly beneath the complete alternate title in solid high-contrast lettering. "
                   if display_name else "")
+    cost_layout = "Render the mana cost once to the right of the title or subtitle, using standard mana glyphs. "
+    if overframe_title_band:
+        cost_layout = (
+            "Overframe title band layout. Keep the existing artwork and embossed title band fixed. If the "
+            "source already spells the requested title exactly, retain the printed glyphs and their cap height. "
+            "Keep the band fixed when asked to shift the separate subtitle and mana row. Set the entire "
+            "display title across that band in one optically spaced line when it fits. Use the source's tall gold "
+            "Roman small caps in the style of Matrix Regular Small Caps, with a fine ink edge and minimal shadow. "
+            "Give the title the band's full usable width. Put the canonical subtitle on the left of a separate "
+            "row below the title, outside the title band. Put the exact standard mana glyphs on the right of that "
+            "lower row, replacing the former level-star symbols if present. Center the lower row about "
+            f"{overframe_row_percent} percent down the card, allowing clearance from the embossed band. Print "
+            "the mana cost only once. Print the subtitle directly on the existing artwork, with a thin "
+            "glyph edge if needed for contrast. Keep the original backing and artwork visible behind the "
+            "subtitle, with no added opaque plaque, label, strip, or color patch. Keep all ink and icons "
+            "above the existing artwork. Keep the source's "
+            "rules panel and any translucent wing detail beneath the rules ink. Set the bracketed type label "
+            f"exactly as {_bracketed_type(face.type_line)} in compact ITC Stone Serif Semibold-style small caps. "
+            "Use an upright Matrix Book-style serif for the complete rules, with close leading, a fine separator "
+            "above any stats, and a compact right-aligned stat line. "
+        )
     return (
-        "Draw one complete 5:7 portrait fantasy card with a distinct frame, illustration, nameplate, rules box "
-        "and applicable stat badge. Keep the whole frame visible. Use the fields below exactly and in reading "
-        "order. Render the mana cost at the right of the title; use standard mana glyphs. "
-        + title_rule + "Preserve every word and punctuation mark. Use the inline mana and action glyphs indicated "
+        "Draw one complete 5:7 portrait fantasy card with a distinct frame, illustration, readable title and rules box "
+        "and unobstructed room for stats. Keep the full card visible, including the outer trim. Use the fields below exactly and in reading "
+        "order. " + cost_layout + title_rule + type_format + "Preserve every word and punctuation mark. Use the inline mana and action glyphs indicated "
         "in braces. Omit any optional line with an empty value. Do not add branding, a footer, or other text.\n"
         + theme_text + f"Title: {display_name or face.name}\nMana cost: {face.mana_cost}\n" + subtitle
-        + f"Type: {face.type_line}\nRules text: {face.rules}\nPrinted stats: {_stats(face)}"
+        + f"Type: {type_label}\nRules text: {face.rules}\nPrinted stats: {_stats(face)}"
     )
 
 
@@ -241,18 +318,70 @@ def windows_portrait_reader() -> PortraitReader | None:
     exe = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     if not exe.is_file():
         return None
-    slots = BoundedSemaphore(2)
     command = base64.b64encode(_WINDOWS_OCR.encode("utf-16-le")).decode("ascii")
+    return _WindowsPortraitReader(exe, command)
 
-    def read(png: bytes) -> PortraitReading:
-        if not slots.acquire(blocking=False):
+
+class _WindowsPortraitReader:
+    def __init__(self, exe: Path, command: str) -> None:
+        self.exe = exe
+        self.command = command
+        self.slots = BoundedSemaphore(2)
+
+    def __call__(self, png: bytes) -> PortraitReading:
+        return self._read(png)
+
+    def _read(self, png: bytes, region: tuple[float, float, float, float, bool | str] | None = None) -> PortraitReading:
+        if not self.slots.acquire(blocking=False):
             raise PortraitVerificationUnavailable("The local text check is busy. Try again.")
         try:
-            return _run_windows_ocr(exe, command, png)
+            if region is None:
+                return _run_windows_ocr(self.exe, self.command, png)
+            return _run_windows_ocr(self.exe, self.command, png, region)
         finally:
-            slots.release()
+            self.slots.release()
 
-    return read
+    def read_overart(self, png: bytes, whole: PortraitReading, face: PrintedCardFace, title: str | None,
+                     rows: tuple[float, float], subtitle: tuple[float, float] | None,
+                     title_columns: tuple[float, float] | None = None, rules_top: float | None = None) -> bool:
+        expected_title = _prose(title or face.name).casefold()
+        title_top, type_top = (value / 100 for value in rows)
+        width, pixels = whole.dimensions
+        anchors = list(zip(whole.lines, whole.line_y, strict=True))
+        header = [(line, y, x) for (line, y), x in zip(anchors, whole.line_x, strict=True)
+                  if (title_top + .039) * pixels <= y < (type_top - .008) * pixels]
+        middle = [line for line, _, _ in header]
+        canonical = _prose(face.name).casefold()
+        if title and not any(_prose(line).casefold().startswith(canonical) for line in middle):
+            if subtitle is None:
+                return False
+            left, center = (value / 100 for value in subtitle)
+            scanned = self._read(png, (left - .007, center - .013, .31, .024, False))
+            if _prose(" ".join(scanned.lines)).casefold() != canonical:
+                scanned = self._read(png, (left - .00575, center - .013, .2912, .0232, "ivory"))
+            recovered = " ".join(scanned.lines)
+            if (scanned.png_sha256 != whole.png_sha256 or scanned.dimensions != whole.dimensions
+                    or _prose(recovered).casefold() != canonical):
+                return False
+            middle = [recovered, *(line for line, y, x in header
+                                   if abs(y / pixels - center) > .017 or x / width >= left + .303)]
+        left, right = (value / 100 for value in title_columns) if title_columns else (.055, .865)
+        x = max(0, left - .009)
+        title_scan = self._read(png, (x, title_top - .008, min(1, right + .009) - x, .053, True))
+        if (title_scan.png_sha256 != whole.png_sha256 or title_scan.dimensions != whole.dimensions
+                or _prose(" ".join(title_scan.lines)).casefold() != expected_title):
+            return False
+        body_start = (rules_top / 100 - .0025) if rules_top is not None else type_top + .026
+        type_label = next((line for line, y in anchors if (type_top - .008) * pixels <= y < body_start * pixels
+                           and _matches_type(line, face, True)), None)
+        if type_label is None:
+            type_scan = self._read(png, (.054, type_top - .01, .915, .056, False))
+            if type_scan.png_sha256 != whole.png_sha256 or type_scan.dimensions != whole.dimensions or not type_scan.lines:
+                return False
+            type_label = type_scan.lines[0]
+        body = [line for line, y in anchors if y >= body_start * pixels]
+        return _transcript_matches((" ".join(title_scan.lines), *middle, type_label, *body),
+                                   face, title, review_isolated_mana=True)
 
 
 def _read_bounded_ocr_output(arguments: list[str], environment: dict[str, str], directory: Path) -> bytes:
@@ -299,7 +428,8 @@ def _read_bounded_ocr_output(arguments: list[str], environment: dict[str, str], 
         return bytes(output[:size])
 
 
-def _run_windows_ocr(exe: Path, command: str, png: bytes) -> PortraitReading:
+def _run_windows_ocr(exe: Path, command: str, png: bytes,
+                     region: tuple[float, float, float, float, bool | str] | None = None) -> PortraitReading:
     try:
         with TemporaryDirectory(prefix="quorune-portrait-") as scratch:
             image = Path(scratch) / "portrait.png"
@@ -309,6 +439,8 @@ def _run_windows_ocr(exe: Path, command: str, png: bytes) -> PortraitReading:
                 key: os.environ[key] for key in ("SystemRoot", "SystemDrive", "TEMP", "TMP") if key in os.environ
             }
             environment["QUORUNE_OCR_IMAGE"] = str(image)
+            if region is not None:
+                environment["QUORUNE_OCR_REGION"] = json.dumps(region)
             output = _read_bounded_ocr_output(
                 [str(exe), "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", command],
                 environment, image.parent,
@@ -316,7 +448,8 @@ def _run_windows_ocr(exe: Path, command: str, png: bytes) -> PortraitReading:
         data = json.loads(output)
         lines = sorted(data["lines"], key=lambda line: (line["y"], line["x"]))
         return PortraitReading(data["png_sha256"], (data["width"], data["height"]),
-                               tuple(line["text"] for line in lines))
+                               tuple(line["text"] for line in lines), tuple(line["y"] for line in lines),
+                               tuple(line["x"] for line in lines))
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
         raise PortraitVerificationUnavailable("The local text check is unavailable. Try again.") from exc
 
@@ -339,7 +472,63 @@ function Wait-Result ($Operation, [type] $Type) {
     $task = $asTask.MakeGenericMethod($Type).Invoke($null, @($Operation))
     $task.GetAwaiter().GetResult()
 }
-$file = Wait-Result ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:QUORUNE_OCR_IMAGE)) ([Windows.Storage.StorageFile])
+$inputPath = $env:QUORUNE_OCR_IMAGE
+$original = $null
+if ($env:QUORUNE_OCR_REGION) {
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+
+public static class OverartTextRegion {
+    public static void Save(string source, string output, double[] zone, string mode) {
+        using (var image = new Bitmap(source)) {
+            int x = Math.Max(0, (int)(image.Width * zone[0]));
+            int y = Math.Max(0, (int)(image.Height * zone[1]));
+            int w = Math.Min(image.Width - x, (int)(image.Width * zone[2]));
+            int h = Math.Min(image.Height - y, (int)(image.Height * zone[3]));
+            using (var crop = image.Clone(new Rectangle(x, y, w, h), PixelFormat.Format24bppRgb)) {
+                bool gold = mode == "gold", ivory = mode == "ivory";
+                if (gold || ivory) {
+                    for (int iy = 0; iy < h; iy++) {
+                        for (int ix = 0; ix < w; ix++) {
+                            Color pixel = crop.GetPixel(ix, iy);
+                            int yellow = pixel.G - pixel.B;
+                            bool ink = gold ? pixel.R >= 135 && pixel.G >= 112 && yellow >= 40 &&
+                                pixel.R - pixel.G <= yellow * .68
+                                : Math.Abs(pixel.R - 255) + Math.Abs(pixel.G - 242) + Math.Abs(pixel.B - 203) <= 46;
+                            crop.SetPixel(ix, iy, ink ? Color.Black : Color.White);
+                        }
+                    }
+                }
+                int targetW = Math.Min(1950, (int)(w * (ivory ? 2 : gold ? 1.8 : 1.3)));
+                int targetH = Math.Min(750, (int)(h * (ivory ? 2 : 1.5)));
+                int pad = ivory ? 20 : 12;
+                using (var tile = new Bitmap(targetW + 2 * pad, targetH + 2 * pad, PixelFormat.Format24bppRgb)) {
+                    using (var draw = Graphics.FromImage(tile)) {
+                        draw.Clear(Color.White);
+                        draw.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        draw.DrawImage(crop, new Rectangle(pad, pad, targetW, targetH));
+                    }
+                    tile.Save(output, ImageFormat.Png);
+                }
+            }
+        }
+    }
+}
+'@
+    $zone = $env:QUORUNE_OCR_REGION | ConvertFrom-Json
+    $original = [System.Drawing.Bitmap]::new($inputPath)
+    $originalWidth = $original.Width
+    $originalHeight = $original.Height
+    $original.Dispose()
+    $inputPath = Join-Path (Split-Path $inputPath) 'lettering-region.png'
+    $mode = if ($zone[4] -is [string]) { $zone[4] } elseif ($zone[4]) { 'gold' } else { 'raw' }
+    [OverartTextRegion]::Save($env:QUORUNE_OCR_IMAGE, $inputPath, [double[]] @($zone[0],$zone[1],$zone[2],$zone[3]), $mode)
+}
+$file = Wait-Result ([Windows.Storage.StorageFile]::GetFileFromPathAsync($inputPath)) ([Windows.Storage.StorageFile])
 $stream = Wait-Result ($file.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
 try {
     $decoder = Wait-Result ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
@@ -358,7 +547,9 @@ try {
             }
         }
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
-        [ordered]@{width=$decoder.PixelWidth;height=$decoder.PixelHeight;lines=@($lines);engine='Windows.Media.Ocr en-US';png_sha256=(Get-FileHash -LiteralPath $env:QUORUNE_OCR_IMAGE -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json -Depth 4
+        $width = if ($env:QUORUNE_OCR_REGION) { $originalWidth } else { $decoder.PixelWidth }
+        $height = if ($env:QUORUNE_OCR_REGION) { $originalHeight } else { $decoder.PixelHeight }
+        [ordered]@{width=$width;height=$height;lines=@($lines);engine='Windows.Media.Ocr en-US';png_sha256=(Get-FileHash -LiteralPath $env:QUORUNE_OCR_IMAGE -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json -Depth 4
     }
     finally { $bitmap.Dispose() }
 }

@@ -266,6 +266,19 @@ normal request authorization. Generation sends the theme and original art
 direction based on the printed card name, type, and role to the configured
 provider. Codex generation also checks the caller's live artwork permission.
 
+The owner can set `overart_source` to `printing` or `cropped` when importing
+the source illustration. Feedback with `layout: yugioh_overart_blank` uses
+the exact authorized image hash and the matching source format. Use
+`overart_source: blank` when refining a blank. The workspace identifies these
+assets with `overart_source` or `overart_blank`. The source and blank remain
+draft candidates. Set `overart_bleed: true` to request a 10% larger artwork
+canvas while refining an existing blank. Import the trimmed image as a
+complete card with `lettered_from` set to the matching blank candidate.
+Optional `lettering_rows` records the drawn title bounds and the positions of
+the subtitle and type for focused OCR of the submitted raster. The text
+reader checks the printed fields. An isolated numeric mana cost
+that the reader omits still requires exact glyph confirmation before approval.
+
 The owner can post to `/candidates/adjustment` with a current saved deck digest,
 an exact face, a candidate or artwork revision, and the source image hash.
 An optional crop supplies whole percentages for horizontal and vertical
