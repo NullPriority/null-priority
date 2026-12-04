@@ -6,15 +6,36 @@ from dataclasses import dataclass, field
 import logging
 import time
 import traceback
-from typing import Any, Callable, Literal, Mapping, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Protocol
 
 from .characteristic_read_frames import characteristic_read_frame
-from .match_artwork_subject import MatchArtworkSubject, visible_match_artwork_subject
+from .decision_bookmark_boundary import DecisionBookmarkBoundary, DecisionBookmarkRequest, capture_decision_bookmark
+from .game_response_time import GameResponseTime, GameResponseWindowClock, ReceivedResponse, ResponseTimeOrigin
+from .loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
+from .loop_shortcut import (
+    LoopIntervention, LoopShortcut, _BlinkCycle, _BounceCycle, _CombatCycle, _CounterTokenCycle, _DrawCycle, _ExtraTurnCopyCycle, _KnownTopTurnCycle, _LifeCycle, _LinkedSpellCycle, _ManaCycle, _MillCycle, _RechargeCycle,
+    _DeferredDamageCycle, _Proposal, _TokenCycle, _TokenSpellCopyCycle,
+)
+from .match_artwork_subject import (
+    MatchArtworkSubject, projected_token_art_keys, public_token_art_keys, visible_match_artwork_subject,
+)
+from .match_hand_display import HandDisplayCard, match_hand_display
 from .service import CommandEnvelope, CommandReceipt, GameService
 from .turn_priority_model import PriorityWindowHolds
 
 
+if TYPE_CHECKING:
+    from .session import CommanderSession
+
 LOG = logging.getLogger(__name__)
+
+
+class PreparedLoopSource(Protocol):
+    def preferred_targets(self, session: CommanderSession, view: Mapping[str, Any]) -> tuple[str, ...]: ...
+
+    def forecast_for(
+        self, session: CommanderSession, proposal: _Proposal, holds: Mapping[str, PriorityWindowHolds],
+    ) -> NativeLoopForecast | None: ...
 
 
 class GameActorClosed(RuntimeError):
@@ -29,24 +50,46 @@ class GameLifecycleConflict(ValueError):
     """Raised when an administrative lifecycle transition is not allowed."""
 
 GamePauseKind = Literal["administrative_stop", "codex_call_budget"]
+_CODEX_PILOT_PAUSE_KIND = "codex_pilot"
+BROWSER_RESUMABLE_PAUSE_KINDS = frozenset({
+    "administrative_stop", "codex_call_budget", _CODEX_PILOT_PAUSE_KIND,
+})
 
 
 class GamePersistence(Protocol):
     def save(self, service: GameService) -> Mapping[str, float] | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class GameTurnBoundary:
+    game_id: str
+    state_revision: int
+    turn_sequence: int
+    active_player: str | None
+    status: str
+    committed: bool
+
+
 @dataclass(slots=True)
 class _ActorMessage:
     kind: Literal[
         "observe",
+        "pilot_decision_is_current",
+        "spectator_delay_capture",
         "public_events",
         "artwork_subject",
+        "hand_display",
+        "loop_shortcut",
+        "cache_loop_forecast",
+        "execute_loop_shortcut",
+        "decision_bookmark",
         "drop_cursor",
         "command",
         "poll",
         "inspect",
         "pause",
         "resume",
+        "abort",
         "stop",
     ]
     future: asyncio.Future[Any]
@@ -54,14 +97,27 @@ class _ActorMessage:
     full: bool = False
     cursor_key: str | None = None
     include_lifecycle: bool = False
+    include_token_art: bool = False
     envelope: CommandEnvelope | None = None
     reason: str | None = None
     pause_kind: GamePauseKind = "administrative_stop"
+    codex_pause_boundary: tuple[str, int, str | None] | None = None
+    pilot_decision_boundary: tuple[int, str, str, str] | None = None
     after_event: int = 0
     limit: int = 100
+    newest: bool = False
+    before: int | None = None
     artwork_ref: str = ""
     artwork_face: int = 0
+    display_seat: str = ""
+    loop_response: Mapping[str, Any] | None = None
+    loop_intervention: LoopIntervention | None = None
+    loop_forecast: NativeLoopForecast | None = None
+    bookmark_request: DecisionBookmarkRequest | None = None
     enqueued_at: float = field(default_factory=time.perf_counter)
+    response_received_ns: int | None = None
+    response_guest_id: str | None = None
+    admit: Callable[[], object] | None = None
 
 
 class GameActor:
@@ -74,7 +130,12 @@ class GameActor:
         persistence: GamePersistence | None = None,
         queue_limit: int = 256,
         publish_command_change: Callable[[str], None] | None = None,
+        publish_turn_boundary: Callable[[GameTurnBoundary], None] | None = None,
         priority_window_holds: Mapping[str, PriorityWindowHolds] | None = None,
+        record_response_time: Callable[[str, GameResponseTime], None] | None = None,
+        response_time_recovered: bool = False,
+        response_time_clock: Callable[[], int] = time.perf_counter_ns,
+        prepared_loop_source: PreparedLoopSource | None = None,
     ) -> None:
         if queue_limit < 1:
             raise ValueError("queue_limit must be positive")
@@ -82,6 +143,13 @@ class GameActor:
         self.game_id = service.session.state.game_id
         self.persistence = persistence
         self._publish_command_change = publish_command_change
+        self._publish_turn_boundary = publish_turn_boundary
+        self._record_response_time = record_response_time
+        self._response_time_recovered = response_time_recovered
+        self._response_windows = (
+            GameResponseWindowClock(response_time_clock)
+            if record_response_time is not None and persistence is not None else None
+        )
         self._priority_window_holds = dict(priority_window_holds or {})
         self._mailbox: asyncio.Queue[_ActorMessage] = asyncio.Queue(
             maxsize=queue_limit
@@ -99,6 +167,14 @@ class GameActor:
         self._last_derived_review_seconds: float | None = None
         self._last_command_by_principal: dict[str, dict[str, str | float | int | bool]] = {}
         self._observation_epoch = object()
+        self._loop_shortcut = LoopShortcut()
+        self._loop_forecast: NativeLoopForecast | None = None
+        self._prepared_loop_source = prepared_loop_source
+        self._terminal_review_task: asyncio.Task[None] | None = None
+        self._loop_hold_seats: set[str] = set()
+        self._last_loop_result: dict[str, Any] | None = None
+        self._token_art_epoch: object | None = None
+        self._token_art: dict[str, str] = {}
 
     @property
     def queue_depth(self) -> int:
@@ -110,7 +186,11 @@ class GameActor:
 
     @property
     def priority_window_holds(self) -> dict[str, PriorityWindowHolds]:
-        return self._priority_window_holds.copy()
+        effective = self._priority_window_holds.copy()
+        for seat in self._loop_hold_seats:
+            preference = effective.get(seat)
+            effective[seat] = PriorityWindowHolds(preference.steps if preference else (), True)
+        return effective
 
     def set_priority_window_holds(self, seat: str, holds: PriorityWindowHolds) -> None:
         if holds.steps or holds.preserve_empty:
@@ -129,6 +209,8 @@ class GameActor:
             self._worker = asyncio.create_task(
                 self._run(), name=f"game-actor:{self.game_id}"
             )
+            self._notify_turn_boundary(committed=False)
+            self._refresh_response_windows("recovered" if self._response_time_recovered else "decision")
 
     async def _request(self, message: _ActorMessage) -> Any:
         async with self._admission_lock:
@@ -143,6 +225,7 @@ class GameActor:
         full: bool = False,
         cursor_key: str | None = None,
         include_lifecycle: bool = False,
+        include_token_art: bool = False,
     ) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -153,8 +236,33 @@ class GameActor:
                 full=full,
                 cursor_key=cursor_key,
                 include_lifecycle=include_lifecycle,
+                include_token_art=include_token_art,
             )
         )
+
+    async def pilot_decision_is_current(
+        self, principal: str, *, revision: int, decision_id: str, kind: str, capability: str,
+    ) -> bool:
+        """Check an already projected pilot decision without projecting its state again."""
+        loop = asyncio.get_running_loop()
+        return await self._request(_ActorMessage(
+            kind="pilot_decision_is_current", future=loop.create_future(), principal=principal,
+            pilot_decision_boundary=(revision, decision_id, kind, capability),
+        ))
+
+    def _pilot_decision_is_current(self, message: _ActorMessage) -> bool:
+        boundary, principal = message.pilot_decision_boundary, message.principal
+        if boundary is None or principal is None or not principal.startswith("pilot:"):
+            return False
+        revision, decision_id, kind, token = boundary
+        state = self.service.session.state
+        decision = state.pending_decision
+        if (self._game_status() != "active" or state.revision != revision or decision is None
+                or decision.decision_id != decision_id or decision.kind != kind):
+            return False
+        capability = self.service.session.engine.permissions.capability_for(principal)
+        return (capability is not None and capability.token == token
+                and capability.actor == principal.removeprefix("pilot:"))
 
     async def drop_projection_cursor(self, cursor_key: str) -> None:
         loop = asyncio.get_running_loop()
@@ -166,6 +274,13 @@ class GameActor:
             )
         )
 
+    async def capture_delayed_spectator(self) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+        return await self._request(_ActorMessage(
+            kind="spectator_delay_capture", future=loop.create_future(), principal="spectator",
+            cursor_key="network:delayed-spectator-capture", full=True, include_lifecycle=True, include_token_art=True,
+        ))
+
     async def artwork_subject(self, reference: str, face: int) -> MatchArtworkSubject | None:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -173,11 +288,25 @@ class GameActor:
                           artwork_ref=reference, artwork_face=face)
         )
 
+    async def hand_display(self, seat: str) -> tuple[HandDisplayCard, ...] | None:
+        loop = asyncio.get_running_loop()
+        return await self._request(
+            _ActorMessage(kind="hand_display", future=loop.create_future(), display_seat=seat)
+        )
+
+    async def decision_bookmark(self, request: DecisionBookmarkRequest) -> DecisionBookmarkBoundary:
+        loop = asyncio.get_running_loop()
+        return await self._request(
+            _ActorMessage(kind="decision_bookmark", future=loop.create_future(), bookmark_request=request)
+        )
+
     async def public_events(
         self,
         *,
         after: int = 0,
         limit: int = 100,
+        newest: bool = False,
+        before: int | None = None,
     ) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -187,11 +316,14 @@ class GameActor:
                 principal="spectator",
                 after_event=after,
                 limit=limit,
+                newest=newest,
+                before=before,
             )
         )
 
     async def command(
-        self, principal: str, envelope: CommandEnvelope
+        self, principal: str, envelope: CommandEnvelope, *, response_guest_id: str | None = None,
+        admit: Callable[[], object] | None = None,
     ) -> CommandReceipt:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -200,8 +332,240 @@ class GameActor:
                 future=loop.create_future(),
                 principal=principal,
                 envelope=envelope,
+                response_received_ns=(
+                    self._response_windows.now()
+                    if response_guest_id is not None and self._response_windows is not None else None
+                ),
+                response_guest_id=response_guest_id,
+                admit=admit,
             )
         )
+
+    @property
+    def loop_version(self) -> int:
+        return self._loop_shortcut.version
+
+    async def loop_shortcut(
+        self, principal: str, response: Mapping[str, Any] | None = None,
+        *, intervention: LoopIntervention | None = None, admit: Callable[[], object] | None = None,
+    ) -> dict[str, Any] | None:
+        loop = asyncio.get_running_loop()
+        return await self._request(_ActorMessage(
+            kind="loop_shortcut", future=loop.create_future(), principal=principal, loop_response=response,
+            loop_intervention=intervention, admit=admit,
+        ))
+
+    async def cache_loop_forecast(self, forecast: NativeLoopForecast) -> bool:
+        """Retain a trusted prepared execution. No transport can call this method."""
+        loop = asyncio.get_running_loop()
+        return await self._request(_ActorMessage(
+            kind="cache_loop_forecast", future=loop.create_future(), loop_forecast=forecast,
+        ))
+
+    def _cache_loop_forecast(self, forecast: NativeLoopForecast) -> bool:
+        session = self.service.session
+        self._loop_shortcut.refresh(session)
+        proposal = self._loop_shortcut.proposal
+        if (proposal is None or proposal.stage != "consent"
+                or NativeForecastBoundary.capture(session, proposal) != forecast.boundary):
+            return False
+        self._loop_forecast = forecast
+        return True
+
+    async def fail_loop_ballot(
+        self, principal: str, proposal_id: str, *, admit: Callable[[], object] | None = None,
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        await self._request(_ActorMessage(
+            kind="loop_shortcut", future=loop.create_future(), principal=principal, reason=proposal_id, admit=admit,
+        ))
+
+    def _notify_loop_shortcut(self) -> None:
+        if self._publish_command_change is not None:
+            self._publish_command_change(self.game_id)
+
+    async def _execute_loop_shortcut(self, proposal_id: str) -> None:
+        loop = asyncio.get_running_loop()
+        try:
+            await self._request(_ActorMessage(
+                kind="execute_loop_shortcut", future=loop.create_future(), reason=proposal_id,
+            ))
+        except (GameActorClosed, GameActorUnavailable):
+            return
+
+    def _remember_loop_result(
+        self, proposal: _Proposal, starting_life: Mapping[str, int] | None = None, token_refs: tuple[str, ...] = (),
+        *, starting_mill_zones: tuple[int, int] | None = None, event_start: int = 0,
+    ) -> None:
+        self._last_loop_result = {
+            "id": proposal.id, "selected": proposal.repeat_count,
+            "completed": proposal.completed_repeats, "reason": proposal.reason,
+        }
+        if starting_life is not None and proposal.completed_repeats and proposal.segments:
+            remaining = proposal.completed_repeats
+            segments = []
+            for part in proposal.segments:
+                if not remaining:
+                    break
+                repeats = min(part.repeats, remaining)
+                segments.append({"seat": part.target, "starting_life": starting_life[part.target], "repeats": repeats})
+                remaining -= repeats
+            self._last_loop_result["playback"] = segments
+        if isinstance(proposal.pattern, _TokenCycle) and proposal.pattern.outcome is not None:
+            per_repeat = len(proposal.pattern.outcome.names)
+            expected = per_repeat * proposal.completed_repeats
+            if expected and len(token_refs) >= expected:
+                self._last_loop_result["token_playback"] = {"per_repeat": per_repeat, "refs": token_refs}
+        if isinstance(proposal.pattern, _TokenSpellCopyCycle) and proposal.completed_repeats:
+            if len(token_refs) >= proposal.completed_repeats:
+                self._last_loop_result["token_playback"] = {"per_repeat": 1, "refs": token_refs}
+        if isinstance(proposal.pattern, _CounterTokenCycle) and proposal.pattern.outcome is not None:
+            count = proposal.completed_repeats
+            card = self.service.session.state.cards.get(proposal.pattern.object_id)
+            if count and len(token_refs) >= count and card is not None:
+                self._last_loop_result["token_playback"] = {"per_repeat": 1, "refs": token_refs}
+                self._last_loop_result["counter_playback"] = {
+                    "target": card.printed_name, "counter": proposal.pattern.outcome.counter,
+                }
+        if (isinstance(proposal.pattern, (_LifeCycle, _CombatCycle, _MillCycle, _RechargeCycle)) and proposal.pattern.outcome is not None
+                and starting_life is not None and proposal.completed_repeats):
+            pattern = proposal.pattern
+            target = pattern.target if isinstance(pattern, _LifeCycle) else pattern.outcome.target
+            loss = pattern.outcome.damage if isinstance(pattern, (_CombatCycle, _RechargeCycle)) else pattern.outcome.loss
+            self._last_loop_result["life_playback"] = [
+                {"seat": target, "starting_life": starting_life[target], "delta": -loss},
+                {"seat": pattern.proposer, "starting_life": starting_life[pattern.proposer], "delta": pattern.outcome.gain},
+            ]
+        if isinstance(proposal.pattern, _DeferredDamageCycle) and starting_life is not None and proposal.completed_repeats:
+            pattern = proposal.pattern
+            assert pattern.outcome is not None
+            if pattern.outcome.amount:
+                self._last_loop_result["life_playback"] = [
+                    {"seat": pattern.target, "starting_life": starting_life[pattern.target], "delta": -pattern.outcome.amount},
+                ]
+        if isinstance(proposal.pattern, _DrawCycle) and starting_life is not None and proposal.completed_repeats:
+            outcome = proposal.pattern.outcome
+            self._last_loop_result["life_playback"] = [
+                {"seat": outcome.target, "starting_life": starting_life[outcome.target], "delta": -outcome.damage},
+            ]
+        if (isinstance(proposal.pattern, (_BlinkCycle, _TokenCycle)) and proposal.pattern.ping is not None
+                and starting_life is not None and proposal.completed_repeats):
+            self._last_loop_result["life_playback"] = [
+                {"seat": seat, "starting_life": starting_life[seat], "delta": -proposal.pattern.ping.amount}
+                for seat in proposal.pattern.ping.opponents
+            ]
+        if isinstance(proposal.pattern, _KnownTopTurnCycle) and proposal.completed_repeats:
+            self._last_loop_result["turn_playback"] = {"seat": proposal.pattern.proposer, "per_repeat": 1, "advances": True}
+        if isinstance(proposal.pattern, _ExtraTurnCopyCycle) and proposal.completed_repeats:
+            self._last_loop_result["turn_playback"] = {"seat": proposal.pattern.outcome.target, "per_repeat": 1}
+        if isinstance(proposal.pattern, (_ManaCycle, _BlinkCycle, _LinkedSpellCycle, _BounceCycle)) and proposal.completed_repeats:
+            self._last_loop_result["mana_playback"] = {
+                "seat": proposal.pattern.proposer,
+                "gain": dict(proposal.pattern.gain),
+            }
+        if isinstance(proposal.pattern, _MillCycle) and starting_mill_zones is not None and proposal.completed_repeats:
+            outcome = proposal.pattern.outcome
+            starting_library, starting_graveyard = starting_mill_zones
+            refs = [ref for event in self.service.session.state.events[event_start:]
+                    if event.code == "card.mill" and event.actor == proposal.pattern.proposer
+                    and event.details.get("player") == outcome.target and "spectator" in event.visibility
+                    for ref in event.details.get("objects", [])]
+            if len(refs) >= proposal.completed_repeats * outcome.count and len(set(refs)) == len(refs):
+                self._last_loop_result["mill_playback"] = {
+                    "seat": outcome.target, "per_repeat": outcome.count, "starting_library": starting_library,
+                    "starting_graveyard": starting_graveyard, "refs": refs,
+                }
+
+    async def _handle_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | None:
+        session = self.service.session
+        shortcut = self._loop_shortcut
+        if message.kind == "execute_loop_shortcut":
+            shortcut.refresh(session)
+            proposal = shortcut.proposal
+            if proposal is None or proposal.id != message.reason or proposal.stage != "executing":
+                return None
+            self._observation_epoch = object()
+            starting_revision = session.state.revision
+            event_start = len(session.state.events)
+            starting_life = {part.target: session.state.players[part.target].life for part in proposal.segments}
+            starting_mill_zones = None
+            if isinstance(proposal.pattern, (_LifeCycle, _DeferredDamageCycle)):
+                starting_life = {seat: session.state.players[seat].life
+                                 for seat in (proposal.pattern.proposer, proposal.pattern.target)}
+            elif isinstance(proposal.pattern, (_CombatCycle, _MillCycle, _RechargeCycle, _DrawCycle)) and proposal.pattern.outcome is not None:
+                starting_life = {seat: session.state.players[seat].life
+                                 for seat in (proposal.pattern.proposer, proposal.pattern.outcome.target)}
+            if isinstance(proposal.pattern, (_BlinkCycle, _TokenCycle)) and proposal.pattern.ping is not None:
+                starting_life = {seat: session.state.players[seat].life for seat in proposal.pattern.ping.opponents}
+            if isinstance(proposal.pattern, _MillCycle):
+                zones = session.state.players[proposal.pattern.outcome.target].zones
+                starting_mill_zones = len(zones["library"]), len(zones["graveyard"])
+            forecast, self._loop_forecast = self._loop_forecast, None
+            holds = self.priority_window_holds
+            if forecast is None and self._prepared_loop_source is not None:
+                try:
+                    forecast = await asyncio.to_thread(
+                        self._prepared_loop_source.forecast_for, session, proposal, holds,
+                    )
+                except (OSError, ValueError, KeyError):
+                    LOG.warning("The local prepared loop failed its exact-match validation.")
+                    proposal.reason = "The prepared ending could not be verified. No shortcut repeats ran."
+                    shortcut._finish(session, proposal, 0)
+                    self._remember_loop_result(proposal)
+                    self._notify_loop_shortcut()
+                    return None
+            await asyncio.to_thread(shortcut.execute_approved, session, proposal, holds, prepared=forecast)
+            self._loop_hold_seats.update(proposal.held)
+            deferred_review = False
+            if session.state.revision != starting_revision:
+                deferred_review = await self._persist(terminal_shortcut=session.state.game_over)
+                self._refresh_response_windows()
+            token_refs = ()
+            if isinstance(proposal.pattern, (_TokenCycle, _CounterTokenCycle, _TokenSpellCopyCycle)):
+                token_refs = tuple(ref for event in session.state.events[event_start:]
+                                   if event.code == "token.create" and event.actor == proposal.pattern.proposer
+                                   for ref in event.details.get("objects", []))
+            self._remember_loop_result(proposal, starting_life, token_refs,
+                                       starting_mill_zones=starting_mill_zones, event_start=event_start)
+            self._notify_loop_shortcut()
+            if deferred_review:
+                self._terminal_review_task = asyncio.create_task(self._publish_terminal_review())
+            return None
+        version = shortcut.version
+        if message.reason is not None:
+            proposal = shortcut.ballot_unavailable(session, str(message.principal), message.reason)
+            if proposal is not None:
+                self._loop_forecast = None
+                self._loop_hold_seats.update(proposal.held)
+                self._remember_loop_result(proposal)
+            value = None
+        elif (message.loop_response is not None and set(message.loop_response) == {"release_hold"}
+                and message.loop_response["release_hold"] is True):
+            principal = str(message.principal)
+            seat = principal.removeprefix("pilot:")
+            if principal.startswith("pilot:") and seat in self._loop_hold_seats:
+                self._loop_hold_seats.remove(seat)
+                shortcut.version += 1
+            value = await asyncio.to_thread(shortcut.view, session, message.principal)
+        elif message.loop_response is not None:
+            proposal = await asyncio.to_thread(
+                shortcut.respond, session, str(message.principal), message.loop_response,
+                intervention=message.loop_intervention, holds=self.priority_window_holds,
+            )
+            if proposal is None:
+                self._loop_forecast = None
+            elif proposal.stage == "executing":
+                asyncio.create_task(self._execute_loop_shortcut(proposal.id))
+            value = proposal.public() if proposal is not None else None
+        else:
+            value = await asyncio.to_thread(shortcut.view, session, message.principal)
+            if value is not None and self._prepared_loop_source is not None:
+                preferred = self._prepared_loop_source.preferred_targets(session, value)
+                if preferred:
+                    value = {**value, "prepared_targets": list(preferred)}
+        if shortcut.version != version:
+            self._notify_loop_shortcut()
+        return value
 
     async def poll(self) -> list[str]:
         loop = asyncio.get_running_loop()
@@ -209,32 +573,45 @@ class GameActor:
             _ActorMessage(kind="poll", future=loop.create_future())
         )
 
+    def _game_status(self) -> str:
+        session = self.service.session
+        if session.state.game_over:
+            return "complete"
+        return "active" if session.record_status in {"created", "in_progress"} else session.record_status
+
+    def _notify_turn_boundary(self, *, committed: bool) -> None:
+        if self._publish_turn_boundary is None:
+            return
+        state = self.service.session.state
+        try:
+            self._publish_turn_boundary(GameTurnBoundary(
+                state.game_id, state.revision, state.turn_sequence, state.active_player, self._game_status(), committed,
+            ))
+        except Exception:
+            LOG.warning("The informational turn clock could not read a game boundary", exc_info=True)
+
     def _lifecycle_summary(self) -> dict[str, Any]:
         session = self.service.session
         state = session.state
         pause_reason = session.pause_reason or {}
-        status = (
-            "complete"
-            if state.game_over
-            else "active"
-            if session.record_status in {"created", "in_progress"}
-            else session.record_status
-        )
+        pause_kind = pause_reason.get("kind") or "paused"
+        if pause_kind == "administrative_stop" and pause_reason.get("source") == _CODEX_PILOT_PAUSE_KIND:
+            pause_kind = _CODEX_PILOT_PAUSE_KIND
         return {
             "game_id": state.game_id,
-            "status": status,
+            "status": self._game_status(),
             "state_revision": state.revision,
             "turn_sequence": state.turn_sequence,
             "active_player": state.active_player,
             "phase": state.phase,
             "step": state.step,
-            "pending_principals": session.pending_principals(),
+            "pending_principals": [] if session.record_status == "aborted" else session.pending_principals(),
             "game_over": state.game_over,
             "winner": state.winner,
             "draw": state.draw,
             "pause_reason": (
                 {
-                    "kind": str(pause_reason.get("kind") or "paused"),
+                    "kind": str(pause_kind),
                     "label": str(pause_reason.get("label") or "Game paused"),
                 }
                 if session.pause_reason is not None
@@ -244,6 +621,12 @@ class GameActor:
             "decisions": len(session.decisions),
             "events": len(state.events),
             "persistence": self.progress_snapshot()["persistence"],
+            "loop_version": self.loop_version,
+            "loop_pending": (
+                self._loop_shortcut.proposal is not None and self._loop_shortcut.proposal.stage != "finished"
+            ),
+            "loop_holds": sorted(self._loop_hold_seats),
+            "loop_result": self._last_loop_result,
         }
 
     def progress_snapshot(self, principal: str | None = None) -> dict[str, Any]:
@@ -269,14 +652,24 @@ class GameActor:
             },
         }
 
-    async def _persist(self) -> None:
+    async def _publish_terminal_review(self) -> None:
+        try:
+            await asyncio.to_thread(self.persistence.finish_shortcut_review, self.service)
+        except Exception as exc:
+            LOG.warning("Terminal shortcut review could not be written: %s", type(exc).__name__)
+
+    async def _persist(self, *, terminal_shortcut: bool = False) -> bool:
         if self.persistence is None:
-            return
+            return False
+        shortcut_writer = getattr(self.persistence, "save_shortcut_terminal", None)
+        review_writer = getattr(self.persistence, "finish_shortcut_review", None)
+        deferred = terminal_shortcut and callable(shortcut_writer) and callable(review_writer)
+        writer = shortcut_writer if deferred else self.persistence.save
         self._persistence_pending = True
         self._persistence_started_at = time.perf_counter()
         try:
             timing = await asyncio.to_thread(
-                self.persistence.save,
+                writer,
                 self.service,
             )
             elapsed = time.perf_counter() - self._persistence_started_at
@@ -294,6 +687,8 @@ class GameActor:
                     if derived is not None
                     else None
                 )
+            self._notify_turn_boundary(committed=True)
+            return deferred
         finally:
             if self._persistence_started_at is not None:
                 self._last_persistence_seconds = round(
@@ -309,7 +704,10 @@ class GameActor:
             _ActorMessage(kind="inspect", future=loop.create_future())
         )
 
-    async def pause(self, reason: str, *, kind: GamePauseKind = "administrative_stop") -> dict[str, Any]:
+    async def pause(
+        self, reason: str, *, kind: GamePauseKind = "administrative_stop",
+        admit: Callable[[], object] | None = None,
+    ) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         return await self._request(
             _ActorMessage(
@@ -317,35 +715,85 @@ class GameActor:
                 future=loop.create_future(),
                 reason=reason,
                 pause_kind=kind,
+                admit=admit,
             )
         )
 
-    async def resume(self) -> dict[str, Any]:
+    async def pause_codex(
+        self, reason: str, *, principal: str, revision: int, decision_id: str | None,
+    ) -> dict[str, Any]:
+        if not principal.startswith("pilot:"):
+            raise ValueError("Codex recovery requires a pilot principal")
         loop = asyncio.get_running_loop()
         return await self._request(
-            _ActorMessage(kind="resume", future=loop.create_future())
+            _ActorMessage(
+                kind="pause",
+                future=loop.create_future(),
+                reason=reason,
+                codex_pause_boundary=(principal, revision, decision_id),
+            )
         )
+
+    async def abort(self, reason: str, *, admit: Callable[[], object] | None = None) -> dict[str, Any]:
+        return await self._request(_ActorMessage(
+            kind="abort", future=asyncio.get_running_loop().create_future(), reason=reason, admit=admit,
+        ))
+
+    async def resume(self, *, admit: Callable[[], object] | None = None) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+        return await self._request(
+            _ActorMessage(kind="resume", future=loop.create_future(), admit=admit)
+        )
+
+    def _refresh_response_windows(self, origin: ResponseTimeOrigin = "decision") -> None:
+        if self._response_windows is not None:
+            try:
+                self._response_windows.refresh(
+                    self.service.session, active=self._game_status() == "active", origin=origin,
+                )
+            except Exception:
+                self._response_windows.clear()
+                LOG.warning("A private game response window could not be observed", exc_info=True)
+
+    def _finish_response_window(
+        self, received: ReceivedResponse | None, state_revision: int, guest_id: str | None,
+    ) -> None:
+        if (received is not None and guest_id is not None
+                and self._response_windows is not None and self._record_response_time is not None):
+            try:
+                sample = self._response_windows.accepted(self.service.session, received, state_revision)
+                if sample is not None:
+                    self._record_response_time(guest_id, sample)
+            except Exception:
+                LOG.warning("A private game response time could not be captured", exc_info=True)
+        self._refresh_response_windows()
 
     async def _handle_command(self, message: _ActorMessage) -> CommandReceipt:
         if message.envelope is None:
             raise RuntimeError("Command message is missing envelope")
         principal = str(message.principal)
+        received = None
+        if self._response_windows is not None and message.response_received_ns is not None:
+            received = self._response_windows.receive(
+                principal, message.envelope.decision_id, message.response_received_ns, len(self.service.session.commands),
+            )
+        current_decision = getattr(self.service.session.state, "pending_decision", None)
+        acted_priority = current_decision is not None and current_decision.kind == "priority"
+        holds = self.priority_window_holds
         started = time.perf_counter()
         result = await asyncio.to_thread(
             self.service.command,
             message.envelope,
             principal=principal,
             commit_idempotency=False,
-            **({"priority_window_holds": self.priority_window_holds} if self._priority_window_holds else {}),
+            **({"priority_window_holds": holds} if holds else {}),
         )
         executed = time.perf_counter()
         persistence_ms = 0.0
-        if (
-            result.ok
-            and result.state_changed
-            and not result.replayed
-            and self.persistence is not None
-        ):
+        accepted_update = result.ok and result.state_changed and not result.replayed
+        if accepted_update:
+            self._loop_forecast = None
+        if accepted_update and self.persistence is not None:
             await self._persist()
             persistence_ms = (time.perf_counter() - executed) * 1000
         if not result.replayed and result.code not in {"invalid_envelope", "idempotency_conflict"}:
@@ -363,12 +811,30 @@ class GameActor:
             "persistence_ms": round(persistence_ms, 2),
             "actor_ms": round((time.perf_counter() - started) * 1000, 2),
         }
-        if self._publish_command_change and result.ok and result.state_changed and not result.replayed:
-            self._publish_command_change(self.game_id)
+        if accepted_update:
+            if self._loop_hold_seats:
+                if acted_priority:
+                    self._loop_hold_seats.discard(principal.removeprefix("pilot:"))
+                self._loop_hold_seats.intersection_update(self.service.session.state.active_seats())
+            self._finish_response_window(received, result.state_revision, message.response_guest_id)
+            if self._publish_command_change:
+                self._publish_command_change(self.game_id)
         return result
 
-    async def _pause_match(self, reason: str | None, kind: GamePauseKind) -> dict[str, Any]:
+    async def _pause_match(
+        self, reason: str | None, kind: GamePauseKind, *,
+        codex_boundary: tuple[str, int, str | None] | None,
+    ) -> dict[str, Any]:
         session = self.service.session
+        if codex_boundary is not None:
+            principal, revision, decision_id = codex_boundary
+            decision = session.state.pending_decision
+            if (
+                session.state.revision != revision
+                or principal not in session.pending_principals()
+                or decision_id is not None and (decision is None or decision.decision_id != decision_id)
+            ):
+                return {**self._lifecycle_summary(), "changed": False}
         if session.state.game_over or session.record_status not in {"created", "in_progress", "paused"}:
             raise GameLifecycleConflict(
                 "A finished, aborted, or corrupt game cannot be stopped"
@@ -383,8 +849,11 @@ class GameActor:
             {
                 "kind": kind,
                 "label": str(reason or "Match stopped")[:500],
+                # Older readers can resume the existing administrative pause.
+                **({"source": _CODEX_PILOT_PAUSE_KIND} if codex_boundary is not None else {}),
             }
         )
+        self._refresh_response_windows()
         if self.persistence is not None:
             await self._persist()
         return {**self._lifecycle_summary(), "changed": True}
@@ -403,9 +872,30 @@ class GameActor:
             cursor_key=message.cursor_key,
             observation_epoch=self._observation_epoch,
         )
+        if self.service.session.record_status == "aborted":
+            packet["decision"] = None
         if message.include_lifecycle:
-            return {"packet": packet, "lifecycle": self._lifecycle_summary()}
+            capture = {"packet": packet, "lifecycle": self._lifecycle_summary()}
+            if message.include_token_art:
+                if self._token_art_epoch is not self._observation_epoch:
+                    self._token_art = public_token_art_keys(self.service.session)
+                    self._token_art_epoch = self._observation_epoch
+                cursor = self.service.session.cursors.get(message.cursor_key or principal)
+                if cursor is not None and cursor.snapshot is not None:
+                    capture["token_art"] = projected_token_art_keys(cursor.snapshot, self._token_art)
+            return capture
         return packet
+
+    def _capture_delayed_spectator(self, message: _ActorMessage) -> dict[str, Any]:
+        if message.cursor_key is None:
+            raise RuntimeError("Delayed spectator capture requires a fresh projection cursor")
+        self.service.drop_projection_cursor(message.cursor_key)
+        try:
+            capture = self._observe_message(message)
+            capture["history"] = self.service.event_page("spectator", newest=True, limit=200)["events"]
+            return capture
+        finally:
+            self.service.drop_projection_cursor(message.cursor_key)
 
     async def _run(self) -> None:
         with ExitStack() as observation_reads:
@@ -422,8 +912,9 @@ class GameActor:
                     reading = False
                 message = await self._mailbox.get()
             self._processing_kind = message.kind
+            admitted = False
             try:
-                if reading and message.kind != "observe":
+                if reading and message.kind not in {"observe", "pilot_decision_is_current"}:
                     observation_reads.close()
                     reading = False
                 if message.kind == "stop":
@@ -434,7 +925,11 @@ class GameActor:
                     raise GameActorUnavailable(
                         f"Game actor {self.game_id} requires recovery"
                     )
-                if message.kind in {"command", "poll", "pause", "resume"}:
+                # Transport revocation can occur while this operation waits for the writer.
+                if message.admit is not None:
+                    message.admit()
+                admitted = True
+                if message.kind in {"command", "poll", "pause", "resume", "abort"}:
                     self._observation_epoch = object()
                 if message.kind == "observe":
                     engine = getattr(self.service.session, "engine", None)
@@ -442,29 +937,58 @@ class GameActor:
                         observation_reads.enter_context(characteristic_read_frame(engine))
                         reading = True
                     result = self._observe_message(message)
+                elif message.kind == "pilot_decision_is_current":
+                    result = self._pilot_decision_is_current(message)
                 elif message.kind == "public_events":
                     result = self.service.event_page(
                         "spectator",
                         after=message.after_event,
                         limit=message.limit,
+                        **({"newest": True, "before": message.before} if message.newest else {}),
                     )
+                elif message.kind == "spectator_delay_capture":
+                    result = self._capture_delayed_spectator(message)
                 elif message.kind == "artwork_subject":
                     result = visible_match_artwork_subject(
                         self.service.session, message.artwork_ref, message.artwork_face,
                     )
+                elif message.kind == "hand_display":
+                    result = match_hand_display(self.service.session.state, message.display_seat)
+                elif message.kind == "decision_bookmark":
+                    if message.bookmark_request is None:
+                        raise RuntimeError("Decision bookmark message is missing its boundary")
+                    result = capture_decision_bookmark(self.service.session, message.bookmark_request)
                 elif message.kind == "drop_cursor":
                     if message.cursor_key is None:
                         raise RuntimeError("Projection cursor key is missing")
                     self.service.drop_projection_cursor(message.cursor_key)
                     result = None
+                elif message.kind == "cache_loop_forecast":
+                    if message.loop_forecast is None:
+                        raise ValueError("No native forecast was prepared.")
+                    result = self._cache_loop_forecast(message.loop_forecast)
+                elif message.kind in {"loop_shortcut", "execute_loop_shortcut"}:
+                    result = await self._handle_loop_shortcut(message)
                 elif message.kind == "command":
                     result = await self._handle_command(message)
                 elif message.kind == "poll":
                     result = self.service.poll()
+                    self._refresh_response_windows()
                 elif message.kind == "inspect":
                     result = self._lifecycle_summary()
                 elif message.kind == "pause":
-                    result = await self._pause_match(message.reason, message.pause_kind)
+                    result = await self._pause_match(
+                        message.reason, message.pause_kind, codex_boundary=message.codex_pause_boundary,
+                    )
+                elif message.kind == "abort":
+                    session = self.service.session
+                    if session.state.game_over or session.record_status not in {"created", "in_progress", "paused"}:
+                        raise GameLifecycleConflict("Only an active or paused match can be abandoned")
+                    session.abort(message.reason or "Match abandoned by a moderator")
+                    self._refresh_response_windows()
+                    if self.persistence is not None:
+                        await self._persist()
+                    result = {**self._lifecycle_summary(), "changed": True}
                 elif message.kind == "resume":
                     session = self.service.session
                     if session.state.game_over or session.record_status in {
@@ -480,16 +1004,14 @@ class GameActor:
                             "changed": False,
                         }
                     else:
-                        if (session.pause_reason or {}).get("kind") != (
-                            "administrative_stop"
-                        ):
+                        if (session.pause_reason or {}).get("kind") not in BROWSER_RESUMABLE_PAUSE_KINDS:
                             raise GameLifecycleConflict(
-                                "Only an administrative stop can be resumed "
-                                "from the browser"
+                                "This pause cannot be resumed from the browser"
                             )
                         session.resume()
                         if self.persistence is not None:
                             await self._persist()
+                        self._refresh_response_windows("resumed")
                         result = {
                             **self._lifecycle_summary(),
                             "changed": True,
@@ -504,10 +1026,10 @@ class GameActor:
                     observation_reads.close()
                     reading = False
                 response_exception = exc
-                durable_failure = (
-                    message.kind == "command"
+                durable_failure = admitted and (
+                    message.kind in {"command", "execute_loop_shortcut"}
                     or (
-                        message.kind in {"pause", "resume"}
+                        message.kind in {"pause", "resume", "abort"}
                         and not isinstance(exc, GameLifecycleConflict)
                     )
                 ) and not isinstance(exc, GameActorUnavailable)
@@ -525,7 +1047,7 @@ class GameActor:
                         origin.lineno if origin else 0,
                         origin.name if origin else "unknown",
                     )
-                    if message.kind == "command":
+                    if message.kind in {"command", "execute_loop_shortcut"}:
                         if self._publish_command_change:
                             self._publish_command_change(self.game_id)
                         response_exception = GameActorUnavailable(
@@ -561,6 +1083,9 @@ class GameActor:
         await future
         await worker
         self._worker = None
+        if self._terminal_review_task is not None:
+            await self._terminal_review_task
+            self._terminal_review_task = None
 
 
 class GameManager:
@@ -576,7 +1101,12 @@ class GameManager:
         *,
         persistence: GamePersistence | None = None,
         publish_command_change: Callable[[str], None] | None = None,
+        publish_turn_boundary: Callable[[GameTurnBoundary], None] | None = None,
         priority_window_holds: Mapping[str, PriorityWindowHolds] | None = None,
+        record_response_time: Callable[[str, GameResponseTime], None] | None = None,
+        response_time_recovered: bool = False,
+        response_time_clock: Callable[[], int] = time.perf_counter_ns,
+        prepared_loop_source: PreparedLoopSource | None = None,
     ) -> GameActor:
         game_id = service.session.state.game_id
         async with self._lock:
@@ -584,7 +1114,10 @@ class GameManager:
                 raise ValueError(f"Game {game_id} already has an actor")
             actor = GameActor(
                 service, persistence=persistence, publish_command_change=publish_command_change,
-                priority_window_holds=priority_window_holds,
+                publish_turn_boundary=publish_turn_boundary,
+                priority_window_holds=priority_window_holds, record_response_time=record_response_time,
+                response_time_recovered=response_time_recovered, response_time_clock=response_time_clock,
+                prepared_loop_source=prepared_loop_source,
             )
             self._actors[game_id] = actor
         await actor.start()

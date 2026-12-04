@@ -28,6 +28,20 @@ _GRAVEYARD_ORDER = re.compile(
 
 
 def _graveyard_library_order_template(text: str):
+    if re.fullmatch(
+        r"Shuffle any number of target cards from your graveyard into your library\.?",
+        " ".join(text.split()), re.IGNORECASE,
+    ):
+        schema = PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CARD, "you").to_target_schema()
+        schema.pop("count")
+        schema["count_parameter"] = AnnouncedTargetCardinality(
+            selection="up_to", parameter="any_number", schema_version=2,
+        ).to_dict()
+        effect = {"op": GRAVEYARD_LIBRARY_ORDER_OPERATION, "cards": "$targets",
+                  "position": "shuffle", "scope": "own"}
+        return "shuffle-own-graveyard-targets-v1", (effect,), schema, (
+            GRAVEYARD_LIBRARY_ORDER_MECHANIC, SHUFFLE_MECHANIC, "shuffle-own-graveyard-targets", "cr-115-targets",
+        )
     match = _GRAVEYARD_ORDER.fullmatch(" ".join(text.split()))
     if match is None:
         return None

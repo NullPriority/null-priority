@@ -9,6 +9,7 @@ from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.opponent_library_search import committed_own_library_search_batch
 from ..rules.targeted_search_round import (
     ROUND_FIELD, PrivateFind, TargetedSearchRound, one_private_library_search, target_pair_search_effect,
+    target_player_search_effect,
 )
 from ..zone_transitions import ZoneTransitionOwner
 from .controlled_search import apply_controlled_finds, resolve_controlled_find_controllers
@@ -18,19 +19,24 @@ def _participants(host, item):
     targets = tuple(target for target in item.targets if target is not None)
     order = tuple(seat for seat in host.apnap_order() if seat in targets)
     program = host.semantics.get(item.semantic_key)
+    originals = tuple(dict(effect) for effect in program.effects) if program else ()
+    pair = target_pair_search_effect()
+    single = target_player_search_effect()
+    expected, target_count = (single, 1) if originals == (single,) else (pair, 2)
     if (item.context.get("currently_resolving") is not True
             or item.context.get("targets_revalidated") is not True
-            or len(item.targets) != 2 or not 1 <= len(targets) <= 2 or len(order) != len(targets)
-            or program is None or tuple(dict(effect) for effect in program.effects) != (target_pair_search_effect(),)
+            or len(item.targets) != target_count or not 1 <= len(targets) <= target_count or len(order) != len(targets)
+            or originals != (expected,)
+            or target_count == 1 and item.kind not in {"activated_ability", "activated_ability_copy"}
             or not host.semantic_program_is_current_trusted(program)):
-        raise GameRuleError("The private search round lost its original resolving pair")
-    return order
+        raise GameRuleError("The private search round lost its original resolving targets")
+    return order, expected
 
 
 def begin_round(host, item, effect, *, remaining, destination, note, instruction_pointer):
-    participants = _participants(host, item)
+    participants, original = _participants(host, item)
     targets = [target for target in item.targets if target is not None]
-    if type(effect.get(ROUND_FIELD)) is not int or effect != {**target_pair_search_effect(), "targeted_players": targets}:
+    if type(effect.get(ROUND_FIELD)) is not int or effect != {**original, "targeted_players": targets}:
         raise GameRuleError("The private search round requires its revalidated player targets")
     _advance_round(host, item, TargetedSearchRound(participants), remaining, destination, note, instruction_pointer)
 
@@ -56,7 +62,8 @@ def validate_round_choice(host, item, decision, seat, effect):
     if ROUND_FIELD not in decision.continuation:
         return None
     state = TargetedSearchRound.from_dict(decision.continuation[ROUND_FIELD])
-    if (state.seats != _participants(host, item) or state.next_seat != seat
+    participants, _ = _participants(host, item)
+    if (state.seats != participants or state.next_seat != seat
             or library_search_constraint(host, seat).prohibited or effect != one_private_library_search()):
         raise GameRuleError("The private search decision changed its original actor or instruction")
     return state

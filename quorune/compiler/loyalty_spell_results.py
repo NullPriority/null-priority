@@ -22,10 +22,14 @@ from . import regex_working_set as re
 
 
 def fixed_loyalty_spell_result(ability, *, source_name, text, public_timing):
-    if (ability.loyalty_delta not in (0, 1, -2, -6, -8, -10, -11) or ability.zones != ("battlefield",)
+    if (ability.loyalty_delta not in (0, 1, -2, -3, -6, -8, -10, -11) or ability.zones != ("battlefield",)
             or ability.mana_ability or ability.sorcery_speed or ability.activation_conditions
             or public_timing is not None):
         return None
+    from ..rules.reanimation_entry_subtype import (
+        COLORED_MECHANIC, COLORED_TEXT, OWN_CREATURE_TARGET, black_zombie_reanimation_effect,
+    )
+
     delta = ability.loyalty_delta
     normalized = " ".join(text.strip().split())
     untap = untap_artifact_creature_result(normalized) if delta == 0 else None
@@ -60,6 +64,9 @@ def fixed_loyalty_spell_result(ability, *, source_name, text, public_timing):
           "until end of turn, you may cast those cards without paying their mana costs."):
         result = ("loyalty-colorless-nonland-exile-cast-v1", (colorless_nonland_exile_cast_search(),), None,
                   (MECHANIC, FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID))
+    elif delta == -3 and normalized.casefold() == COLORED_TEXT:
+        result = ("loyalty-reanimate-add-black-zombie-v1", (black_zombie_reanimation_effect(),),
+                  dict(OWN_CREATURE_TARGET), (MECHANIC, COLORED_MECHANIC, "cr-115-targets"))
     elif delta == -6 and normalized.casefold() == (
         "draw three cards. then put x +1/+1 counters on each creature you control, "
         "where x is the number of cards in your hand."

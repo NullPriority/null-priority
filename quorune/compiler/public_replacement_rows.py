@@ -97,6 +97,15 @@ def public_replacement_material_rows(rows, *, oracle_text, source_name, compile_
                 span = SourceSpan(previous[2].start, row[2].end, previous[2].line)
                 result[-1] = (oracle_text[span.start:span.end], combined, span)
                 continue
+        if result and material.casefold().replace("’", "'") == "draw a card at the beginning of the next turn's upkeep.":
+            from ..target_library_inspection_model import TARGET_LIBRARY_ORDER_TEMPLATE
+
+            previous = result[-1]
+            combined = previous[1] + " " + material
+            if compile_effect(combined, card_name=source_name)[0] == TARGET_LIBRARY_ORDER_TEMPLATE:
+                span = SourceSpan(previous[2].start, row[2].end, previous[2].line)
+                result[-1] = (oracle_text[span.start:span.end], combined, span)
+                continue
         if result and material.casefold().startswith("at the beginning of your next upkeep, pay "):
             previous = result[-1]
             combined = previous[1] + " " + material

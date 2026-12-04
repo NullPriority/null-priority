@@ -338,8 +338,15 @@ def _chosen_type_temporary_modifier_runtime_dependencies(program):
 
 def fixed_resolution_characteristics_runtime_dependencies(program):
     """Bind canonical public-set and attachment descriptors independently of declared owners."""
-    from .loyalty_land_animation import loyalty_land_animation_runtime_dependencies
+    from .entry_death_shrink import entry_death_shrink_program_dependencies
 
+    if own_entry_shrink := entry_death_shrink_program_dependencies(program):
+        return own_entry_shrink
+    from .loyalty_land_animation import loyalty_land_animation_runtime_dependencies
+    from .loyalty_creature_overwrite import loyalty_creature_overwrite_runtime_dependencies
+
+    if required := loyalty_creature_overwrite_runtime_dependencies(program):
+        return required
     if required := loyalty_land_animation_runtime_dependencies(program):
         return required
     if share := combat_keyword_share_program_dependencies(program):

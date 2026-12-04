@@ -327,9 +327,10 @@ def _apply_life_payment(
     effect: PayLife,
     *,
     seat: str,
+    source: Any | None,
 ) -> None:
     try:
-        pay_life_cost(host, seat, effect.amount)
+        pay_life_cost(host, seat, effect.amount, source_ref=source.ref if source is not None else None)
     except LifeStateError as exc:
         raise GameRuleError(str(exc)) from exc
 
@@ -406,7 +407,7 @@ def apply_mana_mode_effects(
                 replacement_selections_by_event=replacement_selections_by_event,
             )
         elif isinstance(effect, PayLife):
-            _apply_life_payment(host, effect, seat=seat)
+            _apply_life_payment(host, effect, seat=seat, source=source)
         elif isinstance(effect, GainControllerLife):
             from .rules.mana_life_result import apply_mana_life_gain
 

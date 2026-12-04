@@ -8,6 +8,20 @@ from ..whole_hand_discard_model import WHOLE_HAND_DISCARD_OPERATION,WHOLE_HAND_D
 from .draw_templates import fixed_draw_effect_template
 
 
+def optional_whole_hand_redraw_template(text):
+    from ..rules.optional_whole_hand_redraw import MECHANIC, optional_whole_hand_redraw_effect
+    from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+
+    match = re.fullmatch(rf"Each player may discard their hand and draw (?P<count>{FIXED_COUNT_PATTERN}) cards?\.",
+                         " ".join(text.split()), re.I)
+    if match is None:
+        return None
+    count = fixed_number(match["count"])
+    if count < 1 or (count == 1) != text.strip().casefold().endswith(" card."):
+        return None
+    return ("optional-table-whole-hand-redraw-v1", (optional_whole_hand_redraw_effect(count),), None, (MECHANIC,))
+
+
 def ordered_opponents_whole_hand_discard_template(text):
     from ..discard_result_model import DISCARD_RESULT_MECHANIC, ordered_opponents_discard_effect
 

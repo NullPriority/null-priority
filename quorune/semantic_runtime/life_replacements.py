@@ -289,14 +289,7 @@ class LifeReplacementRegistry(
         descriptor: Mapping[str, Any],
         context: LifeReplacementSourceContext,
     ) -> ReplacementEffect:
-        handler = self._handler(descriptor)
-        compiler = getattr(handler, "replacement_effect", None)
-        if compiler is None:
-            raise SemanticNodeError(
-                f"Runtime handler {handler.handler_id} cannot compile a "
-                "replacement effect"
-            )
-        return compiler(descriptor, context)
+        return self._compile_replacement_effect(descriptor, context)
 
 
 @lru_cache(maxsize=1)
@@ -311,10 +304,7 @@ def default_life_replacement_registry() -> LifeReplacementRegistry:
         LifeGainAdditionHandler(), OpponentLifeGainToLossHandler(),
         LifeGainProhibitionHandler(), LifeTotalProhibitionHandler(),
     ))
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def collect_life_change_replacement_effects(

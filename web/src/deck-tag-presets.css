@@ -1,0 +1,15 @@
+.deck-tag-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+.deck-tag-presets > button {
+  min-block-size: 2.25rem;
+  padding: .35rem .7rem;
+}
+
+.deck-tag-presets > button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}

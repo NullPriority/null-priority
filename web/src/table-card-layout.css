@@ -112,8 +112,8 @@
 .game-shell .hand-cards > .card-tile {
   --hand-card-gap: .3rem;
   --hand-card-footer: 2.34rem;
-  --height-based-width: max(1px, calc((100cqh - var(--hand-card-footer)) * 63 / 88));
-  --preferred-hand-width: min(var(--hand-card-width), var(--height-based-width));
+  --hand-face-fit-width: max(1px, calc((100cqh - var(--hand-card-footer)) * 63 / 88));
+  --preferred-hand-width: min(var(--hand-card-width), var(--hand-face-fit-width));
   --hand-fit-width: calc((100cqw - (var(--hand-card-count, 1) - 1) * var(--hand-card-gap)) / var(--hand-card-count, 1));
   --hand-width: min(100cqw, max(min(55px, var(--preferred-hand-width)), min(var(--preferred-hand-width), var(--hand-fit-width))));
   display: flex;
@@ -122,6 +122,10 @@
   height: min(100cqh, calc(var(--hand-width) * 88 / 63 + var(--hand-card-footer)));
   min-width: 0;
   isolation: isolate;
+}
+/* An explicitly widened hand uses the available height for printed faces. */
+.game-shell .table-bottom-dock[data-manual-hand-width="true"] .hand-scroll:not(.art-focused) .hand-cards > .card-tile {
+  --preferred-hand-width: min(var(--hand-face-fit-width), calc(var(--hand-face-fit-width) * var(--hand-card-scale, 1)));
 }
 .game-shell .hand-cards > .card-tile > img {
   order: 0;
@@ -194,9 +198,36 @@
 }
 .card-choice-pages .card-choice-button small,
 .card-inspector-panel .printing-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
-.seat-target-options { display: grid; gap: .3rem; }
-.seat-target-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: .2rem; border-inline-start: 2px solid var(--seat-color, var(--line)); padding-inline-start: .35rem; }
-.seat-target-group .choice-option { min-width: 0; max-width: 100%; width: fit-content; overflow-wrap: anywhere; }
+.seat-target-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: .5rem;
+}
+@container decision-fields (min-width: 18.5rem) {
+  .seat-target-options:where(:not(:has(.seat-target-group:not([data-player-only])))) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container decision-fields (min-width: 24rem) {
+  .seat-target-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container decision-fields (min-width: 46rem) {
+  .seat-target-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+}
+.seat-target-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: .35rem;
+  border-inline-start: 2px solid var(--seat-color, var(--line));
+  padding-inline-start: .45rem;
+}
+.seat-target-group > .seat-label { flex: 0 0 100%; }
+.seat-target-group[data-player-only] > .seat-label { display: none; }
+.seat-target-group .choice-option { min-inline-size: 0; max-inline-size: 100%; inline-size: fit-content; overflow-wrap: anywhere; }
+.seat-target-group[data-player-only] { max-inline-size: 18rem; }
+.seat-target-group[data-player-only] > .choice-option { inline-size: 100%; }
 .seat-target-group .choice-option:has(:checked) { border-color: var(--seat-color, var(--table-highlight)); }
 .game-shell .boards-grid:not(.watching, .one-opponent) {
   grid-template-columns: var(--opponent-columns, repeat(3, minmax(0, 1fr)));
@@ -279,17 +310,17 @@
     font-size: .72rem;
     letter-spacing: .015em;
   }
-  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .decision-panel {
+  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .decision-panel {
     grid-column: 1 / -1; grid-row: 3; max-height: 37dvh;
   }
-  .game-shell .table-bottom-dock:not(.spectator):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .turn-yield-dock {
+  .game-shell .table-bottom-dock:not(.spectator):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .turn-yield-dock {
     grid-row: 2;
   }
-  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .hand-and-zones {
+  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .hand-and-zones {
     grid-row: 1 / span 2;
   }
   .game-shell .table-bottom-dock > .hand-and-zones .hand-panel { --hand-viewport-limit: 33dvh; }
-  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .hand-and-zones .hand-panel {
+  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .hand-and-zones .hand-panel {
     --hand-viewport-limit: 17dvh;
   }
 }
@@ -311,11 +342,11 @@
   .game-shell .table-bottom-dock:not(.spectator) > .turn-yield-dock {
     grid-column: 1 / -1;
   }
-  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .hand-and-zones {
+  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .hand-and-zones {
     grid-column: 1 / -1;
     grid-row: 2;
   }
-  .game-shell .table-bottom-dock:not(.spectator):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .turn-yield-dock {
+  .game-shell .table-bottom-dock:not(.spectator):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .turn-yield-dock {
     grid-row: 4;
   }
   .game-shell .hand-panel > header { column-gap: .3rem; }
@@ -328,4 +359,39 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
     grid-template-rows: minmax(0, 1fr);
   }
+}
+
+.detected-loop:has(.loop-overview) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: start;
+  gap: .85rem 1.2rem;
+  font-size: .9rem;
+}
+.detected-loop .loop-overview > :is(h2, p, ol),
+.detected-loop .loop-ballot-controls p { margin: 0 0 .35rem; }
+.detected-loop .loop-overview h2 { font-family: inherit; font-size: 1.05rem; font-weight: 700; }
+.detected-loop .loop-action-list { padding-inline-start: 1.3rem; }
+.detected-loop .loop-action-list li + li { margin-block-start: .24rem; }
+.detected-loop .loop-step-card { font: inherit; font-weight: 600; padding: 0; }
+.detected-loop .loop-ballot-controls { display: grid; gap: .5rem; min-inline-size: 0; }
+.detected-loop .loop-ballot-controls :is(button, label, input, select) {
+  font-family: inherit;
+  font-size: .86rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.detected-loop .loop-hold-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .5rem; }
+.detected-loop label { display: grid; gap: .2rem; min-inline-size: 0; }
+.detected-loop input[type="number"] { width: 6rem; }
+.detected-loop select { max-inline-size: 100%; }
+.detected-loop .loop-confirm-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.detected-loop .loop-confirm-row p { margin: 0; }
+.adaptive-decision-surface:modal .detected-loop {
+  max-inline-size: 65rem;
+  max-block-size: 100%;
+  margin: auto;
+  padding: 1rem;
+  overflow: auto;
 }

@@ -328,6 +328,31 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(1, len(s.state.delayed_triggers))
         self.replay(s, load=True)
 
+    def test_earthbent_modal_land_returns_tapped_on_its_creature_front(self):
+        session = self.session(70166901)
+        land = self.add(session.engine, "Fixture Druid // Fixture Garden")
+        land.active_face = "Fixture Garden"
+        lesson = self.add(session.engine, "Earthbending Lesson", zone="hand")
+        removal = self.add(session.engine, "Doom Blade", seat="B", zone="hand")
+        self.prepare(session, mana={"C": 3, "G": 1})
+        session.state.players["B"].mana_pool.update({"C": 1, "B": 1})
+        self.checkpoint(session)
+        self.cast_for(session, "A", lesson, [land.ref])
+        self.assertIsNone(self.resolve(session))
+        animated = session.engine._effective_card_data(session.state.cards[land.object_id])["type_line"]
+        self.assertIn("Land", animated)
+        self.assertIn("Creature", animated)
+        self.cast_for(session, "B", removal, [land.ref])
+        self.resolve_top(session)
+        self.assertEqual("graveyard", session.state.cards[land.object_id].zone)
+        self.assertIsNone(self.resolve(session))
+        returned = session.state.cards[land.object_id]
+        data = session.engine._effective_card_data(returned)
+        self.assertEqual(("battlefield", True, "Fixture Druid", "Creature — Druid"),
+                         (returned.zone, returned.tapped, data["name"], data["type_line"]))
+        self.assertEqual(3, session.engine._numeric_stat(returned.object_id, "toughness"))
+        self.replay(session, load=True)
+
     def test_actual_repeated_earthbend_resolves_each_legal_target_and_returns_once(self):
         for stale_first in (False, True):
             with self.subTest(stale_first=stale_first):

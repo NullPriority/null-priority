@@ -30,6 +30,13 @@ def registered_component_capabilities(descriptor,registered):
         return FixedSubtypeCompositeGrantHandler().required_capabilities(descriptor)
 
     dependencies=tuple(registered['capability_dependencies'])
+    from ..semantic_runtime.attached_continuous import (
+        ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID, ATTACHED_NAME_SETTING_CAPABILITY, AttachedFixedCharacteristicsHandler,
+    )
+    if (descriptor.get("handler_id") == ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID
+            and "set_name" in descriptor.get("modifier", ())):
+        AttachedFixedCharacteristicsHandler().validate(descriptor)
+        return (*dependencies, ATTACHED_NAME_SETTING_CAPABILITY)
     from ..kicker import KICKER_COST_HANDLER_ID, POSITIVE_GENERIC_KICKER_CAPABILITY
     from ..semantic_runtime.kicker import FixedManaKickerHandler
 

@@ -126,3 +126,20 @@ def _source_zone_creature(host, card):
 def creature_card_entry_is_prohibited(host, card, *, face_down=False) -> bool:
     admission = battlefield_entry_admission(host, card, "battlefield", face_down=face_down)
     return admission is not None and admission.prohibited
+
+
+def prohibited_revealed_library_entry_refs(host, actor, effect):
+    from ..library_battlefield_model import (
+        uses_revealed_creature_and_land_entry, validate_library_battlefield_effect,
+    )
+
+    if not uses_revealed_creature_and_land_entry(effect):
+        return frozenset()
+    validate_library_battlefield_effect(effect)
+    if effect["player"] != actor or not _current_prohibition(host):
+        return frozenset()
+    revealed = host.state.players[actor].zones["library"][-effect["look_count"]:]
+    return frozenset(
+        card.ref for object_id in revealed
+        if (card := host.state.cards[object_id]).is_card_object and _source_zone_creature(host, card)
+    )

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from ..temporary_cast_timing import consume_temporary_play_timing
-from ...spell_mana_counts import capture_spell_mana_counts
+from ...spell_mana_counts import capture_spell_mana_counts, treasure_mana_spent
+from ...cast_origin_replacement import MAIN_PHASE_CAST_CONTEXT, MainPhaseCastFact, needs_own_main_phase_cast_fact
 from .spell_context import (
     PAID_SACRIFICE_FACT_FIELDS, declared_spell_context,
 )
@@ -151,6 +152,7 @@ class CastCommitHost(Protocol):
         exclude_sources: set[str] | None = None,
         spend_context: Any = None,
         snow_required: int = 0,
+        unavailable_for_reply: frozenset[str] = frozenset(),
     ) -> ManaCostPayment: ...
 
     def _spell_mana_spend_context(self, type_line: str) -> Any: ...
@@ -211,7 +213,7 @@ class _AdditionalCostCommit:
     pre_recorded_zone_history_ids: set[str] = field(default_factory=set)
     paid_sacrifice_mana_value: PaidSacrificeManaValueSnapshot | None = None
     paid_sacrifice_characteristics: PaidSacrificeCharacteristics | None = None
-    paid_discard_reveals: set[str] | None = None
+    paid_discard_reveals: set[str] = field(default_factory=set)
     beheld_linked_exile: tuple[str, Any] | None = None
 
 
@@ -268,7 +270,7 @@ def _pay_life_additional_cost(
 ) -> None:
     amount = int(response.get("x", 0))
     try:
-        pay_life_cost(host, proposal.seat, amount)
+        pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
         raise CastProposalError(
             "The selected life payment is no longer payable",
@@ -297,7 +299,7 @@ def _pay_fixed_life_additional_cost(
     amount: int,
 ) -> None:
     try:
-        pay_life_cost(host, proposal.seat, amount)
+        pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
         raise CastProposalError(
             "The fixed life payment is no longer payable",
@@ -563,10 +565,6 @@ def _commit_additional_costs(
 ) -> _AdditionalCostCommit:
     result = _AdditionalCostCommit([], [], {}, {}, [], [])
     capabilities = program.capability_dependencies if program is not None else ()
-    from ..paid_discard_damage import PAID_NONLAND_DAMAGE_CAPABILITY
-
-    if PAID_NONLAND_DAMAGE_CAPABILITY in capabilities:
-        result.paid_discard_reveals = set()
     required_paid_facts = PAID_SACRIFICE_FACT_FIELDS.keys() & set(capabilities)
     if commit_whole_zone_costs(host, proposal, response, card, selected_option, program, result, required_paid_facts):
         return result
@@ -961,38 +959,7 @@ def _prior_controller_spell_count(
     )
 
 
-def _dispatch_cast_events(
-    host: CastCommitHost,
-    proposal: CastProposal,
-    card: Any,
-    item: StackItem,
-    program: Any,
-    costs: _AdditionalCostCommit,
-    *,
-    prior_spell_count: int,
-    prior_controller_spell_count: int,
-    payment_triggers: list[StackItem],
-    mana_allocations: Sequence[ManaPoolAllocation],
-    graveyard_departure,
-) -> None:
-    trigger_batch = [*payment_triggers, *(
-        cascade_trigger_items(host, spell=item, card=card)
-    )]
-    trigger_batch.extend(replicate_trigger_items(host, spell=item, card=card, program=program))
-    trigger_batch.extend(conspire_trigger_items(host, spell=item, card=card, program=program))
-    trigger_batch.extend(sacrifice_cast_copy_trigger_items(host, spell=item, card=card, program=program, committed_costs=costs))
-    from ...commander_cast_copies import commander_cast_copy_trigger_items
-    trigger_batch.extend(commander_cast_copy_trigger_items(host, spell=item, card=card, program=program))
-    trigger_batch.extend(
-        storm_trigger_items(
-            host,
-            spell=item,
-            card=card,
-            program=program,
-            prior_spell_count=prior_spell_count,
-        )
-    )
-    collect_graveyard_cast_departure(host, card, graveyard_departure, trigger_batch)
+def _dispatch_paid_zone_change_events(host, card, costs, trigger_batch):
     for (
         paid,
         origin,
@@ -1020,7 +987,48 @@ def _dispatch_cast_events(
             transition_kind=transition_kind,
             trigger_batch=trigger_batch,
             history_pre_recorded=paid.object_id in costs.pre_recorded_zone_history_ids,
+            **({"discard_was_revealed": True} if transition_kind is ZoneTransitionKind.DISCARD
+               and logical_id in costs.paid_discard_reveals else {}),
         )
+
+
+def _dispatch_cast_events(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    card: Any,
+    item: StackItem,
+    program: Any,
+    costs: _AdditionalCostCommit,
+    *,
+    prior_spell_count: int,
+    prior_controller_spell_count: int,
+    payment_triggers: list[StackItem],
+    mana_allocations: Sequence[ManaPoolAllocation],
+    graveyard_departure,
+) -> None:
+    treasure_spent = treasure_mana_spent(host.state, mana_allocations)
+    recorded_treasure_spent = (
+        treasure_spent if getattr(host.state.turn_history, "treasure_cast_history_version", None) == 1 else None
+    )
+    trigger_batch = [*payment_triggers, *cascade_trigger_items(
+        host, spell=item, card=card, treasure_spent=recorded_treasure_spent,
+    )]
+    trigger_batch.extend(replicate_trigger_items(host, spell=item, card=card, program=program))
+    trigger_batch.extend(conspire_trigger_items(host, spell=item, card=card, program=program))
+    trigger_batch.extend(sacrifice_cast_copy_trigger_items(host, spell=item, card=card, program=program, committed_costs=costs))
+    from ...commander_cast_copies import commander_cast_copy_trigger_items
+    trigger_batch.extend(commander_cast_copy_trigger_items(host, spell=item, card=card, program=program))
+    trigger_batch.extend(
+        storm_trigger_items(
+            host,
+            spell=item,
+            card=card,
+            program=program,
+            prior_spell_count=prior_spell_count,
+        )
+    )
+    collect_graveyard_cast_departure(host, card, graveyard_departure, trigger_batch)
+    _dispatch_paid_zone_change_events(host, card, costs, trigger_batch)
     effective_spell = host._effective_card_data(card)
     cast_type_line = cast_event_type_line(
         getattr(host.state, CAST_EVENT_TYPE_SNAPSHOT_VERSION_FIELD, None), proposal.type_line, effective_spell,
@@ -1032,14 +1040,17 @@ def _dispatch_cast_events(
     )
     cast_colors = tuple(effective_spell.get("colors") or ())
     mana_cost = str(effective_spell.get("mana_cost") or "")
+    cast_mana_value = mana_value_of_cost(mana_cost, x_value=int(item.x_value or 0))
     host._record_turn_history(
         "spell_cast",
         actor=proposal.seat,
         object_incarnation=card.logical_object_id,
         types=cast_types,
+        amount=cast_mana_value if getattr(host.state.turn_history, "spell_cast_value_history_version", None) == 1 else 0,
         origin=proposal.origin if getattr(host.state.turn_history,'spell_origin_history_version',None)==1 else None,
         spell_colors=(_colors(cast_colors)
                       if getattr(host.state.turn_history, "spell_color_history_version", None) == 1 else None),
+        treasure_mana_spent=recorded_treasure_spent,
     )
     from ...spell_cast_names import record_spell_cast_names
 
@@ -1063,10 +1074,7 @@ def _dispatch_cast_events(
         subtypes=tuple(cast_subtypes),
         supertypes=tuple(cast_supertypes),
         colors=cast_colors,
-        mana_value=mana_value_of_cost(
-            mana_cost,
-            x_value=int(item.x_value or 0),
-        ),
+        mana_value=cast_mana_value,
         owner=card.owner,
         active_player=host.state.active_player,
         caster_spell_number=prior_controller_spell_count + 1,
@@ -1079,10 +1087,9 @@ def _dispatch_cast_events(
         targets=proposal.targets,
         creature_target_controllers=cast_creature_target_controllers(host, item),
         mana_spent_total=item.context.get('mana_spent_total'),
+        treasure_mana_spent=treasure_spent,
         **card_fact,
     )
-    from ...cast_origin_replacement import MAIN_PHASE_CAST_CONTEXT, MainPhaseCastFact, needs_own_main_phase_cast_fact
-
     if program is not None and any(needs_own_main_phase_cast_fact(effect) for effect in program.effects):
         item.context[MAIN_PHASE_CAST_CONTEXT] = MainPhaseCastFact.from_event(cast_event).to_dict()
     from .mana_spend_entry import bind_paid_commander_entry
@@ -1390,13 +1397,40 @@ def _finish_cast_event_dispatch(
     host.state.players[proposal.seat].yield_policy = YieldPolicy()
 
 
-def _commit_cast_costs_and_stack(
-    host: CastCommitHost,
-    proposal: CastProposal,
-    response: Mapping[str, Any],
-) -> bool:
-    """Commit one revalidated cast proposal through authoritative owners."""
+def _commit_cast_mana(
+    host, proposal, card, response, selected_option, requirements, spend_context,
+    excluded, spliced_cards, assist, blight_payment,
+):
+    from .assist_payment import apply_assist_cast_mana, commit_assist_cast_payment
+    from .spell_mana_payments import capture_spell_mana_payment
 
+    if assist is not None:
+        apply_assist_cast_mana(host, assist, proposal, card, response, spend_context=spend_context,
+                               excluded=excluded, spliced_cards=spliced_cards)
+        spent, activations, payment_triggers, mana_allocations = commit_assist_cast_payment(
+            host, assist, response, requirements, spend_context,
+        )
+    else:
+        mana_response, mana_replay = blight_cast_mana_response(blight_payment, response)
+        payer_protection = {"preserve_source_id": blight_payment.payer_id} if blight_payment is not None else {}
+        from ...mana_followup import selected_zone_cost_refs
+        with blight_cast_replacement_scope(blight_payment):
+            mana_payment = host._pay_for_cost(
+                proposal.seat, requirements, mana_response, exclude_sources=excluded,
+                spend_context=spend_context, unavailable_for_reply=selected_zone_cost_refs(selected_option),
+                **payer_protection, **cast_snow_payment_kwargs(selected_option),
+            )
+        if mana_replay is not None:
+            mana_replay.validate()
+        spent, activations = mana_payment.spent, mana_payment.activations
+        mana_allocations = (mana_payment.allocation,)
+        payment_triggers = capture_spell_mana_payment(host, player=proposal.seat, paid=mana_payment.allocation)
+    return spent, activations, payment_triggers, mana_allocations
+
+
+def _revalidate_cast_announcement(
+    host: CastCommitHost, proposal: CastProposal, response: Mapping[str, Any],
+):
     from .source_placement import revalidate_cast_source
     details = dict(thaw_json(proposal.details))
     card, record, program = revalidate_cast_source(host, proposal, details, response)
@@ -1415,6 +1449,17 @@ def _commit_cast_costs_and_stack(
         details,
         response,
     )
+    return card, record, program, details, selected_option
+
+
+def _commit_cast_costs_and_stack(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    response: Mapping[str, Any],
+) -> bool:
+    """Commit one revalidated cast proposal through authoritative owners."""
+
+    card, record, program, details, selected_option = _revalidate_cast_announcement(host, proposal, response)
     requirements = dict(thaw_json(proposal.requirements))
     tap_cards = [
         host._resolve_object(
@@ -1425,7 +1470,7 @@ def _commit_cast_costs_and_stack(
         )
         for ref in proposal.tap_cost_refs
     ]
-    from .assist_payment import apply_assist_cast_mana, commit_assist_cast_payment, prepare_assist_cast
+    from .assist_payment import prepare_assist_cast
     assist = prepare_assist_cast(host, proposal, card, selected_option, response)
     if 'waterbend_payment' in selected_option:
         from ..waterbend_payments import bind_waterbend_response
@@ -1435,7 +1480,7 @@ def _commit_cast_costs_and_stack(
         reserve_turn_limited_battlefield_cost(host, proposal, card, selected_option, cast_method=details.get("cast_method"))
     except ValueError as exc:
         raise CastProposalError(str(exc), reason="stale_battlefield_alternative_cost") from exc
-    from .spell_mana_payments import capture_spell_mana_payment, spell_payment_colors
+    from .spell_mana_payments import spell_payment_colors
     from ...opponent_library_exile import commit_opponent_library_exile_spend_context
     spend_context = commit_opponent_library_exile_spend_context(
         host, proposal, card, selected_option, details, TYPED_MANA_SPEND_TYPE_LINE_FIELD,
@@ -1449,25 +1494,10 @@ def _commit_cast_costs_and_stack(
     spliced_cards = announce_splice_sources(host, proposal, card, selected_option)
     excluded = {card.object_id, *(payment_card.object_id for payment_card in tap_cards)} | hand_credit_reserved_ids(selected_option)
     blight_payment = prepare_blight_cast_payment(host, proposal, selected_option, response)
-    if assist is not None:
-        apply_assist_cast_mana(host, assist, proposal, card, response, spend_context=spend_context,
-                               excluded=excluded, spliced_cards=spliced_cards)
-        spent, activations, payment_triggers, mana_allocations = commit_assist_cast_payment(
-            host, assist, response, requirements, spend_context,
-        )
-    else:
-        mana_response, mana_replay = blight_cast_mana_response(blight_payment, response)
-        payer_protection = {"preserve_source_id": blight_payment.payer_id} if blight_payment is not None else {}
-        with blight_cast_replacement_scope(blight_payment):
-            mana_payment = host._pay_for_cost(
-                proposal.seat, requirements, mana_response, exclude_sources=excluded,
-                spend_context=spend_context, **payer_protection, **cast_snow_payment_kwargs(selected_option),
-            )
-        if mana_replay is not None:
-            mana_replay.validate()
-        spent, activations = mana_payment.spent, mana_payment.activations
-        mana_allocations = (mana_payment.allocation,)
-        payment_triggers = capture_spell_mana_payment(host, player=proposal.seat, paid=mana_payment.allocation)
+    spent, activations, payment_triggers, mana_allocations = _commit_cast_mana(
+        host, proposal, card, response, selected_option, requirements, spend_context,
+        excluded, spliced_cards, assist, blight_payment,
+    )
     from .post_mana_checks import revalidate_resources_after_mana
     revalidate_resources_after_mana(host, proposal, card, selected_option, details)
     _commit_tap_costs(host, proposal, card)

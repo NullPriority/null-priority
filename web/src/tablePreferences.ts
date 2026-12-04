@@ -59,6 +59,7 @@ export const CARD_SIZE_ZONES = [
 ] as const;
 export const BATTLEFIELD_LANES = [
   ["creatures", "Creatures"],
+  ["planeswalkers", "Planeswalkers"],
   ["lands", "Lands"],
   ["support", "Other permanents"],
 ] as const;
@@ -70,7 +71,7 @@ export const MIN_HAND_PANEL_HEIGHT = 100;
 export const MAX_HAND_PANEL_HEIGHT = 650;
 export type CardSizeZone = typeof CARD_SIZE_ZONES[number][0];
 
-export type TablePreferences = {
+type TablePreferenceValues = {
   autoMana: boolean;
   autoPass: boolean;
   holdNewStack: boolean;
@@ -93,7 +94,28 @@ export type TablePreferences = {
   boardDensity: BoardDensity;
   compactPhaseRail: boolean;
   activityVisible: boolean;
+  seatPatterns: boolean;
 };
+
+export const TABLE_LAYOUT_SLOTS = [
+  ["laptopLayout", "Laptop"],
+  ["phoneLayout", "Phone"],
+  ["spectatorLayout", "Spectator"],
+] as const;
+type TableLayoutSlot = typeof TABLE_LAYOUT_SLOTS[number][0];
+
+const TABLE_LAYOUT_FIELDS = [
+  "handPanelHeight", "handWidth", "handArtFocused", "opponentWidths", "handAutoCollapse", "cardScale",
+  "zoneCardScale", "battlefieldLaneScale", "opponentView", "rightRailWidth", "rightRailOrder",
+  "inspectorCollapsed", "boardDensity", "compactPhaseRail", "activityVisible", "seatPatterns",
+] as const satisfies readonly (keyof TablePreferenceValues)[];
+
+export type TableLayout = Pick<TablePreferenceValues, typeof TABLE_LAYOUT_FIELDS[number]>;
+export type TablePreferences = TablePreferenceValues & Record<TableLayoutSlot, TableLayout | null>;
+
+export function captureTableLayout(value: TablePreferenceValues): TableLayout {
+  return Object.fromEntries(TABLE_LAYOUT_FIELDS.map((key) => [key, value[key]])) as TableLayout;
+}
 
 export const DEFAULT_TABLE_PREFERENCES: Readonly<TablePreferences> = {
   autoMana: true,
@@ -118,6 +140,10 @@ export const DEFAULT_TABLE_PREFERENCES: Readonly<TablePreferences> = {
   boardDensity: "comfortable",
   compactPhaseRail: false,
   activityVisible: true,
+  seatPatterns: false,
+  laptopLayout: null,
+  phoneLayout: null,
+  spectatorLayout: null,
 };
 
 function boundedNumber(value: unknown, fallback: number, minimum: number, maximum: number): number {
@@ -167,6 +193,7 @@ export function tablePreferenceStyle(tablePreferences: TablePreferences): CSSPro
     "--hand-share": `${tablePreferences.handWidth}%`,
     "--hand-panel-height": `${tablePreferences.handPanelHeight}px`,
     "--card-scale": String(tablePreferences.cardScale),
+    "--seat-pattern-display": tablePreferences.seatPatterns ? "inline-block" : "none",
     "--right-rail-width": `${tablePreferences.rightRailWidth}px`,
   } as CSSProperties;
 }
@@ -180,37 +207,52 @@ function railOrder(value: unknown): RightRailPanel[] {
     : [...DEFAULT_TABLE_PREFERENCES.rightRailOrder];
 }
 
+function parseTablePreferenceValues(value: Record<string, unknown>): TablePreferenceValues {
+  return {
+    autoMana: typeof value.autoMana === "boolean" ? value.autoMana : DEFAULT_TABLE_PREFERENCES.autoMana,
+    autoPass: typeof value.autoPass === "boolean" ? value.autoPass : DEFAULT_TABLE_PREFERENCES.autoPass,
+    holdNewStack: typeof value.holdNewStack === "boolean" ? value.holdNewStack : DEFAULT_TABLE_PREFERENCES.holdNewStack,
+    holdGraveyard: value.holdGraveyard === true,
+    passWithOptionalActivations: value.passWithOptionalActivations === true,
+    priorityStops: priorityStops(value.priorityStops),
+    seatPriorityStops: seatPriorityStops(value.seatPriorityStops),
+    handPanelHeight: boundedNumber(value.handPanelHeight, DEFAULT_TABLE_PREFERENCES.handPanelHeight, MIN_HAND_PANEL_HEIGHT, MAX_HAND_PANEL_HEIGHT),
+    handWidth: boundedNumber(value.handWidth, 66, 35, 76),
+    handArtFocused: value.handArtFocused === true,
+    opponentWidths: Object.fromEntries(["A", "B", "C", "D"].flatMap((seat) => {
+      const widths = value.opponentWidths as Record<string, unknown> | null | undefined;
+      return typeof widths?.[seat] === "number" ? [[seat, boundedNumber(widths[seat], 100, 50, 200)]] : [];
+    })),
+    handAutoCollapse: typeof value.handAutoCollapse === "boolean" ? value.handAutoCollapse : DEFAULT_TABLE_PREFERENCES.handAutoCollapse,
+    cardScale: boundedNumber(value.cardScale, DEFAULT_TABLE_PREFERENCES.cardScale, MIN_CARD_SIZE, MAX_CARD_SIZE),
+    zoneCardScale: cardSizeSettings(value.zoneCardScale, CARD_SIZE_ZONES),
+    battlefieldLaneScale: cardSizeSettings(value.battlefieldLaneScale, BATTLEFIELD_LANES),
+    opponentView: value.opponentView === "A" || value.opponentView === "B" || value.opponentView === "C" || value.opponentView === "D"
+      ? value.opponentView : "all",
+    rightRailWidth: boundedNumber(value.rightRailWidth, DEFAULT_TABLE_PREFERENCES.rightRailWidth, 260, 520),
+    rightRailOrder: railOrder(value.rightRailOrder),
+    inspectorCollapsed: typeof value.inspectorCollapsed === "boolean" ? value.inspectorCollapsed : DEFAULT_TABLE_PREFERENCES.inspectorCollapsed,
+    boardDensity: value.boardDensity === "compact" || value.boardDensity === "comfortable" ? value.boardDensity : DEFAULT_TABLE_PREFERENCES.boardDensity,
+    compactPhaseRail: typeof value.compactPhaseRail === "boolean" ? value.compactPhaseRail : DEFAULT_TABLE_PREFERENCES.compactPhaseRail,
+    activityVisible: typeof value.activityVisible === "boolean" ? value.activityVisible : DEFAULT_TABLE_PREFERENCES.activityVisible,
+    seatPatterns: value.seatPatterns === true,
+  };
+}
+
+function parseTableLayout(raw: unknown): TableLayout | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  return captureTableLayout(parseTablePreferenceValues(raw as Record<string, unknown>));
+}
+
 export function parseTablePreferences(raw: string | null): TablePreferences {
   if (!raw) return { ...DEFAULT_TABLE_PREFERENCES, rightRailOrder: [...DEFAULT_TABLE_PREFERENCES.rightRailOrder] };
   try {
     const value = JSON.parse(raw) as Record<string, unknown>;
     return {
-      autoMana: typeof value.autoMana === "boolean" ? value.autoMana : DEFAULT_TABLE_PREFERENCES.autoMana,
-      autoPass: typeof value.autoPass === "boolean" ? value.autoPass : DEFAULT_TABLE_PREFERENCES.autoPass,
-      holdNewStack: typeof value.holdNewStack === "boolean" ? value.holdNewStack : DEFAULT_TABLE_PREFERENCES.holdNewStack,
-      holdGraveyard: value.holdGraveyard === true,
-      passWithOptionalActivations: value.passWithOptionalActivations === true,
-      priorityStops: priorityStops(value.priorityStops),
-      seatPriorityStops: seatPriorityStops(value.seatPriorityStops),
-      handPanelHeight: boundedNumber(value.handPanelHeight, DEFAULT_TABLE_PREFERENCES.handPanelHeight, MIN_HAND_PANEL_HEIGHT, MAX_HAND_PANEL_HEIGHT),
-      handWidth: boundedNumber(value.handWidth, 66, 35, 76),
-      handArtFocused: value.handArtFocused === true,
-      opponentWidths: Object.fromEntries(["A", "B", "C", "D"].flatMap((seat) => {
-        const widths = value.opponentWidths as Record<string, unknown> | null | undefined;
-        return typeof widths?.[seat] === "number" ? [[seat, boundedNumber(widths[seat], 100, 50, 200)]] : [];
-      })),
-      handAutoCollapse: typeof value.handAutoCollapse === "boolean" ? value.handAutoCollapse : DEFAULT_TABLE_PREFERENCES.handAutoCollapse,
-      cardScale: boundedNumber(value.cardScale, DEFAULT_TABLE_PREFERENCES.cardScale, MIN_CARD_SIZE, MAX_CARD_SIZE),
-      zoneCardScale: cardSizeSettings(value.zoneCardScale, CARD_SIZE_ZONES),
-      battlefieldLaneScale: cardSizeSettings(value.battlefieldLaneScale, BATTLEFIELD_LANES),
-      opponentView: value.opponentView === "A" || value.opponentView === "B" || value.opponentView === "C" || value.opponentView === "D"
-        ? value.opponentView : "all",
-      rightRailWidth: boundedNumber(value.rightRailWidth, DEFAULT_TABLE_PREFERENCES.rightRailWidth, 260, 520),
-      rightRailOrder: railOrder(value.rightRailOrder),
-      inspectorCollapsed: typeof value.inspectorCollapsed === "boolean" ? value.inspectorCollapsed : DEFAULT_TABLE_PREFERENCES.inspectorCollapsed,
-      boardDensity: value.boardDensity === "compact" || value.boardDensity === "comfortable" ? value.boardDensity : DEFAULT_TABLE_PREFERENCES.boardDensity,
-      compactPhaseRail: typeof value.compactPhaseRail === "boolean" ? value.compactPhaseRail : DEFAULT_TABLE_PREFERENCES.compactPhaseRail,
-      activityVisible: typeof value.activityVisible === "boolean" ? value.activityVisible : DEFAULT_TABLE_PREFERENCES.activityVisible,
+      ...parseTablePreferenceValues(value),
+      laptopLayout: parseTableLayout(value.laptopLayout),
+      phoneLayout: parseTableLayout(value.phoneLayout),
+      spectatorLayout: parseTableLayout(value.spectatorLayout),
     };
   } catch {
     return { ...DEFAULT_TABLE_PREFERENCES, rightRailOrder: [...DEFAULT_TABLE_PREFERENCES.rightRailOrder] };

@@ -249,11 +249,17 @@ class UntapStepCompilerTests(unittest.TestCase):
         with self.assertRaisesRegex(SemanticNodeError, "nonnegative integer"):
             handler.validate(boolean_maximum)
 
-        inventory = default_untap_step_component_registry().inventory()
         from quorune.semantic_runtime import runtime_component_inventory
-        authority = [row for row in runtime_component_inventory()
-                     if row['event'] in {'untap.step', 'untap.phasing', 'turn.step.skip'}]
+        from quorune.semantic_runtime.command_step_emblems import DRAW_EVENT, DRAW_HANDLER_ID
+
+        inventory = default_untap_step_component_registry().inventory()
+        step_events = {"untap.step", "untap.phasing", "turn.step.skip", DRAW_EVENT}
+        authority = [row for row in runtime_component_inventory() if row["event"] in step_events]
         self.assertEqual(authority, inventory)
+        self.assertEqual(
+            [DRAW_HANDLER_ID],
+            [row["handler_id"] for row in inventory if row["event"] == DRAW_EVENT],
+        )
 
 
 class UntapStepParticipationModelTests(unittest.TestCase):

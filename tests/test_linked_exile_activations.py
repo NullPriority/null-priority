@@ -394,3 +394,280 @@ class LinkedExileActivationTests(InheritedNativeFixture, unittest.TestCase):
                             resolve_and_check_grant()
                 else:
                     resolve_and_check_grant()
+
+
+SELF_LINK_ARCHIVIST = "Cistern Archivist"
+SELF_LINK_WARDEN = "Lantern Warden"
+SELF_LINK_DONOR = "Sprocket Crawler"
+SELF_LINK_BODY = "Tin Surveyor"
+SELF_LINK_BOUNCE = "Fold the Diagram"
+SELF_LINK_COPY = "Refinish the Pattern"
+
+
+def _self_link_fixture_cards():
+    def card(index, name, mana, body, *, creature=True):
+        return {
+            "oracle_id": f"00000000-0000-4000-8000-{0x700 + index:012x}",
+            "name": name,
+            "mana_cost": mana,
+            "cmc": 1 if mana else 0,
+            "type_line": "Creature \u2014 Construct" if creature else "Instant",
+            "oracle_text": body,
+            "power": "1" if creature else None,
+            "toughness": "4" if creature else None,
+            "colors": ["U"] if mana else [],
+            "color_identity": ["U"] if mana else [],
+            "layout": "normal",
+            "released_at": "2026-01-01",
+            "legalities": {"commander": "legal"},
+        }
+
+    return [
+        card(0, SELF_LINK_ARCHIVIST, "{U}",
+             "{1}{U}: Exile target creature card from your graveyard and put a +1/+1 counter on this creature.\n"
+             "This creature has all activated abilities of all creature cards exiled with it."),
+        card(1, SELF_LINK_WARDEN, "{U}",
+             "{2}{U}: Exile target creature and put a +1/+1 counter on this creature.\n"
+             "This creature has all activated abilities of all creature cards exiled with it."),
+        card(2, SELF_LINK_DONOR, "", "{2}: Put a +1/+1 counter on this creature."),
+        card(3, SELF_LINK_BODY, "", ""),
+        card(4, SELF_LINK_BOUNCE, "{U}", "Return target creature to its owner's hand.", creature=False),
+        card(5, SELF_LINK_COPY, "{U}",
+             "Target artifact or creature becomes a copy of another target artifact or creature.", creature=False),
+    ]
+
+
+class LinkedSelfExileActivationTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        fixture = folder / "original-linked-self-fixtures.json"
+        fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *_self_link_fixture_cards()], "rulings": []}),
+                           encoding="utf-8")
+        path = folder / "original-linked-self.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original linked source witnesses", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _grants(self, game, source):
+        card = game.state.cards[source.object_id]
+        return tuple(ability for ability in game.engine._activated_abilities(card)
+                     if ability.ability_id.startswith("linked-exile:"))
+
+    def _activate(self, game, source, target=None, *, grant=False):
+        card = game.state.cards[source.object_id]
+        actor = card.controller
+        self.priority(game, actor)
+        choices = game.packet(f"pilot:{actor}", full=True)["decision"]["ctx"]["legal"]["actions"]
+        prefix = f"activate:{card.ref}:"
+        offered, = [row for row in choices if row["id"].startswith(prefix)
+                    and row["id"].removeprefix(prefix).startswith("linked-exile:") is grant]
+        command = {"action_id": offered["id"], "pay": "auto"}
+        if target is not None:
+            command["targets"] = [game.state.cards[target.object_id].ref]
+        result = game.act(f"pilot:{actor}", command)
+        self.assertTrue(result.ok, result.summary)
+        return game.state.stack[-1]
+
+    def _board(self, seed, name, zone):
+        game = self.session(seed)
+        source = self.add(game.engine, name, ref="original-link-source")
+        target = self.add(game.engine, SELF_LINK_DONOR, ref="actual-donor",
+                          seat="A" if zone == "graveyard" else "C", zone=zone)
+        other = self.add(game.engine, name, ref="other-link-source")
+        unlinked = self.add(game.engine, SELF_LINK_DONOR, ref="unlinked-donor", seat="D", zone="exile")
+        for chosen in (source, target, other):
+            self.assert_closed(game, chosen)
+        self.prepare(game, mana={"C": 20, "U": 15})
+        self.checkpoint(game)
+        return game, source, target, other, unlinked
+
+    def test_self_linked_compiler_seals_the_two_activations_and_without_authority_stays_partial(self):
+        from quorune.linked_exile_activation_model import (
+            LINKED_SELF_ACTIVATION_CAPABILITY, LINKED_SELF_ACTIVATION_FIELD,
+            LINKED_SELF_ACTIVATION_HANDLER, self_descriptor_binding,
+        )
+        from quorune.rules.linked_exile_activations import self_linked_activation_scope
+
+        original = load_default_capability_registry()
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        for row in raw["capabilities"]:
+            if row["id"] == LINKED_SELF_ACTIVATION_CAPABILITY:
+                row.update(status="blocked", blockers=["original self-link authority withdrawn"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(original.evidence_fingerprint)
+        for name in (SELF_LINK_ARCHIVIST, SELF_LINK_WARDEN):
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                complete = compile_oracle_card(record, capability_registry=original, capability_profile="commander_review")
+                self.assertEqual("exact", complete.status, complete.material_residuals)
+                activation, grant = complete.faces[0].nodes
+                binding = activation.effects[0][LINKED_SELF_ACTIVATION_FIELD]
+                self.assertEqual(LINKED_SELF_ACTIVATION_HANDLER, grant.handlers[0]["handler_id"])
+                self.assertEqual(binding, self_descriptor_binding(grant.handlers[0]))
+                self.assertTrue(self_linked_activation_scope(activation, marked=True))
+                for changes in (
+                    {"target_schema": {**activation.target_schema, "count": True}},
+                    {"effects": (activation.effects[0], {**activation.effects[1], "amount": True})},
+                    {"event": "permanent.enter"},
+                    {"cost": {**activation.cost, "tap_source": True}},
+                ):
+                    self.assertIsNone(self_linked_activation_scope(replace(activation, **changes), marked=True))
+                partial = compile_oracle_card(record, capability_registry=withdrawn, capability_profile="commander_review")
+                self.assertEqual("partial", partial.status)
+                self.assertEqual(1, len(partial.material_residuals))
+                self.assertTrue(partial.faces[0].nodes[0].exact)
+
+    def test_self_linked_activations_record_only_committed_exile_and_grant_only_to_source(self):
+        from quorune.linked_exile_activation_model import LINKED_SELF_ACTIVATION_RECEIPT, read_self_activation_receipt
+
+        cases = ((SELF_LINK_ARCHIVIST, "graveyard"), (SELF_LINK_WARDEN, "battlefield"))
+        for seed, (name, zone) in enumerate(cases, 88210):
+            with self.subTest(zone=zone):
+                game, source, target, other, unlinked = self._board(seed, name, zone)
+                item = self._activate(game, source, target)
+                original, _binding, pair = read_self_activation_receipt(item.context[LINKED_SELF_ACTIVATION_RECEIPT])
+                self.assertEqual(source.logical_object_id, original.logical_object_id)
+                self.assertIsNotNone(pair)
+                self.assertEqual(zone, game.state.cards[target.object_id].zone)
+                self.assertFalse(self._grants(game, source))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                exiled = game.state.cards[target.object_id]
+                self.assertEqual("exile", exiled.zone)
+                link, = exiled.annotations[LINKED_ABILITY_EXILE_ANNOTATION]
+                self.assertEqual(original.to_dict(), link["source"])
+                self.assertEqual(pair, link["ability_pair"])
+                self.assertEqual(exiled.logical_object_id, link["exiled"]["logical_object_id"])
+                self.assertNotIn(LINKED_ABILITY_EXILE_ANNOTATION, game.state.cards[unlinked.object_id].annotations)
+                self.assertFalse(self._grants(game, other))
+                borrowed, = self._grants(game, source)
+                self.assertEqual("{2}", borrowed.cost_text)
+                self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
+                self._activate(game, source, grant=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(2, game.state.cards[source.object_id].counters["+1/+1"])
+                self.assertEqual(0, exiled.counters.get("+1/+1", 0))
+                self.replay(game, load=True)
+
+    def test_borrowed_self_link_activation_resolves_without_linking_its_unpaired_exile(self):
+        from quorune.linked_exile_activation_model import LINKED_SELF_ACTIVATION_RECEIPT, read_self_activation_receipt
+
+        game = self.session(88221)
+        source = self.add(game.engine, SELF_LINK_WARDEN, ref="borrower")
+        paired_donor = self.add(game.engine, SELF_LINK_ARCHIVIST, seat="B", ref="borrowable-half")
+        last = self.add(game.engine, SELF_LINK_DONOR, zone="graveyard", ref="unpaired-exile")
+        for chosen in (source, paired_donor, last):
+            self.assert_closed(game, chosen)
+        self.prepare(game, mana={"C": 10, "U": 10})
+        self.checkpoint(game)
+        self._activate(game, source, paired_donor)
+        self.assertIsNone(self.resolve(game))
+        borrowed, = self._grants(game, source)
+        self.assertEqual("{1}{U}", borrowed.cost_text)
+        item = self._activate(game, source, last, grant=True)
+        original, _binding, pair = read_self_activation_receipt(item.context[LINKED_SELF_ACTIVATION_RECEIPT])
+        self.assertEqual(source.logical_object_id, original.logical_object_id)
+        self.assertIsNone(pair)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[last.object_id].zone)
+        self.assertNotIn(LINKED_ABILITY_EXILE_ANNOTATION, game.state.cards[last.object_id].annotations)
+        self.assertEqual(2, game.state.cards[source.object_id].counters["+1/+1"])
+        self.assertEqual(1, len(self._grants(game, source)))
+        self.replay(game, load=True)
+
+    def test_self_linked_exile_survives_source_departure_but_does_not_bind_reentry(self):
+        game, source, donor, _, _ = self._board(88230, SELF_LINK_WARDEN, "battlefield")
+        bounce = self.add(game.engine, SELF_LINK_BOUNCE, seat="B", zone="hand", ref="bounce-announced-source")
+        game.state.players["B"].mana_pool["U"] = 2
+        self.assert_closed(game, bounce)
+        self.checkpoint(game)
+        original = source.logical_object_id
+        self._activate(game, source, donor)
+        self.cast(game, "B", bounce, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        linked, = game.state.cards[donor.object_id].annotations[LINKED_ABILITY_EXILE_ANNOTATION]
+        self.assertEqual(original, linked["source"]["logical_object_id"])
+        self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        self.cast(game, "A", game.state.cards[source.object_id])
+        self.assertIsNone(self.resolve(game))
+        self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+        self.assertFalse(self._grants(game, source))
+        self.replay(game, load=True)
+
+
+    def test_self_linked_target_departure_stops_exile_and_its_source_counter(self):
+        game, source, donor, _, _ = self._board(88231, SELF_LINK_WARDEN, "battlefield")
+        bounce = self.add(game.engine, SELF_LINK_BOUNCE, seat="B", zone="hand", ref="bounce-announced-target")
+        game.state.players["B"].mana_pool["U"] = 2
+        self.assert_closed(game, bounce)
+        self.checkpoint(game)
+        self._activate(game, source, donor)
+        self.cast(game, "B", bounce, [donor.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        departed = game.state.cards[donor.object_id]
+        self.assertEqual("hand", departed.zone)
+        self.assertNotIn(LINKED_ABILITY_EXILE_ANNOTATION, departed.annotations)
+        self.assertFalse(self._grants(game, source))
+        self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        self.replay(game, load=True)
+
+    def _copy_replacement_case(self, seed):
+        from quorune.entry_results import record_persistent_copy
+        from quorune.linked_exile_activation_model import LINKED_SELF_ACTIVATION_RECEIPT, read_self_activation_receipt
+        from quorune.rules.linked_exile_activations import source_pair
+
+        game = self.session(seed)
+        template = self.add(game.engine, SELF_LINK_WARDEN, ref="native-pattern")
+        copy = self.add(game.engine, SELF_LINK_BODY, ref="copied-linked-source")
+        first = self.add(game.engine, SELF_LINK_DONOR, seat="C", ref="old-copy-donor")
+        second = self.add(game.engine, SELF_LINK_DONOR, seat="C", ref="new-copy-donor")
+        response = self.add(game.engine, SELF_LINK_COPY, seat="B", zone="hand", ref="repeat-copy")
+        for chosen in (template, copy, first, second, response):
+            self.assert_closed(game, chosen)
+        record_persistent_copy(copy, dict(game.engine._copyable_characteristics(template)), host=game.engine)
+        game.state.players["B"].mana_pool["U"] = 2
+        self.prepare(game, mana={"C": 15, "U": 10})
+        self.checkpoint(game)
+        item = self._activate(game, copy, first)
+        original, binding, old_pair = read_self_activation_receipt(item.context[LINKED_SELF_ACTIVATION_RECEIPT])
+        self.assertEqual(copy.object_id, original.object_id)
+        self.assertIsInstance(old_pair, str)
+        self.assertTrue(old_pair.startswith(binding + ":"))
+
+        self.cast(game, "B", response, [copy.ref, template.ref])
+        self.resolve_top(game)
+        current = game.state.cards[copy.object_id]
+        self.assertEqual(original.logical_object_id, current.logical_object_id)
+        self.assertNotEqual(old_pair, source_pair(current, binding), "a new copy origin needs a distinct pair")
+        return game, copy, first, second, old_pair
+
+    def test_self_linked_copy_origin_is_sealed_against_a_later_same_form_and_replays(self):
+        game, copy, first, second, old_pair = self._copy_replacement_case(88240)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        old_link, = game.state.cards[first.object_id].annotations[LINKED_ABILITY_EXILE_ANNOTATION]
+        self.assertEqual(old_pair, old_link["ability_pair"])
+        self.assertFalse(self._grants(game, copy))
+        self._activate(game, copy, second)
+        self.assertIsNone(self.resolve(game))
+        new_link, = game.state.cards[second.object_id].annotations[LINKED_ABILITY_EXILE_ANNOTATION]
+        self.assertNotEqual(old_pair, new_link["ability_pair"])
+        self.assertEqual(1, len(self._grants(game, copy)))
+        self.replay(game, load=True)
+
+    def test_skipping_announced_copy_retention_is_killed_by_a_same_form_copy_response(self):
+        import quorune.rules.linked_exile_activations as owner
+
+        with patch.object(owner, "retain_committed_self_activation_form", return_value=None):
+            with self.assertRaisesRegex(AssertionError, "a new copy origin needs a distinct pair"):
+                self._copy_replacement_case(88241)

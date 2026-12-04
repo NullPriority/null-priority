@@ -1,4 +1,4 @@
-"""Typed fixed one-X Harmonize price and paid-original departure."""
+"""Typed fixed and announced-X Harmonize prices and paid-original departure."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,6 +13,9 @@ from .util import stable_json
 
 CAPABILITY = "casting.harmonize.fixed_announced_x"
 HANDLER_ID = "casting.harmonize.fixed-announced-x.v1"
+FIXED_MANA_CAPABILITY = "casting.harmonize.fixed_mana"
+FIXED_MANA_HANDLER_ID = "casting.harmonize.fixed-mana.v1"
+FIXED_MANA_VERSION = 2
 MECHANIC = "harmonize"
 EVENT = "cast.cost"
 FINGERPRINT = "harmonize_fingerprint"
@@ -23,6 +26,9 @@ DEPENDENCIES = (
     CAPABILITY, "casting.additional_cost.fixed_tap", "quantity_expression.declared_effect_amount",
     "zone.change.destination_replacement",
 )
+FIXED_MANA_DEPENDENCIES = (
+    FIXED_MANA_CAPABILITY, "casting.additional_cost.fixed_tap", "zone.change.destination_replacement",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,11 +38,11 @@ class HarmonizeSpec:
 
     def __post_init__(self):
         if (
-            type(self.schema_version) is not int or self.schema_version != 1
+            type(self.schema_version) is not int or self.schema_version not in {1, FIXED_MANA_VERSION}
             or not isinstance(self.mana, Mapping) or set(self.mana) != set(MANA_KEYS)
             or any(type(value) is not int or value < 0 for value in self.mana.values())
         ):
-            raise ValueError("Harmonize requires an exact fixed mana vector and one announced X")
+            raise ValueError("Harmonize requires one closed price version and an exact mana vector")
         object.__setattr__(self, "mana", FrozenMap(self.mana))
 
     @classmethod
@@ -52,20 +58,32 @@ class HarmonizeSpec:
     def fingerprint(self):
         return sha256(stable_json(self.to_dict()).encode("utf-8")).hexdigest()
 
+    @property
+    def has_announced_x(self):
+        return self.schema_version == 1
+
+    @property
+    def capability_dependencies(self):
+        return DEPENDENCIES if self.has_announced_x else FIXED_MANA_DEPENDENCIES
+
     def option(self, x):
         if type(x) is not int or x < 0:
             raise ValueError("Harmonize requires a nonnegative announced X")
+        if x and not self.has_announced_x:
+            raise ValueError("Fixed-mana Harmonize has no announced X")
         requirements = thaw_value(self.mana)
         requirements["GENERIC"] += x
         return {
             "id": BASE_OPTION_ID, "kind": "alternate", "label": "Harmonize",
             "requirements": requirements, FINGERPRINT: self.fingerprint, "source_zone": "graveyard",
+            **({} if self.has_announced_x else {"x_value_policy": "zero"}),
         }
 
 
 def harmonize_handler_descriptor(spec):
     return {
-        "handler_id": HANDLER_ID, "schema_version": 1, "event": EVENT,
+        "handler_id": HANDLER_ID if spec.has_announced_x else FIXED_MANA_HANDLER_ID,
+        "schema_version": 1, "event": EVENT,
         REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: True, "harmonize": spec.to_dict(),
     }
 

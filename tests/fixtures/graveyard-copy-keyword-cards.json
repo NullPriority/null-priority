@@ -50,53 +50,7 @@
       "toughness": "4",
       "type_line": "Token Creature — Zombie Cat"
     },
-    {
-      "cmc": 4.0,
-      "color_identity": [
-        "W"
-      ],
-      "colors": [
-        "W"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{3}{W}",
-      "name": "Anointed Procession",
-      "oracle_id": "7246d45b-2185-4cdd-981b-5419b7d52bce",
-      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2017-04-28",
-      "toughness": null,
-      "type_line": "Enchantment"
-    },
+    {"fixture_card": "Anointed Procession"},
     {
       "cmc": 2.0,
       "color_identity": [
@@ -196,53 +150,7 @@
       "toughness": "2",
       "type_line": "Token Creature — Zombie Bird Warrior"
     },
-    {
-      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
-      "name": "Doubling Season",
-      "mana_cost": "{4}{G}",
-      "cmc": 5.0,
-      "type_line": "Enchantment",
-      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2024-11-15",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Doubling Season"},
     {
       "cmc": 0.0,
       "color_identity": [
@@ -293,53 +201,7 @@
       "toughness": "6",
       "type_line": "Token Creature — Zombie Snake Hydra"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "W"
-      ],
-      "colors": [
-        "W"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{W}",
-      "name": "Pull from Eternity",
-      "oracle_id": "2903bd66-6948-445b-a18a-12e2ce1a86c3",
-      "oracle_text": "Put target face-up exiled card into its owner's graveyard.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2006-10-06",
-      "toughness": null,
-      "type_line": "Instant"
-    },
+    {"fixture_card": "Pull from Eternity"},
     {
       "cmc": 0.0,
       "color_identity": [
@@ -439,53 +301,7 @@
       "toughness": "1",
       "type_line": "Creature — Snake Warrior"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}",
-      "name": "Unsummon",
-      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
-      "oracle_text": "Return target creature to its owner's hand.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2026-04-24",
-      "toughness": null,
-      "type_line": "Instant"
-    }
+    {"fixture_card": "Unsummon"}
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [

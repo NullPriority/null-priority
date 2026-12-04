@@ -1,0 +1,170 @@
+.game-shell .table-bottom-dock:not(.spectator) {
+  --table-hand-cap: var(--hand-share, 66%);
+  --table-hand-preferred-width: min(var(--table-hand-cap), var(--table-hand-occupied-width, var(--table-hand-cap)));
+  --table-dock-content-height: max(4rem, calc(var(--table-dock-measured-cap, 56dvh) - .25rem));
+  --decision-inline-height: max(3.25rem, min(
+    calc(var(--table-hand-panel-height, 19dvh) - var(--table-local-zones-height, 2rem) - .25rem),
+    calc(var(--table-dock-content-height) - var(--table-local-zones-height, 2rem) - .25rem)
+  ));
+  grid-template-columns: minmax(0, min(var(--table-hand-limit, min(76%, calc(100% - 19rem))), var(--table-hand-manual-width, var(--table-hand-preferred-width)))) minmax(0, 1fr);
+}
+
+.game-shell .table-bottom-dock:not(.spectator):has(> .decision-panel):has(.combat-decision, .card-choice, .trigger-order-decision) {
+  --table-hand-cap: min(var(--hand-share, 66%), 40%);
+}
+
+.game-shell .table-bottom-dock:not(.spectator):has(.hand-panel-collapsed) {
+  --table-hand-cap: min(29%, 15rem);
+}
+
+.game-shell .table-bottom-dock[data-manual-hand-width="true"] {
+  --table-hand-preferred-width: var(--hand-share, 66%);
+}
+
+.game-shell .table-bottom-dock:not(.spectator) > .hand-and-zones {
+  position: relative;
+  grid-row: 1 / span 2;
+}
+
+.hand-width-divider {
+  position: absolute;
+  z-index: 2;
+  inset: 0 -.55rem 0 auto;
+  inline-size: .75rem;
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  pointer-events: auto;
+}
+.hand-width-divider::after {
+  content: "";
+  inline-size: 3px;
+  block-size: min(75%, 5rem);
+  border-radius: 1rem;
+  background: var(--line-strong);
+}
+.hand-width-divider:is(:hover, :focus-visible, :active)::after { background: var(--accent); }
+.game-shell .table-bottom-dock:not(.spectator) > .hand-and-zones .hand-panel {
+  max-height: min(var(--hand-viewport-limit), var(--table-dock-content-height));
+}
+.game-shell .table-bottom-dock:not(.spectator) > .table-dock-toolbar {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .25rem .45rem;
+  min-inline-size: 0;
+}
+.table-dock-toolbar > .turn-yield-dock { flex-wrap: wrap; gap: .25rem; }
+.game-shell .table-dock-toolbar > .local-zone-dock { flex: 0 0 auto; inline-size: max-content; }
+.game-shell .table-dock-toolbar > .local-zone-dock .zone-piles {
+  display: grid;
+  grid-template-columns: 5.25rem 7.1rem 6rem;
+  justify-content: end;
+}
+.game-shell .table-dock-toolbar > .local-zone-dock .zone-pile-copy > span { white-space: nowrap; }
+
+@media (min-width: 701px) {
+  .game-shell .table-bottom-dock:not(.spectator) { grid-template-rows: auto minmax(0, 1fr); }
+  .game-shell .table-bottom-dock:not(.spectator) > .decision-dock > .adaptive-decision-surface > .decision-panel {
+    max-block-size: 100%;
+  }
+}
+@media (max-width: 700px) {
+  .game-shell .table-bottom-dock:not(.spectator) > .table-dock-toolbar { grid-column: 1 / -1; }
+  .game-shell .table-bottom-dock:not(.spectator) > .hand-and-zones { grid-row: 2; }
+  .game-shell .table-dock-toolbar > .local-zone-dock .zone-piles {
+    grid-template-columns: 4.5rem 6.5rem 5.3rem;
+  }
+}
+
+
+.game-shell .table-bottom-dock:not(.spectator) > .decision-dock {
+  grid-column: 2;
+  grid-row: 2;
+  min-inline-size: 0;
+  min-block-size: 0;
+  block-size: var(--decision-inline-height);
+  align-self: stretch;
+}
+
+.game-shell .decision-dock > .adaptive-decision-surface { min-inline-size: 0; min-block-size: 0; }
+
+/* Measure the preferred face width without affecting the card or page geometry. */
+.game-shell .hand-cards > .card-tile::after {
+  content: "";
+  position: absolute;
+  width: var(--preferred-hand-width);
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@container hand-track (max-height: 102px) {
+  .game-shell .hand-cards > .card-tile::after { width: var(--hand-card-width); }
+}
+
+@media (max-width: 700px) {
+  .game-shell .table-bottom-dock:not(.spectator) {
+    --table-hand-cap: min(var(--hand-share, 66%), 55%);
+    --table-hand-limit: 55%;
+  }
+  .game-shell .table-bottom-dock:has(.decision-dock :is(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options))
+    .hand-width-divider { display: none; }
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock) > .hand-and-zones .hand-panel {
+    --hand-viewport-limit: 33dvh;
+  }
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock) > .turn-yield-dock { grid-row: 3; }
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-panel):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft)
+    > .decision-panel { grid-column: 1 / -1; grid-row: 3; }
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-panel):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft)
+    > .turn-yield-dock { grid-row: 4; }
+}
+
+@media (max-width: 520px) {
+  .game-shell .table-bottom-dock:not(.spectator) > .hand-and-zones { grid-row: 2; }
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock) > .hand-and-zones { grid-column: 1; grid-row: 2; }
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock) > .hand-and-zones .hand-panel {
+    --hand-viewport-limit: 25dvh;
+  }
+}
+
+/* A phone needs a full-width target draft to keep the selected count and cast controls together. */
+@media (max-width: 520px) {
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock .x-target-draft) > .decision-dock {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    block-size: clamp(7rem, 20dvh, 10rem);
+  }
+
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock .x-target-draft)
+    > .hand-and-zones { grid-column: 1 / -1; grid-row: 2; }
+
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock .x-target-draft)
+    > .hand-and-zones .hand-panel { --hand-viewport-limit: 16dvh; }
+
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock .x-target-draft)
+    > .turn-yield-dock { grid-row: 4; }
+}
+
+/* A compact search returned from full screen still needs a reachable footer. */
+@media (max-width: 700px) and (max-height: 580px) {
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock .search-decision) > .decision-dock {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    block-size: clamp(8rem, 28dvh, 12rem);
+  }
+
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock .search-decision)
+    > .hand-and-zones { grid-column: 1 / -1; grid-row: 2; }
+
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock .search-decision)
+    > .hand-and-zones .hand-panel { --hand-viewport-limit: 13dvh; }
+
+  .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock .search-decision)
+    > .turn-yield-dock { grid-row: 4; }
+}

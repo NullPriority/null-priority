@@ -12,7 +12,12 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.death_counter_shuffle import (
+    DEATH_COUNTER_PLACEMENT_CAPABILITY, death_counter_placement_effects,
+    death_counter_shuffle_dependencies, death_counter_shuffle_effects,
+)
 from quorune.rules.named_card_copy import NAMES as GARTH_NAMES
 from quorune.rules.source_death_legendary_counters import CAPABILITY
 from quorune.scalar_effect_amount_model import SCALAR_REFERENCE_CONTEXT
@@ -36,7 +41,10 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
             raise AssertionError("The named-copy fixture must supply every missing Garth choice")
         named_copies = path.with_name('garth-named-copy-subset.json')
         named_copies.write_text(json.dumps(subset), encoding='utf-8')
-        build_fixture_database([bound, named_copies, fixture_dir / 'source-death-legendary-counters-cards.json'], path)
+        build_fixture_database([
+            bound, named_copies, fixture_dir / "source-death-legendary-counters-cards.json",
+            fixture_dir / "ability-source-counter-cards.json",
+        ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Aerith death witness', [
@@ -62,6 +70,153 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
 
     def plus(self, game, card, amount):
         self.assertEqual(amount, game.state.cards[card.object_id].counters.get('+1/+1', 0))
+
+    def test_standalone_death_counter_batches_preserve_each_kind_and_the_original_target(self):
+        names = ("Essence Channeler", "Dockworker Drone", "Star Pupil", "Enduring Bondwarden",
+                 "Parish-Blade Trainee", "Spiteful Squad")
+        for index, name in enumerate(names):
+            with self.subTest(name=name):
+                game = self.session(12280600 + index)
+                source = self.add(game.engine, name, seat="B" if name == "Spiteful Squad" else "A")
+                if source.controller == "B":
+                    game.engine.change_control(source.object_id, "A", reason="Borrowed permanent fixture")
+                target = self.add(game.engine, "Grizzly Bears")
+                self.add(game.engine, "Grizzly Bears", ref="death-counter-second-ally")
+                foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="death-counter-foreign")
+                kill = self.add(game.engine, "Murder", zone="hand")
+                source.counters.update({"+1/+1": 2, "charge": 3})
+                doubled = name == "Star Pupil"
+                if doubled:
+                    self.add(game.engine, "Doubling Season")
+                self.assert_closed(game, source)
+                self.ready(game, {"B": 2, "C": 1})
+                self.cast(game, "A", kill, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                self.assertEqual(["A"], game.state.pending_decision.actors)
+                before = authoritative_state_hash(game.state)
+                forbidden = {"action_id": "choose", "targets": [foreign.ref]}
+                self.assertFalse(game.act("pilot:A", forbidden).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.choose_as(game, "A", targets=[target.ref])
+                game = self.replay(game, load=True)
+                self.settle(game)
+                expected = {"+1/+1": 4, "charge": 6} if doubled else {"+1/+1": 2, "charge": 3}
+                self.assertEqual(expected, dict(game.state.cards[target.object_id].counters))
+                self.assertEqual({}, dict(game.state.cards[foreign.object_id].counters))
+                departure = game.state.cards[source.object_id]
+                self.assertEqual("graveyard", departure.zone)
+                self.assertEqual({}, dict(departure.counters))
+                self.private(game)
+                self.replay(game, load=True)
+
+    def test_zero_source_death_counters_still_uses_a_required_target_and_commits_no_counters(self):
+        game = self.session(12280611)
+        source = self.add(game.engine, "Parish-Blade Trainee")
+        source.counters.clear()
+        target = self.add(game.engine, "Grizzly Bears")
+        self.add(game.engine, "Grizzly Bears", ref="zero-source-death-choice")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        self.ready(game, {"B": 2, "C": 1})
+        self.cast(game, "A", kill, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self.choose_as(game, "A", targets=[target.ref])
+        game = self.replay(game, load=True)
+        self.settle(game)
+        self.assertEqual({}, dict(game.state.cards[target.object_id].counters))
+        self.replay(game, load=True)
+
+    def test_standalone_death_counter_wire_rejects_detached_or_forged_results(self):
+        game = self.session(12280612)
+        card = self.add(game.engine, "Star Pupil")
+        self.assert_closed(game, card)
+        program, = [program for program in game.engine.semantics.programs_for_oracle(card.oracle_id)
+                    if program.event == "creature.dies.self"]
+        self.assertEqual(death_counter_placement_effects(), tuple(program.effects))
+        self.assertIn(DEATH_COUNTER_PLACEMENT_CAPABILITY, death_counter_shuffle_dependencies(program))
+        self.assertEqual(program.effects[0]["op"], death_counter_shuffle_effects()[0]["op"])
+        self.assertEqual("shuffle_into_library", death_counter_shuffle_effects()[1]["op"])
+        for changed in (
+            replace(program, target_schema=None),
+            replace(program, effects=()),
+            replace(program, event="permanent.enter"),
+            replace(program, effects=({**program.effects[0], "source_death_counter_placement": True},)),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                death_counter_shuffle_dependencies(changed)
+
+    def test_standalone_authority_withdrawal_preserves_the_separate_printed_shuffle(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        next(row for row in raw["capabilities"] if row["id"] == DEATH_COUNTER_PLACEMENT_CAPABILITY).update(
+            status="blocked", blockers=["Standalone death counter placement withdrawn"],
+        )
+        registry = CapabilityRegistry(raw)
+        index = build_index(
+            registry_value=raw,
+            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
+            discovered_test_ids=set(discover_tests(ROOT).values()),
+        )
+        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        source = self.db.lookup("Star Pupil", fuzzy=False)
+        refused = compile_oracle_card(source, capability_registry=registry, capability_profile="commander_review")
+        material, = refused.material_residuals
+        self.assertIn(f"capability:status:{DEATH_COUNTER_PLACEMENT_CAPABILITY}:blocked", material.blockers)
+        shuffle = replace(source, oracle_text=source.oracle_text.rstrip(".") + ", then shuffle this card into its owner's library.")
+        retained = compile_oracle_card(shuffle, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", retained.status, retained.material_residuals)
+
+    def test_bondwarden_grants_the_death_counter_batch_to_the_backup_recipient(self):
+        game = self.session(12280613)
+        bondwarden = self.add(game.engine, "Enduring Bondwarden", zone="hand")
+        recipient = self.add(game.engine, "Grizzly Bears")
+        target = self.add(game.engine, "Grizzly Bears", ref="bondwarden-backed-counters")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        recipient.counters["charge"] = 2
+        self.assert_closed(game, bondwarden)
+        self.ready(game, {"W": 1, "B": 2, "C": 1})
+        self.cast(game, "A", bondwarden)
+        self.resolve_top(game)
+        self.choose_as(game, "A", targets=[recipient.ref])
+        self.settle(game)
+        self.assertEqual({"+1/+1": 1, "charge": 2}, dict(game.state.cards[recipient.object_id].counters))
+
+        self.cast(game, "A", kill, [recipient.ref])
+        self.resolve_top(game)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self.choose_as(game, "A", targets=[target.ref])
+        game = self.replay(game, load=True)
+        self.settle(game)
+        self.assertEqual({"+1/+1": 1, "charge": 2}, dict(game.state.cards[target.object_id].counters))
+        self.assertEqual("battlefield", game.state.cards[bondwarden.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_essence_channeler_reads_its_controllers_recorded_life_loss(self):
+        game = self.session(12280614)
+        source = self.add(game.engine, "Essence Channeler")
+        own = self.add(game.engine, "Shock", zone="hand")
+        other = self.add(game.engine, "Shock", seat="B", zone="hand", ref="channeler-opposing-shock")
+        self.assert_closed(game, source)
+        game.state.players["B"].mana_pool["R"] = 1
+        self.ready(game, {"R": 1})
+
+        def keywords():
+            current = game.state.cards[source.object_id]
+            return set(game.engine._combat_keywords(current))
+
+        self.assertFalse({"flying", "vigilance"} & keywords())
+        self.cast(game, "A", own, ["B"])
+        self.settle(game)
+        self.assertFalse({"flying", "vigilance"} & keywords())
+        self.cast(game, "B", other, ["A"])
+        self.settle(game)
+        self.assertLessEqual({"flying", "vigilance"}, keywords())
+        self.replay(game, load=True)
 
     def test_independent_life_gain_and_current_legendary_creature_cohort(self):
         game = self.session(1341001)

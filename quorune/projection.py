@@ -20,6 +20,11 @@ from .commander_cast_counts import commander_cast_count
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
 from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
+from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
+from .event_log_projection import (
+    CardEventPresentation, activity_event_page, journaled_move_name, library_placement_presentation,
+    life_payment_summary, present_card_event, public_activity_identity,
+)
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
 from .rules.face_characteristic_values import current_face_mana_value
@@ -33,6 +38,7 @@ from .model import (
 )
 from .object_query import exact_numeric_characteristic
 from .protocol import PROTOCOL_VERSION, json_patch, view_hash
+from .stack_trace_projection import build_public_stack_traces
 from .turn_priority_model import upcoming_turn_player
 from .util import stable_json, truncate
 from .zone_object_state import face_down_exile_viewers
@@ -91,6 +97,25 @@ class ProjectionCursor:
     observation_principal: str | None = field(default=None, repr=False)
 
 
+def _project_permanent_designations(obj, card, *, visible):
+    if visible and card.zone == "battlefield" and "chosen_number" in card.annotations:
+        from .entry_designations import EntryDesignationKind, validate_designation
+        obj["chosen_number"] = int(validate_designation(
+            EntryDesignationKind.NUMBER_ONE_TO_TEN, card.annotations["chosen_number"],
+        ))
+    if card.monstrous_value is not None:
+        obj["monstrous"] = card.monstrous_value
+    if card.suspected_at is not None:
+        obj["suspected"] = True
+    if card.renowned:
+        obj["renowned"] = True
+    if card.harnessed:
+        obj["harnessed"] = True
+    from .saddle import is_saddled
+    if is_saddled(card):
+        obj["saddled"] = True
+
+
 class StateProjector:
     """Build small, permission-aware LLM/client views of authoritative state."""
 
@@ -115,9 +140,15 @@ class StateProjector:
         stack_effects_resolver: Callable[[str], Sequence[Mapping[str, Any]]] | None = None,
         stack_program_resolver: Callable[[str], Any] | None = None,
         land_entry_life_resolver: Callable[[CardRecord], int] | None = None,
+        unblockable_attackers_resolver: Callable[[Iterable[str]], tuple[str, ...]] | None = None,
     ):
         self.card_db = card_db
         self.state = state
+        self._snapshot_epoch: object | None = None
+        self._snapshot_identity: tuple[int, int, int] | None = None
+        self._principal_snapshots: dict[str, tuple[dict[str, Any], str]] = {}
+
+        self._emblem_display_cache: dict[tuple[str, str, tuple[str, ...]], dict[str, str]] = {}
         self.characteristic_resolver = characteristic_resolver
         self.action_explanation_resolver = action_explanation_resolver
         self.library_top_visibility_resolver = (
@@ -129,6 +160,7 @@ class StateProjector:
         self.stack_effects_resolver = stack_effects_resolver
         self.stack_program_resolver = stack_program_resolver
         self.land_entry_life_resolver = land_entry_life_resolver
+        self.unblockable_attackers_resolver = unblockable_attackers_resolver
 
     @staticmethod
     def seat_for(principal: str) -> str | None:
@@ -160,7 +192,7 @@ class StateProjector:
                 seats.add(capability.actor)
         return seats
 
-    def _event_visible(self, event: Event, principal: str, seats: set[str] | None = None) -> bool:
+    def _event_visible(self, event: Event | StackItem, principal: str, seats: set[str] | None = None) -> bool:
         if principal in {"analyst", "admin"}:
             return True
         if not event.visibility:
@@ -365,6 +397,31 @@ class StateProjector:
         )
         return data
 
+    def _emblem_display(self, card: CardInstance) -> dict[str, str]:
+        label = str(card.annotations.get("display_label") or "Emblem")
+        raw = card.annotations.get(EMBLEM_PROGRAM_ANNOTATION)
+        source = raw.get("oracle_id") if isinstance(raw, Mapping) else None
+        source_id = source if isinstance(source, str) else ""
+        abilities = tuple(text for text in card.annotations.get("emblem_abilities", ()) if isinstance(text, str))
+        key = (source_id, label, abilities)
+        cached = self._emblem_display_cache.get(key)
+        if cached is not None:
+            return cached
+        result = {"n": label, "kind": "emblem", "t": "Emblem", "o": "\n".join(abilities)}
+        try:
+            name = f"{self.card_db.by_oracle_id(source_id).name} Emblem" if source_id else label
+            printed = self.card_db.lookup(name, fuzzy=False)
+        except KeyError:
+            printed = None
+        def normalized(text: str) -> str:
+            return " ".join(text.replace("’", "'").casefold().split())
+        if printed is not None and printed.layout == "emblem" and normalized(printed.oracle_text) == normalized(result["o"]):
+            result.update(n=printed.name, cid=printed.oracle_id[:8])
+        if len(self._emblem_display_cache) >= 128:
+            self._emblem_display_cache.clear()
+        self._emblem_display_cache[key] = result
+        return result
+
     def _obj(
         self, card: CardInstance, principal: str, *, public_hand: bool = False, known_library_top: bool = False,
     ) -> dict[str, Any]:
@@ -378,10 +435,7 @@ class StateProjector:
         effective = None
         obj: dict[str, Any] = {"id": card.ref}
         if visible and card.object_kind == "emblem":
-            obj["n"] = str(
-                card.annotations.get("display_label") or "Emblem"
-            )
-            obj["kind"] = "emblem"
+            obj.update(self._emblem_display(card))
         elif visible:
             obj["cid"] = card.oracle_id[:8]
             if card.printing is not None:
@@ -417,7 +471,7 @@ class StateProjector:
                     obj["p"] = effective["p"]
                 if effective.get("q") is not None:
                     obj["q"] = effective["q"]
-                if effective.get("k"):
+                if effective.get("k") and (card.zone != "battlefield" or card.face_down):
                     obj["k"] = list(effective["k"])
                 if effective.get("face") is not None:
                     obj["face"] = effective["face"]
@@ -444,6 +498,9 @@ class StateProjector:
                     obj["temp_pt"] = temporary_pt
         else:
             obj["n"] = "?"
+        if card.zone == "battlefield" and effective is not None and not card.face_down and effective["k"]:
+            # Use evaluated abilities so grants, counters and lost abilities are reflected.
+            obj["k"] = list(effective["k"])
         if public_characteristics and any(is_fixed_target_color_effect(effect) for effect in resolution_effects):
             obj["colors"] = (effective if effective is not None else self._effective(card))["colors"]
         if card.tapped:
@@ -486,17 +543,7 @@ class StateProjector:
         )
         if goaders:
             obj["goad"] = sorted(goaders)
-        if card.monstrous_value is not None:
-            obj["monstrous"] = card.monstrous_value
-        if card.suspected_at is not None:
-            obj["suspected"] = True
-        if card.renowned:
-            obj["renowned"] = True
-        if card.harnessed:
-            obj["harnessed"] = True
-        from .saddle import is_saddled
-        if is_saddled(card):
-            obj["saddled"] = True
+        _project_permanent_designations(obj, card, visible=visible)
         if card.zone == 'battlefield' and not card.phased_out and getattr(self.state, 'soulbond_pairs', None):
             from .soulbond_state import paired_object_identity
             partner = paired_object_identity(self.state, card)
@@ -549,6 +596,14 @@ class StateProjector:
         offer_land_entry_payment_recovery(self.state, decision, capability.actor, context)
         if principal not in {"analyst", "admin"}:
             context = visible_decision_payload(self.state, actor_key, context)
+        if self.unblockable_attackers_resolver and decision.kind in {"combat.attackers", "combat.blockers"}:
+            attackers = (
+                (context.get("declaration_constraints") or {}).get("domains")
+                if decision.kind == "combat.attackers"
+                else context.get("attackers")
+            )
+            if attackers and (unblockable := self.unblockable_attackers_resolver(attackers)):
+                context["unblockable_attackers"] = list(unblockable)
         if decision.kind == "replacement.order":
             from .commander_zones import present_commander_replacement_options
 
@@ -785,6 +840,12 @@ class StateProjector:
 
     def _stack_snapshot(self, principal: str) -> list[dict[str, Any]]:
         stack: list[dict[str, Any]] = []
+        traces = build_public_stack_traces(
+            self.state,
+            is_public=lambda item: self._event_visible(item, "spectator"),
+            public_card=lambda card: self._card_visible(card, "spectator"),
+            card_label=lambda card: self._obj(card, "spectator").get("n"),
+        )
         for item in reversed(self.state.stack):
             card = (
                 self.state.cards.get(item.card_object_id)
@@ -828,6 +889,8 @@ class StateProjector:
                         if key != "id"
                     }
                 )
+            if trace := traces.get(item.ref):
+                row["trace"] = trace
             stack.append(row)
         return stack
 
@@ -1102,30 +1165,14 @@ class StateProjector:
                 return "a face-down spell" if card is not None and card.face_down else item.label
         for card in self.state.cards.values():
             if ref == card.ref:
-                if self._public_activity_identity(card):
+                if public_activity_identity(self.state, card, self._card_visible(card, "spectator")):
                     return card.printed_name
                 break
         return "an object"
 
-    def _public_activity_identity(self, card: CardInstance) -> bool:
-        if self._card_visible(card, "spectator"):
-            return True
-        # A departed seat's previously public physical cards remain known in
-        # the journal. A concealed departure or vanished token reveals nothing.
-        return (card.zone == "outside" and not card.face_down and not card.is_token
-                and not card.annotations.get("hidden_after_owner_left")
-                and set(self.state.players).issubset(card.known_to))
-
-    def _journaled_move_name(self, event: Event, ref: str) -> str:
-        origin = event.details.get("from")
-        destination = event.details.get("to")
-        ending = f": {origin} \u2192 {destination}."
-        prefix = f"{ref} "
-        if event.code == "zone.move" and event.summary.startswith(prefix) and event.summary.endswith(ending):
-            return event.summary[len(prefix):-len(ending)]
-        return ""
-
     def _event_summary(self, event: Event) -> str:
+        if payment := life_payment_summary(event, self._event_public_source, self._effective):
+            return payment
         from .rules.secret_number_choices import REVEAL_EVENT, secret_number_reveal_summary
 
         if event.code == REVEAL_EVENT:
@@ -1179,13 +1226,6 @@ class StateProjector:
                 return damage
         if event.code == "player.eliminated":
             return self._departure_event_summary(event)
-        if (
-            event.summary == event.code == "library.top.reveal"
-            and set(event.details) == {"player", "card"}
-        ):
-            player, card = event.details["player"], event.details["card"]
-            if type(player) is str and player == event.actor and type(card) is str and card:
-                return f"{player} revealed {card}."
         return event.summary
 
     def _zone_event_summary(self, event: Event) -> str:
@@ -1204,7 +1244,7 @@ class StateProjector:
             # This journal entry can name a card publicly even when the card is
             # no longer visible in the current projection.
             if name == "an object" and isinstance(ref, str):
-                name = self._journaled_move_name(event, ref) or name
+                name = journaled_move_name(event, ref) or name
             cost = details.get("reason")
             if origin == "the battlefield" and isinstance(cost, str):
                 if cost.endswith(" sacrifice cost"):
@@ -1312,8 +1352,8 @@ class StateProjector:
         for card in self.state.cards.values():
             if card.ref not in ordered:
                 continue
-            visible = self._public_activity_identity(card)
-            named = self._journaled_move_name(event, card.ref) == card.printed_name
+            visible = public_activity_identity(self.state, card, self._card_visible(card, "spectator"))
+            named = journaled_move_name(event, card.ref) == card.printed_name
             if visible or named:
                 rows[card.ref] = {
                     "id": card.ref, "n": card.printed_name, "cid": card.oracle_id[:8],
@@ -1383,25 +1423,56 @@ class StateProjector:
             lines.append(f"{len(hits) - 3} more damage assignments")
         return "; ".join(lines) + "."
 
+    def _event_public_source(self, ref: str) -> CardInstance | None:
+        item = next((row for row in self.state.stack if row.ref == ref), None)
+        if item is not None:
+            if not self._event_visible(item, "spectator"):
+                return None
+            source = self.state.cards.get(item.card_object_id or item.source_object_id)
+            if source is None or source.face_down:
+                return None
+            visible = self._card_visible(source, "spectator")
+            return source if public_activity_identity(self.state, source, visible) else None
+        return next((card for card in self.state.cards.values()
+                     if card.ref == ref and not card.face_down and public_activity_identity(self.state, card, self._card_visible(card, "spectator"))), None)
+
+    def _event_presentation(self, event: Event, public: bool) -> CardEventPresentation:
+        return present_card_event(
+            self.state, self.card_db, event, public=public, public_source=self._event_public_source, definition=self._definition,
+        ) or CardEventPresentation(event.code, event.actor, self._event_summary(event), tuple(self._activity_cards(event)))
+
+    def _activity_event_visible(self, event: Event, principal: str, seats=None) -> bool:
+        if event.code == "library.scry" and library_placement_presentation(self.state, event) is not None:
+            return True
+        return self._event_visible(event, principal, seats)
+
     def _events(self, principal: str, after: int) -> list[dict[str, Any]]:
         result = []
+        replaced_moves: set[int] = set()
         seats = self._view_seats_for(principal, include_search_scope=False)
         for event in reversed(self.state.events):
             if event.event_id <= after:
                 break
-            if not self._event_visible(event, principal, seats):
+            if event.event_id in replaced_moves or not self._activity_event_visible(event, principal, seats):
                 continue
             if event.importance <= 0 and event.code not in {"decision.response", "action.rejected"}:
                 continue
-            cards = self._activity_cards(event)
+            public = self._activity_event_visible(event, "spectator")
+            row = self._event_presentation(event, public)
+            if not public and row.public_move is not None:
+                replaced_moves.add(row.public_move)
+            details = event.details
+            if event.code == "game.created":
+                details = {key: value for key, value in details.items() if key != "seed"}
             result.append({
                 "id": event.event_id,
-                "c": event.code,
-                "a": event.actor,
-                "s": self._event_summary(event),
-                **({"pub": True} if self._event_visible(event, "spectator") else {}),
-                **({"d": event.details} if event.importance >= 3 else {}),
-                **({"cards": cards} if cards else {}),
+                "c": row.code,
+                "a": row.actor,
+                "s": row.summary,
+                **({"pub": True} if public else {}),
+                **({"replaces": row.public_move} if not public and row.public_move is not None else {}),
+                **({"d": details} if event.importance >= 3 and event.code not in {"library.scry", "library.surveil"} else {}),
+                **({"cards": list(row.cards)} if row.cards else {}),
             })
             if len(result) == 24:
                 break
@@ -1413,6 +1484,8 @@ class StateProjector:
         *,
         after: int = 0,
         limit: int = 100,
+        newest: bool = False,
+        before: int | None = None,
     ) -> dict[str, Any]:
         """Return a compact, visibility-filtered event page.
 
@@ -1421,39 +1494,36 @@ class StateProjector:
         state.
         """
 
-        if after < 0:
-            raise ValueError("after must not be negative")
-        if not 1 <= limit <= 200:
-            raise ValueError("limit must be between 1 and 200")
-        events = self.state.events
-        start = bisect_right(events, after, key=lambda event: event.event_id)
         seats = None if principal in {"spectator", "analyst", "admin"} else self._view_seats_for(
             principal, include_search_scope=False,
         )
-        tail = (events[index] for index in range(start, len(events)))
-        visible = list(islice(
-            (event for event in tail if self._event_visible(event, principal, seats)),
-            limit + 1,
-        ))
-        page = visible[:limit]
-        next_after = (
-            page[-1].event_id if page else self.state.event_sequence
+        return activity_event_page(
+            self.state.events, self.state.event_sequence,
+            visible_to_viewer=lambda event: self._activity_event_visible(event, principal, seats),
+            describe=lambda event: self._event_presentation(event, self._activity_event_visible(event, "spectator")),
+            after=after, limit=limit, newest=newest, before=before,
         )
-        return {
-            "events": [
-                {
-                    "id": event.event_id,
-                    "code": event.code,
-                    "actor": event.actor,
-                    "summary": self._event_summary(event),
-                    "importance": event.importance,
-                    **({"cards": cards} if (cards := self._activity_cards(event)) else {}),
-                }
-                for event in page
-            ],
-            "next_after": next_after,
-            "has_more": len(visible) > len(page),
-        }
+
+    def _observation_snapshot(self, principal: str, epoch: object | None) -> tuple[dict[str, Any], str]:
+        if epoch is None:
+            snapshot = self._snapshot(principal)
+            return snapshot, view_hash(snapshot)
+
+        identity = (id(self.state), self.state.revision, self.state.event_sequence)
+        if epoch is not self._snapshot_epoch or identity != self._snapshot_identity:
+            self._principal_snapshots.clear()
+            self._snapshot_epoch = epoch
+            self._snapshot_identity = identity
+        cached = self._principal_snapshots.get(principal)
+        if cached is None:
+            # Snapshot fields can reference the game state. Cache a detached
+            # view and keep packet and cursor copies independent of it.
+            snapshot = copy.deepcopy(self._snapshot(principal))
+            cached = snapshot, view_hash(snapshot)
+            if len(self._principal_snapshots) < 8:
+                self._principal_snapshots[principal] = cached
+        return cached
+
 
     def packet(
         self,
@@ -1467,8 +1537,10 @@ class StateProjector:
             observation_epoch is not None and cursor.observation_epoch is observation_epoch
             and cursor.observation_principal == principal and cursor.snapshot is not None
         )
-        snapshot = cursor.snapshot if cached else self._snapshot(principal)
-        current_view_hash = cursor.view_hash if cached else view_hash(snapshot)
+        if cached:
+            snapshot, current_view_hash = cursor.snapshot, cursor.view_hash
+        else:
+            snapshot, current_view_hash = self._observation_snapshot(principal, observation_epoch)
         principal_changed = (
             cursor.observation_principal is not None and cursor.observation_principal != principal
         )

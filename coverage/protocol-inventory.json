@@ -3,6 +3,104 @@
   "http_routes": [
     {
       "method": "GET",
+      "operation_id": "administration_api_v1_admin_get",
+      "path": "/api/v1/admin",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Administration"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_grants_api_v1_admin_accounts__account_id__grants_get",
+      "path": "/api/v1/admin/accounts/{account_id}/grants",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Grants"
+    },
+    {
+      "method": "POST",
+      "operation_id": "administer_account_api_v1_admin_accounts__account_id___action__post",
+      "path": "/api/v1/admin/accounts/{account_id}/{action}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Administer Account"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "edit_grant_api_v1_admin_grants_put",
+      "path": "/api/v1/admin/grants",
+      "request_schema": "#/components/schemas/GrantEdit",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Edit Grant"
+    },
+    {
+      "method": "GET",
+      "operation_id": "matches_api_v1_admin_matches_get",
+      "path": "/api/v1/admin/matches",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Matches"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_match_api_v1_admin_matches__game_id__get",
+      "path": "/api/v1/admin/matches/{game_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Match"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "remove_role_api_v1_admin_roles__role_id__delete",
+      "path": "/api/v1/admin/roles/{role_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Remove Role"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "edit_role_api_v1_admin_roles__role_id__put",
+      "path": "/api/v1/admin/roles/{role_id}",
+      "request_schema": "#/components/schemas/RoleEdit",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Edit Role"
+    },
+    {
+      "method": "GET",
+      "operation_id": "ai_games_api_v1_ai_games_get",
+      "path": "/api/v1/ai-games",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Ai Games"
+    },
+    {
+      "method": "GET",
       "operation_id": "complete_discord_sign_in_api_v1_auth_discord_callback_get",
       "path": "/api/v1/auth/discord/callback",
       "request_schema": null,
@@ -64,6 +162,17 @@
         "422"
       ],
       "summary": "Inspect Game"
+    },
+    {
+      "method": "POST",
+      "operation_id": "abandon_game_api_v1_games__game_id__abandon_post",
+      "path": "/api/v1/games/{game_id}/abandon",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Abandon Game"
     },
     {
       "method": "GET",
@@ -132,6 +241,50 @@
       "summary": "Submit Command"
     },
     {
+      "method": "POST",
+      "operation_id": "bookmark_decision_api_v1_games__game_id__decision_bookmarks_post",
+      "path": "/api/v1/games/{game_id}/decision-bookmarks",
+      "request_schema": "#/components/schemas/_BookmarkBody",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Bookmark Decision"
+    },
+    {
+      "method": "GET",
+      "operation_id": "game_deck_primers_api_v1_games__game_id__deck_primers_get",
+      "path": "/api/v1/games/{game_id}/deck-primers",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Game Deck Primers"
+    },
+    {
+      "method": "GET",
+      "operation_id": "table_emotes_api_v1_games__game_id__emotes_get",
+      "path": "/api/v1/games/{game_id}/emotes",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Table Emotes"
+    },
+    {
+      "method": "POST",
+      "operation_id": "send_table_emote_api_v1_games__game_id__emotes_post",
+      "path": "/api/v1/games/{game_id}/emotes",
+      "request_schema": "#/components/schemas/_EmotePost",
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Send Table Emote"
+    },
+    {
       "method": "GET",
       "operation_id": "public_game_events_api_v1_games__game_id__events_get",
       "path": "/api/v1/games/{game_id}/events",
@@ -141,6 +294,50 @@
         "422"
       ],
       "summary": "Public Game Events"
+    },
+    {
+      "method": "GET",
+      "operation_id": "public_game_event_history_api_v1_games__game_id__events_history_get",
+      "path": "/api/v1/games/{game_id}/events/history",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Public Game Event History"
+    },
+    {
+      "method": "GET",
+      "operation_id": "loop_shortcut_status_api_v1_games__game_id__loop_shortcut_get",
+      "path": "/api/v1/games/{game_id}/loop-shortcut",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Loop Shortcut Status"
+    },
+    {
+      "method": "POST",
+      "operation_id": "respond_to_loop_shortcut_api_v1_games__game_id__loop_shortcut_post",
+      "path": "/api/v1/games/{game_id}/loop-shortcut",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Respond To Loop Shortcut"
+    },
+    {
+      "method": "GET",
+      "operation_id": "submitted_deck_api_v1_games__game_id__my_deck_get",
+      "path": "/api/v1/games/{game_id}/my-deck",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Submitted Deck"
     },
     {
       "method": "PUT",
@@ -165,6 +362,61 @@
       "summary": "Game Progress"
     },
     {
+      "method": "GET",
+      "operation_id": "read_recap_api_v1_games__game_id__recap_get",
+      "path": "/api/v1/games/{game_id}/recap",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Recap"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "change_deck_api_v1_games__game_id__recap_deck_put",
+      "path": "/api/v1/games/{game_id}/recap/deck",
+      "request_schema": "#/components/schemas/RecapDeckApproval",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Change Deck"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "change_publication_api_v1_games__game_id__recap_publication_put",
+      "path": "/api/v1/games/{game_id}/recap/publication",
+      "request_schema": "#/components/schemas/RecapPublication",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Change Publication"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_settings_api_v1_games__game_id__recap_settings_get",
+      "path": "/api/v1/games/{game_id}/recap/settings",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Settings"
+    },
+    {
+      "method": "GET",
+      "operation_id": "rematch_room_api_v1_games__game_id__rematch_get",
+      "path": "/api/v1/games/{game_id}/rematch",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Rematch Room"
+    },
+    {
       "method": "POST",
       "operation_id": "rematch_api_v1_games__game_id__rematch_post",
       "path": "/api/v1/games/{game_id}/rematch",
@@ -174,6 +426,17 @@
         "422"
       ],
       "summary": "Rematch"
+    },
+    {
+      "method": "GET",
+      "operation_id": "list_replay_chapters_api_v1_games__game_id__replay_chapters_get",
+      "path": "/api/v1/games/{game_id}/replay-chapters",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "List Replay Chapters"
     },
     {
       "method": "POST",
@@ -199,6 +462,138 @@
     },
     {
       "method": "GET",
+      "operation_id": "rewind_choices_api_v1_games__game_id__rewind_get",
+      "path": "/api/v1/games/{game_id}/rewind",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Rewind Choices"
+    },
+    {
+      "method": "POST",
+      "operation_id": "propose_rewind_api_v1_games__game_id__rewind_post",
+      "path": "/api/v1/games/{game_id}/rewind",
+      "request_schema": "#/components/schemas/RewindProposal",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Propose Rewind"
+    },
+    {
+      "method": "POST",
+      "operation_id": "vote_rewind_api_v1_games__game_id__rewind_vote_post",
+      "path": "/api/v1/games/{game_id}/rewind/vote",
+      "request_schema": "#/components/schemas/RewindVote",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Vote Rewind"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "leave_game_room_api_v1_games__game_id__room_membership_delete",
+      "path": "/api/v1/games/{game_id}/room-membership",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Leave Game Room"
+    },
+    {
+      "method": "GET",
+      "operation_id": "incoming_requests_api_v1_games__game_id__spectator_requests_get",
+      "path": "/api/v1/games/{game_id}/spectator-requests",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Incoming Requests"
+    },
+    {
+      "method": "POST",
+      "operation_id": "request_watch_api_v1_games__game_id__spectator_requests_post",
+      "path": "/api/v1/games/{game_id}/spectator-requests",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Request Watch"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "review_watch_api_v1_games__game_id__spectator_requests__request_id__put",
+      "path": "/api/v1/games/{game_id}/spectator-requests/{request_id}",
+      "request_schema": "#/components/schemas/_Review",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Review Watch"
+    },
+    {
+      "method": "POST",
+      "operation_id": "request_share_api_v1_games__game_id__spectator_shares_post",
+      "path": "/api/v1/games/{game_id}/spectator-shares",
+      "request_schema": "#/components/schemas/_ShareRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Request Share"
+    },
+    {
+      "method": "GET",
+      "operation_id": "incoming_api_v1_games__game_id__spectator_shares_owner_get",
+      "path": "/api/v1/games/{game_id}/spectator-shares/owner",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Incoming"
+    },
+    {
+      "method": "GET",
+      "operation_id": "outgoing_api_v1_games__game_id__spectator_shares_viewer_get",
+      "path": "/api/v1/games/{game_id}/spectator-shares/viewer",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Outgoing"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "review_api_v1_games__game_id__spectator_shares__request_id__put",
+      "path": "/api/v1/games/{game_id}/spectator-shares/{request_id}",
+      "request_schema": "#/components/schemas/_ShareReview",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Review"
+    },
+    {
+      "method": "GET",
+      "operation_id": "content_api_v1_games__game_id__spectator_shares__request_id__content_get",
+      "path": "/api/v1/games/{game_id}/spectator-shares/{request_id}/content",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Content"
+    },
+    {
+      "method": "GET",
       "operation_id": "game_state_api_v1_games__game_id__state_get",
       "path": "/api/v1/games/{game_id}/state",
       "request_schema": null,
@@ -218,6 +613,17 @@
         "422"
       ],
       "summary": "Stop Game"
+    },
+    {
+      "method": "POST",
+      "operation_id": "change_turn_clock_api_v1_games__game_id__turn_clock_post",
+      "path": "/api/v1/games/{game_id}/turn-clock",
+      "request_schema": "#/components/schemas/TurnClockChange",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Change Turn Clock"
     },
     {
       "method": "POST",
@@ -251,6 +657,16 @@
       "summary": "Me"
     },
     {
+      "method": "GET",
+      "operation_id": "my_decision_bookmarks_api_v1_me_decision_bookmarks_get",
+      "path": "/api/v1/me/decision-bookmarks",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "My Decision Bookmarks"
+    },
+    {
       "method": "POST",
       "operation_id": "check_list_api_v1_me_deck_editor_check_post",
       "path": "/api/v1/me/deck-editor/check",
@@ -260,6 +676,27 @@
         "422"
       ],
       "summary": "Check List"
+    },
+    {
+      "method": "GET",
+      "operation_id": "codex_options_api_v1_me_deck_editor_codex_get",
+      "path": "/api/v1/me/deck-editor/codex",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Codex Options"
+    },
+    {
+      "method": "POST",
+      "operation_id": "codex_advice_api_v1_me_deck_editor_codex__purpose__post",
+      "path": "/api/v1/me/deck-editor/codex/{purpose}",
+      "request_schema": "#/components/schemas/WorkspaceCodexRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Codex Advice"
     },
     {
       "method": "POST",
@@ -328,6 +765,49 @@
       "summary": "Create Share"
     },
     {
+      "method": "POST",
+      "operation_id": "related_tokens_api_v1_me_deck_editor_tokens_post",
+      "path": "/api/v1/me/deck-editor/tokens",
+      "request_schema": "#/components/schemas/WorkspaceTokenList",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Related Tokens"
+    },
+    {
+      "method": "GET",
+      "operation_id": "followed_decks_api_v1_me_deck_follows_get",
+      "path": "/api/v1/me/deck-follows",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Followed Decks"
+    },
+    {
+      "method": "GET",
+      "operation_id": "followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__get",
+      "path": "/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Followed Revision"
+    },
+    {
+      "method": "POST",
+      "operation_id": "copy_followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__copy_post",
+      "path": "/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}/copy",
+      "request_schema": null,
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Copy Followed Revision"
+    },
+    {
       "method": "GET",
       "operation_id": "saved_decks_api_v1_me_decks_get",
       "path": "/api/v1/me/decks",
@@ -380,6 +860,116 @@
         "422"
       ],
       "summary": "Read"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_batch_api_v1_me_decks__deck_id__artwork_batch_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/batch",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Batch"
+    },
+    {
+      "method": "POST",
+      "operation_id": "apply_batch_api_v1_me_decks__deck_id__artwork_batch_apply_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/batch/apply",
+      "request_schema": "#/components/schemas/ApplyBatchRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Apply Batch"
+    },
+    {
+      "method": "POST",
+      "operation_id": "cancel_batch_api_v1_me_decks__deck_id__artwork_batch_cancel_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/batch/cancel",
+      "request_schema": "#/components/schemas/BatchRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Cancel Batch"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "replace_batch_face_api_v1_me_decks__deck_id__artwork_batch_edited_face_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/batch/edited-face",
+      "request_schema": "#/components/schemas/BatchFeedbackRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Replace Batch Face"
+    },
+    {
+      "method": "POST",
+      "operation_id": "pause_batch_api_v1_me_decks__deck_id__artwork_batch_pause_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/batch/pause",
+      "request_schema": "#/components/schemas/BatchRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Pause Batch"
+    },
+    {
+      "method": "POST",
+      "operation_id": "run_batch_api_v1_me_decks__deck_id__artwork_batch_run_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/batch/run",
+      "request_schema": "#/components/schemas/BatchRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Run Batch"
+    },
+    {
+      "method": "POST",
+      "operation_id": "sample_batch_api_v1_me_decks__deck_id__artwork_batch_sample_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/batch/sample",
+      "request_schema": "#/components/schemas/SampleBatchRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Sample Batch"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "update_sample_title_api_v1_me_decks__deck_id__artwork_batch_sample_title_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/batch/sample/title",
+      "request_schema": "#/components/schemas/SampleTitleRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Update Sample Title"
+    },
+    {
+      "method": "POST",
+      "operation_id": "adjust_candidate_api_v1_me_decks__deck_id__artwork_candidates_adjustment_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/adjustment",
+      "request_schema": "#/components/schemas/ArtworkAdjustmentRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Adjust Candidate"
+    },
+    {
+      "method": "POST",
+      "operation_id": "feedback_candidate_api_v1_me_decks__deck_id__artwork_candidates_feedback_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/feedback",
+      "request_schema": "#/components/schemas/FeedbackRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Feedback Candidate"
     },
     {
       "method": "POST",
@@ -459,17 +1049,6 @@
       "summary": "Generation Status"
     },
     {
-      "method": "POST",
-      "operation_id": "authorize_codex_api_v1_me_decks__deck_id__artwork_codex_authorize_post",
-      "path": "/api/v1/me/decks/{deck_id}/artwork/codex/authorize",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Authorize Codex"
-    },
-    {
       "method": "GET",
       "operation_id": "read_face_api_v1_me_decks__deck_id__artwork_faces__oracle___face__get",
       "path": "/api/v1/me/decks/{deck_id}/artwork/faces/{oracle}/{face}",
@@ -479,6 +1058,17 @@
         "422"
       ],
       "summary": "Read Face"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "change_publication_api_v1_me_decks__deck_id__artwork_publication_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/publication",
+      "request_schema": "#/components/schemas/SelectRevisionRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Change Publication"
     },
     {
       "method": "POST",
@@ -515,6 +1105,17 @@
     },
     {
       "method": "PUT",
+      "operation_id": "replace_selected_face_api_v1_me_decks__deck_id__artwork_selection_edited_face_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/selection/edited-face",
+      "request_schema": "#/components/schemas/UseFeedbackRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Replace Selected Face"
+    },
+    {
+      "method": "PUT",
       "operation_id": "save_theme_api_v1_me_decks__deck_id__artwork_theme_put",
       "path": "/api/v1/me/decks/{deck_id}/artwork/theme",
       "request_schema": "#/components/schemas/ThemeRequest",
@@ -526,11 +1127,122 @@
     },
     {
       "method": "GET",
+      "operation_id": "read_api_v1_me_decks__deck_id__artwork_theme_direction_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/theme/direction",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "save_guide_api_v1_me_decks__deck_id__artwork_theme_direction_guide_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/theme/direction/guide",
+      "request_schema": "#/components/schemas/GuideRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Save Guide"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "remove_reference_api_v1_me_decks__deck_id__artwork_theme_direction_reference_delete",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/theme/direction/reference",
+      "request_schema": "#/components/schemas/DirectionRevision",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Remove Reference"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_reference_api_v1_me_decks__deck_id__artwork_theme_direction_reference_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/theme/direction/reference",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Reference"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "save_reference_api_v1_me_decks__deck_id__artwork_theme_direction_reference_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/theme/direction/reference",
+      "request_schema": "#/components/schemas/ReferenceRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Save Reference"
+    },
+    {
+      "method": "GET",
+      "operation_id": "deck_performance_api_v1_me_decks__deck_id__performance_get",
+      "path": "/api/v1/me/decks/{deck_id}/performance",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Deck Performance"
+    },
+    {
+      "method": "GET",
+      "operation_id": "previous_revision_api_v1_me_decks__deck_id__previous_revision_get",
+      "path": "/api/v1/me/decks/{deck_id}/previous-revision",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Previous Revision"
+    },
+    {
+      "method": "GET",
+      "operation_id": "previous_revision_legality_api_v1_me_decks__deck_id__previous_revision_legality_get",
+      "path": "/api/v1/me/decks/{deck_id}/previous-revision/legality",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Previous Revision Legality"
+    },
+    {
+      "method": "GET",
+      "operation_id": "saved_primer_api_v1_me_decks__deck_id__primer_get",
+      "path": "/api/v1/me/decks/{deck_id}/primer",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Saved Primer"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "save_primer_api_v1_me_decks__deck_id__primer_put",
+      "path": "/api/v1/me/decks/{deck_id}/primer",
+      "request_schema": "#/components/schemas/WorkspacePrimerUpdate",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Save Primer"
+    },
+    {
+      "method": "GET",
       "operation_id": "recent_games_api_v1_me_games_get",
       "path": "/api/v1/me/games",
       "request_schema": null,
       "response_statuses": [
-        "200"
+        "200",
+        "422"
       ],
       "summary": "Recent Games"
     },
@@ -557,6 +1269,49 @@
       "summary": "Accept Invite"
     },
     {
+      "method": "GET",
+      "operation_id": "my_permissions_api_v1_me_permissions_get",
+      "path": "/api/v1/me/permissions",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "My Permissions"
+    },
+    {
+      "method": "GET",
+      "operation_id": "owner_practice_api_v1_me_practice_get",
+      "path": "/api/v1/me/practice",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Owner Practice"
+    },
+    {
+      "method": "POST",
+      "operation_id": "new_practice_setup_api_v1_me_practice_setups_post",
+      "path": "/api/v1/me/practice/setups",
+      "request_schema": "#/components/schemas/_NewSetup",
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "New Practice Setup"
+    },
+    {
+      "method": "POST",
+      "operation_id": "start_practice_api_v1_me_practice_setups__setup_id__start_post",
+      "path": "/api/v1/me/practice/setups/{setup_id}/start",
+      "request_schema": null,
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Start Practice"
+    },
+    {
       "method": "POST",
       "operation_id": "presence_api_v1_me_presence_post",
       "path": "/api/v1/me/presence",
@@ -573,7 +1328,8 @@
       "path": "/api/v1/me/profile",
       "request_schema": null,
       "response_statuses": [
-        "200"
+        "200",
+        "422"
       ],
       "summary": "Player Profile"
     },
@@ -588,6 +1344,28 @@
       "summary": "Community"
     },
     {
+      "method": "DELETE",
+      "operation_id": "remove_friend_api_v1_me_profile_friends__friendship_id__delete",
+      "path": "/api/v1/me/profile/friends/{friendship_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Remove Friend"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "accept_friend_api_v1_me_profile_friends__friendship_id__accept_put",
+      "path": "/api/v1/me/profile/friends/{friendship_id}/accept",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Accept Friend"
+    },
+    {
       "method": "PATCH",
       "operation_id": "visibility_api_v1_me_profile_visibility_patch",
       "path": "/api/v1/me/profile/visibility",
@@ -597,6 +1375,124 @@
         "422"
       ],
       "summary": "Visibility"
+    },
+    {
+      "method": "GET",
+      "operation_id": "list_playlists_api_v1_me_replay_playlists_get",
+      "path": "/api/v1/me/replay-playlists",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "List Playlists"
+    },
+    {
+      "method": "POST",
+      "operation_id": "create_playlist_api_v1_me_replay_playlists_post",
+      "path": "/api/v1/me/replay-playlists",
+      "request_schema": "#/components/schemas/PlaylistDraft",
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Create Playlist"
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_playlist_api_v1_me_replay_playlists__playlist_id__get",
+      "path": "/api/v1/me/replay-playlists/{playlist_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Get Playlist"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "update_playlist_api_v1_me_replay_playlists__playlist_id__put",
+      "path": "/api/v1/me/replay-playlists/{playlist_id}",
+      "request_schema": "#/components/schemas/PlaylistUpdate",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Update Playlist"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "revoke_playlist_api_v1_me_replay_playlists__playlist_id__share_delete",
+      "path": "/api/v1/me/replay-playlists/{playlist_id}/share",
+      "request_schema": "#/components/schemas/PlaylistRevision",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Revoke Playlist"
+    },
+    {
+      "method": "POST",
+      "operation_id": "publish_playlist_api_v1_me_replay_playlists__playlist_id__share_post",
+      "path": "/api/v1/me/replay-playlists/{playlist_id}/share",
+      "request_schema": "#/components/schemas/PlaylistRevision",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Publish Playlist"
+    },
+    {
+      "method": "GET",
+      "operation_id": "recent_api_v1_me_response_times_get",
+      "path": "/api/v1/me/response-times",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Recent"
+    },
+    {
+      "method": "GET",
+      "operation_id": "breakdown_api_v1_me_response_times__game_id__get",
+      "path": "/api/v1/me/response-times/{game_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Breakdown"
+    },
+    {
+      "method": "GET",
+      "operation_id": "my_requests_api_v1_me_spectator_requests_get",
+      "path": "/api/v1/me/spectator-requests",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "My Requests"
+    },
+    {
+      "method": "GET",
+      "operation_id": "list_system_accounts_api_v1_me_system_accounts_get",
+      "path": "/api/v1/me/system-accounts",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "List System Accounts"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "update_system_account_api_v1_me_system_accounts__account_id__put",
+      "path": "/api/v1/me/system-accounts/{account_id}",
+      "request_schema": "#/components/schemas/_SystemAccountUpdate",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Update System Account"
     },
     {
       "method": "GET",
@@ -664,12 +1560,112 @@
       "summary": "Follow"
     },
     {
+      "method": "PUT",
+      "operation_id": "request_friend_api_v1_profiles__profile_id__friend_put",
+      "path": "/api/v1/profiles/{profile_id}/friend",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Request Friend"
+    },
+    {
+      "method": "GET",
+      "operation_id": "public_decks_api_v1_public_decks_get",
+      "path": "/api/v1/public/decks",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Public Decks"
+    },
+    {
+      "method": "GET",
+      "operation_id": "public_deck_api_v1_public_decks__deck_id__get",
+      "path": "/api/v1/public/decks/{deck_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Public Deck"
+    },
+    {
+      "method": "GET",
+      "operation_id": "published_faces_api_v1_public_decks__deck_id__artwork_get",
+      "path": "/api/v1/public/decks/{deck_id}/artwork",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Published Faces"
+    },
+    {
+      "method": "GET",
+      "operation_id": "published_image_api_v1_public_decks__deck_id__artwork__token__faces__oracle___face__image_get",
+      "path": "/api/v1/public/decks/{deck_id}/artwork/{token}/faces/{oracle}/{face}/image",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Published Image"
+    },
+    {
+      "method": "POST",
+      "operation_id": "copy_public_deck_api_v1_public_decks__deck_id__copy_post",
+      "path": "/api/v1/public/decks/{deck_id}/copy",
+      "request_schema": null,
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Copy Public Deck"
+    },
+    {
+      "method": "GET",
+      "operation_id": "export_deck_api_v1_public_decks__deck_id__export_get",
+      "path": "/api/v1/public/decks/{deck_id}/export",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Export Deck"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "unfollow_public_deck_api_v1_public_decks__deck_id__follow_delete",
+      "path": "/api/v1/public/decks/{deck_id}/follow",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Unfollow Public Deck"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "follow_public_deck_api_v1_public_decks__deck_id__follow_put",
+      "path": "/api/v1/public/decks/{deck_id}/follow",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Follow Public Deck"
+    },
+    {
       "method": "GET",
       "operation_id": "browse_public_games_api_v1_public_games_get",
       "path": "/api/v1/public/games",
       "request_schema": null,
       "response_statuses": [
-        "200"
+        "200",
+        "422"
       ],
       "summary": "Browse Public Games"
     },
@@ -751,6 +1747,17 @@
     },
     {
       "method": "POST",
+      "operation_id": "open_shared_playlist_api_v1_replay_playlists_open_shared_post",
+      "path": "/api/v1/replay-playlists/open-shared",
+      "request_schema": "#/components/schemas/PlaylistShareLookup",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Open Shared Playlist"
+    },
+    {
+      "method": "POST",
       "operation_id": "create_room_api_v1_rooms_post",
       "path": "/api/v1/rooms",
       "request_schema": "#/components/schemas/RoomRequest",
@@ -803,17 +1810,6 @@
         "422"
       ],
       "summary": "Options"
-    },
-    {
-      "method": "POST",
-      "operation_id": "authorize_api_v1_rooms__room_id__codex_seats_authorize_post",
-      "path": "/api/v1/rooms/{room_id}/codex-seats/authorize",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Authorize"
     },
     {
       "method": "PUT",
@@ -871,6 +1867,17 @@
       "summary": "Rotate Room Invite"
     },
     {
+      "method": "PUT",
+      "operation_id": "review_join_request_api_v1_rooms__room_id__join_requests__request_id__put",
+      "path": "/api/v1/rooms/{room_id}/join-requests/{request_id}",
+      "request_schema": "#/components/schemas/_JoinDecision",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Review Join Request"
+    },
+    {
       "method": "DELETE",
       "operation_id": "leave_room_api_v1_rooms__room_id__membership_delete",
       "path": "/api/v1/rooms/{room_id}/membership",
@@ -913,6 +1920,17 @@
         "422"
       ],
       "summary": "Replace Room"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "update_rule_zero_api_v1_rooms__room_id__rule_zero_put",
+      "path": "/api/v1/rooms/{room_id}/rule-zero",
+      "request_schema": "#/components/schemas/_RuleZero",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Update Rule Zero"
     },
     {
       "method": "DELETE",
@@ -1076,6 +2094,7 @@
       "properties": [
         "active_capabilities",
         "kind",
+        "opportunity_journal_rows",
         "schema_version",
         "state",
         "state_hash"
@@ -1118,6 +2137,7 @@
         "semantics",
         "semantics_fingerprint",
         "sequence",
+        "shortcut_priority",
         "targets",
         "x"
       ],
@@ -1605,7 +2625,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "c5e9e17ece7eaa3638f0d13e4a21c422daa2342ef59d57279652743f4274df7d",
+  "source_fingerprint": "3d79802fe03c62501bf324cedc9f80724c63e4715334d22a5924fae28cff4d7f",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

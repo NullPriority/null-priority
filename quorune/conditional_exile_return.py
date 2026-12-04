@@ -411,6 +411,17 @@ def return_after_source_departures(
         raise GameRuleError(str(exc)) from exc
     if any(conditional_source_remains(source, host.state.cards) for source in departed_sources):
         raise GameRuleError('Conditional return requires a committed source departure')
+    from .conditional_exile_model import conditional_return_objects
+    from .linked_exile_return import owner_front_return_entries
+    from .rules.replacing_linked_exile import belongs_to_replacing_exile
+
+    front_ids = {card.object_id for binding in bindings if binding.source in departed_sources and belongs_to_replacing_exile(binding)
+                 for card in conditional_return_objects(binding, host.state.cards)}
+    front_cards, entry_faces = owner_front_return_entries(
+        host, (card for card in cards if card.object_id in front_ids),
+    )
+    allowed = {card.object_id for card in front_cards}
+    cards = tuple(card for card in cards if card.object_id not in front_ids or card.object_id in allowed)
     if not cards:
         return ()
     controllers = {card.object_id: card.owner for card in cards}
@@ -421,7 +432,7 @@ def return_after_source_departures(
             tuple((card.object_id, 'battlefield') for card in cards),
             reason='conditional exile source left the battlefield',
             destination_controllers=controllers, replacement_selections=replacement_selections,
-            aura_target_refs=aura_target_refs,
+            aura_target_refs=aura_target_refs, entry_faces=entry_faces,
         ))
     except ReplacementChoiceRequired as required:
         pending=ConditionalReturnChoiceRequired(required, bindings, departed_sources, replacement_selections)

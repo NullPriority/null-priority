@@ -46,6 +46,9 @@ def target_shuffle_runtime_dependencies(program):
         elif isinstance(value,(tuple,list)):
             for child in value:visit(child)
     visit(program.effects)
+    from .library_order_shapes import own_graveyard_shuffle_runtime_dependencies
+
+    required.update(own_graveyard_shuffle_runtime_dependencies(program))
     return tuple(sorted(required))
 
 

@@ -177,6 +177,7 @@ SOURCE_POWER_COMBAT_COUNTER_CONDITION = {"all": [
 _SOURCE_POWER_COMBAT_COUNTER_BINDING = "scalar:x:source-power-combat-counter-set"
 SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY = "counter.producer.source_power_combat_target"
 SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC = "source-power-combat-target-counter"
+SOURCE_POWER_COMBAT_TARGET_HASTE_CAPABILITY = "counter.producer.source_power_combat_target_haste"
 
 
 def source_power_combat_counter_target_schema():
@@ -207,6 +208,10 @@ def source_power_combat_target_counter_effect():
         "op": "place_counters", "card": "$target.0", "source": "$source",
         "counter": "+1/+1", "amount": source_power_combat_counter_amount(),
     }
+
+
+def source_power_combat_target_haste_effect():
+    return {"op": "grant_keyword_until_end_of_turn", "card": "$target.0", "keyword": "Haste"}
 
 
 def _matches_source_power_combat_binding(binding):
@@ -251,23 +256,45 @@ def source_power_combat_counter_projection(effect):
     return projected
 
 
+def source_power_combat_counter_sequence_projection(effects):
+    """Check the original counter shape and any exact same-target haste follow-up."""
+    from .replacement.immutable import thaw_value
+
+    if not 1 <= len(effects) <= 2:
+        raise CounterPlacementSetError("Source-power counters require one bounded result sequence")
+    counter = source_power_combat_counter_projection(effects[0])
+    if len(effects) == 1:
+        return (counter,)
+    haste = thaw_value(effects[1])
+    if counter["op"] != "place_counters" or haste != source_power_combat_target_haste_effect():
+        raise CounterPlacementSetError("Source-power counters may only precede haste on their original target")
+    return counter, haste
+
+
 def source_power_combat_target_counter_node_capabilities(effects, target_schema):
     from .query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
     from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
 
-    if (len(effects) != 1 or effects[0].get("op") != "place_counters"
+    if (not effects or effects[0].get("op") != "place_counters"
             or target_schema != source_power_combat_counter_target_schema()
             or type(target_schema["count"]) is not int or target_schema["source_exclusion"] is not True):
         return ()
     try:
-        source_power_combat_counter_projection(effects[0])
+        projected = source_power_combat_counter_sequence_projection(effects)
     except (TypeError, ValueError, KeyError):
         return ()
-    return (
+    base = (
         SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY, SCALAR_AMOUNT_CAPABILITY, DECLARED_AMOUNT_CAPABILITY,
         "counter.producer.fixed_effect", "counter.producer.fixed_event_trigger",
         "target.revalidate_resolution", "trigger.placement.apnap",
     )
+    if len(projected) == 1:
+        return base
+    from .keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+
+    return (*base, SOURCE_POWER_COMBAT_TARGET_HASTE_CAPABILITY,
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Haste"])
 
 
 def source_power_combat_counter_program_dependencies(program):
@@ -275,21 +302,24 @@ def source_power_combat_counter_program_dependencies(program):
     from .rules.effect_shape_walkers import nested_effects
     from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
 
-    if not any(uses_source_power_combat_counter_set(effect)
-               for effect in nested_effects((program.effects, program.handlers))):
+    haste = SOURCE_POWER_COMBAT_TARGET_HASTE_CAPABILITY in program.capability_dependencies
+    if not haste and not any(uses_source_power_combat_counter_set(effect)
+                             for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if (len(program.effects) != 1 or (program.event, program.active_zone) != ("step.begin", "battlefield")
+    if (not program.effects or (program.event, program.active_zone) != ("step.begin", "battlefield")
             or thaw_value(program.event_condition) != SOURCE_POWER_COMBAT_COUNTER_CONDITION
             or program.cost_schema is not None or program.handlers
             or not program.ability_id.startswith("trigger:")):
         raise CounterPlacementSetError("Source-power counters require the controller's beginning-of-combat trigger")
+    if haste and len(program.effects) != 2:
+        raise CounterPlacementSetError("The source-power haste result requires both printed instructions")
     if program.effects[0].get("op") == "place_counters":
         required = source_power_combat_target_counter_node_capabilities(program.effects, program.target_schema)
         if not required or program.trigger_limit is not None:
             raise CounterPlacementSetError("Source-power targeting requires exactly one other controlled creature")
         return required
-    if program.target_schema is not None:
-        raise CounterPlacementSetError("Source-power counter sets have no direct targets")
+    if program.target_schema is not None or len(program.effects) != 1:
+        raise CounterPlacementSetError("A source-power counter set has one instruction and no direct target")
     source_power_combat_counter_projection(program.effects[0])
     from .query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
 

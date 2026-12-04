@@ -81,10 +81,7 @@ class ClassLevelActivationRegistry(
 @lru_cache(maxsize=1)
 def default_class_level_activation_registry() -> ClassLevelActivationRegistry:
     registry = ClassLevelActivationRegistry((ClassLevelActivationHandler(),))
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def class_level_specs_from_descriptors(

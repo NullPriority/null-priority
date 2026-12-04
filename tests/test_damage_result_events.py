@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, make_rules_fixture_session, load_fixture_decks
 from property_budget import property_transitions
 from scripts.build_test_database import build_fixture_database
 from quorune import damage_results as damage_results_module
@@ -37,7 +37,6 @@ from quorune.damage_results import (
     plan_damage_result_commit,
     prepare_damage_results,
 )
-from quorune.deck import DeckLoader
 from quorune.model import CardInstance, CombatState, StackItem
 from quorune.oracle_ir import register_generated_programs
 from quorune.projection import StateProjector
@@ -99,17 +98,7 @@ class DamageResultEventTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
@@ -117,23 +106,7 @@ class DamageResultEventTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     def permanent(self, engine, seat: str, name: str, *, ref: str):
         record = self.db.lookup(name)

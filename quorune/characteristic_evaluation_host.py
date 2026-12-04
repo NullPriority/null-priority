@@ -1,5 +1,5 @@
 from __future__ import annotations
-from .characteristic_query_boundary_model import public_zone_front_faces_enabled
+from .characteristic_query_boundary_model import BATTLEFIELD_FRONT_FACE_VERSION, public_zone_front_faces_enabled
 from .entry_copy import copiable_oracle_id
 from .ring_effects import ring_legendary_effects
 from .ring_state import current_ring_rule_views
@@ -17,6 +17,7 @@ from .card_programs.runtime import (
     collect_card_program_continuous_effects,
     fixed_public_state_condition_matches,
 )
+from .composition_characteristics import tracks_copied_static_instances
 from .continuous_conditions import (
     GREATEST_CREATURE_POWER_FACTS, FixedPublicStateConditionKind, FixedPublicStateConditionSpec,
 )
@@ -99,25 +100,30 @@ def _static_component_presence_effects(
 
 
 def _only_trigger_grants(effects: Sequence[ContinuousEffect]) -> bool:
-    if len(effects) != 1:
-        return False
-    effect = effects[0]
-    return (
-        effect.layer is Layer.ABILITY
-        and effect.origin is ContinuousEffectOrigin.STATIC_ABILITY
-        and effect.duration is ContinuousEffectDuration.WHILE_SOURCE_PRESENT
-        and effect.relation is ContinuousEffectRelation.NONE
-        and not effect.characteristic_defining
-        and not effect.depends_on
-        and effect.recipient_scope_anchor is None
-        and all(
-            operation.op == "add_ability_fragment"
-            and isinstance(
-                ability_fragment_from_dict(operation.value), GrantedTriggeredAbilitySpec
+    """Recognize ambient changes that cannot alter the plain source's static components."""
+    for effect in effects:
+        if effect.layer is Layer.TYPE and all(operation.op == "add_types" for operation in effect.operations):
+            # The preceding type additions may change recipients of a trigger
+            # grant, but cannot change which static fragments a plain card has.
+            continue
+        if not (
+            effect.layer is Layer.ABILITY
+            and effect.origin is ContinuousEffectOrigin.STATIC_ABILITY
+            and effect.duration is ContinuousEffectDuration.WHILE_SOURCE_PRESENT
+            and effect.relation is ContinuousEffectRelation.NONE
+            and not effect.characteristic_defining
+            and not effect.depends_on
+            and effect.recipient_scope_anchor is None
+            and all(
+                operation.op == "add_ability_fragment"
+                and isinstance(
+                    ability_fragment_from_dict(operation.value), GrantedTriggeredAbilitySpec,
+                )
+                for operation in effect.operations
             )
-            for operation in effect.operations
-        )
-    )
+        ):
+            return False
+    return bool(effects)
 
 
 def _plain_static_component_source(source: CardInstance) -> bool:
@@ -134,6 +140,33 @@ def _plain_static_component_source(source: CardInstance) -> bool:
         and not source.counters
         and source.suspected_at is None
     )
+
+
+_PLAIN_TOKEN_COPY_FIELDS = frozenset({
+    "name", "mana_cost", "mana_value", "type_line", "oracle_text", "executable_oracle_text",
+    "colors", "power", "toughness", "loyalty", "defense", "keywords", "produced_mana",
+    "ability_fragments", "activated_abilities",
+})
+
+
+def _plain_copied_token_components(source: CardInstance) -> tuple | None:
+    """Get the copied layer-one components when no other layer can change them."""
+    annotations = source.annotations
+    overrides = annotations.get("copy_overrides")
+    if (
+        not source.is_token or source.active_face is not None or source.face_down
+        or source.permanent_composition is not None or source.shared_type_doors is not None
+        or source.attachments or source.attached_to or source.temporary_keywords
+        or source.counters or source.suspected_at is not None
+        or annotations.get("token_copy_value_version") != 1
+        or set(annotations) - {"copied_from", "copy_overrides", "token_copy_value_version"}
+        or not isinstance(overrides, Mapping) or set(overrides) - _PLAIN_TOKEN_COPY_FIELDS
+        or "ability_fragments" not in overrides
+    ):
+        return None
+    fragments = canonical_ability_fragments(overrides["ability_fragments"])
+    return fragments if all(isinstance(fragment, (StaticComponentSpec, StaticComponentScopeSpec))
+                            for fragment in fragments) else None
 
 
 def _carries_query_power_toughness_definition(
@@ -419,6 +452,14 @@ class CharacteristicEvaluationHostMixin:
     ) -> dict[str, tuple]:
         return memoized_characteristic_read(self, ('static-components',), self._read_static_component_fragments)
 
+    def _copied_token_observer_isolated(self, source: CardInstance) -> bool:
+        return (
+            _plain_copied_token_components(source) is not None
+            and not active_resolution_effects(self.state, source)
+            and not self._static_component_candidate_effects()
+            and not tracks_copied_static_instances(self._read_compiled_base(source).get("ability_fragments", ()))
+        )
+
     def _read_static_component_fragments(self) -> dict[str, tuple]:
         """Resolve component eligibility and copied/granted static instances."""
 
@@ -443,6 +484,13 @@ class CharacteristicEvaluationHostMixin:
                     continue
                 active_effects = active_resolution_effects(self.state, source)
                 resolution_effects = _static_component_presence_effects(active_effects)
+                if not component_effects and not resolution_effects:
+                    copied_components = _plain_copied_token_components(source)
+                    if copied_components is not None and not tracks_copied_static_instances(
+                        self._read_compiled_base(source).get("ability_fragments", ()),
+                    ):
+                        result[object_id] = copied_components
+                        continue
                 copy_overrides = source.annotations.get("copy_overrides")
                 has_local_component_changes = bool(
                     source.annotations.get("granted_ability_fragments")
@@ -481,12 +529,7 @@ class CharacteristicEvaluationHostMixin:
                 ):
                     result[object_id] = ()
                     continue
-                record = self.card_record(source)
-                base = self._compiled_base_characteristics(
-                    source,
-                    record,
-                    error_type=GameRuleError,
-                )
+                base = self._read_compiled_base(source)
                 if (
                     not component_effects
                     and not resolution_effects
@@ -499,9 +542,9 @@ class CharacteristicEvaluationHostMixin:
                 if (
                     trigger_only
                     and not active_effects
-                    and record is not None
-                    and not record.faces
                     and _plain_static_component_source(source)
+                    and (record := self.card_record(source)) is not None
+                    and not record.faces
                     and not any(
                         ability["ability_id"].startswith("intrinsic_")
                         for ability in base["activated_abilities"]
@@ -785,6 +828,18 @@ class CharacteristicEvaluationHostMixin:
             ),
         )
 
+    def _read_compiled_base(self, card: CardInstance, *, public_zone_front_faces: bool = False) -> dict[str, Any]:
+        """Share the compiled base across layer-specific reads of this exact object."""
+        return memoized_characteristic_read(
+            self,
+            ("compiled-base", id(card), public_zone_front_faces),
+            lambda: self._compiled_base_characteristics(
+                card, self.card_record(card), error_type=GameRuleError,
+                public_zone_front_faces=public_zone_front_faces,
+            ),
+            identity=card,
+        )
+
     def _effective_card_data(self, value: str | CardInstance, **options: Any) -> dict[str, Any]:
         return self._effective_card_evaluation(value, **options)[0]
 
@@ -866,14 +921,12 @@ class CharacteristicEvaluationHostMixin:
         include_base_power: bool = False, _enforce_static_component_applicability: bool = True,
     ) -> tuple[dict[str, Any], dict[str, int | None] | None]:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
-        record = self.card_record(card)
-        base = self._compiled_base_characteristics(
-            card,
-            record,
-            error_type=GameRuleError,
-            public_zone_front_faces=(not printed_entry_characteristics
-                and public_zone_front_faces_enabled(getattr(self.state, "characteristic_query_boundary_version", None))),
-        )
+        boundary = getattr(self.state, "characteristic_query_boundary_version", None)
+        default_front = (
+            card.zone in {"graveyard", "exile", "command"} and not printed_entry_characteristics
+            and public_zone_front_faces_enabled(boundary)
+        ) or (boundary == BATTLEFIELD_FRONT_FACE_VERSION and card.zone == "battlefield" and not card.active_face)
+        base = self._read_compiled_base(card, public_zone_front_faces=default_front)
         static_component_key_map = (
             self._effective_static_component_key_map()
             if card.zone == "battlefield" and _enforce_static_component_applicability
@@ -917,10 +970,14 @@ class CharacteristicEvaluationHostMixin:
                 runtime_effects = (*runtime_effects, *compiled_conditional_flash_stack_effects(self, card),
                     *stack_cascade_grant_effects(self, card), *stack_ripple_grant_effects(self, card))
         if card.zone != "battlefield":
-            from .rules.cross_zone_characteristics import cross_zone_type_effects_for_card
+            from .rules.cross_zone_characteristics import cross_zone_color_effects_for_card, cross_zone_type_effects_for_card
             from .semantic_runtime.continuous_registry import off_battlefield_ability_grant_effects
 
-            runtime_effects = (*runtime_effects, *cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer))
+            runtime_effects = (
+                *runtime_effects,
+                *cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer),
+                *cross_zone_color_effects_for_card(self, card, maximum_layer=maximum_layer),
+            )
             if _enforce_static_component_applicability:
                 runtime_effects += off_battlefield_ability_grant_effects(self, card, maximum_layer=maximum_layer)
         enchanted, equipped, modified = (

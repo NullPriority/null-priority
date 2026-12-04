@@ -243,3 +243,126 @@ class DistinctPlaneswalkerManaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((CAPABILITY,), paid_distinct_planeswalker_mana_runtime_dependencies(program))
         with self.assertRaises(ValueError):
             paid_distinct_planeswalker_mana_runtime_dependencies(replace(program, handlers=()))
+
+class TapOnlyDistinctColorManaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        cls.temporary = TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        folder = Path(cls.temporary.name)
+        raw = folder / "original-tap-distinct-mana.json"
+        cards = (
+            ("Prism Foundry", "Artifact", "{0}", "{T}: Add two mana of different colors."),
+            ("Daybreak Cipher", "Instant", "{W}{U}", "You gain 1 life."),
+        )
+        raw.write_text(json.dumps({
+            "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+            "source": "Original tap-only distinct mana witnesses", "rulings": [],
+            "cards": [dict(oracle_id=f"00000000-aaaa-4000-8000-{357600 + i:012d}", name=name,
+                type_line=kind, oracle_text=text, mana_cost=cost, cmc=0 if i == 0 else 2,
+                layout="normal", released_at="2026-01-01", legalities={"commander": "legal"})
+                for i, (name, kind, cost, text) in enumerate(cards)],
+        }), encoding="utf8")
+        path = folder / "original-tap-distinct-mana.sqlite3"
+        build_fixture_database(raw, path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        registry = load_default_capability_registry()
+        cls.semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(cls.db, cls.semantics, tuple(cls.db.iter_cards()),
+            trust_level="provisional", promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True, promote_exact_effect_programs=True,
+            promote_exact_capability_declarations=True,
+            capability_registry=registry, capability_profile="commander_review")
+
+    def _game(self):
+        from quorune.engine import CommanderEngine, TURN_STEPS
+        from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.projection import StateProjector
+        from quorune.record import checkpoint_envelope
+        from quorune.session import CommanderSession
+        from quorune.turn_history_model import TurnHistory
+
+        seats = ["A", "B"]
+        state = GameState(game_id="original-tap-distinct-mana",
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in seats}, cards={}, deck_names={},
+            commander_oracle_ids={}, turn_order=seats, current_turn=TurnEntry("mana-turn", "A", False),
+            last_normal_turn_player="A", turn_sequence=1, turn_history=TurnHistory(turn_sequence=1),
+            started=True, active_player="A", phase="precombat_main", step="main",
+            phase_index=TURN_STEPS.index(("precombat_main", "main")))
+        engine = CommanderEngine(self.db, state, self.semantics)
+        for name, zone, ref in (("Prism Foundry", "battlefield", "foundry"), ("Daybreak Cipher", "hand", "cipher")):
+            data = self.db.lookup(name, fuzzy=False)
+            card = CardInstance(object_id=ref + "-physical", ref=ref, oracle_id=data.oracle_id,
+                printed_name=data.name, owner="A", controller="A", zone=zone, acquired_control_turn_count=-1,
+                zone_timestamp=engine._next_zone_timestamp(), known_to=seats[:] if zone == "battlefield" else ["A"])
+            state.cards[card.object_id] = card
+            state.players["A"].zones[zone].append(card.object_id)
+        engine._grant_priority("A")
+        engine.pump()
+        return CommanderSession(self.db, engine, StateProjector(self.db, state),
+                                initial_checkpoint=checkpoint_envelope(state))
+
+    def test_tap_only_pair_advertises_pays_rejects_and_replays_without_a_spend_restriction(self):
+        from quorune.fixed_mana_abilities import supports_tap_only_distinct_color_mana
+        from quorune.record import replay_record
+
+        game = self._game()
+        source = game.state.cards["foundry-physical"]
+        ability, = game.engine._activated_abilities(source)
+        self.assertTrue(supports_tap_only_distinct_color_mana(ability))
+        program, = self.semantics.programs_for_oracle(source.oracle_id)
+        self.assertEqual(("mana.activated.fixed_output",), paid_distinct_planeswalker_mana_runtime_dependencies(program))
+        with self.assertRaises(ValueError):
+            paid_distinct_planeswalker_mana_runtime_dependencies(replace(program, handlers=program.handlers[1:]))
+        with self.assertRaises(ValueError):
+            paid_distinct_planeswalker_mana_runtime_dependencies(
+                replace(program, capability_dependencies=(*program.capability_dependencies, CAPABILITY)))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (item for item in actions if item["id"] == f"activate:foundry:{ability.ability_id}")
+        bundles = [option["value"] for option in offer["choice_schema"]["mana_output"]["options"]]
+        self.assertEqual(10, len(bundles))
+        self.assertEqual({frozenset(pair) for pair in combinations("WUBRG", 2)}, {frozenset(v) for v in bundles})
+        self.assertTrue(all(set(bundle.values()) == {1} for bundle in bundles))
+        request = {"action_id": offer["id"], "pay": "auto"}
+
+        def deny(seat, fields):
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:" + seat, fields).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+        deny("A", request)
+        for invalid in ({"W": 2}, {"W": 1, "C": 1}, {"W": True, "U": 1}, {"W": 1, "U": "1"}):
+            with self.subTest(invalid=invalid):
+                deny("A", {**request, "mana_output": invalid})
+        valid = {**request, "mana_output": {"W": 1, "U": 1}}
+        deny("B", valid)
+        result = game.act("pilot:A", valid)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(game.state.stack)
+        self.assertEqual({"W": 1, "U": 1}, {key: count for key, count in game.state.players["A"].mana_pool.items() if count})
+        self.assertFalse(game.engine._restricted_mana("A"))
+        deny("A", valid)
+
+        cast = game.act("pilot:A", {"action_id": "cast:cipher", "pay": "manual", "payment": {"W": 1, "U": 1}})
+        self.assertTrue(cast.ok, cast.summary)
+        count = 0
+        while game.state.stack and count < 8:
+            pending = game.state.pending_decision
+            self.assertEqual("priority", pending.kind)
+            passed = game.act("pilot:" + pending.actors[0], {"action_id": "pass"})
+            self.assertTrue(passed.ok, passed.summary)
+            count += 1
+        self.assertFalse(game.state.stack)
+        self.assertEqual(41, game.state.players["A"].life)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        saved = Path(self.temporary.name) / "tap-only-pair"
+        game.save(saved)
+        replay = replay_record(saved, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])

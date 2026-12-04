@@ -263,15 +263,13 @@ def default_self_zone_cast_permission_registry() -> SelfZoneCastPermissionRegist
     registry = SelfZoneCastPermissionRegistry((SelfZoneCastPermissionHandler(),PublicStateSelfZoneCastPermissionHandler(),
         SelfPublicZoneCastPermissionHandler(),SelfGraveyardDiscardPermissionHandler(),PaidGraveyardCastPermissionHandler(),
         QualifiedDeathCastPermissionHandler()))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 @lru_cache(maxsize=1)
 def default_loyalty_cost_modifier_registry() -> LoyaltyCostModifierRegistry:
     registry = LoyaltyCostModifierRegistry((LoyaltyCostModifierHandler(),))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 class CastingActivationMetadataHost(Protocol):

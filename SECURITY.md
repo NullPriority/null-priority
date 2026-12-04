@@ -101,13 +101,18 @@ database query. Projected cards reference a short Oracle identifier, and the
 same-origin image endpoint resolves it against local SQLite metadata. Cache
 misses may fetch image bytes only through HTTPS on `cards.scryfall.io`. Printing
 lookups use `api.scryfall.com` through HTTPS. Each redirect stays on the selected
-service. The image cache rejects oversized responses and non-image content.
+service. The image cache admits JPEG, PNG, and WebP media types and rejects
+oversized responses.
 Manual bulk refresh
 requires the separately configured operator bearer credential. Browser guests,
 account sessions, and the proxy connection's address confer no refresh access.
 See [local operations](docs/operations/local-app.md) for operator setup.
 Public deck imports follow redirects only within the selected provider's
 allowlisted HTTPS hosts and read at most 8 MiB of export data before decoding.
+Public deck downloads, card art, and printing lookups share an elapsed-time
+budget across the redirects, reads, fallbacks, and retries of each fetch.
+Budget checks stop follow-up work and late cache publication. They run when
+blocking DNS or I/O returns and keep the existing per-hop timeout ceilings.
 
 The application caps encoded HTTP request bodies at 16 MiB before decoding.
 It returns HTTP 413 for an oversized declared size or when consumed body bytes

@@ -4,8 +4,9 @@ from collections.abc import Mapping
 
 from ..discard_result_model import (
     DISCARD_GRAVEYARD_ORDER_FIELD, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
-    DiscardWholeHandsResultIntent, ORDERED_OPPONENTS_DISCARD_VERSION, decode_discard_result_identity,
-    is_ordered_opponents_discard, validate_discard_draw,
+    DiscardWholeHandsResultIntent, ORDERED_OPPONENTS_DISCARD_VERSION, ORDERED_SELECTED_HAND_DISCARD_VERSION,
+    decode_discard_result_identity,
+    is_ordered_group_discard, ordered_group_discard_players, validate_discard_draw,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders
@@ -19,13 +20,13 @@ from .model import (
 def prepare_discard_graveyard_order(host, continuation, intent, required, *, index, count):
     group = required.orders.current_group
     version = continuation.effect.get("schema_version")
-    ordered_opponents = version == ORDERED_OPPONENTS_DISCARD_VERSION
+    ordered_group = is_ordered_group_discard(continuation.effect)
     if (not isinstance(intent, DiscardWholeHandsResultIntent) or index != 0 or count != 1
             or not intent.require_graveyard_order or intent.graveyard_orders is not None or group is None
-            or (not ordered_opponents and (len(required.orders.groups) != 1 or intent.players != (group.owner,)))
-            or (ordered_opponents and any(member.owner not in intent.players for member in required.orders.groups))
+            or (not ordered_group and (len(required.orders.groups) != 1 or intent.players != (group.owner,)))
+            or (ordered_group and any(member.owner not in intent.players for member in required.orders.groups))
             or version not in (EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
-                               ORDERED_OPPONENTS_DISCARD_VERSION)
+                               ORDERED_OPPONENTS_DISCARD_VERSION, ORDERED_SELECTED_HAND_DISCARD_VERSION)
             or intent.selected_lands != (version == SELECTED_LAND_DISCARD_RESULT_VERSION)
             or continuation.semantic_frame.controller != intent.actor):
         raise SemanticChoiceError("Graveyard ordering requires the original event-player discard")
@@ -66,11 +67,13 @@ def prepare_next_opponents_discard_order(effect, context):
         orders = GraveyardArrivalOrders.from_dict(retained["orders"])
         group = orders.current_group
         data = decode_discard_result_identity(retained["intent"])
-        expected = tuple(p for p in context.query.apnap_order if p != effect["actor"])
+        base = {key: value for key, value in effect.items() if key not in {"player", DISCARD_GRAVEYARD_ORDER_FIELD}}
+        validate_discard_draw(base)
+        expected = ordered_group_discard_players(base, context.query.apnap_order)
         if (group is None or group.owner != context.actor or effect.get("player") != context.actor
                 or not orders.choices or tuple(data["players"]) != expected
                 or FrozenMap(data["hands"]) != context.query.discard_hand_inputs):
-            raise ValueError("The next opponent's retained order changed")
+            raise ValueError("The next player's retained order changed")
         cards = {row.ref: row for row in context.query.objects(zones=("hand",), owner=context.actor)}
         if any(ref not in cards for ref in group.refs):
             raise ValueError("An ordered discard member is no longer visible to its owner")
@@ -83,13 +86,13 @@ def prepare_next_opponents_discard_order(effect, context):
 def complete_discard_graveyard_order(continuation, response, query):
     effect = dict(continuation.effect)
     retained = effect.pop(DISCARD_GRAVEYARD_ORDER_FIELD, None)
-    ordered_opponents = is_ordered_opponents_discard(effect)
-    if ordered_opponents:
+    ordered_group = is_ordered_group_discard(effect)
+    if ordered_group:
         effect.pop("player", None)
     try:
         validate_discard_draw(effect)
         if (effect["schema_version"] not in (EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
-                                              ORDERED_OPPONENTS_DISCARD_VERSION)
+                                              ORDERED_OPPONENTS_DISCARD_VERSION, ORDERED_SELECTED_HAND_DISCARD_VERSION)
                 or not isinstance(retained, Mapping)
                 or set(retained) != {"intent", "orders", "replacement_selections"}):
             raise ValueError("Discard ordering lost its original instruction and choices")
@@ -97,7 +100,7 @@ def complete_discard_graveyard_order(continuation, response, query):
         origin = getattr(query, "discard_effect_origin", None)
         if data.pop("discard_effect_origin", None) != (origin.to_dict() if origin is not None else None):
             raise ValueError("The resolving discard origin changed before graveyard ordering")
-        expected_players = (tuple(p for p in query.apnap_order if p != effect["actor"]) if ordered_opponents
+        expected_players = (ordered_group_discard_players(effect, query.apnap_order) if ordered_group
                             else tuple(effect["players"]))
         if (data["actor"] != continuation.semantic_frame.controller or data["actor"] != effect["actor"]
                 or tuple(data["players"]) != expected_players
@@ -108,9 +111,9 @@ def complete_discard_graveyard_order(continuation, response, query):
         orders = GraveyardArrivalOrders.from_dict(retained["orders"])
         group = orders.current_group
         if (group is None or group.owner not in query.active_seats
-                or (not ordered_opponents and (len(orders.groups) != 1 or orders.choices
+                or (not ordered_group and (len(orders.groups) != 1 or orders.choices
                                                or tuple(data["players"]) != (group.owner,)))
-                or (ordered_opponents and any(member.owner not in expected_players for member in orders.groups))):
+                or (ordered_group and any(member.owner not in expected_players for member in orders.groups))):
             raise ValueError("The graveyard order must be completed by its surviving owner")
         if (set(response) - {"cards", "action", "action_id", "choice_schema"} or "cards" not in response
                 or response.get("action", "choose") != "choose"):
@@ -121,7 +124,7 @@ def complete_discard_graveyard_order(continuation, response, query):
             if FrozenMap(response["choice_schema"]) != FrozenMap(expected):
                 raise ValueError("Graveyard ordering response changed its issued schema")
         order = orders.submit(group.owner, response["cards"])
-        if ordered_opponents and order.current_group is not None:
+        if ordered_group and order.current_group is not None:
             return SemanticChoiceCompletion(repeat_effect=FrozenMap({
                 **effect, "player": order.current_group.owner,
                 DISCARD_GRAVEYARD_ORDER_FIELD: {**retained, "orders": order.to_dict()},

@@ -19,6 +19,9 @@ from ..semantic_runtime.targeted_power_sacrifice_life_intent import TargetedPowe
 from ..semantic_runtime.counted_sacrifice_token_intent import CountedSacrificeIntent, CountedSacrificeTokenIntent
 from ..rules.counted_sacrifice_tokens import committed_sacrifice_count, token_followup_after_sacrifices
 from ..rules.any_number_sacrifice import resolve_any_number_sacrifice_followup
+from ..rules.committed_sacrifice_permanent_return import (
+    COMMIT_VERSION as GROUPED_RETURN_COMMIT_VERSION, capture_controller_sacrifice, committed_permanent_return,
+)
 from ..rules.targeted_power_sacrifice_life import capture_sacrifice_life_amount, committed_sacrifice_life_amount
 
 
@@ -82,6 +85,22 @@ def _prepare_private_hand_entry(host, intent, cards, entry):
     return move_batch
 
 
+def _capture_counted_sacrifice(intent, cards):
+    if not isinstance(intent, CountedSacrificeIntent):
+        return (), None
+    from ..errors import GameRuleError
+
+    selected = intent.payload["selected_incarnations"]
+    if any(card.phased_out or card.logical_object_id != selected[card.ref] for card in cards):
+        raise GameRuleError("A selected counted sacrifice changed its public incarnation")
+    origins = tuple((card.object_id, card.logical_object_id) for card in cards)
+    if intent.payload["schema_version"] != GROUPED_RETURN_COMMIT_VERSION:
+        return origins, None
+    return origins, capture_controller_sacrifice(
+        cards, actor=intent.actor, selected_ref=intent.payload["controller_choice"],
+    )
+
+
 def commit_simultaneous_movement(
     host: Any, intent: MoveObjectsSimultaneouslyIntent, *, graveyard_orders=None, require_graveyard_order=False,
     prepared_composition=None,
@@ -120,14 +139,7 @@ def commit_simultaneous_movement(
         from ..rules.linked_graveyard_mana import validate_linked_graveyard_mana_exile_commit
 
         validate_linked_graveyard_mana_exile_commit(host, intent)
-    counted_origins = ()
-    if isinstance(intent, CountedSacrificeIntent):
-        from ..errors import GameRuleError
-
-        selected = intent.payload["selected_incarnations"]
-        if any(card.phased_out or card.logical_object_id != selected[card.ref] for card in cards):
-            raise GameRuleError("A selected counted sacrifice changed its public incarnation")
-        counted_origins = tuple((card.object_id, card.logical_object_id) for card in cards)
+    counted_origins, grouped_return = _capture_counted_sacrifice(intent, cards)
     sacrifice_life_amount = None
     if isinstance(intent, TargetedPowerSacrificeLifeIntent):
         sacrifice_life_amount = capture_sacrifice_life_amount(host, intent, cards[0])
@@ -234,6 +246,8 @@ def commit_simultaneous_movement(
         from ..rules.opponent_exile_draw_results import opponent_exile_draw_followup
 
         return opponent_exile_draw_followup(tuple(seat for seat in host.apnap_order() if seat in creators))
+    if grouped_return is not None:
+        return committed_permanent_return(host, *grouped_return)
     if counted_origins:
         if isinstance(intent, CountedSacrificeTokenIntent):
             return token_followup_after_sacrifices(host, intent.payload["token"], counted_origins)

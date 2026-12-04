@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..rules.announced_x_modal import commander_cast_x_draw_mill_matches
 from ..rules.modal_selection import (
     COMMANDER_CAST_MODE_LIMIT, COMMANDER_CAST_MODE_LIMIT_FIELD, WIZARD_CAST_MODE_LIMIT,
 )
@@ -22,10 +23,17 @@ def _commander_cast_modal_spell_template(material_rows, *, compile_effect):
         return None
     original, _, span = material_rows[0]
     normalized = ((original, "Choose one or both —", span), *material_rows[1:])
-    template = fixed_nonrepeating_modal_template(normalized, compile_effect=compile_effect)
+    draw_mill = tuple(row[1].casefold() for row in material_rows[1:]) == (
+        "• target player draws x cards.", "• target player mills twice x cards.",
+    )
+    template = fixed_nonrepeating_modal_template(
+        normalized, compile_effect=compile_effect, allow_announced_x=draw_mill,
+    )
     if template is None:
         return None
     schema = {**template.target_schema, COMMANDER_CAST_MODE_LIMIT_FIELD: dict(COMMANDER_CAST_MODE_LIMIT)}
+    if draw_mill and not commander_cast_x_draw_mill_matches(schema):
+        return None
     return replace(template, _target_schema=schema)
 
 

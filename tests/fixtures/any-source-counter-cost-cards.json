@@ -284,54 +284,7 @@
       "toughness": "5",
       "type_line": "Creature \u2014 Treefolk Cleric"
     },
-    {
-      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
-      "name": "Murder",
-      "mana_cost": "{1}{B}{B}",
-      "type_line": "Instant",
-      "oracle_text": "Destroy target creature.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2024-09-27",
-      "faces": [],
-      "cmc": 3.0,
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Murder"},
     {
       "cmc": 4.0,
       "color_identity": [
@@ -383,53 +336,7 @@
       "toughness": "6",
       "type_line": "Creature \u2014 Treefolk Cleric"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}",
-      "name": "Unsummon",
-      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
-      "oracle_text": "Return target creature to its owner's hand.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2026-04-24",
-      "toughness": null,
-      "type_line": "Instant"
-    }
+    {"fixture_card": "Unsummon"}
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [

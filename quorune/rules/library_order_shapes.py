@@ -7,6 +7,7 @@ from ..library_order_model import (
     GRAVEYARD_LIBRARY_ORDER_CAPABILITY,
     GRAVEYARD_LIBRARY_ORDER_MECHANIC,
     GRAVEYARD_LIBRARY_ORDER_OPERATION,
+    OWN_GRAVEYARD_SHUFFLE_CAPABILITY,
     HAND_TOP_ORDER_OPERATION,
     HAND_TOP_ORDER_CAPABILITY,
     HAND_TOP_ORDER_MECHANIC,
@@ -71,7 +72,21 @@ def _graveyard_library_order_capabilities(effect, target_schema):
     }:
         return ()
     required = (GRAVEYARD_LIBRARY_ORDER_CAPABILITY, "target.revalidate_resolution")
+    if effect["position"] == "shuffle":
+        if opponent or not any_number or target.kind is not PublicGraveyardCardTargetKind.CARD:
+            return ()
+        return (*required, ANY_NUMBER_TARGET_CAPABILITY, OWN_GRAVEYARD_SHUFFLE_CAPABILITY, SHUFFLE_CAPABILITY)
     return (*required, ANY_NUMBER_TARGET_CAPABILITY) if any_number else required
+
+
+def own_graveyard_shuffle_runtime_dependencies(program):
+    for effect in nested_effects(program.effects):
+        if effect.get("op") == GRAVEYARD_LIBRARY_ORDER_OPERATION and effect.get("position") == "shuffle":
+            dependencies = _graveyard_library_order_capabilities(effect, program.target_schema)
+            if not dependencies:
+                raise ValueError("Graveyard shuffle requires an exact any-number target plan for owned cards")
+            return dependencies
+    return ()
 
 
 def fixed_library_order_capabilities(*, effects, target_schema, mechanic_ids):
@@ -116,6 +131,8 @@ def library_order_payload_dependencies(value):
         return ()
     if value.get("op") == GRAVEYARD_LIBRARY_ORDER_OPERATION:
         validate_graveyard_library_order_effect(value)
+        if value["position"] == "shuffle":
+            return (GRAVEYARD_LIBRARY_ORDER_CAPABILITY, OWN_GRAVEYARD_SHUFFLE_CAPABILITY, SHUFFLE_CAPABILITY)
         return (GRAVEYARD_LIBRARY_ORDER_CAPABILITY,)
     if uses_paid_private_top_cycle(value):
         validate_paid_private_top_cycle(value)

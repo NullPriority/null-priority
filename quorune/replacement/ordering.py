@@ -796,8 +796,10 @@ def advance_replacement_batch(
             and not pending.choice.optional_options
             and not allocation_required
             and not pending.event_order_options
-            and not any(effect.effect_id == pending.choice.options[0] and entry_card_name_operation(effect)
-                        for effect in all_effects)
+            and not any(effect.effect_id == pending.choice.options[0] and (
+                entry_card_name_operation(effect) or any(
+                    isinstance(op, LinkedGraveyardEntryOperation) and op.is_vehicle_imprint for op in effect.operations
+                )) for effect in all_effects)
         ):
             selected: str | None | Mapping[str, Any] = (
                 pending.choice.options[0]
@@ -879,7 +881,8 @@ def _entry_object_choice_payload(choices, effects_by_id):
                 refs = [card.ref for card in operation.eligible_cards(choice.event)]
                 object_choices[effect_id] = {"legal_refs": refs, "minimum": 1,
                                              "maximum": min(operation.maximum, len(refs))}
-                labels.add("Choose creature cards from your graveyard")
+                labels.add("Choose a creature card from a graveyard" if operation.is_vehicle_imprint
+                           else "Choose creature cards from your graveyard")
                 continue
             if isinstance(operation, AmplifyEntryOperation):
                 refs = [card.ref for card in operation.eligible_cards(choice.event)]

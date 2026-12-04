@@ -54,8 +54,17 @@ def apply_shuffle_into_library(
     reason: str,
 ) -> Any:
     from ..rules.death_counter_shuffle import DEATH_COUNTER_SHUFFLE_FIELD, resolve_departure_shuffle
+    from ..rules.owner_library_position_shapes import END_STEP_SOURCE_OWNER_SHUFFLE_FIELD, resolve_end_step_source_owner_shuffle
 
-    if DEATH_COUNTER_SHUFFLE_FIELD in effect:
+    if END_STEP_SOURCE_OWNER_SHUFFLE_FIELD in effect:
+        try:
+            resolved = resolve_end_step_source_owner_shuffle(host, effect, actor=actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if resolved is None:
+            return None
+        owner, card = resolved
+    elif DEATH_COUNTER_SHUFFLE_FIELD in effect:
         departure = resolve_departure_shuffle(host.state, host.active_seats, effect)
         if departure is None:
             return None

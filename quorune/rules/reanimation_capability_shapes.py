@@ -57,7 +57,13 @@ def fixed_target_reanimation_covered_mechanics(
 
     if DEATH_BATTLEFIELD_RETURN_CAPABILITY in supplied:
         covered = (*covered, DEATH_BATTLEFIELD_RETURN_MECHANIC)
-    from .sacrifice_battlefield_return import CAPABILITY as SACRIFICE_RETURN_CAPABILITY, MECHANIC as SACRIFICE_RETURN_MECHANIC
+    from .sacrifice_battlefield_return import (
+        CAPABILITY as SACRIFICE_RETURN_CAPABILITY, GRAVEYARD_CAPABILITY, GRAVEYARD_MECHANIC,
+        MECHANIC as SACRIFICE_RETURN_MECHANIC,
+    )
+
+    if GRAVEYARD_CAPABILITY in supplied:
+        covered = (*covered, GRAVEYARD_MECHANIC)
 
     if SACRIFICE_RETURN_CAPABILITY in supplied:
         covered = (*covered, SACRIFICE_RETURN_MECHANIC)
@@ -77,6 +83,10 @@ def fixed_target_reanimation_covered_mechanics(
 
     if OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY in supplied:
         covered = (*covered, OPPOSING_DEATH_DELAYED_RETURN_MECHANIC)
+    from .attached_death_reattachment import CAPABILITY as REATTACHMENT_CAPABILITY, MECHANIC as REATTACHMENT_MECHANIC
+
+    if REATTACHMENT_CAPABILITY in supplied:
+        covered = (*covered, REATTACHMENT_MECHANIC)
     from .revival_return import CAPABILITY as REVIVAL_CAPABILITY, MECHANIC as REVIVAL_MECHANIC
 
     return (*covered, REVIVAL_MECHANIC) if REVIVAL_CAPABILITY in supplied else covered
@@ -91,6 +101,14 @@ def fixed_target_reanimation_node_capabilities(
     """Recognize one closed graveyard-to-battlefield move."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    from .attached_death_reattachment import MECHANIC as REATTACHMENT_MECHANIC, attached_death_node_dependencies
+
+    if REATTACHMENT_MECHANIC in mechanics:
+        return attached_death_node_dependencies(effects, target_schema)
+    from .experience_results import experience_graveyard_node_capabilities, uses_experience_graveyard_return
+
+    if any(uses_experience_graveyard_return(effect) for effect in effects):
+        return experience_graveyard_node_capabilities(effects, target_schema)
     from .reanimation_toughness_life import (
         RETURNED_TOUGHNESS_LIFE_MECHANIC, returned_toughness_life_node_capabilities, uses_returned_toughness_life,
     )
@@ -120,7 +138,13 @@ def fixed_target_reanimation_node_capabilities(
 
     if OPPOSING_DEATH_DELAYED_RETURN_MECHANIC in mechanics:
         return opposing_death_delayed_return_node_capabilities(effects, target_schema)
-    from .sacrifice_battlefield_return import MECHANIC as SACRIFICE_RETURN_MECHANIC, node_capabilities as sacrifice_return_capabilities
+    from .sacrifice_battlefield_return import (
+        GRAVEYARD_MECHANIC, MECHANIC as SACRIFICE_RETURN_MECHANIC,
+        graveyard_node_capabilities, node_capabilities as sacrifice_return_capabilities,
+    )
+
+    if GRAVEYARD_MECHANIC in mechanics:
+        return graveyard_node_capabilities(effects, target_schema)
 
     if SACRIFICE_RETURN_MECHANIC in mechanics:
         return sacrifice_return_capabilities(effects, target_schema)

@@ -174,61 +174,7 @@
         }
       ]
     },
-    {
-      "oracle_id": "cfb5da72-9f00-4ae2-8d59-f997faab451b",
-      "name": "Gnat Miser",
-      "mana_cost": "{B}",
-      "type_line": "Creature — Rat Shaman",
-      "oracle_text": "Each opponent's maximum hand size is reduced by one.",
-      "power": "1",
-      "toughness": "1",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2005-06-03",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 1.0,
-      "rulings": [
-        {
-          "oracle_id": "cfb5da72-9f00-4ae2-8d59-f997faab451b",
-          "published_at": "2009-10-01",
-          "source": "wotc",
-          "comment": "If multiple effects modify a player's hand size, apply them in timestamp order. For example, if you put Cursed Rack (an artifact that sets a chosen player's maximum hand size to four) onto the battlefield choosing your opponent and then put Gnat Miser onto the battlefield, your opponent will have a maximum hand size of three. However, if those permanents entered in the opposite order, your opponent's maximum hand size would be four."
-        }
-      ]
-    },
+    {"fixture_card": "Gnat Miser"},
     {
       "oracle_id": "75a53a88-51a5-4c76-9f67-ee94c3065b98",
       "name": "Locust Miser",
@@ -341,56 +287,6 @@
         }
       ]
     },
-    {
-      "oracle_id": "83133f51-bfbd-4db5-9be0-f660e3b66435",
-      "name": "Spellbook",
-      "mana_cost": "{0}",
-      "type_line": "Artifact — Book",
-      "oracle_text": "You have no maximum hand size.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [],
-      "color_identity": [],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2009-07-17",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 0.0,
-      "rulings": [
-        {
-          "oracle_id": "83133f51-bfbd-4db5-9be0-f660e3b66435",
-          "published_at": "2009-10-01",
-          "source": "wotc",
-          "comment": "If multiple effects modify your hand size, apply them in timestamp order. For example, if you put Null Profusion (an enchantment that says your maximum hand size is two) onto the battlefield and then put Spellbook onto the battlefield, you'll have no maximum hand size. However, if those permanents entered in the opposite order, your maximum hand size would be two."
-        }
-      ]
-    }
+    {"fixture_card": "Spellbook"}
   ]
 }

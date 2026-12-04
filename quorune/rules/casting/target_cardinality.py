@@ -7,13 +7,34 @@ from copy import deepcopy
 from typing import Any
 
 from ..announced_x_modal import DESTROY_MODE, bind_announced_x_modal_targets, uses_announced_x_modal
+from ..announced_mana_value_target import ANNOUNCED_MANA_VALUE_LIMIT
+from ..announced_x_ordered_modes import (
+    CREATURE_EXILE_MODE, GRAVEYARD_EXILE_MODE, GRAVEYARD_CARDINALITY, MODE_TARGET,
+    bind_ordered_x_modal_targets, uses_ordered_x_modal,
+)
 from ...target_cardinality import (
     AnnouncedTargetCardinality, bind_announced_target_schema, link_announced_public_bounds,
 )
 
 
+def _bind_announced_x_modal_option(schema, option, response, *, hint, target_limit):
+    declared_x = response.get("x")
+    if not uses_ordered_x_modal(schema):
+        bound = bind_announced_x_modal_targets(schema, declared_x)
+        return {**deepcopy(dict(option)), "target_schema": bound, "announced_x_modal_mode": DESTROY_MODE}
+    free = option.get("x_value_policy") == "zero"
+    unbounded = hint and not free and declared_x is None
+    bound = bind_ordered_x_modal_targets(schema, declared_x, unbounded_quote=unbounded,
+                                        target_limit=target_limit)
+    return {
+        **deepcopy(dict(option)), "target_schema": bound, "announced_x_modal_mode": GRAVEYARD_EXILE_MODE,
+        ANNOUNCED_MANA_VALUE_LIMIT: True,
+    }
+
+
 def bind_target_count_option(program: Any, option: Mapping[str, Any], response: Mapping[str, Any],
-    *, has_mana_x: bool, has_declared_cost_x: bool=False, target_limit: int | None=None) -> dict[str, Any] | None:
+    *, has_mana_x: bool, has_declared_cost_x: bool=False, target_limit: int | None=None,
+    hint: bool=False) -> dict[str, Any] | None:
     schema = getattr(program, "target_schema", None)
     from .kicked_targets import bind_kicked_targets
     try:option=bind_kicked_targets(program,option)
@@ -22,10 +43,9 @@ def bind_target_count_option(program: Any, option: Mapping[str, Any], response: 
         if not has_mana_x or option.get("target_schema") is not None:
             return None
         try:
-            bound = bind_announced_x_modal_targets(schema, response.get("x"))
+            return _bind_announced_x_modal_option(schema, option, response, hint=hint, target_limit=target_limit)
         except (TypeError, ValueError, KeyError):
             return None
-        return {**deepcopy(dict(option)), "target_schema": bound, "announced_x_modal_mode": DESTROY_MODE}
     if not isinstance(schema, Mapping):
         return deepcopy(dict(option))
     from ..multikicker_target_shapes import TARGET_FIELD, bound_target_schema, target_count
@@ -79,12 +99,11 @@ def validate_multikicker_target_commit(program, option, targets):
 def public_target_count_schema(schema: Mapping[str, Any], option: Mapping[str, Any]) -> dict[str, Any]:
     result = deepcopy(dict(schema))
     mode = option.get("announced_x_modal_mode")
-    if mode == DESTROY_MODE:
+    if mode in (DESTROY_MODE, GRAVEYARD_EXILE_MODE):
         incoming = result.get("mode_schemas", {}).get(mode)
         if incoming is not None:
-            result["mode_schemas"][mode] = link_announced_public_bounds(
-                incoming, AnnouncedTargetCardinality().to_dict(),
-            )
+            cardinality = GRAVEYARD_CARDINALITY if mode == GRAVEYARD_EXILE_MODE else AnnouncedTargetCardinality()
+            result["mode_schemas"][mode] = link_announced_public_bounds(incoming, cardinality.to_dict())
         return result
     raw = option.get("target_count_parameter")
     if raw is None:
@@ -98,6 +117,34 @@ def public_target_count_schema(schema: Mapping[str, Any], option: Mapping[str, A
                 group.pop("maximum_from", None)
                 group.pop("count_from", None)
     return result
+
+
+def quote_ordered_x_modal_option(host, option, schema, *, declared_x=None):
+    from .announced_mana_value_targets import _quoted_x_max, _required_x
+
+    if not uses_ordered_x_modal(schema):
+        return option
+    raw = option.to_dict()
+    maximum = _quoted_x_max(raw)
+    if type(maximum) is not int or maximum < 0:
+        return None
+    if declared_x is not None:
+        if type(declared_x) is not int or not 0 <= declared_x <= maximum:
+            return None
+        maximum = declared_x
+        if "x" in raw.get("choice_schema", {}):
+            raw["choice_schema"]["x"].update(minimum=maximum, maximum=maximum, default=maximum)
+    value_group = f"{CREATURE_EXILE_MODE}:{MODE_TARGET}"
+    graveyard_group = f"{GRAVEYARD_EXILE_MODE}:{MODE_TARGET}"
+    raw["target_schema"] = bind_ordered_x_modal_targets(schema, maximum)
+    raw["x_bound_group"] = value_group
+    if "target_cost_witness" in raw:
+        targets = raw["target_cost_witness"]["targets"]
+        refs = targets.get(value_group, ())
+        if len(targets.get(graveyard_group, ())) > maximum or any(_required_x(host, ref) > maximum for ref in refs):
+            return None
+        raw["target_x_maxima"] = dict.fromkeys(refs, maximum)
+    return type(option).from_dict(raw)
 
 
 def _spliced_announced_phase_group(option):

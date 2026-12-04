@@ -180,6 +180,28 @@ class NextPersonalTurnProtectionTests(InheritedNativeFixture, unittest.TestCase)
                             for event in game.state.events))
         self.replay(game, load=True)
 
+    def test_public_activity_names_the_protection_and_prevented_damage(self):
+        game = self.session(70216104)
+        game.state.config.semantic_policy = "trusted_only"
+        protection = self.add(game.engine, ORIGINAL, zone="hand")
+        rift = self.add(game.engine, "Flame Rift", seat="B", zone="hand")
+        self.prepare(game, actor="B", active="B", mana={"C": 1, "R": 1})
+        game.state.players["A"].mana_pool.update({"C": 2, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, "B", rift)
+        self.cast(game, "A", protection)
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        self.assertEqual(40, game.state.players["A"].life)
+        rows = game.projector.event_page("spectator", newest=True, limit=200)["events"]
+        self.assertTrue(any(row["code"] == "player.protection" and ORIGINAL in row["summary"] for row in rows))
+        matching = [row for row in rows if row["code"] == "effect.damage.prevented" and row["actor"] == "A"]
+        self.assertEqual(1, len(matching))
+        self.assertEqual("Teferi's Protection stopped damage from Flame Rift to Seat A (4 prevented in total).",
+                         matching[0]["summary"])
+        self.assertEqual([ORIGINAL, "Flame Rift"], [card["n"] for card in matching[0]["cards"]])
+        self.assertFalse(any("rules:protection:" in row["summary"] for row in rows))
+
     def test_actual_unpreventable_damage_keeps_its_event_without_changing_protected_life(self):
         game = self.session(70216102)
         game.state.config.semantic_policy = "trusted_only"

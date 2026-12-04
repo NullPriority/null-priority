@@ -8,9 +8,28 @@ from dataclasses import replace
 
 
 WINDS_TEXT = "Destroy all creatures that aren't enchanted. They can't be regenerated."
+ENTERED_THIS_TURN_TEXT = "Destroy all creatures that entered this turn."
 
 
 class QualifiedDestructionCompilerTests(unittest.TestCase):
+    def test_entry_turn_destroy_reuses_the_public_state_predicate_and_ordinary_destroy(self):
+        from quorune.card_programs.descriptor_requirements import typed_result_amount_runtime_dependencies
+        from quorune.rules.capabilities import capability_dependencies_for_node
+
+        template = mass_destruction_effect_template(ENTERED_THIS_TURN_TEXT)
+        self.assertIsNotNone(template)
+        self.assertIsNone(template.target_schema)
+        self.assertEqual(("creature",), template.spec.query.types_all)
+        self.assertTrue(template.spec.query.state_predicate.entered_this_turn)
+        effect, = template.effects
+        self.assertNotIn("regeneration_prohibited", effect)
+        self.assertIn("permanent.destroy.fixed_set", capability_dependencies_for_node(
+            effects=(effect,), target_schema=None, mechanic_ids=template.mechanics,
+        ))
+        self.assertIn("state_query.permanent.public_state_predicate", typed_result_amount_runtime_dependencies(effect))
+        self.assertIsNone(mass_destruction_effect_template("Destroy all creatures that entered last turn."))
+        self.assertIsNone(mass_destruction_effect_template("Destroy all creatures that entered this turn under your control."))
+
     def test_fixed_existing_query_fields_lower_to_one_simultaneous_set(self):
         cases={
             'Destroy all creatures with toughness 4 or greater.':('numeric_characteristic',{'characteristic':'toughness','comparison':'at_least','value':4}),
@@ -169,9 +188,152 @@ class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'qualified-destruction.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/qualified-destruction-cards.json'],path)
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/qualified-destruction-cards.json",
+            ROOT / "tests/fixtures/activation-public-state-cards.json",
+            ROOT / "tests/fixtures/thespians-stage-cards.json",
+            ROOT / "tests/fixtures/controlled-flying-resolution-stats-cards.json",
+            ROOT / "tests/fixtures/attached-destruction-set-cards.json",
+        ], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Qualified destruction',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',20)],['Isamaru, Hound of Konda'])
+
+    def test_force_of_despair_destroys_newly_animated_land_and_tokens_created_in_response(self):
+        game = self.session(701800301)
+        force = self.add(game.engine, "Force of Despair", zone="hand")
+        land = self.add(game.engine, "Inkmoth Nexus", zone="hand")
+        response = self.add(game.engine, "Raise the Alarm", seat="B", zone="hand")
+        former_turn = self.add(game.engine, "Grizzly Bears", seat="C", ref="force-former-turn-creature")
+        protected = self.add(game.engine, "Grizzly Bears", seat="D", ref="force-protected-creature")
+        noncreature = self.add(game.engine, "Plains", seat="D", ref="force-current-noncreature")
+        private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="force-private")
+        protected.temporary_keywords.append("indestructible")
+        self.assert_closed(game, force)
+        self.prepare(game, mana={"C": 2, "B": 2})
+        former_turn.entered_battlefield_turn_sequence = game.state.turn_sequence - 1
+        protected.entered_battlefield_turn_sequence = game.state.turn_sequence
+        noncreature.entered_battlefield_turn_sequence = game.state.turn_sequence
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        self.checkpoint(game)
+
+        played = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
+        self.assertTrue(played.ok, played.summary)
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        animate, = [row for row in actions if row["id"].startswith(f"activate:{land.ref}:") and "becomes" in row["label"]]
+        result = game.act("pilot:A", {"action_id": animate["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("creature", game.engine._effective_type_parts(game.state.cards[land.object_id])[0])
+
+        self.cast(game, "A", force)
+        self.assertEqual([], game.state.stack[-1].targets)
+        self.cast(game, "B", response)
+        self.resolve_top(game)
+        tokens = [row for row in game.state.cards.values() if row.zone == "battlefield" and row.is_token]
+        self.assertEqual(2, len(tokens))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+        self.assertFalse(any(row.zone == "battlefield" and row.is_token for row in game.state.cards.values()))
+        for survivor in (former_turn, protected, noncreature):
+            self.assertEqual("battlefield", game.state.cards[survivor.object_id].zone)
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        self.replay(game, load=True)
+
+    def test_broken_wings_revalidates_the_flying_branch_without_restricting_other_types(self):
+        game = self.session(115060401)
+        spell = self.add(game.engine, "Broken Wings", zone="hand")
+        flier = self.add(game.engine, "Storm Crow", seat="B")
+        response = self.add(game.engine, "Turn to Frog", seat="B", zone="hand")
+        artifact = self.add(game.engine, "Sol Ring")
+        enchantment = self.add(game.engine, "Glorious Anthem", seat="D")
+        artifact_creature = self.add(game.engine, "Darksteel Myr", seat="C")
+        grounded = self.add(game.engine, "Grizzly Bears", seat="B")
+        grounded.temporary_keywords.append("reach")
+        for card in (spell, response):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 2, "G": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+        self.checkpoint(game)
+
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"] == f"cast:{spell.ref}"]
+        refs = offer["target_schema"]["legal_refs"]
+        for target in (flier, artifact, enchantment, artifact_creature):
+            self.assertEqual(1, refs.count(target.ref))
+        self.assertNotIn(grounded.ref, refs)
+        command = {"action_id": offer["id"], "targets": [grounded.ref], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast(game, "A", spell, [flier.ref])
+        self.cast(game, "B", response, [flier.ref])
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[flier.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_other_printed_destructions_use_the_same_target_scope(self):
+        cases = (
+            ("Return to the Earth", "Sol Ring", {"C": 3, "G": 1}),
+            ("Airship Crash", "Glorious Anthem", {"C": 2, "G": 1}),
+            ("Vivien Reid", "Storm Crow", {}),
+        )
+        for index, (name, target_name, mana) in enumerate(cases):
+            with self.subTest(name=name):
+                game = self.session(115060410 + index)
+                is_loyalty = name == "Vivien Reid"
+                source = self.add(game.engine, name, zone="battlefield" if is_loyalty else "hand")
+                target = self.add(game.engine, target_name, seat="B")
+                self.assert_closed(game, source)
+                if is_loyalty:
+                    source.counters["loyalty"] = 5
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                if is_loyalty:
+                    self.priority(game, "A")
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")
+                              and row.get("target_schema")]
+                    result = game.act("pilot:A", {"action_id": offer["id"], "targets": [target.ref], "pay": "auto"})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual(2, game.state.cards[source.object_id].counters["loyalty"])
+                else:
+                    self.cast(game, "A", source, [target.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_flying_destruction_retains_private_scry_and_surveil(self):
+        for index, (name, partition) in enumerate((("Shattered Wings", "graveyard"), ("Shower of Arrows", "bottom"))):
+            with self.subTest(name=name):
+                game = self.session(115060421 + index)
+                spell = self.add(game.engine, name, zone="hand")
+                target = self.add(game.engine, "Sol Ring", seat="B")
+                top = self.add(game.engine, "Generic Bound Growth", zone="library")
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 4, "G": 2})
+                self.checkpoint(game)
+                self.cast(game, "A", spell, [target.ref])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+                for seat in "BCD":
+                    self.assertNotIn(top.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", {"action_id": "choose", "cards": {"top": [], partition: [top.ref]}})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                if partition == "graveyard":
+                    self.assertEqual("graveyard", game.state.cards[top.object_id].zone)
+                else:
+                    self.assertEqual(top.object_id, game.state.players["A"].zones["library"][0])
+                self.replay(game, load=True)
 
     def replay_winds(self, s, case, *, load=False):
         saved = os.environ.get('QUORUNE_WINDS_RECORD_PARENT')

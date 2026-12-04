@@ -719,6 +719,10 @@ def fixed_damage_node_capabilities(
     if "cr-120-damage" not in mechanics or len(effects) != 1:
         return ()
     effect = effects[0]
+    from .defending_artifact_damage import FIELD as DEFENDING_ARTIFACT_FIELD, damage_capabilities as artifact_damage
+
+    if DEFENDING_ARTIFACT_FIELD in effect:
+        return artifact_damage(effect, target_schema)
     from ..excess_damage import EXCESS_TRAMPLE_FIELD, EXCESS_TRAMPLE_MECHANIC
     if EXCESS_TRAMPLE_FIELD in effect:
         if EXCESS_TRAMPLE_MECHANIC not in mechanics:

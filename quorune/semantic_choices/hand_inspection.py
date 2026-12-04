@@ -357,6 +357,7 @@ class FixedHandInspectionHandler:
             reason=context.stack_label,
             public=mode == HandInspectionMode.REVEAL,
             keep_revealed=action != HandInspectionAction.OBSERVE,
+            source_stack_ref=context.stack_ref,
         )
         if action == HandInspectionAction.OBSERVE or not legal_refs:
             return SemanticChoicePreparation(

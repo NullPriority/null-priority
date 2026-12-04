@@ -16,6 +16,7 @@ from ..entry_designations import (
     ENTRY_CONTROL_OPPONENT_HANDLER_ID,
     ENTRY_DESIGNATION_CAPABILITY,
     ENTRY_DESIGNATION_HANDLER_ID,
+    ENTRY_NUMBER_CAPABILITY, ENTRY_NUMBER_HANDLER_ID,
     ENTRY_OPPONENT_FIELD,
     ENTRY_OPPONENT_HANDLER_ID,
     ENTRY_PLAYER_HANDLER_ID,
@@ -77,6 +78,8 @@ class EntryDesignationHandler:
             raise SemanticNodeError("Entry designation vocabulary is unsupported") from exc
         if kind is EntryDesignationKind.BASIC_LAND_TYPE and self.handler_id != BASIC_LAND_ENTRY_HANDLER_ID:
             raise SemanticNodeError("Basic land entry requires its linked designation handler")
+        if (kind is EntryDesignationKind.NUMBER_ONE_TO_TEN) != (self.handler_id == ENTRY_NUMBER_HANDLER_ID):
+            raise SemanticNodeError("An entry number requires its own closed designation handler")
         return kind
 
     def lower(
@@ -121,6 +124,12 @@ class EntryDesignationHandler:
             operations=(SetField(kind.event_field, value), *followups),
             label=f"{subject.object_ref}: choose {kind.annotation.removeprefix('chosen_').replace('_', ' ')} {value}",
         )
+
+
+@dataclass(frozen=True, slots=True)
+class EntryNumberDesignationHandler(EntryDesignationHandler):
+    handler_id: str = ENTRY_NUMBER_HANDLER_ID
+    capability_dependencies: tuple[str, ...] = (ENTRY_DESIGNATION_CAPABILITY, ENTRY_NUMBER_CAPABILITY)
 
 
 @dataclass(frozen=True, slots=True)

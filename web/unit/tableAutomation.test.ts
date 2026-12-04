@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { activationStopSignature, findSafeAutoPass, ownSpellResponseHold, priorityActivityHold, priorityHoldForScope,
+import { activationStopSignature, findSafeAutoPass, observePriorityStop, ownSpellResponseHold, priorityActivityHold, priorityHoldForScope,
   priorityResponseSignatures, readSourcePriorityYieldOffer, remainsOfCapturedStack, selectedPriorityStop,
   sourcePriorityYieldStatus, stackItemSignature, turnYieldProgress } from "../src/tableAutomation.ts";
 import { loopFrame, opponentResponded, repeatableOffer } from "../src/loopShortcuts.ts";
 import type { ProjectedView } from "../src/protocol.ts";
+
+test("a public trace does not change the captured stack's priority signature", () => {
+  const item = { id: "S3", kind: "activated_ability", ctl: "A", targets: ["B2"] };
+  const signature = stackItemSignature(item);
+  assert.equal(stackItemSignature({ ...item, trace: { source: { ref: "A1" }, paid: { mana: { U: 2 } } } }), signature);
+  assert.notEqual(stackItemSignature({ ...item, targets: ["B3"], trace: {} }), signature);
+});
 
 test("loop playback recognizes its own new stack occurrences and observes public opponent responses", () => {
   const ability = { id: "S31", kind: "activated_ability", ctl: "A", label: "Equip", targets: ["A7"] };
@@ -70,51 +77,27 @@ test("automatic passing stops for every meaningful action category", () => {
   assert.equal(findSafeAutoPass([{ action: "concede" }]), null);
 });
 
-test("automatic passing never advances an active player's empty-stack main phase", () => {
-  const pass = { action: "pass", id: "pass:main" };
-  for (const phase of ["precombat_main", "postcombat_main"]) {
-    assert.equal(
-      findSafeAutoPass([pass], {
-        activePlayer: "A",
-        phase,
-        principalSeat: "A",
-        stackDepth: 0,
-      }),
-      null,
-      phase,
-    );
-  }
+test("each armed phase stop holds only its first issued priority until the boundary changes", () => {
+  const incoming = observePriorityStop(null, "turn-4/main-1", null);
+  assert.deepEqual(incoming, { boundary: "turn-4/main-1", firstDecision: null, released: false });
+  const first = observePriorityStop(incoming, "turn-4/main-1", "D18");
+  assert.deepEqual(first, { boundary: "turn-4/main-1", firstDecision: "D18", released: false });
+  assert.equal(observePriorityStop(first, "turn-4/main-1", null), first);
+  assert.equal(observePriorityStop(first, "turn-4/main-1", "D22"), first);
+  const explicit = { ...first!, released: true };
+  assert.equal(observePriorityStop(explicit, "turn-4/main-1", "D18"), explicit);
+  assert.deepEqual(observePriorityStop(explicit, "turn-4/main-2", "D38"), {
+    boundary: "turn-4/main-2", firstDecision: "D38", released: false,
+  });
+  assert.equal(observePriorityStop(first, null, "D25"), null);
 });
 
-test("automatic passing still accelerates nonactive and stack response windows", () => {
-  const pass = { action: "pass", id: "pass:response" };
-  assert.equal(
-    findSafeAutoPass([pass], {
-      activePlayer: "A",
-      phase: "precombat_main",
-      principalSeat: "B",
-      stackDepth: 0,
-    }),
-    pass,
-  );
-  assert.equal(
-    findSafeAutoPass([pass], {
-      activePlayer: "A",
-      phase: "precombat_main",
-      principalSeat: "A",
-      stackDepth: 1,
-    }),
-    pass,
-  );
-});
-
-test("a current-turn yield can leave a routine main phase and preserves complex mana choices", () => {
+test("routine passing preserves complex mana choices", () => {
   const pass = { action: "pass", id: "pass:main" };
-  const window = { activePlayer: "A", phase: "precombat_main", principalSeat: "A", allowActiveMain: true };
-  assert.equal(findSafeAutoPass([pass], window), pass);
+  assert.equal(findSafeAutoPass([pass]), pass);
   assert.equal(findSafeAutoPass([pass, {
     action: "activate", id: "mana", mana_ability: true, cost_summary: { sac_self: 1 },
-  }], window), null);
+  }]), null);
 });
 
 test("activity holds distinguish a new stack item, a graveyard change, and a graveyard effect on the stack", () => {
@@ -151,11 +134,9 @@ test("optional-activation auto-pass leaves spell, land, and manual mana response
   const activation = { action: "activate", id: "activate:lantern", cost_summary: { sacrifice: true } };
   const window = { passWithOptionalActivations: true };
   assert.equal(findSafeAutoPass([pass, activation], window), pass);
-  const ownMain = { ...window, activePlayer: "A", phase: "precombat_main", principalSeat: "A", stackDepth: 0 };
-  assert.equal(findSafeAutoPass([pass], ownMain), null);
-  assert.equal(findSafeAutoPass([pass, activation], ownMain), pass);
+  assert.equal(findSafeAutoPass([pass], window), pass);
   for (const action of ["cast", "play_land", "undo_mana", "decline"]) {
-    assert.equal(findSafeAutoPass([pass, activation, { action }], ownMain), null, action);
+    assert.equal(findSafeAutoPass([pass, activation, { action }], window), null, action);
   }
 });
 
@@ -178,11 +159,10 @@ test("an ignored activation survives renewal and stops again when its choices ch
 test("routine mana can pass the active main without passing a strategic mana choice", () => {
   const pass = { action: "pass" };
   const mana = { action: "activate", mana_ability: true, cost_summary: { tap: 1 } };
-  const window = { activePlayer: "A", principalSeat: "A", phase: "precombat_main", stackDepth: 0 };
-  assert.equal(findSafeAutoPass([pass, mana], window), pass);
-  assert.equal(findSafeAutoPass([pass, mana, { action: "play_land" }], window), null);
-  assert.equal(findSafeAutoPass([pass, { ...mana, form: { fields: [] } }], window), null);
-  assert.equal(findSafeAutoPass([pass, { ...mana, cost_summary: { sac_self: 1 } }], window), null);
+  assert.equal(findSafeAutoPass([pass, mana]), pass);
+  assert.equal(findSafeAutoPass([pass, mana, { action: "play_land" }]), null);
+  assert.equal(findSafeAutoPass([pass, { ...mana, form: { fields: [] } }]), null);
+  assert.equal(findSafeAutoPass([pass, { ...mana, cost_summary: { sac_self: 1 } }]), null);
 });
 
 test("a represented response to your own spell stays available", () => {

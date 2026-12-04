@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -15,8 +16,9 @@ from quorune import (
     ProtocolError,
 )
 from common import keep_all, load_assets, make_session
-from quorune.model import CardInstance, Event
+from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.projection import StateProjector
+from quorune.record import authoritative_state_hash, replay_record
 
 
 class ProjectionCollectionTests(unittest.TestCase):
@@ -87,6 +89,40 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertEqual("Previously named card", public[3]["cards"][0]["n"])
         self.assertIn("Public attacker toward Seat B", public[4]["summary"])
         self.assertEqual(["Public attacker"], [row["n"] for row in public[4]["cards"]])
+        newest = projector.event_page("spectator", newest=True, limit=2)
+        self.assertEqual([6, 5], [entry["id"] for entry in newest["events"]])
+        self.assertEqual(5, newest["next_before"])
+        self.assertTrue(newest["has_more"])
+        older = projector.event_page("spectator", newest=True, before=5, limit=3)
+        self.assertEqual([3, 2, 1], [entry["id"] for entry in older["events"]])
+        self.assertFalse(older["has_more"])
+        self.assertIsNone(projector.event_page("spectator", newest=True, before=1)["next_before"])
+
+    def test_activity_shows_library_placement_counts_without_exposing_looked_at_cards(self):
+        def event(event_id, code, actor, details, visibility):
+            return Event(event_id, 5, 2, "A", "precombat_main", "main", actor, code,
+                         "Private card name", details, visibility=visibility, importance=3)
+
+        scry = event(1, "library.scry", "A", {
+            "count": 2, "bottom_count": 1, "objects": ["Private card name"],
+        }, ["A", "analyst"])
+        private = event(2, "library.look", "A", {"player": "A", "count": 2}, ["A", "analyst"])
+        surveil = event(3, "library.surveil", "B", {
+            "player": "B", "count": 3, "looked_count": 3, "graveyard_count": 1,
+        }, ["spectator"])
+        invalid = event(4, "library.scry", "A", {"count": 1, "bottom_count": 2}, ["A"])
+        state = SimpleNamespace(players={"A": None, "B": None}, cards={}, stack=[],
+                                events=[scry, private, surveil, invalid], event_sequence=4,
+                                pending_decision=None, capabilities={})
+        projector = StateProjector(None, state)
+        rows = projector.event_page("spectator")["events"]
+        self.assertEqual([1, 3], [row["id"] for row in rows])
+        self.assertEqual("Seat A scried. Kept 1 on top and put 1 on the bottom.", rows[0]["summary"])
+        self.assertEqual("Seat B surveilled. Kept 2 on top and chose 1 for the graveyard.", rows[1]["summary"])
+        latest = projector._events("spectator", 0)
+        self.assertEqual([1, 3], [row["id"] for row in latest])
+        self.assertTrue(all(row["pub"] and "d" not in row and "cards" not in row for row in latest))
+        self.assertNotIn("Private card name", json.dumps([rows, latest]))
 
     def test_elimination_activity_explains_public_loss_facts(self):
         reasons = [
@@ -107,6 +143,54 @@ class ProjectionCollectionTests(unittest.TestCase):
                 (public,) = StateProjector(None, state).event_page("spectator")["events"]
                 self.assertIn(expected, public["summary"])
 
+    def test_reveal_and_hidden_discard_log_keep_the_original_viewer_boundary(self):
+        visible = CardInstance("shown", "B01", "11111111-public", "Known card", "B", "B", "library")
+        hidden = CardInstance("hidden", "B02", "22222222-private", "Hidden card", "B", "B", "library")
+
+        def event(number, code, details, *, actor=None, visibility=None, changed=None):
+            return Event(number, 5, 2, "A", "beginning", "upkeep", actor, code, code,
+                         details=details, visibility=visibility or [], changed_objects=changed or [])
+
+        events = [
+            event(1, "hand.look", {"player": "B", "count": 2, "objects": ["B01", "B02"]},
+                  actor="A", visibility=["A", "analyst"], changed=["shown", "hidden"]),
+            event(2, "hand.reveal", {"player": "B", "count": 1, "objects": ["B01"]},
+                  actor="A", changed=["shown"]),
+            event(3, "zone.move", {"from": "hand", "to": "library", "discard": {"player": "B"}}),
+            event(4, "zone.move.private", {"from": "hand", "to": "library", "discard": {
+                "player": "B", "public_move": 3,
+                "card": {"ref": "B02", "name": "Hidden card", "oracle_id": "22222222-private"},
+            }}, visibility=["B", "analyst"]),
+        ]
+        state = GameState(
+            "story", GameConfig(), {seat: PlayerState(seat, seat) for seat in "ABCD"},
+            {entry.object_id: entry for entry in (visible, hidden)}, {}, {}, list("ABCD"), None, None,
+            events=events, event_sequence=4,
+        )
+        projector = StateProjector(None, state)
+        for principal in ("pilot:C", "pilot:D", "spectator"):
+            with self.subTest(principal=principal):
+                public = projector._events(principal, 0)
+                self.assertEqual([2, 3], [row["id"] for row in public])
+                self.assertEqual("Seat B revealed their hand (Known card).", public[0]["s"])
+                self.assertEqual("Seat B discarded a card into their library.", public[1]["s"])
+                self.assertEqual(["Known card"], [card["n"] for card in public[0]["cards"]])
+                self.assertNotIn("Hidden card", json.dumps(public))
+                self.assertNotIn("B01", json.dumps(public))
+                self.assertNotIn("B02", json.dumps(public))
+        viewer = projector._events("pilot:A", 0)
+        self.assertEqual("Seat A looked privately at Seat B’s hand.", viewer[0]["s"])
+        self.assertNotIn("pub", viewer[0])
+        self.assertNotIn("Hidden card", json.dumps(viewer))
+        owner = projector._events("pilot:B", 0)
+        self.assertEqual([2, 4], [row["id"] for row in owner])
+        self.assertEqual("Seat B discarded Hidden card into their library.", owner[1]["s"])
+        self.assertEqual(3, owner[1]["replaces"])
+        self.assertNotIn("pub", owner[1])
+        public_page = projector.event_page("spectator", newest=True)
+        self.assertEqual([3, 2], [row["id"] for row in public_page["events"]])
+        self.assertNotIn("Hidden card", json.dumps(public_page))
+
 
 class PermissionProjectionTests(unittest.TestCase):
     @classmethod
@@ -116,6 +200,51 @@ class PermissionProjectionTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.db.close()
+
+    def test_stack_trace_exports_only_public_paid_facts_for_the_matching_item(self):
+        session = make_session(self.db, self.mishra, self.zimone, seed=61720)
+        hand = session.state.players["A"].zones["hand"]
+        public_card_id, hidden_card_id, private_event_card_id = hand[:3]
+        # This projection fixture supplies already-placed spell objects and their receipts.
+        for card_id in (public_card_id, hidden_card_id, private_event_card_id):
+            hand.remove(card_id)
+            session.state.cards[card_id].zone = "stack"
+        hidden_card = session.state.cards[hidden_card_id]
+        hidden_card.face_down = True
+        session.state.stack.extend([
+            StackItem("trace-paid", "S-trace-paid", "spell", "A", "Paid spell", card_object_id=public_card_id),
+            StackItem("trace-copy", "S-trace-copy", "spell_copy", "A", "Copied spell",
+                      context={"copied_from_stack": "S-trace-paid"}),
+            StackItem("trace-hidden", "S-trace-hidden", "spell", "A", "Hidden spell", card_object_id=hidden_card_id),
+            StackItem("trace-private-event", "S-trace-private-event", "spell", "A", "Private receipt",
+                      card_object_id=private_event_card_id),
+            StackItem("trace-unknown", "S-trace-unknown", "activated_ability", "A", "Unrecorded ability"),
+        ])
+        for index, ref in enumerate(("S-trace-paid", "S-trace-hidden", "S-trace-private-event"), start=1):
+            session.state.events.append(Event(
+                session.state.event_sequence + index, 5, 2, "A", "precombat_main", "main", "A",
+                "stack.cast", "Fixture committed cast", {
+                    "stack": ref, "from": "hand", "payment": {"R": 2, "U": 0},
+                    "requirements": {"PRIVATE-UNANNOUNCED": 9},
+                    "additional_cost_objects": ["PRIVATE-PAID-CARD"],
+                    "tap_cost_objects": ["PRIVATE-FACEDOWN-TAP"],
+                    "mana_sources": [{"source": "PRIVATE-POOL-SOURCE", "bundle": {"R": 2}}],
+                },
+                visibility=["A"] if ref == "S-trace-private-event" else [], importance=2,
+            ))
+
+        for principal in ("pilot:A", "pilot:B", "spectator"):
+            rows = session.packet(principal, full=True)["state"]["stack"]
+            traces = {row["id"]: row.get("trace") for row in rows}
+            self.assertEqual({
+                "origin": "hand", "paid": {"mana": {"R": 2}, "objects": 1, "taps": 1},
+            }, traces["S-trace-paid"])
+            self.assertTrue(traces["S-trace-copy"]["copied"])
+            self.assertEqual("S-trace-paid", traces["S-trace-copy"]["source"]["ref"])
+            self.assertNotIn("paid", traces["S-trace-copy"])
+            for ref in ("S-trace-hidden", "S-trace-private-event", "S-trace-unknown"):
+                self.assertIsNone(traces[ref])
+            self.assertNotIn("PRIVATE-", json.dumps(traces))
 
     def test_wrong_principal_cannot_use_capability(self):
         session = make_session(self.db, self.mishra, self.zimone, seed=21)
@@ -144,6 +273,44 @@ class PermissionProjectionTests(unittest.TestCase):
         if unique:
             serialized = json.dumps(packet)
             self.assertTrue(all(name not in serialized for name in unique))
+
+    def test_game_created_projection_keeps_shuffle_seed_in_its_record(self):
+        seed = 20261129
+        session = make_session(self.db, self.mishra, self.zimone, players=2, seed=seed)
+        public_details = {
+            "decks": {"A": self.mishra.name, "B": self.zimone.name},
+            "turn_order": ["A", "B"],
+        }
+        for principal in ("pilot:A", "pilot:B", "spectator", "arbiter", "analyst", "admin"):
+            with self.subTest(principal=principal):
+                packet = session.packet(principal, full=True)
+                created, = (event for event in packet["events"] if event["c"] == "game.created")
+                self.assertTrue(created["pub"])
+                self.assertEqual(public_details, created["d"])
+
+        authoritative_details = {**public_details, "seed": seed}
+        created, = (event for event in session.state.events if event.code == "game.created")
+        self.assertEqual(authoritative_details, created.details)
+        self.assertTrue(session.act("pilot:A", {"a": "keep"}).ok)
+        expected_hash = authoritative_state_hash(session.state)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            session.save(directory, include_review=False)
+            manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(seed, manifest["seed"])
+            restored = CommanderSession.load(self.db, directory, verify_rules=True)
+            self.assertEqual(seed, restored.state.config.seed)
+            saved_event, = (event for event in restored.state.events if event.code == "game.created")
+            self.assertEqual(authoritative_details, saved_event.details)
+            restored_packet = restored.packet("spectator", full=True, cursor_key="reopened")
+            projected_event, = (event for event in restored_packet["events"] if event["c"] == "game.created")
+            self.assertEqual(public_details, projected_event["d"])
+            replay = replay_record(directory, self.db, verify=True)
+            self.assertTrue(replay["ok"])
+            self.assertEqual(1, replay["commands"])
+            self.assertEqual(expected_hash, replay["final_state_hash"])
+            self.assertEqual(expected_hash, authoritative_state_hash(restored.state))
 
     def test_commander_damage_is_public_and_names_its_source(self):
         session = make_session(self.db, self.mishra, self.zimone, seed=231)

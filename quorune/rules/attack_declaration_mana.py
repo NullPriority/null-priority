@@ -28,6 +28,11 @@ def closed_effect(effects):
 
 
 def program_dependencies(program):
+    from .attack_declaration_thresholds import CAPABILITY as THRESHOLD_CAPABILITY
+    from .attack_declaration_thresholds import program_dependencies as threshold_dependencies
+
+    if THRESHOLD_CAPABILITY in program.capability_dependencies:
+        return threshold_dependencies(program)
     if program.event != EVENT:
         return ()
     if (program.active_zone != "battlefield" or program.target_schema is not None
@@ -38,13 +43,20 @@ def program_dependencies(program):
 
 
 def dispatch_player_attack_declaration(host, event, *, receivers, trigger_batch):
+    from .attack_declaration_thresholds import CAPABILITY as THRESHOLD_CAPABILITY, COUNT_FIELD
     from .event_subscriptions import event_has_capability_subscriber
 
-    if not event.assignments or not event_has_capability_subscriber(host, EVENT, CAPABILITY):
+    if not event.assignments:
         return ()
+    threshold_subscriber = event_has_capability_subscriber(host, EVENT, THRESHOLD_CAPABILITY)
+    if not (threshold_subscriber or event_has_capability_subscriber(host, EVENT, CAPABILITY)):
+        return ()
+    context = {"event_id": event.transition_id, "player": event.active_player,
+               "attack_transition": event.to_dict()}
+    if threshold_subscriber:
+        context[COUNT_FIELD] = len(event.assignments)
     return host._dispatch_semantic_event(
-        EVENT, {"event_id": event.transition_id, "player": event.active_player,
-                "attack_transition": event.to_dict()},
+        EVENT, context,
         sources=receivers, trigger_batch=trigger_batch,
     )
 

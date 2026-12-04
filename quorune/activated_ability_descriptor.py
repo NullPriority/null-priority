@@ -16,6 +16,9 @@ from .util import ORDINARY_FIXED_MANA_PATTERN, mana_cost_to_vector
 
 
 SOURCE_LIBRARY_BOTTOM_FIELD = "source_library_bottom"
+SOURCE_HAND_RETURN_FIELD = "source_hand_return"
+SOURCE_HAND_RETURN_OFFER = "return_self_to_hand"
+SOURCE_HAND_RETURN_CAPABILITY = "activation.source_zone_change.owner_hand"
 TOP_LIBRARY_EXILE_FIELD = "exile_library_top"
 SOURCE_LIBRARY_BOTTOM_OFFER = "bottom_library_self"
 SOURCE_LIBRARY_BOTTOM_CAPABILITY = "activation.source_zone_change.owner_library_bottom"
@@ -36,6 +39,20 @@ def source_library_bottom_mana_price(text: str) -> dict[str, int] | None:
     match = re.fullmatch(
         rf"(?P<mana>{ORDINARY_FIXED_MANA_PATTERN}), \{{T\}}, {SOURCE_LIBRARY_BOTTOM_TEXT}",
         normalize_source_library_bottom_cost(text), re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    mana, _ = mana_cost_to_vector(match["mana"])
+    return mana
+
+
+def source_hand_return_mana_price(
+    text: str, *, source_pattern: str = r"[^\n{}:;]+",
+) -> dict[str, int] | None:
+    """Read the ordinary mana-and-tap payment in a fixed source return."""
+    match = re.fullmatch(
+        rf"(?P<mana>{ORDINARY_FIXED_MANA_PATTERN}), \{{T\}}, return (?:{source_pattern}) to its owner's hand",
+        " ".join(text.replace("’", "'").split()), re.IGNORECASE,
     )
     if match is None:
         return None
@@ -86,7 +103,7 @@ ACTIVATED_ABILITY_DESCRIPTOR_FIELDS = frozenset(
     }
 )
 _OPTIONAL_DESCRIPTOR_FIELDS = frozenset(
-    {ABILITY_LOCAL_MANA_REDUCTION_FIELD, "announced_energy_reanimation", "activation_grantor", SOURCE_LIBRARY_BOTTOM_FIELD, "variable_colored_reveal_price", "announced_x_symbols", "announced_x_minimum", "loyalty_x", "boast", "forecast", "fixed_mana_result", "granting_attachment_payment", "mana_cost_options", "mill_library_cost", TOP_LIBRARY_EXILE_FIELD, "power_up", "random_discard_payment", "reconfigure", "saddle_threshold", SOURCE_COUNTER_PLACEMENT_FIELD, "source_counter_removal_cost", "waterbend"}
+    {ABILITY_LOCAL_MANA_REDUCTION_FIELD, "announced_energy_reanimation", "activation_grantor", SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_HAND_RETURN_FIELD, "variable_colored_reveal_price", "announced_x_symbols", "announced_x_minimum", "loyalty_x", "boast", "forecast", "fixed_mana_result", "granting_attachment_payment", "mana_cost_options", "mill_library_cost", TOP_LIBRARY_EXILE_FIELD, "power_up", "random_discard_payment", "reconfigure", "saddle_threshold", SOURCE_COUNTER_PLACEMENT_FIELD, "source_counter_removal_cost", "waterbend"}
 )
 
 _SEQUENCE_FIELDS = (
@@ -130,8 +147,9 @@ def validate_activated_ability_descriptor(value: Any) -> Mapping[str, Any]:
         or value["activation_grantor"].startswith("$")
     ):
         raise ValueError("An activation grantor requires one bound player")
-    if SOURCE_LIBRARY_BOTTOM_FIELD in value and value[SOURCE_LIBRARY_BOTTOM_FIELD] is not True:
-        raise ValueError("Optional source library-bottom marker must be true")
+    if any(field in value and value[field] is not True
+           for field in (SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_HAND_RETURN_FIELD)):
+        raise ValueError("Optional fixed source destination markers must be true")
     if 'loyalty_x' in value and value['loyalty_x'] is not True:
         raise ValueError('Optional variable loyalty marker must be true')
     if 'reconfigure' in value and value['reconfigure'] is not True:

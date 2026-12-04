@@ -1,0 +1,182 @@
+{
+  "cards": [
+    {
+      "cmc": 8.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Cascade"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{5}{R}{R}{R}",
+      "name": "Call Forth the Tempest",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "oracle_text": "Cascade, cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom of your library in a random order. Then do it again.)\nCall Forth the Tempest deals damage to each creature your opponents control equal to the total mana value of other spells you've cast this turn.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2026-08-14",
+      "toughness": null,
+      "type_line": "Sorcery"
+    },
+    {
+      "cmc": 1,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "commander": "legal"
+      },
+      "mana_cost": "{X}{R}",
+      "name": "Generic Cast Value X",
+      "oracle_id": "00000000-0000-4000-8000-000000006161",
+      "oracle_text": "",
+      "power": "2",
+      "released_at": "2026-01-01",
+      "toughness": "6",
+      "type_line": "Creature — Human"
+    },
+    {
+      "cmc": 2,
+      "color_identity": [],
+      "colors": [],
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "commander": "legal"
+      },
+      "mana_cost": "{2}",
+      "name": "Generic Cast Value Two",
+      "oracle_id": "00000000-0000-4000-8000-000000006162",
+      "oracle_text": "",
+      "power": "2",
+      "released_at": "2026-01-01",
+      "toughness": "6",
+      "type_line": "Creature — Human"
+    },
+    {
+      "cmc": 3,
+      "color_identity": [],
+      "colors": [],
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "commander": "legal"
+      },
+      "mana_cost": "{3}",
+      "name": "Generic Cast Value Three",
+      "oracle_id": "00000000-0000-4000-8000-000000006163",
+      "oracle_text": "",
+      "power": "2",
+      "released_at": "2026-01-01",
+      "toughness": "6",
+      "type_line": "Creature — Human"
+    }
+  ],
+  "fixture_kind": "public_exact-list_card_data",
+  "rulings": [
+    {
+      "comment": "A spell's mana value is determined only by its mana cost. Ignore any alternative costs, additional costs, cost increases, or cost reductions.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "Cascade triggers when you cast the spell, meaning that it resolves before that spell. If you end up casting the exiled card, it will go on the stack above the spell with cascade.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "Count the mana values of all other spells you've cast this turn before Call Forth the Tempest resolved, including any spells that you've cast due to Call Forth the Tempest's cascade abilities. It doesn't matter whether those spells resolved; you only need to have cast them. Conversely, if you copy a spell without casting it, you won't include that copy's mana value in the amount of damage Call Forth the Tempest deals.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "Due to a 2021 rules change to cascade, not only do you stop exiling cards if you exile a nonland card with lesser mana value than the spell with cascade, but the resulting spell you cast must also have lesser mana value. Previously, in cases where a card's mana value differed from the resulting spell, such as with some modal double-faced cards or cards with an Adventure, you could cast a spell with a higher mana value than the exiled card.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "Each instance of cascade triggers and resolves separately. The spell you cast due to the first cascade ability will go on the stack on top of the second cascade ability. That spell will resolve before you exile cards for the second cascade ability.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a spell with cascade is countered, the cascade ability will still resolve normally.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the card has {X} in its mana cost, you must choose 0 as the value of X when casting it without paying its mana cost.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "If you cast a card \"without paying its mana cost,\" you can't choose to cast it for any alternative costs. You can, however, pay additional costs. If the card has any mandatory additional costs, you must pay those to cast the card.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "No matter what spell you cast with the first cascade ability (or with any cascade abilities that result from casting that spell), the second cascade ability will look for a card with mana value less than Call Forth the Tempest's mana value of 8.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "When the cascade ability resolves, you must exile cards. The only optional part of the ability is whether or not you cast the last card exiled.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    },
+    {
+      "comment": "You exile the cards face up. All players will be able to see them.",
+      "oracle_id": "0623c51a-e829-413f-a3a0-817c0902821e",
+      "published_at": "2023-11-03",
+      "source": "wotc"
+    }
+  ],
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings subset with constructed cast-history witnesses"
+}

@@ -18,7 +18,7 @@ from ..ability_fragments import (
 )
 from ..granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD, GrantedActivatedAbilitySpec
 from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
-from .component_registry import exact_fields
+from .component_registry import exact_fields, validate_handler_envelope
 from .context import SemanticNodeError
 from .continuous_components import ContinuousEffectSourceContext
 
@@ -29,6 +29,7 @@ ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID = (
 EQUIPPED_CONTROLLER_LIFE_BASE_QUANTITY = CharacteristicQuantitySpec(
     CharacteristicQuantityScope.DEFINING_LIFE_TOTAL, schema_version=11,
 )
+ATTACHED_NAME_SETTING_CAPABILITY = "continuous.attached.fixed_name_setting"
 _TYPE_OPERATIONS = frozenset({"set_types", "add_types", "remove_types"})
 _TYPE_FIELDS = frozenset({"supertypes", "card_types", "subtypes"})
 _COLOR_OPERATIONS = frozenset(
@@ -55,6 +56,7 @@ class AttachedFixedCharacteristicsNode:
     quantity_toughness: int
     default_creature_stats: bool = False
     base_stats_from_quantity: bool = False
+    set_name: str | None = None
 
 
 def _ability_values(value: Any, *, field: str) -> tuple[str, ...]:
@@ -302,6 +304,7 @@ def _attached_characteristics_node(
         _EXTENDED_MODIFIER_FIELDS,
         _EXTENDED_MODIFIER_FIELDS | {"default_creature_stats"},
         _EXTENDED_MODIFIER_FIELDS | {"base_stats_from_quantity"},
+        _EXTENDED_MODIFIER_FIELDS | {"set_name"},
     ):
         raise SemanticNodeError(
             "runtime handler modifier has missing or unknown fields"
@@ -339,6 +342,12 @@ def _attached_characteristics_node(
         or ContinuousOperation("add_types", ["Creature"], field="card_types") not in type_operations
     ):
         raise SemanticNodeError("Default creature stats require an added creature type without a fixed base")
+    set_name = modifier.get("set_name")
+    if "set_name" in modifier:
+        try:
+            ContinuousOperation("set_name", set_name)
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
     return AttachedFixedCharacteristicsNode(
         subject_types_all=subject_types_all,
         type_operations=type_operations,
@@ -363,6 +372,7 @@ def _attached_characteristics_node(
         quantity_toughness=quantity_toughness,
         default_creature_stats=default_creature_stats,
         base_stats_from_quantity=base_stats_from_quantity,
+        set_name=set_name,
     )
 
 
@@ -381,7 +391,24 @@ def _has_characteristic_modifier(
         or node.toughness
         or node.base_power is not None
         or node.quantity is not None
+        or node.set_name is not None
     )
+
+
+def _validate_named_creature_transformation(node):
+    from ..creature_subtypes import canonical_creature_subtype
+
+    if (node.subject_types_all != ("creature",) or len(node.type_operations) != 2
+            or node.type_operations[0] != ContinuousOperation("set_types", ["Creature"], field="card_types")
+            or node.type_operations[1].op != "set_types" or node.type_operations[1].field != "subtypes"
+            or not node.type_operations[1].value
+            or any(canonical_creature_subtype(kind) is None for kind in node.type_operations[1].value)
+            or len(node.color_operations) != 1
+            or node.color_operations[0].op not in {"set_colors", "remove_all_colors"}
+            or not node.remove_all_abilities or node.base_power is None
+            or any((node.add_abilities, node.remove_abilities, node.add_rules_text, node.add_ability_fragments,
+                    node.power, node.toughness, node.quantity))):
+        raise SemanticNodeError("An attached name setting requires one closed creature transformation")
 
 
 @dataclass(frozen=True, slots=True)
@@ -411,25 +438,9 @@ class AttachedFixedCharacteristicsHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> AttachedFixedCharacteristicsNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modifier",
-            },
-            field="runtime handler",
+        validate_handler_envelope(
+            self, descriptor, {"condition", "modifier"}, require_integer_version=True,
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if type(descriptor["schema_version"]) is not int or descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(f"{self.handler_id} must handle {self.event}")
         node = _attached_characteristics_node(
             _subject_types(descriptor["condition"]),
             descriptor["modifier"],
@@ -445,6 +456,8 @@ class AttachedFixedCharacteristicsHandler:
             or node.add_rules_text or node.add_ability_fragments
         ):
             raise SemanticNodeError("An equipped life-total setting supplies only one creature's base stat pair")
+        if node.set_name is not None:
+            _validate_named_creature_transformation(node)
         return node
 
     def lower(
@@ -471,11 +484,20 @@ class AttachedFixedCharacteristicsHandler:
             "related_object": context.attached_object,
             "applies": ObjectQuerySpec(
                 zones=("battlefield",),
-                types_all=node.subject_types_all,
+                # The name layer precedes type changes. The Aura's legal attachment
+                # already supplies the creature shared by every layer of this effect.
+                types_all=() if node.set_name is not None else node.subject_types_all,
             ),
         }
         from .fixed_characteristic_effects import fixed_characteristic_effects
         effects = fixed_characteristic_effects(node, context, common=common)
+        if node.set_name is not None:
+            return (ContinuousEffect(
+                effect_id=f"{context.source_object_id}:{context.component_id}:3",
+                layer=Layer.TEXT, sublayer="3",
+                operations=(ContinuousOperation("set_name", node.set_name),),
+                **common,
+            ), *effects)
         if not node.default_creature_stats:
             return effects
         return (*effects, ContinuousEffect(

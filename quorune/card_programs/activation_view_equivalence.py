@@ -200,6 +200,44 @@ def _results_equal(current,old):
         or _predefined_token_results_equal(current,old))
 
 
+def _reviewed_artifact_creature_sacrifice_search(current, old):
+    from dataclasses import replace
+
+    from ..compiler.bound_effect_programs import ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_CAPABILITY
+    from ..replacement.immutable import thaw_value
+    from ..rules.bound_effect_program_shapes import bound_effect_program_node_capabilities
+
+    if (ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_CAPABILITY not in current.capability_dependencies
+            or len(old.effects) != 2 or thaw_value(old.target_schema) != {
+                "groups": [{"id": "artifact_creature", "zones": ["battlefield"], "categories": ["permanent"],
+                            "artifact": True, "creature": True, "min": 1, "max": 1}],
+            }):
+        return None
+    sacrifice, search = thaw_value(old.effects)
+    if (sacrifice.get("reason") is not None and type(sacrifice["reason"]) is not str
+            or {key: value for key, value in sacrifice.items() if key != "reason"}
+                != {"op": "sacrifice", "card": "$target.0"}
+            or search != {"op": "search", "searching_player": "$target.controller.0", "zone": "library",
+                "selector": {"types": ["Artifact"], "predicate": "noncreature"},
+                "count": {"minimum": 0, "maximum": 1}, "destination": "battlefield",
+                "reveal": False, "shuffle_after": True, "optional": True}):
+        return None
+    owned = bound_effect_program_node_capabilities(
+        effects=current.effects, target_schema=current.target_schema, mechanic_ids=current.coverage,
+    )
+    if ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_CAPABILITY not in owned:
+        return None
+    if len(old.handlers) != 1 or len(current.handlers) != 1:
+        return None
+    legacy, = old.handlers
+    if legacy.get("ability", {}).get("target_schema") != old.target_schema:
+        return None
+    normalized = {**legacy, "ability": {**legacy["ability"], "target_schema": current.target_schema}}
+    if normalized != current.handlers[0]:
+        return None
+    return replace(old, target_schema=current.target_schema, effects=current.effects, handlers=current.handlers)
+
+
 def shadowed_reviewed_activation_view_keys(record,generated_programs,reviewed_programs,*,capability_registry=None,capability_profile='traditional'):
     if capability_registry is None or record.layout!='normal' or record.faces:return set()
     from .binding import bind_semantic_program_runtime
@@ -215,7 +253,8 @@ def shadowed_reviewed_activation_view_keys(record,generated_programs,reviewed_pr
                                                  profile=capability_profile)["strict"]:
                     matches.append(current)
                 continue
-            comparison=reviewed_activation_with_equivalent_target(current,old)
+            comparison = (reviewed_activation_with_equivalent_target(current, old)
+                          or _reviewed_artifact_creature_sacrifice_search(current, old))
             if comparison is None:
                 from ..rules.stack_spell_copy_shapes import reviewed_stack_copy_with_current_policy
                 comparison=reviewed_stack_copy_with_current_policy(current,old)

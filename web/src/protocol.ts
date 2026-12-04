@@ -14,44 +14,60 @@ function pointerTokens(path: string): string[] {
     .map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"));
 }
 
+function patchAt(value: JsonValue, tokens: string[], depth: number, operation: PatchOperation): JsonValue {
+  if (depth === tokens.length) {
+    return operation.op === "remove" ? null : structuredClone(operation.value ?? null);
+  }
+  const token = tokens[depth];
+  const leaf = depth === tokens.length - 1;
+  if (Array.isArray(value)) {
+    const index = token === "-" ? value.length : Number(token);
+    const result = value.slice();
+    if (!leaf) result[index] = patchAt(value[index], tokens, depth + 1, operation);
+    else if (operation.op === "remove") result.splice(index, 1);
+    else if (operation.op === "add") result.splice(index, 0, structuredClone(operation.value ?? null));
+    else result[index] = structuredClone(operation.value ?? null);
+    return result;
+  }
+  if (!value || typeof value !== "object") {
+    throw new Error(`Patch path is not a container: ${operation.path}`);
+  }
+  if (leaf && operation.op === "remove") {
+    const result = { ...value };
+    delete result[token];
+    return result;
+  }
+  const replacement = leaf ? structuredClone(operation.value ?? null)
+    : patchAt(Object.hasOwn(value, token) ? value[token] : null, tokens, depth + 1, operation);
+  return { ...value, [token]: replacement };
+}
+
 export function applyPatch(document: JsonValue, operations: PatchOperation[]): JsonValue {
-  let result = structuredClone(document);
+  // Projected views are read-only snapshots. Keeping untouched branches lets
+  // the table reuse its derived battlefield data across priority updates.
+  let result = document;
   for (const operation of operations) {
-    const tokens = pointerTokens(operation.path);
-    if (tokens.length === 0) {
-      if (operation.op === "remove") result = null;
-      else result = structuredClone(operation.value ?? null);
-      continue;
-    }
-    let parent: JsonValue = result;
-    for (const token of tokens.slice(0, -1)) {
-      if (Array.isArray(parent)) parent = parent[Number(token)];
-      else if (parent && typeof parent === "object") parent = parent[token];
-      else throw new Error(`Cannot traverse ${operation.path}`);
-    }
-    const token = tokens.at(-1)!;
-    if (Array.isArray(parent)) {
-      const index = token === "-" ? parent.length : Number(token);
-      if (operation.op === "remove") parent.splice(index, 1);
-      else if (operation.op === "add") parent.splice(index, 0, structuredClone(operation.value ?? null));
-      else parent[index] = structuredClone(operation.value ?? null);
-    } else if (parent && typeof parent === "object") {
-      if (operation.op === "remove") delete parent[token];
-      else parent[token] = structuredClone(operation.value ?? null);
-    } else {
-      throw new Error(`Patch parent is not a container: ${operation.path}`);
-    }
+    result = patchAt(result, pointerTokens(operation.path), 0, operation);
   }
   return result;
 }
 
-function canonical(value: JsonValue): string {
+const canonicalBranches = new WeakMap<object, string>();
+
+function canonical(value: JsonValue, depth = 0): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  return `{${Object.keys(value)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
-    .join(",")}}`;
+  const cached = canonicalBranches.get(value);
+  if (cached !== undefined) return cached;
+
+  const encoded = Array.isArray(value)
+    ? "[" + value.map((child) => canonical(child, depth + 1)).join(",") + "]"
+    : "{" + Object.keys(value).sort()
+        .map((key) => JSON.stringify(key) + ":" + canonical(value[key], depth + 1)).join(",") + "}";
+  // Only owned, deeply frozen branches enter the cache. Retain the large
+  // projection sections and player rows without duplicating every leaf string.
+  Object.freeze(value);
+  if (depth <= 2) canonicalBranches.set(value, encoded);
+  return encoded;
 }
 
 async function sha256(value: string): Promise<string> {
@@ -70,6 +86,7 @@ export interface ProjectedView {
   decision: Decision | null;
   definitions: Record<string, Record<string, JsonValue>>;
   events: Record<string, JsonValue>[];
+  tokenArt?: Readonly<Record<string, string>>;
 }
 
 type ProjectionPrincipal = Pick<ProjectedView, "principal" | "state">;
@@ -90,6 +107,7 @@ export function canFollowProjection(
 export async function ingestPacket(
   current: ProjectedView | null,
   packet: DecisionPacket,
+  tokenArt?: Readonly<Record<string, string>>,
 ): Promise<ProjectedView> {
   if (packet.v !== "3.0") throw new Error(`Unsupported protocol ${packet.v}`);
   if (!canFollowProjection(current, packet.mode === "full" ? packet : { principal: packet.principal })) {
@@ -106,14 +124,18 @@ export async function ingestPacket(
     }
     if (!current) throw new Error("Delta arrived before a full projection");
     if (packet.base !== current.viewHash) throw new Error("Delta base mismatch");
-    state = applyPatch(current.state, packet.patch ?? []) as Record<string, JsonValue>;
+    const base = canonicalBranches.has(current.state) ? current.state : structuredClone(current.state);
+    state = applyPatch(base, packet.patch ?? []) as Record<string, JsonValue>;
   }
   const actualHash = (await sha256(canonical(state))).slice(0, 20);
   if (actualHash !== packet.view) throw new Error("Projected-state hash mismatch");
-  const definitions = { ...(current?.principal === packet.principal ? current.definitions : {}) };
+  const previousDefinitions = current?.principal === packet.principal ? current.definitions : {};
+  let definitions = previousDefinitions;
   for (const definition of packet.defs ?? []) {
     const id = String(definition.cid ?? "");
-    if (id) definitions[id] = definition;
+    if (!id) continue;
+    if (definitions === previousDefinitions) definitions = { ...previousDefinitions };
+    definitions[id] = definition;
   }
   return {
     principal: packet.principal,
@@ -123,6 +145,7 @@ export async function ingestPacket(
     packetNumber: packet.pkt,
     decision: packet.decision,
     definitions,
+    tokenArt,
     // A reconnect receives a full packet from a fresh per-connection cursor,
     // so its packet number restarts and its event tail replaces the previous
     // stream's baseline. Deltas continue to append in delivery order.

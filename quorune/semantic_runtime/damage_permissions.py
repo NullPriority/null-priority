@@ -64,6 +64,7 @@ def collect_damage_prevention_permissions(host,*,sources=None,source_zones=None)
     candidates = list(sources) if sources is not None else host._semantic_event_sources(zones={'battlefield'})
     journal = getattr(getattr(host, "state", None), "continuous_effects", None)
     global_rule = any(isinstance(effect, ResolvedDamagePreventionProhibition) for effect in journal or ())
+    combat_rule = False
     controllers = set()
     for source in candidates:
         zone = source_zones.get(source.object_id,source.zone) if source_zones is not None else source.zone
@@ -76,5 +77,7 @@ def collect_damage_prevention_permissions(host,*,sources=None,source_zones=None)
         if not programs:continue
         for spec in _current_specs(host,host._effective_card_data(source)):
             if spec.scope == 'global':global_rule = True
+            elif spec.scope == 'all_combat':combat_rule = True
             elif spec.scope == 'controller_creatures_combat':controllers.add(source.controller)
-    return DamagePreventionPermissionSnapshot(global_rule,tuple(sorted(controllers)))
+    return DamagePreventionPermissionSnapshot(all_damage=global_rule,
+        creature_combat_controllers=tuple(sorted(controllers)), all_combat_damage=combat_rule)

@@ -85,7 +85,12 @@ class TargetSourceNextDamageTests(InheritedNativeFixture, unittest.TestCase):
         encoded = marked.to_dict()
         self.assertEqual(marked, DamagePreventionShield.from_dict(encoded))
         self.assertIsInstance(_shield_replacement_effect(marked).operations[0], PreventAmount)
-        for marker in (None, True, 0, 2):
+        shield_only = replace(legacy, aftermath=(), source_next_instance_batch_version=2)
+        self.assertEqual(shield_only, DamagePreventionShield.from_dict(shield_only.to_dict()))
+        self.assertIsInstance(_shield_replacement_effect(shield_only).operations[0], PreventAmount)
+        with self.assertRaises(DamageModifierError):
+            replace(shield_only, source_next_instance_batch_version=1)
+        for marker in (None, True, 0, 2, 3):
             with self.subTest(marker=marker), self.assertRaises(DamageModifierError):
                 DamagePreventionShield.from_dict({**encoded, SOURCE_NEXT_INSTANCE_BATCH_FIELD: marker})
         with self.assertRaises(DamageModifierError):
@@ -139,8 +144,17 @@ class TargetSourceNextDamageTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(any(CAPABILITY in n.capability_dependencies for f in ir.faces for n in f.nodes))
 
     def test_raw_program_requires_exact_order_source_mode_and_capability(self):
+        from quorune.damage_modifier_state import (
+            SOURCE_NEXT_INSTANCE_BATCH_FIELD, SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION,
+        )
+        from quorune.errors import GameRuleError
+        from quorune.stack_resolution import arbiter_resolution_effects
+
         _, program = self.original()
         life, shield = program.effects
+        self.assertEqual(SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION, shield[SOURCE_NEXT_INSTANCE_BATCH_FIELD])
+        with self.assertRaisesRegex(GameRuleError, "original targeted spell"):
+            arbiter_resolution_effects((shield,))
         for effects in (
             (shield, life),
             (life, {**shield, "mode": "all"}),
@@ -148,6 +162,8 @@ class TargetSourceNextDamageTests(InheritedNativeFixture, unittest.TestCase):
             (life, {**shield, "subject": "$controller"}),
             (life, {**shield, TARGET_SOURCE_NEXT_DAMAGE_FIELD: True}),
             (life, {field: value for field, value in shield.items() if field != TARGET_SOURCE_NEXT_DAMAGE_FIELD}),
+            (life, {field: value for field, value in shield.items() if field != SOURCE_NEXT_INSTANCE_BATCH_FIELD}),
+            (life, {**shield, SOURCE_NEXT_INSTANCE_BATCH_FIELD: 1}),
         ):
             with self.subTest(effects=effects):
                 result = bind_semantic_program_runtime(replace(program, effects=effects),
@@ -276,10 +292,26 @@ class TargetSourceNextDamageTests(InheritedNativeFixture, unittest.TestCase):
         plan = damage_modifiers.plan_prevention_shield_creation
 
         def perpetual(host, request):
-            return plan(host, replace(request, mode=PreventionMode.ALL))
+            return plan(host, replace(request, mode=PreventionMode.ALL, source_next_instance_batch_version=None))
 
         with patch.object(damage_modifiers, "plan_prevention_shield_creation", side_effect=perpetual):
-            with self.assertRaises(AssertionError):
+            with self.assertRaisesRegex(AssertionError, "Lists differ"):
+                self.test_actual_dazzling_reflection_prevents_whole_next_source_damage_batch()
+
+    def test_original_batch_witness_kills_first_recipient_consumption_mutation(self):
+        self.require_resolved_batch_rule()
+        from quorune.damage_modifier_state import SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION
+        from quorune.effect_runtime import damage_modifiers
+
+        plan = damage_modifiers.plan_prevention_shield_creation
+
+        def first_recipient(host, request):
+            if request.source_next_instance_batch_version == SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION:
+                request = replace(request, source_next_instance_batch_version=None)
+            return plan(host, request)
+
+        with patch.object(damage_modifiers, "plan_prevention_shield_creation", side_effect=first_recipient):
+            with self.assertRaisesRegex(AssertionError, "Lists differ"):
                 self.test_actual_dazzling_reflection_prevents_whole_next_source_damage_batch()
 
     def test_default_admission_respects_the_explicit_next_instance_batch_block(self):

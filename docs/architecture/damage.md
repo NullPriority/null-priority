@@ -31,6 +31,11 @@ retains the qualifying source-recipient rows and counts distinct opposing
 players when the trigger is placed. Combat steps and separately committed
 noncombat damage produce separate occurrences. Ordinary per-recipient
 triggers continue to receive each positive damage result.
+A grouped trample result uses the same final combat-player rows. It also
+checks the historical creature and trample facts, then seals one total per
+source controller and damaged player. The token entry uses that total for
+base power and toughness. Distinct damage steps retain distinct event
+identities.
 
 A controller's commander combat damage trigger retains the original dealer,
 final damaged player, and committed amount. Its resolving controller
@@ -485,13 +490,19 @@ transactions and combat-damage steps remain separate, fully prevented results
 create none, and the ordinary trigger owner retains APNAP placement and trigger
 multiplier behavior.
 
-Receiving abilities consume a distinct immutable recipient occurrence, rather
-than one trigger per dealer packet. `damage_received_events.py` groups positive
+A receiving ability that observes the total dealt to one recipient consumes an
+immutable recipient occurrence. `damage_received_events.py` groups positive
 committed results by the recipient's physical and logical incarnation within
 one transaction, in canonical recipient order. `damage.received` exposes the
 actual received total; `combat.damage.received` separately exposes the positive
 combat portion. Zero and fully prevented packets produce neither occurrence.
 The same recipient in a later transaction or damage step remains a new event.
+
+A damaged permanent's trigger can observe each individual dealer in a committed
+damage transaction. The dealer's current or last-known controller
+makes the untargeted sacrifice choice for that row's positive dealt amount.
+The ordinary choice owner selects that many controlled permanents, or as many
+as possible, and commits them together after state-based actions.
 
 A resolving spell can watch one required creature's current incarnation for
 repeated damage receipts through cleanup. Each positive grouped receipt queues

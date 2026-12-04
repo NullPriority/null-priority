@@ -20,10 +20,25 @@ function HandResizeHandle({ onResize }: { onResize: (height: number) => void }) 
     onResize(height);
   }
   return <button type="button" className="hand-resize-handle" aria-label="Resize hand"
-    title="Drag up or down, or use the arrow keys"
+    title="Drag up or down. Double-click to fit the full-height cards."
+    onDoubleClick={(event) => {
+      const panel = event.currentTarget.closest<HTMLElement>(".hand-panel");
+      const track = panel?.querySelector<HTMLElement>('[data-testid="own-hand"]');
+      if (!panel || !track || !track.clientWidth) return;
+      const css = getComputedStyle(track);
+      const count = Math.max(1, Number(css.getPropertyValue("--hand-card-count")) || 1);
+      const number = (value: string) => Number.parseFloat(value) || 0;
+      const available = track.clientWidth - number(css.paddingInlineStart) - number(css.paddingInlineEnd);
+      const cardWidth = Math.max(0, (available - (count - 1) * number(css.columnGap)) / count);
+      const chrome = panel.getBoundingClientRect().height - track.clientHeight;
+      const cardFooter = 2.34 * number(getComputedStyle(document.documentElement).fontSize);
+      preview(panel, chrome + cardWidth * 88 / 63 + cardFooter);
+      commit(panel);
+    }}
     onPointerDown={(event) => {
       const panel = event.currentTarget.closest<HTMLElement>(".hand-panel");
       if (!panel || event.button !== 0 || drag.current) return;
+      event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       drag.current = { panel, y: event.clientY, height: panel.getBoundingClientRect().height };
     }}
@@ -34,10 +49,11 @@ function HandResizeHandle({ onResize }: { onResize: (height: number) => void }) 
     }}
     onPointerUp={(event) => {
       if (!event.currentTarget.hasPointerCapture(event.pointerId) || !drag.current) return;
-      const { panel } = drag.current;
+      const { panel, y } = drag.current;
       drag.current = null;
       event.currentTarget.releasePointerCapture(event.pointerId);
-      commit(panel);
+      if (event.clientY !== y) commit(panel);
+      else panel.style.removeProperty(heightProperty);
     }}
     onLostPointerCapture={() => {
       drag.current?.panel.style.removeProperty(heightProperty);
@@ -53,8 +69,68 @@ function HandResizeHandle({ onResize }: { onResize: (height: number) => void }) 
     }} />;
 }
 
+export function HandWidthDivider({ width, onResize, onToggleFit }: {
+  width: number;
+  onResize: (width: number) => void;
+  onToggleFit: () => void;
+}) {
+  const drag = useRef<{ dock: HTMLElement; startX: number; handWidth: number; width: number; value: number } | null>(null);
+  const property = "--table-hand-manual-width";
+
+  function bounded(next: number) {
+    return Math.round(Math.max(35, Math.min(76, next)));
+  }
+
+  return <div className="hand-width-divider" role="separator" tabIndex={0}
+    aria-label="Resize hand and action panels" aria-orientation="vertical"
+    aria-valuemin={35} aria-valuemax={76} aria-valuenow={width}
+    title="Drag to resize. Double-click to switch between fit and wide hand."
+    onDoubleClick={onToggleFit}
+    onPointerDown={(event) => {
+      const hand = event.currentTarget.parentElement;
+      const dock = hand?.parentElement;
+      if (event.button !== 0 || !hand || !dock || drag.current) return;
+      const handWidth = hand.getBoundingClientRect().width;
+      const width = dock.getBoundingClientRect().width;
+      if (!width) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drag.current = { dock, startX: event.clientX, handWidth, width, value: bounded(100 * handWidth / width) };
+    }}
+    onPointerMove={(event) => {
+      const current = drag.current;
+      if (!current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      current.value = bounded(100 * (current.handWidth + event.clientX - current.startX) / current.width);
+      current.dock.style.setProperty(property, current.value + "%");
+    }}
+    onPointerUp={(event) => {
+      const current = drag.current;
+      if (!current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      drag.current = null;
+      current.dock.style.removeProperty(property);
+      event.currentTarget.releasePointerCapture(event.pointerId);
+      if (event.clientX !== current.startX) {
+        onResize(bounded(100 * (current.handWidth + event.clientX - current.startX) / current.width));
+      }
+    }}
+    onLostPointerCapture={() => {
+      drag.current?.dock.style.removeProperty(property);
+      drag.current = null;
+    }}
+    onKeyDown={(event) => {
+      const hand = event.currentTarget.parentElement;
+      const dockWidth = hand?.parentElement?.getBoundingClientRect().width;
+      if (!hand || !dockWidth) return;
+      const current = 100 * hand.getBoundingClientRect().width / dockWidth;
+      const next = event.key === "ArrowLeft" ? current - 3 : event.key === "ArrowRight" ? current + 3
+        : event.key === "Home" ? 35 : event.key === "End" ? 76 : undefined;
+      if (next === undefined) return;
+      event.preventDefault();
+      onResize(bounded(next));
+    }} />;
+}
+
 export function HandRail({
-  cards, zoneOffers, view, selection, selectedRef, actionsForCard, onIntent, onInspect, onDrag, onDrop, artFocused, onResize,
+  cards, zoneOffers, view, selection, selectedRef, highlightedRef, actionsForCard, onIntent, onInspect, onDrag, onDrop, artFocused, onResize,
 }: {
   cards: JsonValue[];
   artFocused: boolean;
@@ -63,6 +139,7 @@ export function HandRail({
   view: ProjectedView;
   selection: TableObjectSelection | null;
   selectedRef: string;
+  highlightedRef?: string;
   actionsForCard: (ref: string) => LegalAction[];
   onIntent: (actions: LegalAction[], card: JsonValue) => void;
   onInspect: (card: JsonValue) => void;
@@ -90,7 +167,7 @@ export function HandRail({
     return <CardTile key={ref || index} value={card} view={view} origin={origin} artCrop={cropArt} reserveManaCost
       actions={selection ? [] : actionsForCard(ref)} onIntent={selection ? undefined : onIntent}
       onInspect={onInspect} onDragCard={onDrag} onDropCard={onDrop}
-      selected={selectedRef === ref || chosen} choice={choice} explainUnavailable={!origin} />;
+      selected={selectedRef === ref || chosen} highlight={highlightedRef === ref} choice={choice} explainUnavailable={!origin} />;
   }
 
   return <>

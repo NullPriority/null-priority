@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 
 from quorune.match_artwork_subject import MatchArtworkSubject
 
+from .artwork_frames import ArtworkCrop, ArtworkFrame
 from .deck_artwork import ArtworkDeck, ArtworkPresentation, ArtworkStore
 from .deck_artwork_media import portrait_cache_key
 
@@ -25,6 +27,8 @@ class PublicArtwork:
     cache_key: str
     png: bytes | None
     presentation: ArtworkPresentation | None
+    frame: ArtworkFrame | None = None
+    crop: ArtworkCrop | None = None
 
 
 class MatchArtworkStore(ArtworkStore):
@@ -80,9 +84,12 @@ class MatchArtworkStore(ArtworkStore):
         with self.connection() as db:
             row = db.execute(
                 """SELECT f.asset, portrait.kind AS presentation_kind,
-                          portrait.face_digest AS presentation_digest, portrait.display_name
+                          portrait.face_digest AS presentation_digest, portrait.display_name,
+                          frame.specification AS revision_frame, crop.specification AS crop_specification
                    FROM match_artwork_choices c
                    JOIN art_revision_faces f ON f.revision=c.revision
+                   LEFT JOIN art_revision_frames frame ON frame.revision=c.revision
+                   LEFT JOIN art_revision_face_crops crop ON crop.revision=f.revision AND crop.oracle=f.oracle AND crop.face=f.face
                    LEFT JOIN art_revision_face_presentations portrait
                    ON portrait.revision=f.revision AND portrait.oracle=f.oracle AND portrait.face=f.face
                    WHERE c.game=? AND c.seat=? AND f.oracle=? AND f.face=?""",
@@ -96,7 +103,13 @@ class MatchArtworkStore(ArtworkStore):
                 portrait_cache_key(asset, presentation.face_digest, presentation.kind, presentation.display_name)
                 if presentation else asset
             )
+            illustration = presentation is None or presentation.kind == "illustration"
+            frame = ArtworkFrame.from_storage(row["revision_frame"]) if illustration else None
+            crop = ArtworkCrop.from_storage(row["crop_specification"]) if illustration else None
+            variant = [settings.serialized() for settings in (frame, crop) if settings is not None]
+            if variant:
+                cache_key = sha256("\n".join((cache_key, *variant)).encode("ascii")).hexdigest()
             png = None if cache_key == known else db.execute(
                 "SELECT png FROM art_assets WHERE hash=?", (asset,),
             ).fetchone()["png"]
-            return PublicArtwork(cache_key, png, presentation)
+            return PublicArtwork(cache_key, png, presentation, frame, crop)

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from collections import OrderedDict
 from copy import deepcopy
 
 import copy
 import hashlib
 import json
+from os import fstat
 from pathlib import Path
+from threading import Lock
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
 
@@ -17,6 +20,7 @@ from .semantic_runtime import (
     runtime_component_registry_fingerprint,
 )
 from .semantics import SemanticRegistry
+from .shortcut_priority import SHORTCUT_PRIORITY_FIELD, ObservedPriorityScope, ShortcutPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound, observed_stack_targets
 from .stack_resolution import trusted_generic_empty_resolution, physical_stack_record
 from .stack_resolution_inputs import StackResolutionInputs, capture_stack_resolutions
 
@@ -25,23 +29,85 @@ class RecordRulesMismatch(ValueError):
     """A record pins an engine or rules authority this runtime does not match."""
 
 
-def verified_replay_inputs(
-    directory: Path, *, semantics_path: str | Path | None, record_schema: int,
-    engine_version: str, fingerprint_semantics: Callable[[SemanticRegistry], str],
-) -> tuple[dict[str, Any], SemanticRegistry]:
-    """Validate one record's immutable manifest and semantic trust inputs."""
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+def verify_record_build(
+    manifest: Any, *, record_schema: int, engine_version: str,
+    current_runtime_trust: Mapping[str, Any] | None = None,
+) -> None:
+    """Check the saved manifest against the current engine and runtime trust."""
     if not isinstance(manifest, dict) or int(manifest.get("schema_version", 0)) != record_schema:
         raise ValueError("Replay requires a Game Record v3 directory")
     if manifest.get("engine_version") != engine_version:
         raise RecordRulesMismatch(
             f"Engine version mismatch: record={manifest.get('engine_version')} runtime={engine_version}"
         )
-    _validate_runtime_trust_provenance(manifest.get("runtime_trust"), context="record manifest")
-    semantics = SemanticRegistry(semantics_path or directory / "semantics.json")
+    _validate_runtime_trust_provenance(
+        manifest.get("runtime_trust"), context="record manifest", current_runtime_trust=current_runtime_trust,
+    )
+
+
+class VerifiedRecordRulesCache:
+    """Reuse checked complete snapshots only within a persistence instance."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._entries: OrderedDict[tuple[bytes, str], SemanticRegistry] = OrderedDict()
+
+    def lookup(self, key: tuple[bytes, str], path: Path) -> SemanticRegistry | None:
+        with self._lock:
+            snapshot = self._entries.get(key)
+            if snapshot is not None:
+                self._entries.move_to_end(key)
+        if snapshot is None:
+            return None
+        result = copy.deepcopy(snapshot)
+        result.path = path
+        return result
+
+    def remember(self, key: tuple[bytes, str], registry: SemanticRegistry) -> None:
+        snapshot = copy.deepcopy(registry)
+        with self._lock:
+            self._entries[key] = snapshot
+            self._entries.move_to_end(key)
+            if len(self._entries) > 4:
+                self._entries.popitem(last=False)
+
+
+def verified_replay_inputs(
+    directory: Path, *, semantics_path: str | Path | None, record_schema: int,
+    engine_version: str, fingerprint_semantics: Callable[[SemanticRegistry], str],
+    rules_cache: VerifiedRecordRulesCache | None = None,
+) -> tuple[dict[str, Any], SemanticRegistry]:
+    """Validate one record's immutable manifest and semantic trust inputs."""
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    verify_record_build(manifest, record_schema=record_schema, engine_version=engine_version)
+    path = directory / "semantics.json"
+    key = None
+    semantics = None
+    if not semantics_path and rules_cache is not None and manifest.get("runtime_trust") is not None:
+        try:
+            with path.open("rb") as source:
+                limit = 12 * 1024 * 1024
+                data = source.read(limit + 1) if fstat(source.fileno()).st_size <= limit else None
+        except FileNotFoundError:
+            data = None
+        if data is not None and len(data) <= limit:
+            proof = {field: manifest.get(field) for field in ("runtime_trust", "semantics_fingerprint", "card_programs")}
+            key = hashlib.sha256(data).digest(), _canonical_hash(proof)
+            previously_verified = rules_cache.lookup(key, path)
+            if previously_verified is not None:
+                return manifest, previously_verified
+            document = json.loads(data.decode("utf-8"))
+            if (isinstance(document, dict) and document.get("include_builtin_packs") is False
+                    and document.get("runtime_handler_compatibility_enabled") is False):
+                semantics = SemanticRegistry.from_record_snapshot(path, document)
+    if semantics is None:
+        semantics = SemanticRegistry(semantics_path or path)
+        key = None
     if manifest.get("semantics_fingerprint") != fingerprint_semantics(semantics):
         raise ValueError("Semantic registry fingerprint does not match the record")
     _validate_manifest_card_programs(manifest, semantics)
+    if key is not None and rules_cache is not None:
+        rules_cache.remember(key, semantics)
     return manifest, semantics
 
 
@@ -52,26 +118,129 @@ def capture_stack_resolution_inputs(state: Any) -> StackResolutionInputs:
     return StackResolutionInputs(MappingProxyType(items),MappingProxyType(cards))
 
 
-def submit_with_resolution_capture(engine, initial, *, token, principal, action, payload, priority_window_holds=None):
+def submit_with_resolution_capture(
+    engine, initial, *, token, principal, action, payload, priority_window_holds=None, shortcut_priority=None,
+):
     """Submit through the authoritative port while observing actual resolutions."""
+    if isinstance(shortcut_priority, WitnessedAnnouncementPass) and (
+        not principal.startswith("pilot:") or not shortcut_priority.matches_announcement(
+            engine.state, principal.removeprefix("pilot:"), action, payload,
+        )
+    ):
+        from .engine import ActionResult
+
+        return ActionResult(False, "Announcement pass does not match its native action", [], state_changed=False), initial
+    if isinstance(shortcut_priority, ObservedPriorityScope) and shortcut_priority.trigger_pass_prefix and (
+        not principal.startswith("pilot:") or not shortcut_priority.matches_trigger_choice(
+            engine.state, principal.removeprefix("pilot:"), action, payload,
+        )
+    ):
+        from .engine import ActionResult
+
+        return ActionResult(False, "Pass prefix does not match the trigger target choice", [], state_changed=False), initial
     owner = engine.turn_priority
     previous_holds = owner.window_holds
+    previous_shortcut = owner.shortcut_priority
     owner.window_holds = priority_window_holds or {}
+    owner.shortcut_priority = shortcut_priority
     try:
         with capture_stack_resolutions(engine, initial) as capture:
             result = engine.try_submit(token=token, principal=principal, action=action, payload=payload)
     finally:
         owner.window_holds = previous_holds
+        owner.shortcut_priority = previous_shortcut
     return result, capture.snapshot()
 
 
 def submit_recorded_command(engine, command, principal, token):
+    from .loop_replay_command import LOOP_RECORD_ACTION, LOOP_RECORD_EXECUTION, submit_recorded_loop
     from .turn_priority_model import PRIORITY_WINDOW_HOLDS_FIELD, priority_window_holds_from_record
 
     holds = priority_window_holds_from_record(command.get(PRIORITY_WINDOW_HOLDS_FIELD, {}), engine.state.turn_order)
+    if command.get("action") == LOOP_RECORD_ACTION or command.get("execution") == LOOP_RECORD_EXECUTION:
+        if command.get("action") != LOOP_RECORD_ACTION or SHORTCUT_PRIORITY_FIELD in command:
+            raise ValueError("Recorded loop contains another action or overlapping priority authority.")
+        with capture_stack_resolutions(engine, capture_stack_resolution_inputs(engine.state)) as capture:
+            result = submit_recorded_loop(engine, command, principal, holds)
+        return result, capture.snapshot()
+    shortcut = (
+        ShortcutPriorityScope.from_record(command[SHORTCUT_PRIORITY_FIELD], engine.state.turn_order)
+        if SHORTCUT_PRIORITY_FIELD in command else None
+    )
+    if isinstance(shortcut, WitnessedPassRound):
+        state = engine.state
+        seat = state.priority_player
+        if (command["action"] != "pass" or seat is None or principal != f"pilot:{seat}"
+                or state.pending_decision is None or state.pending_decision.kind != "priority"
+                or not shortcut.permits_pass(state, seat)):
+            raise ValueError("Recorded shortcut pass round does not match the priority grant")
+    if isinstance(shortcut, ObservedPriorityScope) and not shortcut.trigger_pass_prefix:
+        source = engine.state.cards.get(shortcut.source)
+        payload = command.get("payload") or {}
+        if shortcut.untap_trigger_pass:
+            from .loop_blink_outcome import untap_return_trigger_boundary
+
+            boundary = untap_return_trigger_boundary(engine.state, shortcut.proposer)
+            matches = (
+                command["action"] == "choose" and boundary is not None
+                and boundary[0].ref == shortcut.trigger_ref and boundary[0].source_object_id == shortcut.source
+                and boundary[0].semantic_key == shortcut.ability and boundary[1] == shortcut.lower_stack
+            )
+        elif shortcut.ordered_trigger_pass:
+            from .loop_trigger_order import ordered_trigger_boundary
+
+            boundary = ordered_trigger_boundary(engine.state, shortcut.proposer, payload.get("triggers"))
+            matches = (
+                command["action"] == "order" and boundary is not None
+                and boundary[0].ref == shortcut.trigger_ref and boundary[0].source_object_id == shortcut.source
+                and boundary[0].source_ability_id == shortcut.ability and boundary[1] == shortcut.lower_stack
+            )
+        elif shortcut.leading_trigger_pass:
+            decision = engine.state.pending_decision
+            matches = (
+                command["action"] == "pass" and decision is not None and decision.kind == "priority"
+                and not engine.state.priority_passes and shortcut.permits_pass(engine.state, shortcut.proposer)
+            )
+        elif shortcut.mana_followup:
+            decision = engine.state.pending_decision
+            matches = (
+                command["action"] == "activate" and decision is not None and decision.kind == "priority"
+                and not engine.state.stack and not engine.state.priority_passes and source is not None
+                and source.zone == "battlefield" and source.controller == shortcut.proposer
+                and not source.face_down and not source.phased_out
+                and payload.get("source") == source.ref and payload.get("ability") == shortcut.ability
+            )
+        elif shortcut.recast_card is not None:
+            card = engine.state.cards.get(shortcut.recast_card)
+            matches = (command["action"] == "activate" and source is not None and source.zone == "battlefield"
+                       and source.controller == shortcut.proposer and payload.get("source") == source.ref
+                       and payload.get("ability") == shortcut.ability and card is not None and card.zone == "battlefield"
+                       and card.owner == shortcut.proposer and card.controller == shortcut.proposer
+                       and not card.face_down and payload.get("cost_cards") == [card.ref])
+        elif shortcut.graveyard_spell:
+            matches = (command["action"] == "cast" and source is not None and source.zone == "graveyard"
+                       and source.owner == shortcut.proposer and not source.face_down
+                       and payload.get("card") == source.ref and payload.get("from") == "graveyard")
+        elif shortcut.trigger_ref is None:
+            matches = (command["action"] == "activate" and source is not None and payload.get("source") == source.ref
+                       and payload.get("ability") == shortcut.ability)
+        else:
+            decision = engine.state.pending_decision
+            item = engine.state.stack[-1] if engine.state.stack else None
+            matches = (
+                command["action"] == "choose" and decision is not None and decision.kind == "semantic.target"
+                and decision.payload_by_actor.get(shortcut.proposer, {}).get("stack") == shortcut.trigger_ref
+                and item is not None and item.ref == shortcut.trigger_ref and item.kind == "triggered_ability"
+                and item.controller == shortcut.proposer and item.source_object_id == shortcut.source
+                and item.semantic_key == shortcut.ability and item.context.get("trigger_target_selection_pending")
+            )
+        if (source is None or shortcut.prior_event != engine.state.event_sequence
+                or principal != f"pilot:{shortcut.proposer}" or not matches
+                or observed_stack_targets(payload.get("targets")) != (() if shortcut.leading_trigger_pass else shortcut.targets)):
+            raise ValueError("Recorded observed shortcut does not match the stack boundary")
     return submit_with_resolution_capture(engine, capture_stack_resolution_inputs(engine.state), token=token,
         principal=principal, action=str(command["action"]), payload=deepcopy(dict(command.get("payload") or {})),
-        priority_window_holds=holds,
+        priority_window_holds=holds, shortcut_priority=shortcut,
     )
 
 
@@ -105,7 +274,7 @@ def resolved_semantic_execution_provenance_rows(
     rows = []
     capabilities = None
     for item, physical_card in _resolved_stack_inputs(events, before_event_sequence, before_stack_items):
-        if capabilities is None:
+        if capabilities is None and engine.semantics.get(item.semantic_key) is not None:
             capabilities = load_default_capability_registry()
         rows.append(semantic_execution_provenance_row(
             engine, item.semantic_key, capability_registry=capabilities,
@@ -327,6 +496,7 @@ def _validate_runtime_trust_provenance(
     recorded: Any,
     *,
     context: str,
+    current_runtime_trust: Mapping[str, Any] | None = None,
 ) -> None:
     # This is additive within Game Record v3; historic records remain replayable
     # while any record that declares the field is bound exactly to this runtime.
@@ -334,7 +504,10 @@ def _validate_runtime_trust_provenance(
         return
     if not isinstance(recorded, Mapping):
         raise ValueError(f"{context} runtime trust provenance is malformed")
-    if type(recorded.get('schema_version')) is not int or copy.deepcopy(dict(recorded)) != runtime_trust_provenance():
+    if type(recorded.get('schema_version')) is not int:
+        raise RecordRulesMismatch(f"Runtime trust provenance mismatch in {context}")
+    expected = runtime_trust_provenance() if current_runtime_trust is None else current_runtime_trust
+    if dict(recorded) != expected:
         raise RecordRulesMismatch(f"Runtime trust provenance mismatch in {context}")
 
 
@@ -415,7 +588,7 @@ def validate_programs_used_provenance(
         "runtime_component_ids",
         "runtime_capability_closure_fingerprint",
     }
-    capabilities = load_default_capability_registry()
+    capabilities = None
     for raw in recorded:
         if not isinstance(raw, Mapping) or not raw.get("key"):
             raise ValueError(
@@ -450,6 +623,8 @@ def validate_programs_used_provenance(
                 expected_base = dict(implicit)
             expected_runtime: dict[str, Any] = {}
         else:
+            if capabilities is None:
+                capabilities = load_default_capability_registry()
             card_program = (
                 semantics.card_program_for_oracle(program.oracle_id)
                 if program.oracle_id

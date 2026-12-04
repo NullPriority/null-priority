@@ -1,0 +1,345 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "bbcae463-ba05-4cfe-9c25-13f2e64698c7",
+      "name": "Sarkhan, Soul Aflame",
+      "mana_cost": "{1}{U}{R}",
+      "cmc": 3.0,
+      "type_line": "Legendary Creature — Human Shaman",
+      "oracle_text": "Dragon spells you cast cost {1} less to cast.\nWhenever a Dragon you control enters, you may have Sarkhan become a copy of it until end of turn, except its name is Sarkhan, Soul Aflame and it's legendary in addition to its other types.",
+      "power": "2",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R",
+        "U"
+      ],
+      "color_identity": [
+        "R",
+        "U"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2025-04-11",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {"fixture_card": "Cytoshape"},
+    {
+      "oracle_id": "6dc98143-7c4c-4b75-9bbb-5226d800b1d6",
+      "name": "Dragon Roost",
+      "mana_cost": "{4}{R}{R}",
+      "cmc": 6.0,
+      "type_line": "Enchantment",
+      "oracle_text": "{5}{R}{R}: Create a 5/5 red Dragon creature token with flying. (It can't be blocked except by creatures with flying or reach.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2007-07-13",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {"fixture_card": "Flicker of Fate"},
+    {"fixture_card": "Giant Growth"},
+    {"fixture_card": "Grizzly Bears"},
+    {"fixture_card": "Isamaru, Hound of Konda"},
+    {"fixture_card": "Return the Favor"},
+    {"fixture_card": "Rorix Bladewing"},
+    {"fixture_card": "Shivan Dragon"}
+  ],
+  "rulings": [
+    {
+      "oracle_id": "bbcae463-ba05-4cfe-9c25-13f2e64698c7",
+      "published_at": "2023-05-12",
+      "source": "wotc",
+      "comment": "If the copied Dragon has {X} in its mana cost, X is 0."
+    },
+    {
+      "oracle_id": "bbcae463-ba05-4cfe-9c25-13f2e64698c7",
+      "published_at": "2023-05-12",
+      "source": "wotc",
+      "comment": "If the Dragon that enters the battlefield is legendary and you have Sarkhan copy it, the two Dragons will have different names (unless the entering Dragon is somehow named Sarkhan, Soul Aflame). The \"legend rule\" won't apply."
+    },
+    {
+      "oracle_id": "bbcae463-ba05-4cfe-9c25-13f2e64698c7",
+      "published_at": "2023-05-12",
+      "source": "wotc",
+      "comment": "That ability can't reduce the amount of colored mana you pay for a Dragon spell. It reduces only the generic component of that cost."
+    },
+    {
+      "oracle_id": "bbcae463-ba05-4cfe-9c25-13f2e64698c7",
+      "published_at": "2023-05-12",
+      "source": "wotc",
+      "comment": "If the copied Dragon is a token, Sarkhan copies the original characteristics of that token as stated by the effect that created that token, with the noted exceptions."
+    },
+    {
+      "oracle_id": "bbcae463-ba05-4cfe-9c25-13f2e64698c7",
+      "published_at": "2023-05-12",
+      "source": "wotc",
+      "comment": "Sarkhan's first ability doesn't change the mana cost or mana value of any Dragon spell. It changes only the total cost you pay."
+    },
+    {
+      "oracle_id": "bbcae463-ba05-4cfe-9c25-13f2e64698c7",
+      "published_at": "2023-05-12",
+      "source": "wotc",
+      "comment": "In some unusual cases, the Dragon that entered the battlefield will be copying something else by the time Sarkhan's ability resolves. In such a case, Sarkhan will copy whatever the Dragon is copying, with the noted exceptions."
+    },
+    {
+      "oracle_id": "bbcae463-ba05-4cfe-9c25-13f2e64698c7",
+      "published_at": "2023-05-12",
+      "source": "wotc",
+      "comment": "Sarkhan copies exactly what was printed on the original Dragon and nothing else, with the noted exceptions (unless that creature is a token; see below). It doesn't copy whether that creature is tapped or untapped, whether it has any counters on it or Auras and Equipment attached to it, or any non-copy effects that have changed its power, toughness, types, color, and so on in response to Sarkhan's ability."
+    },
+    {
+      "oracle_id": "14221c18-7801-49c9-a2c8-53b8c5181d63",
+      "published_at": "2006-05-01",
+      "source": "wotc",
+      "comment": "This effect can cause the target to stop being a creature. For example, if it becomes a copy of an animated Blinkmoth Nexus, the printed wording will be copied and it will become an unanimated Blinkmoth Nexus."
+    },
+    {
+      "oracle_id": "14221c18-7801-49c9-a2c8-53b8c5181d63",
+      "published_at": "2006-05-01",
+      "source": "wotc",
+      "comment": "If the creature copies a creature that’s copying a creature, it will become whatever the chosen creature is copying."
+    },
+    {
+      "oracle_id": "14221c18-7801-49c9-a2c8-53b8c5181d63",
+      "published_at": "2006-05-01",
+      "source": "wotc",
+      "comment": "If the creature becomes a copy of a face-down creature, it will become a 2/2 creature with no name, creature type, abilities, mana cost, or color. It will not become face-down and thus can’t be turned face up."
+    },
+    {
+      "oracle_id": "14221c18-7801-49c9-a2c8-53b8c5181d63",
+      "published_at": "2006-05-01",
+      "source": "wotc",
+      "comment": "Only the creature that’s becoming a copy is targeted. The creature that it will copy isn’t chosen until Cytoshape resolves."
+    },
+    {
+      "oracle_id": "14221c18-7801-49c9-a2c8-53b8c5181d63",
+      "published_at": "2006-05-01",
+      "source": "wotc",
+      "comment": "A creature may become a copy of itself this way. This generally won’t have any visible effect."
+    },
+    {
+      "oracle_id": "14221c18-7801-49c9-a2c8-53b8c5181d63",
+      "published_at": "2006-05-01",
+      "source": "wotc",
+      "comment": "The creature copies the printed values of the chosen creature, plus any copy effects that have been applied to it. It won’t copy counters on that creature. It won’t copy effects that have changed the creature’s power, toughness, types, color, or so on."
+    },
+    {
+      "oracle_id": "14221c18-7801-49c9-a2c8-53b8c5181d63",
+      "published_at": "2006-05-01",
+      "source": "wotc",
+      "comment": "At the end of the turn, the creature reverts to what it was before. If two Cytoshapes affect the same creature on the same turn, they’ll both wear off at the same time."
+    },
+    {
+      "oracle_id": "14221c18-7801-49c9-a2c8-53b8c5181d63",
+      "published_at": "2006-05-01",
+      "source": "wotc",
+      "comment": "Effects that have already applied to the target creature will continue to apply to it. For example, if Giant Growth had given it +3/+3 earlier in the turn, then Cytoshape makes it a copy of Grizzly Bears, it will be a 5/5 Grizzly Bears."
+    },
+    {
+      "oracle_id": "d5b9d250-92f5-40d8-b962-4ae4adb466c8",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If a token is exiled this way, it will cease to exist and won’t return to the battlefield."
+    },
+    {
+      "oracle_id": "d5b9d250-92f5-40d8-b962-4ae4adb466c8",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If an Aura is put onto the battlefield without being cast, the Aura’s controller-to-be chooses what it will enchant as it comes back onto the battlefield. An Aura put onto the battlefield this way doesn’t target anything (so it could be attached to an opponent’s permanent with hexproof, for example), but the Aura’s enchant ability restricts what it can be attached to. If the Aura can’t legally be attached to anything, it remains in its current zone."
+    },
+    {
+      "oracle_id": "d5b9d250-92f5-40d8-b962-4ae4adb466c8",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Once the exiled permanent returns, it’s considered a new object with no relation to the object that it was. Auras attached to the exiled permanent will be put into their owners’ graveyards. Equipment attached to the exiled permanent will become unattached and remain on the battlefield. Any counters on the exiled permanent will cease to exist."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If all targets for the chosen modes become illegal before a spell with spree resolves, the spell won't resolve and none of its effects will happen. If at least one target is still legal, the spell will resolve but will have no effect on any illegal targets."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If an effect allows you to cast a spell with spree \"without paying its mana cost,\" you must still choose at least one mode and pay the associated additional costs."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "The copy made by the effect of Return the Favor's first mode is created on the stack, so it's not \"cast\" or \"activated.\""
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "Each additional cost and associated mode in the text box is also preceded with a + indicator. These symbols also have no rules meaning and serve only to remind players that the listed costs are additional costs."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "You choose the modes as you cast the spell with spree. Once modes are chosen, they can't be changed."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "Spells with spree have a + (plus sign) indicator in the upper right corner of the card frame. This has no rules meaning and serves only to remind players that at least one additional cost is required to cast the spell."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If a spell that's copied has an X whose value was determined as it was cast, the copy will have the same value of X. The same is true for an ability that's copied and an X whose value was determined as the ability was activated."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "You must choose at least one of the listed modes and pay its associated additional cost in order to cast a spell with spree."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If a spell or ability targets multiple things, you can't target it with Return the Favor's second mode, even if all but one of those targets have become illegal."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "No matter which modes you choose, you always follow the instructions in the order they are written."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If you copy a spell with the first mode, you can't choose to pay any additional costs for the copy. However, effects based on any additional costs that were paid for the original spell are copied as though those same costs were paid for the copy too."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "The mana value of a spell with spree is determined only by its mana cost (in the upper right corner of the card). It doesn't matter which modes you choose or which additional costs you pay, including any additional costs imposed by other effects."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "You don't choose the new target for the spell or ability targeted with Return the Favor's second mode until Return the Favor resolves. You must change the target if possible. However, you can't change the target to an illegal target. If there are no legal targets to choose from, the target isn't changed. It doesn't matter if the original target has somehow become illegal itself."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If a mode requires a target, you can select that mode only if there's a legal target available. Ignore the targeting requirements for modes you don't choose."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "You can't choose the same mode more than once."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If the copied spell or ability divides damage or distributes counters among a number of targets, the division and number of targets can't be changed. If you choose new targets, you must choose the same number of targets."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "The copy created by the effect of Return the Favor's first mode will have the same targets as the spell or ability it's copying unless you choose new ones. You may change any number of the targets, including all of them or none of them. The new targets must be legal."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If you copy an activated ability with the first mode, and the activation cost includes a choice, such as a creature to sacrifice or a number of counters to remove, the copy uses that same information. You can't pay the cost again, even if you want to."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If the copied spell or ability is modal (that is, it says \"Choose one —\" or the like), the copy will have the same mode or modes. You can't choose different ones."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "If a spell with spree is copied, the effect that creates the copy may allow you to choose new targets. You cannot choose new modes."
+    },
+    {
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "published_at": "2024-04-12",
+      "source": "wotc",
+      "comment": "No player can cast spells or activate abilities in between the modes of a resolving spell. Any abilities that trigger won't be put onto the stack until the spell is done resolving."
+    }
+  ]
+}

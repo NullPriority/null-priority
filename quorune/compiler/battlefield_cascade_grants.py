@@ -8,7 +8,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..public_history_query_model import SPELL_ORIGIN_HISTORY_CAPABILITY
 from ..semantic_runtime.battlefield_cascade_grants import (
     BattlefieldCascadeGrantHandler, BattlefieldCascadeGrantSpec, ConditionalStackCascadeHandler,
-    FIRST_EXILE_CASCADE_CAPABILITY,
+    FIRST_EXILE_CASCADE_CAPABILITY, FIRST_TREASURE_CASCADE_CAPABILITY,
 )
 from .cast_cost_modifier_templates import fixed_spell_predicate
 
@@ -52,15 +52,32 @@ def conditional_stack_cascade_handler(text: str, *, source_name: str):
     }, handler.capability_dependencies
 
 
+def _first_cast_cascade_grant(text):
+    if text == "the first spell you cast from exile each turn has cascade":
+        return (
+            "first-exile-cast-cascade-grant-v1",
+            BattlefieldCascadeGrantSpec(ObjectQuerySpec(), origin="exile", first_exile_cast=True),
+            (FIRST_EXILE_CASCADE_CAPABILITY, SPELL_ORIGIN_HISTORY_CAPABILITY),
+        )
+    if text == "the first spell you cast each turn that mana from a treasure was spent to cast has cascade":
+        return (
+            "first-treasure-cast-cascade-grant-v1",
+            BattlefieldCascadeGrantSpec(ObjectQuerySpec(), first_treasure_cast=True),
+            (FIRST_TREASURE_CASCADE_CAPABILITY,),
+        )
+    return None
+
+
 def battlefield_cascade_grant_handler(text: str):
     text = " ".join(text.split())
-    if text.removesuffix(".").casefold() == "the first spell you cast from exile each turn has cascade":
+    first_cast_grant = _first_cast_cascade_grant(text.removesuffix(".").casefold())
+    if first_cast_grant is not None:
+        template, grant, dependencies = first_cast_grant
         handler = BattlefieldCascadeGrantHandler()
-        grant = BattlefieldCascadeGrantSpec(ObjectQuerySpec(), origin="exile", first_exile_cast=True)
-        return "first-exile-cast-cascade-grant-v1", {
+        return template, {
             "handler_id": handler.handler_id, "schema_version": handler.schema_version, "event": handler.event,
             "requires_complete_card_program": True, "grant": grant.to_dict(),
-        }, (*handler.capability_dependencies, FIRST_EXILE_CASCADE_CAPABILITY, SPELL_ORIGIN_HISTORY_CAPABILITY)
+        }, (*handler.capability_dependencies, *dependencies)
     match = _GRANT.fullmatch(text)
     if match is None:
         return None

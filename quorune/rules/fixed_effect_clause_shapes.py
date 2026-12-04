@@ -32,6 +32,7 @@ from .affected_player_sacrifice_capability_shapes import (
 )
 from .whole_hand_discard_shapes import whole_hand_discard_node_capabilities
 from .discard_result_shapes import discard_result_node_capabilities
+from .optional_whole_hand_redraw import optional_whole_hand_redraw_node_capabilities
 from .fixed_rule_action_coverage import fixed_day_night_designation_capabilities
 from ..random_discard import random_discard_node_capabilities
 from .affected_player_discard_capability_shapes import (
@@ -199,6 +200,7 @@ _COMPONENT_RESOLVERS = (
     fixed_resolution_characteristic_capabilities,
     whole_hand_discard_node_capabilities,
     discard_result_node_capabilities,
+    optional_whole_hand_redraw_node_capabilities,
     random_discard_node_capabilities,
     resolution_control_node_capabilities,
     fixed_attachment_action_node_capabilities,
@@ -527,7 +529,17 @@ def fixed_optional_effect_node_capabilities(
     if pair:
         return pair
     wrapper = effects[0]
+    from .prevention_component_shapes import cycled_optional_prevention_capabilities, uses_cycled_optional_prevention
+
+    if uses_cycled_optional_prevention(wrapper):
+        return cycled_optional_prevention_capabilities(effects, target_schema)
     from .optional_draw_discard import is_entry_exempt_draw_discard
+    from .token_creation_reflexive import optional_treasure_reflexive_node_capabilities
+
+    if treasure := optional_treasure_reflexive_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+    ):
+        return treasure
     from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
     history = (PUBLIC_HISTORY_QUERY_CAPABILITY,) if is_entry_exempt_draw_discard(wrapper) else ()
     from .entry_creature_type_mana import (
@@ -626,6 +638,11 @@ def fixed_optional_effect_node_capabilities(
         target_schema=target_schema,
         mechanics=mechanics - {FIXED_OPTIONAL_EFFECT_MECHANIC},
     )
+    from .attacking_token_results import ATTACKER_CONTROLLER_TOKEN_VERSION, attacking_token_node_capabilities
+    if not dependencies and nested[0].get("token_entry_version") == ATTACKER_CONTROLLER_TOKEN_VERSION:
+        dependencies = attacking_token_node_capabilities(
+            effects=(nested[0],), target_schema=target_schema, mechanic_ids=mechanics,
+        )
     if not dependencies:
         return ()
     return tuple(
@@ -734,6 +751,14 @@ def fixed_effect_clause_sequence_node_capabilities(
         or len(effects) != 2
     ):
         return ()
+    from ..counter_placement_targets import (
+        CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD, CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION,
+    )
+
+    if effects[1].get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
+        from .attacked_player_life import grouped_opponent_attack_life_node_dependencies
+
+        return grouped_opponent_attack_life_node_dependencies(effects, target_schema)
     if _uses_controlled_creature_counter_choice(effects):
         return _controlled_counter_proliferate_capabilities(effects, target_schema, mechanics)
     if effects[0].get("op") == "lose_life" and effects[1].get("ability_fragments"):

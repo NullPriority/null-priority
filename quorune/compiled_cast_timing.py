@@ -6,6 +6,7 @@ from dataclasses import replace
 from .cast_timing import (
     CAST_PERMISSION_ACTIVE_ZONE,
     CAST_PERMISSION_EVENT,
+    COMMANDER_TARGET_FLASH_HANDLER,
     CastTimingPermission,
     ControllerCombatCastWindow, OpponentUpkeepCastWindow,
     canonical_cast_timing_permissions,
@@ -156,7 +157,7 @@ def conditional_flash_authorship(host,card, *, face_name=None):
         if not host.semantic_program_is_current_trusted(program) or not program_matches_face(
                 record,program,card,prospective_name=face_name):continue
         ids={value.get('handler_id') for value in program.handlers}
-        conditional |= bool({CONDITIONAL_FLASH_PERMISSION_HANDLER,SURCHARGE_FLASH_HANDLER}&ids)
+        conditional |= bool({CONDITIONAL_FLASH_PERMISSION_HANDLER, SURCHARGE_FLASH_HANDLER, COMMANDER_TARGET_FLASH_HANDLER} & ids)
         printed |= FLASH_CAST_PERMISSION_HANDLER_ID in ids
     return conditional,printed
 

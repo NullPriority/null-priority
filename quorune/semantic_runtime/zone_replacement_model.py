@@ -508,6 +508,11 @@ class PreparedZoneChange:
                 else self.event.payload.get("entry_chosen_basic_land_type"))
 
     @property
+    def entry_chosen_number(self) -> str | None:
+        return (None if self.event is None or self.destination != "battlefield"
+                else self.event.payload.get("entry_chosen_number"))
+
+    @property
     def entry_chosen_faction(self) -> str | None:
         return None if self.event is None else self.event.payload.get("entry_chosen_faction")
 
@@ -658,6 +663,7 @@ class PreparedZoneChange:
                 raise ZoneReplacementError(str(exc)) from exc
         for kind, value in (
             (EntryDesignationKind.COLOR, self.entry_chosen_color),
+            (EntryDesignationKind.NUMBER_ONE_TO_TEN, self.entry_chosen_number),
             (EntryDesignationKind.CREATURE_TYPE, self.entry_chosen_creature_type),
             (EntryDesignationKind.BASIC_LAND_TYPE, self.entry_chosen_basic_land_type),
             (EntryDesignationKind.FACTION, self.entry_chosen_faction),

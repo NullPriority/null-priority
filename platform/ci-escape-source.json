@@ -310,8 +310,12 @@
       "category": "windows_compatibility",
       "deterministic": true,
       "summary": "Local Windows compact dependency generation hashed the raw CRLF fixture and shard policy bytes. Git committed their LF content, so Linux exact-head freshness rejected the two policy fingerprints despite identical closure and source identity.",
-      "failed_surfaces": ["PR / Generated and architecture"],
-      "regressions": ["test_compact_ci_dependencies.CompactCIDependencyTests.test_policy_line_endings_preserve_report_identity_and_content_changes_remain_visible"],
+      "failed_surfaces": [
+        "PR / Generated and architecture"
+      ],
+      "regressions": [
+        "test_compact_ci_dependencies.CompactCIDependencyTests.test_policy_line_endings_preserve_report_identity_and_content_changes_remain_visible"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The exact complete-report LF/CRLF regression fails on unchanged production in 18.826 seconds. Normalize only CRLF policy text line endings before SHA-256 for the fixture manifest and shard manifest; retain binary file hashing elsewhere and prove that adding a valid fixture still changes the policy identity and report. The existing compact dependency source impact edge already selects this module and the canonical owner. Refresh all affected reports through the existing finalizer without changing compiler semantics or weakening freshness."
     },
@@ -322,8 +326,12 @@
       "category": "generated_artifact_drift",
       "deterministic": true,
       "summary": "The v259 control harvest retained the landed v258 non-harvest declaration. Source policy accepted its shape, but the cloud scheduler correctly rejected its mismatch with the new corpus receipt.",
-      "failed_surfaces": ["Generated cloud / Rules scheduler"],
-      "regressions": ["test_rules_scheduler.RulesSchedulerSourcePolicyTests.test_pre_corpus_policy_validation_rejects_invalid_transition_metadata"],
+      "failed_surfaces": [
+        "Generated cloud / Rules scheduler"
+      ],
+      "regressions": [
+        "test_rules_scheduler.RulesSchedulerSourcePolicyTests.test_pre_corpus_policy_validation_rejects_invalid_transition_metadata"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "Declare the fixed-control and optional-untap harvest against its canonical generated cohort measurement. Extend the existing pre-corpus policy validator and exact regression to reject a declaration whose compiler version differs from the source compiler. The existing quick-gate sentinel invokes this validator; stale checkpoint reports remain pending until complete verified cloud installation."
     },
@@ -334,7 +342,14 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "Fixed control made Spreading Insurrection exact and introduced control-history version 2, while older Storm, tap-state diagnostic hosts and invalid-version tests retained their prior boundaries on both operating systems.",
-      "failed_surfaces": ["PR / Python / functional-02", "PR / Python / functional-10", "PR / Python / functional-11", "PR / Windows / functional-02", "PR / Windows / functional-10", "PR / Windows / functional-11"],
+      "failed_surfaces": [
+        "PR / Python / functional-02",
+        "PR / Python / functional-10",
+        "PR / Python / functional-11",
+        "PR / Windows / functional-02",
+        "PR / Windows / functional-10",
+        "PR / Windows / functional-11"
+      ],
       "regressions": [
         "test_storm_rules.StormCompilerTests.test_all_real_storm_cards_lower_typed_stack_trigger",
         "test_continuous_effect_duration.ContinuousEffectModelTests.test_same_controller_guard_retains_history_version_validation",
@@ -351,8 +366,13 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The newly unconditional zone-change control synchronization ran during owned-object removal, before a departing player's control effects ended, and prematurely exiled a permanent that should return to its active original controller.",
-      "failed_surfaces": ["PR / Python / functional-03", "PR / Windows / functional-03"],
-      "regressions": ["test_fixed_control_effects.FixedControlGameplayTests.test_actual_departures_preserve_initial_custody_and_exile_inactive_origin_with_replay"],
+      "failed_surfaces": [
+        "PR / Python / functional-03",
+        "PR / Windows / functional-03"
+      ],
+      "regressions": [
+        "test_fixed_control_effects.FixedControlGameplayTests.test_actual_departures_preserve_initial_custody_and_exile_inactive_origin_with_replay"
+      ],
       "impact_edge_status": "added",
       "resolution": "Use the existing canonical zone-transition owner's deferred synchronization for the owned-object removal batch. End the departing player's control grants and synchronize once before the remaining-controller exile boundary. Retain the authenticated concessions and pre-action replay witness distinguishing active initial custody from a departed initial controller."
     },
@@ -363,8 +383,12 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The scalar harvest deliberately admitted a target-power X definition, but the temporary-target integration exclusions still expected that complete card to remain residual.",
-      "failed_surfaces": ["PR / Python / impact-functional-09"],
-      "regressions": ["test_temporary_target_interactions.TemporaryTargetInteractionCompilerTests.test_temporary_interaction_exclusions_and_shape_mutations"],
+      "failed_surfaces": [
+        "PR / Python / impact-functional-09"
+      ],
+      "regressions": [
+        "test_temporary_target_interactions.TemporaryTargetInteractionCompilerTests.test_temporary_interaction_exclusions_and_shape_mutations"
+      ],
       "impact_edge_status": "added",
       "resolution": "The unchanged exact regression fails in 1.199 seconds on only the newly admitted target-power definition. Preserve the fixed leaf's rejection, assert exact whole-card lowering with the scalar capability, and use an unsupported chosen-reference definition as the residual contrast. The corrected exact test passes in 1.301 seconds; all shape mutations and neighboring exclusions remain intact. Add the temporary-target consumer to the scalar impact edge. This is a stale behavioral expectation, not a runtime defect; preserve the completed semantic census and reuse it downstream."
     },
@@ -375,8 +399,12 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The scalar amount compiler preserved an existing target-modifier template, but the corpus target-effect assurance owner independently re-parsed only fixed numeric source and rejected the promoted scalar carrier before completing a census.",
-      "failed_surfaces": ["Generated cloud / Compiler corpus"],
-      "regressions": ["test_scalar_effect_amounts.ScalarEffectAmountCompilerTests.test_scalar_target_corpus_assurance_preserves_exact_source_and_shape"],
+      "failed_surfaces": [
+        "Generated cloud / Compiler corpus"
+      ],
+      "regressions": [
+        "test_scalar_effect_amounts.ScalarEffectAmountCompilerTests.test_scalar_target_corpus_assurance_preserves_exact_source_and_shape"
+      ],
       "impact_edge_status": "added",
       "resolution": "Both generic source-derived and target-derived cases failed against unchanged assurance in 1.147 seconds. The existing collector now consumes the closed scalar source grammar, applies canonical Oracle-node declaration scope, and validates scalar projection plus every fixed result capability. The same regression passes in 1.144 seconds and a changed characteristic producer still fails. Add the fixed-target corpus consumer to the existing family impact edge. Runtime/compiler lowering is unchanged; the failed 33-second attempt produced no completed corpus result."
     },
@@ -387,8 +415,13 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "Two fail-closed target-predicate witnesses used the newly supported linked blink wording. The aggregate boundary and Madness subset therefore observed exact programs instead of their required residual predicates.",
-      "failed_surfaces": ["PR / Generated and architecture"],
-      "regressions": ["test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_blink_promotion_preserves_unsupported_predicate_boundaries", "test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_promoted_blink_madness_and_draw_programs_are_capability_ready"],
+      "failed_surfaces": [
+        "PR / Generated and architecture"
+      ],
+      "regressions": [
+        "test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_blink_promotion_preserves_unsupported_predicate_boundaries",
+        "test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_promoted_blink_madness_and_draw_programs_are_capability_ready"
+      ],
       "impact_edge_status": "added",
       "resolution": "The exact two-pair reproduction failed on unchanged production in 47.527 seconds. Replace the negative carriers with constructed chosen-name target predicates, preserve the promoted Madness/draw blink forms as positive compiler and runtime-binding controls, and select high-risk interaction assurance for the linked-lifecycle source paths. Both focused tests pass in 48.669 seconds. No boundary assertion, production semantics, or completed corpus result changed."
     },
@@ -399,8 +432,13 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The linked exile/return compiler promoted a whole-card blink instruction that the old targeted-exile integration inventory still classified as unsupported. The scalar exile leaf correctly continues to reject the linked instruction.",
-      "failed_surfaces": ["PR / Python / impact-functional-02"],
-      "regressions": ["test_targeted_exile_effect_clauses.TargetedExileCompilerTests.test_whole_card_blink_is_supported_while_scalar_exile_leaf_rejects_it", "test_targeted_exile_effect_clauses.TargetedExileCompilerTests.test_unsupported_exile_variants_remain_material_residuals"],
+      "failed_surfaces": [
+        "PR / Python / impact-functional-02"
+      ],
+      "regressions": [
+        "test_targeted_exile_effect_clauses.TargetedExileCompilerTests.test_whole_card_blink_is_supported_while_scalar_exile_leaf_rejects_it",
+        "test_targeted_exile_effect_clauses.TargetedExileCompilerTests.test_unsupported_exile_variants_remain_material_residuals"
+      ],
       "impact_edge_status": "added",
       "resolution": "Retain the leaf-parser negative control, convert the promoted whole-card instruction to an explicit positive witness, and protect unsupported transformed return with a constructed counterexample. Both exact tests pass in 1.248 seconds. Add targeted-exile and rules-corpus integration consumers to the linked-lifecycle impact edge. The rules-corpus and generated jobs fail only on the deliberately unfinalized new cohort inventory and are repaired by the registered downstream finalizer; compiler semantics and the one successful census remain unchanged."
     },
@@ -411,8 +449,13 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "Compiler hardening tests used cards absent from the compact CI database.",
-      "failed_surfaces": ["compiler-cardprogram", "generated-validation"],
-      "regressions": ["test_continuous_compiler_hardening"],
+      "failed_surfaces": [
+        "compiler-cardprogram",
+        "generated-validation"
+      ],
+      "regressions": [
+        "test_continuous_compiler_hardening"
+      ],
       "impact_edge_status": "added",
       "resolution": "The fixture was made portable and the compiler family remains explicitly routed to compiler-cardprogram and generated validation."
     },
@@ -423,8 +466,13 @@
       "category": "generated_artifact_drift",
       "deterministic": true,
       "summary": "Architecture and platform generated outputs did not match their authoritative sources.",
-      "failed_surfaces": ["generated-validation"],
-      "regressions": ["test_architecture_audit", "test_platform_status"],
+      "failed_surfaces": [
+        "generated-validation"
+      ],
+      "regressions": [
+        "test_architecture_audit",
+        "test_platform_status"
+      ],
       "impact_edge_status": "added",
       "resolution": "Platform and coverage sources now select their exact generated freshness checks through the path policy."
     },
@@ -457,7 +505,10 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "Protection runtime discovery still rejected represented colored-source interactions after the first correction.",
-      "failed_surfaces": ["rules-events-replacements", "state-actions-damage"],
+      "failed_surfaces": [
+        "rules-events-replacements",
+        "state-actions-damage"
+      ],
       "regressions": [
         "test_damage_replacement_integration",
         "test_damage_replacement_multiplayer",
@@ -473,8 +524,12 @@
       "category": "browser_integration",
       "deterministic": true,
       "summary": "A selected-action modal raced auto-pass and two long browser journeys timed out.",
-      "failed_surfaces": ["browser-full"],
-      "regressions": ["four-player.spec.ts"],
+      "failed_surfaces": [
+        "browser-full"
+      ],
+      "regressions": [
+        "four-player.spec.ts"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The production auto-pass race was fixed and the public full-browser gate remains authoritative for headless journeys."
     },
@@ -485,8 +540,12 @@
       "category": "flaky_test",
       "deterministic": false,
       "summary": "The natural-winner browser journey assumed a late pass always opened a form even though the same legal pass can complete as an immediate priority action.",
-      "failed_surfaces": ["browser-full"],
-      "regressions": ["four-player.spec.ts: natural commander-damage winner"],
+      "failed_surfaces": [
+        "browser-full"
+      ],
+      "regressions": [
+        "four-player.spec.ts: natural commander-damage winner"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The journey now accepts either a form-backed choice or an authoritative immediate-action revision while preserving forced form submission when needed."
     },
@@ -497,7 +556,9 @@
       "category": "flaky_test",
       "deterministic": false,
       "summary": "Two durability-heavy browser journeys twice exceeded fixed timing assumptions while accepted combat and cast commands continued through persisted auto-pass transitions.",
-      "failed_surfaces": ["browser-full"],
+      "failed_surfaces": [
+        "browser-full"
+      ],
       "regressions": [
         "four-player.spec.ts: commander combat damage",
         "four-player.spec.ts: natural commander-damage winner"
@@ -512,7 +573,9 @@
       "category": "flaky_test",
       "deterministic": false,
       "summary": "The same durability-heavy browser journeys exposed two remaining one-seat capability assumptions: a fixed host-only attackers wait and a Seat B pass clicked after its projected capability transitioned.",
-      "failed_surfaces": ["browser-full"],
+      "failed_surfaces": [
+        "browser-full"
+      ],
       "regressions": [
         "four-player.spec.ts: commander combat damage",
         "four-player.spec.ts: natural commander-damage winner"
@@ -527,8 +590,12 @@
       "category": "flaky_test",
       "deterministic": false,
       "summary": "The natural-winner journey reused a projected pass around a slow land transition and could count the pre-draw hand before the next seat's playable main-phase decision.",
-      "failed_surfaces": ["browser-full"],
-      "regressions": ["four-player.spec.ts: natural commander-damage winner"],
+      "failed_surfaces": [
+        "browser-full"
+      ],
+      "regressions": [
+        "four-player.spec.ts: natural commander-damage winner"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "Authorized pass submissions are now keyed by decision ID, land confirmation snapshots the hand only after the card is currently playable, and the witness verifies distinct precombat and postcombat main-phase commander offers; both focused journeys passed together headlessly in 27.9 minutes against the CI compact database."
     },
@@ -539,7 +606,10 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The fixed-mana runtime component increased two independently ratcheted inventories while the handoff duplicated numerical metrics reserved for generated status reports.",
-      "failed_surfaces": ["compiler-cardprogram", "generated-validation"],
+      "failed_surfaces": [
+        "compiler-cardprogram",
+        "generated-validation"
+      ],
       "regressions": [
         "test_card_program_trust.CardProgramTrustTests.test_global_handler_and_component_inventory_is_capability_bound",
         "test_documentation_policy.DocumentationPolicyTests.test_repository_documentation_passes"
@@ -554,7 +624,9 @@
       "category": "infrastructure",
       "deterministic": true,
       "summary": "The nightly mutation-and-soak job ran repository provenance validation from a depth-one checkout, so a valid recorded ancestor commit was unavailable to git cat-file.",
-      "failed_surfaces": ["nightly-mutation-and-soak"],
+      "failed_surfaces": [
+        "nightly-mutation-and-soak"
+      ],
       "regressions": [
         "test_python_runtime.PythonRuntimeTests.test_provenance_validating_workflows_fetch_complete_history"
       ],
@@ -568,8 +640,12 @@
       "category": "flaky_test",
       "deterministic": false,
       "summary": "The natural-winner journey observed the expected main-phase projection before React made its commander offer actionable, then its own progress helper submitted the phase pass it was intended to verify.",
-      "failed_surfaces": ["browser-soak"],
-      "regressions": ["four-player.spec.ts: natural commander-damage winner"],
+      "failed_surfaces": [
+        "browser-soak"
+      ],
+      "regressions": [
+        "four-player.spec.ts: natural commander-damage winner"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The seat-opportunity helper now anchors the expected active seat and exact projected phase while its strategic offer settles, preventing the test driver from consuming the opportunity under observation or matching the next player's same-named main phase."
     },
@@ -580,8 +656,12 @@
       "category": "flaky_test",
       "deterministic": true,
       "summary": "The natural-winner journey armed Full Control only after a preceding command could auto-advance through the defender's next precombat main phase, so the test driver searched for an opportunity that had already passed.",
-      "failed_surfaces": ["browser-soak"],
-      "regressions": ["four-player.spec.ts: natural commander-damage winner"],
+      "failed_surfaces": [
+        "browser-soak"
+      ],
+      "regressions": [
+        "four-player.spec.ts: natural commander-damage winner"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The journey now arms the defender's stop before each preceding turn-transition command, advances only intervening responses, and holds a seat-qualified precombat main phase while its exact land action settles instead of submitting the pass under observation."
     },
@@ -592,7 +672,9 @@
       "category": "generated_artifact_drift",
       "deterministic": true,
       "summary": "Generated status dependencies were maintained as copied command lists, so refreshing platform readiness exposed stale architecture outputs and then stale reusable-piece fingerprints on consecutive exact heads.",
-      "failed_surfaces": ["generated-validation"],
+      "failed_surfaces": [
+        "generated-validation"
+      ],
       "regressions": [
         "test_platform_status",
         "test_architecture_audit",
@@ -608,7 +690,9 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The Bloodthirst family registered a new runtime component, but its focused tests did not assert global registration and a fragile hard-coded component count failed only in the compiler-cardprogram shard.",
-      "failed_surfaces": ["compiler-cardprogram"],
+      "failed_surfaces": [
+        "compiler-cardprogram"
+      ],
       "regressions": [
         "test_bloodthirst_rules.BloodthirstCompilerAndModelTests.test_bloodthirst_runtime_component_is_registered_once",
         "test_card_program_trust.CardProgramTrustTests.test_global_handler_and_component_inventory_is_capability_bound"
@@ -623,7 +707,9 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "Ordinary Amass runtime tests resolved three token and replacement-component records from the full local card database, while those records were absent from the canonical compact CI database.",
-      "failed_surfaces": ["rules-events-replacements"],
+      "failed_surfaces": [
+        "rules-events-replacements"
+      ],
       "regressions": [
         "test_amass_rules.AmassRuntimeTests.test_amass_existing_army_uses_counters_before_zone_object_subtype",
         "test_amass_rules.AmassRuntimeTests.test_amass_stale_army_choice_rolls_back",
@@ -665,7 +751,9 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The combat declaration family registered three new static runtime components, but the focused local evidence omitted the global family-inventory ratchet; this recurred after the Bloodthirst registration escape.",
-      "failed_surfaces": ["compiler-cardprogram"],
+      "failed_surfaces": [
+        "compiler-cardprogram"
+      ],
       "regressions": [
         "test_combat_declaration_restrictions.CombatDeclarationRestrictionTests.test_declaration_components_are_closed_typed_fragments",
         "test_card_program_trust.CardProgramTrustTests.test_global_handler_and_component_inventory_is_capability_bound"
@@ -680,7 +768,9 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The typed activation-tail harvest correctly promoted Scryb Ranger from partial to exact, but an existing compiler regression still asserted the prior partial status.",
-      "failed_surfaces": ["compiler-cardprogram"],
+      "failed_surfaces": [
+        "compiler-cardprogram"
+      ],
       "regressions": [
         "test_oracle_ir.OracleIRTests.test_mixed_keyword_line_preserves_runtime_and_capability_coverage"
       ],
@@ -694,7 +784,9 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The fixed effect-clause sequence harvest recorded a selector rerank, but the scheduler governance regression still enumerated only the prior reranked candidate IDs.",
-      "failed_surfaces": ["generated-validation"],
+      "failed_surfaces": [
+        "generated-validation"
+      ],
       "regressions": [
         "test_rules_scheduler.RulesSchedulerTests.test_every_serious_candidate_carries_auditable_reranking_context"
       ],
@@ -708,7 +800,9 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The composition compiler correctly promoted fixed mass damage followed by Scry, but the leaf compiler regression still asserted that the complete two-clause ability remained residual.",
-      "failed_surfaces": ["state-actions-damage"],
+      "failed_surfaces": [
+        "state-actions-damage"
+      ],
       "regressions": [
         "test_fixed_effect_clause_sequences.FixedEffectClauseSequenceCompilerTests.test_two_closed_sentences_compile_across_spell_trigger_and_activation",
         "test_fixed_mass_damage.FixedMassDamageCompilerTests.test_unsupported_mass_damage_wording_remains_residual"
@@ -723,7 +817,9 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "Three more leaf compiler regressions asserted integrated residual status for two-clause abilities that the new composition owner intentionally promotes; this repeated the preceding mass-damage promotion escape.",
-      "failed_surfaces": ["compiler-cardprogram"],
+      "failed_surfaces": [
+        "compiler-cardprogram"
+      ],
       "regressions": [
         "test_fixed_effect_clause_sequences.FixedEffectClauseSequenceCompilerTests.test_two_closed_sentences_compile_across_spell_trigger_and_activation",
         "test_targeted_graveyard_return_effect_clauses.TargetedOwnGraveyardReturnCompilerTests.test_unsupported_graveyard_return_variants_remain_material_residuals",
@@ -740,7 +836,10 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The fixed-query keyword-grant harvest repeated two prior deterministic escape patterns: the governance regression duplicated the complete reviewed rerank-history candidate list, and a leaf compiler negative suite still asserted integrated residual status for syntax promoted by the new composition owner.",
-      "failed_surfaces": ["casting-costs-mana", "generated-validation"],
+      "failed_surfaces": [
+        "casting-costs-mana",
+        "generated-validation"
+      ],
       "regressions": [
         "test_rules_scheduler.RulesSchedulerTests.test_every_serious_candidate_carries_auditable_reranking_context",
         "test_static_action_permissions.StaticActionPermissionCompilerTests.test_unsupported_permission_wording_and_malformed_descriptors_fail_closed"
@@ -755,7 +854,9 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The Devoid harvest registered a capability-bound runtime component, but its focused local evidence omitted the global family-inventory ratchet despite the registration-change review rule.",
-      "failed_surfaces": ["compiler-cardprogram"],
+      "failed_surfaces": [
+        "compiler-cardprogram"
+      ],
       "regressions": [
         "test_devoid_characteristics.DevoidCompilerTests.test_ordinary_devoid_compiles_to_all_zone_characteristic_definition",
         "test_card_program_trust.CardProgramTrustTests.test_global_handler_and_component_inventory_is_capability_bound"
@@ -770,7 +871,9 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "Main smoke rejected the squash-merged combat-prevention head because GitHub's commit-associated pull-request endpoint returned no PR for the new main SHA.",
-      "failed_surfaces": ["main-smoke"],
+      "failed_surfaces": [
+        "main-smoke"
+      ],
       "regressions": [
         "test_certification_receipt.CertificationReceiptTests.test_verify_main_falls_back_to_recent_squash_merge_payload"
       ],
@@ -784,7 +887,9 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The next squash merge repeated the empty commit-associated PR response and failed Main smoke before dependency installation, confirming the prior receipt lookup was deterministically incomplete.",
-      "failed_surfaces": ["main-smoke"],
+      "failed_surfaces": [
+        "main-smoke"
+      ],
       "regressions": [
         "test_certification_receipt.CertificationReceiptTests.test_verify_main_falls_back_to_recent_squash_merge_payload"
       ],
@@ -798,8 +903,12 @@
       "category": "browser_integration",
       "deterministic": true,
       "summary": "The focused Bowmasters mana-action journey exhausted its 180-second whole-test budget twice while waiting for an opponent priority response to advance to the already-correct Semantic.Target choice; the first timeout also truncated Playwright's trace archive during cleanup.",
-      "failed_surfaces": ["browser-smoke"],
-      "regressions": ["four-player.spec.ts @browser-rules @mana-action Bowmasters journey"],
+      "failed_surfaces": [
+        "browser-smoke"
+      ],
+      "regressions": [
+        "four-player.spec.ts @browser-rules @mana-action Bowmasters journey"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The existing @mana-action impact edge already selected the journey. The driver now uses the bounded progress-aware multi-page pass loop before asserting the Bowmasters target choice and shares the 600-second hosted durability budget used by adjacent long serial journeys."
     },
@@ -810,7 +919,9 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The affected-player sacrifice capability declarations cited only the rules individually exercised by several evidence rows and were inserted out of canonical evidence-class order, so the cloud capability-evidence owner rejected the source before generation.",
-      "failed_surfaces": ["generated-artifacts"],
+      "failed_surfaces": [
+        "generated-artifacts"
+      ],
       "regressions": [
         "test_capability_evidence.CapabilityEvidenceTests.test_default_registry_is_bound_to_current_generated_evidence"
       ],
@@ -824,7 +935,9 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The fixed mana-value target harvest added CR 202.3 to the tap-and-untap mechanic contract, but its focused local set omitted the contract's exact rule-reference trace assertion.",
-      "failed_surfaces": ["targets-choices-continuations"],
+      "failed_surfaces": [
+        "targets-choices-continuations"
+      ],
       "regressions": [
         "test_semantic_handlers.TypedSemanticHandlerTests.test_contract_traces_tap_and_untap_rules"
       ],
@@ -838,8 +951,12 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The recalibrated selector correctly produced no eligible candidate after typed Enchant assurance returned to zero, but the generated Markdown writer assumed selected_candidate_id always named a candidate and raised StopIteration.",
-      "failed_surfaces": ["generated-artifacts:rules-scheduler"],
-      "regressions": ["test_rules_scheduler.RulesSchedulerTests.test_scheduler_markdown_represents_no_eligible_candidate"],
+      "failed_surfaces": [
+        "generated-artifacts:rules-scheduler"
+      ],
+      "regressions": [
+        "test_rules_scheduler.RulesSchedulerTests.test_scheduler_markdown_represents_no_eligible_candidate"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The rules-queue writer now renders an explicit no-selection state and explanation when every serious candidate is deferred or complete. The cloud workflow already selected and failed in the exact rules-scheduler owner, so the correction adds a direct formatter regression rather than a new impact edge."
     },
@@ -850,8 +967,12 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "After the Markdown writer accepted an explicit empty selection, final rules verification independently treated the same selected_candidate_id null value as a missing cross-program work-selection payload.",
-      "failed_surfaces": ["generated-artifacts:verify-and-bundle"],
-      "regressions": ["test_rules_scheduler.RulesSchedulerTests.test_work_selection_selected_candidate_contract_handles_none"],
+      "failed_surfaces": [
+        "generated-artifacts:verify-and-bundle"
+      ],
+      "regressions": [
+        "test_rules_scheduler.RulesSchedulerTests.test_work_selection_selected_candidate_contract_handles_none"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "One shared work-selection validator now owns selected-row integrity for the loader, rules verifier, next-work query, and Markdown writer. It accepts null only when the declared and observed eligible counts are zero and rejects missing, ineligible, multiply selected, or inconsistent rows, preventing a third consumer-specific assumption."
     },
@@ -862,8 +983,12 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The generated queue, Markdown writer, rules verifier, and next-work API all accepted the explicit empty selection, but an older governance assertion still unconditionally subscripted the API's selected_work null result.",
-      "failed_surfaces": ["generated-validation"],
-      "regressions": ["test_rules_scheduler.RulesSchedulerTests.test_selected_batch_is_dependency_ready_and_cli_next_uses_it"],
+      "failed_surfaces": [
+        "generated-validation"
+      ],
+      "regressions": [
+        "test_rules_scheduler.RulesSchedulerTests.test_selected_batch_is_dependency_ready_and_cli_next_uses_it"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The governance regression now branches on the shared selector contract: zero eligible candidates require selected_work null, while a selected ID must match the compact selected row and reusable-piece count. A repository-wide selected_work and selected_candidate_id audit found no other unconditional production or test consumer; generated validation was already selected on the exact head."
     },
@@ -874,8 +999,14 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "Typed graveyard-card Enchant promotion shadowed Animate Dead's specialized linked transition descriptor after reanimation, while the delayed-draw suite still asserted that Krovikan Plague's formerly unsupported Enchant restriction blocked Aura entry.",
-      "failed_surfaces": ["triggers-turns-exact-decks"],
-      "regressions": ["test_exact_zimone_closure.ExactZimoneClosureTests.test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave", "test_delayed_triggers.FixedNextTurnDrawRuntimeTests.test_partial_enchant_card_keeps_cardprogram_admission_fail_closed", "test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_typed_aura_and_delayed_draw_compose"],
+      "failed_surfaces": [
+        "triggers-turns-exact-decks"
+      ],
+      "regressions": [
+        "test_exact_zimone_closure.ExactZimoneClosureTests.test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave",
+        "test_delayed_triggers.FixedNextTurnDrawRuntimeTests.test_partial_enchant_card_keeps_cardprogram_admission_fail_closed",
+        "test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_typed_aura_and_delayed_draw_compose"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "A trusted specialized linked graveyard-Aura descriptor now takes precedence over the ordinary printed target restriction when both exist, preserving the cast target and post-reanimation legal domain. Krovikan Plague now proves complete CardProgram admission remains fail-closed because of its activated residuals, while the obsolete typed-Enchant residual pair declaration is removed and positive Aura/delayed-draw composition owns that promoted edge. The existing compiler and trigger impact paths already selected the failing shard."
     },
@@ -886,8 +1017,12 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The selector correctly recorded the fixed Flashback harvest as its thirteenth observed outcome, but one governance test pinned the prior total of twelve instead of deriving it from the authoritative history.",
-      "failed_surfaces": ["generated-validation"],
-      "regressions": ["test_rules_scheduler.RulesSchedulerTests.test_harvest_history_exposes_repeated_subthreshold_results"],
+      "failed_surfaces": [
+        "generated-validation"
+      ],
+      "regressions": [
+        "test_rules_scheduler.RulesSchedulerTests.test_harvest_history_exposes_repeated_subthreshold_results"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The calibration regression now derives observed count, subthreshold count, absolute prediction error, and trailing subthreshold count from the authoritative harvest history and configured card floor. Generated validation was already selected on the exact head, so no new impact edge is required."
     },
@@ -898,8 +1033,12 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The registered Flashback runtime component correctly declared its capability family, but the closed global runtime-family inventory test still omitted casting.flashback.fixed_mana.",
-      "failed_surfaces": ["compiler-cardprogram"],
-      "regressions": ["test_card_program_trust.CardProgramTrustTests.test_global_handler_and_component_inventory_is_capability_bound"],
+      "failed_surfaces": [
+        "compiler-cardprogram"
+      ],
+      "regressions": [
+        "test_card_program_trust.CardProgramTrustTests.test_global_handler_and_component_inventory_is_capability_bound"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The closed runtime-family inventory now includes the Flashback component. The existing compiler/CardProgram impact path already selected the failing shard; focused preparation for future runtime-registry additions must run the global inventory method in addition to the new component's own tests."
     },
@@ -910,8 +1049,12 @@
       "category": "generated_artifact_drift",
       "deterministic": true,
       "summary": "The cloud generator reused an architecture-audit artifact after a reviewed semantic-pack event changed because semantic-pack JSON was absent from the rules-source input closure.",
-      "failed_surfaces": ["generated-artifacts:architecture"],
-      "regressions": ["test_generated_owner_cache.GeneratedOwnerCacheTests.test_repository_manifest_declares_safe_input_closures"],
+      "failed_surfaces": [
+        "generated-artifacts:architecture"
+      ],
+      "regressions": [
+        "test_generated_owner_cache.GeneratedOwnerCacheTests.test_repository_manifest_declares_safe_input_closures"
+      ],
       "impact_edge_status": "added",
       "resolution": "Semantic-pack JSON now belongs to the shared rules-source group consumed by compiler-corpus and architecture owners, so their cache keys change before a stale reviewed-program artifact can be restored. The manifest regression locks both consumers to that shared input edge."
     },
@@ -922,8 +1065,12 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The fixed controller draw-discard sequence became exact through the shared sequence owner, but an activated-draw negative test still classified that wording as residual.",
-      "failed_surfaces": ["casting-costs-mana"],
-      "regressions": ["test_activated_draw_abilities.ActivatedDrawCompilerTests.test_dynamic_and_compound_draw_wording_remains_residual"],
+      "failed_surfaces": [
+        "casting-costs-mana"
+      ],
+      "regressions": [
+        "test_activated_draw_abilities.ActivatedDrawCompilerTests.test_dynamic_and_compound_draw_wording_remains_residual"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The stale compound negative is split into an exact shared-owner assertion plus the remaining unsupported dynamic and noncanonical shapes. The existing compiler impact path already selected the failing cloud shard, so no new broad local or CI edge is required."
     },
@@ -1320,8 +1467,15 @@
       "category": "flaky_test",
       "deterministic": false,
       "summary": "The Bolster privacy witness searched serialized actor decision data including its authorized opaque capability. A random token contained the short hidden reference D04, causing a false privacy failure without exposing that reference in a card-data field.",
-      "failed_surfaces": ["PR / Windows / functional-02 (job 110687732626)", "PR / Windows Certification (dependent)", "PR / Certification (dependent)"],
-      "regressions": ["test_bolster_rules.BolsterRuntimeTests.test_bolster_privacy_distinguishes_opaque_tokens_from_private_fields", "test_bolster_rules.BolsterRuntimeTests.test_bolster_quantity_replacement_is_seat_scoped_and_replays_exactly"],
+      "failed_surfaces": [
+        "PR / Windows / functional-02 (job 110687732626)",
+        "PR / Windows Certification (dependent)",
+        "PR / Certification (dependent)"
+      ],
+      "regressions": [
+        "test_bolster_rules.BolsterRuntimeTests.test_bolster_privacy_distinguishes_opaque_tokens_from_private_fields",
+        "test_bolster_rules.BolsterRuntimeTests.test_bolster_quantity_replacement_is_seat_scoped_and_replays_exactly"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "A deterministic token-collision counterexample reproduces the old assertion. The witness copies the projected decision and excludes only its authorized top-level cap from card-data substring checks, retains capability presence, seat exclusion, replacement consequences and exact replay, and rejects an injected private reference in the actual context. The module already has primary shard ownership and was selected by the required complete gate."
     },
@@ -1332,8 +1486,13 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The shared fixed-mana runtime dependency correction left three nested token-production compiler expectations using the old single-capability declaration.",
-      "failed_surfaces": ["PR / Python / functional-04", "PR / Windows / functional-04"],
-      "regressions": ["test_fixed_token_production.FixedTokenProductionTests.test_compiler_lowers_investigate_afterlife_and_extended_token_definitions"],
+      "failed_surfaces": [
+        "PR / Python / functional-04",
+        "PR / Windows / functional-04"
+      ],
+      "regressions": [
+        "test_fixed_token_production.FixedTokenProductionTests.test_compiler_lowers_investigate_afterlife_and_extended_token_definitions"
+      ],
       "impact_edge_status": "added",
       "resolution": "Update only the exact stale restricted-mana dependency assertion, retain actual restriction descriptors and token behavior, and select the token-production consumer for changes to the fixed-mana compiler/model/handler contract. The exact regression fails before the correction and passes afterward; compiler semantics and the live census fingerprint stay unchanged."
     },
@@ -1344,8 +1503,14 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "Current fixed-modifier emission was repaired to the registered schema, but a separate casting-surface integration consumer still asserted the historical generic-only field.",
-      "failed_surfaces": ["PR / Python / functional-03", "PR / Windows / functional-03"],
-      "regressions": ["test_fixed_casting_surface.FixedCastingSurfaceCompilerTests.test_public_static_modifiers_compile_closed_schema", "test_change_impact.ChangeImpactTests.test_fixed_modifier_schema_selects_all_current_descriptor_consumers"],
+      "failed_surfaces": [
+        "PR / Python / functional-03",
+        "PR / Windows / functional-03"
+      ],
+      "regressions": [
+        "test_fixed_casting_surface.FixedCastingSurfaceCompilerTests.test_public_static_modifiers_compile_closed_schema",
+        "test_change_impact.ChangeImpactTests.test_fixed_modifier_schema_selects_all_current_descriptor_consumers"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "Update the five exact integration cases to assert the current handler schema and GENERIC mana vector while retaining controller, turn, ordinal and origin checks. The source-to-consumer impact edges already existed; add an executable assertion preserving all current descriptor consumers. The exact unchanged-head regression fails with five KeyErrors and passes after correction. No production semantics or corpus input identity changes."
     },
@@ -1356,8 +1521,14 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "Whole-card optional-effect exclusions still treated an ordinary fixed mana payment as unsupported after the shared composition owner admitted it through the distinct payment owner.",
-      "failed_surfaces": ["PR / Windows / functional-12"],
-      "regressions": ["test_fixed_optional_effect_choices.FixedOptionalEffectCompilerTests.test_optional_effect_exclusions_remain_material", "test_fixed_optional_effect_choices.FixedOptionalEffectCompilerTests.test_whole_card_fixed_payment_uses_payment_not_optional_effect_owner", "test_change_impact.ChangeImpactTests.test_payment_composition_selects_optional_wrapper_consumers"],
+      "failed_surfaces": [
+        "PR / Windows / functional-12"
+      ],
+      "regressions": [
+        "test_fixed_optional_effect_choices.FixedOptionalEffectCompilerTests.test_optional_effect_exclusions_remain_material",
+        "test_fixed_optional_effect_choices.FixedOptionalEffectCompilerTests.test_whole_card_fixed_payment_uses_payment_not_optional_effect_owner",
+        "test_change_impact.ChangeImpactTests.test_payment_composition_selects_optional_wrapper_consumers"
+      ],
       "impact_edge_status": "added",
       "resolution": "Keep a variable-cost constructed exclusion and add positive whole-card evidence that ordinary fixed payment uses the payment operation rather than the no-cost optional-effect operation. The unchanged relevant head fails on the now-supported literal; corrected exact tests pass. Add the payment-source to optional-wrapper consumer edge and executable assertion without changing production semantics or rerunning the corpus."
     },
@@ -1368,8 +1539,13 @@
       "category": "source_correctness",
       "deterministic": true,
       "summary": "The unlanded harvest receipt replacement predicate matched the superseded compiler version as part of immutable transition identity, preventing a review-driven pre-merge semantic compiler revision from replacing its existing materialized receipt.",
-      "failed_surfaces": ["Generated cloud / Rules scheduler"],
-      "regressions": ["test_rules_scheduler.RulesSchedulerTests.test_corrected_unlanded_transition_replaces_superseded_receipt", "test_rules_scheduler.RulesSchedulerTests.test_unmerged_harvest_compiler_revision_retains_original_frontier_identity"],
+      "failed_surfaces": [
+        "Generated cloud / Rules scheduler"
+      ],
+      "regressions": [
+        "test_rules_scheduler.RulesSchedulerTests.test_corrected_unlanded_transition_replaces_superseded_receipt",
+        "test_rules_scheduler.RulesSchedulerTests.test_unmerged_harvest_compiler_revision_retains_original_frontier_identity"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "Match the same unlanded transition, bundle and candidate identities independently of the superseded compiler version, while requiring the corrected declaration compiler to match its new head receipt and retaining durable-main base and landed-entry guards. The changed-compiler regression fails on unchanged owner by returning no replacement, then passes with malformed corrected-head version rejection. Preserve the original base-frontier identity. Existing scheduler impact selection already covers these tests; corrected corpus and frontier content keys remain identical and are reused."
     },
@@ -1421,8 +1597,12 @@
       "category": "missing_affected_test",
       "deterministic": true,
       "summary": "The policy-delta mutation selected the first path rule by position while its expected diagnostic named changed-python-test. Adding the stack-payment impact edge exposed the mismatched test binding.",
-      "failed_surfaces": ["PR / Windows / generated-validation"],
-      "regressions": ["test_ci_policy_delta.CiPolicyDeltaTests.test_impact_policy_accepts_only_monotonic_selection_evidence"],
+      "failed_surfaces": [
+        "PR / Windows / generated-validation"
+      ],
+      "regressions": [
+        "test_ci_policy_delta.CiPolicyDeltaTests.test_impact_policy_accepts_only_monotonic_selection_evidence"
+      ],
       "impact_edge_status": "added",
       "resolution": "The unchanged test fails in 0.004 seconds with the new first rule ID. Bind additive and removal mutations to the stable changed-python-test ID, preserving the exact rejection reason and all policy assertions; the corrected test passes in 0.006 seconds. Add this consumer to the same harvest impact edge. No policy algorithm or semantic census input changes."
     },
@@ -1433,8 +1613,12 @@
       "category": "flaky_test",
       "deterministic": false,
       "summary": "The persistence-progress witness starts a five-second thread wait before first-command preparation completes. Windows recorded an eleven-second event-loop stall, so the wait expired before persistence started.",
-      "failed_surfaces": ["PR / Windows / functional-09 (job 112097383812)"],
-      "regressions": ["test_game_actor.GameActorTests.test_slow_persistence_keeps_progress_observable_before_ack"],
+      "failed_surfaces": [
+        "PR / Windows / functional-09 (job 112097383812)"
+      ],
+      "regressions": [
+        "test_game_actor.GameActorTests.test_slow_persistence_keeps_progress_observable_before_ack"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "The unchanged exact test passes locally in 50.74 seconds. Use one bounded thirty-second deadlock watchdog for the existing save-start/release barriers, acknowledgement and cleanup waits; preserve every pending-progress, no-premature-acknowledgement and committed-result assertion. The corrected exact test passes in 53.37 seconds. Server production and semantic corpus inputs remain unchanged, and the complete gate already selects the module."
     },
@@ -2470,8 +2654,12 @@
       "category": "browser_integration",
       "deterministic": true,
       "summary": "The Linux browser lifecycle journey measured a 115 pixel live phone header against its 105 pixel limit. The turn summary and the main-phase labels wrapped after the header styles were consolidated.",
-      "failed_surfaces": ["PR / Browser / lifecycle (job 141509060616)"],
-      "regressions": ["web/tests/late-playtest-ui.spec.ts: table layout, companion windows and explicit first-main yield"],
+      "failed_surfaces": [
+        "PR / Browser / lifecycle (job 141509060616)"
+      ],
+      "regressions": [
+        "web/tests/late-playtest-ui.spec.ts: table layout, companion windows and explicit first-main yield"
+      ],
       "impact_edge_status": "not_applicable",
       "resolution": "Restore compact turn-summary spacing and single-line phase labels at the existing phone breakpoint. Keep the scrollable routine controls and verify the original live and reconnecting layout assertions."
     }

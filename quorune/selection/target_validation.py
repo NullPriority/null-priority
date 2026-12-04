@@ -452,6 +452,10 @@ def validate_grouped_target_assignment(
             raise GameRuleError("Selected target is not legal for this target group")
         _distinct_target_controllers(host,group,chosen,copy_targets)
         _validate_distinct_mana_values(host, group, chosen, copy_targets)
+        if group.mana_value_total_max is not None:
+            values = [graveyard_target_mana_value(snapshot(ref)) for ref in chosen]
+            if any(value is None for value in values) or sum(values) > group.mana_value_total_max:
+                raise GameRuleError("Selected graveyard creature cards exceed the total mana-value budget")
         if group.same_owner and chosen:
             owners = [snapshot(ref).get("owner") for ref in chosen]
             if any(type(owner) is not str or not owner for owner in owners) or len(set(owners)) != 1:

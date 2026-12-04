@@ -10,6 +10,20 @@ from quorune.choice_forms import (
 
 
 class ChoiceFormTests(unittest.TestCase):
+    def test_private_hand_entry_presents_one_optional_scalar_without_rewriting_offer(self):
+        schema = {"field": "card", "legal_refs": ["A06"], "minimum": 0, "maximum": 1,
+                  "optional": True, "distinct": True}
+        action = {"id": "choose", "action": "choose", "choice_schema": schema}
+        context = {"operation": "put_card_from_hand", "objects": [{"id": "A06", "name": "Phyrexian Tower"}]}
+        form = build_action_form(action, decision_kind="semantic.choice", context=context)
+        self.assertEqual(form["fields"], [{"name": "card", "label": "Card", "required": False,
+                                          "control": "ref", "options": [{"value": "A06", "label": "Phyrexian Tower"}]}])
+        self.assertEqual(delegated_choice_fields(action, decision_kind="semantic.choice", context=context), {"card"})
+        self.assertEqual(schema, {"field": "card", "legal_refs": ["A06"], "minimum": 0, "maximum": 1,
+                                  "optional": True, "distinct": True})
+        collection = build_action_form(action, decision_kind="semantic.choice", context={**context, "operation": "different"})
+        self.assertEqual(collection["fields"][0]["control"], "refs")
+
     def test_target_dependent_cost_prices_are_display_metadata_without_command_authority(self):
         prices={'kind':'generic_increase_once_per_source','clauses':[{'component_id':'source','any_target_refs':['TAXED']}],
             'prices':[{'modes':[],'components':['source'],'requirements':{'GENERIC':2,'U':1},'label':'Pay {2}{U}'}]}

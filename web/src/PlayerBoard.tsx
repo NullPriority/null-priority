@@ -1,6 +1,7 @@
 import { type CSSProperties, type DragEvent, useEffect, useMemo, useState } from "react";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { CardPages } from "./CardPages";
+import { BattlefieldCardPages } from "./BattlefieldCardPages";
 import { type TableZone, ZonePiles } from "./TableZones";
 import { CommanderDamage } from "./TableStatus";
 import type { JsonValue, LegalAction } from "./generated/protocol";
@@ -8,7 +9,7 @@ import type { ProjectedView } from "./protocol";
 import type { TableObjectSelection } from "./PublicActionDraft";
 import type { BattlefieldAttackDraft } from "./BattlefieldAttacks";
 
-import type { BattlefieldLane } from "./tablePreferences";
+import { BATTLEFIELD_LANES, type BattlefieldLane } from "./tablePreferences";
 type BattlefieldStack = { key: string; cards: JsonValue[] };
 
 export function attachedBattlefieldCards(players: Record<string, JsonValue>) {
@@ -50,6 +51,7 @@ export function PlayerBoard({
   priority,
   mine,
   hidden,
+  reconnecting,
   view,
   labelFor,
   cardActions,
@@ -69,6 +71,8 @@ export function PlayerBoard({
   onCardDrag,
   getDraggedCard,
   dragRelease,
+  battlefieldScale = 1,
+  battlefieldLaneScale,
 }: {
   seat: string;
   player: Record<string, JsonValue>;
@@ -76,6 +80,7 @@ export function PlayerBoard({
   priority: boolean;
   mine: boolean;
   hidden: boolean;
+  reconnecting?: boolean;
   view: ProjectedView;
   labelFor: (ref: string) => string;
   cardActions: LegalAction[];
@@ -86,6 +91,8 @@ export function PlayerBoard({
   onOpenInspector?: (card: JsonValue) => void;
   highlightedTargets: string[];
   combatPriorityRefs?: ReadonlySet<string>;
+  battlefieldScale?: number;
+  battlefieldLaneScale?: Partial<Record<BattlefieldLane, number>>;
   selection?: TableObjectSelection | null;
   attack?: BattlefieldAttackDraft | null;
   selectedCardRef: string;
@@ -114,7 +121,7 @@ export function PlayerBoard({
       ? Object.fromEntries(Object.entries(prior).filter(([ref]) => current.has(ref))) : prior);
   }, [battlefieldRefs]);
   const groups = useMemo(() => {
-    const result: Record<BattlefieldLane, JsonValue[]> = { creatures: [], support: [], lands: [] };
+    const result: Record<BattlefieldLane, JsonValue[]> = { creatures: [], planeswalkers: [], support: [], lands: [] };
     const positions = new Map(arrangement.map((ref, index) => [ref, index]));
     const ranks = new Map<JsonValue, number>();
     const landMana = new Map<JsonValue, string>();
@@ -124,7 +131,8 @@ export function PlayerBoard({
       if (attachments.hiddenFromLanes.has(ref)) continue;
       const definition = view.definitions[String(data.cid ?? "")];
       const types = String(data.t ?? definition?.t ?? "").split(" — ")[0].split(" ");
-      const group = laneOverrides[ref] ?? (types.includes("Creature") ? "creatures" : types.includes("Land") ? "lands" : "support");
+      const group = laneOverrides[ref] ?? (types.includes("Planeswalker") ? "planeswalkers"
+        : types.includes("Creature") ? "creatures" : types.includes("Land") ? "lands" : "support");
       ranks.set(card, positions.get(ref) ?? Number.MAX_SAFE_INTEGER);
       if (group === "lands") landMana.set(card, [...new Set(asList(definition?.produced_mana).map(String))].sort().join(","));
       result[group].push(card);
@@ -247,7 +255,7 @@ export function PlayerBoard({
             aria-label={`Move ${cardName(card)} later`} onClick={() => moveInRow(row, index, 1)}>→</button>
           <select aria-label={`Lane for ${cardName(card)}`} value={group}
             onChange={(event) => setLaneOverrides((prior) => ({ ...prior, [ref]: event.target.value as BattlefieldLane }))}>
-            <option value="creatures">Creatures</option><option value="support">Other</option><option value="lands">Lands</option>
+            {BATTLEFIELD_LANES.map(([lane, label]) => <option key={lane} value={lane}>{label}</option>)}
           </select>
         </div>
         : null}
@@ -262,7 +270,8 @@ export function PlayerBoard({
     const items = expanded ? expanded.cards.map((card) => ({ key: String(asRecord(card).id), cards: [card] })) : [...stacks.values()];
     const hasAttachmentRails = cards.some((card) => attachments.byTarget.has(String(asRecord(card).id ?? "")));
     const rows = Math.min(3, Math.ceil(Math.max(1, items.length) / 5));
-    const laneWeight = group === "creatures" ? 2.35 + rows * 0.4
+    const attackable = group === "creatures" || group === "planeswalkers";
+    const laneWeight = attackable ? 2.35 + rows * 0.4
       : group === "lands" ? 0.82 + rows * 0.15 : 1.1 + rows * 0.19;
     const heading = expanded
       ? <button type="button" className="link-button" onClick={() => setExpandedGroup("")}>Back to {label.toLowerCase()}</button>
@@ -272,23 +281,37 @@ export function PlayerBoard({
         </span>;
     const style = { "--battlefield-default-lane-weight": laneWeight } as CSSProperties;
     const trackClass = `battlefield-row battlefield-${group}${hasAttachmentRails ? " has-attachment-rails" : ""}`;
+    function representative(stack: BattlefieldStack) {
+      return (actionsByRef.size > 0 && !selection
+        ? stack.cards.find((card) => actionsByRef.has(String(asRecord(card).id))) : undefined) ?? stack.cards[0];
+    }
     function render(stack: BattlefieldStack, index: number) {
-      const representative = actionsByRef.size > 0 && !selection
-        ? stack.cards.find((card) => actionsByRef.has(String(asRecord(card).id))) : undefined;
-      return permanent(representative ?? stack.cards[0], index, cards, group, stack);
+      return permanent(representative(stack), index, cards, group, stack);
     }
     if (cards.length === 0) return null;
     if (group === "lands") {
       return <div className="card-pages battlefield-lane lane-lands" role="group" aria-label={label} style={style}>
         <div className="card-page-heading">{heading}</div>
-        <div className={`card-page-track ${trackClass} battlefield-land-grid`}>{items.map(render)}</div>
+        <div className={`card-page-track ${trackClass} battlefield-land-grid`} style={{
+          "--land-card-count": items.length,
+          "--land-card-gaps": Math.max(0, items.length - 1),
+          "--land-width-weight": items.reduce((weight, stack) => weight
+            + (stack.cards.some((card) => Boolean(asRecord(card).tap)) ? 1 : 63 / 88), 0),
+        } as CSSProperties}>{items.map(render)}</div>
       </div>;
     }
-    return <CardPages items={items} label={label} heading={heading} className={`battlefield-lane lane-${group}`}
-      layout="grid" style={style} trackClassName={trackClass} focusKey={combatFocus} render={render} />;
+    return <BattlefieldCardPages items={items} label={label} heading={heading} className={`battlefield-lane lane-${group}`}
+      footprints={items.map((stack) => {
+        const card = asRecord(representative(stack));
+        const ref = String(card.id);
+        const staged = attack?.actor === seat && attack.isSource(ref) && Object.hasOwn(attack.staged, ref);
+        return { tapped: Boolean(card.tap || staged), attached: attachments.byTarget.has(ref) };
+      })}
+      preferredHeight={(attackable ? 190 : 154) * battlefieldScale * (battlefieldLaneScale?.[group] ?? 1)}
+      style={style} trackClassName={trackClass} focusKey={combatFocus} render={render} />;
   }
   const lands = lane("lands", "Lands");
-  const sideBySide = mine && groups.creatures.length > 0 && groups.creatures.length <= 4
+  const sideBySide = mine && groups.planeswalkers.length === 0 && groups.creatures.length > 0 && groups.creatures.length <= 4
     && groups.support.length > 0 && groups.support.length <= 3 && groups.lands.length > 0;
   return (
     <article className={`player-board${active ? " active-player" : ""}${priority ? " has-priority" : ""}${mine ? " own-board" : ""}`}
@@ -298,6 +321,7 @@ export function PlayerBoard({
         <span className="seat-letter small">{seat}</span>
         <div className="player-name">
           <strong>Seat {seat}</strong>{mine && <span className="you-chip">You</span>}
+          {reconnecting && !mine && Number(player.in ?? 1) !== 0 && <small role="status">Reconnecting</small>}
           <CommanderDamage seat={seat} value={player.cmd_dmg ?? []} />
           <small>{String(player.hand_n ?? 0)} in hand</small>
           {!mine && onOpenZone && asList(player.known_hand).length > 0 && <button type="button" className="link-button"
@@ -364,6 +388,7 @@ export function PlayerBoard({
         {battlefield.length ? <div className="battlefield-lanes" data-lane-layout={sideBySide ? "side-by-side" : undefined}>
           {!mine && lands}
           {lane("creatures", "Creatures")}
+          {lane("planeswalkers", "Planeswalkers")}
           {lane("support", "Other permanents")}
           {mine && lands}
         </div> : <em>{mine && dropEnabled ? "Drop a playable card here" : "Empty battlefield"}</em>}

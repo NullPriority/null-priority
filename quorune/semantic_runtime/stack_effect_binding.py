@@ -7,6 +7,7 @@ from typing import Any, Mapping
 from ..combat_removal import unavailable_optional_combat_removal
 from ..rules.announced_x_player_rounds import is_zero_announced_x_player_round
 from ..rules.counter_scaled_annihilator import bind_counter_scaled_annihilator
+from ..rules.experience_results import bind_experience_graveyard_return
 from ..rules.upkeep_source_counter_sacrifice import bind_upkeep_source_counter_sacrifice
 from ..rules.qualified_token_creators import bind_qualified_token_creators
 from .context import SemanticNodeError
@@ -87,7 +88,40 @@ def _prepare_available_optional_effect(host, item, raw_effect, effect):
         raise SemanticNodeError(str(exc)) from exc
 
 
-def _is_zero_declared_result(effect, raw_effect, item):
+def _is_zero_cast_mana_value_haste(host, effect, raw_effect, item):
+    from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD
+
+    if (effect.get("op") != "create_token" or type(effect.get("quantity")) is not int or effect["quantity"] != 0
+            or raw_effect.get(CREATED_TOKEN_HASTE_FIELD) != 1):
+        return False
+    from ..cast_event_amounts import committed_cast_mana_value_facts
+    from ..compiler.scalar_effect_amounts import _CONTROLLER_NONCREATURE_CAST, is_scoped_cast_mana_value_haste_amount
+    from ..replacement.immutable import FrozenMap
+    from ..rules.token_creation_capability_shapes import created_token_haste_closure
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or (program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(_CONTROLLER_NONCREATURE_CAST)
+            or program.handlers or program.target_schema is not None or program.cost_schema is not None
+            or program.trigger_limit is not None or item.context.get("currently_resolving") is not True
+            or len(program.effects) != 1 or raw_effect != program.effects[0]
+            or type(program.provenance.get("face_id")) is not str
+            or not is_scoped_cast_mana_value_haste_amount(
+                raw_effect.get("quantity"), face_id=program.provenance["face_id"],
+            )
+            or CREATED_TOKEN_COMBAT_ATTACK_FIELD in raw_effect
+            or effect.get("controller") != item.controller):
+        return False
+    try:
+        created_token_haste_closure({**raw_effect, "quantity": 1})
+        return committed_cast_mana_value_facts(item)["mana_value"] == 0
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+def _is_zero_declared_result(host, effect, raw_effect, item):
     from ..entry_x_amount_model import is_zero_entry_x_token_batch
     from ..rules.source_counter_attacking_tokens import uses_source_counter_attacking_tokens
 
@@ -95,6 +129,8 @@ def _is_zero_declared_result(effect, raw_effect, item):
             and type(effect.get("quantity")) is int and effect["quantity"] == 0):
         return True
     if is_zero_announced_x_player_round(raw_effect, effect) or is_zero_entry_x_token_batch(raw_effect, effect):
+        return True
+    if _is_zero_cast_mana_value_haste(host, effect, raw_effect, item):
         return True
     if type(effect.get("amount")) is not int or effect["amount"] != 0:
         return False
@@ -127,11 +163,13 @@ def _is_zero_declared_result(effect, raw_effect, item):
 def _bind_event_resolution_results(host, item, raw_effect):
     from ..rules.entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_FIELD, verify_enchantment_return_origin
     from ..rules.emblem_cast_target_control import bind_emblem_cast_target_control
+    from ..rules.grouped_controller_tap_state import bind_grouped_controlled_tap_state
 
     if DEATH_ENCHANTMENT_RETURN_FIELD in raw_effect:
         verify_enchantment_return_origin(host, item, raw_effect)
     from ..rules.casting.spell_text import scoped_cast_text_instruction
     from ..rules.event_player_result_shapes import bind_damaged_player_artifact_treasures, bind_event_player_count_effect
+    from ..rules.combat_damaged_player_metrics import bind_combat_damaged_player_metric
     from ..rules.fractional_player_result_shapes import bind_half_library_draw
     from ..rules.other_spell_history_shapes import bind_other_spell_draw
     from ..rules.scheduled_player_shapes import bind_upkeep_source_counter_draw
@@ -172,12 +210,20 @@ def _bind_event_resolution_results(host, item, raw_effect):
             raw_effect = bind_loyalty_hand_count_counters(item, raw_effect, amount=hand_size)
             if raw_effect is None:
                 return item, None
+        from ..rules.creature_control_draw_wipe import bind_creature_control_draw
+
+        raw_effect = bind_creature_control_draw(host, item, raw_effect)
+        raw_effect = bind_grouped_controlled_tap_state(host, item, raw_effect)
         scoped_item, raw_effect = scoped_cast_text_instruction(item, raw_effect)
+        raw_effect = bind_combat_damaged_player_metric(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
         raw_effect = bind_draw_source_owner_top_move(scoped_item, raw_effect)
         raw_effect = bind_half_library_draw(host.state, scoped_item, raw_effect)
         raw_effect = bind_event_player_count_effect(host.state, scoped_item, raw_effect)
         raw_effect = bind_damaged_player_artifact_treasures(host, scoped_item, raw_effect)
         raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
+        raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
         raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
         from ..rules.source_power_firebending import bind_source_power_firebending
 
@@ -217,6 +263,10 @@ def _bind_event_resolution_results(host, item, raw_effect):
             if raw_effect is not None:
                 raw_effect = bind_combat_receiving_life(host, scoped_item, raw_effect)
             if raw_effect is not None:
+                from ..rules.defending_artifact_damage import bind_damage as bind_defending_artifact_damage
+
+                raw_effect = bind_defending_artifact_damage(host, scoped_item, raw_effect)
+            if raw_effect is not None:
                 from ..rules.end_step_nonattacker_damage import bind_end_step_nonattacker_damage
 
                 raw_effect = bind_end_step_nonattacker_damage(host, scoped_item, raw_effect)
@@ -226,6 +276,11 @@ def _bind_event_resolution_results(host, item, raw_effect):
 
 
 def _bound_recipient_has_left(host, item, raw_effect, effect):
+    if effect.get("op") == "draw":
+        from ..rules.attacked_player_life import grouped_attack_draw_recipient_has_left
+
+        if grouped_attack_draw_recipient_has_left(host, item, raw_effect, effect):
+            return True
     if effect.get("op") == "place_player_counters":
         from ..rules.unblocked_attackers import unblocked_poison_recipient_has_left
         if unblocked_poison_recipient_has_left(host, item, raw_effect, effect):
@@ -235,7 +290,7 @@ def _bound_recipient_has_left(host, item, raw_effect, effect):
 
         if attacked_defender_cast_recipient_has_left(host, raw_effect, effect):
             return True
-    if effect.get("op") == "choose_cards_apnap" and effect.get("then") in {"exile", "return_owner_hand"}:
+    if effect.get("op") == "choose_cards_apnap" and effect.get("then") in {"exile", "return_owner_hand", "sacrifice"}:
         from ..rules.event_player_choice_shapes import event_bound_public_choice_recipient_has_left
 
         if event_bound_public_choice_recipient_has_left(host, raw_effect, effect):
@@ -272,7 +327,7 @@ def _finalize_stack_resolution_effect(host, item, scoped_item, raw_effect, effec
             from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND
             if amount.get("kind") == PUBLIC_QUERY_AMOUNT_KIND:
                 return None
-    if _is_zero_declared_result(effect, raw_effect, scoped_item):
+    if _is_zero_declared_result(host, effect, raw_effect, scoped_item):
         return None
     if _bound_recipient_has_left(host, item, raw_effect, effect):
         return None

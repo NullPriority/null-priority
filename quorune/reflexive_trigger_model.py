@@ -29,6 +29,7 @@ SOURCE_COUNTER_REFLEXIVE_FIELD = 'source_counter_reflexive'
 THIRD_SOURCE_TRIGGER_FIELD = 'third_source_resolution_reflexive'
 ENTRANT_X_COUNTER_MARKER = 'reflexive_entrant_paid_x_counter'
 DEPARTURE_X_PLAYER_DAMAGE_OPERATION = "offer_departure_x_player_damage"
+ROLLED_GRAVEYARD_RETURN_FIELD = "combat_d20_reflexive_reanimation"
 
 
 def _values(value):
@@ -39,13 +40,25 @@ def _values(value):
     return (value,)
 
 
+def uses_die_graveyard_reanimation(value):
+    return isinstance(value, Mapping) and ROLLED_GRAVEYARD_RETURN_FIELD in value
+
+
 def bound_reflexive_has_targets(effects):
     for effect in effects:
+        if uses_die_graveyard_reanimation(effect):
+            return True
         operation = effect.get('op')
         if operation == DEPARTURE_X_PAYMENT_OPERATION:
             return True
         if operation == DEPARTURE_X_PLAYER_DAMAGE_OPERATION:
             return True
+        if operation == 'offer_optional_effect':
+            children = effect.get('effects')
+            if (isinstance(children, (list, tuple)) and len(children) == 1
+                    and isinstance(children[0], Mapping) and children[0].get('op') == 'create_token'
+                    and bound_reflexive_has_targets(children)):
+                return True
         if operation == 'create_token':
             child = effect.get(TOKEN_CREATION_REFLEXIVE_FIELD)
         elif operation == 'mill':

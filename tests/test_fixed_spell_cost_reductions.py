@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, make_rules_fixture_session, load_fixture_decks, prepare_fixture_main_phase
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -17,7 +17,7 @@ from quorune.compiler.cast_cost_modifier_templates import (
     self_spell_cost_reduction_handler,
     static_fixed_spell_cost_reduction_handler,
 )
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.life_state import (
     LifeChange,
@@ -824,17 +824,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod
@@ -843,23 +833,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     def add_card(
         self,
@@ -904,18 +878,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(session, seat: str = "B") -> None:
-        engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_passes = []
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.permissions.invalidate_current()
-        engine._grant_priority(seat)
-        engine.pump()
+        prepare_fixture_main_phase(session, seat)
 
     @staticmethod
     def cast_action(engine, card, seat: str = "B"):

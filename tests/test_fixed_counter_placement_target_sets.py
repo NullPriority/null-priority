@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks, add_fixture_permanent
 from quorune.carddb import CardDatabase
 from quorune.compiler.counter_placement_templates import (
     FixedCounterPlacementTargetSetTemplate,
@@ -17,7 +17,6 @@ from quorune.counter_placement_targets import (
     CounterPlacementTargetSetError,
     snapshot_counter_placement_targets,
 )
-from quorune.deck import DeckLoader
 from quorune.model import CardInstance, StackItem
 from quorune.object_query import ObjectQueryResult
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -420,17 +419,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
@@ -464,25 +453,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
         name: str,
         ref: str,
     ) -> CardInstance:
-        record = self.db.lookup(name)
-        from common import register_current_fixture_programs
-        register_current_fixture_programs(self.db, engine.semantics, (record,),
-                                          profile=engine.state.config.review_profile)
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
-        )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones["battlefield"].append(card.object_id)
-        return card
+        return add_fixture_permanent(engine, self.db, seat=seat, name=name, ref=ref)
 
     @staticmethod
     def context(

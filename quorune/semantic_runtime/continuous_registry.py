@@ -34,6 +34,7 @@ def default_continuous_effect_component_registry(
     from .enchanted_player_characteristics import EnchantedPlayerCharacteristicsHandler
     from .defender_declarations import DefenderAttachmentPermissionHandler, DefenderDeclarationPermissionHandler
     from .conditional_color_grants import ConditionalColorGrantHandler
+    from .global_color_setting import GLOBAL_COLORLESS_CAPABILITY, GlobalColorlessHandler
     from .keyword_prohibitions import OpponentKeywordProhibitionHandler
     from .basic_type_addition import ScopedBasicTypeAdditionHandler
     from .cross_zone_type_additions import (
@@ -54,7 +55,7 @@ def default_continuous_effect_component_registry(
     from .player_outcomes import MatchOutcomeRestrictionHandler
     from .soulbond import SoulbondPairedGrantHandler
     from .linked_exile_characteristics import LinkedExileCharacteristicsHandler
-    from .linked_exile_activations import LinkedExileActivatedGrantHandler
+    from .linked_exile_activations import LinkedExileActivatedGrantHandler, LinkedSelfExileActivatedGrantHandler
     from .fixed_characteristic_settings import (
         FixedCharacteristicSettingsHandler, ConditionalCharacteristicSettingsHandler,
         ConditionalCreatureTypeRemovalHandler, ControlledEnchantmentAnimationHandler,
@@ -91,6 +92,7 @@ def default_continuous_effect_component_registry(
             LinkedCardTypeProtectionHandler(),
             LinkedExileCharacteristicsHandler(),
             LinkedExileActivatedGrantHandler(),
+            LinkedSelfExileActivatedGrantHandler(),
             LinkedPlayerProtectionHandler(),
             ConditionalChosenCharacteristicsHandler(),
             FixedPowerToughnessAnthemHandler(),
@@ -123,6 +125,8 @@ def default_continuous_effect_component_registry(
             FixedPublicStateCharacteristicsHandler(),
             FixedPublicStateGrantedAbilityHandler(),
             ConditionalColorGrantHandler(),
+            *((GlobalColorlessHandler(),)
+              if load_default_capability_registry().capability(GLOBAL_COLORLESS_CAPABILITY) is not None else ()),
             ConditionalFlashKeywordHandler(),
             OwnedOffBattlefieldFlashHandler(),
             ConditionalStackCascadeHandler(),
@@ -167,8 +171,7 @@ def default_continuous_effect_component_registry(
             *_recipient_anthem_components(),
         )
     )
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def off_battlefield_ability_grant_effects(host, card, *, maximum_layer=None):

@@ -212,7 +212,7 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
 
     from ..discard_result_model import (
         DiscardWholeHandsResultIntent, IntentResultPlayerDraws, PlayerDiscardCounts, SelectedLandDiscardCounterDraws,
-        is_ordered_opponents_discard,
+        is_ordered_group_discard,
     )
 
     from ..rules.surveil_nonland_return import FIELD as RECOVERY_FIELD, graveyard_recovery_effects, is_recovery_surveil, validate_recovery_surveil
@@ -231,7 +231,7 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
             and intent.require_graveyard_order):
         if not isinstance(result, PlayerDiscardCounts) or index != len(completion.intents) - 1:
             raise SemanticChoiceError("An ordered discard requires its exact committed result")
-        if is_ordered_opponents_discard(effect):
+        if is_ordered_group_discard(effect):
             return completion
         binding = SelectedLandDiscardCounterDraws if intent.selected_lands else IntentResultPlayerDraws
         effects = binding(0, "own").resolved_effects(result)

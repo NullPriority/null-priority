@@ -1,0 +1,22 @@
+.game-shell .board-view-bar > .spectator-board-view {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  margin-inline-end: auto;
+  color: var(--muted);
+  font-size: .72rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.spectator-board-view select {
+  width: auto;
+  min-height: 1.65rem;
+  padding: .15rem .4rem;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.game-shell .boards-grid.watching[data-follow-seat] {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}

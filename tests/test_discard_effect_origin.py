@@ -7,9 +7,11 @@ import test_whole_hand_discard as whole_hand_witnesses
 
 from quorune.discard_effect_origin import (
     BOUND_DISCARD_EFFECT_ORIGIN, DISCARD_EFFECT_ORIGIN_VERSION_FIELD, DiscardEffectOrigin,
+    DISCARD_EVENT_JOURNAL_VERSION_FIELD,
     OPPONENT_SOURCE_DISCARD_EVENT,
     bind_discard_effect_origin,
 )
+from quorune.projection import StateProjector
 from quorune.record_state_provenance import format_state_versions, validate_state_versions
 from quorune.zone_trigger_events import ZoneTransitionKind
 
@@ -43,11 +45,16 @@ class DiscardEffectOriginTests(unittest.TestCase):
         item, = session.state.stack
         return item
 
+    def discard_log(self, game):
+        return [row for row in StateProjector(self.db, game.state).event_page("spectator", limit=200)["events"]
+                if row["code"] == "card.discard"]
+
     def test_native_discard_uses_resolving_stack_source_and_legacy_omits_it(self):
-        for version in (1, None):
-            with self.subTest(version=version):
-                game = self.session(70109001 + int(version or 0))
+        for seed, (version, journal) in enumerate(((1, 1), (None, 1), (1, None)), start=70109001):
+            with self.subTest(version=version, journal=journal):
+                game = self.session(seed)
                 game.state.discard_effect_origin_version = version
+                game.state.discard_event_journal_version = journal
                 item = self.play_whole_hand_spell(game)
                 before = len(game.state.players["B"].zones["hand"])
                 self.assertGreater(before, 0)
@@ -60,11 +67,24 @@ class DiscardEffectOriginTests(unittest.TestCase):
                 self.assertEqual([], game.state.players["B"].zones["hand"])
                 fields = format_state_versions(game.state)
                 self.assertEqual(version, fields.get(DISCARD_EFFECT_ORIGIN_VERSION_FIELD))
+                self.assertEqual(journal, fields.get(DISCARD_EVENT_JOURNAL_VERSION_FIELD))
                 validate_state_versions({"format": fields}, game.state)
                 if version is None:
                     self.assertNotIn(DISCARD_EFFECT_ORIGIN_VERSION_FIELD, game.state.to_dict())
+                log = self.discard_log(game)
+                self.assertEqual(before if journal else 0, len(log))
+                self.assertTrue(all(row["actor"] == "B" and "discarded" in row["summary"] for row in log))
+                for row in log:
+                    self.assertNotIn(item.ref, row["summary"])
+                    if version:
+                        self.assertIn("because of Wit's End controlled by Seat A", row["summary"])
+                        self.assertEqual("Wit's End", row["cards"][-1]["n"])
+                    else:
+                        self.assertNotIn("Wit's End", row["summary"])
                 game = self.replay(game, load=True)
                 self.assertEqual(version, game.state.discard_effect_origin_version)
+                self.assertEqual(journal, game.state.discard_event_journal_version)
+                self.assertEqual(log, self.discard_log(game))
 
     def test_native_opponent_effect_emits_only_the_committed_public_source_event(self):
         game = self.session(70109041)
@@ -124,7 +144,42 @@ class DiscardEffectOriginTests(unittest.TestCase):
         self.assertEqual("exile", game.state.cards[private.object_id].zone)
         found, = [row for row in events if row["card"] == private.ref]
         self.assertEqual(expected, found["discard_effect_origin"])
-        self.replay(game, load=True)
+        log = self.discard_log(game)
+        (entry,) = log
+        self.assertEqual(
+            "Seat B discarded Generic Bound Growth into exile because of Wheel of Fortune controlled by Seat A.",
+            entry["summary"],
+        )
+        self.assertEqual(["Generic Bound Growth", "Wheel of Fortune"], [card["n"] for card in entry["cards"]])
+        self.assertNotIn(private.ref, str(entry))
+        self.assertEqual(log, self.discard_log(self.replay(game, load=True)))
+
+    def test_activated_discard_names_the_original_ability_source(self):
+        game = self.session(70109049)
+        for seat in "BCD":
+            for key in tuple(game.state.players[seat].zones["hand"]):
+                game.engine.move_card(key, "library", log=False)
+        self.add(game.engine, "Generic Bound Growth", seat="B", zone="hand")
+        source = self.add(game.engine, "Myojin of Night's Reach", zone="hand")
+        action = self.ready(game, source, {"C": 5, "B": 3})
+        self.checkpoint(game)
+        cast = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(cast.ok, cast.summary)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        (activate,) = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                       if row["id"].startswith(f"activate:{current.ref}:"))
+        accepted = game.act("pilot:A", {"action_id": activate["id"], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        (entry,) = self.discard_log(game)
+        self.assertEqual(
+            "Seat B discarded Generic Bound Growth to the graveyard because of an ability from "
+            "Myojin of Night's Reach controlled by Seat A.",
+            entry["summary"],
+        )
+        self.assertEqual(entry["cards"][-1]["n"], "Myojin of Night's Reach")
+        self.assertEqual([entry], self.discard_log(self.replay(game, load=True)))
 
     def test_plain_hand_transaction_does_not_inherit_the_unrelated_stack_source(self):
         game = self.session(70109031)
@@ -140,3 +195,6 @@ class DiscardEffectOriginTests(unittest.TestCase):
         event, = events
         self.assertNotIn("discard_effect_origin", event)
         self.assertEqual("graveyard", game.state.cards[card_id].zone)
+        (entry,) = self.discard_log(game)
+        self.assertEqual("B", entry["actor"])
+        self.assertNotIn("Wit's End", entry["summary"])

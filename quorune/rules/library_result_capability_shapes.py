@@ -80,6 +80,7 @@ LIBRARY_RESULT_MECHANICS = MappingProxyType({
     ANNOUNCED_PERMANENT_REVEAL_CAPABILITY: ANNOUNCED_PERMANENT_REVEAL_MECHANIC,
     'library.order.affected_player_hand_to_top': 'fixed-affected-player-hand-to-top',
     'library.order.graveyard_targets': 'ordered-graveyard-library-targets',
+    'library.shuffle.own_graveyard_targets': 'shuffle-own-graveyard-targets',
     EXILE_UNTIL_SAME_NAME_CAPABILITY: EXILE_UNTIL_SAME_NAME_MECHANIC,
     'library.select.public_piles': 'public-library-piles',
     'zone.exile.private_opponent_library_cast': 'private-opponent-library-exile-cast',

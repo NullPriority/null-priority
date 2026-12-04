@@ -306,56 +306,7 @@
       "faces": [],
       "cmc": 3.0
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "W"
-      ],
-      "colors": [
-        "W"
-      ],
-      "defense": null,
-      "keywords": [
-        "Vigilance",
-        "Squad"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{W}",
-      "name": "Securitron Squadron",
-      "oracle_id": "96312b75-3110-4506-9f95-0c6c17d9da11",
-      "oracle_text": "Squad {3} (As an additional cost to cast this spell, you may pay {3} any number of times. When this creature enters, create that many tokens that are copies of it.)\nVigilance\nWhenever a creature token you control enters, put a +1/+1 counter on it.",
-      "power": "2",
-      "produced_mana": [],
-      "released_at": "2024-03-08",
-      "toughness": "2",
-      "type_line": "Artifact Creature — Robot"
-    },
+    {"fixture_card": "Securitron Squadron"},
     {
       "oracle_id": "b34507d3-55ba-4629-9581-7983d0025e89",
       "name": "Powder Ganger",
@@ -556,59 +507,7 @@
       "faces": [],
       "cmc": 2.0
     },
-    {
-      "oracle_id": "d29551ab-e314-4872-9fc5-fe9a442dc8a9",
-      "name": "Zephyrim",
-      "mana_cost": "{3}{W}",
-      "type_line": "Creature — Human Warrior",
-      "oracle_text": "Squad {2} (As an additional cost to cast this spell, you may pay {2} any number of times. When this creature enters, create that many tokens that are copies of it.)\nFlying, vigilance\nMiracle {1}{W} (You may cast this card for its miracle cost when you draw it if it's the first card you drew this turn.)",
-      "power": "3",
-      "toughness": "3",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [
-        "Flying",
-        "Miracle",
-        "Vigilance",
-        "Squad"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2022-10-07",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "faces": [],
-      "cmc": 4.0
-    },
+    {"fixture_card": "Zephyrim"},
     {
       "oracle_id": "d9af0da0-5e10-40c5-afb2-3f44c016b927",
       "name": "Gary Clone",

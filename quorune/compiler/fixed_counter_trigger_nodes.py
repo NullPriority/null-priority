@@ -616,15 +616,19 @@ class FixedCounterTriggerBinding:
         condition_capabilities=characteristic_quantity_capabilities(
             self.public_state_condition.to_dict() if self.public_state_condition is not None else {})
         from ..other_spell_history_model import other_spell_self_cast_condition_capabilities
-        from ..rules.spell_cast_events import spell_cast_keyword_condition_dependencies
+        from ..rules.spell_cast_events import (
+            SOURCE_KICKED_CAST_CAPABILITIES, source_kicked_cast_condition_matches,
+            spell_cast_keyword_condition_dependencies,
+        )
 
         ordinal=self.spell_subject.qualified_ordinal_spec if self.spell_subject is not None else None
         cast_condition = self.spell_subject.event_condition if self.spell_subject is not None else None
         cast_keywords = spell_cast_keyword_condition_dependencies(cast_condition)
         other_spell = other_spell_self_cast_condition_capabilities(cast_condition)
+        kicker = SOURCE_KICKED_CAST_CAPABILITIES if source_kicked_cast_condition_matches(cast_condition) else ()
         attacked_life = (ATTACKED_PLAYER_LIFE_CAPABILITY,) if self.attacked_player_life else ()
         attack_power = (DECLARED_ATTACK_POWER_CAPABILITY,) if self.minimum_declared_attack_power is not None else ()
-        return (*receiving,*self.public_capabilities,*condition_capabilities,*attacked_life,*attack_power,*cast_keywords,*other_spell,*(ordinal.capability_dependencies if ordinal else ()),*public_history_query_dependencies(
+        return (*receiving,*self.public_capabilities,*condition_capabilities,*attacked_life,*attack_power,*cast_keywords,*other_spell,*kicker,*(ordinal.capability_dependencies if ordinal else ()),*public_history_query_dependencies(
             self.public_state_condition.to_dict() if self.public_state_condition is not None else {}), *(("trigger.event.spell_cast_creature_target",)
             if self.spell_subject is not None and self.spell_subject.targets_creature else ()))
 
@@ -1300,7 +1304,7 @@ def fixed_counter_event_trigger_node(
               if 'fixed-public-event-target-counter' in body_mechanics else ()),
             *binding.explicit_capabilities,
             *crime_fact_dependencies(binding.public_state_condition.to_dict() if binding.public_state_condition is not None else None),
-            *public_trigger_condition_capabilities(binding.public_state_condition),
+            *public_trigger_condition_capabilities(binding.public_state_condition, binding=binding),
         ),
     )
     residual_ids = (
@@ -1457,7 +1461,7 @@ def fixed_typed_event_effect_trigger_node(
             *(departure_result[2] if departure_result is not None else ()),
             *ring_damage_trigger_node_dependencies(effects),
             *crime_fact_dependencies(binding.public_state_condition.to_dict() if binding.public_state_condition is not None else None),
-            *public_trigger_condition_capabilities(binding.public_state_condition),
+            *public_trigger_condition_capabilities(binding.public_state_condition, binding=binding),
         ),
     )
     residual_ids = ()

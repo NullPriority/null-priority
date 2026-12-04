@@ -10,7 +10,10 @@ from .flashback import (
     FLASHBACK_HANDLER_ID, FLASHBACK_MECHANIC_ID,
     FLASHBACK_RUNTIME_EVENT,
 )
-from .harmonize import HANDLER_ID as HARMONIZE_HANDLER_ID, MECHANIC as HARMONIZE_MECHANIC, HarmonizeSpec
+from .harmonize import (
+    FIXED_MANA_HANDLER_ID as FIXED_MANA_HARMONIZE_HANDLER_ID,
+    HANDLER_ID as HARMONIZE_HANDLER_ID, MECHANIC as HARMONIZE_MECHANIC, HarmonizeSpec,
+)
 from .semantic_runtime.flashback import default_fixed_mana_flashback_registry
 from .semantic_runtime.casting_activation_metadata import (
     compiled_self_zone_cast_permission,
@@ -64,7 +67,8 @@ def compiled_fixed_mana_flashback_spec(
 
 
 def compiled_harmonize_spec(host: CompiledFlashbackHost, card: Any) -> HarmonizeSpec | None:
-    return _compiled_graveyard_alternative(host, card, keyword=HARMONIZE_MECHANIC, handler_ids=(HARMONIZE_HANDLER_ID,))
+    return _compiled_graveyard_alternative(host, card, keyword=HARMONIZE_MECHANIC,
+        handler_ids=(HARMONIZE_HANDLER_ID, FIXED_MANA_HARMONIZE_HANDLER_ID))
 
 
 def _compiled_graveyard_alternative(host, card, *, keyword, handler_ids):

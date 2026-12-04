@@ -21,7 +21,11 @@ from ..target_numeric import (
 )
 from .creature_subtypes import canonical_creature_subtype
 from ..target_forms import TargetCharacteristicForm, EVENT_PLAYER_TARGET_REFERENCES
-from .mixed_target_forms import canonicalize_mixed_direct_forms, mixed_permanent_target_fields, mixed_target_form_slug
+from .mixed_target_forms import (
+    ARTIFACT_ENCHANTMENT_FLYING_CREATURE_TARGET, canonicalize_mixed_direct_forms,
+    mixed_permanent_target_fields, mixed_target_form_slug,
+)
+from .effect_template_result import EffectTemplate
 
 
 CompiledDirectTarget = tuple[
@@ -337,6 +341,8 @@ def _closed_direct_characteristic_fields(
     phrase: str,
 ) -> dict[str, Any] | None:
     """Parse the bounded reusable public-characteristic target grammar."""
+    if phrase == ARTIFACT_ENCHANTMENT_FLYING_CREATURE_TARGET:
+        return _simple_direct_type_fields(phrase)
 
     body = _nontoken_subject_body(phrase)
     if body is not None:
@@ -1429,11 +1435,26 @@ def compiled_direct_target(
     return template_id, effects, target_schema, tuple(mechanic_values)
 
 
+class DirectTargetEffectTemplate(EffectTemplate[Mapping[str, Any]]):
+    """Use the direct-target contract for a leaf's completed fields."""
+
+    __slots__ = ()
+
+    def compiled(self) -> CompiledDirectTarget:
+        return compiled_direct_target(
+            template_id=self.template_id,
+            effects=self.effects,
+            target_schema=self.target_schema,
+            mechanics=self.mechanics,
+        )
+
+
 __all__ = [
     "CompiledDirectTarget",
     "DIRECT_NONCREATURE_SUBTYPES",
     "DIRECT_PERMANENT_TYPES",
     "DirectPermanentTargetSpec",
+    "DirectTargetEffectTemplate",
     "compiled_direct_target",
     "direct_permanent_target_spec",
     "direct_target_effect",

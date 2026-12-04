@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import keep_all, make_session, pass_current
+from common import keep_all, make_session, pass_current, load_fixture_decks
 import inherited_composition_fixture as grant_actions
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_model import (
@@ -18,7 +18,6 @@ from quorune.continuous_effect_model import (
     Layer,
 )
 from quorune.continuous_effect_state import commit_continuous_effect
-from quorune.deck import DeckLoader
 from quorune.model import CardInstance, CombatState
 from quorune.oracle_ir import (
     compile_oracle_card,
@@ -296,17 +295,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

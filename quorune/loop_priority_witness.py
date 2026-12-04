@@ -1,0 +1,139 @@
+"""Verify explicit and empty auto-passed windows in a witnessed priority round."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
+
+from .shortcut_priority import (
+    ObservedPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound,
+    observed_stack_targets, priority_order_from,
+)
+
+
+if TYPE_CHECKING:
+    from .loop_shortcut import _ObservedStep
+    from .model import Event, GameState
+
+
+def _plain_pass(row: Mapping) -> bool:
+    if row["kind"] != "priority" or row["action"] != "pass" or row["action_id"] != "pass":
+        return False
+    context = row["decision_context"]
+    actions = (context.get("legal") or {}).get("actions") or context.get("legal_actions") or ()
+    offer = next((action for action in actions if action.get("id") == "pass" and action.get("action") == "pass"), None)
+    if offer is None:
+        return not row["payload"]
+    fields = {key: value for key, value in offer.items() if key not in {"id", "action", "search_cards"}}
+    return row["payload"] == fields
+
+
+def witnessed_pass_round(
+    state: "GameState", order: tuple[str, ...], events: Sequence["Event"], commands: Sequence[Mapping],
+    *, start: int, end: int,
+) -> bool:
+    opportunities = [row for row in state.action_opportunities[-100:] if start <= row["event_sequence"] < end]
+    if (tuple(row["seat"] for row in opportunities) != order
+            or len({row["priority_epoch"] for row in opportunities}) != 1
+            or any((row["turn_sequence"], row["phase"], row["step"]) != (state.turn_sequence, state.phase, state.step)
+                   for row in opportunities)):
+        return False
+    explicit = []
+    for row in opportunities:
+        if row["outcome"] == "pilot_task_issued":
+            explicit.append((row.get("decision_id"), row["seat"]))
+        elif row["outcome"] != "pass_only_auto_pass" or row["meaningful_actions_exist"]:
+            return False
+    return (
+        all(_plain_pass(row) for row in commands)
+        and explicit == [(row["decision_id"], row["actor"]) for row in commands]
+        and tuple(event.actor for event in events if event.code == "priority.pass" and start <= event.event_id < end)
+        == tuple(actor for _, actor in explicit)
+    )
+
+
+def witnessed_step_scope(
+    state: GameState, steps: tuple[_ObservedStep, ...], index: int,
+    offer: Mapping, batch_announcements: bool,
+) -> WitnessedPassRound | WitnessedAnnouncementPass | ObservedPriorityScope | None:
+    if offer.get("action") == "pass":
+        return _witnessed_pass_round(state, steps, index)
+    if steps[index].kind == "semantic.target":
+        return _witnessed_trigger_target_pass(state, steps, index)
+    return _witnessed_announcement_pass(state, steps, index) if batch_announcements else None
+
+
+def _witnessed_announcement_pass(
+    state: GameState, steps: tuple[_ObservedStep, ...], index: int,
+) -> WitnessedAnnouncementPass | None:
+    step = steps[index]
+    action = step.offer.get("action")
+    if step.kind != "priority" or action not in ("cast", "activate") or step.offer.get("mana_ability"):
+        return None
+    source = step.offer.get("card" if action == "cast" else "source")
+    ability = step.offer.get("ability") if action == "activate" else None
+    if type(source) is not str or not source or (action == "activate" and (type(ability) is not str or not ability)):
+        return None
+    order = _witnessed_pass_prefix(state, steps, index, step.seat)
+    targets = observed_stack_targets(step.choices.get("targets"))
+    if not order or targets is None:
+        return None
+    return WitnessedAnnouncementPass(
+        order, action, source, ability, (state.turn_sequence, state.phase, state.step),
+        state.priority_epoch, state.event_sequence, tuple(item.ref for item in state.stack), targets,
+    )
+
+
+def _witnessed_trigger_target_pass(
+    state: GameState, steps: tuple[_ObservedStep, ...], index: int,
+) -> ObservedPriorityScope | None:
+    step = steps[index]
+    if step.action_id != "choose" or not state.stack:
+        return None
+    item = state.stack[-1]
+    if not item.source_object_id or not item.semantic_key or item.source_object_id not in state.cards:
+        return None
+    order = _witnessed_pass_prefix(state, steps, index, state.active_player)
+    targets = observed_stack_targets(step.choices.get("targets"))
+    if not order or targets is None:
+        return None
+    scope = ObservedPriorityScope(
+        step.seat, order, state.turn_sequence, state.phase, state.step,
+        tuple(entry.ref for entry in state.stack[:-1]), item.source_object_id,
+        item.semantic_key, state.event_sequence, targets=targets, trigger_ref=item.ref, trigger_pass_prefix=True,
+    )
+    return scope if scope.matches_trigger_choice(state, step.seat, "choose", step.choices) else None
+
+
+def _witnessed_pass_prefix(
+    state: GameState, steps: tuple[_ObservedStep, ...], index: int, first_seat: str | None,
+) -> tuple[str, ...]:
+    natural_order = priority_order_from(state, first_seat)
+    step = steps[index]
+    order = []
+    for seat, entry in zip(natural_order, steps[index + 1:]):
+        if (entry.seat != seat or entry.action_id != "pass" or entry.kind != "priority" or entry.choices
+                or entry.automatic or entry.turn_clock != step.turn_clock or entry.combat_step != step.combat_step):
+            break
+        order.append(seat)
+    return tuple(order)
+
+
+def _witnessed_pass_round(
+    state: GameState, steps: tuple[_ObservedStep, ...], index: int,
+) -> WitnessedPassRound | None:
+    prior = tuple(state.priority_passes)
+    remaining = len(state.active_seats()) - len(prior)
+    following = steps[index:index + remaining]
+    if remaining < 2 or len(following) != remaining:
+        return None
+    first = following[0]
+    if any(step.kind != "priority" or step.action_id != "pass" or step.choices or step.automatic
+           or step.turn_clock != first.turn_clock or step.combat_step != first.combat_step
+           for step in following):
+        return None
+    order = (*prior, *(step.seat for step in following))
+    if set(order) != set(state.active_seats()):
+        return None
+    return WitnessedPassRound(order, (state.turn_sequence, state.phase, state.step),
+                              state.priority_epoch, tuple(item.ref for item in state.stack))

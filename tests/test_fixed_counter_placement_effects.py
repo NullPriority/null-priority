@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, make_rules_fixture_session, load_fixture_decks, add_fixture_permanent
 from quorune.abilities import parse_activated_abilities
 from quorune.activation_usage import ActivationLimit
 from quorune.carddb import CardDatabase
@@ -18,7 +18,6 @@ from quorune.compiler.counter_placement_templates import (
     fixed_counter_placement_effect_template,
 )
 from quorune.compiler.unlock_frontier import _clause_families
-from quorune.deck import DeckLoader
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -571,17 +570,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod
@@ -590,23 +579,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     def add_permanent(
         self,
@@ -616,25 +589,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
         name: str,
         ref: str,
     ) -> CardInstance:
-        record = self.db.lookup(name)
-        from common import register_current_fixture_programs
-        register_current_fixture_programs(self.db, engine.semantics, (record,),
-                                          profile=engine.state.config.review_profile)
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
-        )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones["battlefield"].append(card.object_id)
-        return card
+        return add_fixture_permanent(engine, self.db, seat=seat, name=name, ref=ref)
 
     def add_compiled_permanent(
         self,

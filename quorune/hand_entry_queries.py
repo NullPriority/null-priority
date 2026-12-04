@@ -12,6 +12,35 @@ PERMANENT_TYPES = ('artifact', 'battle', 'creature', 'enchantment', 'land', 'pla
 HISTORIC_QUERY_KIND = 'hand_entry_query_union'
 CREATURE_OR_LAND_QUERY_KIND = "hand_entry_creature_or_land"
 DAMAGE_PERMANENT_HAND_KIND = "combat_damage_bounded_hand_permanent"
+LAND_COUNT_PERMANENT_HAND_KIND = "controlled_land_count_bounded_hand_permanent"
+LAND_COUNT_PERMANENT_HAND_CAPABILITY = "zone.move.departure_draw_land_bounded_permanent"
+
+
+def land_count_permanent_hand_query():
+    return {"kind": LAND_COUNT_PERMANENT_HAND_KIND, "schema_version": 1}
+
+
+def _land_count_permanent_hand_query(value, *, resolved):
+    fields = {"kind", "schema_version"}
+    if (type(value.get("schema_version")) is not int or value["schema_version"] != 1
+            or set(value) not in (fields, fields | {"limit"})
+            or (resolved or "limit" in value)
+            and (type(value.get("limit")) is not int or value["limit"] < 0)):
+        raise ValueError("Land-bounded hand entry requires its closed current-land-count query")
+    return ObjectQuerySpec(zones=("hand",), types_any=PERMANENT_TYPES)
+
+
+def bind_land_count_permanent_hand_query(descriptor, query, actor):
+    if not isinstance(descriptor, Mapping) or descriptor.get("kind") != LAND_COUNT_PERMANENT_HAND_KIND:
+        return descriptor
+    if descriptor != land_count_permanent_hand_query():
+        raise ValueError("The hand query must measure the current lands of the choosing player")
+    from .player_maximum_model import LAND_COUNT_METRIC
+
+    lands = LAND_COUNT_METRIC.predicate()
+    count = sum(object_matches_query(row, lands)
+                for row in query.objects(zones=("battlefield",), controller=actor))
+    return {**descriptor, "limit": count}
 
 
 def damage_permanent_hand_query():
@@ -83,6 +112,8 @@ def _single_hand_query_is_closed(query: ObjectQuerySpec) -> bool:
 def decode_hand_entry_queries(value: Mapping[str, Any], *, resolved=False) -> tuple[ObjectQuerySpec, ...]:
     if not isinstance(value, Mapping):
         raise ValueError('Hand entry query must be an object')
+    if value.get("kind") == LAND_COUNT_PERMANENT_HAND_KIND:
+        return (_land_count_permanent_hand_query(value, resolved=resolved),)
     if value.get("kind") == DAMAGE_PERMANENT_HAND_KIND:
         return (_damage_bounded_hand_query(value, resolved=resolved),)
     from .rules.permanent_subtype_hand_queries import PERMANENT_SUBTYPE_HAND_KIND, decode_permanent_subtype_hand_query
@@ -116,9 +147,10 @@ def decode_hand_entry_queries(value: Mapping[str, Any], *, resolved=False) -> tu
 
 
 def hand_entry_matches(row, queries: tuple[ObjectQuerySpec, ...], *, descriptor=None) -> bool:
-    if descriptor is not None and descriptor.get("kind") == DAMAGE_PERMANENT_HAND_KIND:
-        limit = ManaValueFilter(ManaValueComparison.AT_MOST, descriptor["amount"])
-        if not limit.matches(row.mana_value):
+    kind = descriptor.get("kind") if descriptor is not None else None
+    if kind in {LAND_COUNT_PERMANENT_HAND_KIND, DAMAGE_PERMANENT_HAND_KIND}:
+        bound = descriptor["limit" if kind == LAND_COUNT_PERMANENT_HAND_KIND else "amount"]
+        if not ManaValueFilter(ManaValueComparison.AT_MOST, bound).matches(row.mana_value):
             return False
     return any(object_matches_query(row, query) for query in queries)
 
@@ -130,6 +162,14 @@ def hand_entry_query_capabilities(value):
     if isinstance(value,Mapping) and value.get('kind')==PERMANENT_SUBTYPE_HAND_KIND:
         decode_permanent_subtype_hand_query(value)
         return (PERMANENT_SUBTYPE_HAND_CAPABILITY,)
+    if isinstance(value, Mapping) and value.get("kind") == LAND_COUNT_PERMANENT_HAND_KIND:
+        _land_count_permanent_hand_query(value, resolved=False)
+        from .mana_value_filter import MANA_VALUE_FILTER_CAPABILITY
+        from .object_predicate import object_query_capabilities
+        from .player_maximum_model import LAND_COUNT_METRIC
+
+        return (LAND_COUNT_PERMANENT_HAND_CAPABILITY, MANA_VALUE_FILTER_CAPABILITY,
+                *object_query_capabilities(LAND_COUNT_METRIC.predicate()))
     if isinstance(value, Mapping) and value.get("kind") == DAMAGE_PERMANENT_HAND_KIND:
         _damage_bounded_hand_query(value, resolved=False)
         from .rules.controlled_subtype_damage_batch import COMBAT_CAPABILITY

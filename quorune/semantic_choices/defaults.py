@@ -13,10 +13,15 @@ from .control_recipient import ControlRecipientChoiceHandler
 from .target_land_type import TargetLandTypeChoiceHandler
 from .chosen_counter_removal import ChosenCounterRemovalHandler
 from .chosen_counter_placement import ChosenCounterPlacementHandler
+from .controlled_attachment_batch import ControlledAttachmentSetChoiceHandler
+from .vehicle_dwarf_equipment import DwarfEquipmentChoiceHandler
+from .paid_vehicle_equipment_search import PaidVehicleEquipmentSearchHandler
+from .creature_stat_counter_set import OtherCreatureStatCounterSetHandler
 from .captured_draw_keyword_grant import CapturedCounterKeywordGrantHandler, CapturedDrawKeywordGrantHandler
 from .mutate import MutateMergeChoiceHandler
 from .created_token_counters import CREATED_TOKEN_ATTACHMENT_HANDLERS, CREATED_TOKEN_COUNTER_HANDLERS
 from .created_entry_aura_attachment import CREATED_ENTRY_AURA_ATTACHMENT_HANDLERS
+from .equipment_unattach_protection import EquipmentUnattachProtectionHandler
 from .incubate import INCUBATE_HANDLERS
 from .investigate import SequentialInvestigateHandler
 from .endure import SourceEndureChoiceHandler
@@ -52,6 +57,7 @@ from .hand_entry_collections import PrivateHandCollectionHandler
 from .cast_x_search_choice import CastXZoneSearchChoiceHandler
 from .named_zone_search import NamedZoneSearchChoiceHandler
 from .target_library_inspection import TargetLibraryInspectionHandler
+from .target_library_order import TargetLibraryOrderHandler
 from .shared_type_library import SharedTypeLibraryHandler
 from .library_and_hand import LIBRARY_AND_HAND_CHOICE_HANDLERS
 from .ordering import ORDERING_CHOICE_HANDLERS
@@ -99,6 +105,8 @@ from .fixed_counter_movement import FixedCounterMovementHandler
 from .departure_counter_transfer import DepartureCounterTransferHandler
 from .controlled_arrival_proliferate import ControlledArrivalProliferateHandler
 from .source_counter_distribution import SourceCounterDistributionHandler
+from .player_counter_allocation import PlayerCounterAllocationHandler
+from .voyage_exile import VoyageExileChoiceHandler
 from .graft import GraftCounterMovementHandler
 from .amass import AMASS_CHOICE_HANDLERS
 from .apnap_commit import APNAP_COMMIT_CHOICE_HANDLERS
@@ -110,16 +118,18 @@ from .fixed_attacking_tokens import FixedAttackingTokenDestinationHandler
 from .targeted_attack_die_copy import TargetedAttackDieCopyHandler
 from .hand_inspection import HAND_INSPECTION_CHOICE_HANDLERS
 from .connive import FixedConniveChoiceHandler
+from .recruit import FixedRecruitChoiceHandler
 from .exploit import ExploitChoiceHandler
 from .soulbond import SoulbondPairChoiceHandler
 from .ring import RingTemptationChoiceHandler
 from .champion import ChampionExileChoiceHandler, ChampionReturnChoiceHandler
 from .cipher import CipherEncodingChoiceHandler
 from .discard_results import DiscardResultDrawHandler
+from .optional_whole_hand_redraw import OptionalWholeHandRedrawHandler
 from .hand_library_redraw import HandLibraryRedrawHandler
 from .fixed_hand_putback import FixedHandPutbackHandler
 from .linked_exile_copy import LINKED_COPY_HANDLERS
-from .linked_hand_mana import LinkedHandImprintChoice, LinkedInstantImprintChoice
+from .linked_hand_mana import LinkedHandImprintChoice, LinkedInstantImprintChoice, LinkedNonlandImprintChoice
 from .colored_hand_reveals import ColoredHandRevealChoiceHandler
 from .graveyard_return import GraveyardReturnChoiceHandler
 from .targeted_graveyard_exile import TargetedGraveyardExileChoiceHandler
@@ -171,10 +181,12 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             TemporaryCopySubjectChoiceHandler(),
             TemporaryOccurrenceCopyChoiceHandler(),
             DiscardResultDrawHandler(),
+            OptionalWholeHandRedrawHandler(),
             HandLibraryRedrawHandler(),
             FixedHandPutbackHandler(),
             LinkedHandImprintChoice(),
             LinkedInstantImprintChoice(),
+            LinkedNonlandImprintChoice(),
             ColoredHandRevealChoiceHandler(),
             GraveyardReturnChoiceHandler(),
             TargetedGraveyardExileChoiceHandler(),
@@ -182,6 +194,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *CREATED_TOKEN_COUNTER_HANDLERS,
             *CREATED_TOKEN_ATTACHMENT_HANDLERS,
             *CREATED_ENTRY_AURA_ATTACHMENT_HANDLERS,
+            EquipmentUnattachProtectionHandler(),
             *INCUBATE_HANDLERS,
             SequentialInvestigateHandler(),
             SourceEndureChoiceHandler(),
@@ -222,6 +235,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             NamedZoneSearchChoiceHandler(),
             CastXZoneSearchChoiceHandler(),
             TargetLibraryInspectionHandler(),
+            TargetLibraryOrderHandler(),
             SharedTypeLibraryHandler(),
             *LIBRARY_AND_HAND_CHOICE_HANDLERS,
             *ORDERING_CHOICE_HANDLERS,
@@ -237,6 +251,10 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             TargetLandTypeChoiceHandler(),
             ChosenCounterRemovalHandler(),
             ChosenCounterPlacementHandler(),
+            ControlledAttachmentSetChoiceHandler(),
+            DwarfEquipmentChoiceHandler(),
+            PaidVehicleEquipmentSearchHandler(),
+            OtherCreatureStatCounterSetHandler(),
             CapturedDrawKeywordGrantHandler(),
             CapturedCounterKeywordGrantHandler(),
             *SCRY_CHOICE_HANDLERS,
@@ -272,6 +290,8 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             DepartureCounterTransferHandler(),
             ControlledArrivalProliferateHandler(),
             SourceCounterDistributionHandler(),
+            PlayerCounterAllocationHandler(),
+            VoyageExileChoiceHandler(),
             *AMASS_CHOICE_HANDLERS,
             KeepPermanentsByTypeHandler(),
             *APNAP_COMMIT_CHOICE_HANDLERS,
@@ -280,7 +300,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             MiracleCastChoiceHandler(),
             *ATTACKING_TOKEN_CHOICE_HANDLERS,
             *HAND_INSPECTION_CHOICE_HANDLERS,
-            FixedConniveChoiceHandler(),
+            FixedConniveChoiceHandler(), FixedRecruitChoiceHandler(),
             ExploitChoiceHandler(),
             SoulbondPairChoiceHandler(),
             RingTemptationChoiceHandler(),

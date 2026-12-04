@@ -1,57 +1,6 @@
 {
   "cards": [
-    {
-      "cmc": 10.0,
-      "color_identity": [
-        "R",
-        "U"
-      ],
-      "colors": [
-        "R",
-        "U"
-      ],
-      "defense": null,
-      "keywords": [
-        "Flying",
-        "Prowess"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "restricted",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{8}{U}{R}",
-      "name": "Eris, Roar of the Storm",
-      "oracle_id": "918991a6-7321-419d-8f3d-150fe32d02d2",
-      "oracle_text": "This spell costs {2} less to cast for each different mana value among instant and sorcery cards in your graveyard.\nFlying, prowess\nWhenever you cast your second spell each turn, create a 4/4 red Dragon Elemental creature token with flying and prowess.",
-      "power": "4",
-      "produced_mana": [],
-      "released_at": "2024-04-19",
-      "toughness": "4",
-      "type_line": "Legendary Creature — Elemental Warlock"
-    },
+    {"fixture_card": "Eris, Roar of the Storm"},
     {
       "cmc": 3.0,
       "color_identity": [
@@ -101,54 +50,7 @@
       "toughness": null,
       "type_line": "Sorcery"
     },
-    {
-      "cmc": 4.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [
-        "R"
-      ],
-      "defense": null,
-      "faces": [],
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{3}{R}",
-      "name": "Hill Giant",
-      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
-      "oracle_text": "",
-      "power": "3",
-      "produced_mana": [],
-      "released_at": "2007-07-13",
-      "toughness": "3",
-      "type_line": "Creature — Giant"
-    },
+    {"fixture_card": "Hill Giant"},
     {
       "cmc": 3.0,
       "color_identity": [
@@ -269,63 +171,7 @@
       "toughness": null,
       "type_line": "Sorcery // Sorcery"
     },
-    {
-      "cmc": 4.0,
-      "color_identity": [
-        "G",
-        "W"
-      ],
-      "colors": [
-        "G",
-        "W"
-      ],
-      "defense": null,
-      "keywords": [
-        "Vigilance"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{G}{W}",
-      "name": "Selvala, Eager Trailblazer",
-      "oracle_id": "95b20721-1af9-4f3f-a39b-7cd1d4ce0b20",
-      "oracle_text": "Vigilance\nWhenever you cast a creature spell, create a 1/1 red Mercenary creature token with \"{T}: Target creature you control gets +1/+0 until end of turn. Activate only as a sorcery.\"\n{T}: Choose a color. Add one mana of that color for each different power among creatures you control.",
-      "power": "4",
-      "produced_mana": [
-        "B",
-        "G",
-        "R",
-        "U",
-        "W"
-      ],
-      "released_at": "2024-04-19",
-      "toughness": "5",
-      "type_line": "Legendary Creature — Elf Scout"
-    },
+    {"fixture_card": "Selvala, Eager Trailblazer"},
     {
       "cmc": 6.0,
       "color_identity": [

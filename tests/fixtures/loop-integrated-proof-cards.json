@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Original synthetic witnesses for composed native loop validation",
+  "cards": [
+    {
+      "name": "Synthetic Turn-Thread Broker",
+      "oracle_id": "b797f2ac-e13a-42d4-b637-6be9c5e69ef8",
+      "cmc": 1,
+      "mana_cost": "{U}",
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "power": "1",
+      "toughness": "3",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "When this artifact enters, return target instant or sorcery card from your graveyard to your hand.",
+      "layout": "normal",
+      "legalities": {
+        "commander": "legal"
+      },
+      "keywords": [],
+      "released_at": "2000-01-01"
+    },
+    {
+      "name": "Synthetic Green Counter Standard",
+      "oracle_id": "046609db-90b7-4c2d-b361-6002765cf865",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever another green creature you control enters, put a +1/+1 counter on target creature.",
+      "layout": "normal",
+      "legalities": {
+        "commander": "legal"
+      },
+      "keywords": [],
+      "released_at": "2000-01-01"
+    }
+  ],
+  "rulings": []
+}

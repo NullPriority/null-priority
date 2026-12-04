@@ -445,6 +445,7 @@ def complete_aura_entry_choice(
         )
     effect = thaw_value(restored.effect)
     from ..rules.death_battlefield_return import is_death_battlefield_return
+    from ..rules.attached_death_reattachment import FIELD as ATTACHED_DEATH_FIELD
     from ..rules.sacrifice_battlefield_return import uses_sacrifice_return
     from ..rules.granted_death_role_return import is_granted_death_role_return, is_granted_self_death_return
     from ..rules.enchanted_departure_return import is_enchanted_departure_return
@@ -464,13 +465,14 @@ def complete_aura_entry_choice(
             or uses_sacrifice_return(effect)
             or is_granted_death_role_return(effect) or is_granted_self_death_return(effect)
             or is_enchanted_departure_return(effect)
+            or (ATTACHED_DEATH_FIELD in effect and effect.get("stage") == "creature")
             or is_opposing_death_delayed_return(effect)
             or is_revival_return(effect)
             or is_accepted_source_bound_creature_return(effect)
             or (effect.get("op") == RESOLVE_OBJECT_ACTION and (
                 is_artifact_graveyard_return(effect) or uses_controlled_death_delayed_return(effect)))
             or (effect.get("op") == LINKED_EXILE_RETURN_OPERATION and effect.get("phase") == "return"
-            and effect.get("spec", {}).get("timing") == LINKED_ABILITY_TIMING)
+            and effect.get("spec", {}).get("timing") in {"immediate", LINKED_ABILITY_TIMING})
             or (effect.get("op") == "move_public_zone_set"
                 and isinstance(effect.get("set"), Mapping)
                 and effect["set"].get("schema_version") in PUBLIC_AURA_ENTRY_VERSIONS

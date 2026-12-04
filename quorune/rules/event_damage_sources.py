@@ -31,10 +31,60 @@ COMMANDER_COMBAT_DAMAGE_RESULT = "commander-combat-damage-other-opponents-v1"
 COMMANDER_COMBAT_DAMAGE_BINDING = "fixed-counter-" + COMMANDER_COMBAT_DAMAGE_RESULT
 _COMMANDER_COMBAT_DAMAGE_TEMPLATE = "fixed-typed-effect-" + COMMANDER_COMBAT_DAMAGE_RESULT
 COMMANDER_COMBAT_DAMAGE_CAPABILITY = "damage.result.commander_combat_other_opponents"
+ATTACHED_COMBAT_DAMAGE_RESULT = "enchanted-creature-combat-damage-other-opponents-v1"
+ATTACHED_COMBAT_DAMAGE_BINDING = "fixed-counter-" + ATTACHED_COMBAT_DAMAGE_RESULT
+_ATTACHED_COMBAT_DAMAGE_TEMPLATE = "fixed-typed-effect-" + ATTACHED_COMBAT_DAMAGE_RESULT
+ATTACHED_COMBAT_DAMAGE_CAPABILITY = "damage.result.enchanted_creature_combat_other_opponents"
+_ATTACHED_COMBAT_DEALER = "enchanted_combat_dealer"
+_ATTACHMENT_REFERENCE_CAPABILITY = "attachment.reference.current_or_lki"
 COMMANDER_DAMAGE_EXCLUSION = "exclude_original_damaged_player"
 BOUND_COMMANDER_DAMAGE_EXCLUSION = "_original_damaged_player"
 _OTHER_DAMAGEABLE = "damageable_other_than_source"
 _OPERATIONS = frozenset({'damage', 'damage_each_opponent', 'damage_fixed_set'})
+GOADED_ATTACK_DAMAGE_CAPABILITY = "damage.result.goaded_declared_attacker_to_controller"
+GOADED_ATTACK_FIELD = "declared_attacker_is_goaded"
+GOADED_ATTACK_VARIANT = "public_attack_goaded_creature"
+GOADED_ATTACK_SCOPE = "goaded_attack_event_damage"
+_GOAD_CONTROLLER = {"kind": "event_dealer_controller", "schema_version": 1}
+
+
+def goaded_attack_condition():
+    return {"field": GOADED_ATTACK_FIELD, "op": "eq", "value": True}
+
+
+def declared_attacker_is_goaded(host, condition, context):
+    from ..semantic_runtime.combat_metadata import active_goading_players
+
+    if condition != goaded_attack_condition() or condition.get("value") is not True:
+        raise ValueError("The goad query requires a declared attacker")
+    identity = event_object_identity("creature.attacks", context)
+    card = host.state.cards.get(identity["logical_object_id"].rpartition("@")[0])
+    if (card is None or card.ref != identity["reference"] or card.logical_object_id != identity["logical_object_id"]
+            or card.zone != "battlefield" or card.phased_out):
+        return False
+    return bool(active_goading_players(host, card))
+
+
+def goaded_attack_damage_effect():
+    return {"op": "damage", "source": EventDamageSourceReference("creature.attacks").to_dict(),
+            "target": dict(_GOAD_CONTROLLER), "amount": 1}
+
+
+def _goaded_damage_capabilities(effect, target_schema):
+    target = effect.get("target")
+    if (target_schema is not None or not isinstance(target, Mapping)
+            or type(target.get("schema_version")) is not int or type(effect.get("amount")) is not int
+            or thaw_value(effect) != goaded_attack_damage_effect()):
+        return ()
+    from .damage_capability_shapes import fixed_damage_node_capabilities
+
+    projected = {**effect, "source": "$source", "target": "$controller"}
+    normal = fixed_damage_node_capabilities(
+        effects=(projected,), target_schema=None, mechanic_ids=("cr-120-damage",),
+    )
+    return (*normal, EVENT_DAMAGE_SOURCE_CAPABILITY, GOADED_ATTACK_DAMAGE_CAPABILITY,
+            "combat.goad.fixed_instruction", "trigger.event.normalized_public_action",
+            "trigger.placement.apnap") if normal else ()
 
 
 def commander_combat_damage_condition():
@@ -42,6 +92,17 @@ def commander_combat_damage_condition():
         {"field": "source_controller", "op": "eq", "value": "$source.controller"},
         {"field": "source_is_commander", "op": "eq", "value": True},
         {"field": "source_zone", "op": "eq", "value": "battlefield"},
+        {"field": "combat", "op": "eq", "value": True},
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "target", "op": "ne", "value": "$source.controller"},
+    ]}
+
+
+def attached_combat_damage_condition():
+    return {"all": [
+        {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
+        {"field": "source_zone", "op": "eq", "value": "battlefield"},
+        {"field": "source_types", "op": "contains_any", "value": ["creature"]},
         {"field": "combat", "op": "eq", "value": True},
         {"field": "target_kind", "op": "eq", "value": "player"},
         {"field": "target", "op": "ne", "value": "$source.controller"},
@@ -57,9 +118,12 @@ def commander_combat_damage_effect():
     }
 
 
-def _commander_combat_damage_capabilities(effect, target_schema, mechanic_ids):
-    if (target_schema is not None or effect.get(COMMANDER_DAMAGE_EXCLUSION) is not True
-            or thaw_value(effect) != commander_combat_damage_effect()):
+def attached_combat_damage_effect():
+    return {**commander_combat_damage_effect(), _ATTACHED_COMBAT_DEALER: True}
+
+
+def _dealt_combat_damage_capabilities(target_schema, mechanic_ids):
+    if target_schema is not None:
         return ()
     from .damage_capability_shapes import fixed_damage_node_capabilities
 
@@ -67,8 +131,28 @@ def _commander_combat_damage_capabilities(effect, target_schema, mechanic_ids):
         effects=({"op": "damage_each_opponent", "source": "$source", "amount": 1},),
         target_schema=None, mechanic_ids=mechanic_ids,
     )
-    return (*base, EVENT_DAMAGE_SOURCE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY,
-            COMMANDER_COMBAT_DAMAGE_CAPABILITY) if base else ()
+    return (*base, EVENT_DAMAGE_SOURCE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY) if base else ()
+
+
+def _commander_combat_damage_capabilities(effect, target_schema, mechanic_ids):
+    if (effect.get(COMMANDER_DAMAGE_EXCLUSION) is not True
+            or thaw_value(effect) != commander_combat_damage_effect()):
+        return ()
+    base = _dealt_combat_damage_capabilities(target_schema, mechanic_ids)
+    return (*base, COMMANDER_COMBAT_DAMAGE_CAPABILITY) if base else ()
+
+
+def _attached_combat_damage_capabilities(effect, target_schema, mechanic_ids):
+    if (effect.get(_ATTACHED_COMBAT_DEALER) is not True
+            or effect.get(COMMANDER_DAMAGE_EXCLUSION) is not True
+            or thaw_value(effect) != attached_combat_damage_effect()):
+        return ()
+    base = _dealt_combat_damage_capabilities(target_schema, mechanic_ids)
+    return (*base, _ATTACHMENT_REFERENCE_CAPABILITY, ATTACHED_COMBAT_DAMAGE_CAPABILITY) if base else ()
+
+
+def _other_opponents_combat_damage_effect(enchanted):
+    return attached_combat_damage_effect() if enchanted else commander_combat_damage_effect()
 
 
 def paired_receiving_damage_condition():
@@ -217,7 +301,11 @@ def event_damage_source_node_capabilities(*, effects, target_schema, mechanic_id
     try:
         reference = EventDamageSourceReference.from_dict(effect['source'])
         if reference.event == "damage.dealt":
-            return _commander_combat_damage_capabilities(effect, target_schema, mechanic_ids)
+            capabilities = (_attached_combat_damage_capabilities if _ATTACHED_COMBAT_DEALER in effect
+                            else _commander_combat_damage_capabilities)
+            return capabilities(effect, target_schema, mechanic_ids)
+        if effect.get("target") == _GOAD_CONTROLLER:
+            return _goaded_damage_capabilities(effect, target_schema)
         if effect.get('op') not in _OPERATIONS:
             return ()
         prohibit_life = has_dealt_damage_life_gain_prohibition(effect)
@@ -289,24 +377,45 @@ def event_damage_source_runtime_dependencies(program):
     from .qualified_entry_effects import entry_subtype_damage_program_dependencies
 
     leaves = tuple(event_damage_leaves(program.effects))
+    if (GOADED_ATTACK_DAMAGE_CAPABILITY in program.capability_dependencies
+            or any(leaf.get("target") == _GOAD_CONTROLLER for leaf in leaves)
+            or thaw_value(program.event_condition) == goaded_attack_condition()):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+                or thaw_value(program.event_condition) != goaded_attack_condition()
+                or program.event_condition.get("value") is not True
+                or len(program.effects) != 1 or program.cost_schema is not None or program.handlers
+                or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+            raise ValueError("Goaded damage needs its original declared attacker and controller")
+        required = _goaded_damage_capabilities(program.effects[0], program.target_schema)
+        if not required:
+            raise ValueError("Goaded damage requires its original fixed result")
+        return required
     raw_template = str(getattr(program, "provenance", {}).get("template_id", ""))
     templates = raw_template.split("+")
-    if (_COMMANDER_COMBAT_DAMAGE_TEMPLATE in templates
+    enchanted = (_ATTACHED_COMBAT_DAMAGE_TEMPLATE in templates
+                 or contains_nested_key(program.effects, _ATTACHED_COMBAT_DEALER)
+                 or ATTACHED_COMBAT_DAMAGE_CAPABILITY in program.capability_dependencies)
+    if (enchanted or _COMMANDER_COMBAT_DAMAGE_TEMPLATE in templates
             or contains_nested_key(program.effects, COMMANDER_DAMAGE_EXCLUSION)
             or contains_nested_key(program.effects, BOUND_COMMANDER_DAMAGE_EXCLUSION)
             or any(leaf["source"]["event"] == "damage.dealt" for leaf in leaves)):
         from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 
-        if (thaw_value(program.effects) != [commander_combat_damage_effect()]
+        condition = attached_combat_damage_condition() if enchanted else commander_combat_damage_condition()
+        if (thaw_value(program.effects) != [_other_opponents_combat_damage_effect(enchanted)]
                 or (program.event, program.active_zone) != ("damage.dealt", "battlefield")
-                or thaw_value(program.event_condition) != commander_combat_damage_condition()
+                or thaw_value(program.event_condition) != condition
                 or program.target_schema is not None or program.cost_schema is not None
                 or program.handlers or program.trigger_limit is not None
                 or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-            raise ValueError("Commander damage requires the original dealer, damaged player and committed amount")
-        required = _commander_combat_damage_capabilities(leaves[0], None, ("cr-120-damage",))
+            raise ValueError("Other-opponent damage requires the original dealer, damaged player and committed amount")
+        required = event_damage_source_node_capabilities(
+            effects=leaves, target_schema=None, mechanic_ids=("cr-120-damage",),
+        )
         if not required:
-            raise ValueError("Commander damage requires its closed damage instruction")
+            raise ValueError("Other-opponent damage requires its closed damage instruction")
         return required
     prohibit_life = _TARGETED_RECEIVING_LIFE_PROHIBITION_TEMPLATE in templates
     if not prohibit_life and contains_nested_key(program.effects, DEALT_DAMAGE_LIFE_GAIN_PROHIBITION_FIELD):
@@ -353,14 +462,18 @@ def event_damage_source_runtime_dependencies(program):
     return (*required, *entry_subtype_damage_program_dependencies(program, leaves))
 
 
-def is_closed_commander_combat_damage_program(program):
-    if str(program.provenance.get("template_id", "")) != _COMMANDER_COMBAT_DAMAGE_TEMPLATE:
+def is_closed_combat_damage_other_opponents_program(program):
+    capability = {
+        _COMMANDER_COMBAT_DAMAGE_TEMPLATE: COMMANDER_COMBAT_DAMAGE_CAPABILITY,
+        _ATTACHED_COMBAT_DAMAGE_TEMPLATE: ATTACHED_COMBAT_DAMAGE_CAPABILITY,
+    }.get(str(program.provenance.get("template_id", "")))
+    if capability is None:
         return False
     try:
         required = set(event_damage_source_runtime_dependencies(program))
     except (TypeError, ValueError):
         return False
-    return COMMANDER_COMBAT_DAMAGE_CAPABILITY in required and required.issubset(program.capability_dependencies)
+    return capability in required and required.issubset(program.capability_dependencies)
 
 
 def _information(context, reference):
@@ -392,11 +505,16 @@ def event_damage_source_context(host, program, event, context):
         return {}
     event_damage_source_runtime_dependencies(program)
     reference = EventDamageSourceReference.from_dict(leaves[0]['source'])
-    info = event_damage_source_information(host, reference, event, context)
-    return {EVENT_DAMAGE_SOURCE_CONTEXT: info.to_dict()}
+    info = event_damage_source_information(
+        host, reference, event, context, enchanted=leaves[0].get(_ATTACHED_COMBAT_DEALER) is True,
+    )
+    retained = {EVENT_DAMAGE_SOURCE_CONTEXT: info.to_dict()}
+    if GOADED_ATTACK_DAMAGE_CAPABILITY in program.capability_dependencies:
+        retained[GOADED_ATTACK_SCOPE] = True
+    return retained
 
 
-def event_damage_source_information(host, reference, event, context):
+def event_damage_source_information(host, reference, event, context, *, enchanted=False):
     """Seal the already authorized occurrence's exact live battlefield source."""
     if event != reference.event:
         raise ValueError('Event damage source was queued by another event')
@@ -409,10 +527,11 @@ def event_damage_source_information(host, reference, event, context):
     from .stack_damage_sources import _public_source_snapshot
     if event == "damage.dealt":
         player = context.get("player")
+        dealer_matches = ("creature" in (context.get("source_types") or ()) if enchanted
+                          else context.get("source_is_commander") is True)
         if (context.get("target_kind") != "player" or player not in host.active_seats
-                or context.get("target") != player or context.get("combat") is not True
-                or context.get("source_is_commander") is not True):
-            raise ValueError("Event damage dealer requires committed commander combat damage to a player")
+                or context.get("target") != player or context.get("combat") is not True or not dealer_matches):
+            raise ValueError("Event damage dealer requires its committed combat damage to a player")
         return EventDamageSourceInformation(event, _public_source_snapshot(host, card),
             event_id=context.get("event_id"), dealt_amount=context.get("amount"), damaged_player=player)
     received = event in {'damage.received', 'combat.damage.received'}
@@ -432,9 +551,14 @@ def bind_event_damage_source(host, effect, item):
         from .stack_damage_sources import _public_source_snapshot
         snapshot = _public_source_snapshot(host, card)
     bound = {'source': snapshot.ref, 'source_snapshot': snapshot.to_dict()}
+    if effect.get("target") == _GOAD_CONTROLLER:
+        if item.context.get(GOADED_ATTACK_SCOPE) is not True or thaw_value(effect) != goaded_attack_damage_effect():
+            raise ValueError("The controller damage requires its original goaded attack result")
+        bound["target"] = snapshot.controller
     if reference.event == "damage.dealt":
+        enchanted = effect.get(_ATTACHED_COMBAT_DEALER) is True
         if (effect.get(COMMANDER_DAMAGE_EXCLUSION) is not True
-                or thaw_value(effect) != commander_combat_damage_effect()):
+                or thaw_value(effect) != _other_opponents_combat_damage_effect(enchanted)):
             raise ValueError("Original opponent exclusion requires the exact damage result")
         bound.update(amount=info.dealt_amount, **{BOUND_COMMANDER_DAMAGE_EXCLUSION: info.damaged_player})
     return bound
@@ -448,7 +572,8 @@ def event_damage_departure_updates(host, frames, departing, *, phase_out=False):
         if EVENT_DAMAGE_SOURCE_CONTEXT not in context:
             continue
         raw = context[EVENT_DAMAGE_SOURCE_CONTEXT]
-        if phase_out and (not isinstance(raw, Mapping) or raw.get("event") != "damage.dealt"):
+        if (phase_out and (not isinstance(raw, Mapping) or raw.get("event") != "damage.dealt")
+                and context.get(GOADED_ATTACK_SCOPE) is not True):
             continue
         info = EventDamageSourceInformation.from_dict(raw)
         _information(context, EventDamageSourceReference(info.event))

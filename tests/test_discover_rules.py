@@ -2993,6 +2993,47 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(game.act("pilot:" + seat, command).ok)
         self.assertEqual((before, count), (authoritative_state_hash(game.state), len(game.commands)))
 
+    def test_etali_projected_cast_form_submits_selected_spell_and_targets(self):
+        import json
+
+        from quorune.protocol import PROTOCOL_VERSION
+        from quorune.record import authoritative_state_hash
+        from quorune.service import CommandEnvelope, GameService
+        from server.codex_seat_runner import _read_decision, _validate_response
+
+        game = self.session(577_020_003)
+        windows = self.libraries(game, {
+            "A": ("Lightning Bolt",), "B": ("Grizzly Bears",), "C": ("Sol Ring",),
+        })
+        bolt, = windows["A"]
+        self.return_front(game)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        service = GameService(game)
+        decision = _read_decision(service.observe("pilot:A", full=True), "A")
+        offered = next(row for row in self.options(game) if row["card"] == bolt.ref)
+
+        def submit(command_id, option, principal="pilot:A"):
+            action, choices = _validate_response({
+                "action_index": 0, "choices_json": json.dumps({
+                    "choice": "cast", "cost_option": offered["id"], "targets": ["B"],
+                }),
+            }, decision)
+            return service.command(CommandEnvelope(
+                PROTOCOL_VERSION, game.state.game_id, command_id, decision.decision_id,
+                action, decision.capability, decision.revision, {**choices, "cost_option": option},
+            ), principal=principal)
+
+        before = authoritative_state_hash(game.state)
+        self.assertEqual("unauthorized_capability", submit("wrong-seat", offered["id"], "pilot:B").code)
+        self.assertEqual("action_rejected", submit("invalid-price", "stale-price").code)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        receipt = submit("projected-etali-cast", offered["id"])
+        self.assertTrue(receipt.state_changed, receipt.summary)
+        spell, = [item for item in game.state.stack if item.card_object_id == bolt.object_id]
+        self.assertEqual(["B"], spell.targets)
+        self.assertEqual(offered["id"], game.commands[-1]["payload"]["cast"]["cost_option"])
+        self.replay(game, load=True)
+
     def test_etali_casts_three_linked_spells_in_order_and_leaves_uncast_cards(self):
         import json
 

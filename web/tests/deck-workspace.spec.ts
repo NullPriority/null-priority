@@ -6,7 +6,7 @@ for (const [provider, deckId, source] of [
   ["archidekt", "9011001", "https://archidekt.com/decks/9011001/"],
   ["tappedout", "quorune-workspace-9011001", "https://tappedout.net/mtg-decks/quorune-workspace-9011001/"],
 ]) {
-  test(`@browser-lifecycle adding a ${provider} link to a new draft keeps source and printings`, async ({ page }) => {
+  test(`@browser-lifecycle a ${provider} link shows the imported list before rules coverage and preserves its source`, async ({ page }) => {
     const runtime = process.env.MTG_E2E_RUNTIME_RESOLVED;
     if (!runtime) throw new Error("The browser test runtime directory is missing.");
     const cache = path.join(runtime, "deck-cache");
@@ -30,20 +30,26 @@ for (const [provider, deckId, source] of [
     await page.goto("/");
     await page.getByTestId("display-name").fill("Public deck importer");
     await page.getByTestId("create-guest").click();
-    await page.getByRole("button", { name: "New deck", exact: true }).click();
+    await page.getByRole("link", { name: "Decks", exact: true }).click();
     const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
     const name = `${provider} draft`;
     await workspace.getByLabel("Deck name", { exact: true }).fill(name);
-    await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-    await workspace.getByRole("button", { name: "Public deck link", exact: true }).click();
+    await expect(workspace.getByRole("button", { name: "Public deck link", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const releaseCoverage = Promise.withResolvers<void>();
+    await page.route("**/api/v1/me/deck-editor/check?coverage=true", async (route) => {
+      await releaseCoverage.promise;
+      await route.fulfill({ json: { issues: [], legality_issues: [], preflight: null } });
+    });
     await workspace.getByLabel("Moxfield, Archidekt, or TappedOut link").fill(source);
-    await workspace.getByRole("button", { name: "Review import", exact: true }).click();
-    const review = workspace.getByRole("region", { name: "Import review" });
-    await expect(review.getByText("100 cards to import", { exact: true })).toBeVisible();
-    await expect(review.getByText(/60 × Mountain/)).toContainText("Mainboard");
-    await expect(review.getByText(/39 × Mountain/)).toContainText("Mainboard");
-    await expect(review.getByText(`1 × ${commander}`, { exact: false })).toContainText("Commander");
-    await review.getByRole("button", { name: "Add to current draft", exact: true }).click();
+    await workspace.getByRole("button", { name: "Import deck", exact: true }).click();
+    try {
+      await expect(workspace.getByRole("region", { name: "Visual deck editor" })).toBeVisible();
+      await expect(workspace.getByRole("button", { name: /Mountain.*Mainboard/ })).toHaveCount(2);
+      await expect(workspace.getByText("Checking Commander legality and rules coverage…")).toBeVisible();
+    } finally {
+      releaseCoverage.resolve();
+    }
+    await expect(workspace.getByText("Commander legality passed.")).toBeVisible();
     await expect(workspace.getByText("100 / 100", { exact: true })).toBeVisible();
 
     const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/decks/draft")
@@ -53,11 +59,17 @@ for (const [provider, deckId, source] of [
     expect(response.ok(), await response.text()).toBe(true);
     const { deck } = await response.json();
     await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
-    await workspace.getByRole("button", { name: "Back to deck library", exact: true }).click();
-    const opened = page.waitForResponse((reply) => reply.url().endsWith(`/api/v1/me/decks/${deck.id}`)
-      && reply.request().method() === "GET");
-    await page.getByRole("button", { name: `Edit ${name}`, exact: true }).click();
-    const reopened = (await (await opened).json()).deck;
+    await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
+    const savedLink = page.getByRole("link", { name: new RegExp(name) })
+      .and(page.locator(`a[href="#/decks/owned/${deck.id}"]`));
+    await savedLink.click();
+    await expect(page).toHaveURL(new RegExp("/decks/owned/" + deck.id + "$"));
+    const reopened = await page.evaluate(async (id) => {
+      const reply = await fetch("/api/v1/me/decks/" + id + "?workspace=true", {
+        headers: { "X-Commander-Tab": sessionStorage.getItem("commander-browser-tab") ?? "" },
+      });
+      return (await reply.json()).deck;
+    }, deck.id);
     expect(reopened).toMatchObject({ name, source, metadata: { import_provider: provider }, entries, commanders: [commander] });
     await expect(workspace.getByText("100 / 100", { exact: true })).toBeVisible();
     await expect(workspace.getByRole("button", { name: /Mountain.*Mainboard/ })).toHaveCount(2);
@@ -76,10 +88,12 @@ test("@browser-lifecycle saves, reopens and submits the exact library workspace 
     if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/rooms") roomRequests++;
     if (request.method() === "PUT" && new URL(request.url()).pathname.endsWith("/deck")) deckSubmissions++;
   });
-  const library = page.getByRole("region", { name: "Saved decks", exact: true });
-  await library.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const library = page.getByRole("complementary", { name: "Your decks", exact: true });
+  await library.getByRole("link", { name: "New deck", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill("Library-built goblins");
+  await workspace.getByRole("button", { name: "Build from scratch", exact: true }).click();
   await workspace.getByLabel("Add to section").selectOption("commander");
   const search = workspace.getByRole("searchbox", { name: "Find a card" });
   await search.fill("Tin Street Kingpin");
@@ -103,8 +117,8 @@ test("@browser-lifecycle saves, reopens and submits the exact library workspace 
   await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
   expect(roomRequests).toBe(0);
 
-  await workspace.getByRole("button", { name: "Back to deck library", exact: true }).click();
-  await library.getByRole("button", { name: "Edit Library-built goblins", exact: true }).click();
+  await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
+  await library.getByRole("link", { name: /Library-built goblins/ }).click();
   await expect(workspace.getByText("100 / 100", { exact: true })).toBeVisible();
   await workspace.getByRole("button", { name: /Mountain.*Mainboard/ }).click();
   await expect(workspace.getByLabel("Tags", { exact: true })).toHaveValue("Mana base");
@@ -162,17 +176,23 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await page.goto("/");
   await page.getByTestId("display-name").fill("Deck rules reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill(
     "Commander:\n1 Krenko, Tin Street Kingpin #Lead\nMainboard:\n60 Mountain (m21) 269\n39 Mountain (dmu) 272\nMaybeboard:\n1 Mountain",
   );
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   const editor = workspace.getByRole("region", { name: "Visual deck editor", exact: true });
-  await editor.getByLabel("Show board").selectOption("commander");
-  await editor.getByLabel("Filter by tag").selectOption({ label: "Lead" });
+  const sections = editor.getByRole("list", { name: "Visible deck sections" });
+  const mainboard = sections.getByRole("button", { name: "Mainboard 99", exact: true });
+  await mainboard.click();
+  const lead = editor.getByRole("checkbox", { name: "Lead", exact: true });
+  await editor.locator("summary", { hasText: "Filter by tags" }).click();
+  await lead.check();
+  await editor.locator("summary", { hasText: "Filter by tags" }).click();
   await editor.getByLabel("Filter cards, types, and tags").fill("Krenko");
   await expect(editor.getByRole("button", { name: /Mountain.*Mainboard/ })).toHaveCount(0);
   await workspace.getByRole("button", { name: "Check deck", exact: true }).click();
@@ -188,8 +208,12 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await expect(selected.getByText("M21 #269", { exact: true })).toBeVisible();
   await expect(editor.locator('[data-deck-entry="1"]')).toBeFocused();
   await expect(editor.getByLabel("Filter cards, types, and tags")).toHaveValue("");
-  await expect(editor.getByLabel("Show board")).toHaveValue("all");
-  await expect(editor.getByLabel("Filter by tag")).toHaveValue("");
+  await expect(mainboard).toHaveAttribute("aria-pressed", "true");
+  await expect(sections.getByRole("button", { name: "Maybeboard 1", exact: true })).toHaveAttribute("aria-pressed", "false");
+  const tagFilter = editor.locator("summary", { hasText: "Filter by tags" });
+  await tagFilter.click();
+  await expect(lead).not.toBeChecked();
+  await tagFilter.click();
   await review.getByRole("button", { name: "Mountain · Mainboard · DMU #272", exact: true }).click();
   await expect(selected.getByText("DMU #272", { exact: true })).toBeVisible();
   await expect(editor.locator('[data-deck-entry="2"]')).toBeFocused();
@@ -206,11 +230,13 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   await page.goto("/");
   await page.getByTestId("display-name").fill("Tag grouping reviewer");
   await page.getByTestId("create-guest").click();
-  const library = page.getByRole("region", { name: "Saved decks", exact: true });
-  await library.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const library = page.getByRole("complementary", { name: "Your decks", exact: true });
+  await library.getByRole("link", { name: "New deck", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill("Tagged starter list");
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill([
     "Commander:\n1 Krenko, Tin Street Kingpin #Ramp",
     "Mainboard:\n1 Mountain\n1 Sol Ring #Rampant\n1 Arcane Signet #Draw",
@@ -229,14 +255,26 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   await selected.getByLabel("Tags", { exact: true }).fill("ramp, Draw");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
-  await workspace.getByRole("button", { name: "Back to deck library", exact: true }).click();
-  await library.getByRole("button", { name: "Edit Tagged starter list", exact: true }).click();
+  await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
+  await library.getByRole("link", { name: /Tagged starter list/ }).click();
 
-  const tag = editor.getByRole("combobox", { name: "Filter by tag", exact: true });
-  const rampOption = tag.locator('option[value="ramp"]');
+  const sections = editor.getByRole("list", { name: "Visible deck sections" });
+  const commanderFilter = sections.getByRole("button", { name: "Commander 1", exact: true });
+  const mainboardFilter = sections.getByRole("button", { name: "Mainboard 3", exact: true });
+  const maybeboardFilter = sections.getByRole("button", { name: "Maybeboard 1", exact: true });
+  await expect(commanderFilter).toHaveAttribute("aria-pressed", "true");
+  await expect(mainboardFilter).toHaveAttribute("aria-pressed", "true");
+  await expect(maybeboardFilter).toHaveAttribute("aria-pressed", "false");
+  await expect(island).toHaveCount(0);
+  await maybeboardFilter.click();
+  await expect(island).toBeVisible();
+
+  const tagsDisclosure = editor.locator("summary", { hasText: "Filter by tags" });
+  await tagsDisclosure.click();
+  const rampOption = editor.getByRole("checkbox", { name: "Ramp", exact: true });
   await expect(rampOption).toHaveCount(1);
-  await expect(rampOption).toHaveText("Ramp");
-  await tag.selectOption("ramp");
+  await rampOption.check();
+  await tagsDisclosure.click();
   await expect(mountain).toBeVisible();
   await expect(commander).toBeVisible();
   await expect(island).toBeVisible();
@@ -244,8 +282,8 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   await commander.click();
   await expect(selected.getByLabel("Tags", { exact: true })).toHaveValue("#Ramp");
 
-  const board = editor.getByLabel("Show board");
-  await board.selectOption("mainboard");
+  await commanderFilter.click();
+  await maybeboardFilter.click();
   await expect(rows.getByRole("button", { name: /copies/ })).toHaveCount(1);
   await mountain.click();
   await expect(selected.getByLabel("Tags", { exact: true })).toHaveValue("ramp,Draw");
@@ -255,56 +293,217 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   await search.fill("Ramp");
   await expect(mountain).toBeVisible();
   await expect(rampant).toHaveCount(0);
-  await tag.selectOption({ label: "All tags" });
+  await tagsDisclosure.click();
+  await rampOption.uncheck();
+  await tagsDisclosure.click();
   await expect(rampant).toBeVisible();
 });
 
-test("@browser-lifecycle compares two owned saved drafts without editing either list", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+test("@browser-lifecycle toggles quick tags without changing custom groups", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
   await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
   await page.goto("/");
-  await page.getByTestId("display-name").fill("Saved draft comparison reviewer");
+  await page.getByTestId("display-name").fill("Quick tags owner");
   await page.getByTestId("create-guest").click();
-  const library = page.getByRole("region", { name: "Saved decks", exact: true });
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("button", { name: "Your decks", exact: true }).click();
+  const library = page.getByRole("complementary", { name: "Your decks", exact: true });
+  await library.getByRole("link", { name: "New deck", exact: true }).click();
 
-  async function saveDraft(name: string, text: string) {
-    await library.getByRole("button", { name: "New deck", exact: true }).click();
-    await workspace.getByLabel("Deck name", { exact: true }).fill(name);
+  const name = "Quick tags test draft";
+  const workspace = page.getByRole("region", { name: "Deck workspace" });
+  await workspace.getByLabel("Deck name", { exact: true }).fill(name);
+  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill(
+    "Mainboard:\n1 Command Tower #Ramp #utility-mana\n1 Mountain #lands",
+  );
+  await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+
+  const editor = workspace.getByRole("region", { name: "Visual deck editor" });
+  const selected = editor.getByRole("region", { name: "Selected card" });
+  const tower = editor.getByRole("button", { name: /Command Tower Mainboard/ });
+  const mountain = editor.getByRole("button", { name: /Mountain Mainboard/ });
+  const filter = editor.locator("summary", { hasText: "Filter by tags" });
+  const rampFilter = editor.locator(".deck-editor-tag-filter").getByRole("checkbox", { name: "Ramp", exact: true });
+  const group = selected.getByRole("group", { name: "Quick tags" });
+  const ramp = group.getByRole("button", { name: "Ramp", exact: true });
+  const interaction = group.getByRole("button", { name: "Interaction", exact: true });
+  const draw = group.getByRole("button", { name: "Draw", exact: true });
+  const tags = selected.getByLabel("Tags", { exact: true });
+  await tower.click();
+  await expect(ramp).toHaveAttribute("aria-pressed", "true");
+
+  await filter.click();
+  await rampFilter.check();
+  await filter.click();
+  await expect(mountain).toHaveCount(0);
+  await tags.fill("#Ramp,  rAmP ,#utility-mana,Custom Label");
+  await filter.click();
+  await expect(rampFilter).toHaveCount(1);
+  await filter.click();
+  await ramp.click();
+  await expect(ramp).toHaveAttribute("aria-pressed", "false");
+  await expect(tags).toHaveValue("#utility-mana,Custom Label");
+  await expect(filter).toHaveText("Filter by tags");
+  await expect(mountain).toBeVisible();
+
+  await interaction.focus();
+  await interaction.press("Space");
+  await draw.click();
+  await expect(interaction).toHaveAttribute("aria-pressed", "true");
+  await expect(draw).toHaveAttribute("aria-pressed", "true");
+  await tags.fill("#utility-mana,Custom Label,Interaction,dRaW");
+  await expect(draw).toHaveAttribute("aria-pressed", "true");
+  await draw.click();
+  await expect(draw).toHaveAttribute("aria-pressed", "false");
+  await expect(interaction).toHaveAttribute("aria-pressed", "true");
+  await draw.click();
+  await ramp.click();
+  await expect(tags).toHaveValue("#utility-mana,Custom Label,Interaction,Draw,Ramp");
+  await filter.click();
+  await editor.getByRole("checkbox", { name: "Custom Label", exact: true }).check();
+  await filter.click();
+  await expect(tower).toBeVisible();
+  await expect(mountain).toHaveCount(0);
+
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
+  await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
+  await library.getByRole("link", { name: new RegExp(name) }).click();
+  await tower.click();
+  await expect(tags).toHaveValue("#utility-mana,Custom Label,Interaction,Draw,Ramp");
+  for (const preset of [interaction, draw, ramp]) {
+    await expect(preset).toHaveAttribute("aria-pressed", "true");
+  }
+
+  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  const downloaded = page.waitForEvent("download");
+  await workspace.getByRole("button", { name: "Download Null Priority JSON" }).click();
+  const exported = JSON.parse(await readFile(await (await downloaded).path(), "utf-8"));
+  expect(exported.deck.entries.map((entry: { name: string; tags: string[] }) => [entry.name, entry.tags])).toEqual([
+    ["Command Tower", ["#utility-mana", "Custom Label", "Interaction", "Draw", "Ramp"]],
+    ["Mountain", ["#lands"]],
+  ]);
+});
+
+test("@browser-lifecycle compares the stored revision pair despite working edits", async ({ page }) => {
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Saved predecessor reviewer");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const workspace = page.getByRole("region", { name: "Deck workspace" });
+  const title = "Printing and board history";
+  await workspace.getByLabel("Deck name", { exact: true }).fill(title);
+  const tower = { name: "Command Tower", quantity: 1, board: "mainboard", tags: ["fixing"] };
+  const mountain = { name: "Mountain", quantity: 2, board: "mainboard", tags: [] };
+  const plains = { name: "Plains", quantity: 1, board: "sideboard", tags: ["trial"] };
+  async function save(revision: number, entries: object[]) {
     await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-    await workspace.getByLabel("Deck text or Null Priority JSON").fill(text);
+    await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+    await workspace.getByLabel("Deck text or Null Priority JSON").fill(JSON.stringify({
+      format: "quorune-deck", version: 1, deck: { name: title, commanders: [], entries },
+    }));
     await workspace.getByRole("button", { name: "Review import", exact: true }).click();
     await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+    if (revision > 1) await workspace.getByRole("button", { name: "Confirm full replacement" }).click();
     await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-    await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
-    await workspace.getByRole("button", { name: "Back to deck library", exact: true }).click();
+    await expect(workspace.getByText("Saved draft · revision " + revision, { exact: true })).toBeVisible();
   }
-  await saveDraft("Current Tower draft", "Mainboard:\n1 Command Tower (cmr) 479\n2 Mountain");
-  await saveDraft("Alternate Tower draft", "Mainboard:\n1 Command Tower (sld) 758\n3 Mountain");
-  await library.getByRole("button", { name: "Edit Current Tower draft", exact: true }).click();
-  const editor = workspace.getByRole("region", { name: "Visual deck editor", exact: true });
-  await expect(editor.getByRole("button", { name: /2 copies Mountain Mainboard/ })).toBeVisible();
-  const mutations: string[] = [];
-  page.on("request", (request) => {
-    const pathname = new URL(request.url()).pathname;
-    if (pathname.startsWith("/api/v1/") && request.method() !== "GET") mutations.push(pathname);
-  });
 
-  await workspace.getByText("Compare saved drafts", { exact: true }).click();
-  const comparison = workspace.getByRole("region", { name: "Saved draft comparison", exact: true });
-  const comparisonSelect = comparison.getByRole("combobox", { name: "Compare with", exact: true });
-  await expect(comparisonSelect.locator("option")).toHaveCount(2);
-  await comparisonSelect.selectOption({ label: "Alternate Tower draft · revision 1" });
-  const changes = comparison.getByRole("list", { name: "Saved draft differences", exact: true }).getByRole("listitem");
-  await expect(changes).toHaveCount(3);
-  await expect(changes.filter({ hasText: "−1 × Command Tower" })).toContainText("Mainboard · CMR #479");
-  await expect(changes.filter({ hasText: "+1 × Command Tower" })).toContainText("Mainboard · SLD #758");
-  await expect(changes.filter({ hasText: "+1 × Mountain" })).toContainText("Mainboard");
-  await expect(editor.getByRole("button", { name: /2 copies Mountain Mainboard/ })).toBeVisible();
-  await expect(editor.locator(".deck-printing-controls > strong").first()).toHaveText("CMR #479");
+  await save(1, [
+    { ...tower, printing: { set_code: "cmr", collector_number: "479" } }, mountain, plains,
+  ]);
+  const comparison = workspace.getByRole("region", { name: "Revision summary" });
+  await expect(comparison).toContainText("First saved revision.");
+  const historyRequests: string[] = [];
+  const deckWrites: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.includes("/previous-revision")) historyRequests.push(request.method() + " " + path);
+    if (path.startsWith("/api/v1/me/decks") && request.method() !== "GET") deckWrites.push(path);
+  });
+  await save(2, [
+    { ...tower, printing: { set_code: "sld", collector_number: "758" } },
+    { ...mountain, quantity: 3 }, { ...plains, board: "maybeboard", tags: ["consider"] },
+  ]);
+  await workspace.getByRole("button", { name: "Add one Mountain", exact: true }).click();
+  const editor = workspace.getByRole("region", { name: "Visual deck editor" });
+  await expect(editor.getByRole("button", { name: /4 copies Mountain Mainboard/ })).toBeVisible();
+  await expect(comparison.getByRole("list", { name: "Printings changed" })).toContainText("CMR #479 → SLD #758");
+  await expect(comparison.getByRole("list", { name: "Cards added" }).getByRole("listitem")).toHaveText([
+    "1 × Mountain · Mainboard", "1 × Plains · Maybeboard",
+  ]);
+  await expect(comparison.getByRole("list", { name: "Cards removed" })).toContainText("1 × Plains · Sideboard");
+  await expect(editor.getByRole("button", { name: /4 copies Mountain Mainboard/ })).toBeVisible();
+  expect(historyRequests).toEqual([expect.stringMatching(/^GET .*\/previous-revision$/)]);
+  expect(deckWrites).toEqual(["/api/v1/me/decks/draft"]);
+  await comparison.getByRole("link", { name: "View revision 1" }).click();
+  await page.getByRole("dialog", { name: "Unsaved changes" }).getByRole("button", { name: "Keep local draft" }).click();
+  await expect(workspace.getByText("Archived revision 1", { exact: false })).toBeVisible();
+  await expect(workspace.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
+  await page.goBack();
+  await expect(editor.getByRole("button", { name: /4 copies Mountain Mainboard/ })).toBeVisible();
+});
+
+test("@browser-lifecycle checks saved revision legality on demand in the current catalog", async ({ page }) => {
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Legality history reviewer");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const workspace = page.getByRole("region", { name: "Deck workspace" });
+  await workspace.getByLabel("Deck name", { exact: true }).fill("Commander legality revisions");
+
+  async function save(manaList: string, revision: number) {
+    await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+    await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+    await workspace.getByLabel("Deck text or Null Priority JSON")
+      .fill("Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n" + manaList);
+    await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+    await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+    if (revision > 1) await workspace.getByRole("button", { name: "Confirm full replacement" }).click();
+    await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+    await expect(workspace.getByText("Saved draft · revision " + revision, { exact: true })).toBeVisible();
+  }
+
+  const legalityMethods: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/previous-revision/legality")) legalityMethods.push(request.method());
+  });
+  await save("99 Mountain", 1);
+  await save("98 Mountain\n1 Island", 2);
+  const comparison = workspace.getByRole("region", { name: "Revision summary" });
+  const disclosure = comparison.locator("summary", { hasText: "Commander legality" });
+  await disclosure.click();
+  const legality = comparison.getByRole("region", { name: "Current Commander legality comparison" });
+  await expect(legality.getByText("Check both saved revisions against the same current Commander catalog.")).toBeVisible();
+  expect(legalityMethods).toEqual([]);
+  const release = Promise.withResolvers<void>();
+  await page.route("**/previous-revision/legality", async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  try {
+    await legality.getByRole("button", { name: "Check Commander legality" }).click();
+    await expect(legality.getByRole("button", { name: "Checking legality…" })).toBeDisabled();
+  } finally {
+    release.resolve();
+  }
+  const issues = legality.getByRole("list", { name: "Added legality issues" });
+  await expect(issues).toContainText("Island");
+  await expect(issues).toContainText(/outside commander identity/i);
+  await expect(legality.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}$/);
+  await expect(legality.getByText("No issues found", { exact: true })).toBeVisible();
   await expect(workspace.getByRole("button", { name: "Save draft", exact: true })).toBeDisabled();
-  expect(mutations).toEqual([]);
+  expect(legalityMethods).toEqual(["GET"]);
+  await disclosure.click();
+  await expect(legality).toBeHidden();
 });
 
 test("@browser-lifecycle counts exact printed colored pips from starting copies", async ({ page }) => {
@@ -314,9 +513,10 @@ test("@browser-lifecycle counts exact printed colored pips from starting copies"
   await page.goto("/");
   await page.getByTestId("display-name").fill("Mana breakdown reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill([
     "Commander:\n1 Krenko, Tin Street Kingpin",
     "Mainboard:\n2 Boros Recruit\n3 Noxious Revival\n4 Counterspell\n15 Mountain",
@@ -349,9 +549,10 @@ test("@browser-lifecycle counts catalog mana production by possible output and s
   await page.goto("/");
   await page.getByTestId("display-name").fill("Mana production reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill([
     "Mainboard:\n2 Llanowar Elves\n2 Island\n3 Mountain\n1 Command Tower\n1 Arcane Signet\n2 Sol Ring",
     "Sideboard:\n6 Mountain",
@@ -385,9 +586,10 @@ test("@browser-lifecycle samples seven mainboard copies and computes known openi
   await page.goto("/");
   await page.getByTestId("display-name").fill("Opening hand reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill([
     "Commander:\n1 Krenko, Tin Street Kingpin",
     "Mainboard:\n4 Island\n2 Llanowar Elves\n2 Counterspell",
@@ -440,16 +642,17 @@ test("@browser-lifecycle reviews bulk changes and exports structured metadata at
   await page.goto("/");
   await page.getByTestId("display-name").fill("Narrow workspace playtester");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill(
     "Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n99 Mountain\nMaybeboard:\n1 Command Tower (cmr) 479 #Ramp",
   );
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   const review = workspace.getByRole("region", { name: "Import review" });
   await expect(review.getByText("101 cards to import")).toBeVisible();
-  await expect(workspace.getByText("0 / 100", { exact: true })).toBeVisible();
+  await expect(workspace.getByRole("region", { name: "Visual deck editor" })).toHaveCount(0);
   await review.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await expect(workspace.getByText("100 / 100", { exact: true })).toBeVisible();
   const sizes = await workspace.evaluate((element) => ({
@@ -474,17 +677,19 @@ test("@browser-lifecycle creates and revokes a read-only share of the settled re
   await page.goto("/");
   await page.getByTestId("display-name").fill("Sharing playtester");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill("A private draft goes public");
+  await workspace.getByRole("button", { name: "Build from scratch", exact: true }).click();
   await workspace.getByRole("searchbox", { name: "Find a card" }).fill("Mountain");
   await workspace.getByRole("button", { name: "Add Mountain to Mainboard", exact: true }).click();
+  await workspace.getByRole("checkbox", { name: "List in Public decks" }).uncheck();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   const share = workspace.locator(".deck-workspace-sharing");
-  await share.locator("summary").click();
-  await expect(share).toContainText("Private");
+  await share.getByRole("button", { name: "Share saved revision" }).click();
+  await expect(share.getByRole("button", { name: "Copy public URL" })).toHaveCount(0);
   await share.getByRole("button", { name: "Create share link", exact: true }).click();
-  await expect(share).toContainText("Link active");
+  await expect(share).toContainText("Read-only link created.");
   const url = await share.getByLabel("Read-only URL", { exact: true }).inputValue();
   const guestless = await browser.newContext();
   try {
@@ -501,15 +706,109 @@ test("@browser-lifecycle creates and revokes a read-only share of the settled re
   }
 });
 
+test("@browser-lifecycle explicitly shares and revokes selected artwork on one public revision", async ({ page, browser }) => {
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Public artwork browser owner");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+  const title = "One public artwork revision";
+  await workspace.getByLabel("Deck name", { exact: true }).fill(title);
+  await workspace.getByRole("button", { name: "Build from scratch", exact: true }).click();
+  await workspace.getByRole("searchbox", { name: "Find a card" }).fill("Mountain");
+  await workspace.getByRole("button", { name: "Add Mountain to Mainboard", exact: true }).click();
+  const listed = workspace.getByLabel("List in Public decks", { exact: true });
+  await listed.check();
+  const saveButton = workspace.getByRole("button", { name: "Save draft", exact: true });
+  const saved = page.waitForResponse((reply) => reply.url().endsWith("/api/v1/me/decks/draft")
+    && reply.request().method() === "POST");
+  await saveButton.click();
+  const { deck } = await (await saved).json();
+  expect(deck.public).toBe(true);
+  const publicPath = "/api/v1/public/decks/" + deck.id + "/artwork";
+  const panel = page.getByTestId("deck-artwork");
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
+  await panel.getByLabel("Image format").selectOption("illustration");
+  await panel.getByLabel("Original PNG").setInputFiles({
+    name: "original.png", mimeType: "image/png", buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgCP0PAAGtAVWRWINUAAAAAElFTkSuQmCC", "base64",
+    ),
+  });
+  await panel.getByRole("button", { name: "Import candidate", exact: true }).click();
+  await panel.getByRole("button", { name: "Approve for face", exact: true }).click();
+  await panel.getByRole("checkbox", { name: "Include Mountain", exact: true }).check();
+  await panel.getByLabel("Artwork revision name").fill("Private artwork revision name");
+  await panel.getByRole("button", { name: "Save artwork revision", exact: true }).click();
+  await panel.getByRole("button", { name: "Use this artwork revision", exact: true }).click();
+  const sharing = panel.getByRole("region", { name: "Public artwork", exact: true });
+  const share = sharing.getByRole("button", { name: "Share selected artwork", exact: true });
+  const revoke = sharing.getByRole("button", { name: "Stop sharing artwork", exact: true });
+
+  const origin = new URL(page.url()).origin;
+  const visitor = await browser.newContext({ baseURL: origin });
+  try {
+    const reader = await visitor.newPage();
+    await reader.goto("/");
+    await reader.getByTestId("display-name").fill("Public artwork browser visitor");
+    await reader.getByTestId("create-guest").click();
+    await expect(reader.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
+    await reader.goto("/#/decks/" + deck.id);
+    await expect(reader.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    expect(await (await visitor.request.get(publicPath)).json()).toEqual({ faces: [] });
+    await expect(reader.getByText("Shared artwork", { exact: false })).toHaveCount(0);
+
+    await share.click();
+    await expect(revoke).toBeVisible();
+    await reader.reload();
+    await reader.getByText("Shared artwork (1)", { exact: true }).click();
+    const image = reader.getByRole("img", { name: "Mountain artwork", exact: true });
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(1);
+    await expect(reader.getByText("Private artwork revision name", { exact: true })).toHaveCount(0);
+    const imagePath = await image.getAttribute("src");
+    expect(imagePath).toBeTruthy();
+    expect((await visitor.request.get(imagePath!)).headers()["cache-control"]).toBe("private, no-store");
+
+    await revoke.click();
+    await expect(share).toBeVisible();
+    expect((await visitor.request.get(imagePath!)).status()).toBe(404);
+    await reader.reload();
+    await expect(reader.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await expect(reader.getByText("Shared artwork", { exact: false })).toHaveCount(0);
+
+    await share.click();
+    await expect(revoke).toBeVisible();
+    await page.goBack();
+    await listed.uncheck();
+    await saveButton.click();
+    await expect(workspace).toHaveAttribute("aria-busy", "false");
+    await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
+    await expect(sharing).toContainText("Make this saved revision public to share the selected artwork.");
+    expect((await visitor.request.get(publicPath)).status()).toBe(404);
+    await page.goBack();
+    await listed.check();
+    await saveButton.click();
+    await expect(workspace).toHaveAttribute("aria-busy", "false");
+    await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
+    await expect(share).toBeVisible();
+    expect(await (await visitor.request.get(publicPath)).json()).toEqual({ faces: [] });
+  } finally {
+    await visitor.close();
+  }
+});
+
 test("@browser-lifecycle reopens a portable file and keeps its printing through a reviewed text edit", async ({ page }) => {
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
   await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
   await page.goto("/");
   await page.getByTestId("display-name").fill("Portable deck editor");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   const printing = { set_code: "cmr", collector_number: "350", language: "ja", finish: "etched",
     scryfall_id: "ba96faa9-2e4f-45b8-851a-0cdb7b40270b" };
   const envelope = { format: "quorune-deck", version: 1, deck: {
@@ -532,6 +831,8 @@ test("@browser-lifecycle reopens a portable file and keeps its printing through 
   await workspace.getByText("Changes if replaced", { exact: true }).click();
   await expect(workspace.getByText(/−1 × Mountain/)).toBeVisible();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+  await expect(workspace.getByText("Replace the entire draft?", { exact: false })).toBeVisible();
+  await workspace.getByRole("button", { name: "Confirm full replacement", exact: true }).click();
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   const downloaded = page.waitForEvent("download");
   await workspace.getByRole("button", { name: "Download Null Priority JSON", exact: true }).click();
@@ -550,14 +851,15 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
   await page.goto("/");
   await page.getByTestId("display-name").fill("Artwork playtester");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  const artwork = workspace.getByTestId("deck-artwork");
+  const artwork = page.getByTestId("deck-artwork");
   await expect(artwork).toHaveCount(0);
+  await workspace.getByRole("button", { name: "Build from scratch", exact: true }).click();
   await workspace.getByRole("searchbox", { name: "Find a card" }).fill("Krenko, Tin Street Kingpin");
   await workspace.getByRole("button", { name: "Add Krenko, Tin Street Kingpin to Mainboard", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await artwork.locator("summary").click();
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
 
   const sample = process.env.QUORUNE_ARTWORK_PROOF_SAMPLE;
   // Public CI creates a tiny original illustration locally; visual QA can supply a larger one.
@@ -594,7 +896,8 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
     })).toBeLessThan(.001);
     await expect.poll(() => frame.getByTestId("artwork-card-rules").evaluate((text) =>
       text.scrollHeight - text.clientHeight)).toBeLessThanOrEqual(1);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth
+    - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     if (sample) await frame.screenshot({ path: info.outputPath("themed-card-" + width + ".png") });
   }
 
@@ -606,12 +909,157 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
   await artwork.getByRole("button", { name: "Use this artwork revision", exact: true }).click();
   await artwork.getByRole("button", { name: "Preview selected artwork", exact: true }).click();
   await expect(frame.getByTestId("artwork-card-rules")).toContainText("Whenever Krenko");
+  await page.goBack();
   await workspace.getByLabel("Deck name", { exact: true }).fill("Different saved deck revision");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 2", { exact: true })).toBeVisible();
-  await expect(artwork).toHaveCount(1);
-  await expect(artwork).not.toHaveAttribute("open", "");
-  await artwork.locator("summary").click();
+  await expect(artwork).toHaveCount(0);
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
   await expect(artwork.getByText("No candidates for this face.", { exact: true })).toBeVisible();
   await expect(artwork.getByRole("button", { name: "Preview selected artwork", exact: true })).toHaveCount(0);
+});
+
+test("@browser-lifecycle previews Codex advice and saves the generated Markdown primer", async ({ page, context }) => {
+  const markdown = "## Game plan\n\nPlay your lands.\n\n## Mulligans\n\n**Keep** two or three lands.";
+  const commander = { name: "Krenko, Tin Street Kingpin", quantity: 1, board: "commander",
+    tags: ["#Commander-Tag"], printing: { set_code: "war", collector_number: "137", finish: "foil" } };
+  const land = { name: "Mountain", quantity: 98, board: "mainboard",
+    tags: ["#Land-Mana"], printing: { set_code: "m21", collector_number: "269", finish: "foil" } };
+  const arcane = { name: "Arcane Signet", quantity: 1, board: "mainboard", tags: [] };
+  const ring = { name: "Sol Ring", quantity: 1, board: "mainboard", tags: [] };
+  const result = {
+    brief: "Use a low budget, keep Krenko, and stay tutorless.",
+    thesis: "Use early red sources to establish Krenko, then grow a board of Goblins and convert it into combat pressure.",
+    findings: [
+      { topic: "bottleneck", title: "The first profitable attack", confidence: "strongly_supported",
+        analysis: "Krenko needs to survive to attack. Without another spell, this list can spend its setup turn exposed.",
+        cards: [commander.name] },
+      { topic: "bottleneck", title: "Board development without Krenko", confidence: "conditional",
+        analysis: "When the commander is removed, the current list has no independent token source.",
+        cards: [commander.name, arcane.name] },
+      { topic: "stress_state", title: "After a sweeper", confidence: "conditional",
+        analysis: "Mountains can pay commander tax. The same lands do not replace the lost board.", cards: [land.name] },
+    ],
+    engine: {
+      commander: "Krenko converts its first productive attack into tokens and a larger attacker.",
+      supply: "Red sources and a creature that can attack supply the first transaction.",
+      conversion: "Declare Krenko as an attacker to grow it and create Goblin tokens.",
+      replenishment: "The next attack requires another combat and Krenko surviving the turn.",
+      support: "A red source pays the colored portion of the commander cost. Mana rocks alone cannot replace the board.",
+      finish: "A surviving board can threaten lethal combat over later turns. This list has no independent finish.",
+    },
+    packages: [{
+      title: "Accelerate the commander earlier",
+      cuts: [arcane], adds: [ring], job: "Trade redundant red fixing for early acceleration.",
+      required_state: "One mana plus a red source for Krenko on a later turn.",
+      first_return: "Sol Ring can tap for two colorless mana on the turn it enters.",
+      alternative: "Keep Arcane Signet if fixing the first red source is the problem.",
+      tradeoff: "Lose access to red mana from the rock. This only helps if the commander has a safe attack window.",
+      confidence: "strongly_supported",
+      oracle: { "Sol Ring": { name: "Sol Ring", faces: [
+        { name: "Sol Ring", type_line: "Artifact", mana_cost: "{1}", oracle_text: "{T}: Add {C}{C}." },
+      ] } },
+    }],
+    skipped_packages: [{ title: "Off-color alternative", reason: "Island is outside the designated commanders’ color identity." }],
+    proposed_entries: [commander, land, ring],
+    validation: { oracle_updated_at: "2026-11-26T04:00:00Z", starting_count: 100, issues: [] },
+  };
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.route("**/api/v1/me/deck-editor/codex", (route) =>
+    route.fulfill({ json: { review: true, primer: true } }));
+  await page.route("**/api/v1/me/deck-editor/codex/review", (route) => {
+    expect(route.request().postDataJSON().brief).toBe("Keep the deck affordable and tutorless.");
+    expect(route.request().postDataJSON().entries).toHaveLength(3);
+    return route.fulfill({ json: result });
+  });
+  await page.route("**/api/v1/me/deck-editor/codex/primer", (route) => route.fulfill({ json: { markdown } }));
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.setViewportSize({ width: 1440, height: 970 });
+  await page.goto("/#/decks/new");
+  await page.getByTestId("display-name").fill("Primer playtester");
+  await page.getByTestId("create-guest").click();
+  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+  await workspace.getByRole("button", { name: "Deck text or JSON" }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill(
+    "1 Krenko, Tin Street Kingpin (WAR) 137 *CMDR* *F* #Commander-Tag\n98 Mountain (M21) 269 *F* #Land-Mana\n1 Arcane Signet",
+  );
+  await workspace.getByRole("button", { name: "Review import" }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents" }).click();
+  await workspace.getByText("Codex deck tools", { exact: true }).click();
+  const brief = workspace.getByLabel("Deck brief (optional)");
+  await brief.fill("Keep the deck affordable and tutorless.");
+  await workspace.getByRole("button", { name: "Review deck with Codex", exact: true }).click();
+  const review = workspace.getByRole("region", { name: "Codex deck review" });
+  await expect(review.getByText(result.thesis, { exact: true })).toBeVisible();
+  await expect(review.getByRole("region", { name: "Main bottlenecks" })).toContainText("The first profitable attack");
+  await expect(review.getByRole("region", { name: "Cut" })).toContainText("1 × Arcane Signet");
+  await expect(review.getByRole("region", { name: "Add" })).toContainText("1 × Sol Ring");
+  await expect(review.getByText(result.packages[0].tradeoff)).toBeVisible();
+  await expect(review.getByRole("region", { name: "Pinned catalog checks" })).toContainText("2026-11-26");
+  await expect(workspace.getByRole("region", { name: "Visual deck editor" })).toContainText("Arcane Signet");
+
+  const visualDir = process.env.QUORUNE_REVIEW_VISUAL_DIR;
+  if (visualDir) {
+    await mkdir(visualDir, { recursive: true });
+    await review.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+    await page.screenshot({ path: path.join(visualDir, "review-desktop.png"), animations: "disabled" });
+  }
+  await review.getByRole("button", { name: "Copy additions" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("1 Sol Ring");
+  await review.getByRole("button", { name: "Copy cuts" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("1 Arcane Signet");
+  await review.getByRole("button", { name: "Copy proposed decklist" }).click();
+  const list = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n");
+  expect(list).toMatch(/^Commander:\n1 Krenko, Tin Street Kingpin \(war\) 137 \*F\* \*CMDR\*\n\nMainboard:/);
+  expect(list).toContain("98 Mountain (m21) 269 *F* #Land-Mana");
+  expect(list).not.toContain("Commander-Tag");
+  const imported = await page.evaluate(async (text) => {
+    const cookies = document.cookie.split("; ");
+    const csrf = cookies.find((value) => value.startsWith("commander_csrf_" + location.port + "="))
+      ?? cookies.find((value) => value.startsWith("commander_csrf="));
+    const response = await fetch("/api/v1/me/deck-editor/import", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf?.split("=", 2)[1] ?? ""),
+        "X-Commander-Tab": sessionStorage.getItem("commander-browser-tab") ?? "",
+      },
+      body: JSON.stringify({ name: "Proposed deck", text }),
+    });
+    return { status: response.status, body: await response.json() };
+  }, list);
+  expect(imported.status).toBe(200);
+  expect(imported.body.deck.commanders).toEqual([commander.name]);
+  expect(imported.body.deck.entries).toEqual([{ ...commander, tags: [] }, land, ring]);
+
+  await review.getByText("Engine and stress analysis", { exact: true }).click();
+  await expect(review.getByRole("region", { name: "Stress states" })).toContainText("After a sweeper");
+  await page.setViewportSize({ width: 412, height: 860 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth
+    - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (visualDir) {
+    await review.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+    await page.screenshot({ path: path.join(visualDir, "review-mobile.png"), animations: "disabled" });
+    await review.getByRole("region", { name: "Proposed changes" }).evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+    await page.screenshot({ path: path.join(visualDir, "review-mobile-package.png"), animations: "disabled" });
+  }
+  await brief.fill("Keep the existing list.");
+  await expect(review).toHaveCount(0);
+  await expect(workspace.getByText("The deck or brief changed. Run the request again for this draft.")).toBeVisible();
+  await workspace.getByRole("button", { name: "Generate primer draft", exact: true }).click();
+  await workspace.getByRole("button", { name: "Open generated primer in editor", exact: true }).click();
+  await expect(workspace.getByLabel("Primer Markdown")).toHaveValue(markdown);
+  const visibility = workspace.getByLabel("Primer visibility");
+  await expect(visibility).toHaveValue("public");
+  await visibility.selectOption("Followers only");
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/decks/draft")
+    && response.request().method() === "POST");
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  const id = (await (await saved).json()).deck.id;
+  await expect(workspace.getByLabel("Primer Markdown")).toHaveCount(0);
+  await expect(workspace.getByRole("region", { name: "Primer text" })).toBeVisible();
+  await workspace.getByRole("navigation", { name: "Primer contents" }).getByRole("button", { name: "Mulligans" }).click();
+  await expect(workspace.getByRole("heading", { name: "Mulligans" })).toBeFocused();
+  await page.goto("/#/decks/" + id);
+  await expect(page.getByRole("region", { name: "Primer text" }).getByText("Keep", { exact: true })).toBeVisible();
 });

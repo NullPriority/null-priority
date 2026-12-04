@@ -3,7 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import ReadOnlyHandlerContext
+from ..linked_exile_activation_model import LINKED_SELF_ACTIVATION_RECEIPT
+from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .direct_target_fields import validate_direct_target_effect
 from .intents import ExilePermanentIntent, IntentPlan
 
@@ -31,6 +32,18 @@ class ExilePermanentHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        intent_type = ExilePermanentIntent
+        options = {}
+        if LINKED_SELF_ACTIVATION_RECEIPT in effect:
+            from ..rules.linked_exile_activations import self_link_for_exile_intent
+            from .linked_exile_activations import SelfLinkedPermanentExileIntent
+
+            try:
+                source, pair = self_link_for_exile_intent(effect, context.source)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            intent_type = SelfLinkedPermanentExileIntent
+            options = {"linked_source": source, "linked_pair": pair}
         fields = validate_direct_target_effect(
             effect,
             context,
@@ -38,16 +51,18 @@ class ExilePermanentHandler:
             reference_field="card",
             family_label="Permanent-exile",
             allow_replacement_selections=True,
+            additional_allowed_fields=(LINKED_SELF_ACTIVATION_RECEIPT,) if options else (),
         )
         return IntentPlan(
             operation=self.operation,
             handler_id=self.handler_id,
             intents=(
-                ExilePermanentIntent(
+                intent_type(
                     actor=context.actor,
                     object_ref=fields.object_ref,
                     reason=fields.reason,
                     replacement_selections=fields.replacement_selections,
+                    **options,
                 ),
             ),
         )

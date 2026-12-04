@@ -4,6 +4,7 @@ from . import regex_working_set as re
 
 from ..ability_fragment_primitives import (
     CREW_POWER_BONUS_HANDLER_ID, CREW_SADDLE_POWER_BONUS_HANDLER_ID, CrewPowerBonusSpec,
+    CREW_TOUGHNESS_HANDLER, CREW_SADDLE_TOUGHNESS_HANDLER, CrewToughnessSpec,
 )
 from ..ability_fragments import ability_fragment_to_dict
 from ..crew import (
@@ -36,6 +37,106 @@ def crew_power_bonus_handler(text: str):
         "event": "characteristics.evaluate",
         "fragment": ability_fragment_to_dict(spec),
     }, spec.capability_id
+
+
+def crew_toughness_handler(text: str):
+    """Compile a current self ability to read toughness for a Crew or Saddle cost."""
+    match = re.fullmatch(
+        r"This creature (?P<saddle>saddles Mounts and )?crews Vehicles "
+        r"using its toughness rather than its power\.?",
+        text, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    saddle = match["saddle"] is not None
+    spec = CrewToughnessSpec(saddle_mounts=saddle)
+    return (
+        "crew-and-saddle-toughness-contribution-v1" if saddle else "crew-toughness-contribution-v1",
+        {
+            "handler_id": CREW_SADDLE_TOUGHNESS_HANDLER if saddle else CREW_TOUGHNESS_HANDLER,
+            "schema_version": 1,
+            "event": "characteristics.evaluate",
+            "fragment": ability_fragment_to_dict(spec),
+        },
+        spec.capability_id,
+    )
+
+
+def targeted_vehicle_animation_template(text):
+    """Lower a printed Vehicle target to the shared additive type result."""
+    match = re.fullmatch(
+        r"(?P<subject>Target Vehicle(?: you control)?|Another target Vehicle you control|"
+        r"Up to one other target Vehicle you control) becomes an artifact creature until end of turn\.?",
+        text, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..rules.crew_capability_shapes import VEHICLE_ANIMATION_MECHANIC, vehicle_animation_effect
+    from .direct_target import direct_permanent_target_spec
+
+    subject = match["subject"].casefold()
+    optional = subject.startswith("up to one ")
+    if optional:
+        subject = "another target vehicle you control"
+    spec = direct_permanent_target_spec(subject)
+    if spec is None:
+        return None
+    schema = spec.to_target_schema()
+    if optional:
+        del schema["count"]
+        schema["up_to"] = 1
+    return ("targeted-vehicle-animation-v1", (vehicle_animation_effect(),), schema,
+            (VEHICLE_ANIMATION_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"))
+
+
+_FIRST_CREW_COPY = re.compile(
+    r"Whenever this Vehicle becomes crewed for the first time each turn, "
+    r"(?P<body>until end of turn, this Vehicle becomes a copy of target nonlegendary creature that crewed it "
+    r"this turn, except it['’]s 4/3, it['’]s a Vehicle artifact in addition to its other types, and it has flying\.)",
+    re.IGNORECASE,
+)
+
+
+def first_crew_copy_spec(material_line):
+    from ..crew import CREW_RESOLVED_COPY_CAPABILITY, FIRST_CREW_COPY_VARIANT, RESOLVED_CREW_EVENT
+    from ..rules.temporary_self_copy import FIRST_CREW_COPY_CONDITION, FIRST_CREW_COPY_TEMPLATE
+    from .public_event_binding_spec import public_event_binding as _spec
+
+    match = _FIRST_CREW_COPY.fullmatch(material_line)
+    if match is None:
+        return None
+    return _spec(RESOLVED_CREW_EVENT, FIRST_CREW_COPY_VARIANT, match["body"], FIRST_CREW_COPY_TEMPLATE,
+                 "cr-603-handling-triggered-abilities", condition=FIRST_CREW_COPY_CONDITION,
+                 capabilities=(CREW_RESOLVED_COPY_CAPABILITY,))
+
+
+def first_crew_copy_result(binding):
+    from ..crew import FIRST_CREW_COPY_VARIANT
+    from ..rules.temporary_self_copy import FIRST_CREW_COPY_TEMPLATE, first_crew_copy_effect, first_crew_copy_target_schema
+
+    if binding.variant != FIRST_CREW_COPY_VARIANT:
+        return None
+    return (FIRST_CREW_COPY_TEMPLATE, (first_crew_copy_effect(),),
+            first_crew_copy_target_schema(), ("cr-115-targets",))
+
+
+def resolved_source_crew_spec(material_line):
+    from ..crew import RESOLVED_CREW_CAPABILITY, RESOLVED_CREW_EVENT, RESOLVED_CREW_VARIANT
+    from .public_event_binding_spec import public_event_binding as _spec
+
+    match = re.fullmatch(
+        r"Whenever this Vehicle becomes crewed, (?P<body>.+)",
+        material_line, re.IGNORECASE,
+    )
+    if match is None:
+        return first_crew_copy_spec(material_line)
+    result = targeted_vehicle_animation_template(match["body"])
+    if result is None or not result[2].get("source_exclusion"):
+        return None
+    return _spec(RESOLVED_CREW_EVENT, RESOLVED_CREW_VARIANT, match["body"],
+                 "fixed-source-crew-resolution-trigger-v1", "cr-603-handling-triggered-abilities",
+                 condition={"field": "card", "op": "eq", "value": "$source.ref"},
+                 capabilities=(RESOLVED_CREW_CAPABILITY,))
 
 
 def ordinary_crew_keyword_node(
@@ -136,6 +237,74 @@ def ordinary_crew_keyword_node(
             gate.closure.fingerprint if gate.closure is not None else None
         ),
     )
+
+
+def first_crew_combat_draw_nodes(*, record, face_id, node_id, line, material_line,
+        span, source_name, trusted_mechanics, capability_registry, capability_profile,
+        residuals, compile_inner, effect_template, trigger_effect_template, trigger_node, **scope):
+    """Bind a fixed-count first Crew result to one separately compiled draw grant."""
+    material_line_for = scope["material_line_for"]
+    from .attached_granted_ability_nodes import attached_granted_ability_plan
+    from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..crew import RESOLVED_CREW_EVENT
+    from ..rules.crew_capability_shapes import (
+        FIRST_CREW_DRAW_CAPABILITIES, FIRST_CREW_DRAW_TEMPLATE, first_crew_draw_condition,
+        first_crew_draw_grant,
+    )
+    from ..rules.source_references import SourceReferenceSpec
+
+    match = re.fullmatch(
+        rf'Whenever (?P<source>.+?) becomes crewed for the first time each turn, '
+        rf'if it was crewed by exactly (?P<count>{FIXED_COUNT_PATTERN}) creatures, it gains '
+        rf'"(?P<child>Whenever this creature deals combat damage to a player, '
+        rf'draw (?:{FIXED_COUNT_PATTERN}) cards?\.?)" until end of turn\.',
+        material_line, re.IGNORECASE,
+    )
+    if match is None or (match["source"].casefold() != "this vehicle"
+                         and not SourceReferenceSpec(source_name).matches(match["source"])):
+        return None
+    count = fixed_number(match["count"])
+    if count < 1:
+        return None
+    quoted = match["child"]
+    start = line.find(quoted)
+    if start < 0:
+        return None
+    child_span = SourceSpan(span.start + start, span.start + start + len(quoted), span.line)
+    invalid_child = []
+    fields = dict(node_id=f"{node_id}:granted", line=quoted, material_line=material_line_for(quoted + ("" if quoted.endswith(".") else ".")),
+        span=child_span, card_name="Granted creature", trusted_mechanics=trusted_mechanics,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=invalid_child)
+    child = compile_inner(**fields, type_line="Creature — Fixture", keywords=(),
+                          effect_template=effect_template, trigger_effect_template=trigger_effect_template)
+    if child is None and not invalid_child:
+        child = trigger_node(**fields, effect_template=trigger_effect_template)
+    if child is None or not child.exact or invalid_child:
+        return None
+    plan = attached_granted_ability_plan(node=child, quoted_text=quoted,
+        oracle_id=record.oracle_id, face_id=face_id, source_line=span.line,
+        card_name="Granted creature", keywords=())
+    if plan is None or plan.node_kind != "granted_triggered_ability":
+        return None
+    from .dependency_gate import explicit_capabilities_gate
+    from dataclasses import replace
+
+    gate = explicit_capabilities_gate((*FIRST_CREW_DRAW_CAPABILITIES, *child.capability_dependencies),
+                                      capability_registry=capability_registry, capability_profile=capability_profile)
+    missing = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+                  reason="The first Crew result requires its actual payment history and complete temporary granted ability",
+                  blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    outer = OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
+        active_zone="battlefield", event=RESOLVED_CREW_EVENT, lowerable=True, exact=not missing,
+        template_id=FIRST_CREW_DRAW_TEMPLATE, event_condition=first_crew_draw_condition(count),
+        effects=(first_crew_draw_grant(plan.fragment),),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=missing,
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+    return outer, replace(child, kind=plan.node_kind, text=quoted, span=child_span)
 
 
 __all__ = ["crew_power_bonus_handler", "ordinary_crew_keyword_node"]

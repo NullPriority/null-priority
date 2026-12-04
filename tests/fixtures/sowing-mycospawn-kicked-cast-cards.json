@@ -1,0 +1,220 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "name": "Sowing Mycospawn",
+      "mana_cost": "{3}{G}",
+      "cmc": 4.0,
+      "type_line": "Creature — Eldrazi Fungus",
+      "oracle_text": "Devoid (This card has no color.)\nKicker {1}{C} (You may pay an additional {1}{C} as you cast this spell.)\nWhen you cast this spell, search your library for a land card, put it onto the battlefield, then shuffle.\nWhen you cast this spell, if it was kicked, exile target land.",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Devoid",
+        "Kicker"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-06-14",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "banned",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {"fixture_card": "Isamaru, Hound of Konda"},
+    {"fixture_card": "Plains (178406131e)"},
+    {"fixture_card": "Forest (0d850a04bc)"},
+    {"fixture_card": "Sol Ring (eff2c2f5d8)"},
+    {"fixture_card": "Grizzly Bears (575585f785)"},
+    {"fixture_card": "Counterspell"},
+    {"fixture_card": "Unsummon (67a7e9ae52)"},
+    {"fixture_card": "Lightning Bolt (3921a798c6)"},
+    {
+      "oracle_id": "e5481431-c952-4ad9-94fe-355076ef632b",
+      "name": "Gnarlid Colony",
+      "mana_cost": "{1}{G}",
+      "cmc": 2.0,
+      "type_line": "Creature — Beast",
+      "oracle_text": "Kicker {2}{G} (You may pay an additional {2}{G} as you cast this spell.)\nIf this creature was kicked, it enters with two +1/+1 counters on it.\nEach creature you control with a +1/+1 counter on it has trample. (It can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Kicker"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-11-15",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "A card with devoid is just colorless. It's not colorless and the colors of mana in its mana cost."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Devoid doesn't affect the color identity of the card for the purposes of the Commander variant. For example, while Abstruse Appropriation is colorless because it has devoid, its color identity is still white and black, and it can't be included in a Commander deck where the commander's color identity doesn't include both white and black."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "If a card loses devoid, it will still be colorless. This is because effects that change an object's color (like the one created by devoid) are considered before the object loses devoid."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Other cards and abilities can give a card with devoid a color. If that happens, it's just the new color, not that color and colorless."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Sowing Mycospawn's triggered abilities will resolve before Sowing Mycospawn does. If Sowing Mycospawn is countered or otherwise leaves the stack in response to those triggered abilities, the triggered abilities will still resolve as normal."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Devoid works in all zones, not just on the battlefield."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "If you copy a kicked spell on the stack, the copy is also kicked. If the copied spell is a permanent spell, the token the copy of that spell becomes when it enters is also kicked."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "The kicker ability doesn't let you pay a kicker cost more than once."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "If you put a permanent with a kicker ability onto the battlefield without casting it, you can't kick it."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "If a card or token enters as a copy of a permanent, the new permanent isn't kicked, even if the original was."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "To determine a spell's total cost, start with the mana cost (or an alternative cost if another card's effect allows you to pay one instead), add any cost increases (such as kicker), then apply any cost reductions. The spell's mana value remains unchanged, no matter what the total cost to cast it was."
+    },
+    {
+      "oracle_id": "63a19c7c-49d7-4b75-aac8-d0ff36c45fb8",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "If a spell's kicker cost was paid, the spell is \"kicked.\""
+    },
+    {
+      "oracle_id": "e5481431-c952-4ad9-94fe-355076ef632b",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "If a spell's kicker cost was paid, the spell is \"kicked.\""
+    },
+    {
+      "oracle_id": "e5481431-c952-4ad9-94fe-355076ef632b",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "If you copy a kicked spell on the stack, the copy is also kicked. If the copied spell is a permanent spell, the token the copy of that spell becomes when it enters is also kicked."
+    },
+    {
+      "oracle_id": "e5481431-c952-4ad9-94fe-355076ef632b",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "The kicker ability doesn't let you pay a kicker cost more than once."
+    },
+    {
+      "oracle_id": "e5481431-c952-4ad9-94fe-355076ef632b",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "If you put a permanent with a kicker ability onto the battlefield without casting it, you can't kick it."
+    },
+    {
+      "oracle_id": "e5481431-c952-4ad9-94fe-355076ef632b",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "To determine a spell's total cost, start with the mana cost (or an alternative cost if another card's effect allows you to pay one instead), add any cost increases (such as kicker), then apply any cost reductions. The spell's mana value remains unchanged, no matter what the total cost to cast it was."
+    },
+    {
+      "oracle_id": "e5481431-c952-4ad9-94fe-355076ef632b",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "If a card or token enters as a copy of a permanent, the new permanent isn't kicked, even if the original was."
+    }
+  ]
+}

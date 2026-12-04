@@ -5,7 +5,7 @@ from unittest.mock import patch
 import json
 import unittest
 
-from common import ROOT
+from common import ROOT, advance_fixture_turn
 from inherited_composition_fixture import InheritedNativeFixture
 import test_vanishing_rules as upkeep_witness
 from quorune.ability_fragments import canonical_ability_fragments, granted_triggered_specs
@@ -37,6 +37,7 @@ class PersistentSelfCopyTriggerTests(InheritedNativeFixture, unittest.TestCase):
         return game, source
 
     def upkeep(self, game, seat="A"):
+        advance_fixture_turn(game.engine)
         upkeep_witness.VanishingRuntimeTests.upkeep(self, game, seat=seat)
         self.checkpoint(game)
         return self.resolve(game)

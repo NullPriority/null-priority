@@ -2,9 +2,10 @@ from __future__ import annotations
 
 """Commit the existing activation payment and usage transaction together."""
 
-from ...activation_usage import ActivationUsageError, activation_usage_verdict, commit_activation_usage
+from ...activation_usage import ActivationLimit, ActivationUsageError, activation_usage_verdict, commit_activation_usage
 from ...errors import GameRuleError
 from ...paid_activation_card_types import has_bounded_sacrifice
+from ..action_proposals import thaw_json
 
 
 def commit_activation_payments(host, proposal, source, ability, response, mana_option):
@@ -12,9 +13,11 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
 
     from ..boast_allowance import maximum_boast_activations
     from ..whole_hand_mana import is_whole_hand_mana_ability
+    from ..selected_untap_price import selected_untap_choice
 
     maximum = maximum_boast_activations(host, proposal.seat, ability, source)
-    _commit_symbol_costs(host, proposal, source, ability)
+    if selected_untap_choice(ability) is None:
+        _commit_symbol_costs(host, proposal, source, ability)
     if is_whole_hand_mana_ability(ability):
         from .whole_hand_mana_costs import commit_whole_hand_mana_cost
 
@@ -26,7 +29,9 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
         pay_mill_library_activation_cost(host, proposal.seat, ability, response)
     from ...mana_source_discovery import capture_hand_mana_window
 
-    reserved = source if ability.discard_source or ability.exile_source or ability.source_library_bottom else None
+    reserves_source = (ability.discard_source or ability.exile_source
+                       or ability.source_library_bottom or ability.source_hand_return)
+    reserved = source if reserves_source else None
     with capture_hand_mana_window(host, proposal.seat, reserved_source=reserved):
         if has_bounded_sacrifice(ability):
             from .bounded_type_sacrifice import pay_bounded_type_sacrifice
@@ -68,7 +73,7 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
             turn_sequence=host.state.turn_sequence,
             maximum=maximum,
         )
-        if maximum == 1 and ability.activation_limit is not None and activation_usage_verdict(
+        if maximum == 1 and ability.activation_limit not in {None, ActivationLimit.TWICE_PER_TURN} and activation_usage_verdict(
             source,
             ability_id=ability.ability_id,
             limit=ability.activation_limit,
@@ -99,7 +104,9 @@ def announce_targeted_activation(host,proposal,source,ability,response,attachmen
             or complete_ability_source_information(host.state)):return None
     from .commit import _activation_stack_item
     from ...target_source import capture_targeting_source, TARGETING_SOURCE_CONTEXT
+    prepared_source = thaw_json(proposal.details).get("builtin_context", {}).get(TARGETING_SOURCE_CONTEXT)
+    targeting_source = prepared_source if prepared_source is not None else capture_targeting_source(host, source).to_dict()
     frame=_activation_stack_item(host,proposal,source,source.logical_object_id,ability,response,(),attachment_snapshot,None,
-        {**dict(source_context or {}),TARGETING_SOURCE_CONTEXT:capture_targeting_source(host,source).to_dict()})
+        {**dict(source_context or {}),TARGETING_SOURCE_CONTEXT:targeting_source})
     host.state.stack.append(frame)
     return frame

@@ -9,6 +9,7 @@ from . import regex_working_set as re
 from typing import Any, Callable, Mapping
 
 from ..util import mana_cost_to_vector, stable_json
+from .effect_template_result import CompiledEffectTemplate, EffectTemplate
 
 
 FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC = "fixed-optional-mana-payment"
@@ -17,12 +18,6 @@ FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY = (
 )
 OPTIONAL_MANA_PAYMENT_OPERATION = "offer_optional_mana_payment"
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 EffectCompiler = Callable[..., CompiledEffectTemplate]
 
 _FIXED_ORDINARY_PAYMENT = re.compile(
@@ -36,7 +31,7 @@ _OPTIONAL_OPERATIONS = frozenset(
 
 
 @dataclass(frozen=True, slots=True)
-class FixedOptionalManaPaymentTemplate:
+class FixedOptionalManaPaymentTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One positive ordinary mana payment around one exact atomic effect."""
 
     component_template_id: str
@@ -109,9 +104,6 @@ class FixedOptionalManaPaymentTemplate:
     @property
     def mechanics(self) -> tuple[str, ...]:
         return self.mechanic_ids
-
-    def compiled(self) -> CompiledEffectTemplate:
-        return self.template_id, self.effects, self.target_schema, self.mechanics
 
 
 def fixed_optional_mana_payment_template(

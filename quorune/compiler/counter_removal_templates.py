@@ -16,6 +16,7 @@ from .chosen_counter_removal_templates import (
 )
 from .target_all_counter_templates import TargetAllCounterTemplate, target_all_counter_variant_template
 from ..rules.source_references import SourceReferenceSpec
+from .effect_template_result import EffectTemplate
 
 
 _COUNT = r"a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+"
@@ -39,7 +40,7 @@ _ALL_NAMED_REMOVAL = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class FixedCounterRemovalTemplate:
+class FixedCounterRemovalTemplate(EffectTemplate[Mapping[str, Any]]):
     """One mandatory fixed named-counter removal from one direct target."""
 
     count: int
@@ -79,24 +80,9 @@ class FixedCounterRemovalTemplate:
     def mechanics(self) -> tuple[str, ...]:
         return ("cr-122-counters", "cr-115-targets")
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class AllCounterRemovalTemplate:
+class AllCounterRemovalTemplate(EffectTemplate[Mapping[str, Any]]):
     """Every counter kind on one direct permanent target."""
 
     target_spec: DirectPermanentTargetSpec
@@ -127,21 +113,6 @@ class AllCounterRemovalTemplate:
     @property
     def mechanics(self) -> tuple[str, ...]:
         return ("cr-122-counters", "cr-115-targets")
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
 
 
 def fixed_counter_removal_effect_template(

@@ -27,9 +27,10 @@ test("@browser-lifecycle keeps the printing language opt-in on its card", async 
   await page.goto("/");
   await page.getByTestId("display-name").fill("Printing language reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill("Mainboard:\n1 Mountain\n1 Island");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
@@ -44,11 +45,11 @@ test("@browser-lifecycle keeps the printing language opt-in on its card", async 
   const mountainGallery = page.getByRole("dialog", { name: "Printings for Mountain" });
   const toggle = mountainGallery.getByRole("checkbox", { name: "Show alternate languages" });
   await expect(toggle).not.toBeChecked();
-  await expect(mountainGallery.getByText("English fixture", { exact: true })).toBeVisible();
+  await expect(mountainGallery.getByRole("button", { name: /^English fixture / })).toBeVisible();
   await toggle.focus();
   await toggle.press("Space");
   await expect(toggle).toBeChecked();
-  await expect(mountainGallery.getByText("French fixture", { exact: true })).toBeVisible();
+  await expect(mountainGallery.getByRole("button", { name: /^French fixture / })).toBeVisible();
   await page.setViewportSize({ width: 1920, height: 1080 });
   await expect(toggle).toBeChecked();
   await page.keyboard.press("Escape");
@@ -60,9 +61,9 @@ test("@browser-lifecycle keeps the printing language opt-in on its card", async 
   await browse.focus();
   await browse.press("Enter");
   const islandGallery = page.getByRole("dialog", { name: "Printings for Island" });
-  await expect(islandGallery.getByText("English fixture", { exact: true })).toBeVisible();
+  await expect(islandGallery.getByRole("button", { name: /^English fixture / })).toBeVisible();
   await expect(islandGallery.getByRole("checkbox", { name: "Show alternate languages" })).not.toBeChecked();
-  await expect(islandGallery.getByText("French fixture", { exact: true })).toHaveCount(0);
+  await expect(islandGallery.getByRole("button", { name: /^French fixture / })).toHaveCount(0);
   await expect.poll(() => scopes.get("Island")).toBe(false);
   await page.keyboard.press("Escape");
   await expect(browse).toBeFocused();
@@ -72,7 +73,7 @@ test("@browser-lifecycle keeps the printing language opt-in on its card", async 
   await browse.focus();
   await browse.press("Enter");
   await expect(toggle).toBeChecked();
-  await expect(mountainGallery.getByText("French fixture", { exact: true })).toBeVisible();
+  await expect(mountainGallery.getByRole("button", { name: /^French fixture / })).toBeVisible();
 });
 
 test("@browser-lifecycle compares Command Tower printings before applying a draft change", async ({ page }, testInfo) => {
@@ -106,9 +107,10 @@ test("@browser-lifecycle compares Command Tower printings before applying a draf
   await page.goto("/");
   await page.getByTestId("display-name").fill("Printing comparison reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill("Mainboard:\n1 Command Tower");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
@@ -164,4 +166,47 @@ test("@browser-lifecycle compares Command Tower printings before applying a draf
   await expect(gallery).toBeHidden();
   await expect(browse).toBeFocused();
   await expect(currentLabel).toHaveText("SLD #758 · English · Nonfoil");
+});
+
+test("@browser-lifecycle fits eight printings and turns pages with the wheel", async ({ page }) => {
+  const printings = Array.from({ length: 10 }, (_, index) => ({
+    set_name: "Example printing " + (index + 1),
+    printing: { scryfall_id: "fixture-" + index, set_code: "cmd", collector_number: String(index + 1), language: "en" },
+    finishes: ["nonfoil"],
+  }));
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.fulfill({ json: {
+    name: "Command Tower", cid: "e8065e1d", mana_cost: "", mana_value: 0, type_line: "Land", has_more: false, printings,
+  } }));
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Printing gallery layout");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const workspace = page.getByRole("region", { name: "Deck workspace" });
+  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill("Mainboard:\n1 Command Tower");
+  await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+  await workspace.getByRole("button", { name: "Browse printings" }).click();
+  const gallery = page.getByRole("dialog", { name: "Printings for Command Tower" });
+  const tiles = gallery.getByRole("list", { name: "Available printings" });
+  await expect(tiles.getByRole("button")).toHaveCount(8);
+  const body = gallery.locator(".deck-gallery-body");
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => body.evaluate((region) => {
+      const bounds = region.getBoundingClientRect();
+      return [...region.querySelectorAll(".deck-gallery-choice-details")].every((label) => {
+        const rect = label.getBoundingClientRect();
+        return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      }) && region.scrollHeight <= region.clientHeight + 1;
+    })).toBe(true);
+  }
+  await body.hover();
+  await page.mouse.wheel(0, 120);
+  await expect(gallery.getByText("9–10 of 10", { exact: true })).toBeVisible();
+  await expect(tiles.getByRole("button")).toHaveCount(2);
+  await gallery.getByRole("button", { name: "Previous", exact: true }).click();
+  await expect(tiles.getByRole("button")).toHaveCount(8);
 });

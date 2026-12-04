@@ -30,11 +30,12 @@ def source_counter_reflexive_condition():
 
 def source_counter_reflexive_child(value):
     from .source_optional_unblockable import source_optional_unblockable_target_schema
+    from .quest_counter_reflexive import quest_counter_child_capabilities
 
     child = ReflexiveTriggerProgram.from_dict(value)
     from .reflexive_defender_exile import child_capabilities
 
-    if owned := child_capabilities(child):
+    if owned := quest_counter_child_capabilities(child) or child_capabilities(child):
         return child, owned
     schema = thaw_value(child.target_schema)
     owned = source_optional_unblockable_node_capabilities(
@@ -46,6 +47,12 @@ def source_counter_reflexive_child(value):
     return child, owned
 
 
+def source_counter_name_for_child(child):
+    from .quest_counter_reflexive import COUNTER, quest_counter_child_capabilities
+
+    return COUNTER if quest_counter_child_capabilities(child) else SOURCE_COUNTER_EFFECT["counter"]
+
+
 def source_counter_reflexive_node_capabilities(*, effects, target_schema, mechanic_ids):
     if (len(effects) != 1 or target_schema is not None
             or not set(SOURCE_COUNTER_REFLEXIVE_MECHANICS) <= set(mechanic_ids)):
@@ -55,11 +62,12 @@ def source_counter_reflexive_node_capabilities(*, effects, target_schema, mechan
         return ()
     child_spec = effect[SOURCE_COUNTER_REFLEXIVE_FIELD]
     counter_effect = {key: value for key, value in effect.items() if key != SOURCE_COUNTER_REFLEXIVE_FIELD}
-    if counter_effect != SOURCE_COUNTER_EFFECT or type(counter_effect.get("amount")) is not int:
-        return ()
     try:
-        _, owned = source_counter_reflexive_child(child_spec)
+        child, owned = source_counter_reflexive_child(child_spec)
     except (TypeError, ValueError, KeyError):
+        return ()
+    if (counter_effect != {**SOURCE_COUNTER_EFFECT, "counter": source_counter_name_for_child(child)}
+            or type(counter_effect.get("amount")) is not int):
         return ()
     return (SOURCE_COUNTER_REFLEXIVE_CAPABILITY, REFLEXIVE_PAYMENT_CAPABILITY,
             "counter.producer.fixed_effect", "trigger.placement.apnap", *owned)
@@ -72,29 +80,44 @@ def source_counter_reflexive_runtime_dependencies(program):
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
     from .reflexive_defender_exile import CAPABILITY, attack_condition
+    from .quest_counter_reflexive import CAPABILITY as QUEST_CAPABILITY, LAND_CONDITION
 
     if CAPABILITY in required:
         event, condition = "creature.attacks", attack_condition()
+    elif QUEST_CAPABILITY in required:
+        event, condition = "land.enter", thaw_value(LAND_CONDITION)
     else:
         event, condition = "step.begin", source_counter_reflexive_condition()
     if (not required or program.event != event or program.active_zone != "battlefield"
             or thaw_value(program.event_condition) != condition
             or program.cost_schema is not None or getattr(program, "handlers", ())):
-        raise ValueError("A committed source counter needs its exact attack or beginning-combat trigger")
+        raise ValueError("A committed source counter needs its original event and source condition")
     return required
 
 
-def source_counter_placement_completed(results, *, source_id):
+def source_counter_placement_completed(results, *, source_id, counter_name="+1/+1"):
     if not results:
         return False
     if len(results) != 1 or not isinstance(results[0], CounterPlacementResult):
         raise ValueError("The reflexive trigger requires one actual source counter receipt")
     result = results[0]
     if (result.subject_kind != "permanent" or result.subject_id != source_id
-            or result.counter_name != "+1/+1" or result.requested != 1
+            or result.counter_name != counter_name or result.requested != 1
             or type(result.placed) is not int or result.placed < 0):
         raise ValueError("The reflexive trigger lost its original source counter event")
     return result.placed > 0
+
+
+def _place_counter_reflexive(host, parent, source, child):
+    from .quest_counter_reflexive import quest_counter_child_capabilities, quest_reflexive_context
+    from .reflexive_triggers import _bound_reflexive_context, _place_reflexive_trigger
+
+    if not quest_counter_child_capabilities(child):
+        _place_reflexive_trigger(host, parent, child)
+        return
+    if observation := quest_reflexive_context(source):
+        bound = _bound_reflexive_context(parent, child, source.object_id)
+        _place_reflexive_trigger(host, parent, child, source_id=source.object_id, source_context={**bound, **observation})
 
 
 def commit_source_counter_reflexive(host, intent):
@@ -121,10 +144,8 @@ def commit_source_counter_reflexive(host, intent):
             amount=intent.amount, selections=intent.replacement_selections, reason=intent.reason,
             source_ref=source.ref, effect_generated=True,
         )
-        if source_counter_placement_completed(results, source_id=source.object_id):
-            from .reflexive_triggers import _place_reflexive_trigger
-
-            _place_reflexive_trigger(host, parent, child)
+        if source_counter_placement_completed(results, source_id=source.object_id, counter_name=intent.counter_name):
+            _place_counter_reflexive(host, parent, source, child)
     except ReplacementChoiceRequired:
         raise
     except (TypeError, ValueError, KeyError) as exc:

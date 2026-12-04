@@ -14,6 +14,7 @@ from .object_predicate import ObjectQueryError, ObjectQuerySpec
 
 ACTIVATION_PHASE_CONDITION_CAPABILITY = "activation.condition.phase_window"
 ACTIVATION_PUBLIC_QUERY_CAPABILITY = "activation.condition.public_query"
+SHARED_LAND_NAME_ACTIVATION_CAPABILITY = "activation.condition.shared_land_name"
 ACTIVATION_PUBLIC_STATE_CAPABILITY='activation.condition.fixed_public_state'
 CLASS_LEVEL_ACTIVATION_CAPABILITY = "permanent.class.fixed_lifecycle"
 PUBLIC_ACTIVATION_CAPABILITY = "activation.permission.public_battlefield"
@@ -85,7 +86,9 @@ class ActivationConditionKind(str, Enum):
     NOT_CONTROLLERS_TURN = "not_controllers_turn"
     TOKEN_CREATED_THIS_TURN = "token_created_this_turn"
     CONTROLS_TYPE = "controls_type"
+    CONTROLS_THREE_SAME_NAMED_LANDS = "controls_three_same_named_lands"
     GRAVEYARD_DISTINCT_TYPES = "graveyard_distinct_types"
+    GRAVEYARD_DISTINCT_PERMANENT_TYPES = "graveyard_distinct_permanent_types"
     PUBLIC_QUERY_COUNT = "public_query_count"
     CLASS_LEVEL_EQUALS = "class_level_equals"
     SOURCE_ATTACKED_THIS_TURN = 'source_attacked_this_turn'
@@ -207,7 +210,10 @@ class ActivationCondition:
                 raise ValueError(
                     "controls-type conditions require a supported type and minimum"
                 )
-        elif self.kind is ActivationConditionKind.GRAVEYARD_DISTINCT_TYPES:
+        elif self.kind in {
+            ActivationConditionKind.GRAVEYARD_DISTINCT_TYPES,
+            ActivationConditionKind.GRAVEYARD_DISTINCT_PERMANENT_TYPES,
+        }:
             if self.minimum is None or self.card_type is not None:
                 raise ValueError(
                     "graveyard-type conditions require only a minimum"
@@ -478,6 +484,15 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
     """Parse one complete activation restriction without interpreting an effect."""
 
     normalized = " ".join(text.casefold().rstrip(".").split())
+    if normalized == "during combat":
+        from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact
+        return ActivationRestrictionSpec(conditions=(ActivationCondition(
+            ActivationConditionKind.FIXED_PUBLIC_STATE,
+            public_state=FixedPublicStateConditionSpec(
+                FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=1,
+                fact=FixedPublicStateFact.CURRENT_COMBAT, schema_version=4,
+            ),
+        ),))
     if normalized == "during combat after blockers are declared":
         from .continuous_conditions import block_declaration_timing_condition
 
@@ -538,6 +553,9 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
                 ActivationCondition(ActivationConditionKind.TOKEN_CREATED_THIS_TURN),
             )
         ),
+        "if you control three or more lands with the same name": ActivationRestrictionSpec(
+            conditions=(ActivationCondition(ActivationConditionKind.CONTROLS_THREE_SAME_NAMED_LANDS),),
+        ),
         (
             "if there are four or more card types among cards in your graveyard"
         ): ActivationRestrictionSpec(
@@ -549,10 +567,23 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
             )
         ),
     }
+    if normalized == "if there are four or more permanent types among cards in your graveyard":
+        return ActivationRestrictionSpec(conditions=(ActivationCondition(
+            ActivationConditionKind.GRAVEYARD_DISTINCT_PERMANENT_TYPES, minimum=4,
+        ),))
     if normalized in fixed:
         return fixed[normalized]
     if ' and only ' in normalized:
         from .activation_restriction_composition import compound_activation_restriction
+        from .compiler.public_state_fact_queries import opponent_graveyard_minimum_condition
+
+        sorcery_gate = "as a sorcery and only if "
+        if normalized.startswith(sorcery_gate):
+            graveyard = opponent_graveyard_minimum_condition(normalized.removeprefix(sorcery_gate))
+            if graveyard is not None:
+                return ActivationRestrictionSpec(sorcery_speed=True, conditions=(
+                    ActivationCondition(ActivationConditionKind.FIXED_PUBLIC_STATE, public_state=graveyard),
+                ))
         return compound_activation_restriction(normalized,source_name=source_name)
     query = _public_query_condition(normalized)
     if query is None and normalized.startswith('if '):
@@ -570,6 +601,7 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
 __all__ = [
     "ACTIVATION_PHASE_CONDITION_CAPABILITY",
     "ACTIVATION_PUBLIC_QUERY_CAPABILITY",
+    "SHARED_LAND_NAME_ACTIVATION_CAPABILITY",
     "CLASS_LEVEL_ACTIVATION_CAPABILITY",
     "ActivationCondition",
     "ActivationConditionKind",

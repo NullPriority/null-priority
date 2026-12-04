@@ -62,6 +62,7 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..rules.cast_coin_transform import TEMPLATE as CAST_COIN_TRANSFORM_TEMPLATE
     from ..rules.combat_receiving_life import COMBAT_RECEIVING_LIFE_TEMPLATE
     from ..rules.target_creature_power_results import TARGET_POWER_HASTE_TEMPLATE
+    from ..rules.temporary_occurrence_copy import NAMED_LEGENDARY_OCCURRENCE_COPY_TEMPLATE
 
     return template in {ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, ENTRANT_STAT_GAP_LIFE_TEMPLATE, TARGET_POWER_HASTE_TEMPLATE} or required and (
         template in FIXED_SOURCE_COMBAT_GROWTH_TEMPLATE_IDS
@@ -80,7 +81,7 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
             CONTROLLER_SACRIFICE_LIFE_TEMPLATE, ENTRY_SACRIFICE_POWER_DRAW_TEMPLATE, ATTACK_SACRIFICE_STAT_TEMPLATE,
             LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE, LINKED_PLAYER_CAST_MILL_TEMPLATE, ATTACHED_COPY_PAYMENT_TEMPLATE,
             COMBAT_KEYWORD_SHARE_TEMPLATE, OPPONENT_SACRIFICE_DISCARD_TEMPLATE,
-            TARGETED_RECEIVING_DAMAGE_RESULT,
+            TARGETED_RECEIVING_DAMAGE_RESULT, NAMED_LEGENDARY_OCCURRENCE_COPY_TEMPLATE,
             PAIRED_RECEIVING_DAMAGE_RESULT,
             KEEP_UP_TO_TWO_TEMPLATE,
         }
@@ -91,6 +92,10 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
     values: list[str] = []
     from ..rules.entry_and_death_characteristics import NONHAND_ENTRY_PUMP_COVERAGE, NONHAND_ENTRY_PUMP_VARIANT
 
+    from ..rules.event_damage_sources import GOADED_ATTACK_VARIANT
+
+    if binding.variant == GOADED_ATTACK_VARIANT:
+        values.append(CURRENT_ABILITY_FRAGMENT_COVERAGE)
     if binding.variant == NONHAND_ENTRY_PUMP_VARIANT:
         values.extend(("intervening_condition", NONHAND_ENTRY_PUMP_COVERAGE))
     from ..rules.death_battlefield_return import COUNTERLESS_DEATH_RETURN_VARIANT
@@ -116,12 +121,15 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
     from ..rules.draw_step_drawing_settlement import DRAW_STEP_SETTLEMENT_MECHANIC
 
     from ..rules.event_player_result_shapes import OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE
+    from ..rules.combat_damaged_player_metrics import TEMPLATE as COMBAT_DAMAGE_METRICS_TEMPLATE
 
-    if result_template_id == OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE:
+    if result_template_id in {OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE, COMBAT_DAMAGE_METRICS_TEMPLATE}:
         current_ability = True
     if DRAW_STEP_SETTLEMENT_MECHANIC in effect_mechanics:
         current_ability = True
-    if {DIE_DRAW_HAND_SIZE_MECHANIC, DIE_TOKEN_COUNT_MECHANIC}.intersection(effect_mechanics):
+    from ..rules.rolled_graveyard_reanimation import MECHANIC as DIE_GRAVEYARD_REANIMATION_MECHANIC
+
+    if {DIE_DRAW_HAND_SIZE_MECHANIC, DIE_TOKEN_COUNT_MECHANIC, DIE_GRAVEYARD_REANIMATION_MECHANIC}.intersection(effect_mechanics):
         current_ability = True
     if SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY in binding.public_capabilities:
         current_ability = True
@@ -155,20 +163,27 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         current_ability = True
     if binding.variant in {ATTACHED_PLAYER_ATTACK_VARIANT, ATTACKED_PLAYER_OR_WALKER_VARIANT, DAY_TOGGLE_COUNTER_VARIANT}:
         current_ability = True
-    if current_ability or binding.variant in {qualified_zone_variant, aggregated_zone_variant, "damage_human_destroy"} or binding.variant in {'your first main phase', 'your precombat main phase', 'your second main phase', 'your postcombat main phase', *ability_word_public_event_variants, *public_event_variants - counter_event_variants, 'class_level_changed'}:
+    if current_ability or binding.variant in {qualified_zone_variant, aggregated_zone_variant, "damage_human_destroy", "opponent_sacrifice_or_permanent_discard"} or binding.variant in {'your first main phase', 'your precombat main phase', 'your second main phase', 'your postcombat main phase', *ability_word_public_event_variants, *public_event_variants - counter_event_variants, 'class_level_changed'}:
         values.append(CURRENT_ABILITY_FRAGMENT_COVERAGE)
     from ..rules.event_subscriptions import CONTROLLER_FOOD_SACRIFICE_GROUP_CAPABILITY
     from ..attack_batch_model import ANY_PLAYER_ATTACK_BATCH_VARIANT, OPTIONAL_ATTACK_BATCH_STRIKE_COVERAGE
+    from ..rules.attack_batches import OTHER_ATTACK_DRAW_VARIANT
 
     if binding.variant == ANY_PLAYER_ATTACK_BATCH_VARIANT:
         values.extend(("one_or_more_event_batch", OPTIONAL_ATTACK_BATCH_STRIKE_COVERAGE,
                        CURRENT_ABILITY_FRAGMENT_COVERAGE))
+    if binding.variant == OTHER_ATTACK_DRAW_VARIANT:
+        values.extend(("one_or_more_event_batch", CURRENT_ABILITY_FRAGMENT_COVERAGE))
     if binding.variant in one_or_more_variants or CONTROLLER_FOOD_SACRIFICE_GROUP_CAPABILITY in binding.public_capabilities:
         values.append('one_or_more_event_batch')
     if binding.variant in multi_event_variants:
         values.append('fixed_multi_event_subscription')
     if binding.variant == "source_enters_or_attacks" and result_template_id == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
         values.append(FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
+    from ..rules.spell_cast_events import source_kicked_cast_condition_matches
+
+    if source_kicked_cast_condition_matches(binding.event_condition):
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     if getattr(getattr(binding, "spell_subject", None), "requires_no_mana_spent", False):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     if EVENT_SPELL_COPY_MECHANIC in effect_mechanics and is_other_spell_self_cast_condition(binding.event_condition):
@@ -182,6 +197,10 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     if DEFENDED_ATTACK_DRAW_CAPABILITY in binding.public_capabilities:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", DEFENDED_ATTACK_DRAW_COVERAGE))
+    from ..rules.attacked_player_life import GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY, GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE
+
+    if GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY in binding.public_capabilities:
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE))
     if is_combat_damage_entry_condition(binding.event_condition):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", COMBAT_DAMAGE_ENTRY_COVERAGE))
     if binding.variant == OTHER_LAND_ARRIVAL_VARIANT:
@@ -190,9 +209,13 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     if OFF_TURN_DRAW_CAPABILITY in binding.public_capabilities:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", OFF_TURN_DRAW_COVERAGE))
-    from ..rules.opposing_end_step_advantage import COVERAGE as END_STEP_ADVANTAGE, uses_opposing_end_step_advantage
-    if uses_opposing_end_step_advantage(binding.event_condition):
-        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", END_STEP_ADVANTAGE))
+    from ..rules.opposing_end_step_advantage import counted_public_trigger_coverage
+    from ..rules.loyalty_permission_programs import LOYALTY_ABSENCE_MECHANIC, uses_loyalty_absence
+
+    if uses_loyalty_absence(binding.event_condition):
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", LOYALTY_ABSENCE_MECHANIC))
+    if advantage_coverage := counted_public_trigger_coverage(binding.event_condition):
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", advantage_coverage))
     if uses_entrant_land_advantage(binding.event_condition):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", ENTRANT_LAND_ADVANTAGE_COVERAGE))
     from ..extra_combat_model import MAIN_PHASE_EXTRA_COMBAT_CAPABILITY, MAIN_PHASE_EXTRA_COMBAT_MECHANIC

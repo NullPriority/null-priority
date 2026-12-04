@@ -2,7 +2,7 @@
 title: "Browser product"
 status: "current"
 authoritative_source: "web client, projected protocol, server application, and headless browser tests"
-verified: "2026-11-24"
+verified: "2026-12-01"
 audience: "local players, spectators, and product contributors"
 maintenance: "hand-maintained"
 concern: "browser-product"
@@ -44,30 +44,103 @@ checked or unavailable are shown separately, alongside unfinished and aborted
 games. Use **Check more results** to check the next group of saved games.
 A concession counts with the final result of the game.
 Recent entries show the format, actual table size, and the deck and commanders
-you submitted when that information is available.
-**Recorded activity** uses analyzed completed games. It includes combat and
-damage to battles, mana abilities, cast origins, and recorded stack copies.
-Life gained or lost covers logged effects. Some older records lack detail,
-so only available totals appear. If the profile fails to load, use
-**Retry loading profile**.
+you submitted when that information is available. Recent games, the Games
+directory, and profile history show summaries while the app checks saved
+rules builds. Open and watch controls appear after that check.
+**Recorded activity** groups totals from analyzed completed games. It shows
+incoming damage prevented, damage dealt to battles, recorded stack copies,
+battle protector assignments, and life gained or lost from logged effects.
+The totals available depend on the details in each analyzed game.
+The recorded mana total counts payments for spells you cast, including mana
+other players contributed with Assist. This total appears when the analyzed
+games contain the required cast payment records. **Turn timing** shows spells
+cast in your first and second main phases or on other players’ turns, plus
+cards drawn in and outside your own draw step. These are recorded action counts.
+If a completed record lacks the required timing fields, the corresponding totals
+are unavailable. Saved games are analyzed in the background, including older games.
+If the profile fails to load, use **Retry loading profile**.
+**Your response times** groups your accepted actions by turn in each saved
+match. It measures how long the server waited for your command after making
+the action ready. A pause or reopening starts a new measurement. Older matches
+without samples show that no response times were recorded. The timing report
+is private to your account.
+Profiles are discoverable by default. Turn off **Make my profile discoverable**
+to hide your profile and recorded activity from other players.
+
+Open **Find players**, choose a profile, and select **Add friend**. Manage
+incoming requests, outgoing requests, and friendships in **Your profile**
+under **Friends**. A request becomes a friendship when the other player
+accepts it. Either friend can remove it.
+
+The account manager can open **Find players**, expand **Manage system accounts**,
+search by display name, and toggle **System account**. These accounts can
+still use tables and shared links. The player directory and online invite
+picker omit them. Codex seats are managed as system accounts automatically.
 
 Open an invite link to go directly to the join form after signing in, or paste
 an invite link from the current Null Priority site or an invite code into
-**Join a table**. Choose **Take seat** to play or **Watch only** to spectate.
-The host can share the link or code from the room header.
+**Join a table**. Choose **Take seat** to play. **Watch only** opens
+spectator access to a public game. The host can share the link or code from
+the room header.
 
-Under **Host a table**, **Invite only** requires an invite for players and
-spectators. **Public spectators** lists the game in **Public games** once it
-starts. A signed-in guest can watch it there or open its **Spectator link**.
-Players still need an invite to claim a seat.
+Open **Invite an online player** in a table to find currently available players.
+Available friends appear first. The list refreshes while it is open. Active
+public profiles are available by default. Use **Available for invitations** under **Table invitations** to turn
+availability off or opt in with a private profile. An invitation gives you
+**Accept** and **Decline** on the lobby, room, or game screen. Accept opens the
+invited table and keeps any seat you already hold. An invitation to watch
+opens spectator access.
 
-Players choose a saved deck, submit a public deck URL, or paste a Commander
-list. Public URLs can come from Moxfield, Archidekt, or TappedOut. A provider
-may reject automated exports. Its text export can still be pasted into the
-room. The editor reports Commander legality, card rules support, and match
-readiness separately. When all cards pass rules verification, the match-wide
-Commander rules check can still be incomplete. Affected cards are visible
-only to the person who submitted the list.
+Open **Ready for a pod** under **Table invitations**. Choose a preferred
+format and session length, then select **Mark ready**. People inviting a
+player to a seat can see the preference while the browser is available.
+**Clear readiness** removes it from the invite picker.
+
+New tables start public. **Games** lists active and paused matches. Completed
+matches appear in game history. A saved game that needs its original rules
+build shows that status in place of its open controls. Guests can join a vacant
+seat at a public lobby. **Invite only** requires an
+invitation to play. Use **Watch game** from **Games** or the spectator link
+once a public game starts. For an invite-only game, use **Request to watch**.
+The host reviews requests from the game and can revoke approved access.
+In the spectator view, use **Board view** to follow a seat's public battlefield
+or return to the table overview. The view shows whose public turn or decision
+is pending.
+
+A spectator can request the hand or submitted deck from a particular player.
+That player approves or denies each request and can revoke it at any time.
+Spectators open **Shared hand and deck** to request access and view approved
+cards. Players review their own requests under **Card sharing requests**.
+Each other player's hand and submitted deck retain their own permissions.
+
+Open **Games** and then **AI games** for recorded Codex matches across hosts.
+Match rows appear while the app checks saved games. Pending results are shown
+separately, and **View game** appears for matches that pass the build check.
+The match win rate uses verified results and counts each game once. Results
+by model show the win rate per Codex seat for each format. Winning decks
+link to an available matching public list. The host can also see the game’s
+frozen winning deck name and commanders.
+
+The host can remove a player from an unstarted room. After three consecutive
+removals, that player's next attempt sends a request to the host. In **Join
+requests**, the host can allow the player to join once more or ban them from
+that room. The player can retry joining after approval. Inactive lobbies close
+after two minutes without a seated human or the watching host present. A host who is the only
+human at the table can also close the lobby from the room header.
+
+Open **Room rules** before starting. The host can set the Commander bracket
+and add house rules, such as a restriction on extra turns. Seated players
+can read both in the lobby. Use **Clear room rules** to reset them.
+
+Choose a saved deck or enter a public deck URL. Open **Paste a deck list**
+to enter a deck name, commander, and list. Public URLs can come from Moxfield,
+Archidekt, or TappedOut. If a provider blocks import, paste its text export.
+**Import and edit visually** opens the imported cards in the editor. Editing
+a saved or submitted deck opens the visual editor too. **Check and submit
+deck** stays above the room start controls while you work. The editor shows
+**All cards passed rules verification.** in green
+when the check passes. Affected cards in a rules review are visible only to
+the person who submitted the list.
 For card data mismatches it saves the list as an editable draft and shows every
 affected card. Open a card to see the changes in Oracle text or rulings when a
 retained snapshot matches the reviewed implementation. The details distinguish
@@ -81,23 +154,62 @@ selected snapshot applies to the whole match and is pinned for replay.
 A four-seat room can start with three players. Every seated player must be
 ready, including the fourth player once they join. The owner can rotate the
 invite, remove a nonowner before start, or replace an unstarted room.
+If your account has permission to configure Codex seats, open **Add Codex
+seat**. The next open seat is selected automatically. You can choose any
+other open seat. Select **Saved deck** under **Deck source**
+to use your own library. The host can also choose **Use Codex for my seat** and confirm **Replace my seat with Codex** after
+entering the deck and model settings. The host gives up that seat and watches
+the match. The host can still configure other open seats and start the game
+once the Codex decks are ready.
+
 The host can pick an occupied seat under **Starting player** or leave it on
 **Random**. Under **Advanced settings**, the host can set the starting life
 total for every player. The default is 40 life.
 
-Use **New deck** or **Edit deck** in **Saved decks** to open the deck
-workspace. Search the current catalog by card name or alternate face, choose
+Under **Games**, choose **Play** to host or join a table and see **Recent games**.
+Match summaries appear first, with open actions added after the rules build
+check completes. **Public tables** lists open tables and visible games.
+
+## Build and save decks
+
+Open **Decks** to create or import a deck in the center workspace. **Discover**
+shows public lists on the left. **Your decks** shows saved lists and follows on
+the right. Select a saved list to open its revision in the same editor.
+On a narrow screen, use the workspace panel controls to switch between the
+three areas. Choose **Focus mode** to hide both rails while working. **Exit
+focus** restores their filters and selections.
+
+Import a public Moxfield, Archidekt, or TappedOut deck, or choose **Build from
+scratch** to start with an empty list. In the visual editor, **Card grid** shows
+multiple card images alongside their names. The selected card keeps its
+printing and editing controls in both views. Commander and Mainboard are
+selected on open. Toggle any of the section counts to show those sections
+together. Sort by name, mana value, card type, quantity, board, or first tag.
+**Filter by tags** requires every selected tag. **Group by tags** shows a card
+in each matching group. To create tags, select a card and enter comma-separated
+labels in **Tags**, or use a quick-tag button.
+Choose **Browse printings** for art and exact printing details. The set menu
+filters printings by set code or name. Scroll the gallery or use **Previous**
+and **Next** to change pages. **Tokens** includes the catalog-linked tokens
+created by deck cards. Selected token printings are saved as deck accessories
+outside the starting deck.
+Search the current catalog
+by card name or alternate face, choose
 the destination section, and adjust quantities from the list. The overview
 shows the starting count, commander, colors, nonland mana curve, and colored
 pips from catalog mana costs. The pip counts include each starting copy and
-group hybrid and Phyrexian pips by their printed symbols.
-The mana production section counts each starting copy once per possible output
+group hybrid and Phyrexian pips by their printed symbols. The mana production section counts each starting copy once per possible output
 listed in the catalog, including colorless mana. A card can appear under
 multiple colors and its abilities may require conditions.
 Open **Opening hand** to sample seven mainboard copies or see the odds of
 drawing each number of lands and listed early mana sources. These estimates
 use the front type line and catalog-listed outputs on lands and cards with
 mana value 0–2. Changing the mainboard clears the sample.
+**Deck performance** in the visual editor shows your completed games with the
+same saved Commander list. Edits to the commanders or main deck can change
+which games match. These results are visible only to you, including when you
+share a deck.
+
 **Save draft** keeps the latest editing revision in the library. **Check deck**
 reviews legality and rules support without opening a table. Open the rules
 review list to see the reason for each affected entry. Choose a card to reveal
@@ -106,38 +218,144 @@ and focus its exact printing in the editor. Editing the list clears its checks.
 opens a table and starts checking the selected revision as soon as the table
 opens. The ordinary deck checks and preview confirmations apply.
 
-Use **Text and import** to review a pasted list or a public Moxfield, Archidekt,
-or TappedOut deck before adding or replacing entries. Adding a public list to a
-new, empty draft records its source link. **Changes if replaced**
-shows additions and removals by section and printing. Download Null Priority JSON
+A public link import into an empty draft shows cards in the editor while
+Commander legality and rules coverage run. The draft keeps its source link.
+Use **Text and import** to add entries or preview a replacement. **Changes if
+replaced** shows additions and removals by section and printing. Confirm a full
+replacement to change the draft before saving. Download Null Priority JSON
 for a portable copy with quantities, sections, tags, printing details, and
 public import provenance. Use **Open text or JSON file** to reopen that copy.
-Choose **Remove** in **Saved decks** or **Remove saved deck** in the editor.
-Confirm to remove the list from the library. Cancel keeps the draft open with
-your edits. Existing tables and rematches keep their submitted deck.
+The **Tokens** section keeps listed token printings for reference outside the
+playable deck. Deck checks exclude those entries.
+Choose **Remove saved deck** in the editor and confirm to remove the list from
+the library. Existing tables and rematches keep their submitted deck.
 
-Open **Compare saved drafts** from a saved draft to review its working list
-against another saved draft. The comparison lists quantity changes by section
-and printing. Your working list stays open while you compare.
+When leaving an editor with unsaved changes, use **Save and leave** to commit a
+revision, **Discard changes** to clear the local draft, or **Keep local draft**
+to continue from this browser later. Reloading restores the local draft for
+that account and selected revision. Review and apply an import before saving
+its contents.
 
+The **Revision summary** at the bottom of a saved deck shows additions,
+removals, printing changes, and primer changes where both revisions have a
+recorded primer. You can open the previous revision in a read-only editor.
+**Check Commander legality** evaluates both saved lists against the current
+catalog and shows the check date.
+
+Use **Discover** to filter public lists by name, commander, bracket, or creator.
+**Your decks** can filter saved lists by name, commander, or bracket. The
+followed lists also offer a creator filter. Bracket choices reflect the labels
+set by deck owners.
+Discover opens decks in the read-only visual editor. **Follow** adds the deck
+to **Followed** and keeps it current with the creator's public edits. You can
+play the latest public revision or open an earlier published revision with
+**Deck revision**. **Add to Saved decks** makes a private, editable copy of
+the revision you’re viewing. Choose **Unfollow** on the deck or in your library.
+If the creator takes the deck private, the card lists become unavailable. The
+creator sees how many signed-in players opened the public deck.
+Set **Public deck type** to **Curated list** or **Challenge list** to add a
+creator note. **Export deck** offers decklist text and a portable file for the
+current public revision.
+
+New drafts start with **List in Public decks** checked in the editor. Clear it
+to save privately. You can update the setting and save at any time.
+
+The **Deck primer** opens as a reader with a table of contents built from its
+headings. Choose **Edit primer** to change and save Markdown. Primers on listed decks
+start public. Set **Primer visibility** to **Private** for owner-only access or
+**Followers only** for the players who follow that deck. A private deck keeps
+its primer visible only to the owner. During a game, open **Your library** to
+read the latest primer for your submitted deck and any opponents' primers you
+have access to. If the deck primer cannot load, reload the page to try again.
+
+When granted access to **Codex deck tools**, give a brief for this draft and
+request a review or primer. The current brief takes precedence over the saved
+bracket and general preferences. The review leads with the deck's plan and
+limiting problems, followed by paired card changes. Each package explains
+the setup, first return, alternative, and tradeoff. Open **Engine and stress
+analysis** for the commander, supply, conversion, replenishment, support,
+finish, and other findings.
+
+The review uses the pinned Oracle snapshot and separates static findings from
+conditional judgments. The catalog checks report what they could verify and
+whether the starting list is still incomplete. Copy additions and cuts as
+separate quantity-and-name lists. **Copy proposed decklist** includes the
+Commander section and supported set, collector, foil, and tag annotations.
+The review and copied lists leave your working draft intact. To use the
+proposal in Null Priority, paste it into **Text and import** and confirm the
+reviewed changes.
+
+A generated primer is a standalone guide to piloting the submitted list.
+Open it in the primer editor, make any edits, and save it to your deck. Its
+visibility follows your deck and primer settings.
+
+**Copy deck URL** copies the selected saved revision's owner-only workspace
+address. **Copy public URL** copies its Discover address when it is listed.
 **Share saved revision** creates a read-only link to the saved list. Anyone
-with the link can open the list or download its Null Priority JSON. It stays private
-until you create a link. Rotating or revoking the link disables the previous
-URL. Archiving the linked revision also disables it.
+with the link can open the list or download its Null Priority JSON. The link
+has its own access control. Rotating or revoking it disables the previous URL.
+Archiving the linked revision also disables it.
 
 In the visual editor, choose **Artwork** beside a saved card to open its exact
 face. The row names the selected artwork revision, and the panel shows its
 approved alternate. Save deck changes before managing artwork for the new
 revision.
 
-Open **Alternate artwork** on a saved deck to choose a card face and import an
-original PNG or generate an illustration. When the server offers Codex, enter
-the pairing code from your server operator and choose **Pair Codex**. Pairing
-lasts for your browser session. If the operator rotates the code, enter the
-new code when prompted. Save a deck theme, optionally describe the illustration,
+**Alternate artwork** opens a separate page for the saved revision. Use the
+browser’s Back button or the deck link to return to the editor. Choose a card
+face and import an original PNG or generate an illustration. If your account has permission to
+use Codex artwork, save a deck theme, optionally describe the illustration,
 and choose **Generate with Codex**. The finished image opens in the candidate
 preview for review. On a server configured for API generation, the generation
 and retry buttons show that they use API credits.
+
+Use **Reference / franchise** and a **Theme brief** of up to 200 words for a
+saved deck. **Theme template and example** has a copyable ChatGPT prompt and
+a Zimone and Dina example you can load as a draft. Save the theme and choose
+**Generate commander sample** in **Themed deck artwork**. Preview the sample
+to edit its alternate title or revise the theme and generate a new sample.
+The framed preview displays the original name and renders rules and mana
+symbols from the printed face. The optional enamel frame line sets edge,
+metal, inlay and paper colors. **Preview rules treatment** switches between
+paper, frosted glass and text over art with the same illustration. Glass and
+over-art extend one crop beneath the illustration window, type bar and rules.
+The saved frame travels with the approved artwork revision into the deck
+preview and the match card viewer. Save a new artwork revision to change the
+frame for an existing illustration. A tall illustration with a quieter lower
+third gives the overlay room to read.
+Imported illustration candidates use the frame from the saved theme as well.
+
+Open **Deck direction and private reference** to edit a proposed palette,
+motifs, framing, and ideas for the actual commander, resources, creatures,
+and spells in your saved deck. You can save the guide and an optional
+reference PNG and notes before connecting a provider. When the sample button
+says **with reference PNG**, it submits the saved image and notes to the
+configured provider. Replace the image, edit its notes, or choose
+**Remove reference** from the same section.
+
+Approve the commander sample once. Choose **Generate remaining artwork** to
+create the rest with the same theme and the saved guide or sample brief. A
+batch covers distinct commander, mainboard, and companion faces, including
+alternate faces. Repeated copies and printings share artwork.
+
+Use **Edit crop and title** in an illustration preview to change the placement
+or alternate title against the same PNG. Save and approve the adjustment, then
+use it in the themed batch or create a new selected artwork revision. Match
+viewers and deliberately shared artwork use the approved crop and title.
+
+Use **Review generated artwork** to open an individual face. When image
+editing is available, **Feedback for this image** sends the open illustration
+and your requested changes to the artwork provider. Compare the new image
+with **Earlier illustration**, then approve the edit if you want to use it.
+**Use edit in themed artwork** changes the chosen face before applying the
+batch. **Use edit in selected artwork** creates a new selected revision
+with that one face replaced, keeping the earlier revision available.
+
+Use **Cancel remaining artwork** while it runs. The queue stops and retains
+completed images and artwork already applied to the deck. **Resume deck
+generation** picks up unfinished faces from the same batch, including after a
+restart. For a failed face, you can retry the batch or import an illustration.
+Choose **Apply themed artwork** to select the completed revision for the deck.
 
 The preview uses a portrait card frame and fills in the exact face’s name, mana cost, type,
 rules and printed stats. Review that card before approving its illustration.
@@ -164,7 +382,8 @@ an artwork provider.
 Choose **Edit visually** to see counts by board, sort by mana value or tag,
 and change the cards, boards, and printings. Use **Filter by tag** to show one
 exact group. Imported `#Ramp` and manually entered `ramp` share a filter
-group. Each entry keeps its original tag text. **Browse printings** shows card art
+group. Each entry keeps its original tag text. Select a card and use **Ramp**,
+**Interaction**, or **Draw** to toggle that tag. **Browse printings** shows card art
 and set details for the selected card. Choose a printing to apply it to that
 entry. Use **Compare printings** to keep the current version visible beside an
 alternative. Choose **Use this printing** to apply the comparison. Closing the
@@ -178,6 +397,20 @@ Preview-card exceptions use an exact confirmation fingerprint and never waive
 banned, missing, already-released illegal, or unsupported semantic behavior.
 Other seats see only that an override exists, not the implicated private deck
 entries.
+
+## Solo practice
+
+Open **Practice**, choose a saved Commander deck, and set who plays first.
+**Save setup and start** opens a private duel against a passing opponent.
+**Start again** uses the saved deck revision and opening seed in a new game.
+The saved setup stays available after you edit or remove the original deck.
+
+Recent practice games can be reopened from the same page. A paused run uses
+the table’s ordinary resume control. The opponent keeps its opening hand,
+passes priority, and declines optional attacks and blocks. If the rules require
+a choice outside that script, the table shows the hold. Use **Return to
+practice** to start a new run. Practice games stay out of the public directory
+and competitive results.
 
 ## Use the table
 
@@ -199,12 +432,20 @@ The table renders only the current projected state:
   battlefield or stack. Public combat damage highlights the visible recipient,
   and the public result notice pulses when a player is eliminated. Reduced
   motion turns off these effects and keeps the text notices visible.
-- the complete public log is paginated from the durable record through
-  spectator visibility filtering. Filter **Recent activity** by game turn,
-  seat, or action. The turn filter uses turn starts in the recent window, and
-  **Full log** opens the durable history. Recent activity links publicly
-  visible cards to the viewer. Destruction entries show the outcome and, when
-  the recorded event identifies it, the spell or nearby combat damage involved.
+- use **Full screen** in **Recent activity**, or open **Recent activity** from
+  **Game menu**. **Filters** expands the turn, seat, and action controls, and
+  their selections carry between the panel and full-screen view. The stack
+  appears below the activity list while it has items. Expanded activity and
+  **Full log** open with the newest entries first. Scroll down to load older
+  events and reach the beginning of the game. **Load older events** also opens
+  the next page. **Show routine entries** includes
+  priority passes and other detailed steps. Recorded public reveals and
+  discards include card links and the responsible source when available.
+  Destruction entries include the spell or nearby combat damage when the
+  recorded event identifies it.
+
+Choose **Trace** on a stack item to highlight its visible source and targets
+and see any recorded payment. Use **Clear trace** to close the detail.
 
 Highlighted cards and the action tray are two presentations of the same
 server-issued action IDs. Click or drag can select an action but cannot bypass
@@ -241,9 +482,15 @@ selected opponent, card sizes, layout, and colors for the sign-in shown in
 **Table settings**. The current layout and colors stay applied while a new
 room checks the saved settings for your account. You can restore them by
 signing in again with a linked Discord account when Discord is configured.
+Turn on **High-contrast seat patterns** to give seat badges and commander
+damage marks a distinct pattern alongside their seat color.
+Under **Saved layouts**, save your current visual settings to **Laptop**,
+**Phone**, or **Spectator**. Choose **Use layout** to restore that setup.
 
 Click a permanent with an offered activated ability to use it. The picker shows
 the effect and available cost information when more than one action is offered.
+The hand uses the space its cards need, up to your hand-width setting. The
+decision dock uses the remaining width above the bottom table controls.
 The decision dock highlights offered targets and payments on the table when
 those objects are visible there. Choose a target and a payment separately, then
 confirm the commitment. Cancel closes the draft.
@@ -251,7 +498,10 @@ confirm the commitment. Cancel closes the draft.
 When choosing targets, hover or focus an eligible player or card to see an
 arrow from the source. If a target is in the graveyard or exile, the highlighted
 zone opens a picker for its eligible cards. The arrow stays on the selected
-target while you finish the remaining choices. Target lists group cards under
+target while you finish the remaining choices. When a spell allows up to
+several optional targets in one group, the draft shows the limit and the
+selected count. Use **Choose from list** to reach cards outside the current
+battlefield view or **Cast with no targets** to choose zero. Target lists group cards under
 their controller’s seat label and color. The battlefield gives creatures more
 space than the land and other permanent rows. A creature shows its current power
 and toughness below the art. Green marks a temporary increase and red marks a
@@ -268,7 +518,10 @@ Click a staged creature to remove it. Use **Declare attackers** to send
 the displayed count or **No attacks** to pass through the declaration.
 The table applies tapping and Vigilance when it accepts the declaration.
 
-Block choices show current power and toughness below the artwork. Select a
+Block choices show current power, toughness, Flying and Reach where applicable.
+**Unblockable** marks an incoming creature that currently has an unconditional
+restriction preventing blocks. The highlighted options show which assignments
+the current offer allows. Select a
 creature and choose a highlighted incoming attacker, or drag the creature
 to its destination. The assignments below each attacker can be removed
 individually. **Expand choice** gives the grids more room and keeps
@@ -373,6 +626,11 @@ table for the active group. Changing modes keeps targets that are still
 legal for the selected modes. Open **Spell text** to read the printed
 effects when an offer identifies modes by number.
 
+The browser preselects a sole required option. When a mandatory modal form
+has exactly one complete supported response, the browser submits it through
+the current game offer. Optional responses, payments, and choices with
+multiple possible arrangements remain under player control.
+
 Target-dependent prices update from the server's quotes for the selected
 objects, players and modes. Distinct-target prices count a repeated selection
 once. An unavailable target combination or a value of X above its quoted
@@ -383,7 +641,9 @@ eligible cards by seat, including cards behind another board or page.
 **Cast with no targets** identifies an allowed empty selection before submission.
 
 The search picker presents the offered card copies, selection count, and
-destination. **Find no card** completes a search when the rules permit an
+destination. Hover or focus an offered card to read it in the card viewer.
+On short windows the choices use smaller cards and the confirmation controls
+stay below the scrollable list. **Find no card** completes a search when the rules permit an
 empty result. **Decline** answers the preceding optional-effect decision.
 When a fetched land can enter untapped by paying life, the payment appears
 after choosing that land. A commander-zone choice names the commander and the
@@ -392,18 +652,23 @@ Imported printing details follow each card copy, including through a search.
 The picker shows the set and collector number when available. If that art is
 unavailable, the copy keeps its printing label and readable card details.
 
-Ordered Scry and Surveil label the cards from the player’s private
+Scry and Surveil open an in-app dialog for the player making the decision.
+Minimize it or press Escape to inspect the table, then choose **Show choice**
+to resume the same arrangement. The cards come from the player’s private
 projection. Hover or focus a choice to see its full card in the viewer.
 Drag a card between destinations or use its destination
 menu. Drag within a destination or use the arrow buttons to reorder.
 The trays identify the next card drawn and the order at the bottom of
-the library or in the graveyard. Other seats see only cards that move
+the library or in the graveyard. Confirm the arrangement when ready. Other seats see only cards that move
 to a public zone.
 
 ## Mana, priority, and turn controls
 
 Phyrexian casting prices show the mana symbols and the life amount for
 each available payment. Choose one before confirming the spell.
+A required mana-color choice shows the offered symbols, each with an
+accessible color name. Use the arrow keys to move between colors before
+confirming.
 
 Automatic mana selects from authoritative mana abilities and routine payment;
 manual mana lets the player choose the activation order and exact issued modes.
@@ -426,8 +691,9 @@ returns control to you.
 
 Open **Priority stops** beside **Pass turn** to hold at specific steps, for a
 new stack item, or for graveyard activity. Auto-pass honors these stops,
-including in fast mode. A manual pass acknowledges the current
-stack and graveyard activity. Choose **End step before my turn** to hold during
+including in fast mode. A phase or step stop holds your first priority in
+that visit. After you act or pass, routine priority can pass in the same
+step. A manual pass acknowledges the current stack and graveyard activity. Choose **End step before my turn** to hold during
 the end step that precedes your currently scheduled turn. Extra turns and
 whole-turn skips are included in that schedule. Choose a phase on the turn
 rail to edit its holds. During combat, the rail shows each step and lets you
@@ -438,12 +704,20 @@ main phase, choose **Main 1** and **Advance to first main** to pass your
 priority until that boundary. Required decisions and any selected earlier
 holds can interrupt the advance.
 
-Auto-pass handles routine priority, including a window with only ordinary
-mana abilities, while keeping meaningful spell and land offers available. After manually passing through a window with only optional
+Auto-pass uses the offered pass for routine priority, including an empty
+main phase or a window with only ordinary mana abilities. It keeps meaningful
+spell and land offers available. After manually passing through a window with only optional
 activations, Auto-pass remembers those unchanged offers for the current turn.
 Use **Auto-pass through optional activations** for all such offers, or choose
 **Skip unchanged this game** for one ability in **Priority stops**. The
 individual setting lasts until refresh and holds again if the offer changes.
+**Commands** opens a searchable palette of current legal actions, visible cards,
+and table panels. Open it with Ctrl+K or Command+K. Choosing an action uses
+its normal table controls. Use **Current choice** to return to an open
+target, payment, or ordered selection form. Spectators can inspect public
+cards and open public panels. On the stack, printed mana badges identify
+spell tiles and ability tiles keep their source card details.
+
 **Full control** holds your priority at each window.
 
 Open **Loop shortcut** to record your accepted actions until the same visible
@@ -453,6 +727,101 @@ immediately. Each repeated action uses a fresh offer and each other player
 retains their ordinary response windows. An observed response, changed offer,
 or required choice can interrupt playback.
 
+The table also detects the Walking Ballista, Carrion Feeder, and Mikaeus damage
+loop for human and Codex pilots after two matching sequences of actions and
+choices. Repeated targeted life triggers can also offer a shortcut after two
+matching cycles, including when auto-pass brings the game directly to the
+next target choice. The life shortcut stops before a repeat that would
+eliminate its target. A recurring public counter placement and token creation can also
+offer a shortcut, with a hold before either trigger resolves. A paired creature
+that returns, untaps lands, and restores its pair
+can also qualify as a mana loop. The shortcut repeats the demonstrated order
+of the public return triggers. A supported blink or token loop with a fixed
+entry-damage trigger shows its mana or token result alongside damage per repeat.
+The prompt lists the public actions in one repeat. Hover or focus a
+card name to read its rules, or select it to open the card viewer. The proposing pilot chooses a
+finite repeat count. Each opponent can pass the proposed iterations or hold
+before the first one or at a later iteration boundary. To respond within a
+repeat, choose how many full repeats to allow and select the ability under
+**Priority window**. The shortcut ends with that ability on the stack and
+normal priority at the requested seat. If the window changes, the table
+returns to ordinary priority before that partial repeat. The server runs only the
+agreed prefix, keeps any unaffected older stack items in place, and stops if
+an iteration changes. A Codex pilot names the card or ability it plans to use
+at its requested boundary. The rules engine verifies the offer there or
+during the next demonstrated repeat if the planned response needs the stack.
+A Codex hold without a verified offer counts as a pass. Human players can
+choose any available hold boundary.
+A demonstrated mill loop can include automatically passed empty priority
+windows. If every seat auto-passes into the optional life-drain choice, the
+table can still vote on the shortcut and hold before the mill resolves.
+A demonstrated draw-and-damage loop can offer at the next target choice.
+The repeat limit uses the drawing seat's library size and the target's life.
+Players can hold before damage or before the optional draw resolves. Drawn
+cards stay private to the drawing seat. The shortcut stops at the current
+decision if a draw changes the demonstrated sequence. For a Codex hold after
+later draws or mills, the server checks the named action at the real priority
+window after the approved prefix. If the action is unavailable, the repeat
+continues under the table's approvals.
+A counter-funded damage loop can repeat when lifelink causes a trigger to
+restore the spent counters. Players can hold before the damage or the
+counter placement resolves, including when the demonstration auto-passed an
+empty window. The shortcut stops before lethal damage to the chosen target.
+The server can group approved repeats when the active effects preserve the
+same result. The table displays the life change per repeat.
+A sacrifice loop can replace its creature token and restore its mana each
+repeat while leaving the targeted abilities on the stack. The demonstration can
+include auto-passed empty priority windows. Players can still hold before the
+token-creation trigger resolves. The shortcut follows the demonstrated mana
+payment, including an automatically spent Treasure.
+A spell-copy token loop can repeat a demonstrated copy that creates another
+token and triggers the same copy ability. The proposal shows whether the
+demonstration copies a fixed creature or the creature that produced the
+current trigger. Players can hold before the copying trigger or the copied spell
+resolves. Playback shows each token, and the spell's end-step cleanup still
+applies.
+An extra-turn copy loop can queue turns from repeated paid copies of the
+same spell. Its repeat limit uses the demonstrated mana payment. Players
+can hold before the copying ability or before the copied spell resolves.
+Playback counts the queued turns as it shows each approved repeat.
+A return-and-recast loop can repeat two demonstrated casts that return
+the same two permanents to hand. Players can hold before either return or
+before either spell resolves. The prompt shows net mana per repeat.
+A paid ability-copy loop can repeat a demonstrated untap sequence. Players
+can hold before the copy payment, before the copy resolves, or before the
+original ability resolves, including when the demonstration auto-passed a
+pass-only window. The prompt shows the copy cost and net mana gained per
+repeat.
+A linked-spell loop can cast a fresh copy of its exiled card and restore the
+mana sources. Its demonstration can include empty auto-passed windows in
+both priority rounds. Players can hold before the copying ability resolves
+or after the copy is cast, while it is still on the stack.
+A pilot can also choose the order of opponents in a
+single end-game proposal. Response boundaries count across the entire
+proposal. Approved passes run through the rules engine without issuing the
+usual individual prompts. Damage, replacements, and player eliminations are
+still resolved by the rules engine. After resolution, the battlefield plays
+back the life changes one repeat at a time. Mill playback also updates the
+library and graveyard piles for each completed repeat. Choose **Skip to result**
+to show the final state immediately.
+
+The same prompt appears for a demonstrated sequence of public activations that
+the rules engine verifies returns to the same priority window and only adds
+mana. Public mana triggers can contribute to that gain. The prompt shows the
+net mana gained per repeat after costs. The server checks each repeat and
+returns to ordinary priority if the sequence changes.
+
+A demonstrated sacrifice and recast can use the same prompt when the same
+public creature returns from the graveyard and the native sequence only adds
+the expected turn-history facts. An opponent can hold with the recast spell
+on the stack after the selected number of full repeats.
+
+The table also offers demonstrated sequences that only create public
+battlefield tokens. The prompt names the tokens produced each repeat.
+The engine checks the resulting tokens and any end-step cleanup tied to them
+before accepting each repeat. Playback shows the new tokens on the battlefield
+one repeat at a time.
+
 Combat forms use the current legal assignment maps. Damage shows the assigned
 and remaining amounts beside each source and its recipients. Use **Assign
 remaining attackers** beside a defender to set all remaining eligible
@@ -460,30 +829,57 @@ attackers to that defender. The server still validates the complete
 declaration. Concession uses a
 true-only confirmation on an active player decision. The player stays at the
 table as a spectator while play continues. A completed game removes
-gameplay controls and preserves the result after restart. Choose **Decks and
-games** to open your saved lists or recent matches. The host can choose
-**Play again with these decks** to prepare a fresh table. Players can join
-that table, change their deck, and start a new match. The original game remains
-available in **Recent games**.
+gameplay controls and preserves the result after restart. **Leave room**
+returns you to Home. The completed game remains available in **Recent games**.
+Choose **Start a new game** after the match to open the next room. The host
+can open it immediately. A remaining player can open it if the host has left.
+Players who stayed return to the room with their saved deck selected and
+readiness cleared. They can edit or change decks before readying up.
+
+## Account and match administration
+
+Open **Administration** from the lobby if your account has administrative
+permissions. The dashboard shows the sections your account can access. In
+**Roles**, create a role and select its permissions. In **Accounts**, search by
+name or account ID and verify the selected ID when names match. To grant a role,
+choose **System-wide** or **One match**. For one match, enter its ID. Only the
+role's match permissions apply in that scope. In **Permissions**, review the
+permission catalog and its available scopes. Revoke a grant to remove the
+permissions it supplies. Permissions supplied by another applicable grant still
+apply.
+
+Use **Matches** to pause, resume, or abandon an eligible match. A moderator's
+match controls give access to the lifecycle status. The ordinary membership
+rules still control what the moderator can see at the table. Abandoned matches
+stay in history and do not count as wins, losses, or draws.
+
+**Revoke all sessions** signs an account out on all devices. A Discord-linked
+user can sign in again with the same identity. A guest with no linked login
+loses access to that account. **Delete account** removes private account data
+and leaves a minimal anonymous identity in shared match history.
 
 ## Inspect, stop, and resume
 
 The card viewer follows hover and focus on the table. Press **Alt** to pin the
 current card and select its rules text. Press **Alt** again or choose **Unpin**
-to close it. **Pop out viewer** moves inspection to a second window. Recent
-activity opens by default and includes attack destinations, damage and loss
-reasons. Choose **Enlarge** for more room or **Full log** for earlier events.
+to close it. **Open in window** moves inspection to a second window.
+Recent activity opens expanded on desktop and includes attack destinations, damage
+and loss reasons. Choose **Compact** to leave more room for the stack or
+**Enlarge** to restore the taller list. **Full log** opens earlier events.
 The list collapses when you open the viewer window. Choose **Show recent
-activity** to reopen it. Your library, graveyard, and exile are next to your hand. Opponents’
-hand counts are public. **Revealed hand** opens the cards the current seat is
+activity** to reopen it. Your library, graveyard, and exile are next to your
+hand. Choose **Your deck** beside Library to search the list you submitted
+for this match in a separate window. Opponents’ hand counts are public. **Revealed hand** opens the cards the current seat is
 allowed to see.
 
 Use **Filter cards by name** to narrow the cards offered in a search. The
 filter keeps your selection. Creature-type choices start with types in your
 deck. Search or choose **Show all types** to find any other legal type.
-Scroll through options in the decision pane. The confirmation controls sit
-below the choices. **Expand choice** opens a larger panel and preserves your
-selections.
+Choices use the space beside the hand first. A choice that needs more room
+opens full screen. Its controls stay below the scrollable form. Choose
+**Return to table** to use the action tray or **Expand choice** to reopen the
+full-screen form. Switching views preserves your selections. Choices you
+make by selecting objects on the battlefield stay with the table.
 
 During resolution, choose **Pay** or **Decline** and confirm in the action tray. If you remember
 a response, the browser uses it only for the matching trigger in this game
@@ -499,14 +895,49 @@ loyalty on the table. Select a planeswalker to see the loyalty abilities
 available in the current decision window. **Game menu** contains playtest
 feedback, build details, the public log, and match controls.
 
-Every game member can inspect safe lifecycle metadata. The view contains no
-record path, checkpoint, private zone, capability, or analyst artifact. Only
-the room owner can request an administrative stop or resume. The stop is
-durable and disables actions for every seat; resume returns to the preserved
-decision after refresh or process restart. During reconnect, the table remains
-available for reading. Actions become available after the browser validates
-a fresh projection. A retry after uncertain delivery uses the original
-command.
+While it is your decision, open **Game menu** and choose **Bookmark decision**.
+Save a private label. The entry appears in **Recent decision bookmarks**
+under **Your profile**.
+
+In a completed match, open **Replay clip preview** and select a turn, stack
+item, or your own bookmark from **Replay chapter**. This fills the clip’s
+command range. **Open chapter link** opens that selection for an authorized
+member of the saved table.
+
+Open **Games**, then **Replay playlists** to save ordered chapters with your
+own annotations. Paste a chapter link or choose **Add to replay playlist**
+on a chapter page. Move chapters up or down and save your edits. Private
+drafts can include your own bookmarked decisions.
+
+Create a share link to publish a saved snapshot containing released public
+chapters. Signed-in viewers without spectator membership can choose **Open
+public replay** to use the normal watch flow. The chapter and its annotation
+appear after access is established. Draft edits take effect on a new link
+when you replace the share. **Stop sharing** revokes the link.
+
+After a public match, the host can publish **Postgame recap** in **Game menu**.
+The recap shows the result and selected public plays. Each seated player can
+link a matching public deck, and can remove their link at any time. The host
+can unpublish the recap.
+
+Every game member can inspect safe lifecycle metadata. If you hold a seat or
+own the table, choose **Rejoin game** from **Games** to open your saved view.
+The host controls **Stop match**. A seated player or the host can open
+**Game menu** and choose **Resume match** when a stopped game is resumable.
+That restores the saved decision. If you see **Codex seat paused**, choose
+**Resume with fresh Codex chats**. The new chats get the current seat view as
+their decisions arrive. During reconnect, actions become
+available after the browser validates a fresh projection. A seat shows
+**Reconnecting** briefly when its last connected tab drops. Rejoining
+clears the badge. A retry after uncertain delivery uses the original command.
+
+The host can enable **Turn clock** in **Game menu**. It starts on the next
+turn. Use **Pause clock**, **Resume clock**, or **Extend 30 seconds** to
+manage the current turn. At zero, all viewers see **Time elapsed**.
+
+During play, **Emotes** offers short preset reactions. Use **Mute players**
+to hide reactions from selected seats for this match. Live watchers can see
+reactions and the current public board and activity.
 
 Administrative resume cannot clear a rules, semantic, fidelity, abort,
 corruption, or completion boundary. A stale tab that loses game access stops
@@ -554,3 +985,17 @@ and [compiler status](../COMPILER_COVERAGE_STATUS.md).
 Use [local operations](../operations/local-app.md) to run the application,
 [protocol reference](../reference/protocol.md) for client contracts, and
 [visibility](../architecture/visibility.md) for privacy ownership.
+
+## Rewind a match
+
+Open **Rewind** beside Auto-pass and Auto-mana to choose a recorded turn start,
+decision, or resolution. The proposal shows the active seat, turn, phase, and
+how far back it goes. A proposal pauses the table. All human seats must approve,
+and the table needs at least two human players. A decline leaves the original
+checkpoint in place. An approved rewind restores the verified action boundary
+and leaves the table paused for the players to resume.
+
+The game menu has **Match**, **Table settings**, and **About** sections. Open
+**Your library** to combine card type, mana value, and color filters. Choose
+**List** or **Card grid** and use arrow keys to move between cards from the
+selected card row.

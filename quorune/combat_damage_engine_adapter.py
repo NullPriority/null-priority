@@ -6,8 +6,10 @@ from .as_unblocked import can_assign_as_unblocked
 from .as_unblocked_rule import active_as_unblocked_rule
 from .toughness_assignment import current_toughness_assignment,current_toughness_rule_sources
 
+from .combat_damage_assignment import build_combat_damage_assignment_proposal
 from .combat_damage_projection import project_combat_damage_assignment
 from .combat_damage_snapshot import (
+    build_combat_damage_snapshot,
     CombatDamageParticipant,
     CombatDamageRecipient,
     CombatDamageSnapshotError,
@@ -71,7 +73,7 @@ class EngineCombatDamageQuery:
                 f"Combat participant {card.ref} is not on the battlefield"
             )
         data = engine._effective_card_data(card)
-        card_types, _, _ = engine._type_parts(str(data.get("type_line") or ""))
+        card_types, _, supertypes = engine._type_parts(str(data.get("type_line") or ""))
         if "creature" not in card_types or "battle" in card_types:
             raise CombatDamageSnapshotError(
                 f"Combat participant {card.ref} is not a creature"
@@ -87,6 +89,7 @@ class EngineCombatDamageQuery:
             marked_damage=card.marked_damage,
             keywords=engine._combat_keywords(card),
             assigns_damage=engine._assigns_combat_damage_this_step(card),
+            legendary='legendary' in supertypes,
             assign_as_unblocked=can_assign_as_unblocked(engine._effective_ability_fragments(card,error_type=CombatDamageSnapshotError)),
             must_assign_as_unblocked=active_as_unblocked_rule(engine.state,card),
             assigns_using_toughness=current_toughness_assignment(engine,card,power=power,toughness=toughness,rule_sources=self._toughness_rule_sources),
@@ -169,4 +172,18 @@ def current_combat_damage_proposal(
         return project_combat_damage_assignment(EngineCombatDamageQuery(engine), seat)
 
 
-__all__ = ["EngineCombatDamageQuery", "current_combat_damage_proposal"]
+def current_combat_damage_actors(engine: CommanderEngine) -> tuple[str, ...]:
+    """Find assignment actors from one immutable snapshot in APNAP order."""
+    with characteristic_read_frame(engine):
+        seats = engine.apnap_order()
+        if not seats:
+            return ()
+        snapshot = build_combat_damage_snapshot(EngineCombatDamageQuery(engine))
+        return tuple(
+            seat
+            for seat in seats
+            if build_combat_damage_assignment_proposal(seat=seat, snapshot=snapshot).projected_options()
+        )
+
+
+__all__ = ["EngineCombatDamageQuery", "current_combat_damage_actors", "current_combat_damage_proposal"]

@@ -41,7 +41,9 @@ def fixed_resolving_cast_options(host, *, actor, card, cost_option, option_id):
         if program is None and (is_instant_or_sorcery or not host._trusted_generic_spell(record)):
             continue
         try:
-            aura_target_schema = _aura_spell_target_schema(type_line=type_line, enchant_spec=host._compiled_enchant_spec(card, face_name=face_name), reviewed_target_schema=getattr(program, 'target_schema', None))
+            aura_target_schema = _aura_spell_target_schema(
+                type_line=type_line, enchant_spec=host._compiled_enchant_spec(card, face_name=face_name),
+            )
         except CastProposalError:
             continue
         options = host._cast_cost_options(actor, card, program, hint=True, alternative_base=cost_option, cast_type_line=type_line, suppress_source_costs=False)

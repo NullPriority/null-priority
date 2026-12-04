@@ -23,6 +23,7 @@ from .scheduled_turn_skip_shapes import scheduled_turn_skip_node_capabilities
 from .combat_removal_shapes import combat_removal_node_capabilities
 from .whole_hand_discard_shapes import unchosen_hand_discard_node_capabilities
 from .connive_capability_shapes import fixed_connive_node_capabilities
+from .recruit import recruit_node_capabilities
 from .endure_shapes import fixed_endure_node_capabilities
 from .earthbend_shapes import earthbend_node_capabilities
 from .suspect_shapes import suspect_node_capabilities
@@ -180,9 +181,12 @@ def _effect_node_resolvers():
     from .occurrence_object_results import occurrence_object_node_capabilities,block_counterpart_zone_capabilities
     from .qualified_entry_effects import flying_entry_haste_node_capabilities
     from .attack_event_results import attack_event_characteristic_capabilities
+    from .crew_capability_shapes import vehicle_animation_node_capabilities
+    from .controller_end_step_hand_refill import node_capabilities as end_step_refill_capabilities
 
     return (
         devour_entry_result_node_capabilities,
+        end_step_refill_capabilities,
         colored_hand_reveal_node_capabilities,
         library_result_node_capabilities,
         reanimation_entry_counter_node_capabilities,
@@ -204,6 +208,7 @@ def _effect_node_resolvers():
         occurrence_object_node_capabilities,
         flying_entry_haste_node_capabilities,
         entry_permanent_result_capabilities,
+        vehicle_animation_node_capabilities,
         attack_event_characteristic_capabilities,
         temporary_player_rule_node_capabilities,
         random_graveyard_return_node_capabilities,
@@ -217,7 +222,7 @@ def _effect_node_resolvers():
         public_event_counter_set_node_capabilities,
         unchosen_hand_discard_node_capabilities,
         fixed_connive_node_capabilities, fixed_goad_node_capabilities, exploit_instruction_node_capabilities,
-        fixed_endure_node_capabilities,
+        fixed_endure_node_capabilities, recruit_node_capabilities,
         earthbend_node_capabilities,
         suspect_node_capabilities,
         fixed_blight_node_capabilities,
@@ -312,7 +317,25 @@ def effect_node_capabilities(
     target_schema: Mapping[str, Any] | None,
     mechanics: set[str],
 ) -> set[str]:
-    resolvers = _effect_node_resolvers()
+    from .reanimation_counter_allocation import node_capabilities as counter_allocation_capabilities
+
+    from .creature_control_draw_wipe import node_capabilities as creature_draw_wipe_capabilities
+
+    from .attack_token_count_damage import node_capabilities as attack_token_damage_capabilities
+
+    from .upkeep_other_subtype import node_capabilities as upkeep_subtype_capabilities
+
+    from .target_artifact_animation import node_capabilities as artifact_animation_capabilities
+
+    from .vehicle_dwarf_equipment import node_capabilities as vehicle_dwarf_equipment_capabilities
+    from .paid_vehicle_equipment_search import node_capabilities as paid_equipment_search_capabilities
+    from .replacing_linked_exile import node_capabilities as replacing_linked_exile_capabilities
+    from .linked_power_toughness_exile import node_capabilities as linked_characteristic_exile_capabilities
+
+    resolvers = (*_effect_node_resolvers(), counter_allocation_capabilities, creature_draw_wipe_capabilities,
+                 attack_token_damage_capabilities, upkeep_subtype_capabilities, artifact_animation_capabilities,
+                 vehicle_dwarf_equipment_capabilities, paid_equipment_search_capabilities,
+                 replacing_linked_exile_capabilities, linked_characteristic_exile_capabilities)
     try:
         dependencies: set[str] = set(attachment_information_capabilities(effects))
     except AttachmentReferenceError:

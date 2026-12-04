@@ -46,6 +46,55 @@
       "released_at": "2026-08-14",
       "toughness": null,
       "type_line": "Sorcery"
+    },
+    {
+      "cmc": 8.0,
+      "color_identity": [
+        "B"
+      ],
+      "colors": [
+        "B"
+      ],
+      "defense": null,
+      "keywords": [
+        "Convoke"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{6}{B}{B}",
+      "name": "Bloodline Bidding",
+      "oracle_id": "bdb9e933-f679-4930-b669-0d123db09d16",
+      "oracle_text": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nChoose a creature type. Return all creature cards of the chosen type from your graveyard to the battlefield.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2026-01-23",
+      "toughness": null,
+      "type_line": "Sorcery"
     }
   ],
   "rulings": [
@@ -53,6 +102,36 @@
       "comment": "To choose a creature type, you must choose an existing creature type, such as Halfling or Scout. You can't choose multiple creature types, such as \"Halfling Scout.\" Card types such as artifacts can't be chosen, nor can subtypes that aren't creature types, such as Forest, Equipment, or Food.",
       "oracle_id": "f55a3781-fe33-4301-9bb5-6a54b9c13c4f",
       "published_at": "2023-06-16",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a creature you control has a mana ability with {T} in the cost, activating that ability while casting a spell with convoke will result in the creature being tapped before you pay the spell's costs. You won't be able to tap it again for convoke. Similarly, if you sacrifice a creature to activate a mana ability while casting a spell with convoke, that creature won't be on the battlefield when you pay the spell's costs, so you won't be able to tap it for convoke.",
+      "oracle_id": "bdb9e933-f679-4930-b669-0d123db09d16",
+      "published_at": "2025-11-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "Tapping an untapped creature that's attacking or blocking to convoke a spell won't cause that creature to stop attacking or blocking.",
+      "oracle_id": "bdb9e933-f679-4930-b669-0d123db09d16",
+      "published_at": "2025-11-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "When calculating a spell's total cost, include any alternative costs, additional costs, or anything else that increases or reduces the cost to cast the spell. Convoke applies after the total cost is calculated. Convoke doesn't change a spell's mana cost or mana value.",
+      "oracle_id": "bdb9e933-f679-4930-b669-0d123db09d16",
+      "published_at": "2025-11-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can tap any untapped creature you control to convoke a spell, even one you haven't controlled continuously since the beginning of your most recent turn.",
+      "oracle_id": "bdb9e933-f679-4930-b669-0d123db09d16",
+      "published_at": "2025-11-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "You choose the creature type as Bloodline Bidding resolves. Once Bloodline Bidding starts to resolve, players can't respond to the choice or take any actions until Bloodline Bidding finishes resolving.",
+      "oracle_id": "bdb9e933-f679-4930-b669-0d123db09d16",
+      "published_at": "2025-11-17",
       "source": "wotc"
     }
   ],

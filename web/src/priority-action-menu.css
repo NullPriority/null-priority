@@ -1,0 +1,68 @@
+.game-shell .decision-panel:has(> .priority-action-menu) {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: start;
+  gap: .45rem;
+}
+.priority-action-menu {
+  display: grid;
+  gap: .7rem;
+  min-inline-size: 0;
+}
+.priority-action-toolbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+  padding-block-end: .4rem;
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--line);
+}
+.game-shell .decision-panel .priority-action-toolbar > .mana-toggle {
+  display: inline-flex;
+  margin-inline-start: auto;
+  min-height: 30px;
+}
+.priority-action-section {
+  display: grid;
+  gap: .28rem;
+  min-inline-size: 0;
+}
+.priority-action-section h3 {
+  margin: 0;
+  color: var(--muted);
+  font: 650 .74rem/1.25 system-ui, sans-serif;
+}
+.priority-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr));
+  gap: .3rem;
+}
+.game-shell .decision-panel :is(.priority-action-option, .priority-advance) {
+  min-height: 32px;
+  min-inline-size: 0;
+  padding: .35rem .48rem;
+  font: 650 .78rem/1.25 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.game-shell .decision-panel .priority-action-option {
+  text-align: start;
+  color: var(--ink);
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+}
+.game-shell .decision-panel .priority-action-option:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--surface-soft);
+  border-color: var(--accent);
+}
+@media (max-width: 700px) {
+  .priority-action-menu { gap: .45rem; }
+  .priority-action-grid { grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr)); }
+  .game-shell .decision-panel .priority-action-toolbar > .mana-toggle { margin-inline-start: 0; }
+}

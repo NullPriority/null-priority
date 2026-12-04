@@ -11,6 +11,7 @@ from .ability_fragments import (
     SpellCastKeywordTriggerSpec,
 )
 from .model import CardInstance, StackItem
+from .replacement.immutable import thaw_value
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
 from .errors import StateInvariantError
 
@@ -93,7 +94,7 @@ def prior_storm_spell_count(host: StormHost) -> int:
     )
 
 
-def spell_copy_template(host, spell, program):
+def spell_copy_template(host, spell, program, *, retained_source=None):
     """Lock the source spell and choices for a represented copy-on-cast trigger."""
 
     target_groups = copy.deepcopy(dict(spell.context.get("target_groups") or {}))
@@ -102,7 +103,9 @@ def spell_copy_template(host, spell, program):
     )
     from .rules.casting.spell_text import CAST_TEXT_COPY_CHARACTERISTICS, cast_text_copy_fields
     text = cast_text_copy_fields(spell.context)
-    if text:
+    if retained_source is not None:
+        text[CAST_TEXT_COPY_CHARACTERISTICS] = thaw_value(retained_source.characteristics)
+    elif text:
         card = host.state.cards.get(spell.card_object_id)
         if card is None or card.zone != "stack":
             raise StateInvariantError("Composed spell copy lost its original casting characteristics")
@@ -123,7 +126,8 @@ def spell_copy_template(host, spell, program):
         "target_groups": target_groups,
         "target_snapshots": target_snapshots,
         "target_schema": copy.deepcopy(
-            host._stack_target_schema(spell, program)
+            thaw_value(retained_source.target_schema) if retained_source is not None
+            else host._stack_target_schema(spell, program)
         ),
     }
 

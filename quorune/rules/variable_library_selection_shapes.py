@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ..variable_library_selection_model import (
     VARIABLE_LIBRARY_SELECTION_MECHANIC, variable_library_selection_payload_dependencies,
-    uses_actual_mana_spent_library_selection, uses_devotion_library_win,
+    uses_actual_mana_spent_library_selection, uses_combat_damage_creature_land_selection, uses_devotion_library_win,
 )
 
 
@@ -36,7 +36,29 @@ def is_closed_variable_library_selection_program(program):
             required = devotion_library_win_runtime_dependencies(program)
         except (TypeError, ValueError):
             return False
+    if any(uses_combat_damage_creature_land_selection(effect) for effect in program.effects):
+        try:
+            required = combat_damage_creature_land_runtime_dependencies(program)
+        except (TypeError, ValueError):
+            return False
     return bool(required) and set(required)<=set(program.capability_dependencies)
+
+
+def combat_damage_creature_land_runtime_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+    from .event_player_targets import is_source_combat_damage_player_binding
+    from ..variable_library_selection_model import combat_damage_creature_land_selection_effect
+    from ..replacement.immutable import FrozenMap
+
+    if not any(uses_combat_damage_creature_land_selection(effect)
+               for effect in nested_effects((program.effects, program.handlers))):
+        return ()
+    if (program.active_zone != "battlefield" or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or len(program.effects) != 1
+            or not is_source_combat_damage_player_binding(program.event, program.event_condition)
+            or FrozenMap(program.effects[0]) != FrozenMap(combat_damage_creature_land_selection_effect())):
+        raise ValueError("Public creature and land entry requires its original source combat damage trigger")
+    return variable_library_selection_payload_dependencies(program.effects[0])
 
 
 def devotion_library_win_runtime_dependencies(program):

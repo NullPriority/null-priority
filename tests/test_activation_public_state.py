@@ -14,6 +14,11 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.abilities import parse_activated_abilities
 from quorune.activation_condition_model import ActivationCondition,ActivationConditionKind,activation_restriction_spec,ACTIVATION_PUBLIC_STATE_CAPABILITY as CAPABILITY
+from quorune.activation_condition_model import SHARED_LAND_NAME_ACTIVATION_CAPABILITY
+from quorune.activation_usage import (
+    ACTIVATION_TWICE_PER_TURN_CAPABILITY, ActivationLimit, ActivationUsageError,
+    activation_usage_verdict, commit_activation_usage, reset_copied_activation_usage,
+)
 from quorune.compiler.activated_mana_nodes import _activated_effect_material
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.model import CardInstance,TurnHistory,TurnHistoryEvent
@@ -39,6 +44,113 @@ def state_host():
 
 
 class ActivationPublicStateCompilerTests(unittest.TestCase):
+    def test_two_per_turn_limit_closes_only_its_printed_scope(self):
+        from quorune import activation_restriction_composition
+
+        body = "This creature gets +1/+0 until end of turn."
+        text = "{B}: " + body + " Activate no more than twice each turn."
+
+        def keeps_the_typed_limit():
+            ability, = parse_activated_abilities(card_name="Test Creature", oracle_text=text)
+            self.assertIs(ActivationLimit.TWICE_PER_TURN, ability.activation_limit)
+
+        keeps_the_typed_limit()
+        with patch.object(activation_restriction_composition, "TWICE_PER_TURN_RESTRICTION", "unsupported timing."):
+            with self.assertRaises(AssertionError):
+                keeps_the_typed_limit()
+        ability, = parse_activated_abilities(card_name="Test Creature", oracle_text=text)
+        self.assertEqual(body, _activated_effect_material(ability))
+        record = query_record(text)
+        registry = load_default_capability_registry()
+        exact = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        self.assertTrue(any(ACTIVATION_TWICE_PER_TURN_CAPABILITY in node.capability_dependencies
+                            for node in exact.faces[0].nodes))
+        malformed = replace(record, oracle_text=text.replace("twice", "three times"))
+        refused = compile_oracle_card(malformed, capability_registry=registry, capability_profile="commander_review")
+        self.assertNotEqual("exact", refused.status)
+
+    def test_withdrawing_two_per_turn_authority_keeps_a_trusted_once_per_turn_activation(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        next(row for row in raw["capabilities"] if row["id"] == ACTIVATION_TWICE_PER_TURN_CAPABILITY).update(
+            status="blocked", blockers=["Two-use activation authority withdrawn"],
+        )
+        registry = CapabilityRegistry(raw)
+        index = build_index(
+            registry_value=raw,
+            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
+            discovered_test_ids=set(discover_tests(ROOT).values()),
+        )
+        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        body = "{B}: This creature gets +1/+0 until end of turn. "
+        twice = compile_oracle_card(query_record(body + "Activate no more than twice each turn."),
+                                  capability_registry=registry, capability_profile="commander_review")
+        once = compile_oracle_card(query_record(body + "Activate only once each turn."),
+                                 capability_registry=registry, capability_profile="commander_review")
+        residual, = twice.material_residuals
+        self.assertIn(f"capability:status:{ACTIVATION_TWICE_PER_TURN_CAPABILITY}:blocked", residual.blockers)
+        self.assertEqual("exact", once.status, once.material_residuals)
+
+    def test_second_use_is_per_turn_and_copy_reset_leaves_other_abilities_untouched(self):
+        source = SimpleNamespace(annotations={}, controller="A")
+        arguments = {"ability_id": "ab1", "limit": ActivationLimit.TWICE_PER_TURN, "turn_sequence": 4}
+        self.assertTrue(activation_usage_verdict(source, **arguments).available)
+        commit_activation_usage(source, **arguments)
+        source.controller = "B"
+        self.assertTrue(activation_usage_verdict(source, **arguments).available)
+        commit_activation_usage(source, **arguments)
+        self.assertFalse(activation_usage_verdict(source, **arguments).available)
+        before = deepcopy(source.annotations)
+        with self.assertRaisesRegex(ActivationUsageError, "already_activated_this_turn"):
+            commit_activation_usage(source, **arguments)
+        self.assertEqual(before, source.annotations)
+        self.assertTrue(activation_usage_verdict(source, **{**arguments, "turn_sequence": 5}).available)
+        reset_copied_activation_usage(source, ability_ids=("ab2",))
+        self.assertFalse(activation_usage_verdict(source, **arguments).available)
+        reset_copied_activation_usage(source, ability_ids=("ab1",))
+        self.assertTrue(activation_usage_verdict(source, **arguments).available)
+
+    def test_shared_land_name_restriction_requires_one_name_common_to_the_group(self):
+        from quorune.rules.activation import conditions
+
+        spec = activation_restriction_spec("if you control three or more lands with the same name")
+        condition, = spec.conditions
+        self.assertEqual(condition, ActivationCondition.from_dict(condition.to_dict()))
+        self.assertIs(condition.kind, ActivationConditionKind.CONTROLS_THREE_SAME_NAMED_LANDS)
+        with self.assertRaises(ValueError):
+            replace(condition, minimum=2)
+        self.assertIsNone(activation_restriction_spec("if you control three or more lands with the same type"))
+
+        land_names = (("A", "B"), ("A", "C"), ("B", "C"), ("A",), ("A",), ())
+        cards = {
+            str(index): SimpleNamespace(
+                controller="B" if index == 3 else "A", phased_out=index == 4, rules_names=names,
+            )
+            for index, names in enumerate(land_names)
+        }
+        player = SimpleNamespace(zones={"battlefield": tuple(cards)})
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards=cards, players={"A": player}),
+            _public_object_query_result=lambda card: SimpleNamespace(
+                types=("land",), public_rules_names=card.rules_names,
+            ),
+        )
+
+        def excludes_pairwise_overlap():
+            self.assertEqual("unavailable", conditions._typed_condition_status(host, "A", condition, None)[0])
+
+        excludes_pairwise_overlap()
+        with patch.object(conditions, "_same_named_land_condition_status", return_value=("payable", None)):
+            with self.assertRaises(AssertionError):
+                excludes_pairwise_overlap()
+        cards["2"].rules_names = ("A",)
+        self.assertEqual(("payable", None), conditions._typed_condition_status(host, "A", condition, None))
+
     def test_new_condition_codec_round_trips_and_preserves_legacy_payloads(self):
         spec=activation_restriction_spec("if this creature's power is 4 or greater",source_name='Generic Source').conditions[0]
         self.assertEqual(spec,ActivationCondition.from_dict(spec.to_dict()));self.assertEqual(2,spec.to_dict()['schema_version'])
@@ -116,7 +228,12 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'activation-public-state.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/activation-public-state-cards.json'],path)
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/activation-public-state-cards.json",
+            ROOT / "tests/fixtures/distinct-land-names-cards.json",
+            ROOT / "tests/fixtures/thespians-stage-cards.json",
+        ], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Activation predicates',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
@@ -125,6 +242,137 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
 
     def offered(self,session,source,ability_id):
         return next((r for r in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if r['id']=='activate:'+source.ref+':'+ability_id),None)
+
+    def test_printed_two_use_creature_activations_pay_twice_and_reject_the_third(self):
+        names = ("Fire-Belly Changeling", "Roterothopter", "Vampire Bats", "Phyrexian Battleflies", "Pit Imp")
+        for index, name in enumerate(names):
+            with self.subTest(name=name):
+                game = self.session(60222090 + index)
+                source = self.add(game.engine, name)
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 6, "R": 3, "B": 3})
+                self.checkpoint(game)
+                ability, = [row for row in game.engine._activated_abilities(game.state.cards[source.object_id])
+                            if row.activation_limit is ActivationLimit.TWICE_PER_TURN]
+                original_power = game.engine._numeric_stat(source.object_id, "power")
+                command = {"action_id": f"activate:{source.ref}:{ability.ability_id}", "pay": "auto"}
+                for _ in range(2):
+                    self.priority(game, "A")
+                    self.assertIsNotNone(self.offered(game, source, ability.ability_id))
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:B", command).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                self.priority(game, "A")
+                self.assertIsNone(self.offered(game, source, ability.ability_id))
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(original_power + 2, game.engine._numeric_stat(source.object_id, "power"))
+                self.replay(game, load=True)
+
+    def test_sceptre_only_adds_three_of_one_color_with_three_matching_lands(self):
+        game = self.session(60510680)
+        source = self.add(game.engine, "Sceptre of Eternal Glory")
+        for i in range(2):
+            self.add(game.engine, "Plains", ref=f"sceptre-plains-{i}")
+        self.add(game.engine, "Plains", seat="B", ref="sceptre-opposing-plains")
+        self.add(game.engine, "Forest")
+        third = self.add(game.engine, "Plains", zone="hand", ref="sceptre-third-plains")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+
+        self.priority(game, "A")
+        self.assertIsNotNone(self.offered(game, source, "ab1"))
+        self.assertIsNone(self.offered(game, source, "ab2"))
+        command = {"action_id": f"activate:{source.ref}:ab2", "mana_output": {"R": 3}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        played = game.act("pilot:A", {"action_id": f"play-land:{third.ref}"})
+        self.assertTrue(played.ok, played.summary)
+        self.priority(game, "A")
+        self.assertIsNotNone(self.offered(game, source, "ab2"))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertFalse(game.act("pilot:A", {**command, "mana_output": {"R": 2, "G": 1}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        added = game.act("pilot:A", command)
+        self.assertTrue(added.ok, added.summary)
+        self.assertEqual(3, game.state.players["A"].mana_pool["R"])
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_withdrawing_shared_land_name_authority_retains_sceptres_simple_mana(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        capability = SHARED_LAND_NAME_ACTIVATION_CAPABILITY
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        next(row for row in raw["capabilities"] if row["id"] == capability).update(
+            status="blocked", blockers=["Shared land name applicability withdrawn"],
+        )
+        registry = CapabilityRegistry(raw)
+        index = build_index(
+            registry_value=raw,
+            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
+            discovered_test_ids=set(discover_tests(ROOT).values()),
+        )
+        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        for name in ("Sceptre of Eternal Glory", "Endless Atlas"):
+            with self.subTest(name=name):
+                original = self.db.lookup(name, fuzzy=False)
+                exact = compile_oracle_card(original, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", exact.status, exact.material_residuals)
+                refused = compile_oracle_card(original, capability_registry=registry, capability_profile="commander_review")
+                residual, = refused.material_residuals
+                self.assertIn("capability:status:" + capability + ":blocked", residual.blockers)
+                if name == "Sceptre of Eternal Glory":
+                    self.assertTrue(any(node.exact and node.kind == "mana_ability" for node in refused.faces[0].nodes))
+
+    def test_atlas_counts_a_land_copy_and_draws_after_losing_the_matching_set(self):
+        game = self.session(60222071)
+        atlas = self.add(game.engine, "Endless Atlas")
+        stage = self.add(game.engine, "Thespian's Stage")
+        forest = self.add(game.engine, "Forest", ref="atlas-copy-target")
+        self.add(game.engine, "Forest", ref="atlas-second-forest")
+        response = self.add(game.engine, "Beast Within", seat="B", zone="hand")
+        draw = self.add(game.engine, "Forest", zone="library", ref="atlas-private-draw")
+        for source in (atlas, stage, response):
+            self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 4})
+        game.state.players["B"].mana_pool.update({"C": 2, "G": 1})
+        self.checkpoint(game)
+
+        self.priority(game, "A")
+        self.assertIsNone(self.offered(game, atlas, "ab1"))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        copy, = [row for row in actions if row["id"].startswith(f"activate:{stage.ref}:") and row.get("target_schema")]
+        receipt = game.act("pilot:A", {"action_id": copy["id"], "targets": [forest.ref], "pay": "auto"})
+        self.assertTrue(receipt.ok, receipt.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("Forest", game.engine.display_name(stage.object_id))
+        self.priority(game, "A")
+        offer = self.offered(game, atlas, "ab1")
+        self.assertIsNotNone(offer)
+        receipt = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(receipt.ok, receipt.summary)
+
+        self.cast(game, "B", response, [forest.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[forest.object_id].zone)
+        self.assertEqual("hand", game.state.cards[draw.object_id].zone)
+        for seat in "BCD":
+            self.assertNotIn(draw.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        self.replay(game, load=True)
 
     def test_runtime_shared_activation_dependency_is_inferred_without_declaration(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime

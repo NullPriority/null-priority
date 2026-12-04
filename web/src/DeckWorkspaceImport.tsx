@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
 import { printingLabel } from "./CardSurface";
 import { deckBoardLabels, deckEditorText } from "./DeckEditor";
@@ -66,20 +66,36 @@ export function DeckEntryChanges({ current, incoming, label, emptyMessage }: {
   </li>)}</ul> : <p>{emptyMessage}</p>;
 }
 
-export function DeckWorkspaceImport({ name, entries, origin, onImport }: {
+export type DeckImportInput = { mode: "text" | "url"; text: string; link: string; editingCurrentText: boolean };
+export const blankDeckImport = (existing: boolean): DeckImportInput =>
+  ({ mode: existing ? "text" : "url", text: "", link: "", editingCurrentText: false });
+
+export function DeckWorkspaceImport({ name, entries, origin, existing, input, onInput, onImport }: {
   name: string;
   entries: EditableDeckEntry[];
   origin?: WorkspaceDeckOrigin;
+  existing: boolean;
+  input: DeckImportInput;
+  onInput: (change: (previous: DeckImportInput) => DeckImportInput) => void;
   onImport: (review: ImportReview, replace: boolean) => void;
 }) {
-  const [mode, setMode] = useState<"text" | "url">("text");
-  const [text, setText] = useState("");
-  const [link, setLink] = useState("");
+  const canReplace = existing || entries.length > 0;
+  const { mode, text, link, editingCurrentText } = input;
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [review, setReview] = useState<ImportReview>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [editingCurrentText, setEditingCurrentText] = useState(false);
+  const active = useRef(false);
+
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
+  function setInput<K extends keyof DeckImportInput>(key: K, value: DeckImportInput[K]) {
+    onInput((previous) => ({ ...previous, [key]: value }));
+  }
 
   async function inspect() {
     if (busy) return;
@@ -87,27 +103,31 @@ export function DeckWorkspaceImport({ name, entries, origin, onImport }: {
     setError("");
     setMessage("");
     setReview(undefined);
+    setConfirmReplace(false);
     try {
       const input = text.trim();
       if (mode === "text" && input.startsWith("{")) {
         const deck = deckFromExport(input);
-        setReview(await api.previewDeckImport({ name: deck.name, entries: deck.entries, origin: workspaceDeckOrigin(deck) }));
+        const review = await api.previewDeckImport({ name: deck.name, entries: deck.entries, origin: workspaceDeckOrigin(deck) });
+        if (active.current) setReview(review);
       } else {
         const incoming = await api.previewDeckImport({
           name: name.trim() || "Imported deck",
           ...(mode === "url" ? { source_url: link.trim() } : { text: input }),
         });
+        if (!active.current) return;
         if (mode === "text" && editingCurrentText) {
           incoming.deck.entries = restorePrintedDetails(entries, incoming.deck.entries);
           incoming.deck.source = origin?.source_url;
           incoming.deck.metadata = { format: origin?.format ?? undefined };
         }
-        setReview(incoming);
+        if (mode === "url" && !canReplace) onImport(incoming, true);
+        else setReview(incoming);
       }
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Could not review the import.");
+      if (active.current) setError(problem instanceof Error ? problem.message : "Could not review the import.");
     } finally {
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
   }
 
@@ -116,6 +136,7 @@ export function DeckWorkspaceImport({ name, entries, origin, onImport }: {
     onImport(review, replace);
     setMessage(replace ? "Draft contents replaced." : "Imported entries added.");
     setReview(undefined);
+    setConfirmReplace(false);
   }
 
   function exportDeck() {
@@ -135,11 +156,11 @@ export function DeckWorkspaceImport({ name, entries, origin, onImport }: {
   async function readDeckFile(file: File) {
     setError("");
     setBusy(true);
-    setEditingCurrentText(false);
+    setInput("editingCurrentText", false);
     setReview(undefined);
     try {
       if (file.size > 2_000_000) throw new Error("The deck file exceeds the supported import size.");
-      setText(await file.text());
+      setInput("text", await file.text());
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not read the deck file.");
     } finally {
@@ -150,10 +171,10 @@ export function DeckWorkspaceImport({ name, entries, origin, onImport }: {
   return <section className="deck-workspace-transfer" aria-label="Import, edit text, and export">
     <h3>Import and export</h3>
     <div className="deck-workspace-tools">
-      <button type="button" className="secondary-button" disabled={busy} aria-pressed={mode === "text"}
-        onClick={() => { setMode("text"); setReview(undefined); }}>Deck text or JSON</button>
       <button type="button" className="secondary-button" disabled={busy} aria-pressed={mode === "url"}
-        onClick={() => { setMode("url"); setReview(undefined); }}>Public deck link</button>
+        onClick={() => { setInput("mode", "url"); setReview(undefined); }}>Public deck link</button>
+      <button type="button" className="secondary-button" disabled={busy} aria-pressed={mode === "text"}
+        onClick={() => { setInput("mode", "text"); setReview(undefined); }}>Deck text or JSON</button>
       <button type="button" className="link-button" onClick={exportDeck}>Download Null Priority JSON</button>
     </div>
     {mode === "text" ? <>
@@ -164,12 +185,12 @@ export function DeckWorkspaceImport({ name, entries, origin, onImport }: {
           if (file) void readDeckFile(file);
         }} /></label>
       <label>Deck text or Null Priority JSON<textarea rows={10} value={text} onChange={(event) => {
-        setText(event.target.value);
+        setInput("text", event.target.value);
         setReview(undefined);
       }} maxLength={2000000} disabled={busy} /></label>
       <div className="deck-workspace-tools">
         <button type="button" className="secondary-button" disabled={busy || entries.length === 0}
-          onClick={() => { setText(deckEditorText(entries)); setReview(undefined); setEditingCurrentText(true); }}>Edit current deck text</button>
+          onClick={() => { setInput("text", deckEditorText(entries)); setReview(undefined); setInput("editingCurrentText", true); }}>Edit current deck text</button>
         <button type="button" className="link-button" disabled={entries.length === 0}
           onClick={() => { void navigator.clipboard.writeText(deckEditorText(entries))
             .then(() => { setMessage("Deck text copied."); setError(""); })
@@ -178,12 +199,18 @@ export function DeckWorkspaceImport({ name, entries, origin, onImport }: {
         </button>
       </div>
     </> : <label>Moxfield, Archidekt, or TappedOut link<input type="url" value={link} onChange={(event) => {
-      setLink(event.target.value);
+      setInput("link", event.target.value);
       setReview(undefined);
     }} maxLength={500} disabled={busy} /></label>}
     <button type="button" onClick={() => void inspect()} disabled={busy || !(mode === "url" ? link : text).trim()}>
-      {busy ? "Reading list…" : "Review import"}
+      {busy ? "Reading list…" : mode === "url" && !canReplace ? "Import deck" : "Review import"}
     </button>
+    {(text || link) && <button type="button" className="link-button" disabled={busy} onClick={() => {
+      onInput(() => ({ mode, text: "", link: "", editingCurrentText: false }));
+      setReview(undefined);
+      setConfirmReplace(false);
+      setError("");
+    }}>Clear import input</button>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     {review && <section className="deck-import-review" aria-label="Import review">
@@ -196,11 +223,18 @@ export function DeckWorkspaceImport({ name, entries, origin, onImport }: {
         <DeckEntryChanges current={entries} incoming={review.deck.entries}
           emptyMessage="This import has the same entries as the current draft." />
       </details>}
-      <div className="deck-workspace-tools">
-        <button type="button" onClick={() => apply(false)}>Add to current draft</button>
-        <button type="button" className="secondary-button" onClick={() => apply(true)}>Replace draft contents</button>
+      {confirmReplace && <div className="deck-workspace-confirm" role="group" aria-label="Confirm full deck replacement">
+        <p>Replace the entire draft? All current cards, printings, and tags will be replaced by the imported list.
+          Save the draft to apply the replacement to your library.</p>
+        <button type="button" onClick={() => apply(true)}>Confirm full replacement</button>
+        <button type="button" className="secondary-button" onClick={() => setConfirmReplace(false)}>Keep current draft</button>
+      </div>}
+      {!confirmReplace && <div className="deck-workspace-tools">
+        {canReplace && <button type="button" onClick={() => apply(false)}>Add to current draft</button>}
+        <button type="button" className="secondary-button"
+          onClick={() => canReplace ? setConfirmReplace(true) : apply(true)}>Replace draft contents</button>
         <button type="button" className="link-button" onClick={() => setReview(undefined)}>Cancel import</button>
-      </div>
+      </div>}
     </section>}
   </section>;
 }

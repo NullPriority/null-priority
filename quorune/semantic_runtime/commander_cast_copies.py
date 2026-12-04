@@ -6,10 +6,10 @@ from dataclasses import dataclass
 
 from ..ability_fragments import SpellCastKeywordTriggerKind, SpellCastKeywordTriggerSpec
 from ..commander_cast_count_model import COMMANDER_CAST_COUNT_CAPABILITY
+from ..event_spell_copy_model import COMMANDER_CAST_COPY_CAPABILITY
 from .context import SemanticNodeError
 
 COMMANDER_CAST_COPY_HANDLER = "ability.trigger.commander-cast-copy.v1"
-COMMANDER_CAST_COPY_CAPABILITY = "trigger.commander_cast_copy"
 COMMANDER_CAST_COPY_KEY = "builtin:commander-cast-copy"
 COMMANDER_CAST_COPY_KINDS = frozenset({
     SpellCastKeywordTriggerKind.COMMANDER_CAST_COPY,

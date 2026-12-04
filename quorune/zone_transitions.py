@@ -102,6 +102,7 @@ from .zone_transition_model import (
     ZoneTransitionHost,
 )
 from .zone_transition_journal import (
+    committed_discard_was_revealed,
     finish_self_graveyard_shuffles,
     journal_prevented_nonpermanent_move,
     journal_prevented_token_move,
@@ -210,11 +211,8 @@ class ZoneTransitionOwner:
         except StateInvariantError:
             for item, context in contexts:
                 item.context = context
-            from .trigger_processing import replace_pending_trigger_batch, replace_waiting_delayed_trigger
-            for index, batch in enumerate(pending_before):
-                replace_pending_trigger_batch(self.host, index, batch)
-            for index, trigger in enumerate(delayed_before):
-                replace_waiting_delayed_trigger(self.host, index, trigger)
+            from .trigger_processing import restore_waiting_trigger_rows
+            restore_waiting_trigger_rows(self.host, pending_before, delayed_before)
             raise
 
     def semantic_event_sources(self, *, zones: set[str] | None = None) -> list[CardInstance]:
@@ -390,6 +388,8 @@ class ZoneTransitionOwner:
         resolution_entry_subtype: EntrySubtypeGrant | None = None,
         resolution_entry_enchantment: EntryEnchantmentSetting | None = None,
         _counter_results: list[Any] | None = None,
+        _journal_discard_origin: DiscardEffectOrigin | None = None,
+        _journal_discard_reveals=(),
     ) -> CardInstance:
         if type(defer_control_sync) is not bool:
             raise GameRuleError("Zone-move control synchronization policy must be boolean")
@@ -453,7 +453,7 @@ class ZoneTransitionOwner:
             from .zone_devour import commit_single_devour_entry
             return commit_single_devour_entry(self,plan,reason=reason,log=log,aura_target_ref=aura_target_ref,
                 semantic_events=semantic_events, putting_player=putting_player)
-        from .semantic_runtime.zone_life_followup import commit_zone_life_batches, validate_zone_life_batches
+        from .semantic_runtime.zone_life_followup import validate_zone_life_batches
 
         life_plans = () if _devour_batch else (plan.prepared_replacement,)
         validate_zone_life_batches(self.host, life_plans)
@@ -478,17 +478,12 @@ class ZoneTransitionOwner:
             unviewed_library_exile=unviewed_library_exile,
             private_library_cast_source=private_library_cast_source,
         )
-        zone_life_records = commit_zone_life_batches(self.host, life_plans)
-        finish_self_graveyard_shuffles(self, reveals)
-        from .rules.cipher import reconcile_cipher_links
-        reconcile_cipher_links(self.host)
-        self._journal_move(
-            plan,
-            departure,
-            reveal_to=tuple(reveal_to or ()),
-            reason=reason,
-            log=log,
+        zone_life_records = self._journal_committed_move(
+            plan, departure, life_plans, reveals,
+            reveal_to=tuple(reveal_to or ()), reason=reason, log=log,
             unviewed_library_exile=unviewed_library_exile and plan.destination == "exile",
+            discard_effect_origin=discard_effect_origin or _journal_discard_origin,
+            discard_reveals=_journal_discard_reveals or reveals,
         )
         self._complete_move(
             plan,
@@ -498,7 +493,7 @@ class ZoneTransitionOwner:
             semantic_events=semantic_events,
             transition_kind=transition_kind,
             defer_control_sync=defer_control_sync, discard_effect_origin=discard_effect_origin,
-            counter_results=_counter_results, zone_life_records=zone_life_records,
+            counter_results=_counter_results, zone_life_records=zone_life_records, committed_reveals=reveals,
             replacement_journal_viewer=(
                 private_library_exile_viewer if private_replacement_journal else hidden_search_result_viewer
             ),
@@ -724,10 +719,7 @@ class ZoneTransitionOwner:
             end_forecast_reveal(self.host, card)
         if plan.prepared_life_payment is not None:
             try:
-                commit_life_payment(
-                    self.host,
-                    plan.prepared_life_payment,
-                )
+                commit_life_payment(self.host, plan.prepared_life_payment, source_ref=card.ref)
             except LifeStateError as exc:
                 raise GameRuleError(str(exc)) from exc
         if departure.origin == "graveyard":
@@ -757,7 +749,7 @@ class ZoneTransitionOwner:
                 card.is_commander = storage.topology.is_commander
                 card.permanent_composition = storage
                 storage.validate_carrier(card)
-            self._enter_battlefield(
+            self._commit_prepared_battlefield_entry(
                 plan,
                 controller=controller,
                 tapped=tapped,
@@ -792,6 +784,17 @@ class ZoneTransitionOwner:
         )
 
     def _enter_battlefield(
+        self, card: CardInstance, *, controller: str | None, tapped: bool, battle_protector: str | None,
+    ) -> None:
+        card.controller = controller or card.owner
+        self.host._require_seat(card.controller)
+        card.tapped = tapped
+        control_history.record_battlefield_acquisition(self.state, card, card.zone_timestamp)
+        card.entered_battlefield_turn_sequence = self.state.turn_sequence
+        card.battle_protector = battle_protector
+        self.state.players[card.controller].zones["battlefield"].append(card.object_id)
+
+    def _commit_prepared_battlefield_entry(
         self,
         plan: ZoneMovePlan,
         *,
@@ -800,24 +803,18 @@ class ZoneTransitionOwner:
         aura_target_ref: str | None,
     ) -> None:
         card = plan.card
-        card.controller = controller or card.owner
-        self.host._require_seat(card.controller)
-        card.tapped = plan.prepared_replacement.entry_tapped
-        control_history.record_battlefield_acquisition(
-            self.state,
-            card,
-            card.zone_timestamp,
+        self._enter_battlefield(
+            card, controller=controller, tapped=plan.prepared_replacement.entry_tapped,
+            battle_protector=plan.prospective_battle_protector,
         )
-        card.entered_battlefield_turn_sequence = self.state.turn_sequence
-        card.battle_protector = plan.prospective_battle_protector
-        self.state.players[card.controller].zones["battlefield"].append(card.object_id)
         from .entry_results import commit_entry_designations
         commit_entry_designations(self.host, card, color=plan.prepared_replacement.entry_chosen_color,
                                   creature_type=plan.prepared_replacement.entry_chosen_creature_type,
                                   card_name=plan.prepared_replacement.entry_chosen_card_name,
                                   faction=plan.prepared_replacement.entry_chosen_faction,
                                   basic_land_type=plan.prepared_replacement.entry_chosen_basic_land_type,
-                                  jeskai_temur_faction=plan.prepared_replacement.entry_chosen_jeskai_temur_faction)
+                                  jeskai_temur_faction=plan.prepared_replacement.entry_chosen_jeskai_temur_faction,
+                                  number=plan.prepared_replacement.entry_chosen_number)
         commit_aura_zone_move(
             self.host,
             card,
@@ -885,6 +882,26 @@ class ZoneTransitionOwner:
         card.known_to = sorted(known)
         card.revealed_to = sorted(set(reveal_to))
 
+    def _journal_committed_move(
+        self, plan, departure, life_plans, reveals, *, reveal_to, reason, log, unviewed_library_exile,
+        discard_effect_origin, discard_reveals,
+    ):
+        from .semantic_runtime.zone_life_followup import commit_zone_life_batches
+        from .rules.cipher import reconcile_cipher_links
+
+        zone_life_records = commit_zone_life_batches(self.host, life_plans)
+        finish_self_graveyard_shuffles(self, reveals)
+        reconcile_cipher_links(self.host)
+        self._journal_move(
+            plan, departure, reveal_to=reveal_to, reason=reason, log=log,
+            unviewed_library_exile=unviewed_library_exile, discard_effect_origin=discard_effect_origin,
+            discard_was_revealed=committed_discard_was_revealed(
+                discard_reveals, object_id=plan.card.object_id, departure=departure,
+                transition_kind=plan.prepared_replacement.transition_kind,
+            ),
+        )
+        return zone_life_records
+
     def _journal_move(
         self,
         plan: ZoneMovePlan,
@@ -894,6 +911,8 @@ class ZoneTransitionOwner:
         reason: str,
         log: bool,
         unviewed_library_exile: bool = False,
+        discard_effect_origin: DiscardEffectOrigin | None = None,
+        discard_was_revealed: bool = False,
     ) -> None:
         journal_zone_move(
             self.host,
@@ -903,6 +922,8 @@ class ZoneTransitionOwner:
             reason=reason,
             log=log,
             unviewed_library_exile=unviewed_library_exile,
+            discard_effect_origin=discard_effect_origin,
+            discard_was_revealed=discard_was_revealed,
         )
 
     def _complete_move(
@@ -917,7 +938,7 @@ class ZoneTransitionOwner:
         defer_control_sync: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         replacement_journal_viewer: str | None = None, counter_results: list[Any] | None = None,
-        zone_life_records=(),
+        zone_life_records=(), committed_reveals=(),
     ) -> None:
         card = plan.card
         if departure.paid_beheld_exile is not None:
@@ -958,7 +979,7 @@ class ZoneTransitionOwner:
             reconcile_soulbond_pairs(self.host)
         trigger_batch = resolved_library_exile_trigger_batch(self.host, ((card, departure),), deferred=defer_control_sync)
         if semantic_events:
-            from .rules.linked_death_token_copy import linked_death_copy_dispatch_facts
+            from .rules.linked_death_token_copy import death_copy_dispatch_facts
 
             sources = departure.trigger_sources
             self.host._dispatch_zone_change_events(
@@ -982,7 +1003,10 @@ class ZoneTransitionOwner:
                     plan.prepared_replacement.read_ahead_chapter
                 ),
                 **({"discard_effect_origin": discard_effect_origin} if discard_effect_origin is not None else {}),
-                **linked_death_copy_dispatch_facts(self.host, departure, plan.destination),
+                **({"discard_was_revealed": True} if committed_discard_was_revealed(
+                    committed_reveals, object_id=card.object_id, departure=departure, transition_kind=transition_kind,
+                ) else {}),
+                **death_copy_dispatch_facts(self.host, departure, plan.destination),
                 **({"putting_player": departure.putting_player} if departure.putting_player is not None else {}),
                 cast_option=departure.cast_option,
                 paid_entry_copy=departure.paid_entry_copy,
@@ -1047,6 +1071,7 @@ class ZoneTransitionOwner:
         history_pre_recorded: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         discard_batch_member: bool = False,
+        discard_was_revealed: bool = False,
     ) -> tuple[ZoneChangeOccurrence, list[StackItem], bool]:
         from .rules.city_blessing import synchronize_citys_blessing
         synchronize_citys_blessing(self.host,reason='zone transition before trigger facts')
@@ -1058,6 +1083,7 @@ class ZoneTransitionOwner:
             transition_kind=transition_kind,
             read_ahead_chapter=read_ahead_chapter,
             discard_effect_origin=discard_effect_origin,
+            discard_was_revealed=discard_was_revealed,
         )
         owns_trigger_batch = trigger_batch is None
         event_triggers = trigger_batch if trigger_batch is not None else []
@@ -1184,9 +1210,10 @@ class ZoneTransitionOwner:
                 commit_prepared_life_effect_changes(self.host, simultaneous_life)
             return []
         committed_counters = []
-        snapshots=self._commit_simultaneous_zone_batch(changes,prepared,kinds,controllers,aura_targets,faces,
+        snapshots,reveals=self._commit_simultaneous_zone_batch(changes,prepared,kinds,controllers,aura_targets,faces,
             source_snapshot,reason=reason,log=log,entry_players=entry_players,private_top_exile=private_top_exile,
-            battle_protectors=battle_protectors, counter_results=committed_counters)
+            battle_protectors=battle_protectors, counter_results=committed_counters,
+            discard_effect_origin=discard_effect_origin)
         if library_order is not None:
             commit_ordered_library_arrivals(
                 self.state.players[library_owner].zones["library"], library_order,
@@ -1199,9 +1226,9 @@ class ZoneTransitionOwner:
         entry_results.commit_entry_characteristic_additions(self.host, entry_additions)
         return self._publish_simultaneous_zone_batch(snapshots,prepared,kinds,reason=reason,
             publish_events=publish_events,attacking_entries=attacking_entries, discard_effect_origin=discard_effect_origin,
-            simultaneous_life=simultaneous_life, counter_results=committed_counters)
+            simultaneous_life=simultaneous_life, counter_results=committed_counters, committed_reveals=reveals)
 
-    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None):
+    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None):
         """Commit an already validated group without publishing partial facts."""
         reveals = prepare_zone_side_effects(self.host, prepared.values())
         snapshots = tuple(
@@ -1240,6 +1267,8 @@ class ZoneTransitionOwner:
                     transition_kind=kinds.get(object_id, ZoneTransitionKind.ORDINARY),
                     defer_control_sync=True,
                     _devour_batch=True, _counter_results=counter_results,
+                    _journal_discard_origin=discard_effect_origin,
+                    _journal_discard_reveals=reveals,
                     **({"unviewed_library_exile": True} if private_top_exile is not None else {}),
                 )
         record_simultaneous_protection_attachments(self.host, snapshots)
@@ -1247,11 +1276,11 @@ class ZoneTransitionOwner:
             for card, _ in snapshots:
                 private_top_exile.grant_committed(card)
         finish_self_graveyard_shuffles(self, reveals)
-        return snapshots
+        return snapshots, reveals
 
     def _publish_simultaneous_zone_batch(
         self, snapshots, prepared, kinds, *, reason, publish_events=True,
-        attacking_entries=None, discard_effect_origin=None, simultaneous_life=None, counter_results=(),
+        attacking_entries=None, discard_effect_origin=None, simultaneous_life=None, counter_results=(), committed_reveals=(),
     ):
         """Seal history and discover triggers after every group member commits."""
         from .semantic_runtime.zone_life_followup import commit_zone_life_batches, publish_zone_life_records
@@ -1291,6 +1320,9 @@ class ZoneTransitionOwner:
                 ].read_ahead_chapter,
                 discard_effect_origin=(discard_effect_origin
                     if kinds.get(card.object_id) is ZoneTransitionKind.DISCARD else None),
+                discard_was_revealed=committed_discard_was_revealed(
+                    committed_reveals, object_id=card.object_id, departure=departure, transition_kind=kinds.get(card.object_id),
+                ),
             )
             for card, departure in snapshots
         )

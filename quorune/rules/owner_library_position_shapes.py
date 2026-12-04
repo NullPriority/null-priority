@@ -2,8 +2,9 @@
 
 from collections.abc import Mapping
 
+from ..continuous_effect_model import ContinuousObjectIdentity
 from ..public_zone_moves import (
-    FIXED_OWNER_ZONE_MOVE_MECHANIC, OWNER_LIBRARY_POSITION_CAPABILITY,
+    FIXED_OWNER_ZONE_MOVE_CAPABILITY, FIXED_OWNER_ZONE_MOVE_MECHANIC, OWNER_LIBRARY_POSITION_CAPABILITY,
     OWNER_LIBRARY_POSITION_MECHANIC, OWNER_LIBRARY_POSITION_OPERATION,
 )
 from ..replacement.immutable import freeze_value, thaw_value
@@ -18,6 +19,85 @@ DRAW_SOURCE_OWNER_TOP_CAPABILITY = 'zone.library_top.source_after_private_draw'
 DRAW_SOURCE_OWNER_TOP_MECHANIC = 'private-draw-then-source-owner-top'
 _PRIVATE_DRAW = {'op': 'draw', 'player': '$controller', 'count': 1, 'private': True}
 _SOURCE_OWNER_TOP = {'op': 'move', 'card': '$source.zone_object', 'destination': 'library', 'position': 'top'}
+END_STEP_SOURCE_OWNER_SHUFFLE_FIELD = "end_step_source_owner_shuffle"
+END_STEP_SOURCE_OWNER_SHUFFLE_CAPABILITY = "zone.move.end_step_source_owner_shuffle"
+END_STEP_SOURCE_OWNER_SHUFFLE_MECHANIC = "fixed-end-step-source-owner-shuffle"
+_END_STEP = {"all": [{"field": "step", "op": "eq", "value": "end_step"}]}
+_END_STEP_SHUFFLE_DEPENDENCIES = (
+    END_STEP_SOURCE_OWNER_SHUFFLE_CAPABILITY, FIXED_OWNER_ZONE_MOVE_CAPABILITY,
+    "library.shuffle.fixed_controller", "trigger.event.normalized_public_action",
+    "trigger.placement.apnap", "zone.change.destination_replacement",
+)
+
+
+def end_step_source_owner_shuffle_effect():
+    return {
+        "op": "shuffle_into_library",
+        END_STEP_SOURCE_OWNER_SHUFFLE_FIELD: f"$context.{END_STEP_SOURCE_OWNER_SHUFFLE_FIELD}",
+    }
+
+
+def end_step_source_owner_shuffle_capabilities(effects, target_schema, mechanics):
+    if (len(effects) != 1 or target_schema is not None or END_STEP_SOURCE_OWNER_SHUFFLE_MECHANIC not in mechanics
+            or thaw_value(effects[0]) != end_step_source_owner_shuffle_effect()):
+        return ()
+    return _END_STEP_SHUFFLE_DEPENDENCIES
+
+
+def end_step_source_owner_shuffle_dependencies(program):
+    from .effect_shape_walkers import contains_nested_key
+
+    secondary = (program.event_condition, program.target_schema, program.cost_schema, program.handlers)
+    if (END_STEP_SOURCE_OWNER_SHUFFLE_CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key((program.effects, *secondary), END_STEP_SOURCE_OWNER_SHUFFLE_FIELD)):
+        return ()
+    required = end_step_source_owner_shuffle_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not required or (program.event, program.active_zone) != ("step.begin", "battlefield")
+            or thaw_value(program.event_condition) != _END_STEP or program.handlers or program.cost_schema is not None
+            or program.trigger_limit is not None or program.destination is not None
+            or contains_nested_key(secondary, END_STEP_SOURCE_OWNER_SHUFFLE_FIELD)):
+        raise ValueError("Source-owner shuffle requires the original untargeted end-step trigger")
+    return required
+
+
+def end_step_source_owner_shuffle_context(source, program):
+    if not end_step_source_owner_shuffle_dependencies(program):
+        return {}
+    if source.zone != "battlefield" or type(source.owner) is not str or not source.owner:
+        raise ValueError("Source-owner shuffle requires its original battlefield object and owner")
+    identity = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+    return {END_STEP_SOURCE_OWNER_SHUFFLE_FIELD: {"schema_version": 1, "source": identity.to_dict(), "owner": source.owner}}
+
+
+def resolve_end_step_source_owner_shuffle(host, effect, *, actor):
+    item = next((entry for entry in reversed(host.state.stack)
+                 if entry.context.get("currently_resolving") is True), None)
+    program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    snapshot = effect.get(END_STEP_SOURCE_OWNER_SHUFFLE_FIELD)
+    if (
+        item is None or item.controller != actor or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+        or (item.context.get("event"), item.context.get("step")) != ("step.begin", "end_step")
+        or item.targets or program is None or not host.semantic_program_is_current_trusted(program)
+        or not end_step_source_owner_shuffle_dependencies(program)
+        or set(effect) - {"op", END_STEP_SOURCE_OWNER_SHUFFLE_FIELD, "reason", "_replacement_selections", "_runtime_source"}
+        or not isinstance(snapshot, Mapping) or set(snapshot) != {"schema_version", "source", "owner"}
+        or type(snapshot["schema_version"]) is not int or snapshot["schema_version"] != 1
+        or thaw_value(snapshot) != thaw_value(item.context.get(END_STEP_SOURCE_OWNER_SHUFFLE_FIELD))
+    ):
+        raise ValueError("Source-owner shuffle lost its original resolving end-step occurrence")
+    identity = ContinuousObjectIdentity.from_dict(snapshot["source"])
+    owner = snapshot["owner"]
+    if identity.object_id != item.source_object_id or type(owner) is not str or owner not in host.state.players:
+        raise ValueError("Source-owner shuffle lost its original owner or source identity")
+    if owner not in host.active_seats:
+        return None
+    card = host.state.cards.get(identity.object_id)
+    # The library must still be shuffled when the expected object is unavailable (CR 701.24c).
+    if card is None or card.zone != "battlefield" or card.phased_out or card.logical_object_id != identity.logical_object_id:
+        return owner, None
+    if card.owner != owner:
+        raise ValueError("Source-owner shuffle's current object owner changed")
+    return owner, card
 
 
 def draw_source_owner_top_effects():
@@ -107,6 +187,8 @@ def owner_library_position_runtime_dependencies(program):
     from .ordered_source_owner_hand_entry import ordered_source_owner_hand_entry_dependencies
 
     if required := ordered_source_owner_hand_entry_dependencies(program):
+        return required
+    if required := end_step_source_owner_shuffle_dependencies(program):
         return required
     from .effect_shape_walkers import nested_effects
     marked = [effect for effect in nested_effects((*program.effects, *getattr(program, 'handlers', ())))

@@ -33,6 +33,67 @@ DECLARED_ATTACK_COUNTER_REFERENCE = "$event.declared_attack_counter_members"
 DECLARED_ATTACK_COUNTER_CAPABILITY = "counter.producer.declared_attack_group"
 ATTACKING_OPPONENT_TOKEN_FIELD = "attacking_opponent_token_version"
 ATTACKING_OPPONENT_TOKEN_CAPABILITY = "token.creation.attacked_player_attacking_opponent"
+OTHER_ATTACK_DRAW_VARIANT = "other_player_declared_attack_draw"
+OTHER_ATTACK_DRAW_FIELD = "other_attack_draw_version"
+OTHER_ATTACK_DRAW_CAPABILITY = "trigger.effect.other_declared_attack_draw"
+OTHER_ATTACK_DRAW_DEPENDENCIES = (
+    OTHER_ATTACK_DRAW_CAPABILITY, "trigger.event.normalized_public_action",
+    "trigger.placement.apnap", "zone.draw.library_to_hand",
+)
+
+
+def other_attack_draw_condition():
+    return {"all": [
+        {"field": "controller", "op": "ne", "value": "$source.controller"},
+        {"field": "attacker_count", "op": "gte", "value": 2},
+    ]}
+
+
+def other_attack_draw_effect():
+    return {"op": "draw", OTHER_ATTACK_DRAW_FIELD: 1}
+
+
+def other_attack_draw_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .effect_shape_walkers import contains_nested_key
+
+    if (OTHER_ATTACK_DRAW_CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key((program.effects, program.handlers), OTHER_ATTACK_DRAW_FIELD)):
+        return ()
+    if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(other_attack_draw_condition())
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or "intervening_condition" in program.coverage
+            or not {"one_or_more_event_batch", CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)
+            or len(program.effects) != 1 or dict(program.effects[0]) != other_attack_draw_effect()
+            or type(program.effects[0][OTHER_ATTACK_DRAW_FIELD]) is not int):
+        raise ValueError("An attack draw requires one other-player declaration and a resolution-only recipient check")
+    return OTHER_ATTACK_DRAW_DEPENDENCIES
+
+
+def bind_other_attack_draw(host, item, effect):
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    context = item.context
+    if (dict(effect) != other_attack_draw_effect() or type(effect[OTHER_ATTACK_DRAW_FIELD]) is not int
+            or item.kind != "triggered_ability" or context.get("event") != "creature.attacks"
+            or context.get("currently_resolving") is not True
+            or program is None or not host.semantic_program_is_current_trusted(program)):
+        raise ValueError("The attack draw lost its original resolving trigger")
+    required = other_attack_draw_program_dependencies(program)
+    if not required or not set(required) <= set(program.capability_dependencies):
+        raise ValueError("The resolving attack draw lacks its committed declaration authority")
+    attack = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    attacker = attack.active_player
+    if (attack.transition_id != context.get("event_id") or context.get("controller") != attacker
+            or type(context.get("attacker_count")) is not int
+            or context["attacker_count"] != len(attack.assignments) or len(attack.assignments) < 2):
+        raise ValueError("The attack draw lost its complete declaration")
+    if attacker not in host.active_seats or any(
+        assignment.recipient.kind is AttackRecipientKind.PLAYER
+        and assignment.recipient.reference == item.controller for assignment in attack.assignments
+    ):
+        return None
+    return {"op": "draw", "player": attacker, "count": 1, "private": True}
 
 
 def attacking_opponent_token_effects():
@@ -339,6 +400,16 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         return True, declared_attacker_has_equal_power_and_toughness(context)
     if field == ATTACK_BATCH_CONDITION:
         return True, qualified_attack_match_count(source, condition, context)
+    from .source_commander_attack import (
+        FIELD as SOURCE_COMMANDER_ATTACK_FIELD, SOLO_FIELD,
+        controlled_commander_attacks_alone, source_commander_attack_holds,
+    )
+
+    if field == SOLO_FIELD:
+        return True, controlled_commander_attacks_alone(host, source, condition, context)
+
+    if field == SOURCE_COMMANDER_ATTACK_FIELD:
+        return True, source_commander_attack_holds(host, source, condition, context)
     if field == DECLARED_ATTACK_POWER_FIELD:
         return True, declared_attack_power_total(
             context, source_object_id=source.object_id,
@@ -415,6 +486,15 @@ def _optional_attack_batch_strike_dependencies(program):
 
 
 def qualified_attack_batch_runtime_dependencies(program):
+    from .source_commander_attack import (
+        controlled_commander_solo_runtime_dependencies, source_commander_attack_runtime_dependencies,
+    )
+
+    if required := controlled_commander_solo_runtime_dependencies(program):
+        return required
+
+    if required := source_commander_attack_runtime_dependencies(program):
+        return required
     from .source_counter_attacking_tokens import source_counter_attacking_tokens_program_dependencies
 
     if required := source_counter_attacking_tokens_program_dependencies(program):
@@ -423,7 +503,10 @@ def qualified_attack_batch_runtime_dependencies(program):
         EVENT_SUBSCRIPTIONS_FIELD, FixedEventSubscriptionSet, opponent_attack_draw_cast_runtime_dependencies,
     )
     from .effect_shape_walkers import contains_nested_key
+    from .per_opponent_attacking_tokens import declared_defender_token_program_dependencies
 
+    if required := declared_defender_token_program_dependencies(program):
+        return required
     if optional_strike := _optional_attack_batch_strike_dependencies(program):
         return optional_strike
     condition = program.event_condition

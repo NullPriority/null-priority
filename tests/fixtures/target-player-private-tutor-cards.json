@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "68b41a04-8cb0-4edf-b488-a219494453ae",
+      "name": "Varragoth, Bloodsky Sire",
+      "mana_cost": "{2}{B}",
+      "cmc": 3.0,
+      "type_line": "Legendary Creature — Demon Rogue",
+      "oracle_text": "Deathtouch\nBoast — {1}{B}: Target player searches their library for a card, then shuffles and puts that card on top. (Activate only if this creature attacked this turn and only once each turn.)",
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Boast",
+        "Deathtouch"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2021-02-05",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "68b41a04-8cb0-4edf-b488-a219494453ae",
+      "published_at": "2021-02-05",
+      "source": "wotc",
+      "comment": "A boast ability can be activated at any point after the creature with that ability has been declared as an attacker. This can be before blockers are declared, after blockers are declared but before combat damage is dealt, during combat after combat damage is dealt, during the postcombat main phase, during the end step, or, in some unusual cases, during the cleanup step."
+    },
+    {
+      "oracle_id": "68b41a04-8cb0-4edf-b488-a219494453ae",
+      "published_at": "2021-02-05",
+      "source": "wotc",
+      "comment": "If a creature with a boast ability is put onto the battlefield attacking, it was never declared as an attacker. Its boast ability can't be activated that turn."
+    },
+    {
+      "oracle_id": "68b41a04-8cb0-4edf-b488-a219494453ae",
+      "published_at": "2021-02-05",
+      "source": "wotc",
+      "comment": "If an effect adds additional combat phases to a turn and a creature with a boast ability attacks more than once during that turn, its boast ability can still be activated only once."
+    },
+    {
+      "oracle_id": "68b41a04-8cb0-4edf-b488-a219494453ae",
+      "published_at": "2021-02-05",
+      "source": "wotc",
+      "comment": "If it's not your turn and you gain control of a creature with a boast ability after that creature attacked, you can activate that creature's boast ability if it hasn't been activated yet that turn."
+    }
+  ]
+}

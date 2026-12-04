@@ -15,6 +15,11 @@ binding and pass normalized subscriptions to the CardProgram runtime
 requirements pass. Trigger discovery delegates aggregate event identity and
 arrival facts to the aggregation owner before APNAP placement.
 
+Effect templates share the tuple consumed by composition. Leaf productions
+still own the effect, target schema, mechanics, and template identity.
+Direct-target templates use their existing closed single-effect validator
+before returning that tuple.
+
 The public life-event binding owner handles fixed subscriptions to committed
 life gain and life loss. The result compiler reads normalized occurrence facts
 through a separate ordered matcher. Source-death effects and activated copy
@@ -207,6 +212,14 @@ that trusted catalog against the complete cost, timing, target and result facts.
 An ordinary attachment activation acquires no Equip identity from its effect shape.
 Historical ability and grant schemas retain their previous payloads.
 
+An attached type-setting modifier can give the receiving permanent a fixed
+Crew ability and the Vehicle subtype while replacing its card types with
+Artifact. Fixed Vehicle token definitions carry their printed statistics and
+Crew activation. Typed self abilities can substitute current toughness for
+the creature's contribution to the named Vehicle and Mount costs. The Crew
+resolution event belongs to the original source incarnation. Other effects
+that animate a Vehicle apply the type change without publishing that event.
+
 Fixed creature-token definitions can carry the already represented combat
 trigger keywords, including a positive Bushido parameter. The compiler emits
 their canonical intrinsic fragments, and the token definition minimum requires
@@ -275,6 +288,13 @@ types, subtype and announced mana value. Matching registrations join the
 ordinary APNAP batch and retain the referenced spell through departure. The
 existing copy owner applies each copy's target choices and preserves its modes,
 announced X and paid-text choices.
+
+A paid source activation can arm a next-cast copy whose quantity is the
+controller's lifetime command-zone cast count. The same-turn subscription
+waits for that controller's next instant or sorcery. It retains the exact
+spell occurrence, then the grouped copy owner reads the count at resolution
+and freezes it for the target choices. Historical fixed-count instructions
+retain their existing descriptor encoding.
 
 Compound printed keyword lists preserve each Myriad instance as a separate
 source-spanned node and registered ability identity. Ordinary sibling keywords
@@ -957,6 +977,11 @@ current battlefield ability presence, APNAP placement and independently closed
 result bodies retain their ordinary owners. Source-directed results bind the
 triggering source's incarnation, so departure cannot retarget a returned object.
 Other event unions remain residual.
+
+A controller's grouped discard can place one +1/+1 counter per committed
+discard on the triggering creature. The trigger retains the count of its
+own group and the original battlefield incarnation. Later discards and
+the remaining hand do not contribute to that result.
 
 Fixed positive Rampage values lower to typed combat-trigger fragments, preserving
 each printed instance. The existing block-transition and continuous-effect
@@ -1861,9 +1886,11 @@ residual rather than falling back to a creature-only approximation.
 type/subtype alternatives through this descriptor. It reuses the existing
 target-form representation and characteristic matcher. The compiler keeps
 card types separate from subtype leaves and shares controller and source
-exclusion across the alternatives. Other zones, spell targets, branch-local
-qualifiers and independently unsupported sibling instructions retain their
-existing boundaries.
+exclusion across the alternatives. The artifact, enchantment, or creature
+alternative with Flying requires the keyword only for the creature branch.
+The shared current-characteristic matcher uses that branch at announcement
+and at resolution. Other branch-local qualifiers and independently
+unsupported siblings remain residual.
 The runtime consumes only the resulting typed node and never reparses those
 Oracle sentences.
 
@@ -2197,6 +2224,9 @@ existing typed query fields. The descriptor independently requires
 `permanent.destroy.qualified_fixed_set` and each applicable query capability.
 Resolution reads current effective characteristics and delegates replacement,
 Indestructible, regeneration and movement to the existing destruction owners.
+The entered-this-turn creature set uses the current battlefield incarnation's
+entry turn and its effective creature type at resolution. It includes permanents
+that became creatures after entering and creatures that entered in response.
 `compiler/mana_value_destruction.py` adds a versioned mana-value filter to the
 same affected set. Fixed equality and at-most/at-least bounds retain every base
 type, controller and source-exclusion predicate. Announced X and named source
@@ -2211,6 +2241,13 @@ zero, while copied mana costs and face-down characteristics retain their normal
 owners. The predicate does not override Indestructible or regeneration.
 Per-object quantities, chosen parity, linked payment values, attachment-relative
 unions and unrepresented follow-up instructions remain residual.
+
+A source-death instruction can put every kind and quantity of its last-known
+counters on one creature its controller targets. The marked counter batch uses
+that death's original incarnation and passes through normal counter replacement.
+An explicit owner-library shuffle retains its additional movement instruction.
+When Backup grants the trigger, its current ability fragment belongs to the
+recipient. The death reads that recipient's last-known counters.
 
 `compiler/fixed_homogeneous_target_sets.py` lifts an existing reviewed scalar
 destroy, exile, tap, untap, battlefield-return, own-graveyard-return, or public-
@@ -2250,6 +2287,12 @@ Single-target public graveyard returns use an any-owner card predicate and a
 versioned result that shares the replacement-aware owner-hand commit. The
 closed sequence and mode compilers retain this target scope, and spell copies
 use it when validating a new target.
+
+One source-entry form creates a separate optional creature-card target group
+for each opponent's graveyard. Target groups use the original seats and
+graveyard owners. The resolution choice can omit any of the surviving
+targets. The accepted cards enter together under the ability controller
+through the public graveyard move.
 
 `compiler/target_set_result_sequences.py` binds explicit `them` and `those`
 follow-ups to one bounded tap or untap target set. Each later counter or fixed
@@ -2598,6 +2641,11 @@ without that effective subtype in one public-set move. The type choice is
 part of resolution. The shared query uses the current battlefield after
 responses, including Changeling and temporary type changes. The canonical
 zone owner moves those objects simultaneously to their owners' hands.
+
+An untargeted chosen-creature-type graveyard return takes one controller choice at
+resolution. The typed movement owner reads the controller's current graveyard
+and returns every physical creature card of that type in one entry batch.
+Changeling applies in the graveyard. Noncreature Kindred cards stay there.
 
 `compiler/temporary_keyword_removal_templates.py` adds an explicit
 schema-11 variant to the same temporary-characteristic operation. It combines
@@ -3398,6 +3446,16 @@ attachment, counter, tapped/combat, chosen, named-card, distinct-value,
 total-power, source-relative, historical, compound, and unsupported timing
 forms remain source-spanned residuals.
 
+A restriction also accepts at least three controlled lands sharing one current
+rules name. Phased-out lands and lands without a rules name do not contribute.
+The check applies before payment for both stack activations and immediate mana
+abilities. An already activated ability resolves under its ordinary rules.
+
+The printed two-per-turn limit shares the permanent-incarnation usage owner.
+Each accepted activation consumes one use before resolution. A new turn or
+incarnation has its own allowance. Copied and transferred permanents retain
+the usage rules of their current ability instances.
+
 `compiler/typed_token_ability_nodes.py` also lowers one final fixed Firebending
 keyword on an otherwise closed token definition through the existing keyword
 event compiler. The resulting child is intrinsic to each created token and
@@ -3976,6 +4034,12 @@ filter independently. A shared exclusion of the controller's hand applies to
 both subscriptions. A result addressed to the player who acted keeps that
 seat through ordinary APNAP placement and resolution.
 
+One printed source cast-and-attack clause can share a closed result across
+distinct stack and battlefield subscriptions. Each trigger keeps a separate
+generated identity for the same Oracle span. An optional nonland target
+supplies its controller's tapped Powerstone even when destruction fails.
+An unannounced or no-longer-legal target yields no token.
+
 Public self-death and attached-creature death returns bind the event card and
 its exact post-departure zone-change counter. The existing graveyard-return
 operation lowers that descriptor to the canonical zone move intent, which
@@ -4264,6 +4328,15 @@ Otherwise legal targets may recur in different selected modes. Unselected modes
 impose none of their targets or effects. Nested mode selections remain residual.
 
 Mode-local scalar and group references rebase into the selected target sequence.
+
+The announced-X choose-two profile uses one cast value for its two selected
+modes in printed order. Each player mode has its own required target. The
+creature-exile mode limits mana value and the graveyard-exile mode limits
+the number of distinct cards across graveyards. Casting binds both limits
+to the same announced X. Copies retain the original value and target counts.
+Resolution keeps the ordinary target recheck and mode order. The affected
+player gets the private scry choice before their draw instruction resumes.
+
 Characteristic-result minimums validate each mode's own schema. For schemas with
 the explicit grouped-mode scope, token-copy instructions also retain their
 announcement slot, including executable payment wrappers. Copy references and
@@ -4278,6 +4351,14 @@ A paid activation can grant temporary lifelink to a designated commander on
 the battlefield. The target can have any permanent type and controller.
 
 A whole two-mode spell can allow both modes when the caster controls a commander.
+The commander condition is checked as the cast is announced. A mana payment can
+remove the commander after that choice, and the stack item carries the announced
+modes through resolution and copying. The optional table redraw collects choices
+in APNAP order, then discards the accepting players' hands as one batch after
+private graveyard-order choices. The same players draw the printed number of
+cards. A later Flashback mode grants the printed-price permission to eligible
+cards present in the resolving controller's graveyard at that instruction.
+
 For a three-mode spell with the printed Wizard condition, the same casting
 proposal reads current control of a Wizard to allow a second mode. Announced
 modes resolve in printed order using their independently revalidated targets.
@@ -4285,7 +4366,10 @@ The cast offer and accepted command read the same current battlefield condition.
 Resolution uses the committed modes and revalidates only those selections'
 targets. Opponent hand-count mana reads the sole selected opponent's current hand
 size. A multi-mode spell using that amount requires its sibling mode to have no
-targets until the amount can be scoped to a single mode.
+targets until the amount can be scoped to a single mode. The commander-conditioned
+draw and mill modes share the spell's announced X. The first mode draws X from
+its own target's library into their hand. The second mills twice X from its own
+target's current library. Copies retain the chosen modes and announced X.
 
 Repeatable, random, other conditional-count, selection-linked-cost,
 selection-history, cross-mode-target, unsupported-wrapper, and untyped-branch
@@ -5126,6 +5210,13 @@ first paid exile incarnation, so later casts and newly arrived grant
 sources cannot enqueue retroactive Cascade. A missing versioned history
 provides no first-cast qualification.
 
+A first-Treasure Cascade grant uses the unit origins from the completed mana
+allocation. Each versioned cast occurrence records a positive Treasure
+expenditure even when there is no granting source. The same turn history
+supports the post-payment trigger and the live grant on the original spell
+incarnation. Both lookups use the original caster. Historical replays omit
+the additional history fact when its mode is absent.
+
 The announced creature-copy batch retains its exact paid target slots.
 Each surviving model supplies its own copiable values, with haste added
 as a copy exception. One simultaneous creation batch feeds replacements
@@ -5204,6 +5295,10 @@ blocking, and attachments and last-known `DamageSourceSnapshot` facts for
 damage. Cast-history, counter-state, modified, chosen, and otherwise open
 qualities remain source-spanned residuals. This grammar adds no separate
 layer-6 ability-presence query and no dynamic characteristic count.
+
+Source-predicate Protection supports inclusive fixed minimum or maximum mana
+values. The same typed predicate reads the source characteristics used for
+targeting, damage, blocking and attachments.
 
 `compiler/attached_protection_exceptions.py` owns the closed source-Aura
 retention sentence. Fixed colors and fixed protection from enchantments lower
@@ -5847,6 +5942,18 @@ the abilities, independently of creator departure or control changes. Unsupporte
 children and static owners without command-zone participation keep the parent
 residual. See [ADR 0143](../adr/0143-compiled-command-emblem-abilities.md).
 
+A compiled command provider can grant one fixed tap-only mana ability to
+its controller's current lands of a named basic land subtype. The emblem
+owns the live layer-six query and the separate quoted child supplies the
+typed activation. The land retains its other mana abilities and pays the
+ordinary tap cost to produce the actual units.
+
+A loyalty instruction that assigns either sign to a temporary land-count
+modifier announces only its creature target. Resolution revalidates the
+original incarnation, offers the two signs, and uses the resolving
+controller's current lands of the named subtype. Only the chosen signed
+amount enters the ordinary layer-7c duration.
+
 A command emblem can target its controller's artifact at the beginning of
 combat. Its counter instruction resolves before the branch checks whether
 the original target incarnation is a creature. A noncreature receives a 0/0
@@ -6016,6 +6123,13 @@ arbitrary quoted abilities, unsupported keywords, other delayed times, and
 independently unsupported compound or conditional instructions remain
 source-spanned residuals or explicit unsupported-interaction boundaries.
 
+
+A paired graveyard exile and combat trigger use one linked source incarnation.
+The entry trigger revalidates its target player and tracks only actual exiles.
+The combat trigger offers a currently linked creature card for entry under its
+controller. Unlinked objects and cards that left exile cannot be selected.
+
+
 ## Invariants
 
 Fixed keyword producers use the ordinary and qualified Landwalk consumers and
@@ -6145,6 +6259,14 @@ type, subtype, color, keyword, name, and named-counter state; graveyard and
 exile predicates remain actor-relative public queries. A historic total-mana-value
 reduction uses a single union of current artifacts, legendary permanents, and
 Sagas. Each matching permanent contributes one effective mana value.
+
+A linked nonland Imprint grants a fixed generic discount through this
+registry. Its private hand choice retains a link only when normal movement
+puts the selected card into exile. At each cast, the existing link owner
+supplies the live cards for the source incarnation. The modifier tests one
+union of their card types against the selected spell. Overlap qualifies the
+spell once, and the total-cost calculation applies the discount after
+alternative and additional costs and increases.
 Target-relative prices,
 power/toughness amounts, distinct type or mana-value sets, chosen or secret
 qualities, caps, floors, minimum totals, direct total setters, substitutions,
@@ -7467,6 +7589,14 @@ controller's other nonland permanents. Resolution drops illegal targets and
 moves the remaining chosen incarnations in the existing Airbend batch.
 Each actual card arrival retains the same owner-only alternate cost.
 
+A source-entry trigger can instead announce up to one creature controlled
+by any player. Both target scopes share the same airbend transaction and
+exact exile-incarnation payment grant. An optional linked blink during
+the controller's end step uses the original enchantment's quest counters at
+triggering and resolution. If it leaves, the threshold uses the counters
+it had on departure. The blink target uses current control and returns
+under its owner as a new object.
+
 `compiler/keyword_event_effect_nodes.py` owns the isolated fixed printed
 Afflict, Annihilator, Firebending, Ingest, Mobilize, and Soulshift grammar.
 Each keyword becomes an ordinary source-spanned trigger over the existing
@@ -8155,6 +8285,13 @@ Repeated Earthbend retains one target slot for each instruction. The same
 land can fill both slots. The linked untap uses the original land after its
 Earthbend completes.
 
+A targeted Earthbend instruction can precede the ordinary tapped basic-land
+search and shuffle. The land target belongs to the whole ability, and its
+loss stops the search. When the search puts a land onto the battlefield,
+its entry can trigger the source's Landfall ability. A committed quest
+counter can queue a separately targeted reflexive result. The result checks
+the source's current or final quest count again before resolving.
+
 `compiler/optional_target_result_templates.py` lowers an up-to-one creature
 exile followed by that creature's controller gaining life equal to its power.
 It retains the bounded exile target set and adds an explicit version-one
@@ -8267,6 +8404,11 @@ owner. A returned object cannot replace it. Received transactions seal their
 actual committed amount separately from source power or assigned damage.
 The owning ability keeps its source and controller: target protection uses that
 ability source, while damage prevention and lifelink use the actual dealer.
+The other-opponents combat result also accepts an exact enchanted creature
+subject. It matches the Aura's attached creature at discovery and retains the
+original dealer, player and committed amount. The resolving trigger controller
+supplies the current opponent set after excluding the original recipient.
+The shared damage transaction applies that set as noncombat damage.
 Existing scalar amounts, damage mutation and optional choices remain in their
 current owners. Ordinary self-damage and prior source snapshots keep their paths.
 

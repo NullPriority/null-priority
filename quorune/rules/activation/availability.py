@@ -137,8 +137,14 @@ def activation_availability(
                 return 'unpayable', 'insufficient_source_counters'
         elif int(card.counters.get(cost.counter_name, 0)) < cost.amount:
             return "unpayable", "insufficient_source_counters"
+    from ..selected_untap_price import selected_untap_choice
+    from .selected_untap_payment import selected_untap_candidates
+
     station_choice = station_cost_choice(ability)
-    if station_choice is not None:
+    if untap := selected_untap_choice(ability):
+        if len(selected_untap_candidates(host, seat, card)) < untap.count:
+            return "unpayable", "mandatory_untap_objects_unavailable"
+    elif station_choice is not None:
         try:
             candidates = station_candidates(host, seat, card)
         except StationAbilityError:
@@ -182,6 +188,7 @@ def _activation_mana_availability(host, seat, card, ability):
         excluded = {card.object_id} if ability.tap_source else set()
         spend_context = draw_spend_context(host, card, ability, ability_mana_spend_context(
             str(host._effective_card_data(card).get("type_line") or ""), source_zone=card.zone,
+            activation_id=ability.ability_id, payer=seat,
         ))
         if sum(requirements.values()) and not host._cost_is_affordable(
             seat,
@@ -220,6 +227,7 @@ def _loyalty_availability(
 
         if not source_has_instant_loyalty_permission(host, seat, card):
             return "unavailable", "loyalty_timing"
+    from ...loyalty_permission_history import may_use_additional_loyalty
     from ...loyalty_usage import committed_loyalty_uses
     from ...semantic_runtime.action_permissions import controlled_planeswalker_loyalty_use_limit
 
@@ -228,7 +236,8 @@ def _loyalty_availability(
                                       turn_sequence=host.state.turn_sequence)
     except ValueError:
         return "unresolved", "invalid_loyalty_usage"
-    if uses and uses >= controlled_planeswalker_loyalty_use_limit(host, seat, card):
+    if (uses and uses >= controlled_planeswalker_loyalty_use_limit(host, seat, card)
+            and not may_use_additional_loyalty(host, seat, card)):
         return "unavailable", "loyalty_already_activated"
     if ability.loyalty_delta > 0:
         from ...semantic_runtime.counter_permissions import allows_counter_placement_on_card
@@ -252,7 +261,8 @@ def _source_cost_availability(
     if ability.tap_source:
         if zone != "battlefield":
             return "unavailable", "tap_cost_wrong_zone"
-        if card.tapped:
+        from .selected_untap_payment import source_tap_can_follow_untap
+        if card.tapped and not source_tap_can_follow_untap(host, seat, card, ability):
             return "unavailable", "source_tapped"
     if ability.untap_source and (
         zone != "battlefield"

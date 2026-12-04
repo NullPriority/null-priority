@@ -17,6 +17,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.fixed_damage_role_model import FixedDamageRoleSpec,fixed_damage_role_spec,FIXED_DAMAGE_ROLE_CAPABILITY as CAPABILITY
 from quorune.compiler.fixed_damage_roles import fixed_damage_role_template
 from quorune.rules.fixed_damage_roles import fixed_damage_role_node_capabilities
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
 
 NAMES=('Arc Trail','Boulder Dash','Lunge','Hungry Flames','Punish the Enemy','Shower of Sparks','Cone of Flame',
@@ -62,7 +63,7 @@ class FixedDamageRoleNativeTests(InheritedNativeFixture,unittest.TestCase):
         names={*NAMES,'Sliver Hivelord','Generic Bound Plains','Counterspell','Darksteel Myr','Grizzly Bears',
             'Unsummon','Island','Fervor','Zulaport Cutthroat','Llanowar Elves','Cackling Counterpart',
             'Furnace of Rath','Dictate of the Twin Gods','Reverberate'}
-        docs=[json.loads(p.read_text(encoding='utf-8')) for p in (*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json')]
+        docs=[read_card_fixture(p) for p in (*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json')]
         cards={r['name']:r for d in docs for r in d['cards'] if r['name'] in names};assert set(cards)==names,names-set(cards)
         ids={r['oracle_id'] for r in cards.values()};rulings={tuple(sorted(r.items())):r for d in docs for r in d.get('rulings',[]) if r['oracle_id'] in ids}
         cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)

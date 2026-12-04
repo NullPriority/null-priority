@@ -22,6 +22,10 @@ def typed_attacker_requirements(
 
     from .rules.chosen_attack_turn import chosen_attack_turn_requirements
     result = list(chosen_attack_turn_requirements(host.state, attacker))
+    from .rules.temporary_attack_requirements import current_combat_token_attack_requirement
+    requirement = current_combat_token_attack_requirement(host, attacker)
+    if requirement is not None:
+        result.append(requirement)
     from .rules.bound_static_declarations import bound_declaration_requirements
     from .continuous_effect_state import active_resolution_declaration_rule_effects
     from .declaration_fragments import DeclarationRequirementTemplate

@@ -242,61 +242,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [
-        "G"
-      ],
-      "defense": null,
-      "keywords": [
-        "Flying"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{G}",
-      "name": "Birds of Paradise",
-      "oracle_id": "d3a0b660-358c-41bd-9cd2-41fbf3491b1a",
-      "oracle_text": "Flying\n{T}: Add one mana of any color.",
-      "power": "0",
-      "produced_mana": [
-        "B",
-        "G",
-        "R",
-        "U",
-        "W"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": "1",
-      "type_line": "Creature — Bird"
-    },
+    {"fixture_card": "Birds of Paradise"},
     {
       "oracle_id": "82619eb2-6b39-5f69-ae7c-083906e325a2",
       "name": "Generic Fixed Tap Convoke",
@@ -494,98 +440,8 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}",
-      "name": "Merfolk of the Pearl Trident",
-      "oracle_id": "218d9277-c179-4de3-9c7f-79b5a6d4fa38",
-      "oracle_text": "",
-      "power": "1",
-      "produced_mana": [],
-      "released_at": "2012-07-13",
-      "toughness": "1",
-      "type_line": "Creature — Merfolk"
-    },
-    {
-      "cmc": 1.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "banned",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "banned",
-        "modern": "not_legal",
-        "oathbreaker": "banned",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "banned",
-        "vintage": "restricted"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}",
-      "name": "Sol Ring",
-      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
-      "oracle_text": "{T}: Add {C}{C}.",
-      "power": null,
-      "produced_mana": [
-        "C"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Artifact"
-    },
+    {"fixture_card": "Merfolk of the Pearl Trident"},
+    {"fixture_card": "Sol Ring"},
     {
       "oracle_id": "12bbbc1a-9e0a-53a1-a5c6-535b455f8111",
       "name": "Generic Shrouded Tap Body",
@@ -610,53 +466,7 @@
         "commander": "legal"
       }
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}{U}",
-      "name": "Counterspell",
-      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
-      "oracle_text": "Counter target spell.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-09-27",
-      "toughness": null,
-      "type_line": "Instant"
-    }
+    {"fixture_card": "Counterspell"}
   ],
   "rulings": [
     {

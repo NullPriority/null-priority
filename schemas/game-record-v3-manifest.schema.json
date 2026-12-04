@@ -100,6 +100,7 @@
         "battlefield_entry_player_version": { "type": "integer", "const": 1 },
         "evolve_entrant_lki_version": { "type": "integer", "const": 1 },
         "discard_effect_origin_version": {"type": "integer", "const": 1},
+        "discard_event_journal_version": {"type": "integer", "const": 1},
         "declare_attack_cast_version": {
           "const": 1,
           "type": "integer"
@@ -127,12 +128,17 @@
           "const": 1,
           "type": "integer"
         },
+        "life_payment_log_version": {
+          "enum": [0, 1],
+          "type": "integer"
+        },
         "characteristic_query_boundary_version": {
           "enum": [
             0,
             1,
             2,
-            3
+            3,
+            4
           ],
           "type": "integer"
         },

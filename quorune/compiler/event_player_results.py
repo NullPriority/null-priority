@@ -231,6 +231,9 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
         return subtype
     from ..event_player_result_values import DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, damaged_player_artifact_treasure_effect
 
+    if metrics := _combat_damaged_player_metrics_result(binding, body):
+        return metrics, True
+
     if ((binding.event.value, binding.variant) == ("damage.dealt.self", "source_combat_damage_player")
             and _event_player(binding, "that player") == "$context.target"
             and re.fullmatch(r"You create a Treasure token for each artifact that player controls[.]?", body.strip(), re.I)):
@@ -245,6 +248,24 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
     if any(value is None for value in lowered) or not any(value[0]['player']!='$controller' for value in lowered):return None
     return ('fixed-event-player-result-v1',tuple(value[0] for value in lowered),None,
         tuple(dict.fromkeys((*[mechanic for value in lowered for mechanic in value[1]],EVENT_PLAYER_RESULT_MECHANIC)))),False
+
+
+_COMBAT_DAMAGED_PLAYER_METRICS = re.compile(
+    r"Draw a card if that player has more cards in hand than each other player[.] "
+    r"Then (?:you )?create a Treasure token if that player controls more lands than each other player[.] "
+    r"Then (?:you )?gain 3 life if that player has more life than each other player[.]",
+    re.I,
+)
+
+
+def _combat_damaged_player_metrics_result(binding, body):
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            or _COMBAT_DAMAGED_PLAYER_METRICS.fullmatch(body.strip()) is None):
+        return None
+    from ..rules.combat_damaged_player_metrics import TEMPLATE, effects
+
+    return TEMPLATE, effects(), None, (EVENT_PLAYER_RESULT_MECHANIC,)
 
 
 def _event_guarantees_type(condition, kind):
@@ -322,6 +343,12 @@ def _equipped_combat_hand_count_results(binding, body):
 
 
 def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
+    if ((binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "source_attacks", "battlefield")
+            and body == binding.body
+            and body.casefold() == "it deals damage to defending player equal to the number of artifacts they control."):
+        from ..rules.defending_artifact_damage import TEMPLATE, effect
+
+        return (TEMPLATE, (effect(),), None, ("cr-120-damage",)), True
     from ..land_entry_condition_model import (
         OTHER_LAND_ARRIVAL_EVENT, OTHER_LAND_ARRIVAL_VARIANT, other_land_arrival_damage_effect,
     )

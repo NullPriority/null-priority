@@ -21,6 +21,7 @@ from quorune.semantics import SemanticRegistry
 from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import compact_ci_fixture_paths, build_fixture_database
 
 NAMES = ('Lashwrithe', "Transmogrant's Crown", 'Robe of the Archmagi', 'Plate Armor')
@@ -56,7 +57,7 @@ class PricedEquipNativeTests(InheritedNativeFixture, unittest.TestCase):
             'Elvish Visionary', 'Killian, Ink Duelist', 'Prodigal Sorcerer'}
         paths = (*compact_ci_fixture_paths(root=ROOT), ROOT/'tests/fixtures/bound-effect-program-cards.json')
         cards = {r['name']:r for path in paths
-            for r in json.loads(path.read_text(encoding='utf-8'))['cards'] if r['name'] in names}
+            for r in read_card_fixture(path)['cards'] if r['name'] in names}
         assert set(cards) == names, names-set(cards)
         cls.temporary = tempfile.TemporaryDirectory()
         folder = Path(cls.temporary.name)

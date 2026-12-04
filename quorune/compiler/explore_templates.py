@@ -10,32 +10,18 @@ the compiler only proves the small Oracle sentence shapes represented here.
 from dataclasses import dataclass
 from . import regex_working_set as re
 from typing import Any, Mapping
+from .effect_template_result import EffectTemplate
 
 
 EXPLORE_MECHANIC_ID = "explore"
 
 
 @dataclass(frozen=True, slots=True)
-class ExploreEffectTemplate:
+class ExploreEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     template_id: str
     effects: tuple[Mapping[str, Any], ...]
     target_schema: Mapping[str, Any] | None
     mechanics: tuple[str, ...]
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
 
 
 def single_explore_effect_template(

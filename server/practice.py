@@ -1,0 +1,248 @@
+"""Owner-scoped practice setups and credentialless scripted seats."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import secrets
+import sqlite3
+from typing import Any, Literal
+from uuid import uuid4
+
+from quorune import deck_list_fingerprint
+from quorune.deck import DeckDefinition, DeckEntry
+
+from .store import ServerStore, StoreConflict, StoreNotFound, token_hash, utc_now
+
+
+StartingSeat = Literal["A", "B"]
+_OPPONENT_RECIPE = "passing-v1"
+
+
+def initialize_practice(connection: sqlite3.Connection) -> None:
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS practice_setups (
+            setup_id TEXT PRIMARY KEY,
+            owner_guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id),
+            name TEXT NOT NULL,
+            source_deck_id TEXT NOT NULL REFERENCES decks(deck_id),
+            definition_json TEXT NOT NULL,
+            catalog_hash TEXT NOT NULL,
+            seed INTEGER NOT NULL,
+            first_player TEXT NOT NULL CHECK(first_player IN ('A', 'B')),
+            opponent_recipe TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS practice_rooms (
+            room_id TEXT PRIMARY KEY REFERENCES rooms(room_id),
+            setup_id TEXT NOT NULL REFERENCES practice_setups(setup_id),
+            owner_guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id),
+            opponent_guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id),
+            blocked_revision INTEGER,
+            blocked_decision TEXT
+        )
+    """)
+    connection.execute("""
+        CREATE INDEX IF NOT EXISTS practice_setups_owner ON practice_setups(owner_guest_id, created_at)
+    """)
+    connection.execute("""
+        CREATE INDEX IF NOT EXISTS practice_rooms_owner ON practice_rooms(owner_guest_id)
+    """)
+
+
+@dataclass(frozen=True, slots=True)
+class PracticeSetup:
+    setup_id: str
+    name: str
+    source_deck_id: str
+    deck: DeckDefinition
+    catalog_hash: str
+    seed: int
+    first_player: StartingSeat
+    opponent_recipe: str
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "setup_id": self.setup_id, "name": self.name, "deck_name": self.deck.name,
+            "first_player": self.first_player,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PracticeRoom:
+    room_id: str
+    owner_deck_id: str
+    opponent_deck_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class PracticeScript:
+    game_id: str
+    room_id: str
+    opponent_guest_id: str
+    seat: Literal["B"] = "B"
+
+
+def _setup(row: sqlite3.Row) -> PracticeSetup:
+    return PracticeSetup(
+        setup_id=row["setup_id"], name=row["name"], source_deck_id=row["source_deck_id"],
+        deck=DeckDefinition.from_dict(json.loads(row["definition_json"])),
+        catalog_hash=row["catalog_hash"], seed=row["seed"], first_player=row["first_player"],
+        opponent_recipe=row["opponent_recipe"],
+    )
+
+
+def save_practice_setup(
+    store: ServerStore, owner: str, *, name: str, deck_id: str, deck: DeckDefinition,
+    catalog_hash: str, first_player: StartingSeat,
+) -> PracticeSetup:
+    setup_id = uuid4().hex
+    seed = secrets.randbits(63)
+    with store._connection(write=True) as connection:
+        original = connection.execute("""
+            SELECT definition_json FROM decks
+            WHERE deck_id = ? AND owner_guest_id = ? AND library_removed_at IS NULL
+        """, (deck_id, owner)).fetchone()
+        if original is None:
+            raise StoreNotFound("Saved deck not found")
+        if DeckDefinition.from_dict(json.loads(original["definition_json"])).to_dict() != deck.to_dict():
+            raise StoreConflict("The selected deck changed while the setup was being saved.")
+        connection.execute("""
+            INSERT INTO practice_setups(setup_id, owner_guest_id, name, source_deck_id, definition_json,
+                                        catalog_hash, seed, first_player, opponent_recipe, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (setup_id, owner, name, deck_id, original["definition_json"], catalog_hash, seed, first_player,
+              _OPPONENT_RECIPE, utc_now()))
+    return PracticeSetup(setup_id, name, deck_id, deck, catalog_hash, seed, first_player, _OPPONENT_RECIPE)
+
+
+def practice_setup(store: ServerStore, owner: str, setup_id: str) -> PracticeSetup:
+    with store._connection() as connection:
+        row = connection.execute("""
+            SELECT * FROM practice_setups WHERE setup_id = ? AND owner_guest_id = ?
+        """, (setup_id, owner)).fetchone()
+    if row is None:
+        raise StoreNotFound("Practice setup not found")
+    return _setup(row)
+
+
+def practice_library(store: ServerStore, owner: str) -> dict[str, Any]:
+    with store._connection() as connection:
+        setups = connection.execute("""
+            SELECT setup_id, name, json_extract(definition_json, '$.name') AS deck_name, first_player
+            FROM practice_setups WHERE owner_guest_id = ?
+            ORDER BY created_at DESC, setup_id
+        """, (owner,)).fetchall()
+        runs = connection.execute("""
+            SELECT game.game_id, game.room_id, game.status, setup.setup_id, setup.name, game.updated_at
+            FROM practice_rooms practice JOIN practice_setups setup ON setup.setup_id = practice.setup_id
+            JOIN games game ON game.room_id = practice.room_id
+            WHERE practice.owner_guest_id = ?
+            ORDER BY game.updated_at DESC, game.game_id LIMIT 30
+        """, (owner,)).fetchall()
+    return {"setups": [dict(row) for row in setups], "runs": [dict(row) for row in runs]}
+
+
+def practice_opponent_deck(recipe: str) -> DeckDefinition:
+    if recipe != _OPPONENT_RECIPE:
+        raise StoreConflict("This setup needs its original practice opponent.")
+    return DeckDefinition(
+        "Passing opponent",
+        [DeckEntry("Yargle and Multani", 1, "commander"), DeckEntry("Swamp", 99)],
+        ["Yargle and Multani"],
+    )
+
+
+def create_practice_room(
+    store: ServerStore, owner: str, setup: PracticeSetup,
+    opponent: DeckDefinition, preflights: tuple[dict[str, Any], dict[str, Any]],
+) -> PracticeRoom:
+    opponent_id, owner_deck_id, opponent_deck_id = (uuid4().hex for _ in range(3))
+    now = utc_now()
+    with store._connection(write=True) as connection:
+        if connection.execute("""
+            SELECT 1 FROM practice_setups WHERE setup_id = ? AND owner_guest_id = ?
+        """, (setup.setup_id, owner)).fetchone() is None:
+            raise StoreNotFound("Practice setup not found")
+        room, _ = store._insert_room(connection, owner, seed=setup.seed, player_count=2, visibility="invite")
+        # A practice opponent has a roster row but no usable credential or
+        # browser membership. The saved record still uses normal player seats.
+        connection.execute("""
+            INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at, revoked_at,
+                                       is_system_account)
+            VALUES (?, ?, 'Passing opponent', ?, ?, ?, 1)
+        """, (opponent_id, token_hash(secrets.token_urlsafe(32)), now, now, now))
+        connection.execute("""
+            INSERT INTO practice_rooms(room_id, setup_id, owner_guest_id, opponent_guest_id)
+            VALUES (?, ?, ?, ?)
+        """, (room, setup.setup_id, owner, opponent_id))
+        for seat, guest, deck_id, deck, preflight in zip(
+            "AB", (owner, opponent_id), (owner_deck_id, opponent_deck_id),
+            (setup.deck, opponent), preflights, strict=True,
+        ):
+            connection.execute("""
+                INSERT INTO decks(deck_id, owner_guest_id, name, deck_list_fingerprint, definition_json,
+                                  preflight_json, created_at, library_removed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (deck_id, guest, deck.name, deck_list_fingerprint(deck), json.dumps(deck.to_dict(), sort_keys=True),
+                  json.dumps(preflight, sort_keys=True), now, now))
+            connection.execute("""
+                UPDATE room_seats SET guest_id = ?, deck_id = ?, ready = 1
+                WHERE room_id = ? AND seat = ?
+            """, (guest, deck_id, room, seat))
+    return PracticeRoom(room, owner_deck_id, opponent_deck_id)
+
+
+def close_unstarted_practice_room(store: ServerStore, room_id: str) -> None:
+    with store._connection(write=True) as connection:
+        connection.execute("""
+            UPDATE rooms SET status = 'closed' WHERE room_id = ? AND status = 'open'
+                AND EXISTS (SELECT 1 FROM practice_rooms practice WHERE practice.room_id = rooms.room_id)
+                AND NOT EXISTS (SELECT 1 FROM games game WHERE game.room_id = rooms.room_id)
+        """, (room_id,))
+
+
+def practice_game_view(
+    store: ServerStore, game_id: str, owner: str, revision: int,
+) -> dict[str, Any] | None:
+    with store._connection() as connection:
+        row = connection.execute("""
+            SELECT p.setup_id, s.name, (p.blocked_revision = ? AND p.blocked_decision IS NOT NULL) AS blocked
+            FROM games g JOIN practice_rooms p ON p.room_id = g.room_id
+            JOIN practice_setups s ON s.setup_id = p.setup_id
+            WHERE g.game_id = ? AND p.owner_guest_id = ?
+        """, (revision, game_id, owner)).fetchone()
+    return {**dict(row), "blocked": bool(row["blocked"])} if row is not None else None
+
+
+def practice_script_for_game(store: ServerStore, game_id: str) -> PracticeScript | None:
+    with store._connection() as connection:
+        row = connection.execute("""
+            SELECT p.room_id, p.opponent_guest_id
+            FROM games g JOIN practice_rooms p ON p.room_id = g.room_id
+            JOIN rooms r ON r.room_id = p.room_id
+            JOIN room_seats a ON a.room_id = p.room_id AND a.seat = 'A' AND a.guest_id = p.owner_guest_id
+            JOIN room_seats b ON b.room_id = p.room_id AND b.seat = 'B' AND b.guest_id = p.opponent_guest_id
+            JOIN guest_sessions bot ON bot.guest_id = b.guest_id AND bot.is_system_account = 1
+            WHERE g.game_id = ? AND g.status IN ('active', 'paused') AND r.status = 'active'
+              AND r.visibility = 'invite'
+              AND r.owner_guest_id = p.owner_guest_id AND r.seat_count = 2 AND bot.revoked_at IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM room_members m WHERE m.room_id = p.room_id AND m.guest_id = b.guest_id)
+              AND NOT EXISTS (SELECT 1 FROM room_codex_seats codex WHERE codex.room_id = p.room_id)
+        """, (game_id,)).fetchone()
+    return PracticeScript(game_id, row["room_id"], row["opponent_guest_id"]) if row is not None else None
+
+
+def hold_practice_decision(store: ServerStore, binding: PracticeScript, revision: int, decision_id: str) -> bool:
+    with store._connection(write=True) as connection:
+        updated = connection.execute("""
+            UPDATE practice_rooms SET blocked_revision = ?, blocked_decision = ?
+            WHERE room_id = ? AND opponent_guest_id = ?
+              AND (blocked_revision IS NOT ? OR blocked_decision IS NOT ?)
+              AND EXISTS (SELECT 1 FROM games g WHERE g.game_id = ? AND g.room_id = practice_rooms.room_id
+                          AND g.state_revision = ? AND g.status = 'active')
+        """, (revision, decision_id, binding.room_id, binding.opponent_guest_id, revision, decision_id,
+              binding.game_id, revision))
+    return bool(updated.rowcount)

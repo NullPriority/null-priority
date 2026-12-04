@@ -393,3 +393,159 @@ class BandingRuntimeTests(unittest.TestCase):
         self.assertEqual([blocker.object_id],s.state.combat.blockers[other.object_id])
         actor,_ctx=self.damage(s);self.assertEqual('pilot:B',actor)
         self.assign(s,'B',[(blocker,other,2)]);self.finish(s);self.private_replay(s,private)
+
+
+
+class LegendaryBandGrantTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = BandingRuntimeTests.session
+    add = BandingRuntimeTests.add
+    prepare = BandingRuntimeTests.prepare
+    checkpoint = BandingRuntimeTests.checkpoint
+    replay = BandingRuntimeTests.replay
+    binding = BandingRuntimeTests.binding
+    advance = BandingRuntimeTests.advance
+    block = BandingRuntimeTests.block
+    blockers = BandingRuntimeTests.blockers
+    attack = BandingRuntimeTests.attack
+    reject = BandingRuntimeTests.reject
+    damage = BandingRuntimeTests.damage
+    assign = BandingRuntimeTests.assign
+    finish = BandingRuntimeTests.finish
+
+    grant = "Synthetic Tidal Treaty"
+    grant_text = 'Blue legendary creatures you control have "bands with other legendary creatures."'
+    blue_legend = "Synthetic Azure Marshal"
+    red_legend = "Synthetic Ember Captain"
+    green_legend = "Synthetic Larch Envoy"
+    ordinary = "Synthetic Lagoon Scout"
+    wall = "Synthetic Tide Wall"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        directory = Path(cls.temp.name)
+        entries = (
+            ("Synthetic Tidal Guardian", "Legendary Creature — Human", "", "{W}", ("W",), "2", "4"),
+            ("Synthetic Tidal Country", "Basic Land — Plains", "", "", (), None, None),
+            (cls.grant, "Enchantment", cls.grant_text, "{1}{U}", ("U",), None, None),
+            (cls.blue_legend, "Legendary Creature — Human", "", "{U}", ("U",), "2", "4"),
+            (cls.red_legend, "Legendary Creature — Human", "", "{R}", ("R",), "2", "4"),
+            (cls.green_legend, "Legendary Creature — Human", "", "{G}", ("G",), "2", "4"),
+            (cls.ordinary, "Creature — Bird", "", "{U}", ("U",), "4", "5"),
+            (cls.wall, "Creature — Wall", "", "{W}", ("W",), "3", "8"),
+        )
+        cards = [{
+            "oracle_id": f"527bf803-c63d-401d-9368-23f9194e{index:04d}",
+            "name": name, "layout": "normal", "type_line": kind, "oracle_text": text,
+            "mana_cost": mana, "cmc": 1 if mana else 0, "colors": colors, "color_identity": colors,
+            "power": power, "toughness": toughness, "legalities": {"commander": "legal"},
+            **({"produced_mana": ["W"]} if not mana else {}),
+        } for index, (name, kind, text, mana, colors, power, toughness) in enumerate(entries, 1)]
+        fixture = directory / "legendary-band-witnesses.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = directory / "legendary-band.sqlite3"
+        build_fixture_database(fixture, path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original tidal band", [
+            DeckEntry("Synthetic Tidal Guardian", 1, "commander"), DeckEntry("Synthetic Tidal Country", 30),
+        ], ["Synthetic Tidal Guardian"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temp.cleanup()
+
+    def test_fixed_legendary_banding_grant_and_keyword_loss_are_exact(self):
+        from quorune.banding_model import LEGENDARY_BANDING_CAPABILITY, LEGENDARY_BANDING_KEYWORD
+        from quorune.continuous_effects import keyword_is_removed
+        from quorune.oracle_ir import compile_oracle_card
+
+        source = self.db.lookup(self.grant, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(source, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(LEGENDARY_BANDING_CAPABILITY, node.capability_dependencies)
+        self.assertTrue(keyword_is_removed(LEGENDARY_BANDING_KEYWORD, "Banding"))
+        self.assertFalse(keyword_is_removed("Banding", LEGENDARY_BANDING_KEYWORD))
+        for text in (
+            self.grant_text.replace("you control", "your opponents control"),
+            self.grant_text.replace("Blue legendary", "Blue"),
+            self.grant_text.replace("other legendary", "other ordinary"),
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=text), **options).status)
+
+    def test_legendary_band_accepts_other_colors_rejects_nonlegendary_and_replays(self):
+        from quorune.banding_model import LEGENDARY_BANDING
+
+        game = self.session(702220601)
+        grant = self.add(game.engine, self.grant)
+        leader = self.add(game.engine, self.blue_legend)
+        red = self.add(game.engine, self.red_legend)
+        green = self.add(game.engine, self.green_legend)
+        ordinary = self.add(game.engine, self.ordinary)
+        blocker = self.add(game.engine, self.wall, seat="B")
+        self.assertTrue(self.binding(game, grant)["strict_capability_ready"])
+        for card in (leader, red, green, ordinary):
+            card.acquired_control_turn_count = -1
+        self.prepare(game)
+        self.checkpoint(game)
+        self.advance(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]["banding"]
+        self.assertEqual([leader.ref], ctx["legendary_band_leaders"])
+        self.assertIn(LEGENDARY_BANDING, game.engine._combat_keywords(leader))
+        self.assertFalse(any(LEGENDARY_BANDING in game.engine._combat_keywords(card)
+                             for card in (red, green, ordinary)))
+        self.reject(game, {"action_id": "attack", "attacks": {leader.ref: "B", ordinary.ref: "B"},
+                           "bands": [[leader.ref, ordinary.ref]]})
+        self.reject(game, {"action_id": "attack", "attacks": {leader.ref: "B", red.ref: "C"},
+                           "bands": [[leader.ref, red.ref]]})
+        members = (leader, red, green)
+        self.attack(game, {card.ref: "B" for card in members}, {card.ref: leader.ref for card in members})
+        band, = game.state.combat.attack_bands
+        self.assertEqual({card.object_id for card in members}, {oid for oid, _logical in band.members})
+        self.blockers(game)
+        self.block(game, {blocker.ref: red.ref})
+        for card in members:
+            self.assertEqual([blocker.object_id], game.state.combat.blockers[card.object_id])
+        principal, context = self.damage(game)
+        self.assertEqual("pilot:A", principal, "the attacking pair controls the blocker's damage")
+        self.assertEqual("B", context["damage_sources"][blocker.ref]["source_controller"])
+        game = self.replay(game, load=True)
+        self.assign(game, "A", [*((card, blocker, 2) for card in members), (blocker, green, 3)])
+        self.finish(game)
+        self.replay(game, load=True)
+
+    def test_legendary_blockers_require_a_second_legendary_for_assignment_choice(self):
+        for partner_name, expected in ((self.red_legend, "B"), (self.ordinary, "A")):
+            with self.subTest(partner=partner_name):
+                game = self.session(702220610 + (expected == "B"))
+                grant = self.add(game.engine, self.grant, seat="B")
+                leader = self.add(game.engine, self.blue_legend, seat="B")
+                partner = self.add(game.engine, partner_name, seat="B", ref=f"band-blocker-{expected}")
+                attacker = self.add(game.engine, self.ordinary, ref="band-ordinary-attacker")
+                attacker.acquired_control_turn_count = -1
+                self.assertTrue(self.binding(game, grant)["strict_capability_ready"])
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, {attacker.ref: "B"})
+                self.assertFalse(game.state.combat.attack_bands)
+                self.blockers(game)
+                self.block(game, {leader.ref: attacker.ref, partner.ref: attacker.ref})
+                principal, ctx = self.damage(game)
+                self.assertEqual(f"pilot:{expected}", principal)
+                damage_source = ctx["damage_sources"][attacker.ref]
+                if expected == "B":
+                    self.assertEqual("A", damage_source["source_controller"])
+                else:
+                    self.assertNotIn("source_controller", damage_source)
+                game = self.replay(game, load=True)
+                assignments = [(attacker, partner, 4)]
+                if expected == "B":
+                    assignments.extend(((leader, attacker, 2), (partner, attacker, 2)))
+                self.assign(game, expected, assignments)
+                self.finish(game)
+                self.replay(game, load=True)

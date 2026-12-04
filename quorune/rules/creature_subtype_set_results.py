@@ -86,6 +86,12 @@ class CreatureSubtypeSetResult:
     flying: bool = False
 
     def __post_init__(self):
+        if self.scope == "attacked_player_creature":
+            from ..creature_subtypes import canonical_creature_subtype
+            if (not isinstance(self.subtype_set, str) or canonical_creature_subtype(self.subtype_set) != self.subtype_set
+                    or self.modifier is not None or self.base is not None or self.flying is not False):
+                raise ValueError("An attacked-player subtype result requires one named replacement subtype")
+            return
         if (
             type(self.scope) is not str
             or self.scope not in {"one_creature", "up_to_two_creatures", "target_players_creatures"}
@@ -139,11 +145,18 @@ class CreatureSubtypeSetResult:
         schema = {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"]}
         if self.scope == "one_creature":
             return {**schema, "count": 1}
+        if self.scope == "attacked_player_creature":
+            return {**schema, "count": 1, "controller_seat": "$context.defending_player"}
         return {**schema, "min": 0, "max": 2}
 
     def components(self):
         from ..continuous_effect_state import ResolutionContinuousComponent
 
+        if self.scope == "attacked_player_creature":
+            return (ResolutionContinuousComponent(Layer.TYPE, "4", (
+                ContinuousOperation("set_creature_subtype_set", "none"),
+                ContinuousOperation("add_types", (self.subtype_set.title(),), field="subtypes"),
+            )),)
         result = [creature_subtype_set_component(self.subtype_set)]
         if self.flying:
             result.append(ResolutionContinuousComponent(Layer.ABILITY, "6", (ContinuousOperation("add_ability", "Flying"),)))
@@ -203,6 +216,23 @@ def creature_subtype_set_node_capabilities(*, effects, target_schema, mechanics)
         return ()
 
 
+def grouped_player_attack_binding_is_closed(event, condition):
+    from ..attack_batch_model import attack_batch_conditions
+
+    if event != "creature.attacks" or not isinstance(condition, Mapping) or set(condition) != {"all"}:
+        return False
+    clauses = condition["all"]
+    if not isinstance(clauses, (tuple, list)) or len(clauses) != 2 or clauses[0] != {
+        "field": "controller", "op": "eq", "value": "$source.controller",
+    }:
+        return False
+    try:
+        batches = attack_batch_conditions(clauses[1])
+    except (TypeError, ValueError, KeyError):
+        return False
+    return len(batches) == 1 and batches[0].grouping == "player"
+
+
 def creature_subtype_set_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
@@ -215,6 +245,11 @@ def creature_subtype_set_runtime_dependencies(program):
         return ()
     required = creature_subtype_set_instruction_dependencies(program.effects, program.target_schema)
     spec = CreatureSubtypeSetResult.from_mapping(program.effects[0]["subtype_set_result"])
+    if spec.scope == "attacked_player_creature":
+        if (program.active_zone == "battlefield" and program.cost_schema is None and not program.handlers
+                and grouped_player_attack_binding_is_closed(program.event, program.event_condition)):
+            return required
+        raise ValueError("A permanent subtype change requires the original qualified player attack")
     if (program.event, program.active_zone) == ("resolve", "stack"):
         return required
     if (program.event, program.active_zone) == ("activate", "battlefield") and (

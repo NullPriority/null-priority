@@ -115,10 +115,19 @@ def _opponent_caster_discard_payment_result(binding, body):
 
 def fixed_event_player_choice_result(binding, body):
     from ..rules.opponent_damage_source_sacrifice import (
+        COUNTED_DAMAGE_SOURCE_SACRIFICE_MECHANICS, COUNTED_DAMAGE_SOURCE_SACRIFICE_TEMPLATE,
+        COUNTED_DAMAGE_SOURCE_SACRIFICE_VARIANT, counted_damage_source_sacrifice_condition,
+        counted_damage_source_sacrifice_effect,
         OPPONENT_DAMAGE_SOURCE_SACRIFICE_MECHANICS, OPPONENT_DAMAGE_SOURCE_SACRIFICE_VARIANT,
         opponent_damage_source_sacrifice_effect,
     )
 
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            == ("damage.dealt", COUNTED_DAMAGE_SOURCE_SACRIFICE_VARIANT, "battlefield")
+            and binding.event_condition == counted_damage_source_sacrifice_condition()
+            and body == binding.body):
+        return (COUNTED_DAMAGE_SOURCE_SACRIFICE_TEMPLATE, (counted_damage_source_sacrifice_effect(),),
+                None, COUNTED_DAMAGE_SOURCE_SACRIFICE_MECHANICS), True
     if binding.variant == OPPONENT_DAMAGE_SOURCE_SACRIFICE_VARIANT and body == binding.body:
         return ("fixed-opponent-damage-source-sacrifice-v1", (opponent_damage_source_sacrifice_effect(),),
                 None, OPPONENT_DAMAGE_SOURCE_SACRIFICE_MECHANICS), False

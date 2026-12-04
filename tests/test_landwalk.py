@@ -784,6 +784,45 @@ class LandwalkAsThoughRuntimeTests(unittest.TestCase):
 
 
 class LandwalkAsThoughValueTests(unittest.TestCase):
+    def test_exception_reads_share_only_the_current_frame_and_exact_blocker(self):
+        from types import SimpleNamespace
+
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.landwalk_permission_model import LandwalkBlockPermission
+        from quorune.rules.landwalk_permissions import current_landwalk_block_exceptions
+
+        def permanent(ref, *, attached_to=None, attachments=()):
+            return SimpleNamespace(ref=ref, object_id=ref, logical_object_id=f"{ref}@1",
+                                   zone="battlefield", phased_out=False, attached_to=attached_to,
+                                   attachments=attachments)
+
+        first = permanent("first", attachments=("aura",))
+        other = permanent("other")
+        aura = permanent("aura", attached_to=first.object_id)
+        cards = {card.object_id: card for card in (first, other, aura)}
+        reads = []
+
+        def fragments(source):
+            reads.append(source.object_id)
+            if source is aura:
+                return (LandwalkBlockPermission("attached_blocker", "forestwalk"),)
+            return ()
+
+        host = SimpleNamespace(state=SimpleNamespace(cards=cards), _effective_ability_fragments=fragments)
+        with characteristic_read_frame(host):
+            self.assertEqual(frozenset({"forestwalk"}), current_landwalk_block_exceptions(host, first))
+            self.assertEqual(frozenset(), current_landwalk_block_exceptions(host, other))
+            self.assertEqual(frozenset({"forestwalk"}), current_landwalk_block_exceptions(host, first))
+        self.assertEqual(["aura", "first", "other"] * 2, reads)
+
+        aura.attached_to = other.object_id
+        first.attachments = ()
+        other.attachments = ("aura",)
+        with characteristic_read_frame(host):
+            self.assertEqual(frozenset(), current_landwalk_block_exceptions(host, first))
+            self.assertEqual(frozenset({"forestwalk"}), current_landwalk_block_exceptions(host, other))
+        self.assertEqual(["aura", "first", "other"] * 4, reads)
+
     def test_source_permission_schema_and_exact_keyword_matching_are_closed(self):
         from dataclasses import replace
         from quorune.landwalk_permission_model import LandwalkBlockPermission

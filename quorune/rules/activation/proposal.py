@@ -276,8 +276,11 @@ def _validate_activation_timing_costs(
             status="unpayable",
             reason="summoning_sickness",
         )
+    from .selected_untap_payment import source_tap_can_follow_untap
+
     if ability.tap_source and (
         source.zone != "battlefield" or source.tapped
+        and not source_tap_can_follow_untap(host, request.actor, source, ability)
     ):
         message = (
             "Tap costs require a battlefield permanent"
@@ -329,8 +332,17 @@ def _activation_effect_context(
     from ...scalar_effect_amounts import scalar_source_context
     from ...token_copy_references import copy_source_context
     from ..stack_damage_sources import fixed_damage_source_context
+    from ..token_creation_reflexive import REFLEXIVE_OTHER_COLOR_FIELD
+    from ...reflexive_trigger_model import bound_reflexive_has_targets
+    from ...target_source import BOUND_TARGETING_SOURCE_VERSION, TARGETING_SOURCE_CONTEXT, capture_targeting_source
+
+    reflexive_target = {
+        TARGETING_SOURCE_CONTEXT: capture_targeting_source(
+            host, source, schema_version=BOUND_TARGETING_SOURCE_VERSION,
+        ).to_dict(),
+    } if any(REFLEXIVE_OTHER_COLOR_FIELD in effect for effect in program.effects) and bound_reflexive_has_targets(program.effects) else {}
     return (
-        allocation
+        allocation | reflexive_target
         | scalar_source_context(host, source, program.effects)
         | copy_source_context(host, source, program.effects)
         | fixed_damage_source_context(host, source, (program.effects, program.target_schema))
@@ -584,7 +596,9 @@ def _activation_choice_schema(host, seat, source, ability, hint):
 
     cost_type = str(host._effective_card_data(source).get("type_line") or "")
     fields = artifact_hand_mana_payment_fields(
-        host, seat, spend_context=ability_mana_spend_context(cost_type, source_zone=source.zone),
+        host, seat, spend_context=ability_mana_spend_context(
+            cost_type, source_zone=source.zone, activation_id=ability.ability_id, payer=seat,
+        ),
         exclude_sources={source.object_id} if ability.tap_source or ability.untap_source else set(),
     )
     return {**(choices or {}), **fields} if fields else choices
@@ -606,6 +620,16 @@ def _activation_intrinsic_choice_schema(
     if has_bounded_sacrifice(ability):
         from .bounded_type_sacrifice import bounded_sacrifice_choice
         return bounded_sacrifice_choice(host, seat)
+    from ..linked_vehicle_token import COUNT as VEHICLE_COMPONENT_COUNT, has_vehicle_component_cost
+
+    if has_vehicle_component_cost(ability):
+        choice, = hint["choose_cost"]
+        return {"cost_cards": {
+            "type": "object_ref_array",
+            "label": "Exile four other artifact creatures and/or Vehicles you control",
+            "legal_refs": choice["legal_refs"], "distinct": True,
+            "minimum": VEHICLE_COMPONENT_COUNT, "maximum": VEHICLE_COMPONENT_COUNT,
+        }}
     from ..forage import forage_choice_schema, has_forage_cost
 
     forage = has_forage_cost(ability)

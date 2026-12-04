@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+from functools import lru_cache
+import json
 import re
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
@@ -20,7 +22,7 @@ from .model import CardInstance
 from .morph import MORPH_FACE_DOWN_ANNOTATION
 from .keyword_counters import keyword_counter_abilities
 from .declaration_fragments import DeclarationRestrictionTemplate
-from .util import unique_preserving_order
+from .util import is_exact_json_value, stable_json, unique_preserving_order
 from .ability_fragments import (
     ability_fragment_from_dict,
     ability_fragment_to_dict,
@@ -32,6 +34,7 @@ from .characteristic_fragments import (
     AllCreatureTypesCharacteristicDefinitionSpec,
     ColorlessCharacteristicDefinitionSpec,
     DEFINING_LIFE_SCOPES,
+    FixedCreatureSubtypeDefinitionSpec,
     PowerToughnessCalculation,
     CharacteristicQuantityScope,
     QueryCharacteristicModifierSpec,
@@ -192,8 +195,34 @@ def _base_characteristic_state(
     )
 
 
-def _copy_effect(
-    card: CardInstance,
+_FLAT_COPY_SCALARS = (str, int, float, bool, type(None))
+_NESTED_COPY_FIELDS = frozenset({"ability_fragments", "activated_abilities"})
+
+
+def _copy_effect(card: CardInstance, overrides: Mapping[str, Any]) -> ContinuousEffect | None:
+    if type(overrides) is not dict or type(card.object_id) is not str:
+        return _build_copy_effect(card.object_id, overrides)
+    if not overrides:
+        return None
+    if all(
+        type(key) is str and (
+            type(value) in _FLAT_COPY_SCALARS
+            or (type(value) is list and all(type(item) in _FLAT_COPY_SCALARS for item in value))
+            or (key in _NESTED_COPY_FIELDS and type(value) is list and is_exact_json_value(value))
+        )
+        for key, value in overrides.items()
+    ):
+        return _cached_copy_effect(card.object_id, stable_json(overrides))
+    return _build_copy_effect(card.object_id, overrides)
+
+
+@lru_cache(maxsize=4096)
+def _cached_copy_effect(object_id: str, encoded: str) -> ContinuousEffect | None:
+    return _build_copy_effect(object_id, json.loads(encoded))
+
+
+def _build_copy_effect(
+    object_id: str,
     overrides: Mapping[str, Any],
 ) -> ContinuousEffect | None:
     copy_values: dict[str, Any] = {}
@@ -252,8 +281,8 @@ def _copy_effect(
     if not copy_values:
         return None
     return ContinuousEffect(
-        effect_id=f"{card.object_id}:copy",
-        source_id=card.object_id,
+        effect_id=f"{object_id}:copy",
+        source_id=object_id,
         layer=Layer.COPY,
         sublayer="1a",
         timestamp=0,
@@ -262,42 +291,17 @@ def _copy_effect(
     )
 
 
-def _has_colorless_characteristic_definition(
-    base: Mapping[str, Any],
-    overrides: Mapping[str, Any],
-) -> bool:
-    fragments = overrides.get(
-        "ability_fragments",
-        base.get("ability_fragments", ()),
-    )
-    return any(
-        isinstance(fragment, ColorlessCharacteristicDefinitionSpec)
-        for fragment in canonical_ability_fragments(fragments)
-    )
+def _has_all_colors_definition(fragments):
+    return any(isinstance(fragment, AllColorsCharacteristicDefinitionSpec) for fragment in fragments)
 
 
-def _has_all_colors_definition(base,overrides):
-    return any(isinstance(fragment,AllColorsCharacteristicDefinitionSpec) for fragment in
-        canonical_ability_fragments(overrides.get('ability_fragments',base.get('ability_fragments',()))))
-
-
-def _has_all_creature_types_characteristic_definition(
-    base: Mapping[str, Any],
-    overrides: Mapping[str, Any],
-) -> bool:
-    fragments = overrides.get(
-        "ability_fragments",
-        base.get("ability_fragments", ()),
-    )
-    return any(
-        isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec)
-        for fragment in canonical_ability_fragments(fragments)
-    )
-
-
-def _has_all_nonbasic_land_types_definition(base, overrides):
-    return any(isinstance(fragment, AllNonbasicLandTypesDefinitionSpec) for fragment in
-               canonical_ability_fragments(overrides.get("ability_fragments", base.get("ability_fragments", ()))))
+def _fixed_creature_subtypes(fragments):
+    return tuple(sorted({
+        subtype
+        for fragment in fragments
+        if isinstance(fragment, FixedCreatureSubtypeDefinitionSpec)
+        for subtype in fragment.subtypes
+    }))
 
 
 def _subtype_definition_effect(
@@ -371,6 +375,7 @@ def _object_continuous_effects(
     has_all_nonbasic_land_types_definition: bool,
     has_colorless_definition: bool,
     has_all_colors_definition: bool,
+    fixed_creature_subtypes: tuple[str, ...],
     ignore_face_down: bool = False,
 ) -> list[ContinuousEffect]:
     effects = _copy_layer_effects(card,overrides)
@@ -405,6 +410,7 @@ def _object_continuous_effects(
         )
     for enabled, name, subtypes in (
         (has_all_creature_types_definition, "all-creature-types-definition", CREATURE_SUBTYPES),
+        (bool(fixed_creature_subtypes), "fixed-creature-subtypes-definition", fixed_creature_subtypes),
         (has_all_nonbasic_land_types_definition, "all-nonbasic-land-types-definition", NONBASIC_LAND_SUBTYPES),
     ):
         if effect := _subtype_definition_effect(
@@ -768,11 +774,17 @@ def battlefield_type_dependency_view(
     """Prepare the real pre-type state and per-object operations without mutating the game."""
     overrides, added_types, added_subtypes = _annotation_terms(card)
     state = _base_characteristic_state(card, base, resolve_undefined_stats=False)
+    fragments = canonical_ability_fragments(overrides.get("ability_fragments", base.get("ability_fragments", ())))
     object_effects = _object_continuous_effects(
         card, overrides, added_types, added_subtypes,
-        has_all_creature_types_definition=_has_all_creature_types_characteristic_definition(base, overrides),
-        has_all_nonbasic_land_types_definition=_has_all_nonbasic_land_types_definition(base, overrides),
-        has_colorless_definition=False, has_all_colors_definition=False, ignore_face_down=ignore_face_down,
+        has_all_creature_types_definition=any(
+            isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec) for fragment in fragments
+        ),
+        has_all_nonbasic_land_types_definition=any(
+            isinstance(fragment, AllNonbasicLandTypesDefinitionSpec) for fragment in fragments
+        ),
+        has_colorless_definition=False, has_all_colors_definition=False,
+        fixed_creature_subtypes=_fixed_creature_subtypes(fragments), ignore_face_down=ignore_face_down,
     )
     effects = (*object_effects, *runtime_effects)
     context = _card_characteristic_query_context(card, ignore_face_down=ignore_face_down)
@@ -790,8 +802,15 @@ def off_battlefield_self_creature_effects(
 ) -> tuple[ContinuousEffect, ...]:
     if card.zone == "battlefield" or (card.face_down and not ignore_face_down):
         return ()
-    specs = tuple(fragment for fragment in canonical_ability_fragments(fragments)
-                  if isinstance(fragment, OffBattlefieldSelfCreatureSpec))
+    return _off_battlefield_self_creature_effects(
+        card, canonical_ability_fragments(fragments), ignore_face_down=ignore_face_down,
+    )
+
+
+def _off_battlefield_self_creature_effects(card, fragments, *, ignore_face_down):
+    if card.zone == "battlefield" or (card.face_down and not ignore_face_down):
+        return ()
+    specs = tuple(fragment for fragment in fragments if isinstance(fragment, OffBattlefieldSelfCreatureSpec))
     if not specs:
         return ()
     source = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
@@ -871,24 +890,17 @@ def evaluate_card_characteristics(
 
     result = copy.deepcopy(dict(base))
     overrides, added_types, added_subtypes = _annotation_terms(card)
-    has_colorless_definition = _has_colorless_characteristic_definition(
-        result,
-        overrides,
+    fragments = canonical_ability_fragments(overrides.get("ability_fragments", result.get("ability_fragments", ())))
+    has_colorless_definition = any(isinstance(fragment, ColorlessCharacteristicDefinitionSpec) for fragment in fragments)
+    has_all_colors_definition = _has_all_colors_definition(fragments)
+    has_all_land_types = any(isinstance(fragment, AllNonbasicLandTypesDefinitionSpec) for fragment in fragments)
+    fixed_creature_subtypes = _fixed_creature_subtypes(fragments)
+    has_all_creature_types_definition = any(
+        isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec) for fragment in fragments
     )
-    has_all_colors_definition = _has_all_colors_definition(result,overrides)
-    has_all_land_types = _has_all_nonbasic_land_types_definition(result, overrides)
-    has_all_creature_types_definition = (
-        _has_all_creature_types_characteristic_definition(
-            result,
-            overrides,
-        )
-    )
-    source_zone_effects = () if maximum_layer is not None and maximum_layer < Layer.TYPE else (
-        off_battlefield_self_creature_effects(
-            card, overrides.get("ability_fragments", result.get("ability_fragments", ())),
-            ignore_face_down=ignore_face_down,
-        )
-    )
+    source_zone_effects = ()
+    if maximum_layer is None or maximum_layer >= Layer.TYPE:
+        source_zone_effects = _off_battlefield_self_creature_effects(card, fragments, ignore_face_down=ignore_face_down)
     from .rules.name_stickers import PLACEMENTS, characteristic_effects
 
     layered = bool(
@@ -904,6 +916,7 @@ def evaluate_card_characteristics(
         or has_colorless_definition
         or has_all_colors_definition
         or has_all_creature_types_definition
+        or fixed_creature_subtypes
         or has_all_land_types
         or (
             card.face_down
@@ -932,6 +945,7 @@ def evaluate_card_characteristics(
         has_colorless_definition=has_colorless_definition,
         has_all_colors_definition=has_all_colors_definition,
         has_all_nonbasic_land_types_definition=has_all_land_types,
+        fixed_creature_subtypes=fixed_creature_subtypes,
         ignore_face_down=ignore_face_down,
     )
     if card.annotations.get(PLACEMENTS) and (maximum_layer is None or maximum_layer >= Layer.TEXT):

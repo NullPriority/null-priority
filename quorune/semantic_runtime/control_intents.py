@@ -215,11 +215,12 @@ class ExchangePermanentControlIntent:
     references: tuple[str, str]
     source: ResolutionEffectSource
     reason: str
+    energy_followup: bool = False
 
     def __post_init__(self):
         _validate_control(self.actor, self.actor, ContinuousEffectDuration.ZONE_OBJECT, self.source, self.reason)
-        if (type(self.references) is not tuple or len(self.references) != 2
-                or any(type(ref) is not str or not ref for ref in self.references)):
+        if (type(self.energy_followup) is not bool or type(self.references) is not tuple
+                or len(self.references) != 2 or any(type(ref) is not str or not ref for ref in self.references)):
             raise ValueError("Permanent control exchange requires two public references")
 
 

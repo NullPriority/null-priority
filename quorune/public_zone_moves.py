@@ -279,6 +279,9 @@ from .rules.cast_name_graveyard_returns import (
 
 
 PUBLIC_AURA_ENTRY_VERSION = 3
+PUBLIC_ARTIFACT_HASTE_RETURN_VERSION = 14
+ARTIFACT_HASTE_RETURN_CAPABILITY = "zone.return.own_artifact_batch_haste"
+ARTIFACT_HASTE_RETURN_QUERY = ObjectQuerySpec(zones=("graveyard",), types_all=("artifact",), token=False)
 ANNOUNCED_GRAVEYARD_RETURN_VERSION = 5
 SAME_TURN_GRAVEYARD_RETURN_VERSION = 7
 TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION = 8
@@ -293,7 +296,7 @@ PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS = (
 SAME_TURN_GRAVEYARD_RETURN_VERSIONS = (SAME_TURN_GRAVEYARD_RETURN_VERSION, TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION)
 PUBLIC_AURA_ENTRY_VERSIONS = (
     PUBLIC_AURA_ENTRY_VERSION, ANNOUNCED_GRAVEYARD_RETURN_VERSION, *SAME_TURN_GRAVEYARD_RETURN_VERSIONS,
-    *PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS, CAST_NAME_RETURN_VERSION,
+    *PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS, CAST_NAME_RETURN_VERSION, PUBLIC_ARTIFACT_HASTE_RETURN_VERSION,
 )
 ANNOUNCED_GRAVEYARD_RETURN_CAPABILITY = "zone.move.announced_owned_graveyard_return"
 ANNOUNCED_MANA_VALUE_MAX_FIELD = "announced_mana_value_max"
@@ -314,6 +317,15 @@ NONHISTORIC_NONLAND_QUERY = ObjectQuerySpec(
 
 
 _GRAVEYARD_CREATURE_CARD_QUERY = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)
+
+
+def artifact_haste_return_spec() -> PublicZoneMoveSetSpec:
+    return PublicZoneMoveSetSpec(
+        query=ARTIFACT_HASTE_RETURN_QUERY, origin=PublicZoneOrigin.GRAVEYARD,
+        destination=PublicZoneDestination.BATTLEFIELD, relation_axis=PublicZoneRelationAxis.OWNER,
+        seat_relation=PublicZoneSeatRelation.ACTOR, battlefield_controller=PublicBattlefieldController.ACTOR,
+        schema_version=PUBLIC_ARTIFACT_HASTE_RETURN_VERSION,
+    )
 
 
 def public_graveyard_power_return_spec(maximum_power: int) -> PublicZoneMoveSetSpec:
@@ -535,6 +547,14 @@ class PublicZoneMoveSetSpec:
                     or self.relation_axis is not PublicZoneRelationAxis.CONTROLLER
                     or self.seat_relation is not PublicZoneSeatRelation.ANY or self.exclude_source):
                 raise PublicZoneMoveError("Nonhistoric return requires the complete untargeted nonland battlefield set")
+        if self.schema_version == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and (
+            self.query != ARTIFACT_HASTE_RETURN_QUERY or self.origin is not PublicZoneOrigin.GRAVEYARD
+            or self.destination is not PublicZoneDestination.BATTLEFIELD
+            or self.relation_axis is not PublicZoneRelationAxis.OWNER
+            or self.seat_relation is not PublicZoneSeatRelation.ACTOR
+            or self.battlefield_controller is not PublicBattlefieldController.ACTOR or self.battlefield_tapped
+        ):
+            raise PublicZoneMoveError("Artifact haste return requires the whole owned artifact set and ordinary entry")
         self._validate_same_name_target()
         if self.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS:
             self._validate_same_turn_graveyard_return()
@@ -755,6 +775,8 @@ class PublicZoneMoveSetSpec:
         ) or (
             value["schema_version"] == PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION
             and frozenset(value) != _SET_FIELDS_V1
+        ) or (
+            value["schema_version"] == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and frozenset(value) != _SET_FIELDS_V2
         ) or ((CAST_NAMES_FIELD in value) != (value["schema_version"] == CAST_NAME_RETURN_VERSION)):
             raise PublicZoneMoveError(
                 "Public zone-move set fields are incomplete or unknown"
@@ -1158,6 +1180,39 @@ def resolve_fixed_mixed_zone_exile(host, *, actor, spec, reason, replacement_sel
     return len(changes)
 
 
+def _artifact_haste_return_source(host, actor):
+    from .continuous_effect_state import ResolutionEffectSource
+    from .rules.public_zone_move_capability_shapes import artifact_haste_return_program_dependencies
+
+    item = host.state.stack[-1] if host.state.stack else None
+    if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
+            or item.context.get("currently_resolving") is not True):
+        raise PublicZoneMoveError("Artifact haste return requires its original resolving spell")
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not artifact_haste_return_program_dependencies(program)):
+        raise PublicZoneMoveError("Artifact haste return lost its original trusted spell program")
+    card = host.state.cards.get(item.card_object_id) if item.kind == "spell" else None
+    if card is None:
+        return ResolutionEffectSource(item.ref)
+    return ResolutionEffectSource(item.ref, card.object_id, card.logical_object_id, card.ref)
+
+
+def _grant_artifact_arrival_haste(host, source, snapshot, moved):
+    from .continuous_effect_state import (
+        ContinuousOperation, Layer, create_resolution_continuous_effect,
+    )
+
+    originals = {value.object_id: value.logical_object_id for value in snapshot.objects}
+    arrivals = tuple(card for card in moved if card.zone == "battlefield"
+                     and card.object_id in originals and originals[card.object_id] != card.logical_object_id)
+    if arrivals:
+        create_resolution_continuous_effect(
+            host, source=source, targets=arrivals, layer=Layer.ABILITY, sublayer="6",
+            operations=(ContinuousOperation("add_ability", "Haste"),),
+        )
+
+
 def resolve_public_zone_move_set(
     host: PublicZoneMoveHost,
     *,
@@ -1183,6 +1238,11 @@ def resolve_public_zone_move_set(
         spec.schema_version not in PUBLIC_AURA_ENTRY_VERSIONS or spec.destination is not PublicZoneDestination.BATTLEFIELD
     ):
         raise PublicZoneMoveError("Aura entry selections require version-three battlefield entry")
+    haste_source = None
+    if spec.schema_version == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION:
+        if followup is not None:
+            raise PublicZoneMoveError("Artifact haste return has one fixed battlefield result")
+        haste_source = _artifact_haste_return_source(host, actor)
     rows = _exile_followup_rows(host, actor, spec, followup) if followup is not None else None
     if spec.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS:
         rows = _same_turn_graveyard_return_rows(host, actor, spec)
@@ -1263,6 +1323,8 @@ def resolve_public_zone_move_set(
             sorted({value.owner for value in snapshot.objects})
         ),
     )
+    if haste_source is not None:
+        _grant_artifact_arrival_haste(host, haste_source, snapshot, moved)
     if followup is not None:
         if followup.schema_version == 3:
             from .rules.affected_library_search_batch import committed_exile_land_search

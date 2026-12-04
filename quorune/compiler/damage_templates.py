@@ -24,6 +24,7 @@ from .fixed_all_damage_prevention import (
     fixed_all_damage_prevention_scope_descriptor,
     fixed_all_damage_prevention_specs,
 )
+from .effect_template_result import EffectTemplate
 
 
 def fixed_damage_dealt_life_template(text, *, source_name, source_is_permanent):
@@ -210,7 +211,7 @@ _FIXED_DAMAGE_SOURCE_KINDS = (
 
 
 @dataclass(frozen=True, slots=True)
-class FixedDamageEffectTemplate:
+class FixedDamageEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """Typed lowering result for one positive fixed-damage instruction."""
 
     amount: int
@@ -331,24 +332,9 @@ class FixedDamageEffectTemplate:
             return ("cr-120-damage",)
         return ("cr-120-damage", "cr-115-targets")
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class FixedMassDamageEffectTemplate:
+class FixedMassDamageEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """Typed lowering for one fixed simultaneous affected-set instruction."""
 
     amount: int
@@ -414,21 +400,6 @@ class FixedMassDamageEffectTemplate:
             ("cr-120-damage", "cr-115-targets")
             if self.target_opponent or self.target_player
             else ("cr-120-damage",)
-        )
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 
@@ -1007,6 +978,15 @@ def _additive_damage_handler(
     match = _DAMAGE_ADDITIVE_REPLACEMENT.fullmatch(text)
     if match is None:
         return None
+    if (
+        match["source"].casefold() == "a red or artifact source you control"
+        and match["target"].casefold() == "an opponent or a permanent an opponent controls"
+        and match["damage_kind"] is None and match["additional"] == "1"
+    ):
+        from ..semantic_runtime.damage_replacements import red_or_artifact_damage_bonus_descriptor
+
+        return ("damage-quantity-red-or-artifact-bonus-v1", red_or_artifact_damage_bonus_descriptor(),
+                "damage.replacement.static_quantity")
     source = _additive_source_condition(match.group("source"))
     target = _target_condition(match.group("target"))
     if source is None or target is None:

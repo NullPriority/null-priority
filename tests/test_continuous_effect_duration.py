@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import keep_all, load_assets, make_session
+from common import load_assets, make_rules_fixture_session
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardRecord
 from quorune.attachments import attach_objects
 from quorune.compiler.continuous_templates import (
@@ -45,7 +46,6 @@ from quorune.continuous_effects import (
 )
 from quorune.model import CardInstance, CombatState, GameState, StackItem
 from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
-from quorune.opponent_discard_entry_model import OPPONENT_DISCARD_ENTRY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.projection import StateProjector
 from quorune.record import checkpoint_envelope, replay_record
@@ -1505,23 +1505,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         cls.db.close()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     @staticmethod
     def creature(engine, controller: str, name: str):
@@ -1961,6 +1945,8 @@ class ContinuousEffectEngineTests(unittest.TestCase):
     def test_exact_continuous_effects_compose_while_replacements_stay_residual(
         self,
     ):
+        from quorune.opponent_discard_entry_model import OPPONENT_DISCARD_ENTRY_CAPABILITY
+
         session = self.session(6112006)
         engine = session.engine
         registry = load_default_capability_registry()
@@ -1970,10 +1956,27 @@ class ContinuousEffectEngineTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertEqual("exact", liege.status, liege.material_residuals)
-        replacement, = (node for node in liege.faces[0].nodes if node.event == "zone.change")
+        replacement, = (node for node in liege.faces[0].nodes if node.kind == "replacement_effect")
         self.assertIn(OPPONENT_DISCARD_ENTRY_CAPABILITY, replacement.capability_dependencies)
 
-        # Disturb and its source-local exile replacement now close Drogskol.
+        synthetic = characteristic_card(
+            "If an opponent would make you discard this card, put it on the bottom of your library instead.",
+            type_line="Creature — Test",
+            name="Unowned discard destination witness",
+            oracle_suffix=611208,
+        )
+        compiled = compile_oracle_card(
+            synthetic, capability_registry=registry, capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", compiled.status)
+        residual, = compiled.material_residuals
+        self.assertEqual("replacement_effect", residual.kind)
+        self.assertGreaterEqual(
+            set(residual.blockers),
+            {"replacement applicability", "self-replacement and prevention ordering"},
+        )
+
+        # Disturb and its source-local exile replacement close Drogskol.
         drogskol = compile_oracle_card(self.db.lookup("Drogskol Infantry // Drogskol Armaments"),
             capability_registry=registry, capability_profile="commander_review")
         self.assertEqual("exact", drogskol.status, drogskol.material_residuals)
@@ -2070,11 +2073,16 @@ class ContinuousEffectEngineTests(unittest.TestCase):
 
     def test_historical_checkpoint_without_journal_remains_explicitly_legacy(self):
         session = self.session(6112005)
+        creature = self.creature(session.engine, "A", "Historical target")
         payload = session.engine.state.to_dict()
         payload.pop("continuous_effects")
+        payload["cards"][creature.object_id]["annotations"]["until_end_of_turn"] = {"power": 2, "toughness": 1}
         restored = GameState.from_dict(payload)
         self.assertIsNone(restored.continuous_effects)
         self.assertNotIn("continuous_effects", restored.to_dict())
+        projected = StateProjector(self.db, restored)._snapshot("pilot:B")
+        public_object = next(value for value in projected["players"]["A"]["bf"] if value["id"] == creature.ref)
+        self.assertEqual((3, 2), (public_object["p"], public_object["q"]))
 
     def test_temporary_effect_command_replays_exactly(self):
         session = self.session(6112004)
@@ -2192,3 +2200,288 @@ class ContinuousEffectEngineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EntryDeathShrinkNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from os import environ
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        fixtures = ROOT / "tests/fixtures"
+        path = Path(cls.temporary.name) / "own-entry-death-shrink.sqlite3"
+        target = Path(environ.get("QUORUNE_MASSACRE_GIRL_TEST_FIXTURE", fixtures / "massacre-girl-cards.json"))
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", target], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Entry and death shrink", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def scene(self, seed, *, mana=None):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Massacre Girl", zone="hand")
+        private = self.add(game.engine, "Memnite", seat="D", zone="hand", ref="death-shrink-private-card")
+        self.assertEqual("63e6cb7d-cc27-4200-85fc-ff6472318c1a", source.oracle_id)
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 3, "B": 2} if mana is None else mana)
+        return game, source, private
+
+    def current(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, field) for field in ("power", "toughness"))
+
+    def enter(self, game, source):
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", self.current(game, source).zone)
+        item = game.state.stack[-1]
+        self.assertEqual(("A", source.object_id, []), (item.controller, item.source_object_id, item.targets))
+        return item
+
+    def clocks(self, game):
+        from quorune.rules.entry_death_shrink import DEATH_EVENT
+
+        return [trigger for trigger in game.state.delayed_triggers if trigger.event_kind == DEATH_EVENT]
+
+    def delayed(self, game):
+        return [item for item in game.state.stack if item.context.get("delayed_trigger_ref")]
+
+    def assert_private(self, game, private):
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.assertIn(private.ref, json.dumps(game.packet("pilot:D", full=True)))
+
+    def assert_rejected(self, game, seat, command):
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        def projection(player):
+            return StateProjector(self.db, game.state)._snapshot("pilot:" + player)
+
+        projections = {player: projection(player) for player in "ABCD"}
+        result = game.act("pilot:" + seat, command)
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for player, original in projections.items():
+            self.assertEqual(original, projection(player))
+        return result
+
+    def order(self, game):
+        decision = game.state.pending_decision
+        if decision is None or decision.kind != "trigger.order":
+            return
+        seat, = decision.actors
+        rows = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["triggers"]
+        command = {"action_id": "order", "triggers": [row["id"] for row in rows]}
+        self.assert_rejected(game, "D", command)
+        result = game.act("pilot:" + seat, command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_actual_massacre_girl_simultaneous_deaths_and_menace(self):
+        game, source, private = self.scene(60371101)
+        victims = (self.add(game.engine, "Memnite", seat="B", ref="first-wave-b"),
+                   self.add(game.engine, "Savannah Lions", seat="C"))
+        sentinel = self.add(game.engine, "Darksteel Sentinel", seat="D")
+        blockers = (self.add(game.engine, "Colossal Dreadmaw", seat="B"),
+                    self.add(game.engine, "Pelakka Wurm", seat="B"))
+        self.add(game.engine, "Fervor")
+        self.checkpoint(game)
+        self.enter(game, source)
+        self.assertFalse(self.clocks(game))
+        self.resolve_top(game)
+        for card in victims:
+            self.assertEqual("graveyard", self.current(game, card).zone)
+        self.assertEqual((2, 2), self.stats(game, sentinel))
+        self.order(game)
+        self.assertEqual(2, len(self.delayed(game)))
+        self.assertEqual({"A"}, {item.controller for item in self.delayed(game)})
+        self.assert_private(game, private)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual((1, 1), self.stats(game, sentinel))
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self.current(game, sentinel).zone)
+        self.assertEqual(1, len(self.delayed(game)))
+        self.resolve_top(game)
+        self.assertEqual((4, 4), self.stats(game, source))
+        self.assertEqual([(2, 2), (3, 3)], [self.stats(game, card) for card in blockers])
+        self.assertEqual(1, len(self.clocks(game)))
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.blockers")
+        half = {"action_id": "block", "blocks": {blockers[0].ref: source.ref}}
+        rejected = self.assert_rejected(game, "B", half)
+        self.assertIn("menace", rejected.summary.casefold())
+        accepted = game.act("pilot:B", {"action_id": "block", "blocks": {card.ref: source.ref for card in blockers}})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual({card.object_id for card in blockers}, set(game.state.combat.blockers[source.object_id]))
+        self.replay(game, load=True)
+
+    def test_actual_massacre_girl_ignores_prior_death_and_exile_and_ends_with_turn(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        game, source, private = self.scene(60371102, mana={"C": 4, "B": 2, "U": 1})
+        first = self.add(game.engine, "Memnite", seat="C", ref="dead-before-clock")
+        victim = self.add(game.engine, "Colossal Dreadmaw", seat="B")
+        spare = self.add(game.engine, "Pelakka Wurm", seat="C")
+        exiled = self.add(game.engine, "Darksteel Sentinel", seat="D")
+        ring = self.add(game.engine, "Sol Ring", seat="D")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        murder = self.add(game.engine, "Murder", seat="B", zone="hand")
+        later = self.add(game.engine, "Murder", seat="B", zone="hand", ref="murder-after-turn")
+        swords = self.add(game.engine, "Swords to Plowshares", seat="C", zone="hand")
+        naturalize = self.add(game.engine, "Naturalize", seat="C", zone="hand")
+        for index, name in enumerate(("Swamp", "Swamp", "Wastes", "Swamp", "Swamp", "Wastes")):
+            self.add(game.engine, name, seat="B", ref=f"death-shrink-response-land-{index}")
+        for name in ("Wastes", "Plains", "Forest"):
+            self.add(game.engine, name, seat="C")
+        second = self.add(game.engine, "Murder", seat="B", zone="hand", ref="murder-after-source-left")
+        self.checkpoint(game)
+        initial = self.enter(game, source)
+        original = initial.context["source_logical_object_id"]
+        self.cast(game, "B", murder, [first.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self.current(game, first).zone)
+        self.assertFalse(self.clocks(game))
+        self.assertFalse(self.delayed(game))
+        self.cast_for(game, "A", bounce, [source.ref], reserve={})
+        self.resolve_top(game)
+        self.assertEqual("hand", self.current(game, source).zone)
+        self.resolve_top(game)
+        clock, = self.clocks(game)
+        self.assertEqual(("A", original), (clock.controller, clock.source_logical_object_id))
+        self.assertEqual((5, 5), self.stats(game, victim))
+        self.assertFalse(self.delayed(game))
+        self.cast(game, "C", swords, [exiled.ref])
+        self.resolve_top(game)
+        self.assertEqual("exile", self.current(game, exiled).zone)
+        self.assertFalse(self.delayed(game))
+        self.cast(game, "C", naturalize, [ring.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self.current(game, ring).zone)
+        self.assertFalse(self.delayed(game))
+        self.cast(game, "B", second, [victim.ref])
+        self.resolve_top(game)
+        self.assertEqual(1, len(self.delayed(game)))
+        self.assert_private(game, private)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual((5, 5), self.stats(game, spare))
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual((7, 7), self.stats(game, spare))
+        self.cast(game, "B", later, [spare.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self.current(game, spare).zone)
+        self.assertFalse(self.delayed(game))
+        self.replay(game, load=True)
+
+    def test_actual_massacre_girl_returned_incarnation_has_separate_scope(self):
+        game, source, private = self.scene(60371103, mana={"C": 4, "B": 2, "W": 1})
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        body = self.add(game.engine, "Pelakka Wurm", seat="B")
+        self.checkpoint(game)
+        previous = self.enter(game, source).context["source_logical_object_id"]
+        self.cast_for(game, "A", blink, [source.ref], reserve={})
+        self.resolve_top(game)
+        returned = self.current(game, source).logical_object_id
+        self.assertNotEqual(previous, returned)
+        self.assertEqual((4, 4), self.stats(game, source))
+        self.resolve_top(game)
+        self.assertEqual((4, 4), self.stats(game, source))
+        self.assertEqual((6, 6), self.stats(game, body))
+        self.resolve_top(game)
+        self.assertEqual((3, 3), self.stats(game, source))
+        self.assertEqual((5, 5), self.stats(game, body))
+        self.assertEqual({previous, returned}, {trigger.source_logical_object_id for trigger in self.clocks(game)})
+        self.assert_private(game, private)
+        self.replay(game, load=True)
+
+    def test_actual_massacre_girl_control_change_and_later_creature_entries(self):
+        game, source, private = self.scene(60371104, mana={"C": 5, "B": 2, "W": 1, "G": 1})
+        theft = self.add(game.engine, "Act of Treason", seat="B", zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        fresh = self.add(game.engine, "Raise the Alarm", zone="hand")
+        village = self.add(game.engine, "Treetop Village")
+        self.assert_closed(game, village)
+        victim = self.add(game.engine, "Darksteel Sentinel", seat="C")
+        survivor = self.add(game.engine, "Pelakka Wurm", seat="D")
+        murder = self.add(game.engine, "Murder", seat="C", zone="hand")
+        for seat, names in (("B", ("Wastes", "Wastes", "Mountain")),
+                            ("C", ("Swamp", "Swamp", "Wastes", "Swamp", "Swamp", "Wastes"))):
+            for index, name in enumerate(names):
+                self.add(game.engine, name, seat=seat, ref=f"death-shrink-{seat}-mana-{index}")
+        self.checkpoint(game)
+        origin = self.enter(game, source).context["source_logical_object_id"]
+        self.cast(game, "B", theft, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual(("B", origin), (self.current(game, source).controller, self.current(game, source).logical_object_id))
+        self.resolve_top(game)
+        self.assertEqual((4, 4), self.stats(game, source))
+        self.assertEqual((6, 6), self.stats(game, survivor))
+        self.cast_for(game, "A", fresh, reserve={})
+        self.resolve_top(game)
+        soldiers = [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token]
+        self.assertEqual([(1, 1), (1, 1)], [self.stats(game, card) for card in soldiers])
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = (row for row in actions if row["id"].startswith("activate:" + village.ref + ":")
+                    and row.get("cost_summary", {}).get("m"))
+        activated = game.act("pilot:A", {"action_id": ability["id"], "pay": "auto"})
+        self.assertTrue(activated.ok, activated.summary)
+        self.resolve_top(game)
+        self.assertEqual((3, 3), self.stats(game, village))
+        self.cast(game, "C", murder, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self.current(game, source).zone)
+        self.assertEqual(("A", origin), (self.delayed(game)[0].controller,
+                                        self.delayed(game)[0].context["source_logical_object_id"]))
+        self.resolve_top(game)
+        self.order(game)
+        self.assertEqual(2, len(self.delayed(game)))
+        self.assertFalse(any(card.zone == "battlefield" and card.is_token for card in game.state.cards.values()))
+        self.assertEqual((5, 5), self.stats(game, survivor))
+        self.assert_private(game, private)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((1, 1), self.stats(game, survivor))
+        self.assertEqual("graveyard", self.current(game, village).zone)
+        self.assertEqual("graveyard", self.current(game, victim).zone)
+        self.replay(game, load=True)
+
+    def test_entry_death_shrink_parser_and_runtime_authority_fail_closed(self):
+        from quorune.rules.entry_death_shrink import (
+            CAPABILITY, FIELD, entry_death_shrink_program_dependencies,
+        )
+
+        record = self.db.lookup("Massacre Girl")
+        original = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", original.status, original.material_residuals)
+        for old, new in (("each creature other than Massacre Girl", "each creature other than another creature"),
+                         ("Whenever a creature dies", "Whenever an opponent's creature dies"),
+                         ("gets -1/-1 until end of turn. Whenever", "gets -2/-1 until end of turn. Whenever"),
+                         ("Whenever a creature dies this turn", "Whenever a creature dies next turn")):
+            with self.subTest(phrase=new):
+                altered = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                compiled = compile_oracle_card(altered, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", compiled.status)
+        with patch("quorune.compiler.entry_death_shrink._BODY") as parser:
+            parser.fullmatch.return_value = None
+            mutant = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", mutant.status)
+        game, source, _ = self.scene(60371105)
+        program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if CAPABILITY in p.capability_dependencies]
+        self.assertIn(CAPABILITY, entry_death_shrink_program_dependencies(program))
+        with self.assertRaises(ValueError):
+            entry_death_shrink_program_dependencies(replace(program, event="permanent.enter"))
+        effect = copy.deepcopy(program.to_dict()["effects"][0])
+        effect[FIELD]["schema_version"] = True
+        with self.assertRaises(ValueError):
+            entry_death_shrink_program_dependencies(replace(program, effects=(effect,)))

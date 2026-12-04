@@ -10,8 +10,9 @@ from typing import Any, Callable, Mapping, Sequence
 
 from ..activation_usage import ActivationLimit
 from ..activation_condition_model import (
-    PublicActivationTiming, activation_restriction_spec, public_activation_capabilities,
+    PublicActivationTiming, public_activation_capabilities,
 )
+from ..activation_restriction_composition import TWICE_PER_TURN_RESTRICTION, activation_restriction_from_effect
 from ..combat_removal import COMBAT_REMOVAL_OPERATION
 from ..graveyard_exile_token_model import GRAVEYARD_EXILE_TOKEN_OPERATION
 from ..abilities import (
@@ -28,8 +29,8 @@ from ..fixed_mana_abilities import (
     LUCK_COUNTER_MANA_CAPABILITY,
     PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY,
     compile_fixed_activated_mana_ability,
-    distinct_color_pair_modes,
     fixed_mana_handler_descriptor,
+    supports_paid_distinct_planeswalker_mana,
 )
 from ..mana_spend_rules import decode_mana_spend_rule
 from ..effect_contracts import REANIMATE_OPERATION
@@ -129,7 +130,7 @@ def fixed_activated_mana_node(
         capabilities.append(HAND_EXILE_MANA_CAPABILITY)
     if spec.luck_counter_color_choice:
         capabilities.append(LUCK_COUNTER_MANA_CAPABILITY)
-    if spec.modes == distinct_color_pair_modes():
+    if supports_paid_distinct_planeswalker_mana(spec.to_activated_ability()):
         capabilities.append(PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY)
     spend_rule = decode_mana_spend_rule(spec.spend_restriction)
     if spend_rule is not None:
@@ -540,6 +541,17 @@ def _targeted_activation_result_gate(
             return DependencyGate(blockers=(f"capability:{MATCHING_DISCARD_CAPABILITY}",))
         return explicit_capabilities_gate(required, capability_registry=capability_registry,
                                           capability_profile=capability_profile)
+    from ..rules.repeated_apnap_payment import (
+        TARGETED_MIXED_CAPABILITY, TARGETED_MIXED_MECHANIC, targeted_mixed_payment_node_capabilities,
+    )
+
+    if TARGETED_MIXED_MECHANIC in mechanics:
+        required = targeted_mixed_payment_node_capabilities(effects, target_schema, active_zone, cost_schema)
+        if not required:
+            return DependencyGate(blockers=(f"capability:{TARGETED_MIXED_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
     from ..rules.loyalty_attachment import (
         LOYALTY_ATTACHMENT_CAPABILITY, LOYALTY_ATTACHMENT_MECHANIC, loyalty_attachment_dependencies,
     )
@@ -580,6 +592,16 @@ def _targeted_activation_result_gate(
         CAPABILITY as LOYALTY_LAND_ANIMATION, loyalty_land_animation_capabilities, uses_loyalty_land_animation,
     )
 
+    from ..rules.loyalty_creature_overwrite import (
+        CAPABILITY as LOYALTY_CREATURE_OVERWRITE, loyalty_creature_overwrite_capabilities, uses_loyalty_creature_overwrite,
+    )
+
+    if any(uses_loyalty_creature_overwrite(effect) for effect in effects):
+        required = loyalty_creature_overwrite_capabilities(effects, target_schema, active_zone, cost_schema)
+        if not required:
+            return DependencyGate(blockers=(f"capability:{LOYALTY_CREATURE_OVERWRITE}",))
+        return explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
     if any(uses_loyalty_land_animation(effect) for effect in effects):
         required = loyalty_land_animation_capabilities(effects, target_schema, active_zone, cost_schema)
         if not required:
@@ -612,6 +634,23 @@ def _targeted_activation_result_gate(
             return DependencyGate(blockers=(f"capability:{LINKED_CREATURE_CAPABILITY}",))
         return explicit_capabilities_gate(required, capability_registry=capability_registry,
                                           capability_profile=capability_profile)
+    from ..linked_exile_return_model import OWNER_NEXT_END_STEP_CAPABILITY
+    from ..rules.linked_exile_return_shapes import (
+        linked_exile_return_node_capabilities, owner_next_end_step_activation_ok, uses_owner_next_end_step_return,
+    )
+
+    if any(uses_owner_next_end_step_return(effect) for effect in effects):
+        if not owner_next_end_step_activation_ok(active_zone, cost_schema):
+            return DependencyGate(blockers=(f"capability:{OWNER_NEXT_END_STEP_CAPABILITY}",))
+        required = linked_exile_return_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{OWNER_NEXT_END_STEP_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            (*required, "activation.loyalty.positive_counter_cost"),
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
     if any(uses_linked_fading_exile(effect) for effect in effects):
         required = linked_fading_activation_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
@@ -678,6 +717,7 @@ def _has_closed_activation_result_sequence(effects, mechanics) -> bool:
                 "temporary-source-protection-choice",
                 "fixed-target-color-scope",
                 "fixed-target-library-inspection",
+                "shuffle-own-graveyard-targets",
                 "opposing-graveyard-return-then-targeted-result",
                 "self-graveyard-entry-followup",
             }.intersection(mechanics)
@@ -732,6 +772,20 @@ def _activated_effect_dependency_gate(
     active_zone: str,
     cost_schema: Mapping[str, Any],
 ) -> DependencyGate:
+    from ..rules.crew_capability_shapes import (
+        VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC, vehicle_animation_node_capabilities,
+    )
+
+    if VEHICLE_ANIMATION_MECHANIC in mechanics:
+        required = vehicle_animation_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{VEHICLE_ANIMATION_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+
     from ..hideaway_model import HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_PLAY_MECHANIC
     from ..rules.hideaway_play import hideaway_play_activation_capabilities
     from ..rules.delayed_land_untap import CAPABILITY as DELAYED_LAND_UNTAP, MECHANIC as DELAYED_UNTAP_MECHANIC
@@ -773,7 +827,7 @@ def _activated_effect_dependency_gate(
         )
     from ..colored_hand_reveal_model import COLORED_REVEAL_MECHANIC, COLORED_REVEAL_OPERATION
     from ..paid_sacrifice_conditions import is_activation_paid_creature_reference
-    from ..delayed_object_model import is_forced_block_status_effect
+    from ..delayed_object_model import delayed_source_owner_hand_effect, is_forced_block_status_effect
     from ..rules.qualified_library_cast import OPERATION, qualified_library_cast_node_capabilities
 
     if any(effect.get("op") == OPERATION for effect in effects):
@@ -811,6 +865,7 @@ def _activated_effect_dependency_gate(
         and (
             str(effects[0].get("op") or "") in _CAPABILITY_SHAPED_EFFECT_OPERATIONS
             or is_forced_block_status_effect(effects[0])
+            or effects[0] == delayed_source_owner_hand_effect()
             or effects[0] == {"op": "manifest_card", "player": "$controller", "mode": "top"}
         )
     )
@@ -893,7 +948,7 @@ _SOURCE_SACRIFICE_DAMAGE_AND_REMOVAL = re.compile(
 
 
 _ACTIVATION_RESTRICTION_PREFIX = re.compile(
-    r"^(?P<effect>.+?)\s+activate only ",
+    rf"^(?P<effect>.+?)\s+(?=activate only |{re.escape(TWICE_PER_TURN_RESTRICTION)}$)",
     re.IGNORECASE,
 )
 def _activated_effect_material(ability: ActivatedAbility, *, source_name=None) -> str:
@@ -907,9 +962,7 @@ def _activated_effect_material(ability: ActivatedAbility, *, source_name=None) -
     prefix = _ACTIVATION_RESTRICTION_PREFIX.match(material)
     if prefix is None:
         return material
-    represented = activation_restriction_spec(
-        material[prefix.end() :],source_name=source_name
-    )
+    represented = activation_restriction_from_effect(material, source_name=source_name)
     if represented is None:
         return material
     if (
@@ -1035,6 +1088,7 @@ def _compiled_activated_effect(
         target_player_basic_land_search_template,
     )
     from .equipped_planeswalker_nodes import loyalty_attachment_template
+    from .loyalty_permanent_results import loyalty_permanent_result_template
 
     from .temporary_self_copy_templates import temporary_self_copy_template
     from .fixed_effect_clause_sequences import fixed_proliferate_sequence_template
@@ -1042,7 +1096,16 @@ def _compiled_activated_effect(
     from ..rules.next_turn_attack_restrictions import directional_attack_template
     from .untargeted_untap_templates import draw_then_next_end_step_untap_template
     from .suspect_templates import harness_effect_template
+    from ..rules.repeated_apnap_payment import TARGETED_MIXED_MECHANIC, TARGETED_MIXED_TARGET, targeted_mixed_payment_effect
+    from ..rules.source_references import SourceReferenceSpec
 
+    mixed = re.fullmatch(r"Target player loses ([1-9][0-9]*) life unless they sacrifice a nonland permanent(?: of their choice)? or discard a card[.]", text, re.I)
+    if mixed is not None:
+        return ("targeted-mixed-payment-or-life-v1", (targeted_mixed_payment_effect(int(mixed[1])),),
+                TARGETED_MIXED_TARGET, (TARGETED_MIXED_MECHANIC, "cr-115-targets"))
+    source_untap = re.fullmatch(r"Untap (.+?)[.]", text, re.I)
+    if source_untap is not None and SourceReferenceSpec(card_name).matches(source_untap[1]):
+        return effect_template("Untap this permanent.", card_name=card_name)
     if delayed_untap := draw_then_next_end_step_untap_template(text):
         return delayed_untap
     if directional_attack := directional_attack_template(text):
@@ -1053,6 +1116,8 @@ def _compiled_activated_effect(
         return rotation
     if dragon_search := dragon_graveyard_copy_search_template(text, source_name=card_name):
         return dragon_search
+    if permanent_result := loyalty_permanent_result_template(text):
+        return permanent_result
     if attachment := loyalty_attachment_template(text, source_name=card_name):
         return attachment
     from .hideaway_nodes import hideaway_play_template
@@ -1137,6 +1202,33 @@ def _compiled_activated_effect(
     )
 
 
+def _compiled_activation_payload(ability, *, card_name, type_line, effect_template, public_timing):
+    from .activation_paid_sacrifice_results import compile_activation_result
+    from .hand_or_top_reveal_activation import hand_or_top_reveal_activation
+    from .revealed_hand_land_entry import compiled_activated_self_zone_move
+
+    source_is_land = "land" in type_line.casefold().partition("—")[0].split()
+    self_zone_move = compile_self_zone_move(ability, source_is_land=source_is_land, source_name=card_name)
+    if self_zone_move is not None:
+        template, effects, mechanics = compiled_activated_self_zone_move(self_zone_move)
+        return self_zone_move.ability, template, effects, None, mechanics, (self_zone_move_handler_descriptor(self_zone_move),)
+
+    material = _activated_effect_material(ability, source_name=card_name)
+    from .token_creation_reflexive_templates import guarded_loyalty_token_damage
+
+    guarded = guarded_loyalty_token_damage(
+        material, ability, source_name=card_name,
+        compile_effect=lambda body: effect_template(body, card_name=card_name),
+    )
+    template, effects, target_schema, mechanics = guarded or hand_or_top_reveal_activation(
+        ability, material, public_timing=public_timing,
+    ) or compile_activation_result(
+        ability, source_name=card_name, text=material, public_timing=public_timing,
+        compile_fixed=lambda text: _compiled_activated_effect(text, card_name=card_name, effect_template=effect_template),
+    )
+    return ability, template, effects, target_schema, mechanics, ()
+
+
 def activated_oracle_node(
     *,
     node_id: str,
@@ -1197,20 +1289,9 @@ def activated_oracle_node(
     )
     if color_set_mana is not None:
         return color_set_mana
-    effect_material = _activated_effect_material(ability,source_name=card_name)
-    self_zone_move = compile_self_zone_move(ability, source_is_land="land" in type_line.casefold().partition("—")[0].split())
-    handlers: tuple[Mapping[str, Any], ...] = ()
-    if self_zone_move is not None:
-        ability = self_zone_move.ability
-        from .revealed_hand_land_entry import compiled_activated_self_zone_move
-        template, effects, mechanics = compiled_activated_self_zone_move(self_zone_move)
-        target_schema = None
-        handlers = (self_zone_move_handler_descriptor(self_zone_move),)
-    else:
-        from .activation_paid_sacrifice_results import compile_activation_result
-        template, effects, target_schema, mechanics = compile_activation_result(
-            ability, source_name=card_name, text=effect_material, public_timing=public_timing,
-            compile_fixed=lambda text: _compiled_activated_effect(text, card_name=card_name, effect_template=effect_template))
+    ability, template, effects, target_schema, mechanics, handlers = _compiled_activation_payload(
+        ability, card_name=card_name, type_line=type_line, effect_template=effect_template, public_timing=public_timing,
+    )
     from .waterbend_costs import closed_waterbend_source_result
     template,effects,target_schema,mechanics=closed_waterbend_source_result(ability,(template,effects,target_schema,mechanics))
     if ability.activation_limit is ActivationLimit.EXHAUST_ONCE:

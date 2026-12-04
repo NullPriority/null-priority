@@ -1,18 +1,23 @@
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { ApiError, api, type PlayerInvitation, type Room } from "./api";
+import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { ApiError, api, roomJoinRequestPending, type PlayerInvitation, type PodReadiness, type Room } from "./api";
 import "./room-social.css";
 
-const PRESENCE_INTERVAL = 30_000;
+const INVITATION_POLL_INTERVAL = 5_000;
+const NO_INVITATIONS: PlayerInvitation[] = [];
 
 type Social = {
   available: boolean;
   setAvailable: (value: boolean) => void;
+  canSharePod: boolean;
+  podReady: PodReadiness | null;
+  podUpdating: boolean;
+  savePodReadiness: (value: PodReadiness | null) => void;
   invites: PlayerInvitation[];
-  refreshing: boolean;
+  checking: boolean;
   presenceFailed: boolean;
   busy: string;
   accept: (invite: PlayerInvitation) => void;
-  dismiss: (invite: PlayerInvitation) => void;
+  decline: (invite: PlayerInvitation) => void;
 };
 
 const SocialContext = createContext<Social | null>(null);
@@ -23,20 +28,66 @@ export function roomFormat(profile: string): string {
   return "Commander";
 }
 
-function inviteAction(kind: PlayerInvitation["kind"]): string {
-  return kind === "watch" ? "Watch table" : "Join table";
+export function useVisibleRoomPoll(enabled: boolean, interval: number, read: (signal: AbortSignal) => Promise<void>) {
+  const load = useEffectEvent(read);
+  const refresh = useRef<(() => void) | undefined>(undefined);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let stopped = false;
+    let queued = false;
+    let timer: number | undefined;
+    let active: AbortController | undefined;
+
+    async function check() {
+      window.clearTimeout(timer);
+      if (stopped || document.visibilityState !== "visible") return;
+      if (active) {
+        queued = true;
+        return;
+      }
+      queued = false;
+      const request = new AbortController();
+      active = request;
+      let delay = interval;
+      try {
+        await load(request.signal);
+      } catch {
+        delay = interval * 3;
+      } finally {
+        active = undefined;
+        if (!stopped && document.visibilityState === "visible") {
+          if (queued) void check();
+          else timer = window.setTimeout(() => void check(), delay);
+        }
+      }
+    }
+
+    const refreshVisible = () => void check();
+    refresh.current = refreshVisible;
+    refreshVisible();
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      active?.abort();
+      refresh.current = undefined;
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [enabled, interval]);
+
+  return useCallback(() => refresh.current?.(), []);
 }
 
-function isLive(invite: PlayerInvitation): boolean {
-  return Date.parse(invite.expires_at) > Date.now();
-}
-
-function loadAvailable(key: string): boolean {
+function loadAvailability(key: string): boolean | undefined {
   try {
-    return localStorage.getItem(key) === "true";
+    const stored = localStorage.getItem(key);
+    if (stored === "true") return true;
+    if (stored === "false") return false;
   } catch {
-    return false;
+    // The default is still usable for the current page.
   }
+  return undefined;
 }
 
 export function RoomSocialScope({ guestId, onRoom, children }: {
@@ -45,132 +96,155 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
   children: ReactNode;
 }) {
   const key = "quorune:open-to-invites:" + guestId;
-  const [available, setAvailability] = useState(() => loadAvailable(key));
-  const [invites, setInvites] = useState<PlayerInvitation[]>([]);
-  const [toastId, setToastId] = useState("");
+  const [preference, setPreference] = useState(() => loadAvailability(key));
+  const desiredAvailability = useRef(preference);
+  const [serverAvailable, setServerAvailable] = useState(true);
+  const [podReady, setPodReady] = useState<PodReadiness | null>(null);
+  const [podUpdating, setPodUpdating] = useState(false);
+  // Omitted updates are ordinary heartbeats, including from another browser tab.
+  const pendingPod = useRef<{ value: PodReadiness | null } | undefined>(undefined);
+  const [inbox, setInbox] = useState<PlayerInvitation[]>();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState("");
-  const [refreshing, setRefreshing] = useState(false);
   const [presenceFailed, setPresenceFailed] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const seen = useRef(new Set<string>());
-  const resolved = useRef(new Set<string>());
+  const resolved = useRef(new Map<string, number>());
   const handling = useRef(false);
+  const mounted = useRef(false);
 
-  useEffect(() => {
-    let stopped = false;
-    let timer: number | undefined;
-    let request: AbortController | undefined;
-    async function check() {
-      if (stopped || document.visibilityState !== "visible") return;
-      const controller = new AbortController();
-      request = controller;
-      setRefreshing(true);
-      try {
-        const result = await api.playerPresence(available, controller.signal);
-        if (stopped || controller.signal.aborted) return;
-        const live = result.invites.filter((invite) => isLive(invite) && !resolved.current.has(invite.id));
-        const incoming = live.find((invite) => !seen.current.has(invite.id));
-        seen.current = new Set(live.map((invite) => invite.id));
-        setInvites(live);
-        setToastId((current) => incoming?.id ?? (live.some((invite) => invite.id === current) ? current : ""));
-        setPresenceFailed(false);
-      } catch {
-        if (!stopped && !controller.signal.aborted) setPresenceFailed(true);
-      } finally {
-        if (!stopped && !controller.signal.aborted) {
-          setRefreshing(false);
-          timer = window.setTimeout(() => void check(), PRESENCE_INTERVAL);
-        }
+  const refresh = useVisibleRoomPoll(true, INVITATION_POLL_INTERVAL, async (signal) => {
+    const chosen = desiredAvailability.current;
+    const requestedPod = pendingPod.current;
+    try {
+      const result = await api.playerPresence(chosen !== false, chosen === true, signal, requestedPod?.value);
+      if (signal.aborted) return;
+      const now = Date.now();
+      for (const [id, expiration] of resolved.current) {
+        if (expiration <= now) resolved.current.delete(id);
       }
+      const live = result.invites.filter((invite) => Date.parse(invite.expires_at) > now && !resolved.current.has(invite.id));
+      setInbox((current) => (
+        current?.length === live.length && current.every((invite, index) => invite.id === live[index].id) ? current : live
+      ));
+      if (desiredAvailability.current === chosen) setServerAvailable(result.available);
+      if (pendingPod.current === requestedPod) {
+        if (requestedPod) {
+          pendingPod.current = undefined;
+          setPodUpdating(false);
+        }
+        setPodReady(desiredAvailability.current !== false && result.available ? result.pod_ready ?? null : null);
+      }
+      setPresenceFailed(false);
+    } catch (error) {
+      if (!signal.aborted) setPresenceFailed(true);
+      throw error;
     }
-    function reset() {
-      window.clearTimeout(timer);
-      request?.abort();
-      if (document.visibilityState === "visible") void check();
-      else setRefreshing(false);
+  });
+
+  const updatePreference = useCallback((value: boolean | undefined) => {
+    if (desiredAvailability.current === value) return;
+    desiredAvailability.current = value;
+    setPreference(value);
+    if (value === false) {
+      if (podReady || pendingPod.current) {
+        pendingPod.current = { value: null };
+        setPodUpdating(true);
+      }
+      setPodReady(null);
     }
-    reset();
-    document.addEventListener("visibilitychange", reset);
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-      request?.abort();
-      document.removeEventListener("visibilitychange", reset);
-    };
-  }, [available, refresh]);
+    refresh();
+  }, [podReady, refresh]);
 
   useEffect(() => {
     function syncAvailability(event: StorageEvent) {
-      if (event.key === key) setAvailability(event.newValue === "true");
+      if (event.key === key || event.key === null) updatePreference(loadAvailability(key));
     }
     window.addEventListener("storage", syncAvailability);
     return () => window.removeEventListener("storage", syncAvailability);
-  }, [key]);
+  }, [key, updatePreference]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   function setAvailable(value: boolean) {
-    setAvailability(value);
     try {
       localStorage.setItem(key, String(value));
     } catch {
-      // Availability can still be used for the current page.
+      // The preference still applies for the current page.
     }
+    updatePreference(value);
   }
 
-  function remove(id: string) {
-    resolved.current.add(id);
-    setInvites((current) => current.filter((invite) => invite.id !== id));
-    setToastId((current) => current === id ? "" : current);
+  const canSharePod = inbox !== undefined && serverAvailable && preference !== false;
+  function savePodReadiness(value: PodReadiness | null) {
+    if (!canSharePod || pendingPod.current) return;
+    pendingPod.current = { value };
+    setPodUpdating(true);
+    refresh();
+  }
+
+  function remove(invite: PlayerInvitation) {
+    resolved.current.set(invite.id, Date.parse(invite.expires_at));
+    setInbox((current) => current?.filter((pending) => pending.id !== invite.id));
   }
 
   async function resolve(invite: PlayerInvitation, accept: boolean) {
     if (handling.current) return;
     setProblem("");
-    if (!isLive(invite)) {
-      remove(invite.id);
+    if (Date.parse(invite.expires_at) <= Date.now()) {
+      remove(invite);
       setProblem("That invitation expired.");
       return;
     }
     handling.current = true;
     setBusy(invite.id);
     try {
-      if (accept) {
-        const { room } = await api.acceptPlayerInvitation(invite.id);
-        remove(invite.id);
-        onRoom(room);
-      } else {
-        await api.dismissPlayerInvitation(invite.id);
-        remove(invite.id);
-      }
-      setRefresh((value) => value + 1);
+      let room: Room | undefined;
+      if (accept) ({ room } = await api.acceptPlayerInvitation(invite.id));
+      else await api.dismissPlayerInvitation(invite.id);
+      if (!mounted.current) return;
+      remove(invite);
+      if (room) onRoom(room);
+      refresh();
     } catch (caught) {
-      if (caught instanceof ApiError && [403, 404, 409, 410].includes(caught.status)) {
-        remove(invite.id);
+      if (!mounted.current) return;
+      if (roomJoinRequestPending(caught)) {
+        setProblem(caught.message);
+      } else if (caught instanceof ApiError && [403, 404, 409, 410].includes(caught.status)) {
+        remove(invite);
         setProblem(caught.status === 409 ? "That invitation can’t be used. The seat may have been taken."
           : "That invitation expired or is no longer available.");
-        setRefresh((value) => value + 1);
+        refresh();
       } else {
         setProblem("Couldn’t update that invitation. Try again.");
       }
     } finally {
       handling.current = false;
-      setBusy("");
+      if (mounted.current) setBusy("");
     }
   }
 
-  const toast = invites.find((invite) => invite.id === toastId);
-  const social: Social = { available, setAvailable, invites, refreshing, presenceFailed, busy,
-    accept: (invite) => void resolve(invite, true), dismiss: (invite) => void resolve(invite, false) };
+  const invites = inbox ?? NO_INVITATIONS;
+  const prompt = invites[0];
+  const social: Social = {
+    available: preference ?? serverAvailable, setAvailable, invites, checking: inbox === undefined, presenceFailed, busy,
+    canSharePod, podReady, podUpdating, savePodReadiness,
+    accept: (invite) => void resolve(invite, true), decline: (invite) => void resolve(invite, false),
+  };
   return <SocialContext.Provider value={social}>
     {children}
-    {(toast || problem) && <aside className="social-invite-toast" aria-label="Table invitation notification">
-      {problem ? <div className="social-toast-content">
+    {(prompt || problem) && <aside className="social-invite-toast" aria-label="Table invitation notification">
+      {prompt && <div className="social-invite-prompt" key={prompt.id}>
+        <p role="status">
+          You’re invited to {prompt.kind === "watch" ? "watch" : "join"} a table hosted by <strong>{prompt.host_name}</strong>.
+        </p>
+        <InvitationActions invite={prompt} social={social} />
+      </div>}
+      {problem && <div className="social-toast-content">
         <p role="alert">{problem}</p>
         <button type="button" className="quiet-button" onClick={() => setProblem("")}>Close</button>
-      </div> : toast && <>
-        <p role="status">You’re invited to {toast.kind === "watch" ? "watch" : "join"} a table hosted by <strong>{toast.host_name}</strong>.</p>
-        <InvitationActions invite={toast} social={social} />
-      </>}
+      </div>}
     </aside>}
   </SocialContext.Provider>;
 }
@@ -178,10 +252,53 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
 function InvitationActions({ invite, social }: { invite: PlayerInvitation; social: Social }) {
   return <div className="social-actions">
     <button type="button" className="secondary-button" disabled={Boolean(social.busy)}
-      onClick={() => social.accept(invite)}>{inviteAction(invite.kind)}</button>
+      onClick={() => social.accept(invite)}>Accept</button>
     <button type="button" className="quiet-button" disabled={Boolean(social.busy)}
-      onClick={() => social.dismiss(invite)}>Dismiss</button>
+      onClick={() => social.decline(invite)}>Decline</button>
   </div>;
+}
+
+function PodReadinessForm({ social }: { social: Social }) {
+  const readyFormat = social.podReady?.format_profile ?? "";
+  const readyMinutes = social.podReady?.expected_minutes;
+  const [format, setFormat] = useState<string>(readyFormat);
+  const [minutes, setMinutes] = useState(readyMinutes?.toString() ?? "");
+  useEffect(() => {
+    setFormat(readyFormat);
+    setMinutes(readyMinutes?.toString() ?? "");
+  }, [readyFormat, readyMinutes]);
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    const expected = Number(minutes);
+    if ((format !== "commander_duel" && format !== "commander_multiplayer")
+        || !Number.isInteger(expected) || expected < 1 || expected > 720) return;
+    social.savePodReadiness({ format_profile: format, expected_minutes: expected });
+  }
+
+  return <form className="social-pod-form" onSubmit={save}>
+    <fieldset disabled={social.podUpdating}>
+      <legend>Ready for a pod</legend>
+      <label>Preferred format
+        <select required value={format} onChange={(event) => setFormat(event.target.value)}>
+          <option value="" disabled>Choose a format</option>
+          <option value="commander_multiplayer">{roomFormat("commander_multiplayer")}</option>
+          <option value="commander_duel">{roomFormat("commander_duel")}</option>
+        </select>
+      </label>
+      <label>Expected session length in minutes
+        <input type="number" required min={1} max={720} step={1} value={minutes}
+          onChange={(event) => setMinutes(event.target.value)} />
+      </label>
+      <div className="social-actions">
+        <button type="submit" className="secondary-button">{social.podReady ? "Update readiness" : "Mark ready"}</button>
+        {social.podReady && <button type="button" className="quiet-button"
+          onClick={() => social.savePodReadiness(null)}>Clear readiness</button>}
+      </div>
+    </fieldset>
+    {social.podUpdating ? <p role="status">Updating pod readiness…</p>
+      : social.podReady && <p role="status">Ready for a pod</p>}
+  </form>;
 }
 
 export function InvitationInbox() {
@@ -195,9 +312,10 @@ export function InvitationInbox() {
         Available for invitations
       </label>
     </div>
+    {social.canSharePod && <PodReadinessForm social={social} />}
     {social.presenceFailed && <p role="status">Couldn’t refresh invitations. Trying again shortly.</p>}
     {social.invites.length === 0 && !social.presenceFailed &&
-      <p>{social.refreshing ? "Checking for invitations…" : "No pending invitations."}</p>}
+      <p>{social.checking ? "Checking for invitations…" : "No pending invitations."}</p>}
     {social.invites.length > 0 && <ul className="social-list">{social.invites.map((invite) => <li key={invite.id}>
       <div>
         <strong>{invite.host_name}</strong>

@@ -1,52 +1,6 @@
 {
   "cards": [
-    {
-      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
-      "name": "Cloudshift",
-      "mana_cost": "{W}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2025-11-21",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Cloudshift"},
     {
       "cmc": 5.0,
       "color_identity": [
@@ -145,51 +99,7 @@
       "toughness": "2",
       "type_line": "Creature \u2014 Scorpion"
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [
-        "Defender"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{0}",
-      "name": "Shield Sphere",
-      "oracle_id": "df9ec9b0-be22-4136-923b-11a71ca4b6c2",
-      "oracle_text": "Defender\nWhenever this creature blocks, put a -0/-1 counter on it.",
-      "power": "0",
-      "produced_mana": [],
-      "released_at": "2007-09-10",
-      "toughness": "6",
-      "type_line": "Artifact Creature \u2014 Wall"
-    },
+    {"fixture_card": "Shield Sphere"},
     {
       "cmc": 4.0,
       "color_identity": [
@@ -237,57 +147,7 @@
       "toughness": "2",
       "type_line": "Creature \u2014 Merfolk Soldier"
     },
-    {
-      "cmc": 3.0,
-      "color_identity": [
-        "R",
-        "W"
-      ],
-      "colors": [
-        "R",
-        "W"
-      ],
-      "defense": null,
-      "keywords": [
-        "Haste"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{R}{W}",
-      "name": "Viashino Firstblade",
-      "oracle_id": "766e277c-983e-488c-a885-c03c3c0d3357",
-      "oracle_text": "Haste\nWhen this creature enters, it gets +2/+2 until end of turn.",
-      "power": "2",
-      "produced_mana": [],
-      "released_at": "2013-05-03",
-      "toughness": "2",
-      "type_line": "Creature \u2014 Lizard Soldier"
-    },
+    {"fixture_card": "Viashino Firstblade"},
     {
       "oracle_id": "fixture:source-pronoun-tap",
       "name": "Generic Source Pronoun Tap",
@@ -552,53 +412,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
-      "name": "Giant Growth",
-      "mana_cost": "{G}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Target creature gets +3/+3 until end of turn.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-06-26",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    }
+    {"fixture_card": "Giant Growth"}
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [

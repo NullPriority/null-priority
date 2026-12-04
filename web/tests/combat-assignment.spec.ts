@@ -11,8 +11,11 @@ async function mount(page: Page, width: number, height: number, sources = 16, bl
     const support = "/tests/support/combat-assignment-surface.tsx";
     (await import(support)).mountCombatAssignmentSurface(sources, blocking);
   }, { sources, blocking });
-  await page.getByRole("button", { name: "Expand choice", exact: true }).click();
-  return page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Combat assignments" });
+  const expand = page.getByRole("button", { name: "Expand choice", exact: true });
+  await expect(dialog.or(expand)).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+  return dialog;
 }
 
 test("@browser-rules @combat desktop combat banks retain live stats, keyboard and drag assignments", async ({ page }) => {

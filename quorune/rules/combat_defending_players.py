@@ -91,6 +91,10 @@ def _defending_hand_observation_dependencies(program):
 
 
 def combat_defending_player_runtime_dependencies(program):
+    from .defending_artifact_damage import runtime_dependencies as artifact_damage_dependencies
+
+    if artifact_damage := artifact_damage_dependencies(program):
+        return artifact_damage
     from .counter_scaled_annihilator import counter_scaled_annihilator_program_dependencies
 
     if annihilator := counter_scaled_annihilator_program_dependencies(program):

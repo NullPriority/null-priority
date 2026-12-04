@@ -6,6 +6,7 @@ import hmac
 import os
 import re
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 from fastapi import Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
@@ -54,6 +55,37 @@ TAB_HEADER_NAME = "X-Commander-Tab"
 TAB_COOKIE_PREFIX = f"{COOKIE_NAME}_tab_"
 TAB_PROTOCOL_PREFIX = "commander.tab."
 TAB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _http_origin(value: str) -> tuple[str, str, int] | None:
+    try:
+        url = urlsplit(value)
+        if (url.scheme not in {"http", "https"} or url.hostname is None
+                or url.username is not None or url.password is not None
+                or url.path or url.query or url.fragment):
+            return None
+        port = url.port
+        return url.scheme, url.hostname, port if port is not None else (443 if url.scheme == "https" else 80)
+    except ValueError:
+        return None
+
+
+def same_http_origin(origin: str, expected: str) -> bool:
+    """Compare browser origins by scheme, host, and effective port."""
+    parsed = _http_origin(origin)
+    return parsed is not None and parsed == _http_origin(expected)
+
+
+def _websocket_origin_allowed(
+    origin: str | None,
+    host: str,
+    scheme: str,
+    configured_origins: tuple[str, ...],
+) -> bool:
+    if origin is None or origin in configured_origins:
+        return True
+    http_scheme = {"ws": "http", "wss": "https", "http": "http", "https": "https"}.get(scheme)
+    return http_scheme is not None and same_http_origin(origin, f"{http_scheme}://{host}")
 
 
 class StrictModel(BaseModel):

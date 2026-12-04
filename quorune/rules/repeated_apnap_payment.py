@@ -12,6 +12,15 @@ CAPABILITY = "choice.apnap.repeated_mixed_payment"
 FIXED_DISCARD_VERSION = 2
 FIXED_DISCARD_MECHANIC = "loyalty-fixed-discard-apnap-payment"
 FIXED_DISCARD_CAPABILITY = "choice.apnap.repeated_loyalty_discard_payment"
+TARGETED_MIXED_VERSION = 3
+TARGETED_MIXED_MECHANIC = "targeted-mixed-payment-or-life"
+TARGETED_MIXED_CAPABILITY = "choice.affected_player.targeted_mixed_payment_or_life"
+TARGETED_MIXED_TARGET = {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "any"}
+TARGETED_MIXED_REQUIREMENTS = (
+    TARGETED_MIXED_CAPABILITY, "choice.apnap.optional_object_payment_or_life_loss",
+    "target.revalidate_resolution", "choice.affected_player.fixed_sacrifice",
+    "choice.affected_player.fixed_discard", "life.change.effect", "zone.change.destination_replacement",
+)
 REQUIREMENTS = (
     CAPABILITY, "choice.apnap.optional_object_payment_or_life_loss",
     "life.change.effect", "zone.change.destination_replacement",
@@ -72,6 +81,54 @@ def fixed_discard_round_effect(loss, rounds):
     return {**payment_round_effect(loss), FIELD: FIXED_DISCARD_VERSION, "fixed_rounds": rounds}
 
 
+def targeted_mixed_payment_effect(loss):
+    return {**payment_round_effect(loss), FIELD: TARGETED_MIXED_VERSION}
+
+
+def _closed_tap_cost(cost):
+    from .linked_loyalty_exile_shapes import _LOYALTY_COST_DEFAULTS
+
+    expected = {**_LOYALTY_COST_DEFAULTS, "text": "{T}", "tap_source": True, "loyalty_delta": None}
+    return (isinstance(cost, Mapping) and FrozenMap(cost) == FrozenMap(expected)
+            and all(type(cost[key]) is type(expected[key]) for key in expected if type(expected[key]) in (bool, int))
+            and all(type(value) is int for value in cost["mana"].values()))
+
+
+def targeted_mixed_payment_node_capabilities(effects, target_schema, active_zone, cost_schema):
+    if (len(effects) != 1 or not is_payment_round(effects[0])
+            or effects[0].get(FIELD) != TARGETED_MIXED_VERSION
+            or thaw_value(target_schema) != TARGETED_MIXED_TARGET or type(target_schema.get("count")) is not int
+            or active_zone != "battlefield" or not _closed_tap_cost(cost_schema)):
+        return ()
+    try:
+        payment_round_descriptor(effects[0])
+    except ValueError:
+        return ()
+    return TARGETED_MIXED_REQUIREMENTS
+
+
+def targeted_mixed_payment_program_dependencies(program):
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    required = targeted_mixed_payment_node_capabilities(
+        program.effects, program.target_schema, program.active_zone, program.cost_schema,
+    )
+    if (not required or program.event != "activate" or program.event_condition is not None
+            or program.trigger_limit is not None or len(program.handlers) != 1):
+        raise ValueError("The targeted unless payment requires its original tap activation")
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    if len(abilities) != 1:
+        raise ValueError("The targeted unless payment lost its native action")
+    ability, = abilities
+    if (program.ability_id != f"ability:{ability.ability_id}" or ability.builtin_semantic_key != program.key
+            or ability.zones != ("battlefield",) or ability.mana_ability or ability.activation_conditions
+            or thaw_value(ability.target_schema) != TARGETED_MIXED_TARGET
+            or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
+        raise ValueError("The targeted unless payment changed its original cost or target")
+    return required
+
+
 def is_payment_round(effect):
     return isinstance(effect, Mapping) and effect.get("op") == "choose_cards_apnap" and FIELD in effect
 
@@ -82,6 +139,8 @@ def payment_round_descriptor(effect):
         canonical = payment_round_effect(effect.get("declined_life_loss"))
     elif type(version) is int and version == FIXED_DISCARD_VERSION:
         canonical = fixed_discard_round_effect(effect.get("declined_life_loss"), effect.get("fixed_rounds"))
+    elif type(version) is int and version == TARGETED_MIXED_VERSION:
+        canonical = targeted_mixed_payment_effect(effect.get("declined_life_loss"))
     else:
         raise ValueError("Repeated payment has an unknown descriptor version")
     if FrozenMap(effect) != FrozenMap(canonical):
@@ -90,7 +149,9 @@ def payment_round_descriptor(effect):
 
 
 def payment_round_payload_dependencies(effect):
-    return FIXED_DISCARD_REQUIREMENTS if payment_round_descriptor(effect)[FIELD] == FIXED_DISCARD_VERSION else REQUIREMENTS
+    version = payment_round_descriptor(effect)[FIELD]
+    return {FIXED_DISCARD_VERSION: FIXED_DISCARD_REQUIREMENTS,
+            TARGETED_MIXED_VERSION: TARGETED_MIXED_REQUIREMENTS}.get(version, REQUIREMENTS)
 
 
 def payment_round_node_capabilities(effects, target_schema, cost_schema, mechanics):
@@ -111,6 +172,9 @@ def payment_round_node_capabilities(effects, target_schema, cost_schema, mechani
 
 
 def payment_round_program_dependencies(program):
+    if (TARGETED_MIXED_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or any(effect.get(FIELD) == TARGETED_MIXED_VERSION for effect in nested_effects((program.effects, program.handlers)))):
+        return targeted_mixed_payment_program_dependencies(program)
     uses = any(is_payment_round(effect) for effect in nested_effects((program.effects, program.handlers)))
     if not uses and MECHANIC not in program.coverage and FIXED_DISCARD_MECHANIC not in program.coverage:
         return ()

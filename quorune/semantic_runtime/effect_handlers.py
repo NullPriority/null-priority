@@ -40,12 +40,28 @@ from ..rules.characteristic_life_exchange import (
 )
 from ..rules.cast_cascade_grants import CAST_CASCADE_CAPABILITY, CAST_CASCADE_OPERATION, CAST_CASCADE_RULES
 from ..rules.next_spell_payment import NEXT_SPELL_PAYMENT_CAPABILITY, NEXT_SPELL_PAYMENT_OPERATION
+from ..rules.loyalty_permission_programs import (
+    ADDITIONAL_USE_CAPABILITY, ADDITIONAL_USE_OPERATION, validate_bound_additional_loyalty,
+)
+from ..next_creature_cast_entry_model import (
+    CAPABILITY as CAST_ENTRY_COUNTER_CAPABILITY, OPERATION as CAST_ENTRY_COUNTER, RULES as CAST_ENTRY_COUNTER_RULES,
+)
 from ..phasing_model import (
     PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION, PHASE_OUT_RULES, PHASING_CAPABILITY, validate_phase_out_effect,
 )
 
 
 def _validate_linked_exile_return_instruction(effect: Mapping[str, Any], *, actor: str) -> None:
+    from ..rules.replacing_linked_exile import FIELD as REPLACING_EXILE, validate_bound_linked_target
+    from ..rules.linked_power_toughness_exile import FIELD as LINKED_CHARACTERISTIC_EXILE, validate_bound_exile
+
+    if LINKED_CHARACTERISTIC_EXILE in effect:
+        validate_bound_exile(effect)
+        return
+
+    if REPLACING_EXILE in effect:
+        validate_bound_linked_target(effect)
+        return
     from ..rules.linked_creature_settlement import FIELD, resolved_instruction
 
     if FIELD in effect:
@@ -83,6 +99,16 @@ def _validate_library_exile_domain_effect(operation, effect, context):
         raise SemanticNodeError(message)
 
 
+def _validate_additional_loyalty_grant(effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> None:
+    if context.source is None:
+        raise SemanticNodeError("Additional loyalty requires a resolving activated ability")
+    try:
+        validate_bound_additional_loyalty(effect, context.actor)
+        context.query.require_active_seat(context.actor)
+    except (TypeError, ValueError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+
+
 @dataclass(frozen=True, slots=True)
 class DomainEffectHandler:
     operation: str
@@ -114,6 +140,8 @@ class DomainEffectHandler:
             return PLAYER_LIFE_EXCHANGE_RULES
         if self.operation == CHARACTERISTIC_LIFE_EXCHANGE_OPERATION:
             return CHARACTERISTIC_LIFE_EXCHANGE_RULES
+        if self.operation == ADDITIONAL_USE_OPERATION:
+            return ("602.2", "606.3", "611.2c")
         if self.operation == DETAIN_OPERATION:
             return DETAIN_RULES
         if self.operation == DIRECT_PROHIBITION_OPERATION:
@@ -127,6 +155,8 @@ class DomainEffectHandler:
             return ("400.7", "514.2", "702.171b")
         if self.operation == CAST_CASCADE_OPERATION:
             return CAST_CASCADE_RULES
+        if self.operation == CAST_ENTRY_COUNTER:
+            return CAST_ENTRY_COUNTER_RULES
         if self.operation == NEXT_SPELL_PAYMENT_OPERATION:
             return ("514.2", "601.2i", "611.2a", "702.51a", "702.126a")
         return self.contract.rule_references
@@ -196,6 +226,8 @@ class DomainEffectHandler:
             raise SemanticNodeError(
                 "Semantic programs cannot supply authoritative runtime source context"
             )
+        if operation == ADDITIONAL_USE_OPERATION:
+            _validate_additional_loyalty_grant(effect, context)
         if operation in {CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_OPPONENT_TOP_EXILE_OPERATION,
                          OPPONENT_LIBRARY_EXILE_PLAY_OPERATION}:
             _validate_library_exile_domain_effect(operation, effect, context)
@@ -383,18 +415,22 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
         if is_linked_exile_copy_effect(effect):
             return LINKED_EXILE_COPY_DEPENDENCIES
+        from ..rules.linked_entry_vehicle_copy import DEPENDENCIES as LINKED_VEHICLE_COPY_DEPENDENCIES, uses_instruction
+
+        if uses_instruction(effect):
+            return LINKED_VEHICLE_COPY_DEPENDENCIES
         from ..rules.announced_artifact_copy import (
             ANNOUNCED_ARTIFACT_COPY_DEPENDENCIES, is_announced_artifact_copy_effect,
         )
         from ..rules.announced_graveyard_copy import (
-            ANNOUNCED_GRAVEYARD_COPY_DEPENDENCIES, is_announced_graveyard_copy_effect,
+            announced_graveyard_copy_effect_dependencies, is_announced_graveyard_copy_effect,
         )
 
         if is_announced_artifact_copy_effect(effect):
             return ANNOUNCED_ARTIFACT_COPY_DEPENDENCIES
 
         if is_announced_graveyard_copy_effect(effect):
-            return ANNOUNCED_GRAVEYARD_COPY_DEPENDENCIES
+            return announced_graveyard_copy_effect_dependencies(effect)
         from ..rules.graveyard_exile_copy import (
             GRAVEYARD_EXILE_COPY_DEPENDENCIES, is_graveyard_exile_copy_effect,
         )
@@ -427,6 +463,8 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
 
 def _domain_capabilities(operation):
+    if operation == ADDITIONAL_USE_OPERATION:
+        return (ADDITIONAL_USE_CAPABILITY,)
     if operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
         return (CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY,)
     if operation == EACH_OPPONENT_TOP_EXILE_OPERATION:
@@ -494,6 +532,7 @@ def _domain_capabilities(operation):
     if operation==BLOCKING_REQUIREMENT_OPERATION:return (BLOCKING_REQUIREMENT_CAPABILITY,)
     if operation == SADDLE_OPERATION: return (SADDLE_CAPABILITY,)
     if operation == NEXT_SPELL_PAYMENT_OPERATION: return (NEXT_SPELL_PAYMENT_CAPABILITY,)
+    if operation == CAST_ENTRY_COUNTER: return (CAST_ENTRY_COUNTER_CAPABILITY,)
     if operation == CAST_CASCADE_OPERATION:
         return (CAST_CASCADE_CAPABILITY, "trigger.keyword.cascade")
     if operation in {LINKED_EXILE_RETURN_OPERATION,LINKED_RETURN_OPERATION}:return (LINKED_EXILE_RETURN_CAPABILITY,)

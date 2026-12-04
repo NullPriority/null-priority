@@ -986,10 +986,11 @@ def prevention_aftermath_from_dict(
 
 
 SOURCE_NEXT_INSTANCE_BATCH_FIELD = "source_next_instance_batch_version"
+SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION = 2
 
 
 def validate_source_next_instance_batch_version(value):
-    if type(value) is not int or value != 1:
+    if type(value) is not int or value not in (1, SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION):
         raise DamageModifierError("Unsupported source next-instance batch version")
     return value
 
@@ -1068,7 +1069,13 @@ class DamagePreventionShield:
                 "A prevention shield chosen source must be typed"
             )
         if self.source_next_instance_batch_version is not None:
-            validate_source_next_instance_batch_version(self.source_next_instance_batch_version)
+            batch_version = validate_source_next_instance_batch_version(
+                self.source_next_instance_batch_version
+            )
+            expected_aftermath = (
+                () if batch_version == SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION
+                else (GainLifePreventionAftermath(player=self.controller, per_prevented=1),)
+            )
             if (
                 self.mode != PreventionMode.NEXT_INSTANCE
                 or self.subject != DamageSubject("*", "any", self.controller)
@@ -1078,9 +1085,9 @@ class DamagePreventionShield:
                 or self.triggered_ability is not None or self.chosen_source is None
                 or self.chosen_source.zone != "battlefield" or not self.chosen_source.logical_object_id
                 or "creature" not in self.chosen_source.types
-                or tuple(self.aftermath) != (GainLifePreventionAftermath(player=self.controller, per_prevented=1),)
+                or tuple(self.aftermath) != expected_aftermath
             ):
-                raise DamageModifierError("Source next-instance batch requires its pinned creature and life aftermath")
+                raise DamageModifierError("Source next-instance batch requires its pinned creature and versioned aftermath")
         if self.application_group_id is not None and (
             type(self.application_group_id) is not str
             or not self.application_group_id

@@ -87,7 +87,7 @@ from .compiler.temporary_target_interactions import (
     restrict_temporary_interaction_context,
 )
 from .compiler.explore_templates import single_explore_effect_template
-from .compiler.keyword_templates import keyword_mechanics
+from .compiler.keyword_templates import exact_keyword_material, keyword_mechanics
 from .compiler.fractional_player_templates import fixed_player_result_template
 from .compiler.library_search_templates import (
     fixed_library_search_effect_template,
@@ -177,7 +177,7 @@ from .util import stable_json
 
 
 ORACLE_IR_SCHEMA_VERSION = 1
-ORACLE_COMPILER_VERSION = "oracle-ir-v1237"
+ORACLE_COMPILER_VERSION = "oracle-ir-v1244"
 ORACLE_OPERATIONS = {"parse", "explain", "residuals", "coverage"}
 _TRIGGER_PREFIX = re.compile(
     r"^(when|whenever|at the beginning of|at end of combat)\b",
@@ -636,10 +636,8 @@ def _keyword_nodes(
     chapter_nodes = ordinary_saga_chapter_nodes(node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name, printed_subtypes=printed_subtypes, declared_chapters=saga_chapters, trusted_mechanics=trusted_mechanics, capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals, effect_template=effect_template)
     if chapter_nodes is not None: return chapter_nodes
 
-    mechanics = keyword_mechanics(
-        material_line,
-        keywords,
-    ) or fixed_keyword_event_effect_mechanics(material_line, keywords) or source_scaled_keyword_event_mechanics(material_line, card_name)
+    material_line = exact_keyword_material(material_line, keywords)
+    mechanics = keyword_mechanics(material_line, keywords) or fixed_keyword_event_effect_mechanics(material_line, keywords) or source_scaled_keyword_event_mechanics(material_line, card_name)
     if mechanics is None:
         return ()
     if 'ravenous' in mechanics:

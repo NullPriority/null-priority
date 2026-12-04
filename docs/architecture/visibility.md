@@ -41,7 +41,11 @@ A live turn controller can see the controlled player's available information
 throughout the active control window, including during other players' priority.
 When the controller leaves the game, the controlled pilot regains their own
 decisions and the former controller loses both delegated actions and private
-visibility. Reissued capabilities use the same live controller check.
+visibility. Reissued capabilities use the same live controller check. A compensated
+turn-control effect binds to the affected player's next turn they actually
+take. The newest live grant controls their decisions through cleanup, while
+each compensated grant schedules its own extra turn through the normal
+queue. A compensation turn begins with its own ordinary decision scope.
 
 ## Projection invariants
 

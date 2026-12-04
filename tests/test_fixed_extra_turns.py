@@ -650,5 +650,257 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(session, load=True)
 
 
+class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Emrakul, the Promised End"
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        path = Path(temporary.name) / "compensated-turn-control.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/emrakul-promised-end-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Sliver Hivelord"
+        cls.deck = DeckDefinition("Compensated turn control", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        pass
+
+    def trim_initial_hands(self, game):
+        for player in game.state.players.values():
+            for oid in tuple(player.zones["hand"]):
+                game.engine.move_card(oid, "library", log=False, semantic_events=False)
+
+    def reject(self, game, seat, command):
+        initial = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(initial, authoritative_state_hash(game.state))
+
+    def choose_opponent(self, game, seat, opponent):
+        decision = game.state.pending_decision
+        self.assertEqual(("semantic.target", [seat]), (decision.kind, decision.actors))
+        strangers = "D" if seat != "D" else "C"
+        command = {"action_id": "choose", "targets": [opponent]}
+        self.reject(game, strangers, command)
+        self.reject(game, seat, {**command, "targets": [seat]})
+        result = game.act(f"pilot:{seat}", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def assert_private_view(self, game, seat, *, visible=(), hidden=()):
+        encoded = json.dumps(game.packet(f"pilot:{seat}", full=True))
+        for card in visible:
+            self.assertIn(card.ref, encoded)
+        for card in hidden:
+            self.assertNotIn(card.ref, encoded)
+
+    def test_original_discount_countered_source_skipped_turn_and_native_compensation_replay(self):
+        from quorune.compensated_turn_control import PENDING_GRANTS
+        from quorune.permissions import current_turn_controller
+
+        game = self.session(1417001)
+        self.trim_initial_hands(game)
+        source = self.add(game.engine, self.source_name, zone="hand")
+        for name in ("Ornithopter", "Grizzly Bears", "Plains", "Tarfire", "Divination", "Chandra Nalaar",
+                     "Invasion of Zendikar // Awakened Skyclave"):
+            self.add(game.engine, name, zone="graveyard")
+        self.add(game.engine, "Pacifism", seat="B", zone="graveyard")
+        meditate = self.add(game.engine, "Meditate", seat="B", zone="hand")
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        for index in range(2):
+            self.add(game.engine, "Island", seat="B", ref=f"emrakul-counter-mana-{index}")
+        mana_a = self.add(game.engine, "Plains", ref="emrakul-controlling-seat-mana")
+        mana_b = self.add(game.engine, "Plains", seat="B", ref="emrakul-affected-seat-mana")
+        borrowed = self.add(game.engine, "Savannah Lions", seat="B", zone="hand", ref="emrakul-compelled-cast")
+        library = self.add(game.engine, "Grizzly Bears", seat="B", zone="library", ref="emrakul-deep-unknown")
+        for index in range(8):
+            self.add(game.engine, "Plains", seat="B", zone="library", ref=f"emrakul-library-filler-{index}")
+        library.known_to.clear()
+        library.revealed_to.clear()
+        secret = self.add(game.engine, "Opt", seat="D", zone="hand", ref="emrakul-other-seat-secret")
+        for card in (source, meditate, counter, borrowed):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 5})
+        game.state.players["B"].mana_pool.update({"C": 2, "U": 3})
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        action = self.action(game, "A", source)
+        command = {"action_id": action["id"], "pay": "manual", "payment": {"C": 5}}
+        self.reject(game, "A", {**command, "payment": {"C": 4}})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.assertEqual(13, game.engine._effective_card_data(game.state.cards[source.object_id])["mana_value"])
+        game = self.replay(game, load=True)
+        self.choose_opponent(game, "A", "B")
+        self.cast(game, "B", meditate)
+        self.resolve_top(game)
+        self.assertTrue(any(skip.player == "B" for skip in game.state.scheduled_turn_skips))
+        spell = next(item for item in game.state.stack if item.card_object_id == source.object_id)
+        self.cast(game, "B", game.state.cards[counter.object_id], [spell.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(PENDING_GRANTS, game.state.players["B"].stats)
+        self.assertIsNone(current_turn_controller(game.state, "B"))
+        self.assert_private_view(game, "A", hidden=(borrowed, secret, library))
+
+        self.until(game, lambda s: any(event.code == "turn.skip.applied" and event.actor == "B"
+                                       for event in s.state.events))
+        self.assertIn(PENDING_GRANTS, game.state.players["B"].stats)
+        self.assertFalse([turn for turn in game.state.extra_turns if turn.player == "B"])
+        if game.state.active_player != "D":
+            self.until(game, lambda s: s.state.active_player == "D")
+        if game.state.active_player != "A":
+            self.until(game, lambda s: s.state.active_player == "A")
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        self.assertEqual("A", current_turn_controller(game.state, "B"))
+        self.assertEqual("B", game.state.current_turn.player)
+        self.assertEqual(1, len([turn for turn in game.state.extra_turns if turn.player == "B"]))
+        self.assert_private_view(game, "A", visible=(borrowed,), hidden=(secret, library))
+        self.assert_private_view(game, "C", hidden=(borrowed, secret, library))
+        game = self.replay(game, load=True)
+        self.priority(game, "B")
+        decision = game.packet("pilot:A", full=True)["decision"]
+        offered, = [row for row in decision["ctx"]["legal"]["actions"] if row.get("card") == borrowed.ref]
+        command = {"action_id": offered["id"], "pay": "auto"}
+        self.reject(game, "B", command)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[mana_b.object_id].tapped)
+        self.assertFalse(game.state.cards[mana_a.object_id].tapped)
+        self.assertEqual("B", game.state.cards[borrowed.object_id].controller)
+        controlled_id = game.state.current_turn.turn_id
+        self.until(game, lambda s: s.state.current_turn.turn_id != controlled_id)
+        self.assertEqual(("B", True), (game.state.active_player, game.state.current_turn.extra))
+        self.assertIsNone(current_turn_controller(game.state, "B"))
+        self.assert_private_view(game, "A", hidden=(secret, library))
+        self.replay(game, load=True)
+
+    def test_original_overlapping_casts_keep_compensation_and_revoke_departed_controller(self):
+        from quorune.compensated_turn_control import PENDING_GRANTS
+        from quorune.permissions import current_turn_controller
+
+        game = self.session(1417002)
+        self.trim_initial_hands(game)
+        one = self.add(game.engine, self.source_name, zone="hand", ref="before-compensation")
+        two = self.add(game.engine, self.source_name, seat="C", zone="hand", ref="later-compensation")
+        flash = self.add(game.engine, "Vedalken Orrery", seat="C")
+        bear = self.add(game.engine, "Grizzly Bears", ref="legal-battlefield-contrast")
+        protection_control = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B", ref="overlap-b-blue")
+        private = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand", ref="overlap-known-only-to-current-controller")
+        for source in (one, two, flash):
+            self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 13})
+        game.state.players["C"].mana_pool["C"] = 13
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        self.cast(game, "A", one)
+        self.choose_opponent(game, "A", "B")
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "C", game.state.cards[two.object_id])
+        self.choose_opponent(game, "C", "B")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["A", "C"], [row["controller"] for row in game.state.players["B"].stats[PENDING_GRANTS]])
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        self.assertEqual("C", current_turn_controller(game.state, "B"))
+        self.assertEqual(2, len([turn for turn in game.state.extra_turns if turn.player == "B"]))
+        self.assert_private_view(game, "C", visible=(private,))
+        self.assert_private_view(game, "A", hidden=(private,))
+        self.priority(game, "B")
+        packet = game.packet("pilot:C", full=True)["decision"]
+        bounce, = [row for row in packet["ctx"]["legal"]["actions"] if row.get("card") == protection_control.ref]
+        self.assertIn(bear.ref, bounce["target_schema"]["legal_refs"])
+        self.assertNotIn(one.ref, bounce["target_schema"]["legal_refs"])
+        self.assertNotIn(two.ref, bounce["target_schema"]["legal_refs"])
+        self.reject(game, "C", {"action_id": bounce["id"], "targets": [one.ref], "pay": "auto"})
+        game = self.replay(game, load=True)
+
+        self.priority(game, "C")
+        concede = {"action_id": "concede", "choices": {"confirm_concede": True}}
+        result = game.act("pilot:C", concede)
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.players["C"].in_game)
+        self.assertEqual("A", current_turn_controller(game.state, "B"))
+        self.assert_private_view(game, "C", hidden=(private,))
+        self.assert_private_view(game, "A", visible=(private,))
+        self.priority(game, "B")
+        self.reject(game, "A", concede)
+        result = game.act("pilot:B", concede)
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.players["B"].in_game)
+        self.assertIsNone(current_turn_controller(game.state, "B"))
+        if game.state.active_player == "B":
+            self.until(game, lambda s: s.state.active_player != "B")
+        self.assertFalse(any(event.code == "turn.begin" and event.actor == "B" and event.details.get("extra")
+                             for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_compensated_source_cast_and_graveyard_metric_reject_unowned_shapes(self):
+        from dataclasses import replace
+        from quorune.compensated_turn_control import COMPENSATED_CONTROL_CAPABILITY, TurnControlGrant
+        from quorune.rules.casting.public_conditions import GRAVEYARD_CARD_TYPE_SELF_COST_CAPABILITY
+        from types import SimpleNamespace
+        from quorune.rules.extra_turn_shapes import (
+            compensated_turn_control_runtime_dependencies, fixed_next_turn_control_node_capabilities,
+        )
+        from quorune.turn_priority_model import FIXED_NEXT_TURN_CONTROL_MECHANIC
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        exact = compile_oracle_card(card, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        price, trigger, protection = exact.faces[0].nodes
+        self.assertIn(GRAVEYARD_CARD_TYPE_SELF_COST_CAPABILITY, price.capability_dependencies)
+        self.assertIn(COMPENSATED_CONTROL_CAPABILITY, trigger.capability_dependencies)
+        self.assertIn("protection.typed.debt", protection.capability_dependencies)
+        self.assertIn("opponent", trigger.target_schema["player_relation"])
+        with patch("quorune.compiler.extra_turn_templates.compensated_source_cast_turn_control_result", return_value=None):
+            omitted = compile_oracle_card(card, **options)
+        self.assertEqual((trigger.span,), tuple(residual.span for residual in omitted.material_residuals))
+        with patch("quorune.compiler.cast_cost_modifier_templates._OWN_GRAVEYARD_TYPE_REDUCTION") as disabled:
+            disabled.fullmatch.return_value = None
+            omitted = compile_oracle_card(card, **options)
+        self.assertEqual((price.span,), tuple(residual.span for residual in omitted.material_residuals))
+        with self.assertRaises(ValueError):
+            fixed_next_turn_control_node_capabilities(
+                effects=trigger.effects, target_schema={**trigger.target_schema, "player_relation": "any"},
+                mechanic_ids=(FIXED_NEXT_TURN_CONTROL_MECHANIC,),
+            )
+        with self.assertRaises(ValueError):
+            compensated_turn_control_runtime_dependencies(SimpleNamespace(
+                event="resolve", active_zone="stack", effects=trigger.effects,
+                capability_dependencies=trigger.capability_dependencies,
+            ))
+        for forged in ({"schema_version": True}, {"controller": None}, {"compensation_source": "$source"}):
+            valid = TurnControlGrant("A", "public-source")
+            with self.subTest(forged=forged), self.assertRaises(ValueError):
+                TurnControlGrant.from_dict({**valid.to_dict(), **forged})
+
+
+    def test_cost_query_reaches_nine_types_and_excludes_the_prospective_spell(self):
+        from quorune.rules.casting.public_conditions import self_graveyard_card_type_multiplier
+
+        game = self.session(1417003)
+        spell = self.add(game.engine, self.source_name, zone="graveyard")
+        self.assertEqual(0, self_graveyard_card_type_multiplier(game.engine, "A", spell))
+        for name in ("Ornithopter", "Grizzly Bears", "Plains", "Tarfire", "Divination", "Chandra Nalaar",
+                     "Invasion of Zendikar // Awakened Skyclave", "Pacifism"):
+            self.add(game.engine, name, zone="graveyard")
+        self.assertEqual(9, self_graveyard_card_type_multiplier(game.engine, "A", spell))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -233,7 +233,8 @@ export function BattlefieldAttackControls({ attack, view, labelFor, detached, on
   const players = record(view.state.players);
   const stagedSource = attack.source || Object.keys(attack.staged)[0];
   const stagedCard = list(record(players[attack.actor]).bf).find((card) => record(card).id === stagedSource);
-  const traits = combatKeywords(stagedCard, view.definitions).join(" · ");
+  const unblockable = list(view.decision?.ctx.unblockable_attackers).includes(stagedSource);
+  const traits = combatKeywords(stagedCard, view.definitions, unblockable).join(" · ");
   const submitLabel = `Declare ${attack.count} ${attack.count === 1 ? "attacker" : "attackers"}`;
   return <form ref={attack.controlsRef} className="combat-decision battlefield-attack-controls" aria-label="Declare attackers"
     onSubmit={(event) => { event.preventDefault(); attack.confirm(false); }}>

@@ -21,6 +21,8 @@ from .model import DecisionGroup, GameState, YieldPolicy
 from .permissions import current_turn_controller
 from .semantic_runtime.action_permissions import land_play_permission_options
 from .rules.action_catalog import action_offer_signature_facts
+from .sealed_journal import seal_journal_row
+from .shortcut_priority import ObservedPriorityScope, ShortcutPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound
 from .trigger_processing import start_delayed_trigger_batch
 from .shared_type_doors import shared_type_doors_enabled
 from .turn_priority_model import (
@@ -46,6 +48,7 @@ class TurnPriorityDecisionOwner:
     def __init__(self, host: TurnPriorityHost) -> None:
         self.host = host
         self.window_holds: Mapping[str, PriorityWindowHolds] = {}
+        self.shortcut_priority: ShortcutPriorityScope | ObservedPriorityScope | WitnessedPassRound | WitnessedAnnouncementPass | None = None
 
     @property
     def state(self) -> GameState:
@@ -154,8 +157,11 @@ class TurnPriorityDecisionOwner:
             cleanup_frame["priority_granted"] = True
 
     def grant_priority(self, seat: str | None) -> None:
-        if self.host._stabilize():
-            return
+        if not self.host._stabilize():
+            self.grant_stabilized_priority(seat)
+
+    def grant_stabilized_priority(self, seat: str | None) -> None:
+        """Grant after the caller completes the SBA loop without intervening mutation."""
         self.state.post_resolution_priority_seat = None
         if not self.host.active_seats:
             return
@@ -561,6 +567,7 @@ class TurnPriorityDecisionOwner:
         action_signature: str,
         outcome: str,
         yield_invalidation: str | None = None,
+        decision_id: str | None = None,
     ) -> dict[str, Any]:
         self.state.opportunity_sequence += 1
         meaningful_ids = [
@@ -603,6 +610,9 @@ class TurnPriorityDecisionOwner:
             "yield_invalidated_by": yield_invalidation,
             "diagnostic": diagnostics,
         }
+        if decision_id is not None:
+            row["decision_id"] = decision_id
+        row = seal_journal_row(row)
         self.state.action_opportunities.append(row)
         return row
 
@@ -662,6 +672,66 @@ class TurnPriorityDecisionOwner:
             }
         )
 
+    def _shortcut_priority_window(self, seat: str) -> bool:
+        scope = self.shortcut_priority
+        if scope is None or current_turn_controller(self.state, seat) is not None:
+            return False
+        if scope.permits_pass(self.state, seat):
+            self.increment_optimization(seat, "priority_windows_considered")
+            self.increment_optimization(seat, "shortcut_consent_passes")
+            self.record_action_opportunity(
+                seat, hints={}, action_signature="consented-shortcut/v1", outcome="consented_shortcut",
+            )
+            clear_mana_undo_stack(self.state.players[seat].stats)
+            self.set_yield(seat, None)
+            self.pass_priority(seat)
+            return True
+        if isinstance(scope, (WitnessedPassRound, WitnessedAnnouncementPass)):
+            return False
+        recast = scope.next_recast(self.state, seat) if isinstance(scope, ObservedPriorityScope) else None
+        if recast is not None:
+            from .characteristic_read_frames import characteristic_read_frame
+            from .rules.casting.proposal import build_cast_offer
+
+            card = self.state.cards[recast]
+            with characteristic_read_frame(self.host):
+                result = build_cast_offer(self.host, seat, card)
+            if result.status != "payable" or result.offer is None:
+                raise GameRuleError("The approved recast is no longer available.")
+            return self._issue_shortcut_priority(seat, {"actions": [result.offer.to_dict()], "cast": [card.ref]})
+        activation = scope.next_activation(self.state, seat)
+        if activation is None:
+            return False
+        source_id, ability_id = activation
+        from .characteristic_read_frames import characteristic_read_frame
+        from .rules.activation.proposal import build_activation_offer
+        from .rules.activation.query import activation_actor_allowed
+
+        source = self.state.cards.get(source_id)
+        if source is None or source.zone != "battlefield" or source.controller != seat:
+            raise GameRuleError("The approved activation source is no longer available.")
+        with characteristic_read_frame(self.host):
+            ability = next((ability for ability in self.host._activated_abilities(source)
+                            if ability.ability_id == ability_id
+                            and activation_actor_allowed(self.host, seat, source, ability)), None)
+            if ability is None or (isinstance(scope, ObservedPriorityScope) and not scope.mana_followup and not ability.mana_ability):
+                raise GameRuleError("The approved activation is no longer available.")
+            result = build_activation_offer(self.host, seat, source, ability)
+            if result.status != "payable" or result.offer is None:
+                raise GameRuleError("The approved activation can no longer be paid.")
+            hints = {"actions": [result.offer.to_dict()], "abilities": [{"s": source.ref, "a": ability.ability_id}]}
+        return self._issue_shortcut_priority(seat, hints)
+
+    def _issue_shortcut_priority(self, seat, hints):
+        self.increment_optimization(seat, "priority_windows_considered")
+        action_signature = self.meaningful_action_signature(seat, hints)
+        decision = self.issue_priority(seat, hints)
+        self.record_action_opportunity(
+            seat, hints=hints, action_signature=action_signature,
+            outcome="pilot_task_issued", decision_id=decision.decision_id,
+        )
+        return True
+
     def pump(self, *, max_transitions: int = 1000) -> None:
         for _ in range(max_transitions):
             resume_from = getattr(self.state, "priority_concession_resume_from", None)
@@ -691,6 +761,8 @@ class TurnPriorityDecisionOwner:
                     self.state.priority_player = self.host._next_active_after(resume_from)
                     self.state.priority_concession_resume_from = None
                 seat = self.state.priority_player
+                if self._shortcut_priority_window(seat):
+                    continue
                 hints = self.host._priority_action_hints(seat)
                 action_signature = self.meaningful_action_signature(seat, hints)
                 meaningful = self.signature_has_actions(seat, hints)
@@ -743,15 +815,15 @@ class TurnPriorityDecisionOwner:
                     )
                     self.pass_priority(seat, automatic=True)
                     continue
-                row = self.record_action_opportunity(
+                decision = self.issue_priority(seat, hints)
+                self.record_action_opportunity(
                     seat,
                     hints=hints,
                     action_signature=action_signature,
                     outcome="pilot_task_issued",
                     yield_invalidation=invalidation,
+                    decision_id=decision.decision_id,
                 )
-                decision = self.issue_priority(seat, hints)
-                row["decision_id"] = decision.decision_id
                 return
             self.host._enter_step()
         raise StateInvariantError("Automatic transition limit exceeded")

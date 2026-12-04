@@ -10,6 +10,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
+from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
@@ -401,7 +402,18 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("library", game.state.cards[price.object_id].zone)
         self.assertTrue(any(event.code == "card.reveal" and event.details.get("object") == price.ref
                             for event in game.state.events))
+
+        def narrated_public_results(state):
+            page = StateProjector(self.db, state).event_page("spectator", limit=200)["events"]
+            return [row for row in page if row["code"] in {"card.discard", "card.reveal"}]
+
+        reveal, discard = narrated_public_results(game.state)
+        self.assertEqual("Seat A revealed Darksteel Colossus.", reveal["summary"])
+        self.assertEqual("Seat A discarded Darksteel Colossus into their library.", discard["summary"])
+        self.assertEqual("Darksteel Colossus", discard["cards"][0]["n"])
+        self.assertNotIn(price.ref, str(discard))
         game = self.replay(game, load=True)
+        self.assertEqual([reveal, discard], narrated_public_results(game.state))
         self.assertIsNone(self.resolve(game))
         self.assertEqual([38, 38, 38], [game.state.players[seat].life for seat in "BCD"])
         self.replay(game, load=True)

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, ROOT, keep_all, make_session
+from common import DB_PATH, ROOT, make_rules_fixture_session, load_fixture_decks
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.control_history import (
     CONTROL_HISTORY_VERSION,
@@ -20,7 +20,6 @@ from quorune.echo import (
     FixedManaEchoSpec,
     compile_fixed_mana_echo,
 )
-from quorune.deck import DeckLoader
 from quorune.engine import CommanderEngine, TURN_STEPS
 from quorune.model import CardInstance, GameState
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -224,40 +223,14 @@ class EchoRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db = CardDatabase(DB_PATH)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
         cls.db.close()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     def add_echo_permanent(
         self,

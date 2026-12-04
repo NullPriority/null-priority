@@ -15,8 +15,9 @@ _SCHEMA = {"type": "object", "additionalProperties": False, "required": ["action
 
 
 class Transcript:
-    def __init__(self, work, *, fast=True, thread_change=None, text=None, extra_event=None):
+    def __init__(self, work, *, fast=True, thread_change=None, text=None, extra_event=None, thread=_THREAD):
         self.work = work
+        self.thread = thread
         self.fast = fast
         self.thread_change = thread_change or {}
         self.text = text or '{"action_index": 0, "choices_json": "{}"}'
@@ -32,20 +33,20 @@ class Transcript:
                                   {"id": "ultrafast", "name": "Ultrafast"},
                               ] if self.fast else []}], "nextCursor": None}
         if method in {"thread/start", "thread/resume"}:
-            return {"thread": {"id": _THREAD, "ephemeral": False}, "model": "test-model", "modelProvider": "openai",
+            return {"thread": {"id": self.thread, "ephemeral": False}, "model": "test-model", "modelProvider": "openai",
                     "reasoningEffort": params["config"]["model_reasoning_effort"], "serviceTier": params["serviceTier"],
                     "approvalPolicy": "never", "sandbox": {"type": "readOnly", "networkAccess": False},
                     "cwd": str(self.work), **self.thread_change}
         if method == "turn/start":
             if self.extra_event:
                 events.append(self.extra_event)
-            events.append({"method": "item/completed", "params": {"threadId": _THREAD, "turnId": _TURN,
+            events.append({"method": "item/completed", "params": {"threadId": self.thread, "turnId": _TURN,
                            "item": {"type": "agentMessage", "text": self.text, "phase": "final_answer"}}})
             return {"turn": {"id": _TURN, "status": "inProgress"}}
         raise AssertionError(method)
 
     def receive(self):
-        return {"method": "turn/completed", "params": {"threadId": _THREAD,
+        return {"method": "turn/completed", "params": {"threadId": self.thread,
                 "turn": {"id": _TURN, "status": "completed", "error": None}}}
 
 
@@ -54,14 +55,15 @@ class CodexPilotProviderTests(unittest.TestCase):
         base = TemporaryDirectory()
         self.addCleanup(base.cleanup)
         self.work = Path(base.name).resolve()
-        self.provider = owner.CodexPilotProvider(self.work / "codex.exe")
+        self.provider = owner.CodexPilotProvider(self.work / "codex.exe", project_parent=self.work)
 
     def use(self, **kwargs):
-        app = Transcript(self.work, **kwargs)
+        project = self.provider.project_dir
+        app = Transcript(project, **kwargs)
 
         @contextmanager
         def session():
-            yield app, self.work
+            yield app, project, self.work, b"test-account"
 
         self.provider._session = session
         return app
@@ -69,6 +71,13 @@ class CodexPilotProviderTests(unittest.TestCase):
     def choose(self, **kwargs):
         return self.provider.choose(**{"prompt": "fixture", "schema": _SCHEMA, "model": "test-model",
                                        "reasoning_effort": "high", "ultrafast": False, "thread_id": None, **kwargs})
+
+    def test_legacy_constructor_uses_one_stable_project_under_the_operator_home(self):
+        with patch.object(owner.Path, "home", return_value=self.work):
+            first = owner.CodexPilotProvider(self.provider.binary)
+            second = owner.CodexPilotProvider(self.work / "another-release" / "codex.exe")
+        self.assertEqual(self.work / "Null Priority Pilots", first.project_dir)
+        self.assertEqual(first.project_dir, second.project_dir)
 
     def test_native_catalog_exact_tier_and_standard_and_ultrafast_calls(self):
         app = self.use()
@@ -84,12 +93,155 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.choose(ultrafast=True, thread_id=_THREAD, reasoning_effort="low")
         self.assertEqual("thread/resume", app.calls[-2][0])
         self.assertEqual(_THREAD, app.calls[-2][1]["threadId"])
+        self.assertIs(True, app.calls[-2][1]["excludeTurns"])
         self.assertEqual("ultrafast", app.calls[-2][1]["serviceTier"])
         self.assertEqual("ultrafast", app.calls[-1][1]["serviceTier"])
         self.assertEqual("low", app.calls[-1][1]["effort"])
         self.choose(thread_id=_THREAD)
         self.assertEqual("default", app.calls[-2][1]["serviceTier"])
         self.assertEqual("default", app.calls[-1][1]["serviceTier"])
+
+    def test_deck_advice_uses_a_fresh_no_tool_contract_without_changing_pilot_instructions(self):
+        schema = {"type": "object", "additionalProperties": False, "required": ["review"],
+                  "properties": {"review": {"type": "string"}}}
+        app = self.use(text='{"review":"{}"}')
+        self.assertEqual(({"review": "{}"}, _THREAD), self.choose(deck_task=True, schema=schema))
+        _, thread = app.calls[-2]
+        self.assertIn("Commander deck", thread["baseInstructions"])
+        self.assertIn("Use no tools.", thread["baseInstructions"])
+        self.assertEqual("read-only", thread["sandbox"])
+        self.assertEqual(schema, app.calls[-1][1]["outputSchema"])
+        with self.assertRaises(owner.CodexPilotProviderError):
+            self.choose(deck_task=True, schema=schema, thread_id=_THREAD)
+        self.assertNotIn("thread/resume", [method for method, _ in app.calls])
+
+        pilot = self.use()
+        self.choose()
+        self.assertIn("Choose one game action", pilot.calls[-2][1]["baseInstructions"])
+
+    def test_seat_threads_share_one_project_while_provider_scratch_stays_private(self):
+        project = self.work / "Null Priority Pilots"
+        profile_home = self.work / "managed-profile"
+        profile_home.mkdir()
+        self.provider.binary.touch()
+
+        class ManagedTranscript(Transcript):
+            start = Mock()
+            send = Mock()
+            close = Mock()
+
+            def request(self, method, params, *, events=None):
+                if method not in {"initialize", "account/read", "config/read"}:
+                    return super().request(method, params, events=events)
+                self.calls.append((method, params))
+                if method == "initialize":
+                    return {}
+                if method == "account/read":
+                    return {"account": {"type": "chatgpt"}}
+                return {"config": {"model_provider": "openai", "web_search": "disabled", "features": {
+                    name: False for name in (*owner._DISABLED_FEATURES, *owner._TOOL_FEATURES)
+                }}}
+
+        applications = [ManagedTranscript(project, thread=thread) for thread in (_THREAD, _FOREIGN, _THREAD)]
+        with (patch.object(owner.subprocess, "Popen") as launch,
+              patch.object(owner, "_AppServer", side_effect=applications),
+              patch.dict(owner.os.environ, {"CODEX_HOME": str(profile_home), "OPENAI_API_KEY": "synthetic-secret"})):
+            first = self.choose()[1]
+            second = self.choose()[1]
+            self.provider = owner.CodexPilotProvider(self.work / "codex.exe", project_parent=self.work)
+            resumed = self.choose(thread_id=first)[1]
+
+        self.assertEqual((_THREAD, _FOREIGN, _THREAD), (first, second, resumed))
+        self.assertEqual(3, launch.call_count)
+        scratch = [call.kwargs["cwd"] for call in launch.call_args_list]
+        self.assertEqual(3, len(set(scratch)))
+        for path, call in zip(scratch, launch.call_args_list, strict=True):
+            self.assertNotEqual(project, path)
+            self.assertFalse(path.is_relative_to(project))
+            self.assertFalse(path.exists())
+            self.assertEqual(str(profile_home), call.kwargs["env"]["CODEX_HOME"])
+            self.assertNotIn("OPENAI_API_KEY", call.kwargs["env"])
+        for app, method in zip(applications, ("thread/start", "thread/start", "thread/resume"), strict=True):
+            self.assertEqual([str(project), str(project)], [
+                params["cwd"] for name, params in app.calls if name in {"config/read", method}
+            ])
+        self.assertEqual(_THREAD, applications[-1].calls[-2][1]["threadId"])
+        self.assertEqual([], list(project.iterdir()))
+
+    def test_verified_worker_reuses_only_one_conversation_and_retires_idle(self):
+        project = self.provider.project_dir
+        self.provider.binary.touch()
+        app = Transcript(project)
+        app.start = Mock()
+        app.send = Mock()
+        app.close = Mock()
+        app.begin_attempt = Mock(return_value=True)
+        original = app.request
+        account = {"type": "chatgpt", "email": "isolated@example.invalid"}
+
+        def request(method, params, *, events=None):
+            if method not in {"initialize", "account/read", "config/read"}:
+                return original(method, params, events=events)
+            app.calls.append((method, params))
+            if method == "initialize":
+                return {}
+            if method == "account/read":
+                return {"account": account}
+            return {"config": {"model_provider": "openai", "web_search": "disabled", "features": {
+                name: False for name in (*owner._DISABLED_FEATURES, *owner._TOOL_FEATURES)
+            }}}
+
+        app.request = request
+        key = ("game-1", "A", 0)
+        with (patch.object(owner.subprocess, "Popen") as launch,
+              patch.object(owner, "_AppServer", return_value=app),
+              patch.dict(owner.os.environ, {"CODEX_HOME": str(self.work)})):
+            self.choose(conversation=key)
+            first = len(app.calls)
+            app.close.assert_not_called()
+            self.choose(thread_id=_THREAD, conversation=key)
+            self.assertEqual(["account/read", "config/read", "turn/start"], [call[0] for call in app.calls[first:]])
+            launch.assert_called_once()
+            app.begin_attempt.assert_called_once()
+            app.close.assert_not_called()
+
+            with self.assertRaisesRegex(owner.CodexPilotProviderError, "environment changed"):
+                account["email"] = "different@example.invalid"
+                self.choose(thread_id=_THREAD, conversation=key)
+            self.assertEqual(2, sum(call[0] == "turn/start" for call in app.calls))
+            app.close.assert_called_once()
+
+            self.choose(thread_id=_THREAD, conversation=("game-2", "B", 1))
+            self.assertEqual(2, launch.call_count)
+            self.provider.retire_game("game-2")
+            self.assertEqual(2, app.close.call_count)
+        self.provider.close()
+
+    def test_unexpected_idle_turn_event_discards_worker_before_next_prompt(self):
+        self.provider.project_dir.mkdir()
+        app = self.use()
+        app.begin_attempt = Mock(return_value=True)
+        original = app.request
+
+        def request(method, params, *, events=None):
+            if method == "account/read":
+                events.append({"method": "item/started", "params": {
+                    "threadId": _THREAD, "turnId": _TURN, "item": {"type": "commandExecution"},
+                }})
+                return {"account": {"type": "chatgpt"}}
+            if method == "config/read":
+                return {"config": {"model_provider": "openai", "web_search": "disabled", "features": {
+                    name: False for name in (*owner._DISABLED_FEATURES, *owner._TOOL_FEATURES)
+                }}}
+            return original(method, params, events=events)
+
+        app.request = request
+        with patch.dict(owner.os.environ, {"CODEX_HOME": str(self.work)}):
+            self.choose(conversation=("isolated-game", "A", 0))
+            with self.assertRaisesRegex(owner.CodexPilotProviderError, "unexpected event"):
+                self.choose(thread_id=_THREAD, conversation=("isolated-game", "A", 0))
+        self.assertEqual(1, sum(call[0] == "turn/start" for call in app.calls))
+        self.provider.close()
 
     def test_invalid_availability_never_starts_a_turn(self):
         for settings in ({"ultrafast": True}, {"reasoning_effort": "maximum"}, {"model": "other-model"}):
@@ -103,12 +255,68 @@ class CodexPilotProviderTests(unittest.TestCase):
         for change in ({"thread": {"id": _FOREIGN, "ephemeral": False}}, {"model": "different-model"},
                        {"serviceTier": "ultrafast"}, {"reasoningEffort": "low"},
                        {"sandbox": {"type": "readOnly", "networkAccess": True}},
-                       {"instructionSources": ["unexpected"]}):
+                       {"cwd": str(self.work)}, {"instructionSources": ["unexpected"]}):
             with self.subTest(change=change):
                 app = self.use(thread_change=change)
                 with self.assertRaises(owner.CodexPilotProviderError):
                     self.choose(thread_id=_THREAD)
                 self.assertEqual(["model/list", "thread/resume"], [method for method, _ in app.calls])
+
+    def test_only_the_exact_matching_thread_rejection_can_replace_a_saved_chat(self):
+        for request_id, code, message, replace in (
+            (1, -32600, f"no rollout found for thread id {_THREAD}", True),
+            (1, -32600, f"thread not found: {_THREAD}", True),
+            (1, -32600, f"thread not found: {_FOREIGN}", False),
+            (1, -32600, "private provider configuration", False),
+            (1, -32000, f"thread not found: {_THREAD}", False),
+            (2, -32600, f"thread not found: {_THREAD}", False),
+        ):
+            with self.subTest(request_id=request_id, code=code, replace=replace):
+                app = self.use()
+                original = app.request
+                wire = object.__new__(owner._AppServer)
+                wire.request_id = 0
+
+                def request(method, params, *, events=None):
+                    if method == "thread/resume":
+                        return wire.request(method, params, events=events)
+                    return original(method, params, events=events)
+
+                error = {"id": request_id, "error": {"code": code, "message": message}}
+                with (patch.object(wire, "send"), patch.object(wire, "receive", return_value=error),
+                      patch.object(app, "request", side_effect=request),
+                      self.assertRaises(owner.CodexPilotProviderError) as caught):
+                    self.choose(thread_id=_THREAD)
+                self.assertEqual("thread/resume", caught.exception.stage)
+                self.assertEqual("thread_local" if replace else "transport", caught.exception.kind)
+                self.assertIs(replace, caught.exception.renew_thread)
+                self.assertNotIn(message, str(caught.exception))
+                self.assertEqual(["model/list"], [method for method, _ in app.calls])
+
+    def test_only_context_exhaustion_on_the_expected_turn_can_replace_a_chat(self):
+        for code, thread, replace in (
+            ("contextWindowExceeded", _THREAD, True),
+            ("contextWindowExceeded", _FOREIGN, False),
+            ("usageLimitExceeded", _THREAD, False),
+            ("unauthorized", _THREAD, False),
+            ("serverOverloaded", _THREAD, False),
+            ("sessionBudgetExceeded", _THREAD, False),
+        ):
+            with self.subTest(code=code, thread=thread):
+                app = self.use()
+                completion = {
+                    "method": "turn/completed",
+                    "params": {"threadId": thread, "turn": {
+                        "id": _TURN, "status": "failed",
+                        "error": {"codexErrorInfo": code, "message": "private error payload"},
+                    }},
+                }
+                with (patch.object(app, "receive", return_value=completion),
+                      self.assertRaises(owner.CodexPilotProviderError) as caught):
+                    self.choose(thread_id=_THREAD)
+                self.assertEqual("turn/completed", caught.exception.stage)
+                self.assertIs(replace, caught.exception.renew_thread)
+                self.assertNotIn("private error payload", str(caught.exception))
 
     def test_tools_crossed_instances_reroutes_and_structured_extensions_fail_closed(self):
         for event in (
@@ -134,15 +342,42 @@ class CodexPilotProviderTests(unittest.TestCase):
                 with self.assertRaises(owner.CodexPilotProviderError):
                     self.choose()
 
-    def test_closed_schema_and_prompt_bound_are_validated_before_opening_transport(self):
+    def test_closed_schema_and_valid_text_are_required_before_opening_transport(self):
         app = self.use()
         for settings in ({"schema": {**_SCHEMA, "additionalProperties": True}},
                          {"schema": {**_SCHEMA, "required": ["action_index"]}},
-                         {"prompt": "\u2603" * 10_000}, {"thread_id": "not-an-id"}):
+                         {"prompt": " "}, {"prompt": "\ud800"}, {"thread_id": "not-an-id"}):
             with self.subTest(settings=list(settings)):
                 with self.assertRaises(owner.CodexPilotProviderError):
                     self.choose(**settings)
         self.assertEqual([], app.calls)
+
+    def test_large_pilot_rpc_bypasses_only_the_artwork_request_cap(self):
+        from server.codex_artwork_provider import _AppServer
+        from server.openai_artwork_provider import ArtworkGenerationError
+
+        class Delivered:
+            def put(self, packet, *, timeout):
+                self.body, delivered = packet
+                delivered.set_result(None)
+
+        params = {"input": [{"type": "text", "text": "x" * 75_000}]}
+        deadline = owner.monotonic() + 5
+        artwork_app = _AppServer(Mock(), deadline)
+        with self.assertRaisesRegex(ArtworkGenerationError, "supported size"):
+            artwork_app.send("turn/start", params)
+        pilot_app = _AppServer(Mock(), deadline, max_request_bytes=None)
+        pilot_app.outgoing = Delivered()
+        pilot_app.send("turn/start", params, request_id=1)
+        self.assertEqual(params, owner.json.loads(pilot_app.outgoing.body)["params"])
+
+    def test_large_decision_reaches_the_verified_transport(self):
+        app = self.use()
+        # The escaped JSON wire form is over the old 56 KiB guard.
+        prompt = "☺" * 10_000
+        self.choose(prompt=prompt)
+        request = next(args for method, args in app.calls if method == "turn/start")
+        self.assertEqual(prompt, request["input"][0]["text"])
 
     def test_child_arguments_managed_configuration_and_environment(self):
         (self.work / "config.toml").write_text("[mcp_servers.fixture]\ncommand='unused'\n", encoding="utf-8")

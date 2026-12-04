@@ -77,12 +77,21 @@ def _has_qualified_reference(value):
 
 
 def subtype_damage_program_dependencies(program):
-    observed = tuple(effect for effect in nested_effects((program.effects, program.handlers, program.target_schema))
+    from .opponent_damage_source_sacrifice import (
+        COUNTED_DAMAGE_SOURCE_SACRIFICE_CAPABILITY, counted_damage_source_sacrifice_runtime_dependencies,
+    )
+
+    if COUNTED_DAMAGE_SOURCE_SACRIFICE_CAPABILITY in program.capability_dependencies:
+        return counted_damage_source_sacrifice_runtime_dependencies(program)
+    payload = (program.effects, program.handlers, program.target_schema)
+    observed = tuple(effect for effect in nested_effects(payload)
                      if SUBTYPE_FIELD in effect or effect.get("op") == CHOICE_OPERATION)
     if not observed:
-        if _has_qualified_reference((program.effects, program.handlers, program.target_schema)):
-            raise ValueError("This damage dealer reference needs its closed subtype result")
-        return ()
+        if not _has_qualified_reference(payload):
+            return ()
+        if required := counted_damage_source_sacrifice_runtime_dependencies(program):
+            return required
+        raise ValueError("This damage dealer reference requires a closed qualified result")
     if (len(observed) != 1 or observed != tuple(program.effects) or program.handlers
             or program.target_schema is not None or program.cost_schema is not None or program.trigger_limit is not None
             or (program.event, program.active_zone) != ("damage.dealt", "battlefield")):

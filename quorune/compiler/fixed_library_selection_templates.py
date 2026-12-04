@@ -518,6 +518,19 @@ class RevealedLegendaryTreasureTemplate:
                 None, (FIXED_LIBRARY_SELECTION_MECHANIC,))
 
 
+def target_player_private_top_search_template(text):
+    from ..rules.targeted_search_round import (
+        TARGET_PLAYER_MECHANIC, TARGET_PLAYER_TEMPLATE, target_player_search_effect, target_player_search_schema,
+    )
+
+    if " ".join(text.casefold().split()) != (
+        "target player searches their library for a card, then shuffles and puts that card on top."
+    ):
+        return None
+    return (TARGET_PLAYER_TEMPLATE, (target_player_search_effect(),), target_player_search_schema(),
+            (TARGET_PLAYER_MECHANIC, "cr-115-targets"))
+
+
 def fixed_library_selection_effect_template(
     text: str,
 ) -> (FixedLibrarySelectionEffectTemplate | ChosenTypeLibrarySelectionEffectTemplate

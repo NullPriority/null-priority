@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from . import regex_working_set as re
+from .attached_transformation_templates import attached_transformation_modifier as _attached_transformation_modifier
 from typing import Any, Mapping
 
 from ..conditional_recipient_model import (
@@ -301,12 +302,26 @@ def fixed_query_keyword_grant_handler(
     qualified = ability_qualified_query_subject(subject, match["abilities"])
     if qualified is not None:
         parsed, qualified_dependencies, qualified_template = qualified
+    abilities_text = match.group("abilities")
+    quoted_banding = re.fullmatch(r'["“]bands with other legendary creatures[.]?["”]', abilities_text, re.I)
+    if quoted_banding:
+        qualifier = re.fullmatch(r"(white|blue|black|red|green) legendary creatures you control", subject, re.I)
+        if qualifier is None:
+            return None
+        from ..banding_model import LEGENDARY_BANDING_KEYWORD
+
+        symbol = _ATTACHED_COLOR_SYMBOLS[qualifier[1].casefold()]
+        parsed = ("source_controller", ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), supertypes_all=("legendary",), colors_all=(symbol,),
+        ), False)
     if parsed is None:
         return None
     relation, predicate, exclude_source = parsed
-    abilities_text = match.group("abilities")
 
-    granted, ward_capability = _fixed_query_granted_abilities(abilities_text, relation, predicate, exclude_source)
+    if quoted_banding:
+        granted, ward_capability = ((LEGENDARY_BANDING_KEYWORD,), ()), ()
+    else:
+        granted, ward_capability = _fixed_query_granted_abilities(abilities_text, relation, predicate, exclude_source)
     if granted is None or any(
         ability.startswith("Toxic ")
         for ability in granted[0]
@@ -633,7 +648,7 @@ def _attached_definition(
     else:
         while True:
             match = re.match(
-                r"^(white|blue|black|red|green)(?: and )?\s+",
+                r"^(white|blue|black|red|green)(?:\s+and)?\s+",
                 phrase,
                 re.IGNORECASE,
             )
@@ -819,93 +834,6 @@ def _attached_compound_modifier(body: str) -> dict[str, Any] | None:
     return modifier
 
 
-def _attached_transformation_modifier(body: str) -> dict[str, Any] | None:
-    modifier = _attached_modifier()
-    simple_base = re.fullmatch(
-        r"has base power and toughness (?P<power>-?\d+)/(?P<toughness>-?\d+)"
-        r"(?:,? (?:and )?has (?P<abilities>.+?))?"
-        r"(?P<remove_all>,? and loses all other abilities)?",
-        body,
-        re.IGNORECASE,
-    )
-    loses_then_definition = re.fullmatch(
-        r"loses all abilities and is (?P<definition>.+?) with base power and "
-        r"toughness (?P<power>-?\d+)/(?P<toughness>-?\d+)"
-        r"(?P<addition> in addition to its other types)?",
-        body,
-        re.IGNORECASE,
-    )
-    definition_then_loses = re.fullmatch(
-        r"is (?P<definition>.+?) with base power and toughness "
-        r"(?P<power>-?\d+)/(?P<toughness>-?\d+) and loses all abilities",
-        body,
-        re.IGNORECASE,
-    )
-    loses_then_base = re.fullmatch(
-        r"loses all abilities and has base power and toughness "
-        r"(?P<power>-?\d+)/(?P<toughness>-?\d+)",
-        body,
-        re.IGNORECASE,
-    )
-    modifier_then_loses = re.fullmatch(
-        r"gets (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) and loses all "
-        r"abilities",
-        body,
-        re.IGNORECASE,
-    )
-    darksteel = re.fullmatch(
-        r"is (?P<definition>.+?) with base power and toughness "
-        r"(?P<power>-?\d+)/(?P<toughness>-?\d+) and has "
-        r"(?P<abilities>.+?), and it loses all other abilities, card types, "
-        r"and creature types",
-        body,
-        re.IGNORECASE,
-    )
-    spider = re.fullmatch(
-        r"is a (?P<definition>.+?) with base power and toughness "
-        r"(?P<power>-?\d+)/(?P<toughness>-?\d+)\. It has "
-        r"(?P<abilities>.+?) and loses all other abilities",
-        body,
-        re.IGNORECASE,
-    )
-    match = (
-        darksteel
-        or spider
-        or loses_then_definition
-        or definition_then_loses
-        or loses_then_base
-        or modifier_then_loses
-        or simple_base
-    )
-    if match is None:
-        return None
-    values = match.groupdict()
-    if match is modifier_then_loses:
-        modifier["power"] = int(values["power"])
-        modifier["toughness"] = int(values["toughness"])
-    else:
-        modifier["base_power"] = int(values["power"])
-        modifier["base_toughness"] = int(values["toughness"])
-    if match in {
-        darksteel,
-        spider,
-        loses_then_definition,
-        definition_then_loses,
-    }:
-        if not _attached_definition(
-            modifier,
-            values["definition"],
-            addition=bool(values.get("addition")),
-        ):
-            return None
-    if match is not simple_base or values.get("remove_all"):
-        modifier["remove_all_abilities"] = True
-    abilities = values.get("abilities")
-    if abilities and not _grant_attached_abilities(modifier, abilities):
-        return None
-    return modifier
-
-
 def attached_fixed_characteristics_handler(
     oracle_line: str,
     *,
@@ -913,8 +841,8 @@ def attached_fixed_characteristics_handler(
 ) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
     """Lower one closed attached-object characteristic sentence.
 
-    Conditions, open target-relative quantities, names, declaration rules,
-    quoted rules text, and unrepresented mechanics remain residual.
+    Conditions, open target-relative quantities, declaration rules and
+    unrepresented mechanics remain residual.
     """
 
     from .attached_protection_exceptions import attached_protection_exception_handler
@@ -953,7 +881,10 @@ def attached_fixed_characteristics_handler(
     body = match.group("body")
     modifier = (
         _attached_dynamic_modifier(body, source_name=source_name)
-        or _attached_transformation_modifier(body)
+        or _attached_transformation_modifier(
+            body, modifier=_attached_modifier(),
+            apply_definition=_attached_definition, grant_abilities=_grant_attached_abilities,
+        )
         or _attached_compound_modifier(body)
     )
     if modifier is None:
@@ -1037,7 +968,9 @@ def _equipped_creature_type_modifier():
 
 
 def _attached_characteristics_descriptor(subject_types_all, modifier):
-    return (
+    from ..semantic_runtime.attached_continuous import ATTACHED_NAME_SETTING_CAPABILITY, AttachedFixedCharacteristicsHandler
+
+    descriptor = (
         "continuous-attached-fixed-characteristics-v1",
         {
             "handler_id": "continuous.attached.fixed-characteristics.v1",
@@ -1055,6 +988,7 @@ def _attached_characteristics_descriptor(subject_types_all, modifier):
             sorted(
                 {
                     "continuous.attached.fixed_characteristics",
+                    *((ATTACHED_NAME_SETTING_CAPABILITY,) if "set_name" in modifier else ()),
                     *_attached_ability_capabilities(
                         (
                             *modifier["add_abilities"],
@@ -1065,6 +999,14 @@ def _attached_characteristics_descriptor(subject_types_all, modifier):
             )
         ),
     )
+    if "set_name" in modifier:
+        from ..semantic_runtime.context import SemanticNodeError
+
+        try:
+            AttachedFixedCharacteristicsHandler().validate(descriptor[1])
+        except SemanticNodeError:
+            return None
+    return descriptor
 
 
 def _attached_quoted_ability_shell(

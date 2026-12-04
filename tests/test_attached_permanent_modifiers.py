@@ -127,3 +127,119 @@ class AttachedPermanentModifierRuntimeTests(unittest.TestCase):
         for viewer in 'ABD':
             self.assertNotIn(private.ref, json.dumps(session.packet('pilot:' + viewer, full=True)))
         self.replay(session, load=True)
+
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class ControlledCreatureAurasNativeTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Sage's Reverie"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "controlled-creature-auras.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([fixtures / name for name in (
+            "bound-effect-program-cards.json", "sages-reverie-cards.json",
+            "fixed-three-controlled-permanent-spell-copies-cards.json",
+            "granted-static-characteristic-cards.json", "event-player-sacrifice-cards.json",
+            "self-cast-restriction-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Controlled creature Auras", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def scene(self, seed):
+        from quorune.attachments import attach_objects
+
+        game = self.session(seed)
+        source = self.add(game.engine, self.source_name, zone="hand", ref="actual-reverie")
+        subject = self.add(game.engine, "Generic Bound Body", seat="C", ref="opponent-enchanted-creature")
+        other = self.add(game.engine, "Generic Bound Body", seat="D", ref="other-opponent-creature")
+        land = self.add(game.engine, "Generic Bound Plains", ref="enchanted-land")
+        own = self.add(game.engine, "Pacifism", ref="controlled-aura")
+        foreign = self.add(game.engine, "Pacifism", seat="B", ref="opponent-aura")
+        rune = self.add(game.engine, "Rune of Sustenance", ref="rune-enchants-any-permanent")
+        removal = self.add(game.engine, "Disenchant", seat="B", zone="hand", ref="native-aura-removal")
+        animation = self.add(game.engine, "Animate Land", zone="hand", ref="native-land-animation")
+        attach_objects(game.state.cards, own, other, source_timestamp=game.engine._next_zone_timestamp())
+        attach_objects(game.state.cards, foreign, subject, source_timestamp=game.engine._next_zone_timestamp())
+        attach_objects(game.state.cards, rune, land, source_timestamp=game.engine._next_zone_timestamp())
+        self.prepare(game, mana={"W": 1, "C": 3, "G": 4})
+        game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
+        for actual in (source, removal, animation):
+            self.assert_closed(game, actual)
+        base_power = game.engine._numeric_stat(subject.object_id, "power")
+        base_toughness = game.engine._numeric_stat(subject.object_id, "toughness")
+        self.checkpoint(game)
+        self.cast(game, "A", source, [subject.ref])
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertTrue(game.state.stack)
+        return game, source, subject, land, own, removal, animation, (base_power, base_toughness)
+
+    def assert_modifier(self, game, card, base, boost):
+        self.assertEqual(tuple(value + boost for value in base), tuple(
+            game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness")
+        ))
+
+    def resolve_private_draw(self, game, count):
+        before = set(game.state.players["A"].zones["hand"])
+        self.resolve_top(game)
+        drawn = set(game.state.players["A"].zones["hand"]) - before
+        self.assertEqual(count, len(drawn))
+        for card_id in drawn:
+            card = game.state.cards[card_id]
+            for viewer in "BCD":
+                view = json.dumps(game.packet("pilot:" + viewer, full=True))
+                self.assertNotIn(card.logical_object_id, view)
+
+    def test_actual_reverie_counts_current_controls_and_animated_creature_attachments(self):
+        game, source, subject, land, own, removal, animation, base = self.scene(734210)
+        self.assert_modifier(game, subject, base, 2)
+        game = self.replay(game, load=True)
+        self.cast(game, "B", removal, [own.ref])
+        self.resolve_top(game)
+        self.assert_modifier(game, subject, base, 1)
+        self.resolve_private_draw(game, 1)
+        self.cast(game, "A", animation, [land.ref])
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assert_modifier(game, subject, base, 2)
+        self.replay(game, load=True)
+
+    def test_actual_reverie_trigger_still_counts_current_controlled_auras_after_source_leaves(self):
+        game, source, subject, _land, _own, removal, _animation, base = self.scene(734211)
+        self.cast(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assert_modifier(game, subject, base, 0)
+        game = self.replay(game, load=True)
+        self.resolve_private_draw(game, 1)
+        self.replay(game, load=True)
+
+    def test_both_reverie_amounts_require_the_same_closed_current_aura_quantity(self):
+        from unittest.mock import patch
+        from quorune.characteristic_fragments import (
+            CONTROLLED_CREATURE_AURAS_CAPABILITY, CharacteristicQuantitySpec,
+        )
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        result = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", result.status, result.material_residuals)
+        quantity_users = [node for node in result.faces[0].nodes
+                          if CONTROLLED_CREATURE_AURAS_CAPABILITY in node.capability_dependencies]
+        self.assertEqual({"triggered_ability", "static_ability"}, {node.kind for node in quantity_users})
+        static = next(node for node in quantity_users if node.kind == "static_ability")
+        declaration = static.handlers[0]["modifier"]["quantity"]
+        for key, change in (("schema_version", 1), ("exclude_source", True),
+                            ("query", {"zones": ["graveyard"]})):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                CharacteristicQuantitySpec.from_dict({**declaration, key: change})
+        with patch("quorune.compiler.query_characteristic_templates.collection_quantity", return_value=None):
+            missing = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual(2, len(missing.material_residuals))

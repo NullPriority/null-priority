@@ -52,6 +52,36 @@ SUBTYPE_GRAVEYARD_SEARCH_CAPABILITY = "library.search.optional_subtype_to_gravey
 ANY_NUMBER_CREATURE_SUBTYPE_BATTLEFIELD_VERSION = 14
 ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION = 60
 ANY_NUMBER_TAPPED_LAND_TYPE_VERSION = 86
+REPEAT_PLAINS_SEARCH_VERSION = 89
+REPEAT_PLAINS_SEARCH_CAPABILITY = "library.search.optional_repeat_plains_then_shuffle"
+REPEAT_PLAINS_SEARCH_SLOT = "repeated_plains_search_slot"
+
+
+def repeat_plains_search_leaf(slot):
+    if type(slot) is not int or slot not in (1, 2):
+        raise ValueError("Only the original and repeated Plains search slots are represented")
+    spec = FixedCountedLibrarySearchTemplate(1, False,
+        FrozenMap({"types": ["land"], "subtypes_any": ["plains"]}), "battlefield", False, enters_tapped=True)
+    return {**spec.effect(), "schema_version": REPEAT_PLAINS_SEARCH_VERSION,
+            REPEAT_PLAINS_SEARCH_SLOT: slot, "shuffle_after": False}
+
+
+def is_repeat_plains_search(effect):
+    return effect.get("op") == "search" and (
+        effect.get("schema_version") == REPEAT_PLAINS_SEARCH_VERSION or REPEAT_PLAINS_SEARCH_SLOT in effect
+    )
+
+
+def validate_repeat_plains_search_leaf(effect):
+    slot = effect.get(REPEAT_PLAINS_SEARCH_SLOT)
+    count = effect.get("count")
+    if (type(effect.get("schema_version")) is not int or not isinstance(count, Mapping)
+            or type(count.get("minimum")) is not int or type(count.get("maximum")) is not int
+            or effect.get("shuffle_after") is not False or effect.get("shuffle_before_placement") is not False
+            or effect.get("reveal") is not False or effect.get("enters_tapped_override") is not True
+            or FrozenMap(effect) != FrozenMap(repeat_plains_search_leaf(slot))):
+        raise ValueError("A repeated Plains search requires the closed slot, tapped entry and deferred shuffle")
+    return slot
 ANY_NUMBER_TAPPED_LAND_TYPE_CAPABILITY = "library.search.any_number_land_type_tapped"
 ANY_NUMBER_SUBTYPE_BATTLEFIELD_CAPABILITY = "library.search.any_number_subtype_battlefield"
 ANY_NUMBER_CREATURE_BATTLEFIELD_VERSION = 76
@@ -488,10 +518,20 @@ SEARCH_NONCREATURE_SUBTYPES = frozenset(
 SEARCH_SUBTYPES = CREATURE_SUBTYPES | SEARCH_LAND_SUBTYPES | SEARCH_NONCREATURE_SUBTYPES
 
 
+NONCREATURE_ARTIFACT_SEARCH_QUERY = ObjectQuerySpec(types_all=("artifact",), excluded_types=("creature",))
+NONCREATURE_ARTIFACT_SEARCH_SELECTOR = FrozenMap({"types": ["artifact"], "excluded_types": ["creature"]})
+
+
+def is_noncreature_artifact_search_selector(selector):
+    return isinstance(selector, Mapping) and FrozenMap(selector) == NONCREATURE_ARTIFACT_SEARCH_SELECTOR
+
+
 def search_query_is_representable(query: ObjectQuerySpec) -> bool:
     """Keep the existing selector codec lossless within its closed vocabulary."""
     if not isinstance(query, ObjectQuerySpec):
         return False
+    if query == NONCREATURE_ARTIFACT_SEARCH_QUERY:
+        return True
     if (
         set((*query.types_all, *query.types_any)) - _CARD_TYPES
         or set(query.subtypes_any) - SEARCH_SUBTYPES
@@ -512,6 +552,7 @@ def search_selector(query: ObjectQuerySpec) -> dict[str, list[str]]:
     fields = {
         "types": query.types_all,
         "types_any": query.types_any,
+        "excluded_types": query.excluded_types,
         "subtypes_any": query.subtypes_any,
         "supertypes": query.supertypes_all,
         "colors_any": query.colors_any,
@@ -925,7 +966,7 @@ def is_counted_library_search(effect: Mapping[str, Any]) -> bool:
         2, 3, 5, *CONDITIONAL_SEARCH_VERSIONS, QUERY_BOUND_SEARCH_VERSION, TARGET_NAME_LIBRARY_SEARCH_VERSION,
         LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION, RECRUITING_LIBRARY_SEARCH_VERSION,
         *ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION,
-        EXILED_TARGET_SEARCH_VERSION, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
+        EXILED_TARGET_SEARCH_VERSION, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION, REPEAT_PLAINS_SEARCH_VERSION,
         FIXED_CREATURE_GROUP_BATTLEFIELD_SEARCH_VERSION, COMMITTED_ATTACKING_EXILE_SEARCH_VERSION,
         COMMITTED_LAND_SEARCH_VERSION, TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION, SUBTYPE_GRAVEYARD_SEARCH_VERSION,
         CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION, COLORLESS_NONLAND_EXILE_SEARCH_VERSION,
@@ -943,6 +984,9 @@ def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, .
     """Validate disjunctions and persisted X bounds before search opens."""
     if effect.get("op") != "search":
         return ()
+    if is_repeat_plains_search(effect):
+        validate_repeat_plains_search_leaf(effect)
+        return FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, REPEAT_PLAINS_SEARCH_CAPABILITY
     if is_colorless_nonland_exile_search(effect):
         validate_colorless_nonland_exile_search(effect)
         return (

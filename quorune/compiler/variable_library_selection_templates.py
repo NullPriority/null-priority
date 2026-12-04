@@ -25,6 +25,25 @@ _DEVOTION_LIBRARY_WIN = (
 )
 
 
+def combat_damage_creature_land_selection_template(binding, body):
+    from ..rules.event_player_targets import is_source_combat_damage_player_binding
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
+    from ..variable_library_selection_model import combat_damage_creature_land_selection_effect
+
+    if (binding.active_zone != "battlefield"
+            or not is_source_combat_damage_player_binding(binding.event.value, binding.event_condition)
+            or " ".join(body.casefold().split()) != (
+                "reveal that many cards from the top of your library. "
+                "you may put a creature card and/or a land card from among them onto the battlefield. "
+                "put the rest on the bottom in a random order."
+            )):
+        return None
+    return (
+        "combat-damage-revealed-creature-land-v1", (combat_damage_creature_land_selection_effect(),),
+        None, (VARIABLE_LIBRARY_SELECTION_MECHANIC, SCALAR_AMOUNT_MECHANIC),
+    )
+
+
 def devotion_library_win_template(body):
     """Recognize the complete effect for the unqualified source-entry owner."""
     if " ".join(body.split()).casefold() != _DEVOTION_LIBRARY_WIN:

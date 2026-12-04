@@ -123,6 +123,7 @@ _OPERATION_LAYERS = {
     "face_down": Layer.COPY,
     "set_controller": Layer.CONTROL,
     "replace_text": Layer.TEXT,
+    "set_name": Layer.TEXT,
     "insert_name_sticker": Layer.TEXT,
     "set_types": Layer.TYPE,
     "set_basic_land_types": Layer.TYPE,
@@ -280,6 +281,10 @@ def _validate_copy_values(value: Any) -> None:
 
 
 def _validate_text_operation(op, value, field):
+    if op == "set_name":
+        if type(value) is not str or not value or value != value.strip() or not value.isprintable():
+            raise ContinuousEffectError("Name setting requires one nonempty literal name")
+        return
     if op == "insert_name_sticker":
         if (field is not None or not isinstance(value, Mapping) or set(value) != {"text", "position"}
                 or type(value["text"]) is not str or not value["text"].strip()
@@ -355,7 +360,7 @@ def _validate_operation_value(op: str, value: Any, field: str | None) -> None:
     elif op == "set_controller":
         if type(value) is not str or not value:
             raise ContinuousEffectError("set_controller requires a nonempty string")
-    elif op in {"insert_name_sticker", "replace_text"}:
+    elif op in {"insert_name_sticker", "replace_text", "set_name"}:
         _validate_text_operation(op, value, field)
     elif op == 'set_basic_land_types':
         from .basic_land_types import BASIC_LAND_MANA

@@ -1,0 +1,619 @@
+from __future__ import annotations
+
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import socket
+import struct
+from tempfile import TemporaryDirectory
+from threading import Event
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, Mock, patch
+import zlib
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
+from quorune.deck import DeckEntry
+from scripts.build_test_database import build_fixture_database
+from server.deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkStore
+from server.deck_artwork_batch import BatchFace, DeckArtworkBatches, suggested_commander_title
+from server.deck_artwork_routes import register_deck_artwork_routes
+from server.openai_artwork_provider import _https_image_transport
+from server.store import ServerStore
+
+
+_FIXTURE = Path(__file__).parent / "fixtures" / "hand-library-redraw-cards.json"
+
+
+def _png(color: bytes) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\x00" + color)) + chunk(b"IEND", b""))
+
+
+_GENERATED = _png(b"\x00\x00\xff")
+_RETAINED = _png(b"\x00\xff\x00")
+
+
+class _CooperativeImages:
+    def __init__(self):
+        self.prompts: list[tuple[str, str]] = []
+        self.inflight = Event()
+        self.signal_observed = Event()
+        self.allow_settle = Event()
+
+    def generate(self, *, theme, subject):
+        raise AssertionError("The application must use the provider's explicit cancellation hook")
+
+    def generate_cancelable(self, *, theme, subject, cancel):
+        self.prompts.append((theme, subject))
+        if len(self.prompts) == 3:
+            self.inflight.set()
+            if not cancel.wait(10):
+                raise AssertionError("The running face should receive its own cancellation")
+            self.signal_observed.set()
+            if not self.allow_settle.wait(10):
+                raise AssertionError("The test did not release the cancelled request")
+            raise TimeoutError("The local artwork request was cancelled")
+        return _GENERATED
+
+
+class DeckArtworkCancellationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+
+    def test_owner_cancels_active_face_and_resumes_with_sample_and_completed_images(self):
+        provider = _CooperativeImages()
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Artwork owner")
+        _, outsider_token = store.create_guest("Other viewer")
+        auth = {"Authorization": f"Bearer {token}"}
+        outsider = {"Authorization": f"Bearer {outsider_token}"}
+        commander = "Arjun, the Shifting Flame"
+        deck = DeckDefinition("Private title", [
+            DeckEntry(commander, 1, "commander"),
+            DeckEntry("Forest", 6),
+            DeckEntry("Valakut Awakening // Valakut Stoneforge"),
+        ], [commander])
+        saved = store.save_library_deck(
+            owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None,
+        )
+        deck_key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        art_path = self.root / "art.sqlite3"
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            register_deck_artwork_routes(app, art_path, provider=provider, batch_request_limit=4)
+        client = self.enterContext(TestClient(app))
+        path = f"/api/v1/me/decks/{saved['id']}/artwork"
+
+        def post(suffix, **fields):
+            return client.post(path + suffix, headers=auth, json={"deck_revision": deck_key.digest, **fields})
+
+        def workspace():
+            return client.get(path + "/batch", headers=auth).json()
+
+        def read():
+            return workspace()["batch"]
+
+        response = client.put(path + "/theme", headers=auth, json={
+            "deck_revision": deck_key.digest, "theme": "Brass observatories",
+        })
+        self.assertEqual(200, response.status_code, response.text)
+        forest = catalog.lookup("Forest", fuzzy=False).oracle_id
+        retained = post("/candidates/import", oracle=forest, face=0, png=base64.b64encode(_RETAINED).decode())
+        self.assertEqual(201, retained.status_code, retained.text)
+        retained_id = retained.json()["candidate"]
+        proof = {"deck_revision": deck_key.digest, "approved": True}
+        self.assertEqual(200, client.put(path + f"/candidates/{retained_id}/review", headers=auth, json=proof).status_code)
+        revision = post("/revisions", name="Existing art", candidates=[retained_id]).json()["revision"]
+        self.assertEqual(200, client.put(path + "/selection", headers=auth,
+                                         json={"deck_revision": deck_key.digest, "revision": revision}).status_code)
+        self.assertEqual(workspace()["estimate"], {
+            "sample_requests": 1, "bulk_requests": 2, "reused_faces": 1, "exhausted_faces": 0,
+            "request_limit": 4, "requests_used": 0, "requests_remaining": 4,
+        })
+
+        self.assertEqual(202, post("/batch/sample").status_code)
+        sample = read()["commander"]["candidate"]
+        batch_id = read()["id"]
+        self.assertEqual(200, client.put(path + f"/candidates/{sample}/review", headers=auth, json=proof).status_code)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            running = executor.submit(post, "/batch/run", batch=batch_id)
+            try:
+                self.assertTrue(provider.inflight.wait(10))
+                payload = {"deck_revision": deck_key.digest, "batch": batch_id}
+                self.assertEqual(404, client.post(path + "/batch/cancel", headers=outsider, json=payload).status_code)
+                wrong = {"deck_revision": "0" * 64, "batch": batch_id}
+                self.assertEqual(409, client.post(path + "/batch/cancel", headers=auth, json=wrong).status_code)
+                self.assertFalse(read()["cancelled"])
+                cancelled = post("/batch/cancel", batch=batch_id)
+                self.assertEqual(200, cancelled.status_code, cancelled.text)
+                self.assertTrue(cancelled.json()["batch"]["cancelled"])
+                self.assertTrue(cancelled.json()["batch"]["active"])
+                self.assertTrue(provider.signal_observed.wait(10))
+                self.assertEqual(200, post("/batch/cancel", batch=batch_id).status_code)
+                self.assertEqual(409, post("/batch/run", batch=batch_id).status_code)
+            finally:
+                provider.allow_settle.set()
+            self.assertEqual(202, running.result(timeout=12).status_code)
+
+        cancelled = read()
+        self.assertTrue(cancelled["cancelled"])
+        self.assertFalse(cancelled["active"])
+        self.assertEqual({"ready": 2, "skipped": 1, "waiting": 1, "running": 0, "failed": 0}, cancelled["counts"])
+        self.assertEqual(cancelled, DeckArtworkBatches(ArtworkStore(art_path)).read(deck_key))
+        self.assertEqual(sample, cancelled["commander"]["candidate"])
+        self.assertEqual(revision, client.get(path, headers=auth).json()["selected_revision"])
+        self.assertEqual(3, len(provider.prompts))
+        self.assertEqual(workspace()["estimate"], {
+            "sample_requests": 0, "bulk_requests": 1, "reused_faces": 1, "exhausted_faces": 0,
+            "request_limit": 4, "requests_used": 3, "requests_remaining": 1,
+        })
+
+        self.assertEqual(202, post("/batch/run", batch=batch_id).status_code)
+        finished = read()
+        self.assertFalse(finished["cancelled"])
+        self.assertEqual(sample, finished["commander"]["candidate"])
+        self.assertEqual({"ready": 3, "skipped": 1, "waiting": 0, "running": 0, "failed": 0}, finished["counts"])
+        self.assertEqual(4, len(provider.prompts))
+        self.assertEqual(workspace()["estimate"]["requests_remaining"], 0)
+        self.assertEqual(provider.prompts[2], provider.prompts[3])
+        self.assertEqual({"Brass observatories"}, {theme for theme, _ in provider.prompts})
+        self.assertNotIn("approved commander brief", provider.prompts[0][1])
+        self.assertIn("Valakut Awakening", provider.prompts[1][1])
+        self.assertIn("dramatic moment", provider.prompts[1][1])
+        self.assertIn("Valakut Stoneforge", provider.prompts[2][1])
+        self.assertIn("environmental scene", provider.prompts[2][1])
+        for _, subject in provider.prompts[1:]:
+            self.assertIn("approved commander brief", subject)
+            self.assertIn("An iconic portrait", subject)
+            self.assertNotIn(commander, subject)
+            self.assertLessEqual(len(subject), 400)
+
+        applied = post("/batch/apply", batch=batch_id, name="The observatory")
+        self.assertEqual(200, applied.status_code, applied.text)
+        selected = applied.json()["revision"]
+        old_image = client.get(path + f"/revisions/{revision}/faces/{forest}/0/image", headers=auth)
+        new_image = client.get(path + f"/revisions/{selected}/faces/{forest}/0/image", headers=auth)
+        self.assertEqual(200, new_image.status_code, new_image.text)
+        self.assertEqual(old_image.json(), new_image.json())
+
+    def test_cancel_before_dispatch_and_at_the_boundary_for_a_noninterruptible_provider(self):
+        store = ArtworkStore(self.root / "leases.sqlite3")
+        batches = DeckArtworkBatches(store)
+        deck = ArtworkDeck("owner", "deck", "digest")
+        plan = [BatchFace(str(i), 0, f"Face {i}", f"digest-{i}", f"Subject {i}") for i in range(3)]
+        store.theme(deck, "Theme")
+        generate = Mock(return_value=_GENERATED)
+        sample_lease = batches.sample(deck, plan, "codex")
+        batch_id = batches.read(deck)["id"]
+        reopened = DeckArtworkBatches(store)
+        reopened.cancel(deck, batch_id)
+        batches.work(deck, sample_lease, generate)
+        generate.assert_not_called()
+        self.assertTrue(reopened.read(deck)["cancelled"])
+        self.assertEqual(reopened.workspace(deck, plan, "codex")["estimate"]["requests_used"], 0)
+
+        batches.work(deck, batches.sample(deck, plan, "codex"), generate)
+        sample = batches.read(deck)["commander"]["candidate"]
+        store.review(deck, sample, True, plain_face_digest=plan[0].digest)
+
+        def finish_current(*, theme, subject):
+            self.assertEqual(("Theme", "Subject 1"), (theme, subject))
+            reopened.cancel(deck, batch_id)
+            return _GENERATED
+
+        batches.work(deck, batches.resume(deck, plan, "codex", batch_id), finish_current)
+        cancelled = reopened.read(deck)
+        self.assertTrue(cancelled["cancelled"])
+        self.assertEqual({"ready": 2, "skipped": 0, "waiting": 1, "running": 0, "failed": 0}, cancelled["counts"])
+        generate.reset_mock()
+        batches.work(deck, batches.resume(deck, plan, "codex", batch_id), generate)
+        generate.assert_called_once_with(theme="Theme", subject="Subject 2")
+        self.assertEqual(sample, reopened.read(deck)["commander"]["candidate"])
+
+    def test_request_limit_is_checked_at_start_and_when_an_approved_face_changes_before_dispatch(self):
+        store = ArtworkStore(self.root / "allowance.sqlite3")
+        batches = DeckArtworkBatches(store, request_limit=2)
+        deck = ArtworkDeck("owner", "deck", "digest")
+        plan = [BatchFace(str(i), 0, f"Face {i}", f"digest-{i}", f"Subject {i}") for i in range(3)]
+        store.theme(deck, "Theme")
+        generate = Mock(return_value=_GENERATED)
+        batches.work(deck, batches.sample(deck, plan, "openai"), generate)
+        batch = batches.read(deck)
+        store.review(deck, batch["commander"]["candidate"], True, plain_face_digest=plan[0].digest)
+        batch_id = batch["id"]
+
+        with self.assertRaisesRegex(ArtworkConflict, "needs 2 requests and has 1 remaining"):
+            batches.resume(deck, plan, "openai", batch_id)
+        self.assertEqual(generate.call_count, 1)
+        self.assertFalse(batches.read(deck)["started"])
+
+        retained = store.add_upload(deck, plan[2].oracle, 0, _RETAINED)
+        store.review(deck, retained, True, plain_face_digest=plan[2].digest)
+        lease = batches.resume(deck, plan, "openai", batch_id)
+        store.review(deck, retained, False)
+        batches.work(deck, lease, generate)
+        generate.assert_called_with(theme="Theme", subject="Subject 1")
+        self.assertEqual(generate.call_count, 2)
+
+        reopened = DeckArtworkBatches(ArtworkStore(store.path), request_limit=2)
+        self.assertEqual(reopened.workspace(deck, plan, "openai")["estimate"], {
+            "sample_requests": 0, "bulk_requests": 1, "reused_faces": 0, "exhausted_faces": 0,
+            "request_limit": 2, "requests_used": 2, "requests_remaining": 0,
+        })
+        with self.assertRaisesRegex(ArtworkConflict, "needs 1 requests and has 0 remaining"):
+            reopened.resume(deck, plan, "openai", batch_id)
+        self.assertEqual(generate.call_count, 2)
+
+    def test_regenerated_commander_uses_reviewed_title_and_retains_earlier_artwork(self):
+        self.assertEqual(suggested_commander_title(
+            "Adventure Time with Princess Bubblegum and Marceline as Zimone and Dina", "Zimone and Dina",
+        ), "Princess Bubblegum and Marceline")
+        self.assertEqual(suggested_commander_title(
+            "Cast Princess Bubblegum and Marceline as Zimone and Dina. Keep both faces visible.", "Zimone and Dina",
+        ), "Princess Bubblegum and Marceline")
+        self.assertIsNone(suggested_commander_title("Colorful woodlands and candy laboratories", "Zimone and Dina"))
+        generate = Mock(side_effect=[_GENERATED, _RETAINED, _GENERATED])
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Theme revision owner")
+        auth = {"Authorization": f"Bearer {token}"}
+        canonical = "Arjun, the Shifting Flame"
+        deck = DeckDefinition("Theme revision", [DeckEntry(canonical, 1, "commander"), DeckEntry("Forest", 99)], [canonical])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            register_deck_artwork_routes(app, self.root / "deck-artwork.sqlite3", provider=SimpleNamespace(generate=generate))
+        client = self.enterContext(TestClient(app))
+        path = f"/api/v1/me/decks/{saved['id']}/artwork"
+
+        def write(method, suffix, status=200, **body):
+            response = client.request(method, path + suffix, headers=auth, json={"deck_revision": key.digest, **body})
+            self.assertEqual(response.status_code, status, response.text)
+            return response.json()
+
+        def workspace():
+            return client.get(path + "/batch", headers=auth).json()
+
+        def image(candidate):
+            response = client.get(path + f"/candidates/{candidate}/image", headers=auth)
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()
+
+        def approve(candidate, media):
+            write("PUT", f"/candidates/{candidate}/review", approved=True, display_name=media["card"]["display_name"],
+                  image_sha256=media["image_sha256"], legibility_confirmed=True)
+
+        limit = " ".join(["woodland"] * 200)
+        write("PUT", "/theme", theme=limit, reference="Original woodland setting")
+        self.assertEqual(client.get(path, headers=auth).json()["theme"], limit)
+        write("PUT", "/theme", 422, theme=limit + " palette")
+        write("PUT", "/theme", 422, theme=limit, reference="x" * 121)
+        initial_theme = f"Cast Two Woodland Pilots as {canonical}. Keep both faces visible."
+        write("PUT", "/theme", theme=initial_theme)
+        self.assertEqual(client.get(path, headers=auth).json()["reference"], "Original woodland setting")
+        write("POST", "/batch/sample", 202)
+        self.assertEqual(generate.call_args.kwargs["reference"], "Original woodland setting")
+        first_batch = workspace()["batch"]
+        first_candidate = first_batch["commander"]["candidate"]
+        first = image(first_candidate)
+        self.assertEqual(first["card"]["name"], canonical)
+        self.assertEqual(first["card"]["display_name"], "Two Woodland Pilots")
+        self.assertNotIn("artwork_kind", first["card"])
+        write("PUT", f"/candidates/{first_candidate}/review", 409, approved=True)
+        approve(first_candidate, first)
+        original = write("POST", "/revisions", 201, name="Earlier artwork", candidates=[first_candidate])["revision"]
+        write("PUT", "/selection", revision=original)
+
+        renamed = write("PUT", "/batch/sample/title", batch=first_batch["id"], sample=first_candidate,
+                        display_name="Two Forest Inventors")["candidate"]
+        self.assertNotEqual(renamed, first_candidate)
+        edited = image(renamed)
+        self.assertEqual(edited["card"]["display_name"], "Two Forest Inventors")
+        self.assertEqual(edited["image_sha256"], first["image_sha256"])
+        self.assertEqual(edited["png"], first["png"])
+        self.assertEqual(image(first_candidate), first)
+        self.assertEqual(generate.call_count, 1)
+        self.assertEqual(workspace()["estimate"]["requests_used"], 1)
+        self.assertFalse(workspace()["batch"]["commander"]["approved"])
+
+        revised_theme = ("Green laboratory with embroidered jackets\n"
+                         "Frame template: enamel #18111F #D8D9EB #E868AB #F0E2F6\nRules treatment: glass")
+        write("POST", "/batch/sample", 409, previous_sample=first_candidate, theme=revised_theme)
+        write("POST", "/batch/sample", 202, previous_sample=renamed, theme=revised_theme, reference="Indigo laboratory",
+              display_name="Forest Laboratory Partners")
+        regenerated = workspace()["batch"]
+        new_sample = regenerated["commander"]["candidate"]
+        new_image = image(new_sample)
+        self.assertEqual(new_image["card"]["display_name"], "Forest Laboratory Partners")
+        self.assertNotEqual(new_image["image_sha256"], first["image_sha256"])
+        self.assertEqual(new_image["card"]["oracle_text"], first["card"]["oracle_text"])
+        self.assertEqual(new_image["card"]["mana_cost"], first["card"]["mana_cost"])
+        self.assertEqual(new_image["card"]["type_line"], first["card"]["type_line"])
+        self.assertEqual(generate.call_args.kwargs["theme"], revised_theme)
+        self.assertEqual(generate.call_args.kwargs["reference"], "Indigo laboratory")
+        self.assertEqual(client.get(path, headers=auth).json()["selected_revision"], original)
+        approve(new_sample, new_image)
+        write("POST", "/batch/run", 202, batch=regenerated["id"])
+        applied = write("POST", "/batch/apply", batch=regenerated["id"], name="Revised artwork")["revision"]
+        oracle = regenerated["commander"]["oracle"]
+        current = client.get(path + f"/revisions/{applied}/faces/{oracle}/0/image", headers=auth).json()
+        previous = client.get(path + f"/revisions/{original}/faces/{oracle}/0/image", headers=auth).json()
+        self.assertEqual(current.pop("frame"), {
+            "version": 1, "template": "enamel", "edge": "#18111F", "metal": "#D8D9EB",
+            "inlay": "#E868AB", "paper": "#F0E2F6", "rules": "glass",
+        })
+        self.assertEqual(current, new_image)
+        self.assertEqual(previous, first)
+        self.assertEqual(generate.call_count, 3)
+
+    def test_approved_frame_is_immutable_and_part_of_the_match_cache_key(self):
+        from quorune.match_artwork_subject import MatchArtworkSubject
+        from server.match_artwork import MatchArtworkStore
+
+        store = MatchArtworkStore(self.root / "art.sqlite3")
+        deck = ArtworkDeck("owner", "deck", "1" * 64)
+        oracle = "0b92ff5b-94cf-44e1-9528-f8119ac8cf48"
+        front = store.add_upload(deck, oracle, 0, _RETAINED)
+        back = store.add_upload(deck, oracle, 1, _GENERATED)
+        store.review(deck, front, True)
+        store.review(deck, back, True)
+        legacy = store.create_revision(deck, "Existing unframed artwork", [front])
+        self.assertIsNone(store.image(deck, legacy, face=(oracle, 0)).frame)
+
+        template = "Frame template: enamel #18111F #D8D9EB #E868AB #F0E2F6"
+        store.theme(deck, template + "\nRules treatment: over-art")
+        approved = store.create_revision(deck, "Continuous illustration", [front, back])
+        store.select("match", "A", deck, approved)
+        face = MatchArtworkSubject("A", oracle, 0)
+        first = store.public_image("match", face)
+        self.assertEqual("over-art", first.frame.rules)
+        self.assertEqual("#D8D9EB", first.frame.metal)
+        self.assertEqual(_RETAINED, first.png)
+        self.assertEqual(_GENERATED, store.public_image("match", MatchArtworkSubject("A", oracle, 1)).png)
+        self.assertIsNone(store.public_image("match", MatchArtworkSubject("B", oracle, 0)))
+        self.assertIsNone(store.public_image("match", face, first.cache_key).png)
+
+        store.theme(deck, template + "\nRules treatment: glass")
+        self.assertEqual(first.frame, store.image(deck, approved, face=(oracle, 0)).frame)
+        self.assertEqual(first.frame, store.public_image("match", face).frame)
+        revised = store.create_revision(deck, "Frosted glass", [front, back])
+        store.select("match", "A", deck, revised)
+        updated = store.public_image("match", face, first.cache_key)
+        self.assertNotEqual(first.cache_key, updated.cache_key)
+        self.assertEqual(first.png, updated.png)
+        self.assertEqual("glass", updated.frame.rules)
+        self.assertIsNone(store.public_image("match", face, updated.cache_key).png)
+
+        store.select_revision(deck, approved)
+        digest = "4" * 64
+        edit, attempt, *_ = store.begin_generation(deck, oracle, 0, "Refine the lighting", feedback_face_digest=digest)
+        store.finish_generation(deck, edit, attempt, _GENERATED)
+        store.review(deck, edit, True, plain_face_digest=digest)
+        replacement = store.replace_selected_illustration(deck, approved, edit, oracle, 0, digest, "Lighting edit")
+        self.assertNotEqual(approved, replacement)
+        self.assertEqual(first.frame, store.image(deck, replacement, face=(oracle, 0)).frame)
+        self.assertEqual(_GENERATED, store.image(deck, replacement, face=(oracle, 0)).png)
+        self.assertEqual(_RETAINED, store.image(deck, approved, face=(oracle, 0)).png)
+
+    def test_crop_revision_reuses_png_and_preserves_other_faces_and_match_cache(self):
+        from hashlib import sha256
+        from quorune.match_artwork_subject import MatchArtworkSubject
+        from server.artwork_frames import ArtworkCrop
+        from server.deck_artwork import ArtworkConflict, ArtworkPresentation
+        from server.match_artwork import MatchArtworkStore
+
+        store = MatchArtworkStore(self.root / "face-placement.sqlite3")
+        deck = ArtworkDeck("owner", "deck", "1" * 64)
+        oracle = "0b92ff5b-94cf-44e1-9528-f8119ac8cf48"
+        digest = "4" * 64
+        front = store.add_upload(deck, oracle, 0, _RETAINED)
+        back = store.add_upload(deck, oracle, 1, _GENERATED)
+        for face in (front, back):
+            store.review(deck, face, True, plain_face_digest=digest)
+        original = store.create_revision(deck, "Original crop", [front, back])
+        store.select_revision(deck, original)
+        store.select("match", "A", deck, original)
+        subject = MatchArtworkSubject("A", oracle, 0)
+        before = store.public_image("match", subject)
+        crop = ArtworkCrop(75, 40, 150)
+        adjustment = store.add_upload(
+            deck, oracle, 0, _RETAINED, crop=crop, origin="adjustment",
+            presentation=ArtworkPresentation("illustration", digest, "New title"),
+        )
+        with self.assertRaises(ArtworkConflict):
+            store.replace_selected_illustration(deck, original, adjustment, oracle, 0, digest, "Adjusted")
+        store.review(deck, adjustment, True,
+                     presentation_review=(sha256(_RETAINED).hexdigest(), digest, "New title"))
+        updated = store.replace_selected_illustration(deck, original, adjustment, oracle, 0, digest, "Adjusted")
+        self.assertIsNone(store.image(deck, original, face=(oracle, 0)).crop)
+        self.assertEqual(crop, store.image(deck, updated, face=(oracle, 0)).crop)
+        self.assertEqual(_GENERATED, store.image(deck, updated, face=(oracle, 1)).png)
+        self.assertEqual(before, store.public_image("match", subject))
+        store.select("match", "A", deck, updated)
+        after = store.public_image("match", subject, before.cache_key)
+        self.assertEqual((crop, "New title", _RETAINED), (after.crop, after.presentation.display_name, after.png))
+        self.assertNotEqual(before.cache_key, after.cache_key)
+        self.assertIsNone(store.public_image("match", subject, after.cache_key).png)
+
+    def test_feedback_edits_exact_illustrations_and_adopts_one_face_at_a_time(self):
+        generate = Mock(return_value=_RETAINED)
+        cmd_edit = _png(b"\xc0\x40\x00")
+        selected_edit = _png(b"\x10\xc0\x80")
+        edit = Mock(side_effect=[_GENERATED, cmd_edit, _GENERATED, selected_edit])
+        provider = SimpleNamespace(generate=generate, edit_illustration=edit)
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Artwork editor")
+        _, outsider_token = store.create_guest("Other viewer")
+        auth = {"Authorization": f"Bearer {token}"}
+        outsider = {"Authorization": f"Bearer {outsider_token}"}
+        commander = "Arjun, the Shifting Flame"
+        deck = DeckDefinition("Feedback deck", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Forest", 99),
+        ], [commander])
+        saved = store.save_library_deck(
+            owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None,
+        )
+        deck_key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        commander_oracle = catalog.lookup(commander, fuzzy=False).oracle_id
+        forest = catalog.lookup("Forest", fuzzy=False).oracle_id
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        client = self.enterContext(TestClient(app))
+        path = f"/api/v1/me/decks/{saved['id']}/artwork"
+
+        def write(method, suffix, status, *, headers=auth, **body):
+            response = client.request(method, path + suffix, headers=headers, json={
+                "deck_revision": deck_key.digest, **body,
+            })
+            self.assertEqual(status, response.status_code, response.text)
+            return response.json()
+
+        def read(suffix=""):
+            response = client.get(path + suffix, headers=auth)
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()
+
+        def image(candidate):
+            return read(f"/candidates/{candidate}/image")
+
+        def approve(candidate, media):
+            write("PUT", f"/candidates/{candidate}/review", 200, approved=True,
+                  display_name=media["card"].get("display_name"), image_sha256=media["image_sha256"],
+                  legibility_confirmed=True)
+
+        def request_edit(oracle, media, **source):
+            reply = write("POST", "/candidates/feedback", 202, oracle=oracle, face=0,
+                          image_sha256=media["image_sha256"], feedback="Add warmer light", **source)
+            self.assertEqual("pending", reply["status"])
+            candidate = reply["candidate"]
+            self.assertEqual("ready", read(f"/candidates/{candidate}/status")["status"])
+            self.assertEqual(base64.b64decode(media["png"]), edit.call_args.kwargs["image"])
+            self.assertEqual("Add warmer light", edit.call_args.kwargs["feedback"])
+            return candidate, image(candidate)
+
+        self.assertTrue(read()["editing_available"])
+        imported = write("POST", "/candidates/import", 201, oracle=forest, face=0,
+                         png=base64.b64encode(_RETAINED).decode())["candidate"]
+        before = image(imported)
+        invalid = {"oracle": forest, "face": 0, "candidate": imported, "feedback": "Add warmer light"}
+        write("POST", "/candidates/feedback", 404, headers=outsider, image_sha256=before["image_sha256"], **invalid)
+        write("POST", "/candidates/feedback", 409, image_sha256="0" * 64, **invalid)
+        write("POST", "/candidates/feedback", 409, image_sha256=before["image_sha256"],
+              **{**invalid, "oracle": commander_oracle})
+        edit.assert_not_called()
+        private_edit, changed = request_edit(forest, before, candidate=imported)
+        self.assertEqual("", edit.call_args.kwargs["theme"])
+        self.assertEqual("Forest", edit.call_args.kwargs["subject"])
+        self.assertEqual(base64.b64encode(_GENERATED).decode(), changed["png"])
+        self.assertEqual(before, image(imported))
+        write("POST", f"/candidates/{private_edit}/retry", 409)
+        generate.assert_not_called()
+
+        write("PUT", "/theme", 200, theme="A warm observatory", reference="Original woodland")
+        write("POST", "/batch/sample", 202, display_name="The Observatory Keeper")
+        batch = read("/batch")["batch"]
+        old_sample = batch["commander"]["candidate"]
+        sample = image(old_sample)
+        self.assertEqual([old_sample], [face["candidate"] for face in batch["reviewable_faces"]])
+        new_sample, edited_sample = request_edit(commander_oracle, sample, candidate=old_sample)
+        self.assertEqual("A warm observatory", edit.call_args.kwargs["theme"])
+        self.assertEqual("Original woodland", edit.call_args.kwargs["reference"])
+        self.assertEqual("The Observatory Keeper", edited_sample["card"]["display_name"])
+        self.assertEqual(base64.b64encode(cmd_edit).decode(), edited_sample["png"])
+        self.assertEqual(sample["card"]["oracle_text"], edited_sample["card"]["oracle_text"])
+        pin = {"batch": batch["id"], "oracle": commander_oracle, "face": 0, "source": old_sample, "candidate": new_sample}
+        write("PUT", "/batch/edited-face", 409, **pin)
+        approve(new_sample, edited_sample)
+        batch = write("PUT", "/batch/edited-face", 200, **pin)["batch"]
+        self.assertEqual(new_sample, batch["commander"]["candidate"])
+        self.assertTrue(batch["commander"]["approved"])
+        write("PUT", "/batch/edited-face", 409, **pin)
+        self.assertEqual(sample, image(old_sample))
+        write("POST", "/batch/run", 202, batch=batch["id"])
+        batch = read("/batch")["batch"]
+        old_land = next(face["candidate"] for face in batch["reviewable_faces"] if face["oracle"] == forest)
+        new_land, edited_land = request_edit(forest, image(old_land), candidate=old_land)
+        approve(new_land, edited_land)
+        write("PUT", "/batch/edited-face", 200, batch=batch["id"], oracle=forest, face=0,
+              source=old_land, candidate=new_land)
+        response = client.delete(path + f"/candidates/{new_land}", headers=auth)
+        self.assertEqual(409, response.status_code, response.text)
+        revision = write("POST", "/batch/apply", 200, batch=batch["id"], name="Observatory")["revision"]
+        old_face = f"/revisions/{revision}/faces/"
+        self.assertEqual(edited_sample, read(old_face + f"{commander_oracle}/0/image"))
+        self.assertEqual(edited_land, read(old_face + f"{forest}/0/image"))
+
+        final_candidate, final_image = request_edit(forest, edited_land, revision=revision)
+        self.assertEqual(base64.b64encode(selected_edit).decode(), final_image["png"])
+        replacement = {"source": revision, "candidate": final_candidate, "oracle": forest, "face": 0}
+        write("PUT", "/selection/edited-face", 409, **replacement)
+        approve(final_candidate, final_image)
+        revised = write("PUT", "/selection/edited-face", 200, **replacement)["revision"]
+        self.assertNotEqual(revision, revised)
+        self.assertEqual(revised, read()["selected_revision"])
+        write("PUT", "/selection/edited-face", 409, **replacement)
+        new_face = f"/revisions/{revised}/faces/"
+        self.assertEqual(edited_sample, read(new_face + f"{commander_oracle}/0/image"))
+        self.assertEqual(final_image, read(new_face + f"{forest}/0/image"))
+        self.assertEqual(edited_land, read(old_face + f"{forest}/0/image"))
+        self.assertEqual(2, generate.call_count)
+        self.assertEqual(4, edit.call_count)
+
+    def test_cancellable_transport_aborts_only_the_owned_local_socket(self):
+        cancel = Event()
+        reading = Event()
+        shut_down = Event()
+        wire = Mock()
+
+        def shutdown(how):
+            self.assertEqual(socket.SHUT_RDWR, how)
+            shut_down.set()
+
+        wire.shutdown.side_effect = shutdown
+        response = Mock(status=200)
+        response.getheader.return_value = None
+
+        def wait_for_shutdown(size):
+            reading.set()
+            if not shut_down.wait(5):
+                raise AssertionError("The local socket was not interrupted")
+            raise OSError("Local request stopped")
+
+        response.read1.side_effect = wait_for_shutdown
+        connection = Mock(sock=wire)
+        context = MagicMock()
+        context.__enter__.return_value = response
+        connection.getresponse.return_value = context
+        with patch("server.openai_artwork_provider.http.client.HTTPSConnection", return_value=connection):
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                pending = executor.submit(_https_image_transport, "test-placeholder", b"{}", timeout=10, limit=64, cancel=cancel)
+                try:
+                    self.assertTrue(reading.wait(5))
+                finally:
+                    cancel.set()
+                with self.assertRaises(TimeoutError):
+                    pending.result(timeout=5)
+        wire.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+        connection.request.assert_called_once()
+        connection.close.assert_called_once()

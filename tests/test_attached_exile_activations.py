@@ -67,7 +67,7 @@ class AttachedExileActivationCompilerTests(unittest.TestCase):
         self.assertEqual(required, set(fixed_source_characteristics_node_capabilities(
             effects=effects, target_schema=None, mechanic_ids=mechanics)))
         def runtime_dependencies(instructions, target_schema=None):
-            program = SimpleNamespace(
+            program = raw_semantic_program(
                 handlers=(), effects=instructions, target_schema=target_schema, coverage=(),
                 capability_dependencies=(),
             )

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from ..card_program_faces import program_matches_face
-from ..entry_state_conditions import FIXED_ENTRY_CONDITION_HANDLER_ID, FixedEntryMetric
+from ..entry_state_conditions import (
+    FIXED_ENTRY_CONDITION_HANDLER_ID, OPTIONAL_CONTROLLER_ENTRY_METRICS, FixedEntryMetric,
+    fixed_entry_descriptor_reads_metric, requested_optional_entry_metrics,
+)
 from ..entry_state_metrics import EntryConditionMetricHost, controller_active_turn_number, entry_condition_metrics
 
 """Closed input validation for immutable zone-replacement snapshots."""
@@ -394,18 +397,18 @@ def source_zone_replacement_context(host, source, descriptor):
     from ..external_entry_counter_model import EXTERNAL_ENTRY_COUNTER_HANDLER_IDS
     from ..rules.external_entry_counters import snapshot_external_entry_counter_source
     from ..rules.linked_graveyard_play import REPLACEMENT_HANDLER
-    from ..rules.zone_replacement_token_trigger import HANDLER as TOKEN_TRIGGER_HANDLER, ReplacementTokenSource
     from ..rules.linked_death_exile_life import DEATH_EXILE_LIFE_HANDLER
+    from ..rules.zone_replacement_token_trigger import HANDLER as TOKEN_TRIGGER_HANDLER, ReplacementTokenSource
 
     handler = descriptor.get("handler_id")
+    if handler == TOKEN_TRIGGER_HANDLER:
+        return ReplacementTokenSource.from_card(source)
     if handler in EXTERNAL_ENTRY_COUNTER_HANDLER_IDS:
         return snapshot_external_entry_counter_source(host, source, descriptor)
     if handler == QUALIFIED_ENTRY_STATE_HANDLER:
         return EntryStateSourceSnapshot(source.ref, source.controller, source.tapped)
     if handler in {REPLACEMENT_HANDLER, DEATH_EXILE_LIFE_HANDLER}:
         return ContinuousObjectIdentity(source.object_id, source.logical_object_id)
-    if handler == TOKEN_TRIGGER_HANDLER:
-        return ReplacementTokenSource.from_card(source)
     return None
 
 
@@ -482,8 +485,8 @@ def fixed_entry_condition_metrics(
     prospective_name: str,
     cache: dict[str | None, Mapping[str, int]],
 ) -> Mapping[str, int]:
-    conditions = tuple(
-        descriptor.get("condition", {})
+    descriptors = tuple(
+        descriptor
         for program in programs
         if program_matches_face(
             record,
@@ -494,17 +497,23 @@ def fixed_entry_condition_metrics(
         for descriptor in program.handlers
         if descriptor.get("handler_id") == FIXED_ENTRY_CONDITION_HANDLER_ID
     )
-    if not conditions:
+    if not descriptors:
         return {}
-    if destination_controller not in cache:
-        cache[destination_controller] = entry_condition_metrics(
-            host,
-            destination_controller,
-        )
-    metrics = cache[destination_controller]
-    turn_metric = FixedEntryMetric.CONTROLLER_ACTIVE_TURN_NUMBER.value
-    if any(isinstance(condition, Mapping) and condition.get("metric") == turn_metric for condition in conditions):
-        return {**metrics, turn_metric: controller_active_turn_number(host, destination_controller)}
+    requested = requested_optional_entry_metrics(descriptors)
+    metrics = cache.get(destination_controller)
+    cached = frozenset(
+        metric for metric in OPTIONAL_CONTROLLER_ENTRY_METRICS
+        if metrics is not None and metric.value in metrics
+    )
+    if metrics is None or not requested <= cached:
+        metrics = entry_condition_metrics(host, destination_controller, optional_metrics=cached | requested)
+        cache[destination_controller] = metrics
+    unrequested = {metric.value for metric in cached - requested}
+    if unrequested:
+        metrics = {key: value for key, value in metrics.items() if key not in unrequested}
+    turn_metric = FixedEntryMetric.CONTROLLER_ACTIVE_TURN_NUMBER
+    if any(fixed_entry_descriptor_reads_metric(descriptor, turn_metric) for descriptor in descriptors):
+        return {**metrics, turn_metric.value: controller_active_turn_number(host, destination_controller)}
     return metrics
 
 

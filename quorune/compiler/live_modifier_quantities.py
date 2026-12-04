@@ -68,6 +68,9 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
     subject=fixed_characteristic_battlefield_query_subject(match['subject'])
     if subject is None:return None
     relation,predicate,exclude_source=subject
+    if (predicate.state_predicate is not None and predicate.state_predicate.attacking is True
+            and not predicate.types_all and predicate.subtypes_all):
+        predicate = replace(predicate, types_all=("creature",))
     phrase=match['quantity'];exclude_recipient=False
     other=re.fullmatch(r'other (?P<subtype>[A-Za-z]+) on the battlefield',phrase,re.I)
     dual = None if fixed is None else re.fullmatch(

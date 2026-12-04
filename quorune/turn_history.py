@@ -21,6 +21,8 @@ def reset_turn_history(history: TurnHistory, turn_sequence: int) -> TurnHistory:
         mill_history_version=history.mill_history_version,
         spell_origin_history_version=history.spell_origin_history_version,
         spell_color_history_version=history.spell_color_history_version,
+        spell_cast_value_history_version=history.spell_cast_value_history_version,
+        treasure_cast_history_version=history.treasure_cast_history_version,
         plus_one_counter_placement_history_version=history.plus_one_counter_placement_history_version,
         controlled_creature_counter_history_version=history.controlled_creature_counter_history_version,
         creature_counter_placement_history_version=history.creature_counter_placement_history_version,
@@ -41,6 +43,8 @@ def reset_turn_history(history: TurnHistory, turn_sequence: int) -> TurnHistory:
         draw_identity_history_version=history.draw_identity_history_version,
         exert_occurrence_history_version=history.exert_occurrence_history_version,
         equip_activation_history_version=history.equip_activation_history_version,
+        crew_history_version=history.crew_history_version,
+        loyalty_permission_history_version=history.loyalty_permission_history_version,
     )
 
 
@@ -108,6 +112,17 @@ def incarnation_exerted_this_turn(state, logical_object_id: str) -> bool | None:
         return None
     return any(event.kind == EXERTED_PERMANENT_EVENT and event.object_incarnation == logical_object_id
                for event in history.events)
+
+
+def treasure_funded_casts_this_turn(state, caster: str) -> tuple[TurnHistoryEvent, ...] | None:
+    """Read the caster's completed Treasure-funded spells from the current turn."""
+    history = state.turn_history
+    if getattr(history, "treasure_cast_history_version", None) != 1:
+        return None
+    return tuple(
+        event for event in current_turn_history_events(history, turn_sequence=state.turn_sequence, kind="spell_cast")
+        if event.actor == caster and event.treasure_mana_spent is not None
+    )
 
 
 def _graveyard_departure_fact(history, card, destination: str) -> TurnHistoryEvent | None:

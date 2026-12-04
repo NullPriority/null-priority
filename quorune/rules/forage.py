@@ -127,7 +127,10 @@ def pay_forage_activation_costs(host, proposal, source, response):
         protection = {"preserve_source_id": payment.preserved_food} if payment.preserved_food is not None else {}
         mana_payment = host._pay_for_cost(
             actor, requirements, response, **protection,
-            spend_context=ability_mana_spend_context(type_line, source_zone=source.zone, source_type_line=type_line),
+            spend_context=ability_mana_spend_context(
+                type_line, source_zone=source.zone, source_type_line=type_line,
+                activation_id=proposal.ability_id, payer=actor,
+            ),
         )
         spent = mana_payment.spent
         activations = mana_payment.activations

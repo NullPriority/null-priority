@@ -14,6 +14,12 @@ from .opponent_exile_draw_results import OPPONENT_EXILE_DRAW_FIELD, opponent_exi
 
 
 def per_player_target_node_capabilities(*,effects,target_schema,mechanic_ids):
+    from .opponent_graveyard_trigger_return import (
+        is_opponent_graveyard_return, opponent_graveyard_return_node_capabilities,
+    )
+
+    if any(is_opponent_graveyard_return(effect) for effect in effects):
+        return opponent_graveyard_return_node_capabilities(effects, target_schema, mechanic_ids)
     from .controlled_destruction_source_counters import (
         SOURCE_COUNTER_REWARD_MECHANIC, controlled_destruction_source_counter_node_capabilities,
     )

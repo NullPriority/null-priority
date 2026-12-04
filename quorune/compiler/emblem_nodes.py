@@ -6,7 +6,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..emblem_program_model import CompiledEmblemSpec, EmblemAbilityProgram, EMBLEM_CHILD_COVERAGE, EMBLEM_PROGRAM_CAPABILITY
-from ..emblem_program_model import EMBLEM_THEN_LAND_SEARCH_MECHANIC
+from ..emblem_program_model import EMBLEM_LAND_MANA_CAPABILITY, EMBLEM_LAND_MANA_COVERAGE, EMBLEM_THEN_LAND_SEARCH_MECHANIC
 from ..received_damage_model import is_command_fixed_damage_remainder
 from .dependency_gate import explicit_capabilities_gate, dependency_gate
 from .generated_program_identity import generated_ability_id
@@ -20,7 +20,10 @@ from .ir_model import OracleNode
 def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_mechanics):
     residuals = []
     command_cast = command_graveyard_cast_grant_handler(body)
-    if command_cast is None:
+    command_step = _command_emblem_step_template(body)
+    if command_step is not None:
+        template = command_step
+    elif command_cast is None:
         template = static_runtime_template(body, source_name='Emblem', source_damageable=False, source_permanent=False)
     else:
         template = StaticRuntimeTemplate(
@@ -28,7 +31,9 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
             dependency_reason='The command graveyard grant requires its exact casting authority',
         )
     if template is not None and (
-        template.kind == 'static_ability' and (template.event == 'characteristics.evaluate' or command_cast is not None)
+        template.kind == 'static_ability' and (
+            template.event == 'characteristics.evaluate' or command_cast is not None or command_step is not None
+        )
         or template.kind == 'prevention_effect' and is_command_fixed_damage_remainder(template.compiled[1])
     ):
         child = runtime_handler_node(node_id=node_id, line=body, span=span, compiled=template.compiled,
@@ -63,6 +68,31 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
     return replace(child, capability_dependencies=gate.capabilities,
         capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
         capability_fingerprint=gate.closure.fingerprint)
+
+
+def _command_emblem_step_template(body):
+    from ..semantic_runtime.command_step_emblems import (
+        DRAW_CAPABILITY, DRAW_EVENT, DRAW_TEMPLATE, UNTAP_CAPABILITY, UNTAP_EVENT, UNTAP_TEMPLATE,
+        command_emblem_draw_descriptor, command_emblem_untap_descriptor,
+    )
+
+    text = " ".join(body.casefold().replace("’", "'").split()).removesuffix(".")
+    if text == "untap all permanents you control during each opponent's untap step":
+        event, template, descriptor, capabilities = (
+            UNTAP_EVENT, UNTAP_TEMPLATE, command_emblem_untap_descriptor(),
+            (UNTAP_CAPABILITY, "untap.step.static_participation"),
+        )
+    elif text == "you draw a card during each opponent's draw step":
+        event, template, descriptor, capabilities = (
+            DRAW_EVENT, DRAW_TEMPLATE, command_emblem_draw_descriptor(),
+            (DRAW_CAPABILITY, "zone.draw.library_to_hand"),
+        )
+    else:
+        return None
+    return StaticRuntimeTemplate(
+        compiled=(template, descriptor, capabilities), kind="static_ability", event=event,
+        dependency_reason="The command emblem needs its closed actual turn-step participation",
+    )
 
 
 def _cast_target_control_emblem_child(body, *, node_id, span, registry, profile):
@@ -136,6 +166,49 @@ def _artifact_animation_emblem_child(body, *, node_id, span, registry, profile):
     )
 
 
+_EMBLEM_LAND_MANA = re.compile(
+    r"(?P<subject>(?:Plains|Islands|Swamps|Mountains|Forests) you control have) "
+    r"['’](?P<ability>\{T\}: Add (?P<symbol>\{[WUBRGC]\})(?P=symbol){0,3}\.)['’]", re.I,
+)
+
+
+def _emblem_land_mana_nodes(body, *, record, face_id, node_id, slot, span, registry, profile,
+                            trusted_mechanics, compile_inner, grant_effect_templates):
+    match = _EMBLEM_LAND_MANA.fullmatch(body)
+    if match is None:
+        return None
+    from .attached_granted_ability_nodes import compile_fixed_query_granted_ability_nodes
+
+    # The printed inner quote is single-quoted inside the emblem's outer quote.
+    grant_text = f'{match["subject"]} "{match["ability"]}"'
+    effects, trigger_effects = grant_effect_templates(True, ("land",), None)
+    residuals = []
+    result = compile_fixed_query_granted_ability_nodes(
+        record=record, face_id=face_id, node_id=f"{node_id}:quoted-ability:{slot}", line=body,
+        material_line=grant_text, span=span, source_name="Emblem", trusted_mechanics=trusted_mechanics,
+        capability_registry=registry, capability_profile=profile, residuals=residuals,
+        compile_inner=compile_inner, effect_template=effects, trigger_effect_template=trigger_effects,
+        material_line_for=lambda text: text,
+    )
+    if result is None or residuals:
+        return None
+    command, granted = result
+    if not command.exact or not granted.exact or granted.kind != "granted_mana_ability":
+        return None
+    gate = explicit_capabilities_gate((*command.capability_dependencies, EMBLEM_PROGRAM_CAPABILITY,
+                                       EMBLEM_LAND_MANA_CAPABILITY),
+                                       capability_registry=registry, capability_profile=profile)
+    if gate.blockers or gate.closure is None:
+        return None
+    return (
+        replace(command, node_id=node_id, kind="granted_static_ability", active_zone="command",
+                runtime_coverage=(*command.runtime_coverage, EMBLEM_CHILD_COVERAGE, EMBLEM_LAND_MANA_COVERAGE),
+                capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
+                capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint),
+        granted,
+    )
+
+
 def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span, source_name,
                          effect_template, keywords, printed_card_types, source_attachment_relation,
                          trusted_mechanics, capability_registry, capability_profile,
@@ -172,11 +245,27 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
             if sequence is not None:
                 return sequence.compiled()
         return emblem_atomic_effect(text, **kwargs)
-    children = tuple(_emblem_child(body, node_id=f'{node_id}:emblem-ability:{slot}', span=span,
-        registry=capability_registry, profile=capability_profile, effects=emblem_effect,
-        trusted_mechanics=trusted_mechanics) for slot, body in enumerate(bodies, 1))
-    if any(child is None for child in children):
-        return None
+    children = []
+    granted_abilities = []
+    for slot, body in enumerate(bodies, 1):
+        child_id = f"{node_id}:emblem-ability:{slot}"
+        if _EMBLEM_LAND_MANA.fullmatch(body):
+            result = _emblem_land_mana_nodes(
+                body, record=record, face_id=face_id, node_id=child_id, slot=slot, span=span,
+                registry=capability_registry, profile=capability_profile, trusted_mechanics=trusted_mechanics,
+                compile_inner=compile_inner, grant_effect_templates=grant_effect_templates,
+            )
+            if result is None:
+                return None
+            child, granted = result
+            granted_abilities.append(granted)
+        else:
+            child = _emblem_child(body, node_id=child_id, span=span,
+                registry=capability_registry, profile=capability_profile, effects=emblem_effect,
+                trusted_mechanics=trusted_mechanics)
+            if child is None:
+                return None
+        children.append(child)
     references = tuple(EmblemAbilityProgram(
         semantic_key=record.oracle_id + ':' + generated_ability_id(kind=child.kind, face_id=face_id,
             line=span.line, static_declaration=bool(child.handlers), node_id=child.node_id),
@@ -190,10 +279,12 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
                     (EMBLEM_THEN_LAND_SEARCH_MECHANIC, *continuation[3]))
     quoted_instruction = " ".join(instruction.split()).rstrip(". ")
     bare_instruction = " ".join(instruction.replace(match["quote"], "").split()).rstrip(". ")
+    quote_shell = re.sub(r'"[^"]+"', "", instruction)
+    shell_instruction = " ".join(quote_shell.split()).rstrip(". ")
     def outer_effect(original):
         def compile_body(text, **kwargs):
             normalized = " ".join(text.split()).rstrip(". ")
-            if normalized in {quoted_instruction, bare_instruction}:
+            if normalized in {quoted_instruction, bare_instruction, shell_instruction}:
                 return compiled
             return original(text, **kwargs)
         return compile_body
@@ -225,4 +316,4 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
         closed.append(replace(parent, capability_dependencies=gate.capabilities,
             capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
             capability_fingerprint=gate.closure.fingerprint))
-    return (*closed, *children)
+    return (*closed, *children, *granted_abilities)

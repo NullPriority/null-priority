@@ -331,16 +331,19 @@ class TargetSelectionOwnerMixin:
     def _stack_ability_source_predicate_fields(self, item, predicate):
         from ..ability_source_information import (
             ABILITY_SOURCE_FILTERS, complete_ability_source_information,
-            DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER, retains_ability_source_commander_status,
+            DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER, ENCHANTMENT_ABILITY_SOURCE_FILTER,
+            retains_ability_source_commander_status,
         )
 
         if predicate not in ABILITY_SOURCE_FILTERS:
             return {}
         needs_legendary = predicate == DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER
+        needs_enchantment = predicate == ENCHANTMENT_ABILITY_SOURCE_FILTER
         facts = None
         if (item.kind in {"activated_ability", "triggered_ability"}
-                and complete_ability_source_information(self.state)):
-            facts = stack_targeting_source(self, item, phased_out_lki=needs_legendary)
+                and complete_ability_source_information(self.state)
+                and (not needs_enchantment or retains_ability_source_commander_status(self.state))):
+            facts = stack_targeting_source(self, item, phased_out_lki=needs_legendary or needs_enchantment)
         fields = {"ability_source_types": facts.card_types if facts is not None else None}
         if predicate == "colorless_ability_source":
             fields["ability_source_colors"] = facts.colors if facts is not None else None
@@ -545,6 +548,10 @@ class TargetSelectionOwnerMixin:
         ):
             return False
         mana_value = characteristics.mana_value
+        if group.mana_value_total_max is not None:
+            value = graveyard_target_mana_value(row)
+            if group.max_targets == 0 or value is None or value > group.mana_value_total_max:
+                return False
         if (
             group.mana_value_equal is not None
             and mana_value != group.mana_value_equal
@@ -614,6 +621,7 @@ class TargetSelectionOwnerMixin:
                 return False
         return True
 
+    @characteristic_read_method
     def _target_candidates(
         self,
         controller: str,
@@ -764,8 +772,15 @@ class TargetSelectionOwnerMixin:
             values = {ref: graveyard_target_mana_value(self._target_snapshot(ref)) for ref in refs}
             known = {ref: value for ref, value in values.items() if value is not None}
             public.update(legal_refs=list(known), max=min(group.max_targets, len(set(known.values()))))
+        if group.mana_value_total_max is not None:
+            public["max"] = min(public["max"], len(public["legal_refs"]))
+            public["mana_value_budget"] = {
+                "maximum": group.mana_value_total_max,
+                "values": {ref: graveyard_target_mana_value(self._target_snapshot(ref)) for ref in public["legal_refs"]},
+            }
         return public
 
+    @characteristic_read_method
     def _public_target_schema(
         self,
         controller: str,
@@ -977,6 +992,7 @@ class TargetSelectionOwnerMixin:
             "{group, ref} target selections"
         )
 
+    @characteristic_read_method
     def _validate_semantic_targets(
         self,
         controller: str,
@@ -1079,6 +1095,9 @@ class TargetSelectionOwnerMixin:
             raise GameRuleError(str(exc)) from exc
         schema = bound_creature_role_schema(schema, item.context, self.seats)
         schema = bind_entry_exchange_target_schema(self, item, program, schema)
+        from ..rules.opponent_graveyard_trigger_return import bind_opponent_graveyard_target_schema
+
+        schema = bind_opponent_graveyard_target_schema(schema, item.context, self.seats)
         if schema is None:return None
         from ..rules.modal_selection import bind_distinct_turn_trigger_modes
         from ..target_cardinality import bind_any_number_target_schema

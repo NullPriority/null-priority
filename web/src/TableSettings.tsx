@@ -2,7 +2,9 @@ import { useState } from "react";
 import {
   BATTLEFIELD_LANES,
   CARD_SIZE_ZONES,
+  captureTableLayout,
   DEFAULT_TABLE_COLORS,
+  TABLE_LAYOUT_SLOTS,
   MAX_CARD_SIZE,
   MAX_HAND_PANEL_HEIGHT,
   MIN_CARD_SIZE,
@@ -11,6 +13,7 @@ import {
   type RightRailPanel,
   type TableColors,
   type TablePreferences,
+  type TableLayout,
 } from "./tablePreferences";
 import "./table-settings-owner.css";
 
@@ -40,6 +43,7 @@ export function TableSettings({
   onChange,
   onColors,
   onReset,
+  onApplyLayout,
   opponentSeats = [],
 }: {
   ownerName: string;
@@ -48,6 +52,7 @@ export function TableSettings({
   onChange: <K extends keyof TablePreferences>(key: K, next: TablePreferences[K]) => void;
   onColors: (next: TableColors) => void;
   onReset: () => void;
+  onApplyLayout: (layout: TableLayout) => void;
   opponentSeats?: readonly Exclude<TablePreferences["opponentView"], "all">[];
 }) {
   const firstPanel = value.rightRailOrder[0];
@@ -81,9 +86,6 @@ export function TableSettings({
           aria-valuetext={`${value.handPanelHeight} pixels`} type="range"
           min={MIN_HAND_PANEL_HEIGHT} max={MAX_HAND_PANEL_HEIGHT} step={10} value={value.handPanelHeight}
           onChange={(event) => onChange("handPanelHeight", Number(event.target.value))} /></label>
-        <label>Hand width <output>{value.handWidth}%</output><input aria-label="Hand width"
-          type="range" min={35} max={76} value={value.handWidth}
-          onChange={(event) => onChange("handWidth", Number(event.target.value))} /></label>
         <label className="check-setting"><input type="checkbox" checked={value.handArtFocused}
           onChange={(event) => onChange("handArtFocused", event.target.checked)} /> Use art crops at medium hand height</label>
         <label>Right rail width <input aria-label="Right rail width" type="range" min={260} max={520} step={10} value={value.rightRailWidth} onChange={(event) => onChange("rightRailWidth", Number(event.target.value))} /></label>
@@ -93,8 +95,27 @@ export function TableSettings({
         <label className="check-setting"><input type="checkbox" checked={value.inspectorCollapsed} onChange={(event) => onChange("inspectorCollapsed", event.target.checked)} /> Collapse card viewer</label>
         <label className="check-setting"><input type="checkbox" checked={value.compactPhaseRail} onChange={(event) => onChange("compactPhaseRail", event.target.checked)} /> Compact phase rail</label>
         <label className="check-setting"><input type="checkbox" checked={value.activityVisible} onChange={(event) => onChange("activityVisible", event.target.checked)} /> Show recent activity</label>
+        <label className="check-setting"><input type="checkbox" checked={value.seatPatterns}
+          onChange={(event) => onChange("seatPatterns", event.target.checked)} /> High-contrast seat patterns</label>
         <button type="button" className="secondary-button" data-testid="reset-table-settings" onClick={onReset}>Reset table layout</button>
       </div>
+      <fieldset className="saved-table-layouts">
+        <legend>Saved layouts</legend>
+        <ul>{TABLE_LAYOUT_SLOTS.map(([slot, label]) => {
+          const layout = value[slot];
+          return <li key={slot}>
+            <strong>{label}</strong>
+            <div className="saved-table-layout-actions">
+              <button type="button" className="quiet-button" aria-label={"Save current as " + label}
+                onClick={() => onChange(slot, captureTableLayout(value))}>
+                {layout ? "Update saved layout" : "Save current"}
+              </button>
+              <button type="button" className="secondary-button" aria-label={"Use " + label + " layout"} disabled={!layout}
+                onClick={() => layout && onApplyLayout(layout)}>Use layout</button>
+            </div>
+          </li>;
+        })}</ul>
+      </fieldset>
       {opponentSeats.length > 1 && <details className="zone-size-settings">
         <summary>Opponent board widths</summary>
         <div className="table-settings-grid">{opponentSeats.map((seat) => <label key={seat}>

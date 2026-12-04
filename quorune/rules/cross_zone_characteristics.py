@@ -21,7 +21,7 @@ _SUBTYPE_ENTRY_HANDLER_IDS = _CROSS_ZONE_HANDLER_IDS | {
 _FOOD_ENTRY_HANDLER_IDS = frozenset({SUBTYPE_COMPOSITE_GRANT_HANDLER})
 
 
-def _scoped_type_addition_effects(host, handler_ids):
+def _cross_zone_program_effects(host, handler_ids, layer):
     def read():
         if not any(descriptor.get("handler_id") in handler_ids
                    for program in host.semantics.programs_for_event("characteristics.evaluate")
@@ -30,14 +30,29 @@ def _scoped_type_addition_effects(host, handler_ids):
         from ..card_programs.runtime import collect_card_program_continuous_effects
 
         return collect_card_program_continuous_effects(
-            host.state, host.semantics, host.semantic_program_is_current_trusted, maximum_layer=Layer.TYPE,
+            host.state, host.semantics, host.semantic_program_is_current_trusted, maximum_layer=layer,
             static_component_resolver=lambda source: (),
             early_static_component_resolver=host._static_component_keys_at_layer,
             copied_static_source_resolver=host._copied_static_source_fragments,
             handler_ids=handler_ids,
         )
 
-    return memoized_characteristic_read(host, ("scoped-type-addition-effects", handler_ids), read)
+    return memoized_characteristic_read(host, ("cross-zone-program-effects", handler_ids, layer), read)
+
+
+def _scoped_type_addition_effects(host, handler_ids):
+    return _cross_zone_program_effects(host, handler_ids, Layer.TYPE)
+
+
+def cross_zone_color_effects_for_card(host, card, *, maximum_layer=None):
+    """Apply live global layer-five effects to off-board cards and spells."""
+    from ..semantic_runtime.global_color_setting import GLOBAL_COLORLESS_HANDLER, GLOBAL_COLORLESS_ZONES
+
+    if (maximum_layer is not None and maximum_layer < Layer.COLOR
+            or card.zone == "battlefield" or card.zone not in GLOBAL_COLORLESS_ZONES
+            or card.zone != "stack" and not card.is_card_object):
+        return ()
+    return _cross_zone_program_effects(host, frozenset({GLOBAL_COLORLESS_HANDLER}), Layer.COLOR)
 
 
 def battlefield_entry_type_addition_effects(host, controller):

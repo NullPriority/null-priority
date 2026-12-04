@@ -724,9 +724,18 @@ def _apply_control_next_turn(
     )
 
     try:
+        from ..compensated_turn_control import COMPENSATION_FIELD, PENDING_GRANTS, TurnControlGrant, pending_grants_with_control
+
         lifetime = read_turn_control_lifetime_version(effect)
+        compensated = COMPENSATION_FIELD in effect
+        allowed = {"op", "player", "reason", "_runtime_source", TURN_CONTROL_LIFETIME_VERSION_FIELD}
+        if compensated:
+            allowed.update((COMPENSATION_FIELD, "source"))
+            if (lifetime != 1 or type(effect[COMPENSATION_FIELD]) is not int or effect[COMPENSATION_FIELD] != 1
+                    or effect.get("player") == actor or type(effect.get("source")) is not str):
+                raise ValueError("Compensated turn control requires its live opponent and resolved source")
         if lifetime is not None and (
-            set(effect) - {"op", "player", "reason", "_runtime_source", TURN_CONTROL_LIFETIME_VERSION_FIELD}
+            set(effect) - allowed
             or actor not in host.active_seats or not isinstance(effect.get("player"), str)
         ):
             raise ValueError("Current turn control requires one live controller and a designated player")
@@ -738,11 +747,20 @@ def _apply_control_next_turn(
             "Turn-control effect requires an active player"
         )
     stats = host.state.players[target].stats
-    stats["next_turn_controlled_by"] = actor
-    if lifetime is None:
+    try:
+        pending = pending_grants_with_control(stats, TurnControlGrant(actor, effect["source"] if compensated else None))
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    if pending:
+        stats.pop("next_turn_controlled_by", None)
         stats.pop(NEXT_TURN_CONTROL_LIFETIME_VERSION_FIELD, None)
+        stats[PENDING_GRANTS] = [grant.to_dict() for grant in pending]
     else:
-        stats[NEXT_TURN_CONTROL_LIFETIME_VERSION_FIELD] = lifetime
+        stats["next_turn_controlled_by"] = actor
+        if lifetime is None:
+            stats.pop(NEXT_TURN_CONTROL_LIFETIME_VERSION_FIELD, None)
+        else:
+            stats[NEXT_TURN_CONTROL_LIFETIME_VERSION_FIELD] = lifetime
     host._log(
         actor,
         "turn.control.scheduled",

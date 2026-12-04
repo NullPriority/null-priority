@@ -17,6 +17,13 @@ LINKED_GRAVEYARD_ENTRY_DEPENDENCIES = (
     LINKED_GRAVEYARD_ENTRY_CAPABILITY, "counter.producer.effect_entry",
     "counter.placement.quantity_replacement", "zone.exile.linked_ability_pair",
 )
+LINKED_VEHICLE_IMPRINT_VERSION = 2
+LINKED_VEHICLE_IMPRINT_HANDLER = "replacement.zone.linked-graveyard-exile.v2"
+LINKED_VEHICLE_IMPRINT_CAPABILITY = "zone.entry.linked_vehicle_imprint"
+LINKED_VEHICLE_IMPRINT_PAIR = "entry-exiled-vehicle-imprint-copy"
+LINKED_VEHICLE_IMPRINT_DEPENDENCIES = (
+    LINKED_VEHICLE_IMPRINT_CAPABILITY, "zone.exile.linked_ability_pair", "zone.change.destination_replacement",
+)
 LINKED_GRAVEYARD_ENTRY_OPERATION = "prepare_linked_graveyard_entry"
 LINKED_GRAVEYARD_CHOICES_FIELD = "linked_graveyard_entry_choices"
 LINKED_GRAVEYARD_RESULTS_FIELD = "linked_graveyard_entry_results"
@@ -29,7 +36,7 @@ def _identity_text(value) -> bool:
 def _distinct_graveyard_cards(cards, controller) -> bool:
     return (
         type(cards) is tuple
-        and all(isinstance(card, GraveyardCopyCard) and card.owner == controller for card in cards)
+        and all(isinstance(card, GraveyardCopyCard) and (controller is None or card.owner == controller) for card in cards)
         and all(len({getattr(card, field) for card in cards}) == len(cards)
                 for field in ("object_id", "incarnation", "ref"))
     )
@@ -41,24 +48,34 @@ class LinkedGraveyardEntrySelection:
     controller: str
     maximum: int
     cards: tuple[GraveyardCopyCard, ...]
+    version: int = 1
 
     def __post_init__(self):
+        owner = None if self.version == LINKED_VEHICLE_IMPRINT_VERSION else self.controller
         if (not _identity_text(self.component_id) or not _identity_text(self.controller)
-                or type(self.maximum) is not int or not _distinct_graveyard_cards(self.cards, self.controller)
+                or type(self.version) is not int or self.version not in {1, LINKED_VEHICLE_IMPRINT_VERSION}
+                or type(self.maximum) is not int or not _distinct_graveyard_cards(self.cards, owner)
+                or (self.version == LINKED_VEHICLE_IMPRINT_VERSION and self.maximum != 1)
                 or not 1 <= len(self.cards) <= self.maximum):
             raise ValueError("Linked entry exiles require a distinct subset of the controller's graveyard")
 
     def to_dict(self):
         return {"component_id": self.component_id, "controller": self.controller,
-                "maximum": self.maximum, "cards": [card.to_dict() for card in self.cards]}
+                "maximum": self.maximum, "cards": [card.to_dict() for card in self.cards],
+                **({"schema_version": self.version} if self.version != 1 else {})}
 
     @classmethod
     def from_dict(cls, value):
-        if (not isinstance(value, Mapping) or set(value) != {"component_id", "controller", "maximum", "cards"}
-                or not isinstance(value["cards"], (list, tuple))):
+        if not isinstance(value, Mapping):
+            raise ValueError("Linked graveyard entry selection requires an object")
+        version = value.get("schema_version", 1)
+        fields = {"component_id", "controller", "maximum", "cards"}
+        if version == LINKED_VEHICLE_IMPRINT_VERSION:
+            fields.add("schema_version")
+        if set(value) != fields or not isinstance(value["cards"], (list, tuple)):
             raise ValueError("Linked graveyard entry selection has a closed shape")
         return cls(value["component_id"], value["controller"], value["maximum"],
-                   tuple(GraveyardCopyCard.from_dict(card) for card in value["cards"]))
+                   tuple(GraveyardCopyCard.from_dict(card) for card in value["cards"]), version)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,12 +84,20 @@ class LinkedGraveyardEntryOperation:
     component_id: str
     maximum: int
     candidates: tuple[GraveyardCopyCard, ...]
+    version: int = 1
 
     def __post_init__(self):
+        owner = None if self.version == LINKED_VEHICLE_IMPRINT_VERSION else self.controller
         if (not _identity_text(self.component_id) or not _identity_text(self.controller)
-                or type(self.maximum) is not int or not _distinct_graveyard_cards(self.candidates, self.controller)
+                or type(self.version) is not int or self.version not in {1, LINKED_VEHICLE_IMPRINT_VERSION}
+                or type(self.maximum) is not int or not _distinct_graveyard_cards(self.candidates, owner)
+                or (self.version == LINKED_VEHICLE_IMPRINT_VERSION and self.maximum != 1)
                 or not 1 <= self.maximum <= len(self.candidates)):
             raise ValueError("Linked graveyard entry requires a bounded public creature subset")
+
+    @property
+    def is_vehicle_imprint(self):
+        return self.version == LINKED_VEHICLE_IMPRINT_VERSION
 
     def eligible_cards(self, event):
         if event.entry_scope is None:
@@ -88,12 +113,12 @@ class LinkedGraveyardEntryOperation:
             raise ValueError("Choose only offered graveyard creature cards")
         return LinkedGraveyardEntrySelection(
             self.component_id, self.controller, min(self.maximum, len(legal)),
-            tuple(legal[ref] for ref in sorted(refs)),
+            tuple(legal[ref] for ref in sorted(refs)), self.version,
         )
 
     def to_dict(self):
         return {
-            "op": LINKED_GRAVEYARD_ENTRY_OPERATION, "schema_version": 1, "controller": self.controller,
+            "op": LINKED_GRAVEYARD_ENTRY_OPERATION, "schema_version": self.version, "controller": self.controller,
             "component_id": self.component_id, "maximum": self.maximum,
             "candidates": [card.to_dict() for card in self.candidates],
         }
@@ -103,27 +128,29 @@ class LinkedGraveyardEntryOperation:
         if (not isinstance(value, Mapping) or set(value) != {
                 "op", "schema_version", "controller", "component_id", "maximum", "candidates"}
                 or value["op"] != LINKED_GRAVEYARD_ENTRY_OPERATION or type(value["schema_version"]) is not int
-                or value["schema_version"] != 1 or not isinstance(value["candidates"], (list, tuple))):
-            raise ValueError("Linked graveyard entry operation has a closed version-one shape")
+                or value["schema_version"] not in {1, LINKED_VEHICLE_IMPRINT_VERSION}
+                or not isinstance(value["candidates"], (list, tuple))):
+            raise ValueError("Linked graveyard entry operation has a closed shape")
         return cls(value["controller"], value["component_id"], value["maximum"],
-                   tuple(GraveyardCopyCard.from_dict(card) for card in value["candidates"]))
+                   tuple(GraveyardCopyCard.from_dict(card) for card in value["candidates"]), value["schema_version"])
 
 
 def linked_graveyard_entry_operation(
-    host, *, source, controller: str, component_id: str,
+    host, *, source, controller: str, component_id: str, version: int = 1,
 ) -> LinkedGraveyardEntryOperation | None:
     from ..semantic_runtime.entry_copy import _announced_copy_amount
 
-    if source is None or source.zone != "stack":
+    imprint = version == LINKED_VEHICLE_IMPRINT_VERSION
+    if source is None or (not imprint and source.zone != "stack"):
         return None
-    maximum = _announced_copy_amount(host, source, controller)
+    maximum = 1 if imprint else _announced_copy_amount(host, source, controller)
     if not maximum:
         return None
     candidates = tuple(card for card in graveyard_copy_candidates(host, reserved=(source.object_id,))
-                       if card.owner == controller)
+                       if imprint or card.owner == controller)
     if not candidates:
         return None
-    return LinkedGraveyardEntryOperation(controller, component_id, min(maximum, len(candidates)), candidates)
+    return LinkedGraveyardEntryOperation(controller, component_id, min(maximum, len(candidates)), candidates, version)
 
 
 def current_linked_graveyard_selection(host, selection: LinkedGraveyardEntrySelection) -> None:
@@ -203,7 +230,7 @@ def validate_linked_graveyard_resume(host, batch, effects, selection, *, error_t
                     raise ValueError("A linked graveyard choice was never offered")
                 current_linked_graveyard_selection(host, LinkedGraveyardEntrySelection(
                     operation.component_id, operation.controller, operation.maximum,
-                    tuple(offered[ref] for ref in refs),
+                    tuple(offered[ref] for ref in refs), operation.version,
                 ))
         for event in batch.events:
             for captured in linked_graveyard_entry_choices(event):
@@ -233,14 +260,16 @@ def linked_graveyard_entry_counters(event):
 
     if event.payload.get("destination") != "battlefield":
         return ()
+    counter_choices = {value.component_id for value in linked_graveyard_entry_choices(event) if value.version == 1}
     return tuple(
         CreateAffectedObjectCounter("+1/+1", 3 * len(row["actual_exiled"]),
                                     event.payload["destination_controller"], row["component_id"])
-        for row in event.payload.get(LINKED_GRAVEYARD_RESULTS_FIELD, ()) if row["actual_exiled"]
+        for row in event.payload.get(LINKED_GRAVEYARD_RESULTS_FIELD, ())
+        if row["actual_exiled"] and row["component_id"] in counter_choices
     )
 
 
-def linked_graveyard_entry_actual_exiles(event, exiles):
+def linked_graveyard_entry_actual_exiles(event, exiles, *, version=None):
     """Match the saved committed destinations to the approved entry choice."""
     choices = {choice.component_id: choice for choice in linked_graveyard_entry_choices(event)}
     if not choices:
@@ -257,7 +286,8 @@ def linked_graveyard_entry_actual_exiles(event, exiles):
         if {card.object_id for card in actual} != expected.intersection(selected) or len(set(actual)) != len(actual):
             raise ValueError("Linked entry results must use the selected actual exiles")
         seen.add(row["component_id"])
-        identities.extend(actual)
+        if version is None or choices[row["component_id"]].version == version:
+            identities.extend(actual)
     if seen != choices.keys():
         raise ValueError("A linked entry is missing its actual exile result")
     return tuple(identities)

@@ -71,6 +71,7 @@ from ..semantic_runtime import (
     SurveilLibraryIntent,
     ZoneMoveIntent,
 )
+from ..semantic_runtime.zone_move_intent import simultaneous_move_intent_identity
 from .surveil_intent_identity import (
     surveil_intent_identity as _surveil_intent_identity, validate_surveil_intent_identity,
 )
@@ -320,45 +321,6 @@ def _library_selection_intent_identity(
     )
 
 
-def _simultaneous_move_intent_identity(
-    intent: MoveObjectsSimultaneouslyIntent,
-) -> tuple[str, dict[str, Any]]:
-    from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
-    if isinstance(intent, GraveyardLibraryCostBatchIntent):return 'graveyard_library_cost_batch', intent.identity()
-    from ..semantic_runtime.zone_move_intent import (
-        GroupedLibraryLandReturnIntent, MultiownerFrontFaceGraveyardReturnIntent,
-    )
-
-    identity = {
-        "actor": intent.actor,
-        "object_refs": list(intent.object_refs),
-        "expected_zones": list(intent.expected_zones),
-        "destination": intent.destination,
-        _REASON_FIELD: intent.reason,
-        "owned_only": intent.owned_only,
-        "controlled_only": intent.controlled_only,
-    }
-    if intent.transition_kind is not ZoneTransitionKind.ORDINARY:
-        identity["transition_kind"] = intent.transition_kind.value
-    if intent.library_order is not None:
-        identity["library_order"] = intent.library_order.to_dict()
-    if intent.discard_effect_origin is not None:
-        identity["discard_effect_origin"] = intent.discard_effect_origin.to_dict()
-    if intent.entry_life_payment_refs:
-        identity["entry_life_payment_refs"] = list(intent.entry_life_payment_refs)
-    if isinstance(intent, MultiownerFrontFaceGraveyardReturnIntent):
-        identity["multiowner_graveyard_creature_return"] = 1
-    if isinstance(intent, GroupedLibraryLandReturnIntent):
-        identity["grouped_library_land_return"] = {"schema_version": 1, "graveyard_owner": intent.graveyard_owner}
-    from ..semantic_runtime.linked_landfall_settlement_intent import LinkedLandfallSettlementIntent
-    if isinstance(intent,LinkedLandfallSettlementIntent):
-        identity["linked_landfall_settlement"]={
-            **({"damage_source":thaw_value(intent.damage_source)} if intent.spawn_receipt is None
-               else {"spawn_receipt":thaw_value(intent.spawn_receipt)}),
-            "orders":intent.orders.to_dict() if intent.orders is not None else None}
-    return "move_objects_simultaneously", identity
-
-
 def _create_token_intent_identity(
     intent: CreateTokenIntent,
 ) -> dict[str, Any]:
@@ -505,6 +467,8 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
                 _REASON_FIELD: intent.reason,
                 "source_ref": intent.source_ref,
                 **({BOUND_COUNTER_SHARES: dict(intent.target_shares)} if intent.target_shares is not None else {}),
+                **({"resolution_allocation_version": intent.resolution_allocation_version}
+                   if intent.resolution_allocation_version is not None else {}),
             },
         )
     if isinstance(intent, PlacePlayerCountersIntent):
@@ -581,7 +545,7 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
             identity["transformed_entry"] = True
         return "zone_move", identity
     if isinstance(intent, MoveObjectsSimultaneouslyIntent):
-        return _simultaneous_move_intent_identity(intent)
+        return simultaneous_move_intent_identity(intent)
     if isinstance(intent, SurveilLibraryIntent):
         return _surveil_intent_identity(intent)
     if isinstance(intent, LibrarySelectionIntent):
@@ -715,7 +679,7 @@ def _validate_counter_target_set_intent_identity(
         raise SemanticChoiceError(
             "Counter-target intent identity must be an object"
         )
-    actual = set(value) - {BOUND_COUNTER_SHARES}
+    actual = set(value) - {BOUND_COUNTER_SHARES, "resolution_allocation_version"}
     if actual != _COUNTER_TARGET_SET_INTENT_FIELDS:
         missing = sorted(_COUNTER_TARGET_SET_INTENT_FIELDS - actual)
         unknown = sorted(actual - _COUNTER_TARGET_SET_INTENT_FIELDS)
@@ -753,11 +717,17 @@ def _validate_counter_target_set_intent_identity(
             "Counter-target intent identity is malformed"
         )
     result = {}
+    allocation_version = value.get("resolution_allocation_version")
+    if "resolution_allocation_version" in value:
+        if allocation_version is None or BOUND_COUNTER_SHARES not in value:
+            raise SemanticChoiceError("A resolution allocation requires a version and sealed shares")
+        result["resolution_allocation_version"] = allocation_version
     if BOUND_COUNTER_SHARES in value:
         try:
             shares = validate_bound_counter_shares(
                 value[BOUND_COUNTER_SHARES], refs=refs, counter_name=counter_name,
                 amount=amount, maximum_targets=maximum,
+                resolution_allocation_version=allocation_version,
             )
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
@@ -1170,7 +1140,8 @@ def _validate_simultaneous_move_intent_identity(
         )
     try:
         multiowner = "multiowner_graveyard_creature_return" in value
-        if multiowner and (type(value["multiowner_graveyard_creature_return"]) is not int or value["multiowner_graveyard_creature_return"] != 1):
+        multiowner_version = value.get("multiowner_graveyard_creature_return")
+        if multiowner and (type(multiowner_version) is not int or multiowner_version not in {1, 2}):
             raise ValueError("Malformed multiowner creature return")
         grouped_return = "grouped_library_land_return" in value
         group = value.get("grouped_library_land_return")
@@ -1200,8 +1171,9 @@ def _validate_simultaneous_move_intent_identity(
             ),
             library_order=LibraryArrivalOrder.from_dict(value["library_order"]) if "library_order" in value else None,
             discard_effect_origin=DiscardEffectOrigin.from_dict(value["discard_effect_origin"]) if "discard_effect_origin" in value else None,
-            battlefield_controller=(PublicBattlefieldController.OWNER if multiowner
-                else PublicBattlefieldController.ACTOR if grouped_return or "entry_life_payment_refs" in value else None),
+            battlefield_controller=(PublicBattlefieldController.OWNER if multiowner_version == 1
+                else PublicBattlefieldController.ACTOR
+                if multiowner or grouped_return or "entry_life_payment_refs" in value else None),
             battlefield_tapped=grouped_return,
             entry_life_payment_refs=tuple(value.get("entry_life_payment_refs", ())),
         )

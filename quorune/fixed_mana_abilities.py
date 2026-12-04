@@ -44,6 +44,7 @@ from .rules.exert_mana import (
 )
 
 
+_DISTINCT_COLOR_PAIR_TEXT = "add two mana of different colors."
 MANA_KEYS = ("W", "U", "B", "R", "G", "C")
 MANA_COST_KEYS = ("GENERIC", *MANA_KEYS)
 PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY = "mana.activated.paid_distinct_planeswalker_colors"
@@ -666,6 +667,26 @@ def supports_paid_distinct_planeswalker_mana(ability: Any) -> bool:
     )
 
 
+def supports_tap_only_distinct_color_mana(ability: Any) -> bool:
+    from .abilities import ActivatedAbility
+
+    if " ".join(ability.effect_text.split()).casefold() != _DISTINCT_COLOR_PAIR_TEXT:
+        return False
+    return ability == ActivatedAbility(
+        ability_id=ability.ability_id,
+        line_index=ability.line_index,
+        oracle_line=ability.oracle_line,
+        cost_text="{T}",
+        effect_text=ability.effect_text,
+        zones=("battlefield",),
+        mana=dict.fromkeys(MANA_COST_KEYS, 0),
+        tap_source=True,
+        mana_ability=True,
+        fixed_mana_outputs=distinct_color_pair_modes(),
+        builtin_semantic_key=ability.builtin_semantic_key,
+    )
+
+
 def _specified_color_combination(text: str) -> tuple[FixedManaMode, ...] | None:
     match = re.fullmatch(
         r"Add (?P<count>two|three) mana in any combination of \{(?P<first>[WUBRG])\}"
@@ -691,7 +712,7 @@ def fixed_mana_modes_from_effect(
     """Compile the complete fixed output clause or return ``None``."""
 
     text = " ".join(effect_text.split())
-    if text.casefold() == "add two mana of different colors.":
+    if text.casefold() == _DISTINCT_COLOR_PAIR_TEXT:
         return distinct_color_pair_modes()
     if text.casefold() == "add two mana in any combination of colors.":
         return forage_mana_modes()
@@ -986,10 +1007,13 @@ def compile_fixed_activated_mana_ability(
         modes,
     ):
         return None
-    if modes == distinct_color_pair_modes() and not supports_paid_distinct_planeswalker_mana(
-        replace(ability, fixed_mana_outputs=modes, mana_spend_restriction=restriction),
-    ):
-        return None
+    if modes == distinct_color_pair_modes():
+        pair_ability = replace(
+            ability, fixed_mana_outputs=modes, mana_spend_restriction=restriction, fixed_mana_result=result,
+        )
+        if not (supports_paid_distinct_planeswalker_mana(pair_ability)
+                or supports_tap_only_distinct_color_mana(pair_ability)):
+            return None
     hand_exile = (
         ability.zones == ("hand",) and ability.exile_source
         and is_hand_exile_mana_text(ability.cost_text, ability.effect_text)

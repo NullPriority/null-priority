@@ -2,661 +2,6 @@
   "dynamic_requirements": [
     {
       "card_names": [
-        "Moraug, Fury of Akoum"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The context-managed local database supplies the single pinned Moraug original to lookup and strict registration.",
-      "source": "tests/test_damage_triggered_extra_combat.py",
-      "symbol": "MoraugCompilerTests.test_strict_descriptor_records_both_sides_and_rejects_off_event"
-    },
-    {
-      "card_names": [
-        "Multiversal Passage",
-        "Vesuva"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The original land-entry and replay tests call this helper with Multiversal Passage or Vesuva.",
-      "source": "tests/test_typed_land_entry_participation.py",
-      "symbol": "ChosenBasicLandEntryTests.play"
-    },
-    {
-      "card_names": [
-        "Dash Hopes",
-        "Temporal Extortion"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The complete registration loop chooses exactly the two pinned originals.",
-      "source": "tests/test_cast_trigger_life_payment.py",
-      "symbol": "CastTriggerLifePaymentNativeTests.test_complete_originals_keep_the_cast_trigger_and_their_other_spell_body"
-    },
-    {
-      "card_names": [
-        "Pact of Negation",
-        "Pact of the Titan",
-        "Slaughter Pact",
-        "Summoner's Pact"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The complete registration loop chooses exactly the four pinned originals.",
-      "source": "tests/test_fixed_next_upkeep_payment_pacts.py",
-      "symbol": "FixedNextUpkeepPaymentPactTests.test_complete_originals_keep_one_source_span_and_their_independent_primary_instructions"
-    },
-    {
-      "card_names": [
-        "Mana Drain"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The current and reviewed comparison uses the same pinned colorless result.",
-      "source": "tests/test_stack_mana_value_counter_followups.py",
-      "symbol": "StackManaValueCounterFollowupTests.test_current_colorless_result_supersedes_only_the_matching_reviewed_view"
-    },
-    {
-      "card_names": [
-        "Mana Drain",
-        "Plasm Capture",
-        "Spell Swindle"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The normal registration loop selects only the three pinned original stack followup cards.",
-      "source": "tests/test_stack_mana_value_counter_followups.py",
-      "symbol": "StackManaValueCounterFollowupTests.test_complete_originals_require_a_revalidated_spell_before_their_mana_value_results"
-    },
-    {
-      "card_names": [
-        "Pulse of the Fields",
-        "Pulse of the Forge",
-        "Pulse of the Grid",
-        "Pulse of the Tangle"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The normal registration loop selects only the four pinned, exact first-body original records.",
-      "source": "tests/test_conditional_terminal_spell_return.py",
-      "symbol": "ConditionalTerminalSpellReturnTests.test_complete_four_pulse_originals_require_the_typed_post_instruction_return"
-    },
-    {
-      "card_names": [
-        "Dungeon Geists",
-        "Icefall Regent",
-        "Tidebinder Mage"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The complete-admission loop uses the three pinned fixture records.",
-      "source": "tests/test_controlled_source_untap_restraint.py",
-      "symbol": "ControlledSourceUntapRestraintTests.test_complete_original_creature_entries_keep_flying_and_the_icefall_cast_tax"
-    },
-    {
-      "card_names": [
-        "Polymorphist's Jest",
-        "Sudden Spoiling"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both complete pinned originals including the original Split Second sibling and the exact current creature set.",
-      "source": "tests/test_target_player_creature_characteristic_overwrite.py",
-      "symbol": "TargetPlayerCreatureCharacteristicOverwriteTests.test_complete_originals_keep_exact_result_and_split_second"
-    },
-    {
-      "card_names": [
-        "Abdel Adrian, Gorion's Ward",
-        "Glorious Protector"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both complete pinned originals for the exact public resolution choice and source-departure owner.",
-      "source": "tests/test_selected_conditional_exile.py",
-      "symbol": "SelectedConditionalExileTests.test_complete_originals_keep_every_sibling_and_require_their_source_trigger"
-    },
-    {
-      "card_names": [
-        "Faith's Reward",
-        "Second Sunrise"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both complete pinned originals for their exact live graveyard owner and type scopes.",
-      "source": "tests/test_same_turn_graveyard_return_sets.py",
-      "symbol": "SameTurnGraveyardReturnSetTests.test_complete_originals_keep_the_two_printed_owner_and_type_scopes"
-    },
-    {
-      "card_names": [
-        "Ghostway",
-        "Sudden Disappearance"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both complete pinned originals for the checked two-phase selector and delayed owner return.",
-      "source": "tests/test_delayed_public_exile_return_sets.py",
-      "symbol": "DelayedPublicExileReturnSetTests.test_two_complete_originals_keep_fixed_separate_public_selection_and_locked_delay"
-    },
-    {
-      "card_names": [
-        "Maskwood Nexus"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
-      "source": "tests/test_cross_zone_all_creature_types.py",
-      "symbol": "CrossZoneAllCreatureTypesTests.test_genuine_capability_withdrawal_rejects_the_new_variant_and_keeps_prior_scope"
-    },
-    {
-      "card_names": [
-        "Maskwood Nexus"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
-      "source": "tests/test_cross_zone_all_creature_types.py",
-      "symbol": "CrossZoneAllCreatureTypesTests.test_original_requires_runtime_authority_for_the_exact_all_subtype_descriptor"
-    },
-    {
-      "card_names": [
-        "Ember Rig"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
-      "source": "tests/test_granting_equipment_reflexive.py",
-      "symbol": "GrantingEquipmentReflexiveTests.test_grant_and_child_independently_require_the_granting_payment_capability"
-    },
-    {
-      "card_names": [
-        "Signal Harness"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
-      "source": "tests/test_named_equipment_attachment.py",
-      "symbol": "NamedEquipmentAttachmentNativeTests.test_omitting_the_companion_capability_does_not_admit_the_program"
-    },
-    {
-      "card_names": [
-        "Archive Corridor // Lantern Court"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
-      "source": "tests/test_room_door_count_token.py",
-      "symbol": "RoomDoorCountTokenTests.test_token_statistics_require_the_typed_door_quantity"
-    },
-    {
-      "card_names": [
-        "Kiln Alcove // Rook Loft"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
-      "source": "tests/test_room_restricted_mana.py",
-      "symbol": "RoomRestrictedManaTests.test_room_mana_cannot_drop_the_spending_capability"
-    },
-    {
-      "card_names": [
-        "Gallery Sentinel"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
-      "source": "tests/test_unlocked_room_count.py",
-      "symbol": "UnlockedRoomCountTests.test_room_count_requires_its_typed_runtime_capability"
-    },
-    {
-      "card_names": [
-        "Increasing Ambition",
-        "Increasing Devotion",
-        "Increasing Savagery"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register real original paired fixed effects and unchanged Flashback siblings.",
-      "source": "tests/test_graveyard_cast_replacement.py",
-      "symbol": "GraveyardCastReplacementTests.test_complete_originals_retain_flashback_and_reject_unowned_shapes"
-    },
-    {
-      "card_names": [
-        "Rising Waters"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the complete original static land-untap restriction and mandatory scheduled upkeep result.",
-      "source": "tests/test_scheduled_player_land_untap.py",
-      "symbol": "ScheduledPlayerLandUntapTests.test_complete_original_keeps_separate_static_and_mandatory_upkeep_results"
-    },
-    {
-      "card_names": [
-        "Vorinclex, Voice of Hunger"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the full original trample, synchronous bonus mana and ordinary opposing land-mana restraint.",
-      "source": "tests/test_mana_tapped_land_next_untap.py",
-      "symbol": "ManaTappedLandNextUntapTests.test_complete_original_has_separate_committed_mana_and_opponent_untap_results"
-    },
-    {
-      "card_names": [
-        "Bontu's Last Reckoning"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the complete original destruction followed by the non-targeted resolving controller next actual land untap restriction.",
-      "source": "tests/test_destroy_and_next_land_untap.py",
-      "symbol": "DestroyAndNextLandUntapTests.test_complete_original_is_an_ordered_untargeted_creature_wipe_and_controller_land_rule"
-    },
-    {
-      "card_names": [
-        "Vilis, Broker of Blood"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the original complete controller loss draw, Flying and printed life-paid black activation.",
-      "source": "tests/test_controller_life_loss_draw.py",
-      "symbol": "ControllerLifeLossDrawTests.test_complete_original_preserves_flying_paid_activation_and_exact_draw_scope"
-    },
-    {
-      "card_names": [
-        "Kederekt Parasite",
-        "Spiteful Visions"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both full source draw triggers and the independent additional draw and intervening red-permanent conditions.",
-      "source": "tests/test_draw_player_source_damage.py",
-      "symbol": "DrawPlayerSourceDamageTests.test_complete_originals_own_the_independent_draw_and_exact_optional_condition"
-    },
-    {
-      "card_names": [
-        "Dark Confidant",
-        "Dark Tutelage",
-        "Pain Seer"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [
-        "67d2a021-a042-4e5f-b6e4-39cb35514794"
-      ],
-      "rationale": "Register each full reveal-and-life source. Resolve the Commander-legal Darkstar original by its Oracle ID, distinct from the same-name token data.",
-      "source": "tests/test_revealed_top_card_mana_value.py",
-      "symbol": "RevealedTopCardManaValueTests.test_complete_originals_share_the_public_transfer_and_bound_mana_value"
-    },
-    {
-      "card_names": [
-        "Tunnel Ignus"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the full original Tunnel trigger and its independent same-turn land entry recheck.",
-      "source": "tests/test_opponent_land_entry_history.py",
-      "symbol": "OpponentLandEntryHistoryTests.test_complete_original_owns_the_opponent_arrival_and_intervening_recheck"
-    },
-    {
-      "card_names": [
-        "Shadow Prophecy",
-        "The Mana Rig"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both complete original library instructions and retain the independent life loss, Powerstone and activation authority.",
-      "source": "tests/test_private_up_to_two_library_hand.py",
-      "symbol": "PrivateUpToTwoLibraryHandTests.test_complete_originals_keep_the_count_remainder_and_independent_siblings"
-    },
-    {
-      "card_names": [
-        "Burning Earth",
-        "Manabarbs"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both complete original triggers with their exact activating player and nonbasic filter.",
-      "source": "tests/test_ordinary_land_mana_tap_damage.py",
-      "symbol": "OrdinaryLandManaTapDamageTests.test_complete_originals_own_the_same_ordinary_occurrence_and_exact_filter"
-    },
-    {
-      "card_names": [
-        "Mask of Griselbrand"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the original Mask with its unchanged attachment effects, normal Equip, and recorded death-power payment and draw.",
-      "source": "tests/test_equipped_death_power_life_draw.py",
-      "symbol": "EquippedDeathPowerLifeDrawTests.test_complete_original_keeps_equipment_siblings_and_exact_death_binding"
-    },
-    {
-      "card_names": [
-        "Nael, Avizoa Aeronaut",
-        "Slimefoot's Survey",
-        "Voda Sea Scavenger"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the three original domain effects and their complete search, entry and player combat-damage sibling instructions.",
-      "source": "tests/test_domain_private_top_selection.py",
-      "symbol": "DomainPrivateTopSelectionTests.test_complete_originals_share_the_domain_partition_and_keep_each_sibling"
-    },
-    {
-      "card_names": [
-        "Path to the Festival"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the original spell including its fixed post-search condition, private Scry and Flashback sibling.",
-      "source": "tests/test_domain_after_land_search.py",
-      "symbol": "DomainAfterLandSearchTests.test_complete_original_preserves_search_before_distinct_current_land_types"
-    },
-    {
-      "card_names": [
-        "Rulik Mons, Warren Chief"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the original Rulik attack and its exact committed land or Goblin result.",
-      "source": "tests/test_private_top_land_or_goblin.py",
-      "symbol": "PrivateTopLandOrGoblinTests.test_complete_original_owns_the_attacking_source_and_exact_goblin_result"
-    },
-    {
-      "card_names": [
-        "Fecund Greenshell"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the exact independent self and captured controlled creature entry branches with the whole private land or hand choice.",
-      "source": "tests/test_entry_toughness_private_land.py",
-      "symbol": "EntryToughnessPrivateLandTests.test_complete_original_binds_self_and_separate_controlled_entry_with_exact_snapshot"
-    },
-    {
-      "card_names": [
-        "Risen Reef"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the exact complete Risen Reef with its normal Elemental entry event and private land or hand choice.",
-      "source": "tests/test_private_top_land_or_hand.py",
-      "symbol": "PrivateTopLandOrHandTests.test_complete_original_keeps_its_elemental_event_and_mandatory_hand_alternative"
-    },
-    {
-      "card_names": [
-        "A-Lantern of Revealing",
-        "Lantern of Revealing"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both whole pinned activation prices for the shared private singleton and its optional bottom choice.",
-      "source": "tests/test_private_top_land_optional_bottom.py",
-      "symbol": "PrivateTopLandOptionalBottomTests.test_complete_original_and_rebalanced_text_share_the_typed_bottom_alternative"
-    },
-    {
-      "card_names": [
-        "Explorer's Scope",
-        "Mobile Homestead",
-        "Raiders' Karve"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the three complete original equipped or Vehicle attacks and their exact private singleton land choice.",
-      "source": "tests/test_private_top_land_battlefield.py",
-      "symbol": "PrivateTopLandBattlefieldTests.test_three_complete_originals_share_the_private_singleton_and_real_attack_scope"
-    },
-    {
-      "card_names": [
-        "Sword of War and Peace"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the complete original and its two distinct live public hand-size operands.",
-      "source": "tests/test_equipped_combat_hand_sizes.py",
-      "symbol": "EquippedCombatHandSizesTests.test_complete_original_keeps_ordered_distinct_live_hand_roles"
-    },
-    {
-      "card_names": [
-        "Sword of Wealth and Power"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both original spell card type protection qualities and the complete combat token and delayed spell copy result.",
-      "source": "tests/test_spell_type_protection_equipment.py",
-      "symbol": "SpellTypeProtectionEquipmentTests.test_complete_original_keeps_independent_spell_types_and_both_combat_results"
-    },
-    {
-      "card_names": [
-        "Sword of Truth and Justice"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the exact complete original and both ordered untargeted counter instructions.",
-      "source": "tests/test_equipped_counter_proliferate.py",
-      "symbol": "EquippedCounterProliferateTests.test_complete_original_preserves_untargeted_choice_then_ordinary_proliferate"
-    },
-    {
-      "card_names": [
-        "Ring of Evos Isle"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register Evos Isle with its untargeted equipment keyword activation, blue upkeep, and ordinary Equip.",
-      "source": "tests/test_equipped_temporary_hexproof.py",
-      "symbol": "EquippedTemporaryHexproofTests.test_complete_original_keeps_untargeted_hexproof_and_blue_upkeep_counter"
-    },
-    {
-      "card_names": [
-        "Ring of Kalonia",
-        "Ring of Thune",
-        "Ring of Valkas",
-        "Ring of Xathrid"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the four complete pinned Rings and one exact literal color on each current equipped creature.",
-      "source": "tests/test_equipped_color_upkeep_counter.py",
-      "symbol": "EquippedColorUpkeepCounterTests.test_four_complete_originals_share_the_same_color_checked_attachment_reference"
-    },
-    {
-      "card_names": [
-        "Nature's Will"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the pinned complete grouped damage trigger with two exact fixed public land sets.",
-      "source": "tests/test_combat_recipient_land_tap_untap.py",
-      "symbol": "CombatRecipientLandTapUntapTests.test_complete_original_keeps_two_lands_only_sets_in_the_printed_order"
-    },
-    {
-      "card_names": [
-        "Grazilaxx, Illithid Scholar"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both printed original triggered abilities, with one sealed blocked-attacker return and a distinct grouped combat draw.",
-      "source": "tests/test_optional_blocked_attacker_return.py",
-      "symbol": "OptionalBlockedAttackerReturnTests.test_complete_original_keeps_the_blocked_attacker_and_separate_damage_batch"
-    },
-    {
-      "card_names": [
-        "Dowsing Dagger // Lost Vale"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register both printed original faces, including targeted defender token entry, equipment, optional transform and Lost Vale mana.",
-      "source": "tests/test_equipped_optional_transform.py",
-      "symbol": "EquippedOptionalTransformTests.test_complete_original_keeps_both_faces_and_the_original_transform_snapshot"
-    },
-    {
-      "card_names": [
-        "Sword of Light and Shadow"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register pinned original with a mandatory life gain followed by the optional announced own-graveyard target.",
-      "source": "tests/test_equipped_life_and_optional_graveyard_return.py",
-      "symbol": "EquippedLifeAndOptionalGraveyardReturnTests.test_complete_original_keeps_the_fixed_life_before_the_optional_own_graveyard_target"
-    },
-    {
-      "card_names": [
-        "Sword of Body and Mind"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the pinned original and preserve the ordered public token and fixed event Mill.",
-      "source": "tests/test_equipped_combat_wolf_and_mill.py",
-      "symbol": "EquippedCombatWolfAndMillTests.test_complete_original_keeps_the_two_fixed_results_and_original_attachment_scope"
-    },
-    {
-      "card_names": [
-        "Sword of Sinew and Steel"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register all pinned original Equipment abilities and its distinct optional target roles.",
-      "source": "tests/test_two_optional_destructive_target_roles.py",
-      "symbol": "TwoOptionalDestructiveTargetRolesTests.test_complete_original_preserves_one_trigger_and_two_exact_optional_roles"
-    },
-    {
-      "card_names": [
-        "Sword of Feast and Famine"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register all pinned Sword abilities including the exact attached damage, private discard, and current land untap.",
-      "source": "tests/test_equipped_combat_player_discard_untap.py",
-      "symbol": "EquippedCombatPlayerDiscardUntapTests.test_complete_original_binds_the_exact_untargeted_discard_and_actor_land_set"
-    },
-    {
-      "card_names": [
-        "Myojin of Cryptic Dreams"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the complete pinned hand-entry counter and the exact controlled permanent copy activation.",
-      "source": "tests/test_fixed_three_controlled_permanent_spell_copies.py",
-      "symbol": "FixedThreeControlledPermanentSpellCopiesTests.test_complete_original_adds_three_only_to_the_existing_controlled_permanent_scope"
-    },
-    {
-      "card_names": [
-        "Oblation"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the pinned original with its exact nonland target and same-owner draw.",
-      "source": "tests/test_target_owner_shuffle_and_draw.py",
-      "symbol": "TargetOwnerShuffleAndDrawTests.test_complete_original_keeps_exact_nonland_target_and_two_owner_draws"
-    },
-    {
-      "card_names": [
-        "Nantuko Cultivator"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the complete pinned source entry through its private hand and committed result owners.",
-      "source": "tests/test_selected_land_discard_counter_draw.py",
-      "symbol": "SelectedLandDiscardCounterDrawTests.test_complete_original_binds_one_private_selection_and_one_final_count"
-    },
-    {
-      "card_names": [
-        "Feldon of the Third Path"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the original formed from its current own graveyard target and exact copied artifact lifecycle.",
-      "source": "tests/test_graveyard_target_token_copy.py",
-      "symbol": "GraveyardTargetTokenCopyTests.test_complete_original_keeps_the_graveyard_target_and_noncopyable_lifecycle"
-    },
-    {
-      "card_names": [
-        "Unified Will"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the complete pinned original and preserve the resolution-only creature comparison.",
-      "source": "tests/test_spell_controller_creature_count_counter.py",
-      "symbol": "SpellControllerCreatureCountCounterTests.test_complete_original_keeps_ordinary_single_target_and_closed_resolution_condition"
-    },
-    {
-      "card_names": [
-        "Bogbrew Witch",
-        "Elvish Clancaller",
-        "Llanowar Sentinel",
-        "Magitek Infantry",
-        "Whisper Squad"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the complete pinned originals with explicit literal names and preserve private selection behavior.",
-      "source": "tests/test_literal_name_library_battlefield_search.py",
-      "symbol": "LiteralNameLibraryBattlefieldSearchTests.test_complete_originals_preserve_fixed_names_price_timing_and_entry_orientation"
-    },
-    {
-      "card_names": [
-        "Drivnod, Carnage Dominus",
-        "Solphim, Mayhem Dominus",
-        "Zopandrel, Hunger Dominus"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the exact pinned originals with their complete printed sibling abilities and selected payment types.",
-      "source": "tests/test_phyrexian_selected_zone_change_cost.py",
-      "symbol": "PhyrexianSelectedZoneChangeCostTests.test_three_exact_originals_keep_each_price_component_and_all_printed_abilities"
-    },
-    {
-      "card_names": [
         "Falkenrath Aristocrat",
         "Falkenrath Torturer"
       ],
@@ -770,6 +115,30 @@
     },
     {
       "card_names": [
+        "Agent of Treachery"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The complete registration witness selects the pinned original through a named constant.",
+      "source": "tests/test_agent_of_treachery_native.py",
+      "symbol": "AgentOfTreacheryNativeTests.test_complete_original_binds_indefinite_control_and_intervening_end_step"
+    },
+    {
+      "card_names": [
+        "Akroma's Will"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/akroma-will-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original and the compact test's fixed supporting cards.",
+      "source": "tests/test_akroma_will.py",
+      "symbol": "AkromaWillTests.test_each_color_grant_shape_and_independent_owner_fail_closed"
+    },
+    {
+      "card_names": [
         "Aether Snap"
       ],
       "deck_files": [],
@@ -778,6 +147,17 @@
       "rationale": "The source registration helper obtains the original card name from a module constant.",
       "source": "tests/test_all_permanent_counter_removal_and_token_exile.py",
       "symbol": "AllPermanentCounterRemovalAndTokenExileTests.source_program"
+    },
+    {
+      "card_names": [
+        "Gorilla Shaman"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The strict registration witness uses the selected original's record name.",
+      "source": "tests/test_announced_artifact_copy.py",
+      "symbol": "AnnouncedArtifactCopyTests.test_artifact_destruction_requires_its_printed_price_and_exact_target"
     },
     {
       "card_names": [
@@ -800,6 +180,17 @@
       "rationale": "The recorded test names its pinned fixture cards through fixed module constants.",
       "source": "tests/test_announced_conditional_exile.py",
       "symbol": "AnnouncedConditionalExileTests.test_verified_grasp_withdrawal_keeps_standalone_target_and_duration_owners"
+    },
+    {
+      "card_names": [
+        "Tameshi, Reality Architect"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The activation authority check registers the printed land-return source.",
+      "source": "tests/test_announced_mana_value_targets.py",
+      "symbol": "AnnouncedManaValueTargetTests.test_land_return_activation_and_departure_limit_require_their_closed_authorities"
     },
     {
       "card_names": [
@@ -1251,6 +642,18 @@
     },
     {
       "card_names": [
+        "Dash Hopes",
+        "Temporal Extortion"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The complete registration loop chooses exactly the two pinned originals.",
+      "source": "tests/test_cast_trigger_life_payment.py",
+      "symbol": "CastTriggerLifePaymentNativeTests.test_complete_originals_keep_the_cast_trigger_and_their_other_spell_body"
+    },
+    {
+      "card_names": [
         "Hesitation",
         "Lunar Force"
       ],
@@ -1263,6 +666,17 @@
     },
     {
       "card_names": [
+        "Chameleon Spirit"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The binding witness registers the pinned original selected by the module constant.",
+      "source": "tests/test_chosen_color_characteristic_definition.py",
+      "symbol": "ChosenColorCharacteristicDefinitionTests.test_live_count_is_bound_to_its_all_zone_definition_program"
+    },
+    {
+      "card_names": [
         "Wash Out"
       ],
       "deck_files": [],
@@ -1271,6 +685,17 @@
       "rationale": "The recorded test names its pinned fixture cards through fixed module constants.",
       "source": "tests/test_chosen_color_permanent_return.py",
       "symbol": "ChosenColorPermanentReturnTests.program"
+    },
+    {
+      "card_names": [
+        "Nesting Grounds"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The pinned lookup supplies the same canonical card name to the registration helper.",
+      "source": "tests/test_chosen_counter_movement.py",
+      "symbol": "ChosenCounterMovementTests.test_nesting_grounds_requires_the_printed_price_and_two_ordered_public_targets"
     },
     {
       "card_names": [],
@@ -1331,19 +756,6 @@
       "rationale": "Bind each pinned original and its independent result leaf following one resolving type choice.",
       "source": "tests/test_chosen_creature_type_results.py",
       "symbol": "ChosenCreatureTypeResultTests.test_complete_originals_have_one_shared_resolving_choice_and_distinct_result_authority"
-    },
-    {
-      "card_names": [
-        "Crippling Fear",
-        "Distant Melody",
-        "Extinction"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Rebind the two exact programs after withdrawing only the shared typed result authority.",
-      "source": "tests/test_chosen_creature_type_results.py",
-      "symbol": "ChosenCreatureTypeResultTests.test_genuine_type_result_withdrawal_retains_the_separate_extinction_choice"
     },
     {
       "card_names": [
@@ -1652,17 +1064,6 @@
     },
     {
       "card_names": [
-        "Gossip's Talent"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Register the exact pinned original and its complete Class program through the fixture.",
-      "source": "tests/test_combat_dealer_optional_owner_return.py",
-      "symbol": "CombatDealerOptionalOwnerReturnTests.test_complete_original_registers_only_the_exact_optional_combat_owner_return"
-    },
-    {
-      "card_names": [
         "Contested War Zone"
       ],
       "deck_files": [],
@@ -1707,6 +1108,39 @@
     },
     {
       "card_names": [
+        "Fallen Shinobi"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The exact whole-card admission helper looks up the one pinned subject named by SOURCE.",
+      "source": "tests/test_combat_damage_library_access.py",
+      "symbol": "CombatDamageLibraryAccessTests.test_complete_card_requires_original_combat_damage_authority"
+    },
+    {
+      "card_names": [
+        "Gossip's Talent"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the exact pinned original and its complete Class program through the fixture.",
+      "source": "tests/test_combat_dealer_optional_owner_return.py",
+      "symbol": "CombatDealerOptionalOwnerReturnTests.test_complete_original_registers_only_the_exact_optional_combat_owner_return"
+    },
+    {
+      "card_names": [
+        "Strixhaven Stadium"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Bind the exact original mana activation and both unrelated combat point triggers.",
+      "source": "tests/test_combat_point_counters.py",
+      "symbol": "CombatPointCounterTests.test_complete_original_requires_tapped_mana_and_two_exact_individual_damage_directions"
+    },
+    {
+      "card_names": [
         "Terrifying Presence"
       ],
       "deck_files": [],
@@ -1738,6 +1172,17 @@
       "rationale": "The expanded admitted original table iterates complete sources from the dedicated fixture, preserving all excluded siblings.",
       "source": "tests/test_combat_prevention_source_scopes.py",
       "symbol": "CombatPreventionSourceCompilerTests.test_all_originals_bind_normally_and_material_neighbors_keep_complete_siblings"
+    },
+    {
+      "card_names": [
+        "Nature's Will"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the pinned complete grouped damage trigger with two exact fixed public land sets.",
+      "source": "tests/test_combat_recipient_land_tap_untap.py",
+      "symbol": "CombatRecipientLandTapUntapTests.test_complete_original_keeps_two_lands_only_sets_in_the_printed_order"
     },
     {
       "card_names": [
@@ -1849,6 +1294,17 @@
       "symbol": "CommittedOpponentLifeLossResultTests.test_runtime_rejects_a_substituted_opponent_amount_or_subscription"
     },
     {
+      "card_names": [
+        "Phial of Galadriel"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Registration uses the same Phial record returned by the preceding exact lookup.",
+      "source": "tests/test_conditional_replacements.py",
+      "symbol": "ConditionalReplacementTests.test_printed_descriptor_and_conditions_are_closed"
+    },
+    {
       "card_names": [],
       "deck_files": [],
       "fixture_files": [
@@ -1858,6 +1314,20 @@
       "rationale": "Explicit positive and separate-neighbor tables register complete pinned original records owned by this fixture; no unsupported sibling is removed.",
       "source": "tests/test_conditional_target_characteristics.py",
       "symbol": "ConditionalTargetCharacteristicRegistrationTests.test_full_original_sources_close_and_different_referents_remain_material"
+    },
+    {
+      "card_names": [
+        "Pulse of the Fields",
+        "Pulse of the Forge",
+        "Pulse of the Grid",
+        "Pulse of the Tangle"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The normal registration loop selects only the four pinned, exact first-body original records.",
+      "source": "tests/test_conditional_terminal_spell_return.py",
+      "symbol": "ConditionalTerminalSpellReturnTests.test_complete_four_pulse_originals_require_the_typed_post_instruction_return"
     },
     {
       "card_names": [
@@ -1976,6 +1446,19 @@
     },
     {
       "card_names": [
+        "Dungeon Geists",
+        "Icefall Regent",
+        "Tidebinder Mage"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The complete-admission loop uses the three pinned fixture records.",
+      "source": "tests/test_controlled_source_untap_restraint.py",
+      "symbol": "ControlledSourceUntapRestraintTests.test_complete_original_creature_entries_keep_flying_and_the_icefall_cast_tax"
+    },
+    {
+      "card_names": [
         "Mutagen Connoisseur"
       ],
       "deck_files": [],
@@ -2067,6 +1550,30 @@
     },
     {
       "card_names": [
+        "Generic Sealed Library Source"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/controller-library-top-delayed-hand-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The compiler test resolves its sealed library fixture through the module-level name.",
+      "source": "tests/test_controller_library_top_delayed_hand.py",
+      "symbol": "ControllerLibraryTopDelayedHandTests.test_compiler_binds_the_complete_life_price_and_paired_result"
+    },
+    {
+      "card_names": [
+        "Vilis, Broker of Blood"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the original complete controller loss draw, Flying and printed life-paid black activation.",
+      "source": "tests/test_controller_life_loss_draw.py",
+      "symbol": "ControllerLifeLossDrawTests.test_complete_original_preserves_flying_paid_activation_and_exact_draw_scope"
+    },
+    {
+      "card_names": [
         "Shalai, Voice of Plenty",
         "Sigarda, Heron's Grace"
       ],
@@ -2123,6 +1630,28 @@
     },
     {
       "card_names": [
+        "Powerstone Minefield"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The source registration helper obtains the pinned names from the test's closed original cohort.",
+      "source": "tests/test_creature_attacks_or_blocks_damage.py",
+      "symbol": "CreatureAttacksOrBlocksDamageTests.program"
+    },
+    {
+      "card_names": [
+        "Giggling Skitterspike"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The three subscription routes share this one printed source.",
+      "source": "tests/test_creature_attacks_or_blocks_damage.py",
+      "symbol": "CreatureAttacksOrBlocksDamageTests.test_skitterspike_requires_all_three_exact_routes_and_its_grouped_damage_authority"
+    },
+    {
+      "card_names": [
         "Summoning Trap"
       ],
       "deck_files": [],
@@ -2153,6 +1682,17 @@
       "rationale": "Rebind the pinned original with the creature-counter price lowering disabled.",
       "source": "tests/test_creature_counter_alternative_price.py",
       "symbol": "CreatureCounterAlternativePriceTests.test_omission_restores_the_counter_price_residual"
+    },
+    {
+      "card_names": [
+        "Mwonvuli Beast Tracker"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The registration helper consumes the TRACKER constant used by the preceding exact lookup.",
+      "source": "tests/test_creature_keyword_library_top_search.py",
+      "symbol": "CreatureKeywordLibraryTopSearchTests.test_original_trigger_and_runtime_dependency_are_exact"
     },
     {
       "card_names": [
@@ -2198,6 +1738,28 @@
       "rationale": "The normal source registration reads the original name from the test's constant.",
       "source": "tests/test_creature_target_controller_controls_island.py",
       "symbol": "CreatureTargetControllerControlsIslandTests.test_complete_original_retains_maintenance_untap_activation_and_exact_live_target"
+    },
+    {
+      "card_names": [
+        "Maskwood Nexus"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
+      "source": "tests/test_cross_zone_all_creature_types.py",
+      "symbol": "CrossZoneAllCreatureTypesTests.test_genuine_capability_withdrawal_rejects_the_new_variant_and_keeps_prior_scope"
+    },
+    {
+      "card_names": [
+        "Maskwood Nexus"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
+      "source": "tests/test_cross_zone_all_creature_types.py",
+      "symbol": "CrossZoneAllCreatureTypesTests.test_original_requires_runtime_authority_for_the_exact_all_subtype_descriptor"
     },
     {
       "card_names": [
@@ -2326,6 +1888,17 @@
       "symbol": "DamageDealerPermanentResponsesTests.program"
     },
     {
+      "card_names": [
+        "Froghemoth"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The binding reconstructs the name from the exact Froghemoth record.",
+      "source": "tests/test_damage_linked_graveyard_outcome.py",
+      "symbol": "DamageLinkedGraveyardOutcomeTests.test_original_closes_only_the_committed_damage_owner_and_outcomes"
+    },
+    {
       "card_names": [],
       "deck_files": [],
       "fixture_files": [
@@ -2419,6 +1992,17 @@
     },
     {
       "card_names": [
+        "Moraug, Fury of Akoum"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The context-managed local database supplies the single pinned Moraug original to lookup and strict registration.",
+      "source": "tests/test_damage_triggered_extra_combat.py",
+      "symbol": "MoraugCompilerTests.test_strict_descriptor_records_both_sides_and_rejects_off_event"
+    },
+    {
+      "card_names": [
         "Rotten Reunion",
         "Walking Corpse",
         "Wilhelt, the Rotcleaver"
@@ -2451,17 +2035,6 @@
       "rationale": "The compiler witness binds the pinned printed copy-limit cohort by name.",
       "source": "tests/test_deck_loader.py",
       "symbol": "DeckLoaderTests.test_printed_copy_limit_originals_have_trusted_pregame_bindings"
-    },
-    {
-      "card_names": [
-        "Powerstone Minefield"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The source registration helper obtains the pinned names from the test's closed original cohort.",
-      "source": "tests/test_creature_attacks_or_blocks_damage.py",
-      "symbol": "CreatureAttacksOrBlocksDamageTests.program"
     },
     {
       "card_names": [
@@ -2660,6 +2233,40 @@
     },
     {
       "card_names": [
+        "Ghostway",
+        "Sudden Disappearance"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both complete pinned originals for the checked two-phase selector and delayed owner return.",
+      "source": "tests/test_delayed_public_exile_return_sets.py",
+      "symbol": "DelayedPublicExileReturnSetTests.test_two_complete_originals_keep_fixed_separate_public_selection_and_locked_delay"
+    },
+    {
+      "card_names": [
+        "Bontu's Last Reckoning"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the complete original destruction followed by the non-targeted resolving controller next actual land untap restriction.",
+      "source": "tests/test_destroy_and_next_land_untap.py",
+      "symbol": "DestroyAndNextLandUntapTests.test_complete_original_is_an_ordered_untargeted_creature_wipe_and_controller_land_rule"
+    },
+    {
+      "card_names": [
+        "Kellan, Inquisitive Prodigy // Tail the Suspect"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The optional attack result check registers the printed Adventure original.",
+      "source": "tests/test_destroy_original_controller_tokens.py",
+      "symbol": "DestroyOriginalControllerTokenTests.test_optional_artifact_draw_binds_only_the_closed_attack_and_current_target_controller"
+    },
+    {
+      "card_names": [
         "March of Souls",
         "Rampage of the Clans"
       ],
@@ -2740,6 +2347,65 @@
       "rationale": "Rebind the pinned original with the exact damage price disabled.",
       "source": "tests/test_distinct_creature_damage_alternative_price.py",
       "symbol": "DistinctCreatureDamageAlternativePriceTests.test_omission_restores_infernos_distinct_creature_damage_price_residual"
+    },
+    {
+      "card_names": [
+        "Path to the Festival"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the original spell including its fixed post-search condition, private Scry and Flashback sibling.",
+      "source": "tests/test_domain_after_land_search.py",
+      "symbol": "DomainAfterLandSearchTests.test_complete_original_preserves_search_before_distinct_current_land_types"
+    },
+    {
+      "card_names": [
+        "Nael, Avizoa Aeronaut",
+        "Slimefoot's Survey",
+        "Voda Sea Scavenger"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the three original domain effects and their complete search, entry and player combat-damage sibling instructions.",
+      "source": "tests/test_domain_private_top_selection.py",
+      "symbol": "DomainPrivateTopSelectionTests.test_complete_originals_share_the_domain_partition_and_keep_each_sibling"
+    },
+    {
+      "card_names": [
+        "Kederekt Parasite",
+        "Spiteful Visions"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both full source draw triggers and the independent additional draw and intervening red-permanent conditions.",
+      "source": "tests/test_draw_player_source_damage.py",
+      "symbol": "DrawPlayerSourceDamageTests.test_complete_originals_own_the_independent_draw_and_exact_optional_condition"
+    },
+    {
+      "card_names": [
+        "Sensei's Divining Top"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The registration helper consumes the pinned CARD constant.",
+      "source": "tests/test_draw_source_owner_top.py",
+      "symbol": "DrawSourceOwnerTopTests.test_exact_draw_then_source_move_requires_the_original_price_and_sequence"
+    },
+    {
+      "card_names": [
+        "Greater Werewolf",
+        "Kjeldoran Frostbeast"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The closed compiler and native registration contract loads the two independently pinned originals by their module constants.",
+      "source": "tests/test_end_combat_counterparts.py",
+      "symbol": "EndCombatCounterpartTests.test_closed_originals_share_the_exact_step_and_reject_different_scopes"
     },
     {
       "card_names": [
@@ -2824,6 +2490,163 @@
     },
     {
       "card_names": [
+        "Fecund Greenshell"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the exact independent self and captured controlled creature entry branches with the whole private land or hand choice.",
+      "source": "tests/test_entry_toughness_private_land.py",
+      "symbol": "EntryToughnessPrivateLandTests.test_complete_original_binds_self_and_separate_controlled_entry_with_exact_snapshot"
+    },
+    {
+      "card_names": [
+        "Ring of Kalonia",
+        "Ring of Thune",
+        "Ring of Valkas",
+        "Ring of Xathrid"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the four complete pinned Rings and one exact literal color on each current equipped creature.",
+      "source": "tests/test_equipped_color_upkeep_counter.py",
+      "symbol": "EquippedColorUpkeepCounterTests.test_four_complete_originals_share_the_same_color_checked_attachment_reference"
+    },
+    {
+      "card_names": [
+        "Sword of War and Peace"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the complete original and its two distinct live public hand-size operands.",
+      "source": "tests/test_equipped_combat_hand_sizes.py",
+      "symbol": "EquippedCombatHandSizesTests.test_complete_original_keeps_ordered_distinct_live_hand_roles"
+    },
+    {
+      "card_names": [
+        "Sword of Feast and Famine"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register all pinned Sword abilities including the exact attached damage, private discard, and current land untap.",
+      "source": "tests/test_equipped_combat_player_discard_untap.py",
+      "symbol": "EquippedCombatPlayerDiscardUntapTests.test_complete_original_binds_the_exact_untargeted_discard_and_actor_land_set"
+    },
+    {
+      "card_names": [
+        "Sword of Body and Mind"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the pinned original and preserve the ordered public token and fixed event Mill.",
+      "source": "tests/test_equipped_combat_wolf_and_mill.py",
+      "symbol": "EquippedCombatWolfAndMillTests.test_complete_original_keeps_the_two_fixed_results_and_original_attachment_scope"
+    },
+    {
+      "card_names": [
+        "Sword of Truth and Justice"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the exact complete original and both ordered untargeted counter instructions.",
+      "source": "tests/test_equipped_counter_proliferate.py",
+      "symbol": "EquippedCounterProliferateTests.test_complete_original_preserves_untargeted_choice_then_ordinary_proliferate"
+    },
+    {
+      "card_names": [
+        "Mask of Griselbrand"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the original Mask with its unchanged attachment effects, normal Equip, and recorded death-power payment and draw.",
+      "source": "tests/test_equipped_death_power_life_draw.py",
+      "symbol": "EquippedDeathPowerLifeDrawTests.test_complete_original_keeps_equipment_siblings_and_exact_death_binding"
+    },
+    {
+      "card_names": [
+        "Sword of Hearth and Home"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The admission witness registers the pinned original selected by the module constant.",
+      "source": "tests/test_equipped_exiled_target_search.py",
+      "symbol": "EquippedExiledTargetSearchTests.test_admission_requires_the_complete_exact_trigger_and_verified_dependency"
+    },
+    {
+      "card_names": [
+        "Sword of Light and Shadow"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register pinned original with a mandatory life gain followed by the optional announced own-graveyard target.",
+      "source": "tests/test_equipped_life_and_optional_graveyard_return.py",
+      "symbol": "EquippedLifeAndOptionalGraveyardReturnTests.test_complete_original_keeps_the_fixed_life_before_the_optional_own_graveyard_target"
+    },
+    {
+      "card_names": [
+        "Umezawa's Jitte"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The typed Equipment modal witness uses the exact pinned original and seals the cast, combat, Equip and named counter cost.",
+      "source": "tests/test_equipped_modal_stats.py",
+      "symbol": "EquippedModalStatsTests.test_original_program_has_one_charge_payment_and_target_only_in_second_mode"
+    },
+    {
+      "card_names": [
+        "Dowsing Dagger // Lost Vale"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both printed original faces, including targeted defender token entry, equipment, optional transform and Lost Vale mana.",
+      "source": "tests/test_equipped_optional_transform.py",
+      "symbol": "EquippedOptionalTransformTests.test_complete_original_keeps_both_faces_and_the_original_transform_snapshot"
+    },
+    {
+      "card_names": [
+        "Ring of Evos Isle"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register Evos Isle with its untargeted equipment keyword activation, blue upkeep, and ordinary Equip.",
+      "source": "tests/test_equipped_temporary_hexproof.py",
+      "symbol": "EquippedTemporaryHexproofTests.test_complete_original_keeps_untargeted_hexproof_and_blue_upkeep_counter"
+    },
+    {
+      "card_names": [
+        "Collective Effort"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The pinned original verifies the complete mode and selected-tap price.",
+      "source": "tests/test_escalate_tap.py",
+      "symbol": "EscalateTapTests.test_complete_original_retains_ordered_modes_and_infers_its_payment_owner"
+    },
+    {
+      "card_names": [
+        "Estrid's Invocation"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The compiler witness resolves the pinned original through its module-level name.",
+      "source": "tests/test_estrids_invocation.py",
+      "symbol": "EstridsInvocationTests.test_actual_copy_keeps_the_controlled_query_and_exact_upkeep_child"
+    },
+    {
+      "card_names": [
         "Barbed Shocker",
         "Robber Fly",
         "Shocker"
@@ -2876,6 +2699,18 @@
     },
     {
       "card_names": [
+        "Aven Mindcensor",
+        "Mindlock Orb"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The restriction loop resolves Aven Mindcensor and Mindlock Orb through one variable card-name lookup.",
+      "source": "tests/test_exact_mishra_closure.py",
+      "symbol": "ExactMishraClosureTests.test_transmute_artifact_restricted_mandatory_search_shuffles_and_replays"
+    },
+    {
+      "card_names": [
         "Adaptive Automaton",
         "Metallic Mimic",
         "Xenograft"
@@ -2908,6 +2743,69 @@
       "rationale": "Register the intact printed source and require the distinct external entry filter in its binding.",
       "source": "tests/test_external_chosen_subtype_entry_counters.py",
       "symbol": "ExternalChosenSubtypeEntryCounterTests.test_original_binds_self_addition_and_exact_external_counter_with_required_authority"
+    },
+    {
+      "card_names": [
+        "Struggle for Project Purity"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/faction-entry-trigger-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The authority-withdrawal test resolves the pinned original through its module constant.",
+      "source": "tests/test_faction_entry_trigger.py",
+      "symbol": "FactionEntryTriggerTests.test_enclave_admission_loses_real_inherent_rad_authority"
+    },
+    {
+      "card_names": [
+        "Struggle for Project Purity"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/faction-entry-trigger-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "This strict-admission test resolves the exact pinned original through its module constant.",
+      "source": "tests/test_faction_entry_trigger.py",
+      "symbol": "FactionEntryTriggerTests.test_whole_card_requires_exact_branches_and_independent_capabilities"
+    },
+    {
+      "card_names": [
+        "Fathom Feeder"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/fathom-feeder-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original Fathom Feeder and the compact replay's explicit library cards.",
+      "source": "tests/test_fathom_feeder.py",
+      "symbol": "FathomFeederTests.test_activated_sequence_is_closed_separately_from_ingest"
+    },
+    {
+      "card_names": [
+        "Teething Wurmlet"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The binding reconstructs the name from the exact Teething Wurmlet record.",
+      "source": "tests/test_first_artifact_entry_resolution.py",
+      "symbol": "FirstArtifactEntryResolutionTests.test_exact_artifact_event_and_first_counter_shape_reject_changes"
+    },
+    {
+      "card_names": [
+        "Wild-Magic Sorcerer"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/wild-magic-sorcerer-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Source-pinned Sorcerer and the native paid-cast replay's exact support cards.",
+      "source": "tests/test_first_exile_cascade.py",
+      "symbol": "FirstExileCascadeTests.test_first_exile_codec_and_current_history_dependency_fail_closed"
     },
     {
       "card_names": [
@@ -2991,6 +2889,20 @@
       "rationale": "The helper accepts explicit replacement-source witness names; this module calls it only for Dauthi Voidwalker.",
       "source": "tests/test_fixed_library_selection.py",
       "symbol": "FixedLibrarySelectionRuntimeTests.register"
+    },
+    {
+      "card_names": [
+        "Pact of Negation",
+        "Pact of the Titan",
+        "Slaughter Pact",
+        "Summoner's Pact"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The complete registration loop chooses exactly the four pinned originals.",
+      "source": "tests/test_fixed_next_upkeep_payment_pacts.py",
+      "symbol": "FixedNextUpkeepPaymentPactTests.test_complete_originals_keep_one_source_span_and_their_independent_primary_instructions"
     },
     {
       "card_names": [
@@ -3154,6 +3066,17 @@
     },
     {
       "card_names": [
+        "Myojin of Cryptic Dreams"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the complete pinned hand-entry counter and the exact controlled permanent copy activation.",
+      "source": "tests/test_fixed_three_controlled_permanent_spell_copies.py",
+      "symbol": "FixedThreeControlledPermanentSpellCopiesTests.test_complete_original_adds_three_only_to_the_existing_controlled_permanent_scope"
+    },
+    {
+      "card_names": [
         "Curtain of Light",
         "Dazzling Beauty",
         "Trap Runner"
@@ -3193,6 +3116,41 @@
     },
     {
       "card_names": [
+        "Gandalf, Party Guest"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The normal registration witness selects the pinned original through a named constant.",
+      "source": "tests/test_gandalf_party_guest_native.py",
+      "symbol": "GandalfPartyGuestNativeTests.test_complete_original_binds_only_the_own_combat_hand_cast"
+    },
+    {
+      "card_names": [
+        "Season of Gathering"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The exact pinned original binds both targetless choice bodies and its independent draw.",
+      "source": "tests/test_gathering_resolution.py",
+      "symbol": "GatheringResolutionTests.test_original_and_separate_choices_have_exact_owned_shapes"
+    },
+    {
+      "card_names": [
+        "Gearbane Orangutan"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/gearbane-orangutan-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original entry trigger, exact payment and optional target responses.",
+      "source": "tests/test_gearbane_orangutan.py",
+      "symbol": "GearbaneOrangutanTests.test_modal_admission_requires_the_mandatory_artifact_owner_and_exact_counter_result"
+    },
+    {
+      "card_names": [
         "Anvil of Bogardan"
       ],
       "deck_files": [],
@@ -3201,6 +3159,30 @@
       "rationale": "The recorded test names its pinned fixture cards through fixed module constants.",
       "source": "tests/test_global_unbounded_cleanup_limit.py",
       "symbol": "GlobalUnboundedCleanupLimitTests.original_programs"
+    },
+    {
+      "card_names": [
+        "Glorious Sunrise"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The pinned original is selected through the card name constant.",
+      "source": "tests/test_glorious_sunrise_native.py",
+      "symbol": "GloriousSunriseNativeTests.test_complete_original_binds_four_modes_and_the_source_spanned_mana_child"
+    },
+    {
+      "card_names": [
+        "Goblin Welder"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/goblin-welder-zones-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original Welder and exact compact fixture's other-seat moved objects and responses.",
+      "source": "tests/test_goblin_welder_zones.py",
+      "symbol": "GoblinWelderZoneTests.test_paid_artifact_pair_requires_exact_shape_and_separate_capability"
     },
     {
       "card_names": [
@@ -3312,6 +3294,41 @@
     },
     {
       "card_names": [
+        "Ember Rig"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
+      "source": "tests/test_granting_equipment_reflexive.py",
+      "symbol": "GrantingEquipmentReflexiveTests.test_grant_and_child_independently_require_the_granting_payment_capability"
+    },
+    {
+      "card_names": [
+        "Increasing Ambition",
+        "Increasing Devotion",
+        "Increasing Savagery"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register real original paired fixed effects and unchanged Flashback siblings.",
+      "source": "tests/test_graveyard_cast_replacement.py",
+      "symbol": "GraveyardCastReplacementTests.test_complete_originals_retain_flashback_and_reject_unowned_shapes"
+    },
+    {
+      "card_names": [
+        "Sevinne's Reclamation"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The compiler witness resolves the pinned original through its module-level name.",
+      "source": "tests/test_graveyard_cast_stack_copies.py",
+      "symbol": "GraveyardCastStackCopiesTests.test_reclamation_original_bind_preserves_flashback_and_rejects_forged_copy_scope"
+    },
+    {
+      "card_names": [
         "Syr Konrad, the Grim"
       ],
       "deck_files": [],
@@ -3336,12 +3353,24 @@
       "card_names": [],
       "deck_files": [],
       "fixture_files": [
+        "tests/fixtures/graveyard-permanent-type-activation-cards.json",
         "tests/fixtures/graveyard-recycling-cards.json"
       ],
       "oracle_ids": [],
       "rationale": "The bounded pinned fixture supplies the whole original recycling table and actual named activation sources/controls with all original siblings.",
       "source": "tests/test_graveyard_recycling.py",
       "symbol": "GraveyardRecyclingCompilerTests.test_all_eight_original_cards_use_normal_complete_stored_and_runtime_admission"
+    },
+    {
+      "card_names": [
+        "Feldon of the Third Path"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the original formed from its current own graveyard target and exact copied artifact lifecycle.",
+      "source": "tests/test_graveyard_target_token_copy.py",
+      "symbol": "GraveyardTargetTokenCopyTests.test_complete_original_keeps_the_graveyard_target_and_noncopyable_lifecycle"
     },
     {
       "card_names": [
@@ -3576,6 +3605,18 @@
       "symbol": "HandCastFoodEntryTests.test_omitting_exact_auxiliary_cast_mechanics_restores_the_material_result_residual"
     },
     {
+      "card_names": [
+        "Elvish Spirit Guide",
+        "Simian Spirit Guide"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The original card lookup iterates only the two GUIDE mapping keys.",
+      "source": "tests/test_hand_exile_mana_source.py",
+      "symbol": "HandExileManaNativeTests.test_originals_bind_strictly_in_all_profiles"
+    },
+    {
       "card_names": [],
       "deck_files": [],
       "fixture_files": [
@@ -3750,6 +3791,19 @@
     },
     {
       "card_names": [
+        "Kardur, Doomscourge"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/kardur-live-attack-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original Kardur and the compact replay's exact support cards.",
+      "source": "tests/test_kardur_live_attacks.py",
+      "symbol": "KardurLiveAttackTests.test_live_requirement_owner_and_duration_remain_closed"
+    },
+    {
+      "card_names": [
         "Keldon Firebombers",
         "Razia's Purification"
       ],
@@ -3831,6 +3885,18 @@
     },
     {
       "card_names": [
+        "Inscription of Abundance",
+        "Inscription of Ruin"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The native proof binds both fully supported originals of the same paid Kicker modal rule.",
+      "source": "tests/test_kicked_modal.py",
+      "symbol": "KickedModalTests.test_both_original_modal_envelopes_require_exact_price_and_branch_authority"
+    },
+    {
+      "card_names": [
         "Rite of Replication"
       ],
       "deck_files": [],
@@ -3883,6 +3949,19 @@
       "rationale": "Each verified capability withdrawal rebinds the same complete pinned spell.",
       "source": "tests/test_kicked_shared_untap_and_modifier.py",
       "symbol": "KickedSharedUntapAndModifierTests.test_verified_withdrawal_requires_the_untap_and_shared_kicker_owners"
+    },
+    {
+      "card_names": [
+        "Sire of Stagnation"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/land-entry-library-exile-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The whole-card compiler witness looks up Sire through the module constant.",
+      "source": "tests/test_land_entry_library_exile.py",
+      "symbol": "LandEntryLibraryExileTests.test_original_requires_ordered_untargeted_instructions_and_independent_owners"
     },
     {
       "card_names": [
@@ -3975,6 +4054,17 @@
       "rationale": "Bind both complete bottom-card originals and validate their independent actor roles and native result ownership.",
       "source": "tests/test_library_bottom_results.py",
       "symbol": "LibraryBottomResultTests.test_intact_originals_bind_complete_roles_and_reject_changed_results"
+    },
+    {
+      "card_names": [
+        "Mystic Forge"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The exact original registration reads self.forge, the class constant for Mystic Forge.",
+      "source": "tests/test_library_top_life_price.py",
+      "symbol": "MysticForgeNativeTests.test_mystic_forge_full_admission_and_tampered_owners"
     },
     {
       "card_names": [
@@ -4169,6 +4259,21 @@
     },
     {
       "card_names": [
+        "Bogbrew Witch",
+        "Elvish Clancaller",
+        "Llanowar Sentinel",
+        "Magitek Infantry",
+        "Whisper Squad"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the complete pinned originals with explicit literal names and preserve private selection behavior.",
+      "source": "tests/test_literal_name_library_battlefield_search.py",
+      "symbol": "LiteralNameLibraryBattlefieldSearchTests.test_complete_originals_preserve_fixed_names_price_timing_and_entry_orientation"
+    },
+    {
+      "card_names": [
         "Lethargy Trap",
         "Pitfall Trap"
       ],
@@ -4205,18 +4310,6 @@
     },
     {
       "card_names": [
-        "Greater Werewolf",
-        "Kjeldoran Frostbeast"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The closed compiler and native registration contract loads the two independently pinned originals by their module constants.",
-      "source": "tests/test_end_combat_counterparts.py",
-      "symbol": "EndCombatCounterpartTests.test_closed_originals_share_the_exact_step_and_reject_different_scopes"
-    },
-    {
-      "card_names": [
         "Alms Beast"
       ],
       "deck_files": [],
@@ -4247,6 +4340,28 @@
       "rationale": "The suite resolves the pinned original through its shared registration helper.",
       "source": "tests/test_locked_indestructible_extra_turn_loss.py",
       "symbol": "LockedIndestructibleExtraTurnLossTests.test_raw_grant_and_delayed_loss_cannot_be_reordered_or_rebound"
+    },
+    {
+      "card_names": [
+        "Emry, Lurker of the Loch"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The exact original registration reads self.name, the class constant for Emry, Lurker of the Loch.",
+      "source": "tests/test_loot_transform_graveyard_rider.py",
+      "symbol": "EmryArtifactGraveyardCastTests.test_emry_strict_admission_reuses_price_target_and_legacy_slot"
+    },
+    {
+      "card_names": [
+        "Vorinclex, Voice of Hunger"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the full original trample, synchronous bonus mana and ordinary opposing land-mana restraint.",
+      "source": "tests/test_mana_tapped_land_next_untap.py",
+      "symbol": "ManaTappedLandNextUntapTests.test_complete_original_has_separate_committed_mana_and_opponent_untap_results"
     },
     {
       "card_names": [
@@ -4364,6 +4479,28 @@
       "symbol": "MutateCastMetadataTests.test_every_pinned_mutate_cost_lowers_but_blocked_integration_never_admits_it"
     },
     {
+      "card_names": [
+        "Approach of the Second Sun"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Load the pinned Approach source for the complete named game-long cast proof.",
+      "source": "tests/test_named_cast_win.py",
+      "symbol": "NamedCastWinTests.test_exact_source_rejects_foreign_history_targeting_and_missing_authority"
+    },
+    {
+      "card_names": [
+        "Signal Harness"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
+      "source": "tests/test_named_equipment_attachment.py",
+      "symbol": "NamedEquipmentAttachmentNativeTests.test_omitting_the_companion_capability_does_not_admit_the_program"
+    },
+    {
       "card_names": [],
       "deck_files": [],
       "fixture_files": [
@@ -4460,6 +4597,19 @@
       "rationale": "The source registration helper obtains the pinned names from the test's closed original cohort.",
       "source": "tests/test_nonartifact_nonblack_mass_destruction.py",
       "symbol": "NonartifactNonblackMassDestructionTests.program"
+    },
+    {
+      "card_names": [
+        "Not Dead After All"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/not-dead-after-all-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original cast, independent physical arrivals, and attached Wicked Role children and replays.",
+      "source": "tests/test_not_dead_after_all.py",
+      "symbol": "NotDeadAfterAllTests.test_role_return_requires_the_granted_source_and_independent_role_authority"
     },
     {
       "card_names": [
@@ -4656,6 +4806,17 @@
     },
     {
       "card_names": [
+        "Tunnel Ignus"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the full original Tunnel trigger and its independent same-turn land entry recheck.",
+      "source": "tests/test_opponent_land_entry_history.py",
+      "symbol": "OpponentLandEntryHistoryTests.test_complete_original_owns_the_opponent_arrival_and_intervening_recheck"
+    },
+    {
+      "card_names": [
         "Punishing Fire"
       ],
       "deck_files": [],
@@ -4735,6 +4896,28 @@
     },
     {
       "card_names": [
+        "Grazilaxx, Illithid Scholar"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both printed original triggered abilities, with one sealed blocked-attacker return and a distinct grouped combat draw.",
+      "source": "tests/test_optional_blocked_attacker_return.py",
+      "symbol": "OptionalBlockedAttackerReturnTests.test_complete_original_keeps_the_blocked_attacker_and_separate_damage_batch"
+    },
+    {
+      "card_names": [
+        "Rankle, Master of Pranks"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The fixed Oracle name constant selects the same single pinned row for normal registration.",
+      "source": "tests/test_optional_combat_trigger_modes.py",
+      "symbol": "OptionalCombatTriggerModeTests.test_complete_original_requires_untargeted_modes_and_exact_combat_authority"
+    },
+    {
+      "card_names": [
         "Agonasaur Rex"
       ],
       "deck_files": [],
@@ -4765,6 +4948,19 @@
       "rationale": "Recover the original material residual after removing only the ordered optional target sequence.",
       "source": "tests/test_optional_counter_keyword_sequence.py",
       "symbol": "OptionalCounterKeywordSequenceTests.test_omitting_the_exact_optional_sequence_leaves_the_original_material_residual"
+    },
+    {
+      "card_names": [
+        "Moon-Circuit Hacker"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/optional-draw-discard-sequences.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Whole-card admission resolves the exact fixture through the test class's source name.",
+      "source": "tests/test_optional_draw_discard_sequences.py",
+      "symbol": "EntryExemptDrawDiscardTests.test_whole_hacker_binds_its_exact_damage_source_and_fixed_private_instructions"
     },
     {
       "card_names": [
@@ -4885,6 +5081,18 @@
       "rationale": "The recorded test names its pinned fixture cards through fixed module constants.",
       "source": "tests/test_optional_toughness_life_and_current_life_growth.py",
       "symbol": "OptionalToughnessLifeAndCurrentLifeGrowthTests.programs"
+    },
+    {
+      "card_names": [
+        "Burning Earth",
+        "Manabarbs"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both complete original triggers with their exact activating player and nonbasic filter.",
+      "source": "tests/test_ordinary_land_mana_tap_damage.py",
+      "symbol": "OrdinaryLandManaTapDamageTests.test_complete_originals_own_the_same_ordinary_occurrence_and_exact_filter"
     },
     {
       "card_names": [
@@ -5104,6 +5312,17 @@
     },
     {
       "card_names": [
+        "Season of the Burrow"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The exact pinned original binds its printed Pawprint budget to every selected mode instance.",
+      "source": "tests/test_pawprint_modes.py",
+      "symbol": "PawprintModeTests.test_complete_original_uses_three_closed_bodies_and_the_repeat_budget"
+    },
+    {
+      "card_names": [
         "Avarice Totem",
         "Cultural Exchange",
         "Political Trickery",
@@ -5149,6 +5368,89 @@
     },
     {
       "card_names": [
+        "Drivnod, Carnage Dominus",
+        "Solphim, Mayhem Dominus",
+        "Zopandrel, Hunger Dominus"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the exact pinned originals with their complete printed sibling abilities and selected payment types.",
+      "source": "tests/test_phyrexian_selected_zone_change_cost.py",
+      "symbol": "PhyrexianSelectedZoneChangeCostTests.test_three_exact_originals_keep_each_price_component_and_all_printed_abilities"
+    },
+    {
+      "card_names": [
+        "Gandalf, Goblins' Bane // Flameshape"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The paired Adventure registration uses the exact two-face source.",
+      "source": "tests/test_private_opponent_top_exile.py",
+      "symbol": "PrivateOpponentTopExileTests.test_private_top_spell_requires_the_exact_condition_and_capability"
+    },
+    {
+      "card_names": [
+        "Explorer's Scope",
+        "Mobile Homestead",
+        "Raiders' Karve"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the three complete original equipped or Vehicle attacks and their exact private singleton land choice.",
+      "source": "tests/test_private_top_land_battlefield.py",
+      "symbol": "PrivateTopLandBattlefieldTests.test_three_complete_originals_share_the_private_singleton_and_real_attack_scope"
+    },
+    {
+      "card_names": [
+        "A-Lantern of Revealing",
+        "Lantern of Revealing"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both whole pinned activation prices for the shared private singleton and its optional bottom choice.",
+      "source": "tests/test_private_top_land_optional_bottom.py",
+      "symbol": "PrivateTopLandOptionalBottomTests.test_complete_original_and_rebalanced_text_share_the_typed_bottom_alternative"
+    },
+    {
+      "card_names": [
+        "Rulik Mons, Warren Chief"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the original Rulik attack and its exact committed land or Goblin result.",
+      "source": "tests/test_private_top_land_or_goblin.py",
+      "symbol": "PrivateTopLandOrGoblinTests.test_complete_original_owns_the_attacking_source_and_exact_goblin_result"
+    },
+    {
+      "card_names": [
+        "Risen Reef"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the exact complete Risen Reef with its normal Elemental entry event and private land or hand choice.",
+      "source": "tests/test_private_top_land_or_hand.py",
+      "symbol": "PrivateTopLandOrHandTests.test_complete_original_keeps_its_elemental_event_and_mandatory_hand_alternative"
+    },
+    {
+      "card_names": [
+        "Shadow Prophecy",
+        "The Mana Rig"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both complete original library instructions and retain the independent life loss, Powerstone and activation authority.",
+      "source": "tests/test_private_up_to_two_library_hand.py",
+      "symbol": "PrivateUpToTwoLibraryHandTests.test_complete_originals_keep_the_count_remainder_and_independent_siblings"
+    },
+    {
+      "card_names": [
         "Crater's Claws"
       ],
       "deck_files": [],
@@ -5170,6 +5472,29 @@
       "symbol": "PublicConditionCombatPreventionReplacementTests.test_original_binds_one_current_power_condition_and_only_the_two_shield_scopes"
     },
     {
+      "card_names": [
+        "Damning Verdict",
+        "Wave Goodbye"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The paired program-registration loop uses exactly the isolated fixture's two pinned originals.",
+      "source": "tests/test_public_creature_counter_absence.py",
+      "symbol": "PublicCreatureCounterAbsenceTests.test_exact_counter_absence_programs_require_the_typed_capability"
+    },
+    {
+      "card_names": [
+        "Gyome, Master Chef"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The printed Food history test registers one exact source.",
+      "source": "tests/test_public_history_queries.py",
+      "symbol": "PublicHistoryQueryNativeTests.test_food_amount_requires_its_exact_history_capability_and_result"
+    },
+    {
       "card_names": [],
       "deck_files": [],
       "fixture_files": [
@@ -5179,6 +5504,17 @@
       "rationale": "Complete admitted and excluded original tables iterate names from the dedicated full-source fixture.",
       "source": "tests/test_public_life_gain_scopes.py",
       "symbol": "PublicLifeGainCompilerTests.test_complete_originals_bind_normally_and_unknown_siblings_remain"
+    },
+    {
+      "card_names": [
+        "Leafkin Druid"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The threshold mana witness registers the printed original.",
+      "source": "tests/test_public_quantity_mana.py",
+      "symbol": "PublicQuantityManaRuntimeTests.test_threshold_mana_requires_the_exact_output_and_tap_price"
     },
     {
       "card_names": [
@@ -5227,6 +5563,32 @@
       "rationale": "Complete bounded-search originals, retained fixed controls and unsupported quantity neighbors are iterated by explicit names.",
       "source": "tests/test_query_bounded_library_search.py",
       "symbol": "QueryBoundSearchRegistrationTests.test_five_complete_originals_retain_every_sibling_and_unknown_quantity_neighbors"
+    },
+    {
+      "card_names": [
+        "Ragavan, Nimble Pilferer"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/ragavan-top-cast-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Source-pinned Ragavan record and fixed compact witnesses.",
+      "source": "tests/test_ragavan_top_cast.py",
+      "symbol": "RagavanTopCastTests.test_damage_recipient_and_payment_descriptor_remain_closed"
+    },
+    {
+      "card_names": [
+        "Rakdos Charm"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/rakdos-charm-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Source-pinned charm and fixed compact selections.",
+      "source": "tests/test_rakdos_charm.py",
+      "symbol": "RakdosCharmTests.test_exact_damage_set_requires_the_fixed_amount_and_current_controller_owner"
     },
     {
       "card_names": [
@@ -5290,6 +5652,19 @@
     },
     {
       "card_names": [
+        "Resourceful Defense"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/resourceful-defense-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The compiler test passes the exact resolved fixture card name to whole-card registration.",
+      "source": "tests/test_resourceful_defense.py",
+      "symbol": "ResourcefulDefenseTests.test_printed_counter_lines_require_original_cost_event_and_roles"
+    },
+    {
+      "card_names": [
         "Supplant Form"
       ],
       "deck_files": [],
@@ -5321,6 +5696,69 @@
       "rationale": "Genuinely withhold target-copy authority while retaining a different copy-set control.",
       "source": "tests/test_returned_target_copy.py",
       "symbol": "ReturnedTargetCopyTests.test_verified_target_copy_withdrawal_keeps_the_independent_temporary_copy_set"
+    },
+    {
+      "card_names": [
+        "Dark Confidant",
+        "Dark Tutelage",
+        "Pain Seer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "67d2a021-a042-4e5f-b6e4-39cb35514794"
+      ],
+      "rationale": "Register each full reveal-and-life source. Resolve the Commander-legal Darkstar original by its Oracle ID, distinct from the same-name token data.",
+      "source": "tests/test_revealed_top_card_mana_value.py",
+      "symbol": "RevealedTopCardManaValueTests.test_complete_originals_share_the_public_transfer_and_bound_mana_value"
+    },
+    {
+      "card_names": [
+        "Brainstealer Dragon",
+        "The Madcap Jester"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/madcap-jester-cards.json",
+        "tests/fixtures/opposing-exile-incarnation-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The withdrawal witness registers the two exact originals from its scoped capability table.",
+      "source": "tests/test_reviewed_opponent_library_exile_authority.py",
+      "symbol": "OpponentLibraryExileAuthorityTests.test_withdrawing_each_scoped_authority_closes_its_original_card"
+    },
+    {
+      "card_names": [
+        "Rikku, Resourceful Guardian"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Registration uses the same fixed NAME as the direct original card lookup.",
+      "source": "tests/test_rikku_counter_guardian.py",
+      "symbol": "RikkuCounterGuardianTests.test_printed_rikku_requires_original_controller_roles_and_a_committed_event"
+    },
+    {
+      "card_names": [
+        "Archive Corridor // Lantern Court"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
+      "source": "tests/test_room_door_count_token.py",
+      "symbol": "RoomDoorCountTokenTests.test_token_statistics_require_the_typed_door_quantity"
+    },
+    {
+      "card_names": [
+        "Kiln Alcove // Rook Loft"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
+      "source": "tests/test_room_restricted_mana.py",
+      "symbol": "RoomRestrictedManaTests.test_room_mana_cannot_drop_the_spending_capability"
     },
     {
       "card_names": [
@@ -5445,6 +5883,18 @@
     },
     {
       "card_names": [
+        "Faith's Reward",
+        "Second Sunrise"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both complete pinned originals for their exact live graveyard owner and type scopes.",
+      "source": "tests/test_same_turn_graveyard_return_sets.py",
+      "symbol": "SameTurnGraveyardReturnSetTests.test_complete_originals_keep_the_two_printed_owner_and_type_scopes"
+    },
+    {
+      "card_names": [
         "Sunken Hope"
       ],
       "deck_files": [],
@@ -5453,6 +5903,17 @@
       "rationale": "The recorded test names its pinned fixture cards through fixed module constants.",
       "source": "tests/test_scheduled_player_creature_return.py",
       "symbol": "ScheduledPlayerCreatureReturnTests.program"
+    },
+    {
+      "card_names": [
+        "Rising Waters"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the complete original static land-untap restriction and mandatory scheduled upkeep result.",
+      "source": "tests/test_scheduled_player_land_untap.py",
+      "symbol": "ScheduledPlayerLandUntapTests.test_complete_original_keeps_separate_static_and_mandatory_upkeep_results"
     },
     {
       "card_names": [
@@ -5492,6 +5953,55 @@
       "rationale": "Rebind all three originals with only the second-resolution draw lowering omitted.",
       "source": "tests/test_second_ability_resolution_draw.py",
       "symbol": "SecondAbilityResolutionDrawTests.test_omitting_the_second_ability_draw_lowering_restores_the_three_originals"
+    },
+    {
+      "card_names": [
+        "Seeds of Innocence"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/seeds-of-innocence-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original cast, effective affected artifacts, surviving controller changes and native replay.",
+      "source": "tests/test_seeds_of_innocence.py",
+      "symbol": "SeedsOfInnocenceTests.test_artifact_life_requires_its_original_scope_and_no_regeneration"
+    },
+    {
+      "card_names": [
+        "Seize the Spotlight"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/seize-the-spotlight-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original cast, public opponent order, private draw and actual temporary control across replay.",
+      "source": "tests/test_seize_the_spotlight.py",
+      "symbol": "SeizeTheSpotlightTests.test_original_spell_refuses_changed_reward_or_withdrawn_choice_authority"
+    },
+    {
+      "card_names": [
+        "Abdel Adrian, Gorion's Ward",
+        "Glorious Protector"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both complete pinned originals for the exact public resolution choice and source-departure owner.",
+      "source": "tests/test_selected_conditional_exile.py",
+      "symbol": "SelectedConditionalExileTests.test_complete_originals_keep_every_sibling_and_require_their_source_trigger"
+    },
+    {
+      "card_names": [
+        "Nantuko Cultivator"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the complete pinned source entry through its private hand and committed result owners.",
+      "source": "tests/test_selected_land_discard_counter_draw.py",
+      "symbol": "SelectedLandDiscardCounterDrawTests.test_complete_original_binds_one_private_selection_and_one_final_count"
     },
     {
       "card_names": [
@@ -5558,6 +6068,18 @@
       "rationale": "Rebind both exact originals after genuine matched withdrawal of their shared permission authority.",
       "source": "tests/test_self_loyalty_instant_permission.py",
       "symbol": "SelfLoyaltyInstantPermissionTests.test_genuine_self_loyalty_timing_withdrawal_denies_both_complete_originals"
+    },
+    {
+      "card_names": [
+        "Krenko, Tin Street Kingpin",
+        "Mountain"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The uploaded deck contains one Krenko commander and only basic Mountains. The final direct lookup reuses the commander from that request.",
+      "source": "tests/test_server_app.py",
+      "symbol": "ServerApplicationTests.test_deck_upload_distinguishes_card_rules_from_match_rules"
     },
     {
       "card_names": [
@@ -5670,6 +6192,31 @@
     },
     {
       "card_names": [
+        "Slicer, Hired Muscle // Slicer, High-Speed Antagonist"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The full-card registration witness selects the original through a named constant.",
+      "source": "tests/test_slicer_native.py",
+      "symbol": "SlicerNativeTests.test_complete_original_binds_both_faces_and_casting_siblings"
+    },
+    {
+      "card_names": [
+        "Brood Sliver",
+        "Essence Sliver"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/sliver-damage-results-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original providers, exact damage dealers and supported native prevention, equipment and control responses.",
+      "source": "tests/test_sliver_damage_results.py",
+      "symbol": "SliverDamageResultsTests.test_exact_effects_reject_wrong_event_recipient_and_missing_authority"
+    },
+    {
+      "card_names": [
         "Elixir of Immortality"
       ],
       "deck_files": [],
@@ -5678,6 +6225,17 @@
       "rationale": "The source registration helper obtains the pinned names from the test's constant or argument.",
       "source": "tests/test_source_and_controller_graveyard_recycling.py",
       "symbol": "SourceAndControllerGraveyardRecyclingTests.source_program"
+    },
+    {
+      "card_names": [
+        "Apes of Rath"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The normal registration helper registers the pinned card from the test's module constant.",
+      "source": "tests/test_source_attack_next_untap.py",
+      "symbol": "SourceAttackNextUntapNativeTests.test_normal_whole_card_and_runtime_reject_wrong_or_missing_authority"
     },
     {
       "card_names": [
@@ -5785,6 +6343,17 @@
       "rationale": "The declared names cover the actual pinned original and control registrations reached by this test.",
       "source": "tests/test_source_cost_graveyard_returns.py",
       "symbol": "SourceCostGraveyardReturnTests.test_verified_source_price_withdrawal_preserves_the_unpriced_source_trigger"
+    },
+    {
+      "card_names": [
+        "Generic Upkeep Donor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Both the lookup and wrapped registration use the fixed DONOR fixture constant.",
+      "source": "tests/test_source_counter_distribution.py",
+      "symbol": "SourceCounterDistributionTests.test_compiler_requires_the_complete_upkeep_and_leaves_the_cast_sibling_exact"
     },
     {
       "card_names": [
@@ -6054,6 +6623,17 @@
     },
     {
       "card_names": [
+        "Unified Will"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the complete pinned original and preserve the resolution-only creature comparison.",
+      "source": "tests/test_spell_controller_creature_count_counter.py",
+      "symbol": "SpellControllerCreatureCountCounterTests.test_complete_original_keeps_ordinary_single_target_and_closed_resolution_condition"
+    },
+    {
+      "card_names": [
         "Avoid Fate",
         "Cerulean Drake",
         "Confound",
@@ -6089,6 +6669,41 @@
       "rationale": "Rebind the pinned spell and activation, the independent draw, and an unrelated control after genuine authority withdrawals.",
       "source": "tests/test_spell_targeting_counters.py",
       "symbol": "SpellTargetingCounterTests.test_genuine_withdrawal_distinguishes_spell_target_revalidation_counter_and_private_draw"
+    },
+    {
+      "card_names": [
+        "Sword of Wealth and Power"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both original spell card type protection qualities and the complete combat token and delayed spell copy result.",
+      "source": "tests/test_spell_type_protection_equipment.py",
+      "symbol": "SpellTypeProtectionEquipmentTests.test_complete_original_keeps_independent_spell_types_and_both_combat_results"
+    },
+    {
+      "card_names": [
+        "Mana Drain",
+        "Plasm Capture",
+        "Spell Swindle"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The normal registration loop selects only the three pinned original stack followup cards.",
+      "source": "tests/test_stack_mana_value_counter_followups.py",
+      "symbol": "StackManaValueCounterFollowupTests.test_complete_originals_require_a_revalidated_spell_before_their_mana_value_results"
+    },
+    {
+      "card_names": [
+        "Mana Drain"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The current and reviewed comparison uses the same pinned colorless result.",
+      "source": "tests/test_stack_mana_value_counter_followups.py",
+      "symbol": "StackManaValueCounterFollowupTests.test_current_colorless_result_supersedes_only_the_matching_reviewed_view"
     },
     {
       "card_names": [
@@ -6347,6 +6962,29 @@
     },
     {
       "card_names": [
+        "Oblation"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the pinned original with its exact nonland target and same-owner draw.",
+      "source": "tests/test_target_owner_shuffle_and_draw.py",
+      "symbol": "TargetOwnerShuffleAndDrawTests.test_complete_original_keeps_exact_nonland_target_and_two_owner_draws"
+    },
+    {
+      "card_names": [
+        "Polymorphist's Jest",
+        "Sudden Spoiling"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register both complete pinned originals including the original Split Second sibling and the exact current creature set.",
+      "source": "tests/test_target_player_creature_characteristic_overwrite.py",
+      "symbol": "TargetPlayerCreatureCharacteristicOverwriteTests.test_complete_originals_keep_exact_result_and_split_second"
+    },
+    {
+      "card_names": [
         "Fell the Mighty",
         "Mandate of Abaddon"
       ],
@@ -6484,6 +7122,19 @@
       "rationale": "The declared names cover the actual pinned original and control registrations reached by this test.",
       "source": "tests/test_targeted_dealt_damage_life_gain.py",
       "symbol": "TargetedDealtDamageLifeGainTests.program"
+    },
+    {
+      "card_names": [
+        "Oblivion Sower"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/targeted-exile-land-entry-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The strict admission witness resolves the original by its module constant.",
+      "source": "tests/test_targeted_exile_land_entry.py",
+      "symbol": "TargetedExileLandEntryNativeTests.test_sower_strict_binding_rejects_a_changed_scope_and_withdrawn_capability"
     },
     {
       "card_names": [
@@ -6948,6 +7599,17 @@
     },
     {
       "card_names": [
+        "Tromell, Seymour's Butler"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Registration uses the exact original NAME read by the preceding lookup.",
+      "source": "tests/test_tromell_entry_counter_proliferate.py",
+      "symbol": "TromellEntryCounterProliferateTests.test_tromell_printed_entry_and_activation_close_exact_source_and_cost"
+    },
+    {
+      "card_names": [
         "Call In a Professional",
         "Flaring Pain",
         "Skullcrack"
@@ -6987,6 +7649,19 @@
     },
     {
       "card_names": [
+        "Twinflame"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/twinflame-copies-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned Twinflame and the compact fixture's exact control, cost and blink witnesses.",
+      "source": "tests/test_twinflame_copies.py",
+      "symbol": "TwinflameCopyTests.test_announced_hasty_batch_owner_and_exact_schema_cannot_be_weakened"
+    },
+    {
+      "card_names": [
         "Reins of Power"
       ],
       "deck_files": [],
@@ -6995,6 +7670,29 @@
       "rationale": "The native source registration helper resolves the original through a module constant.",
       "source": "tests/test_two_controller_creature_control_and_haste.py",
       "symbol": "TwoControllerCreatureControlAndHasteTests.source_program"
+    },
+    {
+      "card_names": [
+        "Sword of Sinew and Steel"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register all pinned original Equipment abilities and its distinct optional target roles.",
+      "source": "tests/test_two_optional_destructive_target_roles.py",
+      "symbol": "TwoOptionalDestructiveTargetRolesTests.test_complete_original_preserves_one_trigger_and_two_exact_optional_roles"
+    },
+    {
+      "card_names": [
+        "Multiversal Passage",
+        "Vesuva"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The original land-entry and replay tests call this helper with Multiversal Passage or Vesuva.",
+      "source": "tests/test_typed_land_entry_participation.py",
+      "symbol": "ChosenBasicLandEntryTests.play"
     },
     {
       "card_names": [],
@@ -7006,6 +7704,28 @@
       "rationale": "The exact five pinned originals and two explicitly constructed cost controls are iterated by fixture Oracle identity; both unsupported original result bodies remain residual.",
       "source": "tests/test_undaunted.py",
       "symbol": "UndauntedCompilerTests.test_original_keyword_preserves_complete_and_unrepresented_result_bodies"
+    },
+    {
+      "card_names": [
+        "Underworld Breach"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The complete registration witness selects the exact pinned original through a named constant.",
+      "source": "tests/test_underworld_breach_native.py",
+      "symbol": "UnderworldBreachNativeTests.test_complete_original_binds_escape_grant_and_every_end_step_sacrifice"
+    },
+    {
+      "card_names": [
+        "Gallery Sentinel"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
+      "source": "tests/test_unlocked_room_count.py",
+      "symbol": "UnlockedRoomCountTests.test_room_count_requires_its_typed_runtime_capability"
     },
     {
       "card_names": [
@@ -7065,6 +7785,17 @@
     },
     {
       "card_names": [
+        "Walking Archive"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The exact Walking Archive binding is selected through the CARD constant.",
+      "source": "tests/test_upkeep_source_counter_draw.py",
+      "symbol": "UpkeepSourceCounterDrawTests.test_exact_upkeep_draw_requires_original_recipient_and_named_counter_authority"
+    },
+    {
+      "card_names": [
         "Ingenious Prodigy"
       ],
       "deck_files": [],
@@ -7084,6 +7815,32 @@
       "rationale": "The source registration helper obtains the pinned names from the test's constant or argument.",
       "source": "tests/test_upkeep_target_opponent_hand_life_gain.py",
       "symbol": "UpkeepTargetOpponentHandLifeGainTests.program"
+    },
+    {
+      "card_names": [
+        "Victimize"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/victimize-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original cast, exact graveyard target pair and mandatory sacrifice response with replay.",
+      "source": "tests/test_victimize.py",
+      "symbol": "VictimizeTests.test_only_exact_two_owned_targets_and_the_independent_payment_owner_are_admitted"
+    },
+    {
+      "card_names": [
+        "Wild Magic Surge"
+      ],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/wild-magic-surge-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "Pinned original spell, exact affected player's stream and replayable targets, entries and responses.",
+      "source": "tests/test_wild_magic_surge.py",
+      "symbol": "WildMagicSurgeTests.test_exact_destruction_and_library_scope_fail_closed"
     },
     {
       "card_names": [
@@ -7186,775 +7943,6 @@
       "rationale": "Rebind the original after each genuine capability withdrawal.",
       "source": "tests/test_zero_mana_damage_and_life_gain_permission.py",
       "symbol": "ZeroManaDamageAndLifeGainPermissionTests.test_verified_withdrawals_require_cast_receipt_and_life_permission_authority"
-    },
-    {
-      "card_names": [
-        "Chameleon Spirit"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The binding witness registers the pinned original selected by the module constant.",
-      "source": "tests/test_chosen_color_characteristic_definition.py",
-      "symbol": "ChosenColorCharacteristicDefinitionTests.test_live_count_is_bound_to_its_all_zone_definition_program"
-    },
-    {
-      "card_names": [
-        "Sword of Hearth and Home"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The admission witness registers the pinned original selected by the module constant.",
-      "source": "tests/test_equipped_exiled_target_search.py",
-      "symbol": "EquippedExiledTargetSearchTests.test_admission_requires_the_complete_exact_trigger_and_verified_dependency"
-    },
-    {
-      "card_names": [
-        "Damning Verdict",
-        "Wave Goodbye"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The paired program-registration loop uses exactly the isolated fixture's two pinned originals.",
-      "source": "tests/test_public_creature_counter_absence.py",
-      "symbol": "PublicCreatureCounterAbsenceTests.test_exact_counter_absence_programs_require_the_typed_capability"
-    },
-    {
-      "card_names": [
-        "Gorilla Shaman"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The strict registration witness uses the selected original's record name.",
-      "source": "tests/test_announced_artifact_copy.py",
-      "symbol": "AnnouncedArtifactCopyTests.test_artifact_destruction_requires_its_printed_price_and_exact_target"
-    },
-    {
-      "card_names": [
-        "Nesting Grounds"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The pinned lookup supplies the same canonical card name to the registration helper.",
-      "source": "tests/test_chosen_counter_movement.py",
-      "symbol": "ChosenCounterMovementTests.test_nesting_grounds_requires_the_printed_price_and_two_ordered_public_targets"
-    },
-    {
-      "card_names": [
-        "Rankle, Master of Pranks"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The fixed Oracle name constant selects the same single pinned row for normal registration.",
-      "source": "tests/test_optional_combat_trigger_modes.py",
-      "symbol": "OptionalCombatTriggerModeTests.test_complete_original_requires_untargeted_modes_and_exact_combat_authority"
-    },
-    {
-      "card_names": [
-        "Gandalf, Party Guest"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The normal registration witness selects the pinned original through a named constant.",
-      "source": "tests/test_gandalf_party_guest_native.py",
-      "symbol": "GandalfPartyGuestNativeTests.test_complete_original_binds_only_the_own_combat_hand_cast"
-    },
-    {
-      "card_names": [
-        "Umezawa's Jitte"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The typed Equipment modal witness uses the exact pinned original and seals the cast, combat, Equip and named counter cost.",
-      "source": "tests/test_equipped_modal_stats.py",
-      "symbol": "EquippedModalStatsTests.test_original_program_has_one_charge_payment_and_target_only_in_second_mode"
-    },
-    {
-      "card_names": [
-        "Inscription of Abundance",
-        "Inscription of Ruin"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The native proof binds both fully supported originals of the same paid Kicker modal rule.",
-      "source": "tests/test_kicked_modal.py",
-      "symbol": "KickedModalTests.test_both_original_modal_envelopes_require_exact_price_and_branch_authority"
-    },
-    {
-      "card_names": [
-        "Collective Effort"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The pinned original verifies the complete mode and selected-tap price.",
-      "source": "tests/test_escalate_tap.py",
-      "symbol": "EscalateTapTests.test_complete_original_retains_ordered_modes_and_infers_its_payment_owner"
-    },
-    {
-      "card_names": [
-        "Approach of the Second Sun"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Load the pinned Approach source for the complete named game-long cast proof.",
-      "source": "tests/test_named_cast_win.py",
-      "symbol": "NamedCastWinTests.test_exact_source_rejects_foreign_history_targeting_and_missing_authority"
-    },
-    {
-      "card_names": [
-        "Season of the Burrow"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The exact pinned original binds its printed Pawprint budget to every selected mode instance.",
-      "source": "tests/test_pawprint_modes.py",
-      "symbol": "PawprintModeTests.test_complete_original_uses_three_closed_bodies_and_the_repeat_budget"
-    },
-    {
-      "card_names": [
-        "Season of Gathering"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The exact pinned original binds both targetless choice bodies and its independent draw.",
-      "source": "tests/test_gathering_resolution.py",
-      "symbol": "GatheringResolutionTests.test_original_and_separate_choices_have_exact_owned_shapes"
-    },
-    {
-      "card_names": [
-        "Struggle for Project Purity"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/faction-entry-trigger-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "This strict-admission test resolves the exact pinned original through its module constant.",
-      "source": "tests/test_faction_entry_trigger.py",
-      "symbol": "FactionEntryTriggerTests.test_whole_card_requires_exact_branches_and_independent_capabilities"
-    },
-    {
-      "card_names": [
-        "Struggle for Project Purity"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/faction-entry-trigger-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The authority-withdrawal test resolves the pinned original through its module constant.",
-      "source": "tests/test_faction_entry_trigger.py",
-      "symbol": "FactionEntryTriggerTests.test_enclave_admission_loses_real_inherent_rad_authority"
-    },
-    {
-      "card_names": [
-        "Glorious Sunrise"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The pinned original is selected through the card name constant.",
-      "source": "tests/test_glorious_sunrise_native.py",
-      "symbol": "GloriousSunriseNativeTests.test_complete_original_binds_four_modes_and_the_source_spanned_mana_child"
-    },
-    {
-      "card_names": [
-        "Strixhaven Stadium"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Bind the exact original mana activation and both unrelated combat point triggers.",
-      "source": "tests/test_combat_point_counters.py",
-      "symbol": "CombatPointCounterTests.test_complete_original_requires_tapped_mana_and_two_exact_individual_damage_directions"
-    },
-    {
-      "card_names": [
-        "Generic Sealed Library Source"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/controller-library-top-delayed-hand-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The compiler test resolves its sealed library fixture through the module-level name.",
-      "source": "tests/test_controller_library_top_delayed_hand.py",
-      "symbol": "ControllerLibraryTopDelayedHandTests.test_compiler_binds_the_complete_life_price_and_paired_result"
-    },
-    {
-      "card_names": [
-        "Resourceful Defense"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/resourceful-defense-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The compiler test passes the exact resolved fixture card name to whole-card registration.",
-      "source": "tests/test_resourceful_defense.py",
-      "symbol": "ResourcefulDefenseTests.test_printed_counter_lines_require_original_cost_event_and_roles"
-    },
-    {
-      "card_names": [
-        "Sire of Stagnation"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/land-entry-library-exile-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The whole-card compiler witness looks up Sire through the module constant.",
-      "source": "tests/test_land_entry_library_exile.py",
-      "symbol": "LandEntryLibraryExileTests.test_original_requires_ordered_untargeted_instructions_and_independent_owners"
-    },
-    {
-      "card_names": [
-        "Slicer, Hired Muscle // Slicer, High-Speed Antagonist"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The full-card registration witness selects the original through a named constant.",
-      "source": "tests/test_slicer_native.py",
-      "symbol": "SlicerNativeTests.test_complete_original_binds_both_faces_and_casting_siblings"
-    },
-    {
-      "card_names": [
-        "Brainstealer Dragon",
-        "The Madcap Jester"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/madcap-jester-cards.json",
-        "tests/fixtures/opposing-exile-incarnation-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The withdrawal witness registers the two exact originals from its scoped capability table.",
-      "source": "tests/test_reviewed_opponent_library_exile_authority.py",
-      "symbol": "OpponentLibraryExileAuthorityTests.test_withdrawing_each_scoped_authority_closes_its_original_card"
-    },
-    {
-      "card_names": [
-        "Fallen Shinobi"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The exact whole-card admission helper looks up the one pinned subject named by SOURCE.",
-      "source": "tests/test_combat_damage_library_access.py",
-      "symbol": "CombatDamageLibraryAccessTests.test_complete_card_requires_original_combat_damage_authority"
-    },
-    {
-      "card_names": [
-        "Moon-Circuit Hacker"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/optional-draw-discard-sequences.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Whole-card admission resolves the exact fixture through the test class's source name.",
-      "source": "tests/test_optional_draw_discard_sequences.py",
-      "symbol": "EntryExemptDrawDiscardTests.test_whole_hacker_binds_its_exact_damage_source_and_fixed_private_instructions"
-    },
-    {
-      "card_names": [
-        "Underworld Breach"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The complete registration witness selects the exact pinned original through a named constant.",
-      "source": "tests/test_underworld_breach_native.py",
-      "symbol": "UnderworldBreachNativeTests.test_complete_original_binds_escape_grant_and_every_end_step_sacrifice"
-    },
-    {
-      "card_names": [
-        "Oblivion Sower"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/targeted-exile-land-entry-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The strict admission witness resolves the original by its module constant.",
-      "source": "tests/test_targeted_exile_land_entry.py",
-      "symbol": "TargetedExileLandEntryNativeTests.test_sower_strict_binding_rejects_a_changed_scope_and_withdrawn_capability"
-    },
-    {
-      "card_names": [
-        "Agent of Treachery"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The complete registration witness selects the pinned original through a named constant.",
-      "source": "tests/test_agent_of_treachery_native.py",
-      "symbol": "AgentOfTreacheryNativeTests.test_complete_original_binds_indefinite_control_and_intervening_end_step"
-    },
-    {
-      "card_names": [
-        "Apes of Rath"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The normal registration helper registers the pinned card from the test's module constant.",
-      "source": "tests/test_source_attack_next_untap.py",
-      "symbol": "SourceAttackNextUntapNativeTests.test_normal_whole_card_and_runtime_reject_wrong_or_missing_authority"
-    },
-    {
-      "card_names": [
-        "Akroma's Will"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/akroma-will-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original and the compact test's fixed supporting cards.",
-      "source": "tests/test_akroma_will.py",
-      "symbol": "AkromaWillTests.test_each_color_grant_shape_and_independent_owner_fail_closed"
-    },
-    {
-      "card_names": [
-        "Ragavan, Nimble Pilferer"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/ragavan-top-cast-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Source-pinned Ragavan record and fixed compact witnesses.",
-      "source": "tests/test_ragavan_top_cast.py",
-      "symbol": "RagavanTopCastTests.test_damage_recipient_and_payment_descriptor_remain_closed"
-    },
-    {
-      "card_names": [
-        "Rakdos Charm"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/rakdos-charm-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Source-pinned charm and fixed compact selections.",
-      "source": "tests/test_rakdos_charm.py",
-      "symbol": "RakdosCharmTests.test_exact_damage_set_requires_the_fixed_amount_and_current_controller_owner"
-    },
-    {
-      "card_names": [
-        "Kardur, Doomscourge"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/kardur-live-attack-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original Kardur and the compact replay's exact support cards.",
-      "source": "tests/test_kardur_live_attacks.py",
-      "symbol": "KardurLiveAttackTests.test_live_requirement_owner_and_duration_remain_closed"
-    },
-    {
-      "card_names": [
-        "Wild-Magic Sorcerer"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/wild-magic-sorcerer-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Source-pinned Sorcerer and the native paid-cast replay's exact support cards.",
-      "source": "tests/test_first_exile_cascade.py",
-      "symbol": "FirstExileCascadeTests.test_first_exile_codec_and_current_history_dependency_fail_closed"
-    },
-    {
-      "card_names": [
-        "Twinflame"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/twinflame-copies-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned Twinflame and the compact fixture's exact control, cost and blink witnesses.",
-      "source": "tests/test_twinflame_copies.py",
-      "symbol": "TwinflameCopyTests.test_announced_hasty_batch_owner_and_exact_schema_cannot_be_weakened"
-    },
-    {
-      "card_names": [
-        "Fathom Feeder"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/fathom-feeder-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original Fathom Feeder and the compact replay's explicit library cards.",
-      "source": "tests/test_fathom_feeder.py",
-      "symbol": "FathomFeederTests.test_activated_sequence_is_closed_separately_from_ingest"
-    },
-    {
-      "card_names": [
-        "Goblin Welder"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/goblin-welder-zones-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original Welder and exact compact fixture's other-seat moved objects and responses.",
-      "source": "tests/test_goblin_welder_zones.py",
-      "symbol": "GoblinWelderZoneTests.test_paid_artifact_pair_requires_exact_shape_and_separate_capability"
-    },
-    {
-      "card_names": [
-        "Wild Magic Surge"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/wild-magic-surge-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original spell, exact affected player's stream and replayable targets, entries and responses.",
-      "source": "tests/test_wild_magic_surge.py",
-      "symbol": "WildMagicSurgeTests.test_exact_destruction_and_library_scope_fail_closed"
-    },
-    {
-      "card_names": [
-        "Gearbane Orangutan"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/gearbane-orangutan-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original entry trigger, exact payment and optional target responses.",
-      "source": "tests/test_gearbane_orangutan.py",
-      "symbol": "GearbaneOrangutanTests.test_modal_admission_requires_the_mandatory_artifact_owner_and_exact_counter_result"
-    },
-    {
-      "card_names": [
-        "Seize the Spotlight"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/seize-the-spotlight-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original cast, public opponent order, private draw and actual temporary control across replay.",
-      "source": "tests/test_seize_the_spotlight.py",
-      "symbol": "SeizeTheSpotlightTests.test_original_spell_refuses_changed_reward_or_withdrawn_choice_authority"
-    },
-    {
-      "card_names": [
-        "Not Dead After All"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/not-dead-after-all-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original cast, independent physical arrivals, and attached Wicked Role children and replays.",
-      "source": "tests/test_not_dead_after_all.py",
-      "symbol": "NotDeadAfterAllTests.test_role_return_requires_the_granted_source_and_independent_role_authority"
-    },
-    {
-      "card_names": [
-        "Victimize"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/victimize-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original cast, exact graveyard target pair and mandatory sacrifice response with replay.",
-      "source": "tests/test_victimize.py",
-      "symbol": "VictimizeTests.test_only_exact_two_owned_targets_and_the_independent_payment_owner_are_admitted"
-    },
-    {
-      "card_names": [
-        "Brood Sliver",
-        "Essence Sliver"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/sliver-damage-results-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original providers, exact damage dealers and supported native prevention, equipment and control responses.",
-      "source": "tests/test_sliver_damage_results.py",
-      "symbol": "SliverDamageResultsTests.test_exact_effects_reject_wrong_event_recipient_and_missing_authority"
-    },
-    {
-      "card_names": [
-        "Phial of Galadriel"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Registration uses the same Phial record returned by the preceding exact lookup.",
-      "source": "tests/test_conditional_replacements.py",
-      "symbol": "ConditionalReplacementTests.test_printed_descriptor_and_conditions_are_closed"
-    },
-    {
-      "card_names": [
-        "Mwonvuli Beast Tracker"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The registration helper consumes the TRACKER constant used by the preceding exact lookup.",
-      "source": "tests/test_creature_keyword_library_top_search.py",
-      "symbol": "CreatureKeywordLibraryTopSearchTests.test_original_trigger_and_runtime_dependency_are_exact"
-    },
-    {
-      "card_names": [
-        "Froghemoth"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The binding reconstructs the name from the exact Froghemoth record.",
-      "source": "tests/test_damage_linked_graveyard_outcome.py",
-      "symbol": "DamageLinkedGraveyardOutcomeTests.test_original_closes_only_the_committed_damage_owner_and_outcomes"
-    },
-    {
-      "card_names": [
-        "Sensei's Divining Top"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The registration helper consumes the pinned CARD constant.",
-      "source": "tests/test_draw_source_owner_top.py",
-      "symbol": "DrawSourceOwnerTopTests.test_exact_draw_then_source_move_requires_the_original_price_and_sequence"
-    },
-    {
-      "card_names": [
-        "Teething Wurmlet"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The binding reconstructs the name from the exact Teething Wurmlet record.",
-      "source": "tests/test_first_artifact_entry_resolution.py",
-      "symbol": "FirstArtifactEntryResolutionTests.test_exact_artifact_event_and_first_counter_shape_reject_changes"
-    },
-    {
-      "card_names": [
-        "Elvish Spirit Guide",
-        "Simian Spirit Guide"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The original card lookup iterates only the two GUIDE mapping keys.",
-      "source": "tests/test_hand_exile_mana_source.py",
-      "symbol": "HandExileManaNativeTests.test_originals_bind_strictly_in_all_profiles"
-    },
-    {
-      "card_names": [
-        "Rikku, Resourceful Guardian"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Registration uses the same fixed NAME as the direct original card lookup.",
-      "source": "tests/test_rikku_counter_guardian.py",
-      "symbol": "RikkuCounterGuardianTests.test_printed_rikku_requires_original_controller_roles_and_a_committed_event"
-    },
-    {
-      "card_names": [
-        "Krenko, Tin Street Kingpin",
-        "Mountain"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The uploaded deck contains one Krenko commander and only basic Mountains. The final direct lookup reuses the commander from that request.",
-      "source": "tests/test_server_app.py",
-      "symbol": "ServerApplicationTests.test_deck_upload_distinguishes_card_rules_from_match_rules"
-    },
-    {
-      "card_names": [
-        "Generic Upkeep Donor"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Both the lookup and wrapped registration use the fixed DONOR fixture constant.",
-      "source": "tests/test_source_counter_distribution.py",
-      "symbol": "SourceCounterDistributionTests.test_compiler_requires_the_complete_upkeep_and_leaves_the_cast_sibling_exact"
-    },
-    {
-      "card_names": [
-        "Tromell, Seymour's Butler"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Registration uses the exact original NAME read by the preceding lookup.",
-      "source": "tests/test_tromell_entry_counter_proliferate.py",
-      "symbol": "TromellEntryCounterProliferateTests.test_tromell_printed_entry_and_activation_close_exact_source_and_cost"
-    },
-    {
-      "card_names": [
-        "Walking Archive"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The exact Walking Archive binding is selected through the CARD constant.",
-      "source": "tests/test_upkeep_source_counter_draw.py",
-      "symbol": "UpkeepSourceCounterDrawTests.test_exact_upkeep_draw_requires_original_recipient_and_named_counter_authority"
-    },
-    {
-      "card_names": [
-        "Mystic Forge"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The exact original registration reads self.forge, the class constant for Mystic Forge.",
-      "source": "tests/test_library_top_life_price.py",
-      "symbol": "MysticForgeNativeTests.test_mystic_forge_full_admission_and_tampered_owners"
-    },
-    {
-      "card_names": [
-        "Emry, Lurker of the Loch"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The exact original registration reads self.name, the class constant for Emry, Lurker of the Loch.",
-      "source": "tests/test_loot_transform_graveyard_rider.py",
-      "symbol": "EmryArtifactGraveyardCastTests.test_emry_strict_admission_reuses_price_target_and_legacy_slot"
-    },
-    {
-      "card_names": [
-        "Aven Mindcensor",
-        "Mindlock Orb"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The restriction loop resolves Aven Mindcensor and Mindlock Orb through one variable card-name lookup.",
-      "source": "tests/test_exact_mishra_closure.py",
-      "symbol": "ExactMishraClosureTests.test_transmute_artifact_restricted_mandatory_search_shuffles_and_replays"
-    },
-    {
-      "card_names": [
-        "Gyome, Master Chef"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The printed Food history test registers one exact source.",
-      "source": "tests/test_public_history_queries.py",
-      "symbol": "PublicHistoryQueryNativeTests.test_food_amount_requires_its_exact_history_capability_and_result"
-    },
-    {
-      "card_names": [
-        "Giggling Skitterspike"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The three subscription routes share this one printed source.",
-      "source": "tests/test_creature_attacks_or_blocks_damage.py",
-      "symbol": "CreatureAttacksOrBlocksDamageTests.test_skitterspike_requires_all_three_exact_routes_and_its_grouped_damage_authority"
-    },
-    {
-      "card_names": [
-        "Gandalf, Goblins' Bane // Flameshape"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The paired Adventure registration uses the exact two-face source.",
-      "source": "tests/test_private_opponent_top_exile.py",
-      "symbol": "PrivateOpponentTopExileTests.test_private_top_spell_requires_the_exact_condition_and_capability"
-    },
-    {
-      "card_names": [
-        "Leafkin Druid"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The threshold mana witness registers the printed original.",
-      "source": "tests/test_public_quantity_mana.py",
-      "symbol": "PublicQuantityManaRuntimeTests.test_threshold_mana_requires_the_exact_output_and_tap_price"
-    },
-    {
-      "card_names": [
-        "Tameshi, Reality Architect"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The activation authority check registers the printed land-return source.",
-      "source": "tests/test_announced_mana_value_targets.py",
-      "symbol": "AnnouncedManaValueTargetTests.test_land_return_activation_and_departure_limit_require_their_closed_authorities"
-    },
-    {
-      "card_names": [
-        "Kellan, Inquisitive Prodigy // Tail the Suspect"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The optional attack result check registers the printed Adventure original.",
-      "source": "tests/test_destroy_original_controller_tokens.py",
-      "symbol": "DestroyOriginalControllerTokenTests.test_optional_artifact_draw_binds_only_the_closed_attack_and_current_target_controller"
-    },
-    {
-      "card_names": [
-        "Seeds of Innocence"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/seeds-of-innocence-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned original cast, effective affected artifacts, surviving controller changes and native replay.",
-      "source": "tests/test_seeds_of_innocence.py",
-      "symbol": "SeedsOfInnocenceTests.test_artifact_life_requires_its_original_scope_and_no_regeneration"
-    },
-    {
-      "card_names": [
-        "Estrid's Invocation"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The compiler witness resolves the pinned original through its module-level name.",
-      "source": "tests/test_estrids_invocation.py",
-      "symbol": "EstridsInvocationTests.test_actual_copy_keeps_the_controlled_query_and_exact_upkeep_child"
-    },
-    {
-      "card_names": [
-        "Sevinne's Reclamation"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The compiler witness resolves the pinned original through its module-level name.",
-      "source": "tests/test_graveyard_cast_stack_copies.py",
-      "symbol": "GraveyardCastStackCopiesTests.test_reclamation_original_bind_preserves_flashback_and_rejects_forged_copy_scope"
     }
   ],
   "fixture_kind": "compact_ci_card_database_inputs",
@@ -7991,7 +7979,10 @@
     "tests/fixtures/aftermath-cards.json",
     "tests/fixtures/agent-of-treachery-cards.json",
     "tests/fixtures/aggregated-zone-event-triggers.json",
+    "tests/fixtures/ainok-strike-leader-cards.json",
+    "tests/fixtures/airbender-ascension-cards.json",
     "tests/fixtures/akroma-will-cards.json",
+    "tests/fixtures/alchemists-talent-cards.json",
     "tests/fixtures/all-blocker-requirement-cards.json",
     "tests/fixtures/all-colors-cards.json",
     "tests/fixtures/all-counter-self-cost-cards.json",
@@ -8030,6 +8021,7 @@
     "tests/fixtures/announced-x-source-discard-cards.json",
     "tests/fixtures/announced-x-source-sacrifice-cards.json",
     "tests/fixtures/another-sacrifice-payment-cards.json",
+    "tests/fixtures/anticausal-vestige-cards.json",
     "tests/fixtures/any-number-creature-library-search-cards.json",
     "tests/fixtures/any-number-creature-subtype-library-search-cards.json",
     "tests/fixtures/any-number-phase-out-cards.json",
@@ -8084,6 +8076,7 @@
     "tests/fixtures/attacking-opponent-top-exile-cards.json",
     "tests/fixtures/attacking-player-quantity-cards.json",
     "tests/fixtures/attacking-token-result-cards.json",
+    "tests/fixtures/aurelia-law-above-cards.json",
     "tests/fixtures/authored-targeted-token-cards.json",
     "tests/fixtures/automatic-whole-zone-cost-cards.json",
     "tests/fixtures/awaken-cards.json",
@@ -8123,6 +8116,7 @@
     "tests/fixtures/bounded-return-cards.json",
     "tests/fixtures/bounded-sacrifice-card-types-cards.json",
     "tests/fixtures/bounty-board-cards.json",
+    "tests/fixtures/breena-demagogue-cards.json",
     "tests/fixtures/browser-lifecycle-cards.json",
     "tests/fixtures/browser-modal-choice-cards.json",
     "tests/fixtures/browser-ordered-scry-cards.json",
@@ -8139,10 +8133,12 @@
     "tests/fixtures/cast-creature-set-copy-cards.json",
     "tests/fixtures/cast-creature-targets.json",
     "tests/fixtures/cast-event-counter-and-mana-value-tokens-cards.json",
+    "tests/fixtures/cast-mana-value-sum-cards.json",
     "tests/fixtures/cast-name-graveyard-return-cards.json",
     "tests/fixtures/cast-optional-coin-transform-cards.json",
     "tests/fixtures/cast-participant-opponent-sacrifice-draw-cards.json",
     "tests/fixtures/cast-participant-optional-opponent-draw-cards.json",
+    "tests/fixtures/cast-power-discover-cards.json",
     "tests/fixtures/cast-source-power-cards.json",
     "tests/fixtures/cast-spell-mana-value-cards.json",
     "tests/fixtures/cast-spell-suspend-cards.json",
@@ -8184,6 +8180,7 @@
     "tests/fixtures/chosen-type-top-card-cards.json",
     "tests/fixtures/cipher-cards.json",
     "tests/fixtures/city-of-traitors-cards.json",
+    "tests/fixtures/claim-jumper-cards.json",
     "tests/fixtures/classic-flash-cards.json",
     "tests/fixtures/classified-interaction-assurance-cards.json",
     "tests/fixtures/cloak-library-entry-cards.json",
@@ -8200,6 +8197,7 @@
     "tests/fixtures/combat-damage-energy-cards.json",
     "tests/fixtures/combat-damage-entry-history-cards.json",
     "tests/fixtures/combat-damage-library-access-cards.json",
+    "tests/fixtures/combat-damaged-player-metric-cards.json",
     "tests/fixtures/combat-dealer-optional-owner-return-cards.json",
     "tests/fixtures/combat-defending-player-cards.json",
     "tests/fixtures/combat-draw-history-cards.json",
@@ -8223,11 +8221,13 @@
     "tests/fixtures/commander-cast-quantity-cards.json",
     "tests/fixtures/commander-characteristic-grants.json",
     "tests/fixtures/commander-complement-protection-cards.json",
+    "tests/fixtures/commander-deck-card-support-cards.json",
     "tests/fixtures/commander-entry-mana-cards.json",
     "tests/fixtures/commander-identity-life-draw-cards.json",
     "tests/fixtures/commander-identity-mana-cards.json",
     "tests/fixtures/commander-learn-cards.json",
     "tests/fixtures/commander-permanent-keyword-cards.json",
+    "tests/fixtures/commander-target-timing-cards.json",
     "tests/fixtures/committed-apnap-sacrifice-token-count-cards.json",
     "tests/fixtures/committed-damage-dealer-optional-draw-cards.json",
     "tests/fixtures/committed-destruction-color-allocation-cards.json",
@@ -8272,7 +8272,9 @@
     "tests/fixtures/conditioned-multi-event-cards.json",
     "tests/fixtures/constructed-activation-result-boundary.json",
     "tests/fixtures/constructed-resolution-mana-saga-boundary.json",
+    "tests/fixtures/controlled-artifact-myriad-cards.json",
     "tests/fixtures/controlled-artifact-tap-exile-cards.json",
+    "tests/fixtures/controlled-attachment-batch-cards.json",
     "tests/fixtures/controlled-attacker-delayed-phase-out-cards.json",
     "tests/fixtures/controlled-aura-receiver-base-characteristics-cards.json",
     "tests/fixtures/controlled-chosen-subtype-addition-cards.json",
@@ -8282,6 +8284,8 @@
     "tests/fixtures/controlled-creature-combat-cards.json",
     "tests/fixtures/controlled-creature-combat-optional-source-quest-counter-cards.json",
     "tests/fixtures/controlled-creature-counter-token-cards.json",
+    "tests/fixtures/controlled-creature-power-cost-cards.json",
+    "tests/fixtures/controlled-creature-power-mana-cards.json",
     "tests/fixtures/controlled-creature-regeneration-cards.json",
     "tests/fixtures/controlled-flying-resolution-stats-cards.json",
     "tests/fixtures/controlled-keyword-target-cards.json",
@@ -8344,11 +8348,13 @@
     "tests/fixtures/creature-attacks-or-blocks-damage-cards.json",
     "tests/fixtures/creature-characteristic-library-search-cards.json",
     "tests/fixtures/creature-destruction-token-size-cards.json",
+    "tests/fixtures/creature-exchange-energy-cards.json",
     "tests/fixtures/creature-keyword-library-top-search-cards.json",
     "tests/fixtures/creature-planeswalker-sacrifice-discard-cards.json",
     "tests/fixtures/creature-power-at-most-controlled-islands-cards.json",
     "tests/fixtures/creature-power-departure-cards.json",
     "tests/fixtures/creature-power-multiple-cards.json",
+    "tests/fixtures/creature-saga-stat-counter-set-cards.json",
     "tests/fixtures/creature-subset-mana-value-search-cards.json",
     "tests/fixtures/creature-subtype-addition-cards.json",
     "tests/fixtures/creature-subtype-library-top-search-cards.json",
@@ -8443,12 +8449,14 @@
     "tests/fixtures/domain-private-top-selection-cards.json",
     "tests/fixtures/double-faced-spell-copy-cards.json",
     "tests/fixtures/dragon-graveyard-search-self-copy-cards.json",
+    "tests/fixtures/drana-linvala-cards.json",
     "tests/fixtures/draw-counted-trample-cards.json",
     "tests/fixtures/draw-discard-replacement-cards.json",
     "tests/fixtures/draw-exile-play-cards.json",
     "tests/fixtures/draw-player-source-damage-cards.json",
     "tests/fixtures/draw-rules-cards.json",
     "tests/fixtures/draw-step-exempt-multiplier-cards.json",
+    "tests/fixtures/drown-in-dreams-cards.json",
     "tests/fixtures/duelists-heritage-cards.json",
     "tests/fixtures/dungeon-cards.json",
     "tests/fixtures/dungeon-observer-cards.json",
@@ -8458,11 +8466,14 @@
     "tests/fixtures/each-player-life-cards.json",
     "tests/fixtures/each-player-mill-cards.json",
     "tests/fixtures/earthbend-cards.json",
+    "tests/fixtures/earthbend-quest-search-cards.json",
     "tests/fixtures/echo-rules-cards.json",
+    "tests/fixtures/eladamri-korvecdal-cards.json",
     "tests/fixtures/empty-battlefield-condition-cards.json",
     "tests/fixtures/empty-fixed-target-batch-cards.json",
     "tests/fixtures/empty-library-win-draw-cards.json",
     "tests/fixtures/empty-permanent-cards.json",
+    "tests/fixtures/emrakul-promised-end-cards.json",
     "tests/fixtures/enchant-public-state-cards.json",
     "tests/fixtures/enchanted-player-static-cards.json",
     "tests/fixtures/enchanted-source-token-copy-cards.json",
@@ -8474,6 +8485,7 @@
     "tests/fixtures/energy-activation-cards.json",
     "tests/fixtures/enlist-cards.json",
     "tests/fixtures/entrant-counter-draw-cards.json",
+    "tests/fixtures/entrant-endure-cards.json",
     "tests/fixtures/entrant-power-draw-or-counters-cards.json",
     "tests/fixtures/entry-card-name-static-restrictions-cards.json",
     "tests/fixtures/entry-chosen-player-damage-quantity-cards.json",
@@ -8491,6 +8503,7 @@
     "tests/fixtures/entry-keyword-counter-choice-cards.json",
     "tests/fixtures/entry-land-discard-cards.json",
     "tests/fixtures/entry-live-permanent-counter-transfer-cards.json",
+    "tests/fixtures/entry-number-cast-cards.json",
     "tests/fixtures/entry-player-counter-payment-cards.json",
     "tests/fixtures/entry-public-maxima-cards.json",
     "tests/fixtures/entry-return-source-incarnation-cards.json",
@@ -8501,6 +8514,7 @@
     "tests/fixtures/entry-x-graveyard-target-cards.json",
     "tests/fixtures/entry-x-result-cards.json",
     "tests/fixtures/entry-x-zone-search-cards.json",
+    "tests/fixtures/equipment-unattach-protection-cards.json",
     "tests/fixtures/equipped-attack-die-cards.json",
     "tests/fixtures/equipped-color-upkeep-counter-cards.json",
     "tests/fixtures/equipped-combat-hand-sizes-cards.json",
@@ -8657,6 +8671,7 @@
     "tests/fixtures/flashback-cards.json",
     "tests/fixtures/flavor-named-trigger-cards.json",
     "tests/fixtures/flying-counter-death-return-cards.json",
+    "tests/fixtures/flying-graveyard-copy-cards.json",
     "tests/fixtures/foil-cards.json",
     "tests/fixtures/food-paid-mill-cards.json",
     "tests/fixtures/forage-mana-cards.json",
@@ -8665,6 +8680,7 @@
     "tests/fixtures/forest-dryad-x-token-cards.json",
     "tests/fixtures/fractional-life-payment-cards.json",
     "tests/fixtures/fractional-player-result-cards.json",
+    "tests/fixtures/frenzied-baloth-cards.json",
     "tests/fixtures/frodo-progression-cards.json",
     "tests/fixtures/full-damage-counter-aftermath-cards.json",
     "tests/fixtures/fuse-cards.json",
@@ -8672,7 +8688,10 @@
     "tests/fixtures/gandalf-party-guest-cards.json",
     "tests/fixtures/gathering-resolution-cards.json",
     "tests/fixtures/gearbane-orangutan-cards.json",
+    "tests/fixtures/generous-plunderer-cards.json",
+    "tests/fixtures/ghalta-and-mavren-cards.json",
     "tests/fixtures/gift-extra-turn-protection-cards.json",
+    "tests/fixtures/gift-of-immortality-cards.json",
     "tests/fixtures/gift-promise-counter-cards.json",
     "tests/fixtures/global-alternative-cost-cards.json",
     "tests/fixtures/global-empty-state-trigger-cards.json",
@@ -8712,6 +8731,7 @@
     "tests/fixtures/graveyard-exchange-cards.json",
     "tests/fixtures/graveyard-exile-branch-cards.json",
     "tests/fixtures/graveyard-exile-copy-cards.json",
+    "tests/fixtures/graveyard-exile-copy-zombie-cards.json",
     "tests/fixtures/graveyard-exile-payment-cards.json",
     "tests/fixtures/graveyard-exile-replacement-cards.json",
     "tests/fixtures/graveyard-exile-result-cards.json",
@@ -8721,6 +8741,7 @@
     "tests/fixtures/graveyard-mana-value-reanimation-cards.json",
     "tests/fixtures/graveyard-mixed-target-cards.json",
     "tests/fixtures/graveyard-pair-copy-cards.json",
+    "tests/fixtures/graveyard-permanent-type-activation-cards.json",
     "tests/fixtures/graveyard-recycling-cards.json",
     "tests/fixtures/graveyard-resolution-condition-cards.json",
     "tests/fixtures/graveyard-salvage-cards.json",
@@ -8735,11 +8756,14 @@
     "tests/fixtures/group-declaration-rules.json",
     "tests/fixtures/grouped-choose-one-cards.json",
     "tests/fixtures/grouped-nonrepeating-cards.json",
+    "tests/fixtures/grouped-sacrifice-permanent-return-cards.json",
+    "tests/fixtures/grouped-trample-damage-cards.json",
     "tests/fixtures/guarded-exert-combat-cards.json",
     "tests/fixtures/half-event-player-result-cards.json",
     "tests/fixtures/half-highest-opponent-life-defining-stats-cards.json",
     "tests/fixtures/half-library-mill-cards.json",
     "tests/fixtures/half-sacrifice-sequence-cards.json",
+    "tests/fixtures/halo-fountain-cards.json",
     "tests/fixtures/hand-artifact-reveal-mana-cards.json",
     "tests/fixtures/hand-cast-food-entry-cards.json",
     "tests/fixtures/hand-entry-expansion-cards.json",
@@ -8785,6 +8809,7 @@
     "tests/fixtures/kang-dynasty-pinned-cards.json",
     "tests/fixtures/kardur-live-attack-cards.json",
     "tests/fixtures/kayas-ghostform-native-cards.json",
+    "tests/fixtures/keep-creature-or-planeswalker-cards.json",
     "tests/fixtures/keep-permanents-by-type-cards.json",
     "tests/fixtures/keep-three-sacrifice-cards.json",
     "tests/fixtures/keyword-sacrifice-cards.json",
@@ -8808,6 +8833,7 @@
     "tests/fixtures/land-mana-potential-cards.json",
     "tests/fixtures/land-search-view-cards.json",
     "tests/fixtures/landfall-life-loss-counters-cards.json",
+    "tests/fixtures/landfall-plains-return-cards.json",
     "tests/fixtures/lands-cast-mana-value-limit-cards.json",
     "tests/fixtures/landwalk-as-though-cards.json",
     "tests/fixtures/last-noted-activation-mana-cards.json",
@@ -8815,6 +8841,7 @@
     "tests/fixtures/legend-rule-exemption-cards.json",
     "tests/fixtures/legendary-snow-copy-entry-cards.json",
     "tests/fixtures/legendary-tap-activation-costs.json",
+    "tests/fixtures/legion-warboss-cards.json",
     "tests/fixtures/leveler-bands-cards.json",
     "tests/fixtures/library-bottom-result-cards.json",
     "tests/fixtures/library-other-remainder-cards.json",
@@ -8863,6 +8890,7 @@
     "tests/fixtures/live-modifier-quantity-cards.json",
     "tests/fixtures/live-tapped-land-mana-test-cards.json",
     "tests/fixtures/locked-indestructible-extra-turn-loss-cards.json",
+    "tests/fixtures/loop-integrated-proof-cards.json",
     "tests/fixtures/loot-transform-graveyard-rider-cards.json",
     "tests/fixtures/lord-jyscal-guado-cards.json",
     "tests/fixtures/madcap-jester-cards.json",
@@ -8882,9 +8910,11 @@
     "tests/fixtures/mandatory-source-counter-followup-cards.json",
     "tests/fixtures/manifest-cards.json",
     "tests/fixtures/mardu-jeskai-entry-cards.json",
+    "tests/fixtures/massacre-girl-cards.json",
     "tests/fixtures/match-outcome-cards.json",
     "tests/fixtures/material-sibling-admission-cards.json",
     "tests/fixtures/mayhem-cards.json",
+    "tests/fixtures/meren-clan-nel-toth-cards.json",
     "tests/fixtures/mikaeus-unhallowed-cards.json",
     "tests/fixtures/mill-committed-adventure-cards.json",
     "tests/fixtures/mill-committed-battlefield-cards.json",
@@ -8896,15 +8926,19 @@
     "tests/fixtures/mixed-stack-counter-cards.json",
     "tests/fixtures/modal-activation-admission-cards.json",
     "tests/fixtures/modal-cast-owner-return-cards.json",
+    "tests/fixtures/modal-creature-count-cards.json",
     "tests/fixtures/modal-event-composition-cards.json",
     "tests/fixtures/modal-keyword-composition-cards.json",
     "tests/fixtures/modal-power-qualified-control-cards.json",
+    "tests/fixtures/modal-stack-subject-counter-cards.json",
     "tests/fixtures/modal-token-program-cards.json",
+    "tests/fixtures/modified-aura-cast-cards.json",
     "tests/fixtures/monarch-counter-distribution-doubling-cards.json",
     "tests/fixtures/monarch-knight-entry-damage-cards.json",
     "tests/fixtures/monarch-movement-replacements-cards.json",
     "tests/fixtures/monarch-selected-player-mill-cards.json",
     "tests/fixtures/monarch-transition-sacrifice-cards.json",
+    "tests/fixtures/monster-manual-cards.json",
     "tests/fixtures/most-lands-attack-sacrifice-cards.json",
     "tests/fixtures/multikicker-entry-counter-cards.json",
     "tests/fixtures/multikicker-result-cards.json",
@@ -8924,6 +8958,7 @@
     "tests/fixtures/nested-token-abilities-cards.json",
     "tests/fixtures/new-support-residual-boundaries.json",
     "tests/fixtures/next-cast-counter-protection-cards.json",
+    "tests/fixtures/next-creature-cast-entry-cards.json",
     "tests/fixtures/next-end-step-destruction-cards.json",
     "tests/fixtures/next-personal-turn-protection-cards.json",
     "tests/fixtures/next-player-untap-restrictions-cards.json",
@@ -8948,9 +8983,11 @@
     "tests/fixtures/null-elemental-blast-cards.json",
     "tests/fixtures/number-of-token-cards.json",
     "tests/fixtures/numeric-count-self-cost-cards.json",
+    "tests/fixtures/nyx-lotus-cards.json",
     "tests/fixtures/occurrence-player-target-cards.json",
     "tests/fixtures/off-battlefield-self-creature-cards.json",
     "tests/fixtures/ojer-taq-cards.json",
+    "tests/fixtures/oko-thief-of-crowns-cards.json",
     "tests/fixtures/omen-resolution-cards.json",
     "tests/fixtures/one-revealed-card-placement-cards.json",
     "tests/fixtures/opening-hand-battlefield-cards.json",
@@ -8967,6 +9004,7 @@
     "tests/fixtures/opponent-discard-results-cards.json",
     "tests/fixtures/opponent-draw-cards.json",
     "tests/fixtures/opponent-event-fixed-mana-payment-cards.json",
+    "tests/fixtures/opponent-graveyard-option-cards.json",
     "tests/fixtures/opponent-greatest-power-destruction-cards.json",
     "tests/fixtures/opponent-greatest-power-exile-cards.json",
     "tests/fixtures/opponent-hand-size-batch-mill-cards.json",
@@ -9007,6 +9045,7 @@
     "tests/fixtures/ordered-clause-cards.json",
     "tests/fixtures/ordered-composition-followup-cards.json",
     "tests/fixtures/ordered-graveyard-search-cards.json",
+    "tests/fixtures/ordered-independent-extra-turn-cards.json",
     "tests/fixtures/ordered-permanent-type-sacrifices-cards.json",
     "tests/fixtures/ordered-quantity-results.json",
     "tests/fixtures/ordered-turn-land-allowance-cards.json",
@@ -9016,6 +9055,7 @@
     "tests/fixtures/ordinary-source-mana-tap-damage-cards.json",
     "tests/fixtures/ordinary-token-cleanup-cards.json",
     "tests/fixtures/original-entry-name-absence-cards.json",
+    "tests/fixtures/other-attack-draw-cards.json",
     "tests/fixtures/other-controller-ability-counter-cards.json",
     "tests/fixtures/other-equipment-equip-reduction-cards.json",
     "tests/fixtures/other-spell-cast-this-turn-cards.json",
@@ -9025,6 +9065,7 @@
     "tests/fixtures/own-death-random-damage-cards.json",
     "tests/fixtures/own-graveyard-mana-value-target-cards.json",
     "tests/fixtures/own-graveyard-power-return-cards.json",
+    "tests/fixtures/own-graveyard-shuffle-cards.json",
     "tests/fixtures/own-graveyard-type-return-cards.json",
     "tests/fixtures/own-historic-graveyard-return-cards.json",
     "tests/fixtures/own-turn-opponent-color-extra-turn-cards.json",
@@ -9032,6 +9073,7 @@
     "tests/fixtures/owned-creature-modal-return-cards.json",
     "tests/fixtures/owned-graveyard-reanimation-life-cards.json",
     "tests/fixtures/owner-library-position-cards.json",
+    "tests/fixtures/owner-timed-loyalty-cards.json",
     "tests/fixtures/ozolith-counter-cards.json",
     "tests/fixtures/paid-alternative-cast-result-cards.json",
     "tests/fixtures/paid-attacking-extra-combat-cards.json",
@@ -9066,11 +9108,13 @@
     "tests/fixtures/permanent-additional-costs.json",
     "tests/fixtures/permanent-control-exchange-cards.json",
     "tests/fixtures/permanent-subtype-hand-entry-cards.json",
+    "tests/fixtures/perplexing-test-cards.json",
     "tests/fixtures/persist-undying-cards.json",
     "tests/fixtures/persistent-hand-visibility-cards.json",
     "tests/fixtures/persistent-public-copy-cards.json",
     "tests/fixtures/persistent-self-copy-cards.json",
     "tests/fixtures/phasing-cards.json",
+    "tests/fixtures/phyrexian-obliterator-cards.json",
     "tests/fixtures/phyrexian-selected-zone-change-cost-cards.json",
     "tests/fixtures/player-life-exchange-cards.json",
     "tests/fixtures/player-speed-cards.json",
@@ -9133,6 +9177,7 @@
     "tests/fixtures/public-negative-supertype-cards.json",
     "tests/fixtures/public-power-threshold-cards.json",
     "tests/fixtures/public-quantity-mana-cards.json",
+    "tests/fixtures/public-revealed-land-graveyard-cards.json",
     "tests/fixtures/public-scalar-stat-cards.json",
     "tests/fixtures/public-self-replacement-cards.json",
     "tests/fixtures/public-set-quantity-cards.json",
@@ -9175,6 +9220,7 @@
     "tests/fixtures/query-scaled-counter-cards.json",
     "tests/fixtures/quest-counter-sacrifice-cards.json",
     "tests/fixtures/ragavan-top-cast-cards.json",
+    "tests/fixtures/rain-of-riches-cards.json",
     "tests/fixtures/rakdos-charm-cards.json",
     "tests/fixtures/rampage-cards.json",
     "tests/fixtures/random-activation-announcement-cards.json",
@@ -9208,6 +9254,7 @@
     "tests/fixtures/resolved-attack-requirement-cards.json",
     "tests/fixtures/resolving-top-play-cards.json",
     "tests/fixtures/resourceful-defense-cards.json",
+    "tests/fixtures/resplendent-angel-cards.json",
     "tests/fixtures/restricted-mana-grant-cards.json",
     "tests/fixtures/restricted-self-return-cards.json",
     "tests/fixtures/retained-color-copy-cards.json",
@@ -9239,6 +9286,7 @@
     "tests/fixtures/saga-leading-declared-land-quantity-cards.json",
     "tests/fixtures/saga-next-eligible-free-cast-cards.json",
     "tests/fixtures/saga-nonflying-counter-set-cards.json",
+    "tests/fixtures/sages-reverie-cards.json",
     "tests/fixtures/same-entrant-land-advantage-cards.json",
     "tests/fixtures/same-name-conditional-exile-cards.json",
     "tests/fixtures/same-name-creature-modifier-cards.json",
@@ -9289,6 +9337,8 @@
     "tests/fixtures/self-target-reduction-cards.json",
     "tests/fixtures/self-zone-discard-cast-cards.json",
     "tests/fixtures/selvala-entrant-power-cards.json",
+    "tests/fixtures/semblance-anvil-cards.json",
+    "tests/fixtures/sepulchral-primordial-cards.json",
     "tests/fixtures/sequential-proliferate-witness-cards.json",
     "tests/fixtures/shadowborn-apostle-cards.json",
     "tests/fixtures/shared-attacker-type-quantity-cards.json",
@@ -9298,6 +9348,8 @@
     "tests/fixtures/shared-permanent-type-target-cards.json",
     "tests/fixtures/shared-type-library-cards.json",
     "tests/fixtures/shared-type-sacrifice-cards.json",
+    "tests/fixtures/sheoldred-true-scriptures-cards.json",
+    "tests/fixtures/shigeki-cards.json",
     "tests/fixtures/simultaneous-creature-self-damage-cards.json",
     "tests/fixtures/single-d20-draw-cards.json",
     "tests/fixtures/singular-characteristic-set-cards.json",
@@ -9317,6 +9369,7 @@
     "tests/fixtures/source-becomes-blocked-result-cards.json",
     "tests/fixtures/source-block-defender-cards.json",
     "tests/fixtures/source-block-pair-cards.json",
+    "tests/fixtures/source-cast-attack-optional-removal-cards.json",
     "tests/fixtures/source-cast-copy-cards.json",
     "tests/fixtures/source-characteristic-tap-cards.json",
     "tests/fixtures/source-chosen-color-target-cards.json",
@@ -9416,6 +9469,7 @@
     "tests/fixtures/subtype-composite-grant-cards.json",
     "tests/fixtures/subtype-union-condition-cards.json",
     "tests/fixtures/summon-bahamut-mana-damage-cards.json",
+    "tests/fixtures/super-state-cards.json",
     "tests/fixtures/support-integration-retention-cards.json",
     "tests/fixtures/suspect-cards.json",
     "tests/fixtures/sword-of-the-paruns-cards.json",
@@ -9510,6 +9564,7 @@
     "tests/fixtures/temporary-self-copy-cards.json",
     "tests/fixtures/temporary-source-keyword-cards.json",
     "tests/fixtures/terminal-spell-shuffle-cards.json",
+    "tests/fixtures/the-council-of-four-cards.json",
     "tests/fixtures/there-and-back-again-pinned-cards.json",
     "tests/fixtures/thespians-stage-cards.json",
     "tests/fixtures/third-ability-resolution-cards.json",
@@ -9525,6 +9580,7 @@
     "tests/fixtures/token-creation-trigger-cards.json",
     "tests/fixtures/token-entry-boundary-cards.json",
     "tests/fixtures/token-mill-repeat-cards.json",
+    "tests/fixtures/tome-of-legends-cards.json",
     "tests/fixtures/top-graveyard-creature-delayed-exile-cards.json",
     "tests/fixtures/topplegeist-cards.json",
     "tests/fixtures/toughness-assignment-cards.json",
@@ -9598,6 +9654,7 @@
     "tests/fixtures/variable-resolution-mana-cards.json",
     "tests/fixtures/variable-subset-discard-draw-cards.json",
     "tests/fixtures/vault-21-matched-reveal-cards.json",
+    "tests/fixtures/vaultborn-tyrant-cards.json",
     "tests/fixtures/vehicle-self-attack-cards.json",
     "tests/fixtures/veil-color-spell-protection-cards.json",
     "tests/fixtures/venture-dungeon-cards.json",
@@ -9605,7 +9662,9 @@
     "tests/fixtures/victimize-cards.json",
     "tests/fixtures/void-counter-play-cards.json",
     "tests/fixtures/voyager-staff-linked-return-cards.json",
+    "tests/fixtures/wake-the-past-cards.json",
     "tests/fixtures/wakka-source-counter-receipt-cards.json",
+    "tests/fixtures/walk-in-closet-cards.json",
     "tests/fixtures/ward-discard-replay-cards.json",
     "tests/fixtures/ward-sacrifice-cards.json",
     "tests/fixtures/waterbend-cards.json",
@@ -9614,6 +9673,8 @@
     "tests/fixtures/whole-hand-mana-cards.json",
     "tests/fixtures/wild-magic-sorcerer-cards.json",
     "tests/fixtures/wild-magic-surge-cards.json",
+    "tests/fixtures/will-of-the-jeskai-cards.json",
+    "tests/fixtures/witness-protection-cards.json",
     "tests/fixtures/wizard-conditional-cast-mode-cards.json",
     "tests/fixtures/worldwagon-cards.json",
     "tests/fixtures/zero-mana-cast-counter-cards.json"

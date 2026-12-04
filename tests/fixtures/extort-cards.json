@@ -1,52 +1,6 @@
 {
   "cards": [
-    {
-      "cmc": 3.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [
-        "R"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{R}",
-      "name": "Act of Treason",
-      "oracle_id": "9d08af23-9f4a-4097-9abc-3b17475ab744",
-      "oracle_text": "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. (It can attack and {T} this turn.)",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-01-12",
-      "toughness": null,
-      "type_line": "Sorcery"
-    },
+    {"fixture_card": "Act of Treason"},
     {
       "cmc": 2.0,
       "color_identity": [
@@ -97,32 +51,7 @@
       "toughness": "2",
       "type_line": "Creature \u2014 Bat"
     },
-    {
-      "oracle_id": "b86d3142-568a-4eea-b1ae-5fcfc1453533",
-      "name": "Boon Reflection",
-      "mana_cost": "{4}{W}",
-      "cmc": 5.0,
-      "type_line": "Enchantment",
-      "oracle_text": "If you would gain life, you gain twice that much life instead.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2020-08-07",
-      "legalities": {
-        "commander": "legal",
-        "duel": "legal"
-      }
-    },
+    {"fixture_card": "Boon Reflection"},
     {
       "cmc": 4.0,
       "color_identity": [
@@ -174,55 +103,7 @@
       "toughness": "2",
       "type_line": "Creature \u2014 Spirit"
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "W"
-      ],
-      "colors": [
-        "W"
-      ],
-      "defense": null,
-      "keywords": [
-        "Extort"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{W}",
-      "name": "Syndic of Tithes",
-      "oracle_id": "8f5c52d2-0583-4c94-a043-15b2118877fa",
-      "oracle_text": "Extort (Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life and you gain that much life.)",
-      "power": "2",
-      "produced_mana": [],
-      "released_at": "2024-02-23",
-      "toughness": "2",
-      "type_line": "Creature \u2014 Human Cleric"
-    },
+    {"fixture_card": "Syndic of Tithes"},
     {
       "cmc": 2.0,
       "color_identity": [
@@ -275,102 +156,8 @@
       "toughness": "1",
       "type_line": "Creature \u2014 Vampire"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}",
-      "name": "Unsummon",
-      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
-      "oracle_text": "Return target creature to its owner's hand.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2026-04-24",
-      "toughness": null,
-      "type_line": "Instant"
-    },
-    {
-      "cmc": 5.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [
-        "R"
-      ],
-      "defense": null,
-      "keywords": [
-        "Split second"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{3}{R}{R}",
-      "name": "Word of Seizing",
-      "oracle_id": "b80d2841-03b0-42d3-ac9b-51e793b1dc24",
-      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nUntap target permanent and gain control of it until end of turn. It gains haste until end of turn.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2020-11-20",
-      "toughness": null,
-      "type_line": "Instant"
-    }
+    {"fixture_card": "Unsummon"},
+    {"fixture_card": "Word of Seizing"}
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [

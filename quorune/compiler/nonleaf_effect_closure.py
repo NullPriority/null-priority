@@ -36,9 +36,9 @@ def _is_closed_variable_library_selection_program(program):
 def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
     from ..extra_combat_model import is_closed_main_combat_spell
-    from ..rules.event_damage_sources import is_closed_commander_combat_damage_program
+    from ..rules.event_damage_sources import is_closed_combat_damage_other_opponents_program
 
-    if is_closed_commander_combat_damage_program(program):
+    if is_closed_combat_damage_other_opponents_program(program):
         return True
 
     if is_closed_main_combat_spell(program):
@@ -112,13 +112,15 @@ def direct_effect_program_is_closed(program):
     from ..rules.enchantment_loyalty_results import is_closed_enchantment_loyalty_program
     from ..rules.loyalty_stun import is_closed_announced_stun_program
     from ..rules.surveil_nonland_return import is_closed_recovery_surveil_program
+    from ..rules.grouped_controller_tap_state import is_closed_grouped_loyalty_program
     from ..rules.paid_creature_library_search import is_closed_paid_creature_search_program
     from ..rules.qualified_library_cast import is_closed_qualified_library_cast_program
     if (is_closed_paid_artifact_search_program(program) or is_closed_paid_creature_search_program(program)
             or is_closed_x_zone_search_program(program) or is_closed_loyalty_attachment_program(program)
             or is_closed_qualified_library_cast_program(program)
             or is_closed_enchantment_loyalty_program(program)
-            or is_closed_announced_stun_program(program) or is_closed_recovery_surveil_program(program)):
+            or is_closed_announced_stun_program(program) or is_closed_recovery_surveil_program(program)
+            or is_closed_grouped_loyalty_program(program)):
         return True
     if (is_closed_named_zone_search_program(program) or generated_commander_return_is_closed(program)
             or is_closed_silver_loyalty_program(program)
@@ -243,15 +245,10 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.per_player_life_damage import is_closed_per_player_life_damage_program
     if is_closed_per_player_life_damage_program(program):return True
     if 'cipher_spell_resolution' in program.coverage:
-        from dataclasses import replace
-        from ..cipher_model import CIPHER_CAPABILITY, CIPHER_HANDLER
-        if (CIPHER_CAPABILITY not in program.capability_dependencies or not program.effects
-                or program.effects[-1] != {'op': 'encode_cipher'}):
-            return False
-        body = replace(program, effects=list(program.effects[:-1]),
-            handlers=[h for h in program.handlers if h.get('handler_id') != CIPHER_HANDLER],
-            coverage=[value for value in program.coverage if value != 'cipher_spell_resolution'])
-        return bool(body.effects) and recursive_is_closed(body)
+        from .cipher_nodes import cipher_ordinary_body
+
+        body = cipher_ordinary_body(program)
+        return body is not None and recursive_is_closed(body)
     from ..rules.spell_self_exile import TERMINAL_SPELL_MOVE_MECHANICS
     from .spell_self_exile import closed_terminal_spell_move_program
     from .declared_effect_amounts import closed_additional_cost_x_result
@@ -279,7 +276,13 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
         return bool(chosen) and set(chosen) <= set(program.capability_dependencies)
     from ..rules.temporary_keyword_removal import is_closed_chosen_keyword_removal_program
     from ..rules.targeted_graveyard_exile import is_closed_targeted_graveyard_exile_program
-    if is_closed_chosen_keyword_removal_program(program) or is_closed_targeted_graveyard_exile_program(program):
+    from ..rules.paid_vehicle_equipment_search import is_closed_paid_equipment_search_program
+    from ..rules.replacing_linked_exile import is_closed_replacing_exile_program
+    from ..rules.linked_power_toughness_exile import is_closed_program as is_closed_linked_characteristic_exile
+    from ..rules.linked_entry_vehicle_copy import is_closed_program as is_closed_linked_vehicle_copy
+    if (is_closed_chosen_keyword_removal_program(program) or is_closed_targeted_graveyard_exile_program(program)
+            or is_closed_paid_equipment_search_program(program) or is_closed_replacing_exile_program(program)
+            or is_closed_linked_characteristic_exile(program) or is_closed_linked_vehicle_copy(program)):
         return True
     from ..rules.event_player_modifiers import is_closed_event_player_modifier_program
     if is_closed_event_player_modifier_program(program):return True
@@ -382,9 +385,16 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
 
 
 def source_and_selection_recognizers():
+    from ..rules.creature_control_draw_wipe import program_dependencies as creature_draw_wipe_dependencies
+    from ..rules.attack_token_count_damage import program_dependencies as attack_token_damage_dependencies
+    from ..rules.upkeep_other_subtype import program_dependencies as upkeep_subtype_dependencies
+    from ..rules.target_artifact_animation import program_dependencies as artifact_animation_dependencies
+    from ..rules.vehicle_dwarf_equipment import program_dependencies as vehicle_dwarf_equipment_dependencies
+    from ..rules.depleted_pilot_tokens import program_dependencies as depleted_pilot_dependencies
     """Recognize independently closed source and zone-selection permissions."""
     from ..preparation import is_closed_activated_preparation_program
     from ..rules.loyalty_spell_results import is_closed_loyalty_spell_result_program
+    from ..rules.loyalty_permission_programs import is_closed_additional_loyalty_program
     from ..rules.noted_mana import is_closed_noted_mana_charge_program
     from ..rules.controller_top_exile_activation import is_closed_paid_top_exile_counter_program
     from ..rules.extra_turn_shapes import is_closed_fixed_end_turn_program, is_closed_fixed_next_turn_control_program
@@ -403,6 +413,7 @@ def source_and_selection_recognizers():
     from ..rules.per_player_target_sets import is_closed_per_player_target_program
     from ..emblem_program_model import is_closed_compiled_emblem_program
     from ..rules.untargeted_untap_shapes import is_closed_fixed_land_untap_choice_program
+    from ..rules.equipment_unattach_protection import is_closed_equipment_unattach_protection_program
     from ..rules.delayed_land_untap import is_closed_delayed_land_untap_program
     from ..rules.graveyard_card_targets import is_closed_opposing_graveyard_return_program
     from ..rules.all_kind_counter_shapes import is_closed_all_kind_counter_program
@@ -410,7 +421,14 @@ def source_and_selection_recognizers():
     from ..rules.any_number_target_shapes import is_closed_any_number_target_program
     from ..public_zone_moves import is_closed_stack_spell_exile_program
     return (
+        creature_draw_wipe_dependencies,
+        attack_token_damage_dependencies,
+        upkeep_subtype_dependencies,
+        artifact_animation_dependencies,
+        vehicle_dwarf_equipment_dependencies,
+        depleted_pilot_dependencies,
         is_closed_activated_preparation_program, is_closed_loyalty_spell_result_program,
+        is_closed_additional_loyalty_program,
         is_closed_noted_mana_charge_program, is_closed_paid_top_exile_counter_program,
         is_closed_fixed_end_turn_program,
         is_closed_fixed_next_turn_control_program,
@@ -430,6 +448,7 @@ def source_and_selection_recognizers():
         is_closed_per_player_target_program,
         is_closed_compiled_emblem_program,
         is_closed_fixed_land_untap_choice_program,
+        is_closed_equipment_unattach_protection_program,
         is_closed_delayed_land_untap_program,
         is_closed_all_kind_counter_program,
         is_closed_quantified_counter_target_program,

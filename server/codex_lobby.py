@@ -3,34 +3,30 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from hashlib import sha256
-import hmac
 import logging
 from pathlib import Path
 import re
 from time import monotonic
-from typing import Any, Literal, Mapping, Protocol, TypeVar
+from typing import Any, Callable, Literal, Mapping, Protocol, TypeVar
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError, model_validator
 
 from quorune import CardDatabase, DeckLoader, deck_list_fingerprint, parse_deck_text
 from quorune.deck import DeckDefinition, MoxfieldFetchError, is_moxfield_source
 from quorune.deck_imports import DeckImportError, public_deck_source
-from quorune.runtime import GameActor
+from quorune.runtime import BROWSER_RESUMABLE_PAUSE_KINDS, GameActor
 
 from .codex_seat_config import CodexSeatConfig, DEFAULT_CODEX_CALL_LIMIT, MAX_CODEX_CALL_LIMIT
 from .deck_readiness import has_integrity_blocker
-from .request_auth import COOKIE_NAME, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .permissions import has_permission, require_live_permission
 from .room_rules import RoomRulesWarmup
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
 
 _PAIRING_FORMAT = r"[A-Za-z0-9_-]{32,128}"
-_COOKIE = f"{COOKIE_NAME}_codex_pilots"
-_CONTEXT = b"quorune:codex-pilot:browser:v1\0"
 _DISABLED = "Codex seats are unavailable on this server."
-_PAIR_FIRST = "Connect this browser to Codex before using an AI seat."
 _LOG = logging.getLogger(__name__)
 _Body = TypeVar("_Body", bound=StrictModel)
 
@@ -39,6 +35,7 @@ _Body = TypeVar("_Body", bound=StrictModel)
 class CodexLobbySettings:
     binary: Path
     pairing_key: bytes = field(repr=False)
+    project_parent: Path | None = None
 
     @classmethod
     def from_environment(cls, environment: Mapping[str, str]) -> CodexLobbySettings | None:
@@ -48,24 +45,19 @@ class CodexLobbySettings:
             return None
         if not binary or not Path(binary).is_absolute() or not pairing_file:
             raise ValueError("Configure the Codex pilot executable and pairing-code file.")
+        pairing_path = Path(pairing_file)
         try:
-            with Path(pairing_file).open("rb") as stream:
+            with pairing_path.open("rb") as stream:
                 raw = stream.read(131)
             code = raw.rstrip(b"\r\n").decode("ascii")
             if len(raw) > 130 or not re.fullmatch(_PAIRING_FORMAT, code):
                 raise ValueError
         except (OSError, ValueError):
             raise ValueError("The Codex pilot pairing-code file is invalid.") from None
-        return cls(Path(binary), sha256(code.encode("ascii")).digest())
+        # A legacy relative file location can change with each release directory.
+        project_parent = pairing_path.parent if pairing_path.is_absolute() else None
+        return cls(Path(binary), sha256(code.encode("ascii")).digest(), project_parent)
 
-    def proof(self, request: Request, guest_id: str) -> str | None:
-        if "authorization" in request.headers:
-            return None
-        session = _bearer(request)
-        if not session:
-            return None
-        subject = guest_id.encode("ascii") + sha256(session.encode("utf-8")).digest()
-        return hmac.digest(self.pairing_key, _CONTEXT + subject, "sha256").hex()
 
 
 class CodexLobby:
@@ -74,32 +66,24 @@ class CodexLobby:
         self.store = store
         self.hub = hub
         self.provider = None
-        if settings:
+        if settings and settings.pairing_key:
             from .codex_pilot_provider import CodexPilotProvider
 
-            self.provider = CodexPilotProvider(settings.binary)
+            self.provider = CodexPilotProvider(settings.binary, project_parent=settings.project_parent)
         self._catalog: list[dict[str, Any]] = []
         self._catalog_until = 0.0
         self._catalog_lock = asyncio.Lock()
+        self._resume_lock = asyncio.Lock()
         self._provider_slots = asyncio.Semaphore(2)
         self._game_slots: dict[str, asyncio.Semaphore] = {}
         self._game_profiles: dict[str, dict[str, CodexSeatConfig]] = {}
         self._tasks: dict[str, tuple[GameActor, asyncio.Task[None]]] = {}
         self._closed = False
-
-    def connected(self, request: Request, guest_id: str) -> bool:
-        expected = self.settings.proof(request, guest_id) if self.settings else None
-        proof = request.cookies.get(_COOKIE, "")
-        return bool(expected and re.fullmatch(r"[0-9a-f]{64}", proof) and hmac.compare_digest(proof, expected))
+        self._retirements: set[asyncio.Task[None]] = set()
 
     def require_provider(self) -> None:
         if self.provider is None:
             raise HTTPException(503, _DISABLED)
-
-    def require_connection(self, request: Request, guest_id: str) -> None:
-        self.require_provider()
-        if not self.connected(request, guest_id):
-            raise HTTPException(403, _PAIR_FIRST)
 
     async def catalog(self) -> list[dict[str, Any]]:
         if self.provider is None:
@@ -114,8 +98,32 @@ class CodexLobby:
                 self._catalog_until = monotonic() + 300
             return self._catalog
 
+    async def deck_advice(self, *, prompt: str, schema: dict, authorize: Callable[[], None]) -> dict:
+        self.require_provider()
+        provider = self.provider
+        assert provider is not None
+        catalog = await self.catalog()
+        if not catalog:
+            raise HTTPException(503, "No Codex model is available for deck advice.")
+        model = catalog[0]
+        efforts = model["reasoning_efforts"]
+        effort = "medium" if "medium" in efforts else efforts[0]
+
+        def request():
+            authorize()
+            return provider.choose(
+                prompt=prompt, schema=schema, model=model["id"], reasoning_effort=effort,
+                ultrafast=False, thread_id=None, deck_task=True,
+            )[0]
+
+        try:
+            async with self._provider_slots:
+                return await asyncio.to_thread(request)
+        except (RuntimeError, OSError, TimeoutError):
+            raise HTTPException(503, "Codex could not complete this deck request. Try again.") from None
+
     def start(
-        self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig], *, after_current: bool = False,
+        self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
     ) -> None:
         if self._closed or not seats or self.provider is None:
             return
@@ -123,20 +131,16 @@ class CodexLobby:
         prior = self._tasks.get(game_id)
         if prior and not prior[1].done():
             if prior[0] is actor:
-                if after_current:
-                    def restart_after_pause(_finished: asyncio.Task[None]) -> None:
-                        if game_id not in self._tasks:
-                            self.start(game_id, actor, seats)
-
-                    prior[1].add_done_callback(restart_after_pause)
                 return
             prior[1].cancel()
         from .codex_seat_runner import run_codex_seats
 
         task = asyncio.create_task(run_codex_seats(
             game_id=game_id, seats=seats, actor=actor, hub=self.hub, provider=self.provider,
-            reserve_call=self.store.reserve_codex_call, remember_thread=self.store.remember_codex_thread,
-            release_call=self.store.release_codex_call, provider_slots=self._provider_slots,
+            reserve_call=self.store.reserve_authorized_codex_call, remember_thread=self.store.remember_codex_thread,
+            release_call=self.store.release_codex_call, forget_thread=self.store.forget_codex_thread,
+            authorize=lambda: self.store.require_codex_host_permission(game_id),
+            provider_slots=self._provider_slots,
             game_slot=self._game_slots.setdefault(game_id, asyncio.Semaphore(1)),
         ), name=f"codex-pilots-{game_id}")
         self._tasks[game_id] = actor, task
@@ -146,8 +150,48 @@ class CodexLobby:
         current = self._tasks.get(game_id)
         if current is not None and current[1] is task:
             del self._tasks[game_id]
+            if self.provider is not None:
+                retire = asyncio.create_task(asyncio.to_thread(self.provider.retire_game, game_id))
+                self._retirements.add(retire)
+                retire.add_done_callback(self._retirements.discard)
         if not task.cancelled() and task.exception() is not None:
             _LOG.error("Codex pilot runner ended unexpectedly for game %s", game_id)
+
+    async def resume(
+        self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
+        *, admit: Callable[[], object],
+    ) -> None:
+        self.require_provider()
+        # If the HTTP call is interrupted, complete the same handoff before releasing its lock.
+        handoff = asyncio.create_task(self._resume_with_new_threads(game_id, actor, seats, admit))
+        try:
+            await asyncio.shield(handoff)
+        except asyncio.CancelledError:
+            await asyncio.gather(handoff, return_exceptions=True)
+            raise
+
+    async def _resume_with_new_threads(
+        self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
+        admit: Callable[[], object],
+    ) -> None:
+        def authorize() -> None:
+            admit()
+            self.store.require_codex_host_permission(game_id)
+
+        async with self._resume_lock:
+            authorize()
+            lifecycle = await actor.inspect()
+            if (lifecycle["status"] == "paused"
+                    and (lifecycle.get("pause_reason") or {}).get("kind") in BROWSER_RESUMABLE_PAUSE_KINDS):
+                prior = self._tasks.get(game_id)
+                if prior:
+                    prior[1].cancel()
+                    await asyncio.gather(prior[1], return_exceptions=True)
+                authorize()
+                await asyncio.to_thread(self.store.rotate_paused_codex_threads, game_id)
+            if (await actor.resume(admit=authorize))["changed"]:
+                self.hub.notify(game_id)
+                self.start(game_id, actor, seats)
 
     async def restore(
         self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
@@ -177,6 +221,10 @@ class CodexLobby:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        if self._retirements:
+            await asyncio.gather(*self._retirements)
+        if self.provider is not None:
+            await asyncio.to_thread(self.provider.close)
 
 
 class _Runtime(RequestRuntime, Protocol):
@@ -188,10 +236,6 @@ class _Runtime(RequestRuntime, Protocol):
     def retained_card_databases(self) -> tuple[CardDatabase, ...]: ...
 
 
-class _ConnectRequest(StrictModel):
-    code: str = Field(min_length=32, max_length=128, pattern=f"^{_PAIRING_FORMAT}$")
-
-
 class _SpeedRequest(StrictModel):
     ultrafast: bool = Field(strict=True)
 
@@ -200,17 +244,24 @@ class _SeatRequest(StrictModel):
     model: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
     reasoning_effort: str = Field(min_length=1, max_length=16)
     ultrafast: bool = Field(strict=True)
-    call_limit: int = Field(strict=True, ge=1, le=MAX_CODEX_CALL_LIMIT)
-    name: str = Field(min_length=1, max_length=100)
+    call_limit: int = Field(default=DEFAULT_CODEX_CALL_LIMIT, strict=True, ge=1, le=MAX_CODEX_CALL_LIMIT)
+    name: str = Field(default="", max_length=100)
     commander: str | None = Field(default=None, max_length=160)
+    saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     decklist: str | None = Field(default=None, max_length=32000)
     source_url: str | None = Field(default=None, max_length=400)
     instructions: str = Field(default="", max_length=2000)
+    replace_own_seat: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def validate_source(self) -> _SeatRequest:
-        if not self.name.strip() or bool((self.decklist or "").strip()) == bool((self.source_url or "").strip()):
-            raise ValueError("Enter a deck name and either the pasted list or a supported public link.")
+        sources = (self.saved_deck_id, self.decklist, self.source_url)
+        if sum(bool((value or "").strip()) for value in sources) != 1:
+            raise ValueError("Choose a saved deck, a pasted list, or a supported public link.")
+        if self.saved_deck_id and (self.name.strip() or (self.commander or "").strip()):
+            raise ValueError("Use the saved deck as it appears in your library.")
+        if not self.saved_deck_id and not self.name.strip():
+            raise ValueError("Enter a deck name.")
         return self
 
 
@@ -238,11 +289,14 @@ def _require_host(runtime: _Runtime, room_id: str, guest_id: str) -> dict[str, A
     return room
 
 
-def _prepare_deck(runtime: _Runtime, body: _SeatRequest) -> DeckDefinition:
+def _prepare_deck(runtime: _Runtime, body: _SeatRequest, guest_id: str) -> DeckDefinition:
     loader = DeckLoader(runtime.card_db, cache_dir=runtime.settings.game_root.parent / "deck-cache")
     name = body.name.strip()
     commander = (body.commander or "").strip() or None
-    if source := (body.source_url or "").strip():
+    if body.saved_deck_id:
+        deck = runtime.store.saved_deck(guest_id, body.saved_deck_id)
+        loader.resolve_names(deck)
+    elif source := (body.source_url or "").strip():
         parsed = public_deck_source(source)
         if not is_moxfield_source(source) and (parsed is None or parsed[0] != "archidekt"):
             raise ValueError("Enter a public Moxfield or Archidekt deck URL.")
@@ -266,49 +320,32 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
         guest_id = guest["guest_id"]
         await asyncio.to_thread(_require_host, runtime, room_id, guest_id)
         lobby = runtime.codex_lobby
-        connected = lobby.connected(request, guest_id)
+        connected = lobby.provider is not None and await asyncio.to_thread(has_permission, runtime.store, guest_id, "match.codex")
         return {
-            "enabled": lobby.provider is not None, "connected": connected,
+            "enabled": connected, "connected": connected,
             "models": await lobby.catalog() if connected else [],
             "default_call_limit": DEFAULT_CODEX_CALL_LIMIT, "max_call_limit": MAX_CODEX_CALL_LIMIT,
         }
 
-    @router.post("/authorize", dependencies=[Depends(_csrf)])
-    async def authorize(
-        room_id: str, request: Request, guest: dict[str, Any] = Depends(_guest),
-        runtime: _Runtime = Depends(_runtime),
-    ) -> JSONResponse:
-        guest_id = guest["guest_id"]
-        await asyncio.to_thread(_require_host, runtime, room_id, guest_id)
-        settings = runtime.codex_lobby.settings
-        if settings is None:
-            raise HTTPException(503, _DISABLED)
-        proof = settings.proof(request, guest_id)
-        if proof is None:
-            raise HTTPException(403, _PAIR_FIRST)
-        body = await _read_body(request, _ConnectRequest, 1024)
-        if not hmac.compare_digest(settings.pairing_key, sha256(body.code.encode("ascii")).digest()):
-            raise HTTPException(403, "The Codex seat pairing code is invalid.")
-        response = JSONResponse({"connected": True})
-        response.set_cookie(_COOKIE, proof, path="/api/v1", httponly=True,
-                            secure=runtime.settings.secure_cookies, samesite="strict")
-        return response
-
     @router.put("/{seat}", dependencies=[Depends(_csrf)])
     async def assign(
-        room_id: str, seat: Literal["B", "C", "D"], request: Request, guest: dict[str, Any] = Depends(_guest),
+        room_id: str, seat: Literal["A", "B", "C", "D"], request: Request, guest: dict[str, Any] = Depends(_guest),
         runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
         guest_id = guest["guest_id"]
         room = await asyncio.to_thread(_require_host, runtime, room_id, guest_id)
         lobby = runtime.codex_lobby
-        lobby.require_connection(request, guest_id)
+        require_live_permission(runtime.store, guest_id, _bearer(request) or "", "match.codex")
+        lobby.require_provider()
         target = next((row for row in room["seats"] if row["seat"] == seat), None)
         if target is None:
             raise HTTPException(404, "Seat not found.")
-        if target["guest_id"] is not None or target.get("codex"):
-            raise HTTPException(409, f"Seat {seat} is already occupied.")
         body = await _read_body(request, _SeatRequest, 160 * 1024)
+        if body.replace_own_seat:
+            if not target["mine"] or target.get("codex"):
+                raise HTTPException(409, "You can only hand your own occupied seat to Codex.")
+        elif target["guest_id"] is not None or target.get("codex"):
+            raise HTTPException(409, f"Seat {seat} is already occupied.")
         model = next((row for row in await lobby.catalog() if row["id"] == body.model), None)
         if (model is None or body.reasoning_effort not in model["reasoning_efforts"]
                 or (body.ultrafast and not model["ultrafast"])):
@@ -318,15 +355,18 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
             ultrafast_available=model["ultrafast"],
         )
         try:
-            deck = await asyncio.to_thread(_prepare_deck, runtime, body)
+            deck = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
             preflight, prepared = await asyncio.to_thread(
                 runtime.room_rules.review_deck, deck, retained_snapshots=runtime.retained_card_databases,
             )
             if has_integrity_blocker(preflight):
                 raise StoreConflict("This deck needs a card data review before Codex can use it.")
+            require_live_permission(runtime.store, guest_id, _bearer(request) or "", "match.codex")
             deck_id = await asyncio.to_thread(
                 runtime.store.assign_codex_seat,
                 room_id, guest_id, seat, config, deck, fingerprint=deck_list_fingerprint(deck), preflight=preflight,
+                replace_own_seat=body.replace_own_seat, source_deck_id=body.saved_deck_id,
+                token=_bearer(request) or "",
             )
             runtime.room_rules.remember_deck(deck_id, prepared)
             return {"room": await asyncio.to_thread(runtime.store.room, room_id, guest_id)}
@@ -337,14 +377,17 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
 
     @router.patch("/{seat}/speed", dependencies=[Depends(_csrf)])
     async def room_speed(
-        room_id: str, seat: Literal["B", "C", "D"], body: _SpeedRequest, request: Request,
+        room_id: str, seat: Literal["A", "B", "C", "D"], body: _SpeedRequest, request: Request,
         guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
         guest_id = guest["guest_id"]
         await asyncio.to_thread(_require_host, runtime, room_id, guest_id)
-        runtime.codex_lobby.require_connection(request, guest_id)
+        require_live_permission(runtime.store, guest_id, _bearer(request) or "", "match.codex")
+        runtime.codex_lobby.require_provider()
         try:
-            config = await asyncio.to_thread(runtime.store.set_codex_speed, room_id, guest_id, seat, body.ultrafast)
+            config = await asyncio.to_thread(
+                runtime.store.set_codex_speed, room_id, guest_id, seat, body.ultrafast, token=_bearer(request) or "",
+            )
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
         return {"seat": seat, "ultrafast": config.ultrafast}
@@ -353,15 +396,17 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
 
     @app.patch("/api/v1/games/{game_id}/codex-seats/{seat}/speed", dependencies=[Depends(_csrf)])
     async def game_speed(
-        game_id: str, seat: Literal["B", "C", "D"], body: _SpeedRequest,
+        game_id: str, seat: Literal["A", "B", "C", "D"], body: _SpeedRequest, request: Request,
         guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
         guest_id = guest["guest_id"]
         try:
+            require_live_permission(runtime.store, guest_id, _bearer(request) or "", "match.codex")
             await asyncio.to_thread(runtime.store.require_game_owner, game_id, guest_id)
             game = await asyncio.to_thread(runtime.store.game_row, game_id)
             config = await asyncio.to_thread(
-                runtime.store.set_codex_speed, game["room_id"], guest_id, seat, body.ultrafast, game_id=game_id,
+                runtime.store.set_codex_speed, game["room_id"], guest_id, seat, body.ultrafast,
+                game_id=game_id, token=_bearer(request) or "",
             )
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc

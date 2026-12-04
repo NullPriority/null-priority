@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from ..util import stable_json
+from ..rules.effect_shape_walkers import decoded_effect_shapes
 from ..rules.activation.restriction_requirements import activation_restriction_runtime_dependencies
 from typing import Any, Mapping
 
@@ -304,7 +305,9 @@ def _target_shape_runtime_requirements(program, required, blockers):
     from ..rules.artifact_destruction_treasure import artifact_destruction_treasure_program_dependencies
     from ..rules.nonbasic_land_source_untap import nonbasic_land_source_untap_program_dependencies
     from ..rules.destroyed_creature_copy import destroyed_creature_copy_program_dependencies
-    from ..rules.linked_death_token_copy import linked_death_token_copy_program_dependencies
+    from ..rules.linked_death_token_copy import (
+        linked_death_token_copy_program_dependencies, source_death_copy_program_dependencies,
+    )
     from ..rules.destroyed_creature_toughness_life import optional_destroyed_creature_toughness_dependencies
 
     try:
@@ -316,6 +319,10 @@ def _target_shape_runtime_requirements(program, required, blockers):
         required.update(linked_death_token_copy_program_dependencies(program))
     except (ValueError, TypeError, KeyError) as exc:
         blockers.add(f"runtime_linked_death_token_copy:invalid:{exc}")
+    try:
+        required.update(source_death_copy_program_dependencies(program))
+    except (ValueError, TypeError, KeyError) as exc:
+        blockers.add(f"runtime_source_death_copy:invalid:{exc}")
     try:
         required.update(destroyed_creature_copy_program_dependencies(program))
     except (TypeError, ValueError) as exc:
@@ -366,6 +373,12 @@ def _scheduled_and_day_night_runtime_dependencies(program):
 
 
 def _source_event_runtime_requirements(program, required, blockers):
+    from ..rules.extra_turn_shapes import compensated_turn_control_runtime_dependencies
+
+    try:
+        required.update(compensated_turn_control_runtime_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_compensated_turn_control:invalid:{exc}")
     from ..rules.token_creation_capability_shapes import entry_x_program_runtime_dependencies
     try:required.update(entry_x_program_runtime_dependencies(program))
     except (ValueError,TypeError) as exc:blockers.add(f'runtime_entry_x_amount:invalid:{exc}')
@@ -399,6 +412,7 @@ def _event_query_runtime_requirements(program):
     from ..rules.unblocked_attackers import unblocked_attacker_runtime_dependencies
     from ..rules.block_characteristics import qualified_block_runtime_dependencies
     from ..rules.attack_batches import qualified_attack_batch_runtime_dependencies
+    from ..rules.combat_damaged_player_metrics import program_dependencies as combat_damage_metric_dependencies
     from ..rules.attacked_player_life import attacked_player_life_runtime_dependencies
     from ..rules.combat_damage_entry_history import combat_damage_entry_runtime_dependencies
     from ..rules.event_player_result_shapes import (
@@ -481,6 +495,7 @@ def _event_query_runtime_requirements(program):
         (combat_defending_player_runtime_dependencies,program,'combat_defending_player'),
         (event_player_discard_result_runtime_dependencies,program,'event_player_discard_result'),
         (damaged_player_artifact_treasure_runtime_dependencies,program,'damaged_player_artifact_treasures'),
+        (combat_damage_metric_dependencies, program, 'combat_damaged_player_metric_comparisons'),
         (event_player_target_runtime_dependencies,program,'event_player_target'),
         (per_player_target_runtime_dependencies,program,'per_player_targets'),
         (reanimation_entry_counter_runtime_dependencies,program,'reanimation_entry_counters'),
@@ -808,9 +823,11 @@ def _value_runtime_requirements(program):
     except (ValueError, TypeError) as exc:
         blockers.add(f"runtime_linked_ability_exile:invalid:{exc}")
     from ..rules.delayed_draw_capability_shapes import turn_creature_cast_draw_runtime_dependencies
+    from ..rules.next_creature_cast_entry import next_creature_cast_entry_runtime_dependencies
 
     try:
         required.update(turn_creature_cast_draw_runtime_dependencies(program))
+        required.update(next_creature_cast_entry_runtime_dependencies(program))
     except (ValueError, TypeError) as exc:
         blockers.add(f"runtime_turn_creature_cast_draw:invalid:{exc}")
     from ..rules.delayed_land_untap import delayed_land_untap_runtime_dependencies
@@ -988,12 +1005,16 @@ def _declaration_rule_runtime_requirements(program, required, blockers):
     from ..rules.match_outcome_restrictions import match_outcome_restriction_runtime_dependencies
     from ..semantic_runtime.untap_steps import static_extra_turn_skip_dependencies
     from ..rules.equipped_planeswalker import equipped_damage_runtime_dependencies
+    from ..rules.equipment_unattach_protection import equipment_unattach_protection_runtime_dependencies
     from ..rules.loyalty_attachment import loyalty_attachment_runtime_dependencies
     from ..rules.transform_opponent_win import victory_runtime_dependencies
-    from ..rules.variable_library_selection_shapes import devotion_library_win_runtime_dependencies
+    from ..rules.variable_library_selection_shapes import (
+        combat_damage_creature_land_runtime_dependencies, devotion_library_win_runtime_dependencies,
+    )
     from ..rules.next_turn_attack_restrictions import directional_attack_runtime_dependencies
     from ..rules.temporary_attack_requirements import (
-        temporary_attack_requirement_runtime_dependencies, goad_chapter_program_dependencies,
+        created_token_combat_attack_program_dependencies, temporary_attack_requirement_runtime_dependencies,
+        goad_chapter_program_dependencies,
     )
     from ..rules.fixed_effect_clause_shapes import shared_damage_attack_runtime_dependencies
     from ..maximum_hand_size import linked_maximum_runtime_dependencies
@@ -1001,6 +1022,8 @@ def _declaration_rule_runtime_requirements(program, required, blockers):
     from ..rules.linked_entry_opponent import linked_entry_opponent_runtime_dependencies
     from ..rules.chosen_color_target_shapes import linked_color_protection_runtime_dependencies
     from ..rules.chosen_counter_placement import chosen_counter_placement_program_dependencies
+    from ..rules.controlled_attachment_batch import controlled_attachment_set_runtime_dependencies
+    from ..rules.creature_stat_counter_set import other_creature_stat_counter_runtime_dependencies
     from ..rules.controlled_arrival_proliferate import controlled_arrival_proliferate_program_dependencies
     from ..rules.captured_draw_keyword_grant import captured_draw_keyword_grant_program_dependencies
     from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_runtime_dependencies
@@ -1020,11 +1043,14 @@ def _declaration_rule_runtime_requirements(program, required, blockers):
         (match_outcome_restriction_runtime_dependencies, "match_outcome_restriction"),
         (static_extra_turn_skip_dependencies, "static_extra_turn_skip"),
         (equipped_damage_runtime_dependencies, "equipped_planeswalker_combat_loyalty"),
+        (equipment_unattach_protection_runtime_dependencies, "equipment_unattachment_protection"),
         (loyalty_attachment_runtime_dependencies, "loyalty_attachment"),
         (victory_runtime_dependencies, "upkeep_game_win"),
         (devotion_library_win_runtime_dependencies, "devotion_library_win"),
+        (combat_damage_creature_land_runtime_dependencies, "combat_damage_creature_land"),
         (temporary_all_blocker_runtime_dependencies, 'temporary_all_blocker'),
         (temporary_attack_requirement_runtime_dependencies, 'temporary_attack_requirement'),
+        (created_token_combat_attack_program_dependencies, "created_token_combat_attack_requirement"),
         (directional_attack_runtime_dependencies, 'directional_attack_restriction'),
         (goad_chapter_program_dependencies, 'goad_chapter'),
         (shared_damage_attack_runtime_dependencies, "shared_damage_attack_requirement"),
@@ -1032,6 +1058,8 @@ def _declaration_rule_runtime_requirements(program, required, blockers):
         (linked_card_type_protection_runtime_dependencies, "linked_card_type_protection"),
         (linked_color_protection_runtime_dependencies, "linked_color_protection"),
         (chosen_counter_placement_program_dependencies, "chosen_counter_placement"),
+        (controlled_attachment_set_runtime_dependencies, "controlled_attachment_set"),
+        (other_creature_stat_counter_runtime_dependencies, "other_creature_stat_counter_set"),
         (captured_draw_keyword_grant_program_dependencies, "captured_draw_keyword_grant"),
         (linked_maximum_runtime_dependencies, "linked_player_maximum"),
         (_attached_subtype_otherwise_runtime_dependencies, "attached_subtype_otherwise"),
@@ -1069,9 +1097,11 @@ def _dynamic_reference_runtime_requirements(program):
     from ..rules.optional_counter_capability_shapes import (
         controlled_combat_quest_counter_runtime_dependencies, owned_graveyard_quest_counter_runtime_dependencies,
     )
+    from ..rules.opponent_end_step_zero_life_counter import program_dependencies as opponent_end_step_counter_dependencies
     for name, resolver in (
         ("owned_graveyard_quest_counter", owned_graveyard_quest_counter_runtime_dependencies),
         ("controlled_combat_quest_counter", controlled_combat_quest_counter_runtime_dependencies),
+        ("opponent_end_step_zero_life_counter", opponent_end_step_counter_dependencies),
     ):
         try:
             required.update(resolver(program))
@@ -1122,6 +1152,7 @@ def _dynamic_reference_runtime_requirements(program):
     from ..rules.impulse_access_capability_shapes import shuffled_top_free_play_runtime_dependencies
     from ..rules.land_entry_library_exile import land_entry_top_exile_program_dependencies
     from ..rules.loyalty_spell_results import loyalty_spell_result_runtime_dependencies
+    from ..rules.loyalty_permission_programs import additional_loyalty_program_dependencies
 
     for owner, resolver in (
         ("defending_player_top_exile", defending_player_top_exile_program_dependencies),
@@ -1129,6 +1160,7 @@ def _dynamic_reference_runtime_requirements(program):
         ("combat_damage_library_access", combat_damage_library_program_dependencies),
         ("shuffled_top_free_play", shuffled_top_free_play_runtime_dependencies),
         ("fixed_loyalty_spell_result", loyalty_spell_result_runtime_dependencies),
+        ("additional_loyalty_permission", additional_loyalty_program_dependencies),
     ):
         try:
             required.update(resolver(program))
@@ -1168,12 +1200,17 @@ def _dynamic_reference_runtime_requirements(program):
 
 
 def _player_quantity_runtime_requirements(program,required,blockers):
+    from ..rules.library_search_rules import repeat_plains_search_program_dependencies
     from ..rules.black_devotion_library_search import black_devotion_search_runtime_dependencies
 
     try:
         required.update(black_devotion_search_runtime_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_black_devotion_search:invalid:{exc}")
+    try:
+        required.update(repeat_plains_search_program_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_repeat_plains_search:invalid:{exc}")
     """Validate independently bound public player quantities and their frames."""
     from ..rules.current_life_effect_amounts import current_life_program_dependencies
     from ..rules.owned_commander_amount import owned_commander_amount_runtime_dependencies
@@ -1270,7 +1307,9 @@ def _battlefield_runtime_requirements(program, required, blockers):
     from ..rules.all_player_turn_rules import all_player_turn_rule_runtime_dependencies
     from ..rules.main_phase_creature_cohort import creature_cohort_addendum_program_dependencies
     from ..rules.turn_match_outcome_protection import turn_match_outcome_runtime_dependencies
-    from ..semantic_runtime.battlefield_cascade_grants import first_exile_cascade_runtime_dependencies
+    from ..semantic_runtime.battlefield_cascade_grants import (
+        first_exile_cascade_runtime_dependencies, first_treasure_cascade_runtime_dependencies,
+    )
     from ..semantic_runtime.static_cast_rules import controller_spell_split_second_dependencies
     from ..rules.characteristic_life_exchange import characteristic_life_exchange_program_dependencies
     from ..rules.graveyard_aura_entry import graveyard_aura_entry_runtime_dependencies
@@ -1278,6 +1317,7 @@ def _battlefield_runtime_requirements(program, required, blockers):
     from ..rules.random_activation_target import random_activation_target_runtime_dependencies
     from ..rules.die_roll_draw import die_draw_hand_size_runtime_dependencies
     from ..rules.die_roll_token_count import die_token_count_runtime_dependencies
+    from ..rules.rolled_graveyard_reanimation import die_graveyard_reanimation_runtime_dependencies
     from ..rules.targeted_attack_die_copy import targeted_attack_die_copy_dependencies
     from ..rules.die_roll_library_depth import die_library_depth_runtime_dependencies
     from ..rules.random_opponent_damage import random_opponent_damage_runtime_dependencies
@@ -1330,6 +1370,7 @@ def _battlefield_runtime_requirements(program, required, blockers):
         (controller_damage_result_life_floor_runtime_dependencies, "controller_damage_result_life_floor"),
         (turn_match_outcome_runtime_dependencies, "turn_match_outcome_protection"),
         (first_exile_cascade_runtime_dependencies, "first_exile_cascade"),
+        (first_treasure_cascade_runtime_dependencies, "first_treasure_cascade"),
         (controller_spell_split_second_dependencies, "controller_spell_split_second"),
         (all_player_turn_rule_runtime_dependencies, "all_player_turn_rules"),
         (creature_cohort_addendum_program_dependencies, "main_phase_creature_cohort"),
@@ -1342,6 +1383,7 @@ def _battlefield_runtime_requirements(program, required, blockers):
         (combat_damaged_controller_destruction_runtime_dependencies, "combat_damaged_controller_destruction"),
         (die_draw_hand_size_runtime_dependencies, "single_d20_draw_hand_size"),
         (die_token_count_runtime_dependencies, "die_token_count"),
+        (die_graveyard_reanimation_runtime_dependencies, "die_graveyard_reanimation"),
         (targeted_attack_die_copy_dependencies, "targeted_attack_die_copy"),
         (random_opponent_damage_runtime_dependencies, "random_opponent_damage"),
         (random_activation_target_runtime_dependencies, "random_activation_target"),
@@ -1409,6 +1451,7 @@ def _paid_effect_runtime_requirements(program, required, blockers):
         blockers.add(f'runtime_reconfigure:invalid:{exc}')
 
 
+@decoded_effect_shapes()
 def _collect_dynamic_runtime_requirements(program):
     from ..rules.target_land_type import target_land_type_runtime_dependencies
     from ..rules.graveyard_recycling import graveyard_recycling_runtime_dependencies
@@ -1422,7 +1465,9 @@ def _collect_dynamic_runtime_requirements(program):
     from ..rules.cast_hand_refill import program_dependencies as cast_hand_refill_dependencies
     from ..rules.matching_discard_counter import program_dependencies as matching_discard_counter_dependencies
 
-    for check in (cast_hand_refill_dependencies, matching_discard_counter_dependencies):
+    from ..rules.controller_end_step_hand_refill import program_dependencies as end_step_refill_dependencies
+
+    for check in (cast_hand_refill_dependencies, matching_discard_counter_dependencies, end_step_refill_dependencies):
         try:
             required.update(check(program))
         except (TypeError, ValueError, KeyError) as exc:
@@ -1481,6 +1526,10 @@ def _collect_dynamic_runtime_requirements(program):
         required.update(provoke_program_runtime_dependencies(program))
     except (TypeError,ValueError) as exc:
         blockers.add(f'runtime_provoke:invalid:{exc}')
+    return _cost_and_resolution_runtime_requirements(program, required, blockers)
+
+
+def _cost_and_resolution_runtime_requirements(program, required, blockers):
     _paid_effect_runtime_requirements(program, required, blockers)
     cost_required, cost_blockers = _cost_metric_runtime_requirements(program)
     required.update(cost_required)
@@ -1493,12 +1542,24 @@ def _collect_dynamic_runtime_requirements(program):
         required.update(source_protection_choice_runtime_dependencies(program))
     except (TypeError,ValueError) as exc:
         blockers.add(f'runtime_source_protection_choice:invalid:{exc}')
-    from ..rules.temporary_target_interaction_shapes import chosen_color_target_grants_runtime_dependencies
+    from ..rules.temporary_target_interaction_shapes import (
+        chosen_card_type_protection_runtime_dependencies, chosen_color_target_grants_runtime_dependencies,
+        land_count_sign_runtime_dependencies,
+    )
+
+    try:
+        required.update(land_count_sign_runtime_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_land_count_sign:invalid:{exc}")
 
     try:
         required.update(chosen_color_target_grants_runtime_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_chosen_color_target_grants:invalid:{exc}")
+    try:
+        required.update(chosen_card_type_protection_runtime_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_chosen_card_type_protection:invalid:{exc}")
     try:
         required.update(source_keyword_choice_runtime_dependencies(program))
     except (TypeError,ValueError) as exc:

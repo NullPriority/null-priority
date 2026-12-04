@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import DB_PATH, ROOT, keep_all, make_session
+from common import DB_PATH, ROOT, keep_all, make_session, load_fixture_decks
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.counter_replacement_templates import (
@@ -23,7 +23,6 @@ from quorune.oracle_ir import (
     generated_programs,
     register_generated_programs,
 )
-from quorune.deck import DeckLoader
 from quorune.model import CardInstance
 from quorune.projection import StateProjector
 from quorune.record import (
@@ -480,17 +479,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):

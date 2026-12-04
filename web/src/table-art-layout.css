@@ -55,17 +55,17 @@
   --battlefield-slot-width: var(--battlefield-card-height);
 }
 .battlefield-row:not(.battlefield-land-grid) { --preferred-card-height: clamp(66px, calc(var(--table-unit) * 8.8), 154px); }
-.battlefield-row.battlefield-creatures {
+.battlefield-row:is(.battlefield-creatures, .battlefield-planeswalkers) {
   --preferred-card-height: clamp(84px, calc(var(--table-unit) * 11.2), 190px);
   --battlefield-height-fill: 1;
 }
 
 /* Match the printed image to the frame after an attachment rail caps it. */
-.battlefield-creatures .battlefield-printed-face {
+:is(.battlefield-creatures, .battlefield-planeswalkers) .battlefield-printed-face {
   width: var(--frame-width);
   height: var(--frame-height);
 }
-.battlefield-creatures .battlefield-card.tapped .battlefield-printed-face {
+:is(.battlefield-creatures, .battlefield-planeswalkers) .battlefield-card.tapped .battlefield-printed-face {
   width: var(--frame-height);
   height: var(--frame-width);
 }
@@ -83,29 +83,34 @@
   gap: .16rem;
 }
 .battlefield-land-grid .battlefield-card-slot {
-  --land-print-axis: 1;
-  --land-preferred-min: 24px;
-  --battlefield-card-height: max(1px, min(calc((100cqh - 3px) * var(--land-print-axis)), 100cqw - 4px,
-    calc(clamp(var(--land-preferred-min), 44cqh, 54px) * var(--battlefield-lane-card-scale, 1))));
-  --battlefield-slot-width: var(--battlefield-card-height);
-  min-block-size: calc(var(--battlefield-card-height) / var(--land-print-axis));
+  --land-print-width-ratio: calc(63 / 88);
+  --land-height-limit: 100cqh;
+  --land-fit-height: max(38px, calc((100cqw - var(--land-card-gaps, 0) * .16rem - var(--land-card-count, 1) * .14rem - 4px) / max(.716, var(--land-width-weight, 1))));
+  --battlefield-card-height: max(1px, min(
+    calc(var(--land-height-limit) - var(--battlefield-caption-height, 0px) - 3px),
+    calc(clamp(66px, var(--table-unit) * 8.8, 154px) * var(--battlefield-lane-card-scale, 1)),
+    var(--land-fit-height)
+  ));
+  --battlefield-slot-width: calc(var(--battlefield-card-height) * var(--land-print-width-ratio));
+  min-block-size: calc(var(--battlefield-card-height) / var(--land-height-axis, 1));
   padding-block: 0;
 }
 .battlefield-land-grid .battlefield-card-slot:has(> .battlefield-card.tapped) {
-  --land-print-axis: calc(88 / 63);
-  --land-preferred-min: 34px;
+  --land-print-width-ratio: 1;
+  --land-height-axis: calc(88 / 63);
+  --land-height-limit: calc(100cqh * var(--land-height-axis));
 }
 .battlefield-land-grid .battlefield-card-slot > .card-tile.battlefield-card {
   display: block;
   width: var(--frame-width);
 }
-.battlefield-land-grid .battlefield-card .card-copy {
+.battlefield-land-grid .battlefield-card.table-card .card-copy {
   position: absolute;
   inset: auto 0 0;
   padding: .05rem;
   background: #101913;
 }
-.battlefield-land-grid .battlefield-card .card-copy strong { font-size: .55rem; }
+.battlefield-land-grid .battlefield-card.table-card .card-copy strong { font-size: .55rem; }
 
 .permanent-attachments > .card-tile.compact.has-loaded-art {
   grid-template-columns: minmax(0, 1fr);

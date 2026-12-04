@@ -125,10 +125,12 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.library_search_model import (
-            SEARCHED_LAND_UNTAP_CAPABILITY, SEARCHED_LAND_UNTAP_VERSION,
+            CONDITIONAL_UNTAP_SEARCH_CAPABILITY, CONDITIONAL_UNTAP_SEARCH_FIELD,
+            SEARCHED_LAND_UNTAP_CAPABILITY, FixedCountedLibrarySearchTemplate,
             SearchedLandUntapSearch, counted_search_bound_dependencies,
         )
         from quorune.oracle_ir import compile_oracle_card
+        from quorune.replacement.immutable import FrozenMap
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
@@ -140,19 +142,39 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
         self.assertEqual("exact", ir.status, ir.material_residuals)
         node, = (node for face in ir.faces for node in face.nodes if node.effects)
-        raw = SearchedLandUntapSearch.from_effect(node.effects[0]).effect()
-        self.assertEqual(SEARCHED_LAND_UNTAP_VERSION, raw["schema_version"])
-        self.assertIn(SEARCHED_LAND_UNTAP_CAPABILITY, counted_search_bound_dependencies(raw))
+        searched = SearchedLandUntapSearch.from_effect(node.effects[0]).effect()
+        self.assertIn(SEARCHED_LAND_UNTAP_CAPABILITY, counted_search_bound_dependencies(searched))
         for changed in (
-            {key: value for key, value in raw.items() if key != "schema_version"},
-            {**raw, "schema_version": True},
+            {key: value for key, value in searched.items() if key != "enters_tapped_override"},
+            {**searched, "enters_tapped_override": False},
+            {**searched, "shuffle_after": False},
+            {**searched, "schema_version": 2},
+            {**searched, "selector": {"types": ["land"]}},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                SearchedLandUntapSearch.from_effect(changed)
+
+        raw = FixedCountedLibrarySearchTemplate(
+            count=1,
+            optional_count=False,
+            selector=FrozenMap({"types": ["land"], "supertypes": ["basic"]}),
+            destination="battlefield",
+            reveal=False,
+            enters_tapped=True,
+            post_shuffle_untap_minimum_lands=4,
+        ).effect()
+        self.assertIn(CONDITIONAL_UNTAP_SEARCH_CAPABILITY, counted_search_bound_dependencies(raw))
+        self.assertEqual(4, raw[CONDITIONAL_UNTAP_SEARCH_FIELD])
+        for changed in (
+            {key: value for key, value in raw.items() if key != CONDITIONAL_UNTAP_SEARCH_FIELD},
+            {**raw, CONDITIONAL_UNTAP_SEARCH_FIELD: True},
             {**raw, "enters_tapped_override": False},
             {**raw, "shuffle_after": False},
             {**raw, "schema_version": 2},
             {**raw, "selector": {"types": ["land"]}},
         ):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
-                SearchedLandUntapSearch.from_effect(changed)
+                counted_search_bound_dependencies(changed)
 
         program = compile_best_available_card_program(
             self.db, record, capability_registry=self.registry, capability_profile=profile,

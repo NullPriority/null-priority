@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Current resolving-cast permission over canonical exile casting and zones."""
 
+from .characteristic_read_frames import characteristic_read_method
 from .discover_model import (DISCOVER_TREASURE_DIFFERENCE_CAPABILITY, ExileCastProgress,
     discover_spell_qualifies, discover_options_fingerprint,
     QUALIFIED_SCAN_OPERATION, QUALIFIED_SCAN_STEP_OPERATION, validate_qualified_scan_effect)
@@ -205,6 +206,7 @@ def discover_cast_options(host,*,item,actor,effect):
     return tuple(public for public,_canonical in _discover_cast_option_pairs(host,item=item,actor=actor,effect=effect))
 
 
+@characteristic_read_method
 def fixed_top_exile_cast_options(host, *, item, actor, effect):
     if item is None:
         return ()
@@ -291,6 +293,7 @@ def copy_producer(card):
     return LINKED_EXILE_CAST_PRODUCER if LINKED_EXILE_COPY_AUTHORITY in card.annotations else "graveyard-copy"
 
 
+@characteristic_read_method
 def _fixed_top_cast_option_pairs(host, *, actor, card, progress, authorized_face_down=False):
     if card.face_down and not authorized_face_down:
         return ()

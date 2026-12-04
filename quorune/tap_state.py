@@ -291,7 +291,12 @@ def untap_permanent(
     if not card.tapped:
         return False
     from .rules.untap_permissions import untap_is_permitted
-    if not untap_is_permitted(host,card):return False
+    if not untap_is_permitted(host, card):
+        return False
+    return _commit_permitted_untap(host, card, actor=actor, reason=reason)
+
+
+def _commit_permitted_untap(host, card, *, actor, reason):
     stun_count = card.counters.get(STUN_COUNTER_NAME, 0)
     if type(stun_count) is not int:
         raise TapStateError("Stun-counter state is malformed")
@@ -335,6 +340,28 @@ def untap_permanent(
     card.tapped = False
     record_source_transition(host, card, previous_tapped=True)
     return True
+
+
+def untap_permanents_as_cost(host, cards, *, actor, reason):
+    """Pay simultaneous untaps through the ordinary stun and event owners."""
+    from .rules.untap_permissions import untap_is_permitted
+    from .trigger_processing import enqueue_trigger_batch
+
+    identities = {card.logical_object_id for card in cards}
+    if len(identities) != len(cards) or any(
+        host.state.cards.get(card.object_id) is not card or card.zone != "battlefield"
+        or card.controller != actor or card.phased_out or card.tapped is not True
+        or not untap_is_permitted(host, card) for card in cards
+    ):
+        raise TapStateError("The untap payment requires distinct legal tapped permanents")
+    untapped = tuple(card for card in cards if _commit_permitted_untap(host, card, actor=actor, reason=reason))
+    if untapped:
+        synchronize_control_effects(host, reason="source tap state changed")
+        pending = []
+        for card in untapped:
+            dispatch_tap_state_occurrence(host, card, tapped=False, reason=reason, trigger_batch=pending)
+        if pending:
+            enqueue_trigger_batch(host, pending)
 
 
 def set_permanent_tapped(

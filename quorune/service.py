@@ -6,9 +6,10 @@ import json
 import re
 import threading
 from dataclasses import dataclass, replace
-from typing import Any, Mapping, Protocol
+from typing import Any, Iterator, Mapping, Protocol
 
 from .choice_forms import delegated_choice_fields
+from .fixed_top_exile import FIXED_TOP_EXILE_OFFER_OPERATION
 from .protocol import PROTOCOL_VERSION
 from .rules.mana_pool_payment import mana_pool_choice_context
 from .session import CommanderSession
@@ -233,7 +234,7 @@ class GameService:
         self.idempotency = idempotency or InMemoryIdempotencyRepository()
         self._hydrate_idempotency_from_journal()
 
-    def _hydrate_idempotency_from_journal(self) -> None:
+    def _journal_receipts(self) -> Iterator[tuple[str, str, IdempotencyRecord]]:
         for command in self.session.commands:
             client_command_id = command.get("client_command_id")
             fingerprint = command.get("client_request_fingerprint")
@@ -246,8 +247,7 @@ class GameService:
                 and isinstance(principal, str)
             ):
                 continue
-            self.idempotency.put(
-                self.session.state.game_id,
+            yield (
                 principal,
                 client_command_id,
                 IdempotencyRecord(
@@ -255,6 +255,16 @@ class GameService:
                     receipt=CommandReceipt.from_dict(receipt),
                 ),
             )
+
+    def _hydrate_idempotency_from_journal(self) -> None:
+        game_id = self.session.state.game_id
+        records = self._journal_receipts()
+        put_many = getattr(self.idempotency, "put_many", None)
+        if callable(put_many):
+            put_many(game_id, records)
+        else:
+            for principal, command_id, record in records:
+                self.idempotency.put(game_id, principal, command_id, record)
 
     def observe(
         self,
@@ -277,12 +287,13 @@ class GameService:
         *,
         after: int = 0,
         limit: int = 100,
+        newest: bool = False,
+        before: int | None = None,
     ) -> dict[str, Any]:
         self.session.projector.state = self.session.state
         return self.session.projector.event_page(
-            principal,
-            after=after,
-            limit=limit,
+            principal, after=after, limit=limit,
+            **({"newest": True, "before": before} if newest else {}),
         )
 
     def _receipt(
@@ -519,13 +530,11 @@ class GameService:
                 principal,
                 receipt,
             ) if commit_idempotency else receipt
+        context = decision.payload_by_actor.get(capability.actor or principal, {})
         choice_error = self._choice_error(
             selected, envelope.choices,
             decision_kind=decision_kind,
-            context=mana_pool_choice_context(
-                self.session.state, capability.actor, decision_kind,
-                decision.payload_by_actor.get(capability.actor or principal, {}),
-            ),
+            context=mana_pool_choice_context(self.session.state, capability.actor, decision_kind, context),
         )
         if choice_error is not None:
             receipt = self._receipt(
@@ -540,11 +549,19 @@ class GameService:
                 receipt,
             ) if commit_idempotency else receipt
 
+        choices = copy.deepcopy(dict(envelope.choices))
+        schema = selected.get("choice_schema")
+        if (decision_kind == "semantic.choice" and context.get("operation") == FIXED_TOP_EXILE_OFFER_OPERATION
+                and isinstance(schema, Mapping) and schema.get("cast_options_when") == {"field": "choice", "value": "cast"}
+                and choices.get("choice") == "cast"):
+            # The projected form delegates flat payment and target fields. The
+            # fixed-top spell continuation takes those fields in a cast object.
+            choices = {"choice": choices.pop("choice"), "cast": choices}
         result = self.session.act(
             principal,
             {
                 "action_id": envelope.action_id,
-                "choices": copy.deepcopy(dict(envelope.choices)),
+                "choices": choices,
             },
             client_command_id=envelope.command_id,
             priority_window_holds=priority_window_holds,
@@ -560,8 +577,11 @@ class GameService:
         if result.ok and self.session.commands:
             command = self.session.commands[-1]
             if command.get("client_command_id") == envelope.command_id:
-                command["client_request_fingerprint"] = request_fingerprint
-                command["client_receipt"] = receipt.to_dict()
+                self.session.commands[-1] = {
+                    **command,
+                    "client_request_fingerprint": request_fingerprint,
+                    "client_receipt": receipt.to_dict(),
+                }
         return (
             self.remember(envelope, principal, receipt)
             if commit_idempotency

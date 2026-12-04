@@ -9,11 +9,13 @@ import urllib.error
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable, Iterator, Literal
 
 from .carddb import CardDatabase, CardRecord
 from .card_printing import CardPrinting
-from .https_fetch import HttpsFetchPolicyError, open_public_https_get
+from .https_fetch import (
+    HttpsFetchBudget, HttpsFetchBudgetExpired, HttpsFetchPolicyError, open_public_https_get,
+)
 from .util import normalize_card_name, stable_json, unique_preserving_order
 from .version import __version__
 
@@ -25,7 +27,9 @@ QUANTITY_RE = re.compile(r"^\s*(?P<qty>\d+)\s*[xX]?\s+(?P<rest>.+?)\s*$")
 SET_SUFFIX_RE = re.compile(
     r"\s+(?:\([A-Za-z0-9_]+\)|\[[A-Za-z0-9_]+\])(?:\s+[^#]+)?$"
 )
-TAG_RE = re.compile(r"\s+#[-\w]+")
+TAG_RE = re.compile(r"\s+#!?[-\w]+")
+_LINE_MARKERS_RE = re.compile(r"(?:\s+\*(?:CMDR|F)\*)+$", re.IGNORECASE)
+DeckBoard = Literal["commander", "mainboard", "sideboard", "companion", "maybeboard", "tokens"]
 
 
 @dataclass(slots=True)
@@ -35,6 +39,7 @@ class DeckEntry:
     board: str = "mainboard"
     tags: list[str] = field(default_factory=list)
     printing: CardPrinting | None = None
+    token_oracle_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -43,6 +48,7 @@ class DeckEntry:
             "board": self.board,
             "tags": list(self.tags),
             **({"printing": self.printing.to_dict()} if self.printing else {}),
+            **({"token_oracle_id": self.token_oracle_id} if self.token_oracle_id else {}),
         }
 
     @classmethod
@@ -106,13 +112,14 @@ class _DeckExportError(RuntimeError):
 
 def _read_public_deck_export(
     endpoint: str, *, headers: dict[str, str], allowed_hosts: frozenset[str], timeout: float,
+    budget: HttpsFetchBudget,
 ) -> tuple[str, str]:
     try:
         with open_public_https_get(
             endpoint, headers=headers, allowed_hosts=allowed_hosts, timeout=timeout,
-            provider="The deck provider",
+            provider="The deck provider", budget=budget,
         ) as response:
-            raw = response.read(_MAX_DECK_EXPORT_BYTES + 1)
+            raw = budget.read(response, _MAX_DECK_EXPORT_BYTES + 1)
             if len(raw) > _MAX_DECK_EXPORT_BYTES:
                 raise _DeckExportError("The public deck export is too large")
             return raw.decode("utf-8-sig"), response.headers.get("Content-Type", "")
@@ -120,32 +127,36 @@ def _read_public_deck_export(
         raise _DeckExportError(str(exc)) from exc
 
 
-def _write_public_deck_cache(path: Path, payload: dict[str, Any]) -> None:
+def _write_public_deck_cache(path: Path, payload: dict[str, Any], budget: HttpsFetchBudget) -> None:
     serialized = stable_json(payload)
     pending: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
             pending = Path(handle.name)
             handle.write(serialized)
+        budget.remaining()
         pending.replace(path)
     finally:
         if pending is not None:
             pending.unlink(missing_ok=True)
 
 
-def _strip_line_annotations(value: str) -> tuple[str, list[str], CardPrinting | None]:
+def _strip_line_annotations(value: str) -> tuple[str, list[str], CardPrinting | None, bool]:
     tags = [match.group(0).strip() for match in TAG_RE.finditer(value)]
     value = TAG_RE.sub("", value).strip()
-    value = re.sub(r"\s+\*CMDR\*\s*$", "", value, flags=re.IGNORECASE)
-    value, foil = re.subn(r"\s+\*F\*\s*$", "", value, flags=re.IGNORECASE)
+    suffix = _LINE_MARKERS_RE.search(value)
+    markers = suffix.group().upper().split() if suffix else []
+    value = value[:suffix.start()] if suffix else value
+    foil = "*F*" in markers
+    commander = "*CMDR*" in markers
     match = re.fullmatch(r"(.*?)\s+\(([A-Za-z0-9_]+)\)\s+(\S+)", value)
     if not match:
-        return value.strip(), tags, CardPrinting(finish="foil") if foil else None
+        return value.strip(), tags, CardPrinting(finish="foil") if foil else None, commander
     name, set_code, collector = match.groups()
     return name.strip(), tags, CardPrinting.from_dict({
         "set_code": set_code.casefold(), "collector_number": collector,
         "finish": "foil" if foil else None,
-    })
+    }), commander
 
 
 def parse_deck_text(
@@ -168,6 +179,7 @@ def parse_deck_text(
         "maybeboard": "maybeboard",
         "considering": "maybeboard",
         "companion": "companion",
+        "tokens": "tokens",
     }
 
     for raw_line in text.splitlines():
@@ -186,8 +198,7 @@ def parse_deck_text(
             # Permissive mode: a lone card name defaults to one.
             quantity = 1
             rest = line
-        is_commander_marker = bool(re.search(r"\*CMDR\*", rest, re.IGNORECASE))
-        card_name, tags, printing = _strip_line_annotations(rest)
+        card_name, tags, printing, is_commander_marker = _strip_line_annotations(rest)
         if not card_name:
             continue
         entry_board = "commander" if is_commander_marker else board
@@ -442,14 +453,18 @@ def fetch_moxfield_deck(
         "Referer": source_url,
         "Origin": "https://www.moxfield.com",
     }
+    budget = HttpsFetchBudget(timeout * len(endpoint_candidates))
     errors: list[str] = []
     for endpoint, expected in endpoint_candidates:
         try:
+            budget.remaining()
             raw, content_type = _read_public_deck_export(
-                endpoint, headers=headers, allowed_hosts=_MOXFIELD_API_HOSTS, timeout=timeout,
+                endpoint, headers=headers, allowed_hosts=_MOXFIELD_API_HOSTS, timeout=timeout, budget=budget,
             )
         except (urllib.error.URLError, TimeoutError, _DeckExportError) as exc:
             errors.append(f"{endpoint}: {exc}")
+            if isinstance(exc, HttpsFetchBudgetExpired):
+                break
             continue
         try:
             if expected == "json" or "json" in content_type:
@@ -469,8 +484,9 @@ def fetch_moxfield_deck(
                             "payload": decoded,
                             "fetched_at": time.time(),
                         }
+                        budget.remaining()
                         if cache_path:
-                            _write_public_deck_cache(cache_path, cache_payload)
+                            _write_public_deck_cache(cache_path, cache_payload, budget)
                         deck.metadata["moxfield_endpoint"] = endpoint
                         return deck
                 except json.JSONDecodeError:
@@ -482,10 +498,14 @@ def fetch_moxfield_deck(
                     "name": deck.name,
                     "fetched_at": time.time(),
                 }
+            budget.remaining()
             if cache_path:
-                _write_public_deck_cache(cache_path, cache_payload)
+                _write_public_deck_cache(cache_path, cache_payload, budget)
             deck.metadata["moxfield_endpoint"] = endpoint
             return deck
+        except HttpsFetchBudgetExpired as exc:
+            errors.append(f"{endpoint}: {exc}")
+            break
         except (DeckParseError, json.JSONDecodeError) as exc:
             errors.append(f"{endpoint}: response could not be parsed ({exc})")
 
@@ -554,9 +574,11 @@ class DeckLoader:
         return deck
 
     def resolve_names(self, deck: DeckDefinition) -> None:
-        """Canonicalize all card names against the local Oracle database."""
+        """Canonicalize card names while keeping accessory tokens as listed."""
         unresolved: list[str] = []
         for entry in deck.entries:
+            if entry.board == "tokens":
+                continue
             try:
                 card = self.card_db.lookup(entry.name)
             except KeyError:

@@ -359,6 +359,18 @@ def _graveyard_library_move(effect, parent, order):
     )
 
 
+def _shuffle_graveyard_targets(effect, parent, refs):
+    moves = (MoveObjectsSimultaneouslyIntent(
+        actor=parent.controller, object_refs=refs, expected_zones=("graveyard",),
+        destination="library", reason=parent.label, owned_only=True,
+    ),) if refs else ()
+    shuffle = ShuffleLibraryIntent(parent.controller, parent.controller, parent.label)
+    return SemanticChoicePreparation(
+        None, FrozenMap(effect), auto_continue=AutoContinue(reason="shuffle the resolving controller's library"),
+        preparation_intents=(*moves, shuffle),
+    )
+
+
 def _departed_library_order_rows(effect, query, stack_ref, actor):
     fields = {"op", "scope", "player", "cards", "position", "incarnations"}
     if (set(effect) != fields or effect["op"] != GRAVEYARD_LIBRARY_ORDER_OPERATION
@@ -435,6 +447,8 @@ class GraveyardLibraryOrderingHandler:
             effect = {**effect, "cards": [ref for ref in cards if ref is not None]}
         parent, rows = _targeted_graveyard_rows(effect, context.query, context.stack_ref, context.actor)
         refs = tuple(row.ref for row in rows)
+        if effect["position"] == "shuffle":
+            return _shuffle_graveyard_targets(effect, parent, refs)
         if len(refs) < 2:
             return SemanticChoicePreparation(
                 None, FrozenMap(effect), auto_continue=AutoContinue(reason="no library permutation needed"),

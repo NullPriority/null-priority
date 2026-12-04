@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
-from common import ROOT, advance_fixture_turn, keep_all, make_session
+from common import ROOT, advance_fixture_turn, keep_all, make_session, load_fixture_decks
 from quorune.ability_fragments import StaticComponentSpec, ability_fragment_to_dict
 from quorune.card_programs import bind_card_program_runtime, compile_card_program
 from quorune.carddb import CardRecord
@@ -13,7 +13,6 @@ from quorune.compiler.continuous_templates import fixed_public_state_characteris
 from quorune.compiler.public_state_fact_queries import fixed_public_fact_condition
 from quorune.continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateFact, FixedPublicStateConditionSpec
 from quorune.continuous_effects import CharacteristicState, Layer, evaluate_continuous_effects
-from quorune.deck import DeckLoader
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance
 from quorune.oracle_ir import register_generated_programs
@@ -117,17 +116,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod
@@ -617,10 +606,14 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             actor="A",
         )
         self.assertEqual((6, 4, {"Vigilance"}), stats())
-        engine._record_turn_history("spell_cast", actor="A", types=("creature",))
+        def record_cast(kind):
+            engine._record_turn_history("spell_cast", actor="A", types=(kind,), amount=1,
+                                        object_incarnation=f"fixture:condition-{kind}@0")
+
+        record_cast("creature")
         self.assertEqual((6, 4, {"Vigilance"}), stats())
-        engine._record_turn_history("spell_cast", actor="A", types=("instant",))
-        engine._record_turn_history("spell_cast", actor="A", types=("sorcery",))
+        record_cast("instant")
+        record_cast("sorcery")
         self.assertEqual((6, 6, {"Vigilance"}), stats())
 
         projected = session.projector._snapshot("pilot:B")

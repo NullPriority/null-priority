@@ -286,7 +286,7 @@ def pin_creature_power_damage_departures(host, cards, *, error_type=DamageError,
 
 
 def bound_stack_damage_source(host, effect, item):
-    """Bind only the source; targets and amounts keep their ordinary owners."""
+    """Bind the damage dealer and any explicitly linked result fields."""
     if effect.get('op') in _OPERATIONS and isinstance(effect.get('source'), Mapping):
         from .event_damage_sources import bind_event_damage_source
         return bind_event_damage_source(host, effect, item)

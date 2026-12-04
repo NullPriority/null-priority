@@ -6,10 +6,13 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..mana_restrictions import exiled_spell_any_type_payer, exile_play_mana_mode, mana_restriction_allows
 from ..mana_spending_model import ManaSpendingMode, ManaSpendingPolicy
 from .action_permissions import (
-    ACTION_PERMISSION_EVENT, ActionPermissionKind, StaticActionPermissionHandler, controller_action_permissions,
+    ACTION_PERMISSION_EVENT, ActionPermissionKind, ActionPermissionScope, StaticActionPermissionHandler,
+    controller_action_permissions,
 )
 
 MANA_SPENDING_CAPABILITY = 'mana.spending.as_though'
+SHARED_ANY_COLOR_SPENDING_CAPABILITY = 'mana.spending.any_color_all_players'
+SHARED_ANY_COLOR_SPENDING_HANDLER_ID = 'permission.action.mana-any-color.all-players.v1'
 MANA_SPENDING_RULES = ('106.1a','106.1b','107.4b','107.4c','107.4h','118.14','609.4','609.4b','611.3b')
 MANA_SPENDING_HANDLERS = (
     ('permission.action.mana-white-as-red.v1', ActionPermissionKind.MANA_WHITE_AS_RED),
@@ -78,12 +81,25 @@ def mana_spending_handlers():
         for handler,kind in MANA_SPENDING_HANDLERS)
 
 
+def shared_mana_spending_handler():
+    return StaticActionPermissionHandler(
+        handler_id=SHARED_ANY_COLOR_SPENDING_HANDLER_ID,
+        permission=ActionPermissionKind.MANA_ANY_COLOR,
+        rule_references=MANA_SPENDING_RULES,
+        capability_dependencies=(SHARED_ANY_COLOR_SPENDING_CAPABILITY,),
+        scope=ActionPermissionScope.ALL_PLAYERS,
+    )
+
+
 def current_mana_spending_policy(host, player: str, spend_context: str | None) -> ManaSpendingPolicy | None:
-    from ..mana_restrictions import actual_ability_payment_color
+    from ..mana_restrictions import acquired_ability_any_color_payer, actual_ability_payment_color
 
     if actual_ability_payment_color(spend_context) is not None:
         return None
     modes=set()
+    acquired_payer = acquired_ability_any_color_payer(spend_context)
+    if acquired_payer is not None and acquired_payer == player:
+        modes.add(ManaSpendingMode.ANY_COLOR)
     payer = exiled_spell_any_type_payer(spend_context)
     if payer is not None and payer == player:
         modes.add(ManaSpendingMode.ANY_TYPE)

@@ -138,55 +138,7 @@
         "commander": "legal"
       }
     },
-    {
-      "oracle_id": "9728dec9-d482-4c7a-8cdc-44d010dc878d",
-      "name": "Ancestral Vision",
-      "mana_cost": "",
-      "type_line": "Sorcery",
-      "oracle_text": "Suspend 4—{U} (Rather than cast this card from your hand, pay {U} and exile it with four time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)\nTarget player draws three cards.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [
-        "Suspend"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2025-04-11",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 0.0
-    },
+    {"fixture_card": "Ancestral Vision"},
     {
       "oracle_id": "04cf02dc-f053-414e-87d8-1537f25bcbf4",
       "name": "Lotus Bloom",
@@ -238,51 +190,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [
-        "Flying"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{0}",
-      "name": "Ornithopter",
-      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
-      "oracle_text": "Flying",
-      "power": "0",
-      "produced_mana": [],
-      "released_at": "2023-01-13",
-      "toughness": "2",
-      "type_line": "Artifact Creature — Thopter"
-    }
+    {"fixture_card": "Ornithopter"}
   ],
   "rulings": [
     {

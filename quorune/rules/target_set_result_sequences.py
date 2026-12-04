@@ -126,7 +126,11 @@ def is_closed_target_set_result_sequence_program(program):
 
 
 def target_set_result_sequence_runtime_dependencies(program):
+    from .grouped_controller_tap_state import FIELD, grouped_loyalty_runtime_dependencies
+
     effects=program.effects
+    if any(isinstance(effect, Mapping) and FIELD in effect for effect in effects):
+        return grouped_loyalty_runtime_dependencies(program)
     target_leaves=[e for e in effects if isinstance(e,Mapping) and (e.get('op') in _TARGET_OPERATIONS-{CHARACTERISTICS}
         or e.get('op')==CHARACTERISTICS and (e.get('schema_version')==6 or 'maximum_targets' in e))]
     characteristic_tail=(len(effects)>1 and effects[0].get('op')==CHARACTERISTICS

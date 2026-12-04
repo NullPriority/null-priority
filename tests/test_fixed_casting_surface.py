@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, make_rules_fixture_session, load_fixture_decks, prepare_fixture_main_phase
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs import bind_card_program_runtime
@@ -33,7 +33,6 @@ from quorune.continuous_effect_model import (
     Layer,
 )
 from quorune.continuous_effect_state import commit_continuous_effect
-from quorune.deck import DeckLoader
 from quorune.errors import GameRuleError
 from quorune.haste import has_effective_haste
 from quorune.model import CardInstance
@@ -407,17 +406,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod
@@ -426,23 +415,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     def add_card(
         self,
@@ -704,18 +677,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(session, seat: str = "B") -> None:
-        engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_passes = []
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.permissions.invalidate_current()
-        engine._grant_priority(seat)
-        engine.pump()
+        prepare_fixture_main_phase(session, seat)
 
     @staticmethod
     def cast_action(engine, card: CardInstance, seat: str = "B"):
@@ -943,9 +905,15 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         engine.state.players["B"].mana_pool.update({"C": 12, "G": 1})
         self.prepare_main(session)
         self.assertEqual(0, self.option(engine, hand_spell, "normal")["requirements"]["GENERIC"])
-        engine._record_turn_history("spell_cast", actor="B", types=("artifact",))
+        engine._record_turn_history(
+            "spell_cast", actor="B", object_incarnation="synthetic-artifact-cast@1",
+            types=("artifact",), amount=2, origin="hand", spell_colors=(),
+        )
         self.assertEqual(0, self.option(engine, hand_spell, "normal")["requirements"]["GENERIC"])
-        engine._record_turn_history("spell_cast", actor="B", types=("creature",))
+        engine._record_turn_history(
+            "spell_cast", actor="B", object_incarnation="synthetic-creature-cast@1",
+            types=("creature",), amount=3, origin="hand", spell_colors=("G",),
+        )
         self.assertEqual(2, self.option(engine, hand_spell, "normal")["requirements"]["GENERIC"])
         engine.state.active_player = "A"
         program = engine.semantics.get(f"{hand_spell.oracle_id}:spell:front")

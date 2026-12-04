@@ -42,7 +42,7 @@
     "decision_id": {"type": ["string", "null"]},
     "principal": {"type": "string"},
     "actor": {"type": ["string", "null"]},
-    "execution": {"enum": ["external_decision", "planned_automatic"]},
+    "execution": {"enum": ["external_decision", "planned_automatic", "consented_loop"]},
     "capability_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "action": {"type": "string"},
     "payload": {"type": "object"},
@@ -68,6 +68,115 @@
         "additionalProperties": false
       }
     },
+    "shortcut_priority": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["v", "pass_order", "action", "source", "ability", "turn", "phase", "step", "epoch", "event_start", "lower_stack", "targets"],
+          "properties": {
+            "v": {"const": 11},
+            "pass_order": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "action": {"enum": ["cast", "activate"]},
+            "source": {"type": "string", "minLength": 1},
+            "ability": {"type": ["string", "null"], "minLength": 1},
+            "turn": {"type": "integer", "minimum": 0},
+            "phase": {"type": "string", "minLength": 1},
+            "step": {"type": "string", "minLength": 1},
+            "epoch": {"type": "integer", "minimum": 0},
+            "event_start": {"type": "integer", "minimum": 0},
+            "lower_stack": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "targets": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          },
+          "if": {"properties": {"action": {"const": "cast"}}},
+          "then": {"properties": {"ability": {"type": "null"}}},
+          "else": {"properties": {"ability": {"type": "string"}}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["v", "pass_order", "turn", "phase", "step", "epoch", "stack"],
+          "properties": {
+            "v": {"const": 10},
+            "pass_order": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "turn": {"type": "integer", "minimum": 0},
+            "phase": {"type": "string", "minLength": 1},
+            "step": {"type": "string", "minLength": 1},
+            "epoch": {"type": "integer", "minimum": 0},
+            "stack": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "v", "proposer", "seats", "turn", "phase", "step", "lower_stack",
+            "ballista", "feeder", "mikaeus", "sacrifice_ability", "next_ballista_ability"
+          ],
+          "properties": {
+            "v": {"const": 1},
+            "proposer": {"type": "string", "minLength": 1},
+            "seats": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "turn": {"type": "integer", "minimum": 0},
+            "phase": {"type": "string", "minLength": 1},
+            "step": {"type": "string", "minLength": 1},
+            "lower_stack": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "ballista": {"type": "string", "minLength": 1},
+            "feeder": {"type": "string", "minLength": 1},
+            "mikaeus": {"type": "string", "minLength": 1},
+            "sacrifice_ability": {"type": ["string", "null"], "minLength": 1},
+            "next_ballista_ability": {"type": ["string", "null"], "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["v", "proposer", "pass_order", "turn", "phase", "step", "lower_stack", "source", "ability", "prior_event"],
+          "properties": {
+            "v": {"enum": [2, 3, 4, 5, 6, 7, 8, 9, 12]},
+            "proposer": {"type": "string", "minLength": 1},
+            "pass_order": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "turn": {"type": "integer", "minimum": 0},
+            "phase": {"type": "string", "minLength": 1},
+            "step": {"type": "string", "minLength": 1},
+            "lower_stack": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "source": {"type": "string", "minLength": 1},
+            "ability": {"type": "string", "minLength": 1},
+            "next_ability": {"type": "string", "minLength": 1},
+            "targets": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "trigger_ref": {"type": "string", "minLength": 1},
+            "prior_event": {"type": "integer", "minimum": 0},
+            "recast_card": {"type": "string", "minLength": 1},
+            "next_source": {"type": "string", "minLength": 1}
+          },
+          "allOf": [
+            {"if": {"properties": {"v": {"const": 12}}},
+             "then": {"required": ["trigger_ref"], "not": {"required": ["next_ability"]}}},
+            {"if": {"properties": {"v": {"const": 3}}},
+             "then": {"properties": {"ability": {"const": "graveyard-spell"}},
+                       "not": {"anyOf": [{"required": ["targets"]}, {"required": ["trigger_ref"]}, {"required": ["next_ability"]}]}}},
+            {"if": {"properties": {"v": {"const": 4}}},
+             "then": {"required": ["recast_card"],
+                       "not": {"anyOf": [{"required": ["targets"]}, {"required": ["trigger_ref"]}, {"required": ["next_ability"]}]}},
+             "else": {"not": {"required": ["recast_card"]}}},
+            {"if": {"properties": {"v": {"const": 5}}},
+             "then": {"required": ["next_source", "next_ability"],
+                       "properties": {"ability": {"const": "graveyard-spell"}},
+                       "not": {"anyOf": [{"required": ["targets"]}, {"required": ["trigger_ref"]}]}},
+             "else": {"if": {"properties": {"v": {"const": 7}}},
+                      "then": {"required": ["next_source", "next_ability"],
+                               "properties": {"lower_stack": {"maxItems": 0}},
+                               "not": {"anyOf": [{"required": ["targets"]}, {"required": ["trigger_ref"]}]}},
+                      "else": {"not": {"required": ["next_source"]}}}},
+            {"if": {"properties": {"v": {"const": 6}}},
+             "then": {"required": ["trigger_ref"], "not": {"required": ["next_ability"]}}},
+            {"if": {"properties": {"v": {"enum": [8, 9]}}},
+             "then": {"required": ["trigger_ref"],
+                      "not": {"anyOf": [{"required": ["next_ability"]}, {"required": ["targets"]}]}}}
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "selected_object_refs": {"type": "array", "items": {"type": "string"}},
     "targets": {"type": "array"},
     "modes": {"type": "array"},
@@ -75,5 +184,80 @@
     "selected_costs": {"type": "object"},
     "semantics": {"type": "object"}
   },
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {"properties": {"action": {"const": "loop_shortcut"}}},
+          {"properties": {"execution": {"const": "consented_loop"}}}
+        ]
+      },
+      "then": {
+        "properties": {
+          "action": {"const": "loop_shortcut"},
+          "execution": {"const": "consented_loop"},
+          "payload": {"oneOf": [{
+            "type": "object",
+            "required": ["version", "proposal_id", "pattern", "segments", "ballots"],
+            "properties": {
+              "version": {"enum": [1, 2, 3, 4, 5, 6, 7]},
+              "proposal_id": {"type": "string", "minLength": 1},
+              "pattern": {"type": "object"},
+              "segments": {"type": "array", "minItems": 1},
+              "ballots": {"type": "array", "minItems": 1}
+            },
+            "additionalProperties": false
+          }, {
+            "type": "object",
+            "required": ["version", "proposal_id", "proposer", "object_id", "steps", "total", "ballots"],
+            "properties": {
+              "version": {"enum": [8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]},
+              "proposal_id": {"type": "string", "minLength": 1},
+              "proposer": {"type": "string", "minLength": 1},
+              "object_id": {"type": "string", "minLength": 1},
+              "steps": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": "object"}},
+              "total": {"type": "integer", "minimum": 2, "maximum": 200},
+              "committed_repeats": {"type": "integer", "minimum": 3, "maximum": 199},
+              "prior_repeats": {"type": "integer", "minimum": 1, "maximum": 197},
+              "ballots": {"type": "array", "minItems": 1},
+              "trigger_witness": {"type": "array", "minItems": 2, "maxItems": 2}
+            },
+            "if": {"properties": {"version": {"enum": [9, 16]}}},
+            "then": {"required": ["trigger_witness"]},
+            "else": {"not": {"required": ["trigger_witness"]}},
+            "allOf": [
+              {"if": {"required": ["committed_repeats"]}, "then": {"properties": {"version": {"enum": [11, 16]}}}},
+              {"if": {"required": ["prior_repeats"]}, "then": {"properties": {"version": {"enum": [11, 16, 22]}}}}
+            ],
+            "additionalProperties": false
+          }, {
+            "type": "object",
+            "required": ["version", "proposal_id", "witness", "total", "ballots"],
+            "properties": {
+              "version": {"const": 12},
+              "proposal_id": {"type": "string", "minLength": 1},
+              "witness": {"type": "object", "required": ["plan", "spent", "replacement", "treasure", "added_stack"]},
+              "total": {"type": "integer", "minimum": 3, "maximum": 200},
+              "ballots": {"type": "array", "minItems": 1}
+            },
+            "additionalProperties": false
+          }, {
+            "type": "object",
+            "required": ["version", "proposal_id", "plan", "total", "ballots"],
+            "properties": {
+              "version": {"const": 13},
+              "proposal_id": {"type": "string", "minLength": 1},
+              "plan": {"type": "object", "required": ["seat", "source", "ability", "original", "original_incarnation",
+                                                      "mana_actions", "gain", "pass_order"]},
+              "total": {"type": "integer", "minimum": 3, "maximum": 200},
+              "ballots": {"type": "array", "minItems": 1}
+            },
+            "additionalProperties": false
+          }]}
+        },
+        "not": {"required": ["shortcut_priority"]}
+      }
+    }
+  ],
   "additionalProperties": false
 }

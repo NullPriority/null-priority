@@ -1,0 +1,128 @@
+import { expect, test } from "@playwright/test";
+import type { CatalogDeckCard, WorkspaceDeck } from "../src/api";
+
+test("@browser-lifecycle draft artwork controls require a save and open the exact owned face after reload", async ({ page }) => {
+  const deckId = "4".repeat(32);
+  const guestId = "5".repeat(32);
+  const revisionId = "6".repeat(32);
+  const fixtureName = "Fixture clockwork";
+  const fixtureOracle = "10000000-0000-4000-8000-000000000011";
+  const path = "/api/v1/me/decks/" + deckId;
+  const savedUrl = "/#/decks/owned/" + deckId;
+  const selectedImage = path + "/artwork/revisions/" + revisionId + "/faces/" + fixtureOracle + "/0/image";
+  const fixtureEntry: CatalogDeckCard = { name: fixtureName, cid: fixtureOracle.slice(0, 8), type_line: "Artifact Creature", mana_cost: "{2}", mana_value: 2 };
+  const summary = { id: deckId, name: "Fixture deck", commanders: [], draft: { revision: 1, previous_id: null } };
+  const writeRequests: string[] = [];
+  const mediaReads: string[] = [];
+  let artworkReads = 0;
+  let definition: WorkspaceDeck | undefined;
+  let png = "";
+
+  await page.route("**/api/v1/**", (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() !== "GET" && url.pathname.startsWith("/api/v1/me/decks/")) {
+      writeRequests.push(request.method() + " " + url.pathname);
+    }
+    switch (url.pathname) {
+      case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+      case "/api/v1/me": return route.fulfill({ json: { guest: { guest_id: guestId, display_name: "Fixture artist", expires_at: "2099-01-01" } } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences: {}, colors: null } });
+      case "/api/v1/me/decks": return route.fulfill({ json: { decks: definition ? [summary] : [] } });
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return route.fulfill({ json: { decks: [], has_more: false } });
+      case "/api/v1/me/deck-editor/search": return route.fulfill({ json: { cards: [fixtureEntry] } });
+      case "/api/v1/me/decks/draft": {
+        const draft = request.postDataJSON();
+        definition = { name: draft.name, entries: draft.entries, commanders: [] };
+        return route.fulfill({ json: { deck: summary, definition } });
+      }
+      case path: return route.fulfill({ json: { summary, deck: definition, card_details: { [fixtureName]: fixtureEntry }, primer: null } });
+      case path + "/artwork":
+        artworkReads++;
+        return route.fulfill({ json: {
+          deck_revision: deckId, theme: "", reference: "", generation_available: false, full_card_verification_available: false,
+          cards: [{ oracle: fixtureOracle, name: fixtureName, faces: [fixtureName] }], candidates: [],
+          revisions: [{ id: revisionId, name: "Fixture highlight", faces: [{ oracle: fixtureOracle, face: 0 }] }],
+          selected_revision: revisionId, publication: { deck_public: false, shared_revision: null },
+        } });
+      case selectedImage:
+        mediaReads.push(url.pathname);
+        return route.fulfill({ json: { png, card: {
+          name: fixtureName, display_name: "Fixture copper crest", mana_cost: "{2}", type_line: "Artifact Creature",
+          oracle_text: "This is the original fixture text.", colors: [], power: "2", toughness: "2",
+          index: 0, count: 1, loyalty: null, defense: null,
+        } } });
+      default: return route.fulfill({ status: 404, json: { detail: "Fixture route unavailable." } });
+    }
+  });
+
+  await page.goto("/#/decks/new");
+  png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 48;
+    canvas.height = 36;
+    const paint = canvas.getContext("2d")!;
+    paint.fillStyle = "#19334f";
+    paint.fillRect(0, 0, 48, 36);
+    paint.fillStyle = "#d0a870";
+    paint.fillRect(9, 9, 28, 14);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+
+  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+  await workspace.getByLabel("Deck name", { exact: true }).fill(summary.name);
+  await workspace.getByRole("button", { name: "Build from scratch", exact: true }).click();
+  await workspace.getByRole("searchbox", { name: "Find a card" }).fill(fixtureName);
+  await workspace.getByRole("button", { name: "Add " + fixtureName + " to Mainboard", exact: true }).click();
+  const artwork = workspace.getByRole("button", { name: "Artwork for " + fixtureName, exact: true });
+  const artworkLink = workspace.getByRole("link", { name: "Alternate artwork", exact: true });
+  const save = workspace.getByRole("button", { name: "Save draft", exact: true });
+  await expect(workspace.getByRole("list", { name: "Deck entries" })).toContainText(fixtureName);
+  await expect(artwork).toHaveCount(0);
+  await expect(artworkLink).toHaveCount(0);
+  await expect(save).toBeEnabled();
+  expect(artworkReads).toBe(0);
+
+  await save.click();
+  await expect(page).toHaveURL(new RegExp("/decks/owned/" + deckId + "$"));
+  await expect(artwork).toBeVisible();
+  await expect(artworkLink).toHaveAttribute("href", savedUrl.slice(1) + "/artwork");
+
+  await page.goto("/");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Find your table", exact: true })).toBeVisible();
+  await expect(artwork).toHaveCount(0);
+  await page.goto(savedUrl);
+  await page.reload();
+  await expect(artwork).toBeVisible();
+  await artwork.focus();
+  await artwork.press("Enter");
+  await expect(page).toHaveURL(new RegExp("/artwork/" + fixtureOracle + "$"));
+  const panel = page.getByTestId("deck-artwork");
+  await expect(panel.getByRole("heading", { name: "Alternate artwork" })).toBeFocused();
+  const face = panel.getByTestId("artwork-card-face");
+  await expect(face).toContainText("Fixture copper crest");
+  await expect.poll(() => face.getByRole("img", { name: "Alternate artwork for " + fixtureName }).evaluate(
+    (image) => (image as HTMLImageElement).naturalWidth)).toBe(48);
+  expect(mediaReads).toEqual([selectedImage]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => face.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return Math.abs(box.width / box.height - 5 / 7);
+    })).toBeLessThan(.001);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth
+      - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await panel.getByRole("button", { name: "Back to card row", exact: true }).click();
+  await expect(artwork).toBeFocused();
+  await expect(panel).toHaveCount(0);
+  await workspace.getByLabel("Quantity", { exact: true }).fill("2");
+  await expect(artwork).toHaveCount(0);
+  await expect(artworkLink).toBeVisible();
+  await expect(workspace.getByRole("checkbox", { name: /Carry selected artwork when saving/ })).not.toBeChecked();
+  expect(writeRequests).toEqual(["POST /api/v1/me/decks/draft"]);
+});

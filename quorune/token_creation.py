@@ -939,7 +939,8 @@ def _commit_token_specs(
             commit_prepared_entry_identity_results(entry,host.state.cards[object_id],error_type=TokenCreationError,host=host)
             commit_entry_designations(host, host.state.cards[object_id], color=entry.entry_chosen_color,
                                       creature_type=entry.entry_chosen_creature_type, card_name=entry.entry_chosen_card_name,
-                                      basic_land_type=entry.entry_chosen_basic_land_type)
+                                      basic_land_type=entry.entry_chosen_basic_land_type,
+                                      number=entry.entry_chosen_number)
         if plan.aura_target_ref is not None:
             token = host.state.cards[object_id]
             data = host._effective_card_data(token)

@@ -44,6 +44,36 @@ def controlled_transformed_permanent_count(host, controller):
     return sum(_is_transformed_permanent(host, card) for card in cards)
 
 
+def controlled_creature_aura_count(host, controller, *, enforce_applicability):
+    """Count controlled Auras on current creatures of any controller."""
+    from ..attachments import attached_object_identity
+
+    state = host.state
+    player = state.players[controller]
+
+    def type_parts(card):
+        effective = host._effective_card_data(
+            card, maximum_layer=Layer.COLOR,
+            _enforce_static_component_applicability=enforce_applicability,
+        )
+        return host._type_parts(str(effective.get("type_line") or ""))
+
+    count = 0
+    for object_id in player.zones["battlefield"]:
+        aura = state.cards[object_id]
+        if aura.zone != "battlefield" or aura.phased_out or aura.controller != controller or aura.attached_to is None:
+            continue
+        if "aura" not in type_parts(aura)[1]:
+            continue
+        attachment = attached_object_identity(state.cards, aura)
+        if attachment is None:
+            continue
+        creature = state.cards[attachment.object_id]
+        if "creature" in type_parts(creature)[0]:
+            count += 1
+    return count
+
+
 def current_half_starting_life_count(state, controller, scope):
     starting_life = state.config.starting_life
     if type(starting_life) is not int or starting_life <= 0:
@@ -191,6 +221,8 @@ def current_modifier_quantity(host,source,quantity,*,enforce_applicability=True)
         raise ValueError('Current quantity source controller is unavailable')
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_TRANSFORMED_PERMANENTS:
         return controlled_transformed_permanent_count(host, source.controller)
+    if quantity.scope is CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS:
+        return controlled_creature_aura_count(host, source.controller, enforce_applicability=enforce_applicability)
     if quantity.scope in {CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                           CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
         return current_half_starting_life_count(host.state, source.controller, quantity.scope)

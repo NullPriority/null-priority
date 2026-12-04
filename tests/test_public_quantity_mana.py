@@ -838,3 +838,343 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+class TapOnlyDevotionManaNativeTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Nyx Lotus"
+
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        path = Path(temporary.name) / "tap-devotion-mana.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/nyx-lotus-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Sliver Hivelord"
+        cls.deck = DeckDefinition("Tap devotion mana", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        pass
+
+    def actions(self, game, source):
+        self.priority(game, "A")
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row for row in offered if row["id"].startswith(f"activate:{source.ref}:")]
+
+    def reject(self, game, seat, command):
+        initial = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(initial, authoritative_state_hash(game.state))
+
+    def choose(self, game, source, color):
+        action, = self.actions(game, source)
+        self.assertTrue(action["mana_ability"])
+        self.assertEqual(set("WUBRG"), set(action["choice_schema"]["mana_choice"]["legal_values"]))
+        command = {"action_id": action["id"], "mana_choice": color}
+        self.reject(game, "B", command)
+        self.reject(game, "A", {"action_id": action["id"]})
+        self.reject(game, "A", {**command, "mana_choice": "C"})
+        self.reject(game, "A", {**command, "mana_output": {color: 90}})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.stack)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        return command
+
+    def test_original_nyx_enters_tapped_and_can_tap_for_an_explicit_zero_color(self):
+        game = self.session(1390004)
+        source = self.add(game.engine, self.source_name, zone="hand")
+        untap = self.add(game.engine, "Dramatic Reversal", zone="hand")
+        self.add(game.engine, "Porcelain Legionnaire", seat="B")
+        hidden = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="nyx-hidden-other-hand")
+        for card in (source, untap):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 5, "U": 1})
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        source = game.state.cards[source.object_id]
+        self.assertEqual(("battlefield", True), (source.zone, source.tapped))
+        self.assertEqual([], self.actions(game, source))
+        self.cast(game, "A", untap)
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        command = self.choose(game, game.state.cards[source.object_id], "W")
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(0, sum(game.state.players["B"].mana_pool.values()))
+        self.assertEqual([], self.actions(game, game.state.cards[source.object_id]))
+        self.reject(game, "A", command)
+        for seat in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        self.replay(game, load=True)
+
+    def test_mixed_symbols_and_current_control_recompute_after_native_interaction(self):
+        from quorune.attachments import attach_objects
+        from quorune.devotion import current_devotion
+
+        game = self.session(1390005)
+        source = self.add(game.engine, self.source_name)
+        hybrid = self.add(game.engine, "Kitchen Finks", seat="B")
+        game.engine.change_control(hybrid.object_id, "A", reason="A is the current permanent controller")
+        self.add(game.engine, "Reaper King")
+        self.add(game.engine, "Porcelain Legionnaire")
+        phased = self.add(game.engine, "Porcelain Legionnaire", ref="nyx-phased")
+        phased.phased_out = True
+        self.add(game.engine, "Sol Ring")
+        self.add(game.engine, "Matter Reshaper")
+        self.add(game.engine, "Porcelain Legionnaire", seat="B", ref="opponent-phyrexian")
+        enemy = self.add(game.engine, "Grizzly Bears", seat="B")
+        aura = self.add(game.engine, "Pacifism")
+        attach_objects(game.state.cards, aura, enemy, source_timestamp=aura.zone_timestamp, players=game.state.players)
+        hidden = self.add(game.engine, "Porcelain Legionnaire", seat="C", zone="hand", ref="nyx-private")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        for card in (source, bounce):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        game.state.config.semantic_policy = "trusted_only"
+        self.assertEqual(5, current_devotion(game.engine, "A", ("W",)))
+        self.assertEqual(3, current_devotion(game.engine, "A", ("G",)))
+        self.checkpoint(game)
+        self.cast(game, "B", bounce, [hybrid.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("hand", "B"), (game.state.cards[hybrid.object_id].zone, game.state.cards[hybrid.object_id].owner))
+        game = self.replay(game, load=True)
+        self.choose(game, game.state.cards[source.object_id], "W")
+        self.assertEqual(3, game.state.players["A"].mana_pool["W"])
+        self.assertEqual(0, game.state.players["B"].mana_pool["W"])
+        for seat in "ABD":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        self.replay(game, load=True)
+
+    def test_native_automatic_cast_funds_one_color_and_rechecks_after_tap(self):
+        from quorune.devotion import current_devotion
+
+        game = self.session(1390006)
+        source = self.add(game.engine, self.source_name)
+        self.add(game.engine, "Kalonian Tusker")
+        self.add(game.engine, "Grizzly Bears")
+        spell = self.add(game.engine, "Centaur Courser", zone="hand")
+        for card in (source, spell):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+        offered = self.action(game, "A", spell)
+        command = {"action_id": offered["id"], "pay": "auto"}
+        self.reject(game, "B", command)
+
+        def changed_on_tap(host, seat, colors):
+            amount = current_devotion(host, seat, colors)
+            return max(0, amount - 1) if host.state.cards[source.object_id].tapped else amount
+
+        with patch("quorune.devotion.current_devotion", side_effect=changed_on_tap):
+            self.reject(game, "A", command)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        item, = game.state.stack
+        self.assertEqual(("spell", spell.object_id), (item.kind, item.card_object_id))
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        produced, = [event for event in game.state.events if event.code == "mana.produce" and event.details["source"] == source.ref]
+        self.assertEqual({"G": 3}, produced.details["bundle"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_tap_only_version_preserves_paid_transport_and_checks_separate_price(self):
+        from quorune.compiler.public_quantity_mana import chosen_devotion_mana_template
+        from quorune.public_quantity_mana_model import (
+            CHOSEN_DEVOTION_MANA_VERSION, TAP_DEVOTION_MANA_CAPABILITY, TAP_DEVOTION_MANA_VERSION,
+        )
+
+        body = "Choose a color. Add an amount of mana of that color equal to your devotion to that color."
+        original = self.db.lookup(self.source_name, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(original, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        mana, = [node for node in ir.faces[0].nodes if node.kind == "mana_ability"]
+        self.assertIn(TAP_DEVOTION_MANA_CAPABILITY, mana.capability_dependencies)
+        paid = chosen_devotion_mana_template(body)
+        tap = chosen_devotion_mana_template(body, tap_only=True)
+        self.assertEqual(CHOSEN_DEVOTION_MANA_VERSION, paid.schema_version)
+        self.assertEqual(TAP_DEVOTION_MANA_VERSION, tap.schema_version)
+        self.assertEqual(tap, PublicQuantityManaOutput.from_dict(tap.to_dict()))
+        tap_price, = parse_activated_abilities(card_name=original.name, oracle_text="{T}: " + body)
+        paid_price, = parse_activated_abilities(card_name=original.name, oracle_text="{2}, {T}: " + body)
+        self.assertIsNone(compile_public_quantity_activated_mana_ability(tap_price, paid))
+        self.assertIsNone(compile_public_quantity_activated_mana_ability(paid_price, tap))
+        forged = {**tap.to_dict(), "colors": ["B", "C", "G", "R", "U", "W"]}
+        with self.assertRaises(ValueError):
+            PublicQuantityManaOutput.from_dict(forged)
+        with patch("quorune.compiler.public_quantity_mana_nodes.chosen_devotion_mana_template", return_value=None):
+            stripped = compile_oracle_card(original, **options)
+        self.assertEqual((mana.span,), tuple(residual.span for residual in stripped.material_residuals))
+
+
+class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "power-conditioned-mana.sqlite3"
+        fixture_root = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixture_root / "bound-effect-program-cards.json",
+            fixture_root / "controlled-creature-power-mana-cards.json",
+        ], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Effective power mana", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    @staticmethod
+    def power_mana_offer(game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((action for action in actions if action["id"] == f"activate:{source.ref}:ab1"), None)
+
+    def test_power_mana_uses_live_controlled_power_for_the_offered_and_paid_amount(self):
+        from common import packet_without_decision_capability
+
+        game = self.session(605901)
+        source = self.add(game.engine, "Ilysian Caryatid")
+        source.acquired_control_turn_count = -1
+        creature = self.add(game.engine, "Generic Bound Body", ref="power:A:ordinary")
+        foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="power:B:large")
+        foreign.counters["+1/+1"] = 6
+        phased = self.add(game.engine, "Generic Bound Body", ref="power:A:phased")
+        phased.counters["+1/+1"] = 6
+        phased.phased_out = True
+        grow = self.add(game.engine, "Generic Bound Growth", zone="hand", ref="private:A:grow")
+        concealed = self.add(game.engine, "Generic Bound Plains", seat="D", zone="hand", ref="private:D:power")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"G": 1})
+        self.checkpoint(game)
+        before_buff = self.power_mana_offer(game, source)
+        self.assertIsNotNone(before_buff)
+        self.assertEqual(1, before_buff["choice_schema"]["mana_output"]["total"])
+        self.cast(game, "A", grow, [creature.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(4, game.engine._numeric_stat(creature.object_id, "power"))
+        offer = self.power_mana_offer(game, source)
+        self.assertIsNotNone(offer)
+        output = offer["choice_schema"]["mana_output"]
+        self.assertEqual(2, output["total"])
+        self.assertEqual(set("WUBRG"), set(output["allowed_colors"]))
+        self.assertTrue(output["single_color"])
+        command = {"action_id": offer["id"]}
+        before = authoritative_state_hash(game.state)
+        for seat, invalid in (("A", {"U": 1, "G": 1}), ("A", {"U": 1}),
+                              ("A", {"C": 2}), ("B", {"U": 2})):
+            result = game.act("pilot:" + seat, {**command, "mana_output": invalid})
+            self.assertFalse(result.ok, result.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "mana_output": {"U": 2}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(2, game.state.players["A"].mana_pool["U"])
+        self.assertFalse(game.state.stack)
+        for seat in "ABC":
+            packet = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(concealed.ref, json.dumps(packet))
+            self.assertNotIn(concealed.object_id, json.dumps(packet))
+        self.replay(game, load=True)
+
+    def test_power_mana_does_not_offer_a_new_source_and_pays_one_without_a_match(self):
+        casting = self.session(605902)
+        fresh = self.add(casting.engine, "Ilysian Caryatid", zone="hand")
+        self.assert_closed(casting, fresh)
+        self.prepare(casting, mana={"C": 1, "G": 1})
+        self.checkpoint(casting)
+        self.cast(casting, "A", fresh)
+        self.assertIsNone(self.resolve(casting))
+        self.assertEqual("battlefield", casting.state.cards[fresh.object_id].zone)
+        self.assertIsNone(self.power_mana_offer(casting, fresh))
+        before = authoritative_state_hash(casting.state)
+        denied = casting.act("pilot:A", {"action_id": f"activate:{fresh.ref}:ab1", "mana_output": {"G": 1}})
+        self.assertFalse(denied.ok, denied.summary)
+        self.assertEqual(before, authoritative_state_hash(casting.state))
+        self.replay(casting, load=True)
+
+        game = self.session(605904)
+        source = self.add(game.engine, "Ilysian Caryatid")
+        source.acquired_control_turn_count = -1
+        foreign = self.add(game.engine, "Generic Bound Body", seat="B")
+        foreign.counters["+1/+1"] = 5
+        self.prepare(game)
+        self.checkpoint(game)
+        offer = self.power_mana_offer(game, source)
+        self.assertIsNotNone(offer)
+        self.assertEqual(1, offer["choice_schema"]["mana_output"]["total"])
+        result = game.act("pilot:A", {"action_id": offer["id"], "mana_output": {"G": 1}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.stack)
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        self.replay(game, load=True)
+
+    def test_power_mana_funds_a_native_double_color_cast_when_its_source_qualifies(self):
+        game = self.session(605903)
+        source = self.add(game.engine, "Ilysian Caryatid")
+        source.acquired_control_turn_count = -1
+        source.counters["+1/+1"] = 3
+        spell = self.add(game.engine, "Generic Double Blue Cost", zone="hand")
+        self.assert_closed(game, source)
+        self.assert_closed(game, spell)
+        self.prepare(game)
+        self.checkpoint(game)
+        result = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_power_mana_demotes_if_lowering_or_the_exact_capability_is_removed(self):
+        from quorune.public_quantity_mana_model import CONTROLLED_CREATURE_POWER_MANA_CAPABILITY
+
+        def witness():
+            card = self.db.lookup("Ilysian Caryatid", fuzzy=False)
+            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertIn(CONTROLLED_CREATURE_POWER_MANA_CAPABILITY, node.capability_dependencies)
+            data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+            row = next(record for record in data["capabilities"]
+                       if record["id"] == CONTROLLED_CREATURE_POWER_MANA_CAPABILITY)
+            row.update(status="blocked", blockers=["effective power threshold withdrawn"])
+            blocked_registry = CapabilityRegistry(data)
+            blocked_registry.mark_evidence_verified("0" * 64)
+            blocked = compile_oracle_card(card, capability_registry=blocked_registry, capability_profile="commander_review")
+            self.assertTrue(blocked.material_residuals)
+            for text in (
+                card.oracle_text.replace("power", "toughness"),
+                card.oracle_text.replace("or greater", "or less"),
+                card.oracle_text.replace("{T}:", "{1}, {T}:"),
+                card.oracle_text.replace("any one color", "any combination of colors"),
+            ):
+                candidate = replace(card, oracle_text=text)
+                self.assertTrue(compile_oracle_card(candidate, capability_registry=self.registry,
+                                                    capability_profile="commander_review").material_residuals)
+
+        witness()
+        with patch("quorune.compiler.public_quantity_mana_nodes.controlled_creature_power_mana_template",
+                   return_value=None):
+            with self.assertRaises(AssertionError):
+                witness()

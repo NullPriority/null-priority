@@ -84,13 +84,6 @@
   gap: .35cqi;
 }
 
-.artwork-card-titles small {
-  color: rgb(34 30 24 / 78%);
-  font-family: Georgia, serif;
-  font-size: 3.5cqi;
-  font-weight: 600;
-}
-
 .artwork-card-nameplate > .mana-cost {
   flex: 0 1 auto;
   max-inline-size: 53%;
@@ -99,27 +92,109 @@
   font-size: .86em;
 }
 
+.artwork-card-scene {
+  display: grid;
+  grid-template-rows: minmax(25%, 1fr) auto fit-content(48%);
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 0;
+  min-block-size: 0;
+  gap: 1.6cqi;
+  margin-inline: 2.1cqi;
+  isolation: isolate;
+  overflow: hidden;
+}
+
 .artwork-card-illustration {
   position: relative;
-  flex: 1 1 45%;
-  min-block-size: 25%;
-  margin-inline: 2.1cqi;
-  background: var(--artwork-frame);
+  grid-area: 1 / 1;
+  z-index: 1;
   border: 1px solid #0009;
   overflow: hidden;
 }
 
-.artwork-card-illustration > img,
-.card-inspector-panel .inspector-art .artwork-card-face .artwork-card-illustration > img {
-  position: absolute;
-  inset: 0;
+.artwork-card-scene-image,
+.card-inspector-panel .inspector-art .artwork-card-face .artwork-card-scene-image {
+  grid-area: 1 / 1;
   display: block;
   inline-size: 100%;
   block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
   max-block-size: none;
   object-fit: cover;
   object-position: center;
+  z-index: 0;
   border-radius: 0;
+}
+
+.artwork-card-crop {
+  grid-area: 1 / 1;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.artwork-card-scene[data-continuous="true"] :is(.artwork-card-scene-image, .artwork-card-crop) {
+  grid-row: 1 / -1;
+}
+
+.artwork-card-scene :is(.artwork-card-type, .artwork-card-rules) {
+  grid-column: 1;
+  position: relative;
+  z-index: 1;
+  margin-inline: 0;
+}
+
+.artwork-card-scene .artwork-card-type { grid-row: 2; }
+.artwork-card-scene .artwork-card-rules { grid-row: 3; }
+
+.artwork-card-face[data-named="true"] .artwork-card-frame {
+  border: .48cqi solid transparent;
+  border-radius: inherit;
+  padding: 2.55cqi;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--artwork-frame) 78%, #15131c), #121719) padding-box,
+    linear-gradient(155deg, var(--artwork-accent), var(--artwork-frame) 42%, var(--artwork-accent) 73%, var(--artwork-frame)) border-box;
+  box-shadow: inset 0 0 0 .6cqi #080a0cd1;
+}
+
+.artwork-card-face[data-named="true"] :is(.artwork-card-nameplate, .artwork-card-type) {
+  border: .29cqi solid color-mix(in srgb, var(--artwork-accent) 75%, #302636);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--artwork-accent) 55%, #fff5ed), var(--artwork-accent));
+  box-shadow: inset 0 .32cqi 0 #ffffff72, 0 .35cqi .6cqi #0007;
+}
+
+.artwork-card-face[data-named="true"] .artwork-card-nameplate {
+  align-items: center;
+  font-size: 4.8cqi;
+}
+
+.artwork-card-face[data-named="true"] .artwork-card-titles strong {
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.artwork-card-face[data-named="true"] .artwork-card-type {
+  font-family: Georgia, serif;
+  letter-spacing: .015em;
+}
+
+.artwork-card-original {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  inline-size: max-content;
+  max-inline-size: 82%;
+  box-sizing: border-box;
+  padding: .85cqi 3cqi 1cqi;
+  border: .3cqi solid var(--artwork-accent);
+  border-block-start: 0;
+  border-radius: 0 0 2.45cqi 2.45cqi;
+  background: color-mix(in srgb, var(--artwork-frame) 62%, #121219);
+  color: #fff8ed;
+  font: italic 600 3.6cqi/1.08 Georgia, serif;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .artwork-card-type {
@@ -128,8 +203,6 @@
 }
 
 .artwork-card-rules {
-  flex: 0 1 auto;
-  max-block-size: 54%;
   min-block-size: 0;
   box-sizing: border-box;
   overflow: auto;
@@ -189,4 +262,79 @@
 
 .artwork-card-footer .artwork-card-stats {
   margin-inline-start: auto;
+}
+
+.artwork-card-face[data-frame-template="enamel"] {
+  position: relative;
+  background: var(--frame-edge);
+  --artwork-accent: color-mix(in srgb, var(--frame-paper) 85%, #fff4fa);
+  --artwork-paper: color-mix(in srgb, var(--frame-paper) 70%, #fff8ff);
+}
+
+.artwork-card-face[data-frame-template="enamel"] .artwork-card-frame {
+  border: .5cqi solid transparent;
+  border-radius: inherit;
+  padding: 2cqi 2.4cqi;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--frame-edge) 80%, var(--frame-inlay)), var(--frame-edge) 57%) padding-box,
+    linear-gradient(144deg, var(--frame-metal), #3a3546 51%, var(--frame-metal) 84%, #292738) border-box;
+  box-shadow: inset 0 0 0 .6cqi #080910c4;
+}
+
+.artwork-enamel-ornaments {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.artwork-card-face[data-frame-template="enamel"] :is(.artwork-card-nameplate, .artwork-card-type) {
+  border: .47cqi solid var(--frame-metal);
+  background: linear-gradient(158deg, #fff8fc, var(--artwork-accent) 39%, color-mix(in srgb, var(--artwork-accent) 94%, var(--frame-inlay)));
+  box-shadow: inset 0 .3cqi 0 #fff9, inset 0 -.4cqi 0 #3f31424f, 0 .35cqi .7cqi #000b;
+  color: #241b29;
+}
+
+.artwork-card-face[data-frame-template="enamel"] .artwork-card-nameplate { margin-block-start: 2.7cqi; }
+.artwork-card-face[data-frame-template="enamel"] .artwork-card-nameplate > .mana-cost { flex-shrink: 0; }
+.artwork-card-face[data-frame-template="enamel"] .artwork-card-illustration { border: .34cqi solid var(--frame-metal); }
+.artwork-card-face[data-frame-template="enamel"] .artwork-card-original {
+  color: #241b29;
+  border-color: var(--frame-metal);
+  background: linear-gradient(155deg, #fff7fb, var(--artwork-paper));
+}
+.artwork-card-face[data-frame-template="enamel"] .artwork-card-rules {
+  border: .42cqi solid var(--frame-metal);
+  color: #261e2b;
+  background: linear-gradient(155deg, #fff7fc, var(--artwork-paper) 54%);
+  box-shadow: inset 0 -.35cqi 0 #544b6145;
+}
+.artwork-card-face[data-frame-template="enamel"] .artwork-card-stats > strong {
+  border: .52cqi solid var(--frame-metal);
+  border-radius: 2.4cqi 2.4cqi 3.9cqi 3.9cqi;
+  background: linear-gradient(155deg, #fff7fd, var(--artwork-accent));
+  box-shadow: inset 0 -.5cqi 0 #62566e55;
+}
+
+.artwork-card-face[data-frame-template="enamel"] .artwork-card-footer {
+  position: relative;
+  z-index: 2;
+  margin-inline-end: 4cqi;
+  margin-block-end: 1.75cqi;
+}
+
+.artwork-card-face[data-rules-treatment="glass"] .artwork-card-rules {
+  background: linear-gradient(115deg, #fff4fbe6, color-mix(in srgb, var(--artwork-paper) 79%, transparent));
+}
+
+.artwork-card-face[data-rules-treatment="over-art"] .artwork-card-rules {
+  color: #fff8fe;
+  background: linear-gradient(110deg, #100917df, #17111ac7 62%, #120d17e0);
+  text-shadow: 0 .12cqi .6cqi #07050b;
+}
+
+.artwork-card-face[data-frame-template="enamel"] .artwork-card-scene[data-continuous="true"] .artwork-card-type {
+  background: linear-gradient(155deg, #fff7fbe0, color-mix(in srgb, var(--artwork-paper) 88%, transparent));
 }

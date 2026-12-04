@@ -522,7 +522,7 @@ class SetCardDesignationIntent:
     object_ref: str
     designation: Literal[
         "chosen_name", "chosen_creature_type", "chosen_color", "chosen_faction",
-        "chosen_jeskai_temur_faction", "last_noted_mana_type", "chosen_basic_land_type",
+        "chosen_jeskai_temur_faction", "last_noted_mana_type", "chosen_basic_land_type", "chosen_number",
     ]
     value: str
     actor: str
@@ -537,6 +537,7 @@ class SetCardDesignationIntent:
             "chosen_faction",
             "chosen_jeskai_temur_faction",
             "chosen_basic_land_type",
+            "chosen_number",
             "last_noted_mana_type",
         }:
             raise ValueError("Card designation kind is unsupported")
@@ -565,10 +566,12 @@ class SetCardDesignationIntent:
 
             if self.value not in NOTED_MANA_TYPES:
                 raise ValueError("Noted mana requires one ordinary mana type")
-        if self.designation == "chosen_basic_land_type":
+        if self.designation in {"chosen_basic_land_type", "chosen_number"}:
             from ..entry_designations import EntryDesignationKind, validate_designation
 
-            validate_designation(EntryDesignationKind.BASIC_LAND_TYPE, self.value)
+            kind = (EntryDesignationKind.NUMBER_ONE_TO_TEN if self.designation == "chosen_number"
+                    else EntryDesignationKind.BASIC_LAND_TYPE)
+            validate_designation(kind, self.value)
         if self.designation in {"chosen_faction", "chosen_jeskai_temur_faction"}:
             from ..entry_designations import EntryDesignationKind, validate_designation
 
@@ -1108,6 +1111,7 @@ class PlaceCountersOnTargetsIntent:
     source_ref: str | None = None
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     target_shares: FrozenMap | None = None
+    resolution_allocation_version: int | None = None
 
     def __post_init__(self) -> None:
         refs = tuple(self.object_refs)
@@ -1143,10 +1147,13 @@ class PlaceCountersOnTargetsIntent:
             raise ValueError(
                 "Counter-target intent source must be a nonempty reference"
             )
+        if self.resolution_allocation_version is not None and self.target_shares is None:
+            raise ValueError("A resolution allocation requires the sealed shares")
         if self.target_shares is not None:
             shares = validate_bound_counter_shares(
                 self.target_shares, refs=refs, counter_name=normalized,
                 amount=self.amount, maximum_targets=self.maximum_targets,
+                resolution_allocation_version=self.resolution_allocation_version,
             )
             object.__setattr__(self, "target_shares", shares)
         object.__setattr__(self, "object_refs", refs)

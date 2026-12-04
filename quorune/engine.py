@@ -11,7 +11,7 @@ import copy
 import hashlib
 import random
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
@@ -61,6 +61,7 @@ from . import menace
 from .combat_damage_assignment import CombatDamageAssignmentError
 from .combat_damage_engine_adapter import (
     EngineCombatDamageQuery,
+    current_combat_damage_actors,
     current_combat_damage_proposal,
 )
 from .combat_damage_sequence import (
@@ -184,6 +185,7 @@ from . import untap_step_coordination
 from . import haste
 from .combat_evasion_engine_adapter import engine_combat_evasion_verdict
 from .errors import GameRuleError, StateInvariantError
+from .shortcut_priority import observed_repeat_owns_rollback
 from .entry_counter_coordination import (
     prepare_resolving_entry_replacement,
 )
@@ -293,6 +295,7 @@ from .rules.protected_attack_payments import (
 )
 from .cast_event_type_model import physical_card_event_context
 from .rules.event_subscriptions import LAND_PLAY_EVENT
+from .rules.reflexive_triggers import dynamic_reflexive_effects
 from .rules.land_play_permissions import (
     consume_land_play_permission,
     land_play_face_type_line,
@@ -604,13 +607,15 @@ class CommanderEngine(
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
-        snapshot = copy.deepcopy(self.state)
+        snapshot = None
         try:
-            yield
-            self._assert_invariants()
+            with self.state.rollback_snapshot() as snapshot:
+                yield
+                self._assert_invariants()
         except Exception:
-            self.state = snapshot
-            self.permissions = CapabilityManager(self.state)
+            if snapshot is not None:
+                self.state = snapshot
+                self.permissions = CapabilityManager(self.state)
             raise
 
     # ------------------------------------------------------------------
@@ -640,6 +645,7 @@ class CommanderEngine(
         token: bool | None = None,
         rules_names: tuple[str, ...] | None = None,
         spell_colors: tuple[str, ...] | None = None,
+        treasure_mana_spent: int | None = None,
     ) -> None:
         """Append one authoritative current-turn look-back fact.
 
@@ -665,6 +671,7 @@ class CommanderEngine(
                 types=tuple(sorted({str(value).casefold() for value in types})),
                 creature_subtypes=creature_subtypes,
                 token=token, rules_names=rules_names, spell_colors=spell_colors,
+                treasure_mana_spent=treasure_mana_spent,
                 amount=max(0, int(amount)),
             )
         )
@@ -1245,6 +1252,7 @@ class CommanderEngine(
         putting_player: str | None = None,
         discard_batch_member: bool = False,
         origin_copy_snapshot: Mapping[str, Any] | None = None,
+        discard_was_revealed: bool = False,
     ) -> None:
         """Game Record v3 compatibility facade for normalized zone events."""
 
@@ -1272,6 +1280,7 @@ class CommanderEngine(
                 history_pre_recorded=history_pre_recorded,
                 discard_effect_origin=discard_effect_origin,
                 discard_batch_member=discard_batch_member,
+                discard_was_revealed=discard_was_revealed,
             )
         )
         origin_types, _, _ = self._type_parts(
@@ -1475,7 +1484,8 @@ class CommanderEngine(
     ) -> ActionResult:
         payload_dict = dict(payload or {})
         start_event = self.state.event_sequence
-        with self.transaction():
+        repeat_owns_rollback = observed_repeat_owns_rollback(self)
+        with nullcontext() if repeat_owns_rollback else self.transaction():
             authorized = self.permissions.authorize(
                 token=token,
                 principal=principal,
@@ -1498,6 +1508,8 @@ class CommanderEngine(
                 decision = self.permissions.close_decision()
                 self._dispatch_completed_decision(decision)
             self.pump()
+            if repeat_owns_rollback:
+                self._assert_invariants()
         return ActionResult(
             True,
             f"Accepted {action}",
@@ -1505,6 +1517,8 @@ class CommanderEngine(
         )
 
     def try_submit(self, **kwargs: Any) -> ActionResult:
+        if observed_repeat_owns_rollback(self):
+            return self.submit(**kwargs)
         try:
             return self.submit(**kwargs)
         except (GameRuleError, PermissionDenied, ValueError, ManaPlanError) as exc:
@@ -2421,11 +2435,13 @@ class CommanderEngine(
         spend_context: str | None = None,
         snow_required: int = 0,
         preserve_source_id: str | None = None,
+        unavailable_for_reply: frozenset[str] = frozenset(),
     ) -> ManaCostPayment:
         from .cost_payments import pay_for_cost
 
         return pay_for_cost(self, seat, requirements, response, exclude_sources=exclude_sources,
-            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id)
+            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id,
+            unavailable_for_reply=unavailable_for_reply)
 
     def _check_priority(self, seat: str) -> None:
         if self.state.priority_player != seat:
@@ -2463,7 +2479,8 @@ class CommanderEngine(
         if opponent_library_permission is not None:
             return {
                 **permission, "allow_land": bool(permission.get("allow_land", True) or opponent_library_permission["allow_land"]),
-                "allow_spell": True, "without_mana_cost": bool(permission.get("without_mana_cost") and permission.get("allow_spell", True)),
+                "allow_spell": bool(permission.get("allow_spell", True) or opponent_library_permission["allow_spell"]),
+                "without_mana_cost": bool(permission.get("without_mana_cost") and permission.get("allow_spell", True)),
             }
         return permission
 
@@ -2887,7 +2904,8 @@ class CommanderEngine(
     def _activate(self, seat: str, response: Mapping[str, Any]) -> None:
         request = ActivationProposalRequest.from_submission(seat, response)
         try:
-            proposal = build_activation_proposal(self, request)
+            with characteristic_read_frame(self):
+                proposal = build_activation_proposal(self, request)
             commit_activation(self, proposal, response)
         except ActivationProposalError as exc:
             raise GameRuleError(str(exc)) from exc
@@ -3338,20 +3356,31 @@ class CommanderEngine(
     ) -> list[str]:
         from .rules.city_blessing import synchronize_citys_blessing
         synchronize_citys_blessing(self,reason='before semantic trigger discovery')
-        triggered = dispatch_semantic_event(
-            self,
-            event,
-            context,
-            sources=sources,
-            source_zones=source_zones,
-            source_characteristics=source_characteristics,
-            trigger_batch=trigger_batch,
-            target_announcement_subtypes=target_announcement_subtypes,
-        )
+        from .rules.state_triggers import observe_public_state_triggers
         from .state_trigger_model import STATE_TRIGGER_EVENT
+
+        def discover(*, shared_reads=False):
+            return dispatch_semantic_event(
+                self, event, context, sources=sources, source_zones=source_zones,
+                source_characteristics=source_characteristics, trigger_batch=trigger_batch,
+                target_announcement_subtypes=target_announcement_subtypes, shared_reads=shared_reads,
+            )
+
+        from .rules.event_subscriptions import DRAW_EXCEPT_FIRST_OWN_STEP_EVENT
+        if event not in {"card.drawn", "card.second_draw", DRAW_EXCEPT_FIRST_OWN_STEP_EVENT}:
+            with characteristic_read_frame(self):
+                triggered = discover(shared_reads=True)
+                # Collection or enqueueing a trigger may write new state.
+                # Read in a fresh frame before the follow-on when that happens.
+                if not triggered or event == STATE_TRIGGER_EVENT:
+                    if event != STATE_TRIGGER_EVENT:
+                        triggered.extend(observe_public_state_triggers(self, trigger_batch=trigger_batch))
+                    return triggered
+        else:
+            triggered = discover()
+
         if event != STATE_TRIGGER_EVENT:
-            from .rules.state_triggers import observe_public_state_triggers
-            triggered.extend(observe_public_state_triggers(self,trigger_batch=trigger_batch))
+            triggered.extend(observe_public_state_triggers(self, trigger_batch=trigger_batch))
         return triggered
 
 
@@ -3630,7 +3659,7 @@ class CommanderEngine(
         if item.context.get("dynamic_effects") is not None:
             self._begin_resolve_item(
                 item,
-                list(item.context.get("dynamic_effects") or []),
+                dynamic_reflexive_effects(self, item),
                 item.default_destination,
                 note=item.notes,
             )
@@ -4104,7 +4133,10 @@ class CommanderEngine(
         if self._stabilize():
             self.turn_priority.defer_post_resolution()
             return
-        self._grant_priority(self.state.active_player)
+        if self.turn_priority.shortcut_priority is not None:
+            self.turn_priority.grant_stabilized_priority(self.state.active_player)
+        else:
+            self._grant_priority(self.state.active_player)
 
     def _stack_item_can_be_countered(self, item: StackItem) -> bool:
         return stack_item_can_be_countered(self, item)
@@ -5063,6 +5095,7 @@ class CommanderEngine(
         requirements, selected, _, _ = lock_declaration_payment(costs, declaration, payer=payer)
         return requirements, selected
 
+    @characteristic_read_method
     def _attack_declaration_components(
         self,
         active: str,
@@ -5743,11 +5776,13 @@ class CommanderEngine(
         defender = decision.actors[0]
         response = decision.responses[defender]
         from .rules.block_declaration import validate_block_assignments, committed_block_mapping
-        chosen,canonical = validate_block_assignments(self,defender,response.get('blocks'))
-
-        problem, costs, unresolved, _ = self._block_declaration_components(
-            defender
-        )
+        with characteristic_read_frame(self):
+            chosen, canonical = validate_block_assignments(
+                self, defender, response.get("blocks"),
+            )
+            problem, costs, unresolved, _ = self._block_declaration_components(
+                defender
+            )
         if unresolved:
             raise GameRuleError(
                 "The block declaration has unresolved restriction or cost semantics"
@@ -5809,14 +5844,8 @@ class CommanderEngine(
 
     def _begin_combat_damage(self) -> None:
         self._initialize_combat_damage_steps()
-        with characteristic_read_frame(self):
-            actors = [
-                seat
-                for seat in self.apnap_order()
-                if self._combat_damage_source_options(seat)
-            ]
         self._continue_combat_damage_assignments(
-            CombatDamageAssignmentSequence(actors=tuple(actors))
+            CombatDamageAssignmentSequence(actors=current_combat_damage_actors(self))
         )
 
     def _continue_combat_damage_assignments(

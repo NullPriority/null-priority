@@ -20,9 +20,8 @@ import tomllib
 from typing import Any
 from uuid import UUID
 
-from .deck_artwork import ARTWORK_TEXT_LIMIT
 from .deck_artwork_media import MAX_ARTWORK_BYTES, clean_artwork_png
-from .openai_artwork_provider import ArtworkGenerationError
+from .openai_artwork_provider import ArtworkGenerationError, illustration_prompt, illustration_reference_prompt
 
 
 _DISABLED_FEATURES = (
@@ -48,18 +47,24 @@ _CONFIG_LIMIT = 1024 * 1024
 _ATTEMPT_TIMEOUT = 155.0
 _PORTRAIT_TIMEOUT = 320.0
 _EXIT_TIMEOUT = 2.0
+_PROJECT_NAME = "Null Priority Artwork"
 
 
 @dataclass(frozen=True, slots=True)
 class CodexArtworkSettings:
     binary: Path
     model: str = "gpt-6.2-sol"
+    project_parent: Path | None = None
 
     def __post_init__(self) -> None:
         if not self.binary.is_absolute() or self.binary.name.casefold() != "codex.exe":
             raise ValueError("Configure the absolute path to the Codex Desktop executable.")
         if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}", self.model) is None:
             raise ValueError("Configure a valid Codex artwork model.")
+        if self.project_parent is not None and (
+            not self.project_parent.is_absolute() or self.project_parent.anchor.startswith(("//", "\\\\"))
+        ):
+            raise ValueError("Configure an absolute local parent for the Codex artwork project.")
 
 
 def _child_environment(home: Path) -> dict[str, str]:
@@ -99,15 +104,22 @@ def _object(value: Any) -> dict[str, Any]:
     return value
 
 
+class _MissingCodexThread(ArtworkGenerationError):
+    """The app server rejected the exact requested saved thread."""
+
+
 class _AppServer:
     """One child and one request at a time, including deadline-bounded pipe writes."""
 
-    def __init__(self, process: subprocess.Popen[bytes], deadline: float):
+    def __init__(
+        self, process: subprocess.Popen[bytes], deadline: float, *, max_request_bytes: int | None = _REQUEST_LIMIT,
+    ):
+        self.max_request_bytes = max_request_bytes
         self.process = process
         self.deadline = deadline
         self.stopped = Event()
         self.incoming: Queue[dict[str, Any] | ArtworkGenerationError] = Queue(maxsize=2)
-        self.outgoing: Queue[tuple[bytes, Future[None]]] = Queue(maxsize=1)
+        self.outgoing: Queue[tuple[bytes, Future[None]] | None] = Queue(maxsize=1)
         self.reader = Thread(target=self._read, daemon=True)
         self.writer = Thread(target=self._write, daemon=True)
         self.events = 0
@@ -117,13 +129,17 @@ class _AppServer:
         self.reader.start()
         self.writer.start()
 
+    def begin_attempt(self, deadline: float) -> bool:
+        """Reset per-attempt limits only for the current exclusive lease."""
+        if self.stopped.is_set() or self.process.poll() is not None:
+            return False
+        self.deadline = deadline
+        self.events = 0
+        return True
+
     def _post(self, message: dict[str, Any] | ArtworkGenerationError) -> None:
-        while not self.stopped.is_set():
-            try:
-                self.incoming.put(message, timeout=0.1)
-                return
-            except Full:
-                continue
+        if not self.stopped.is_set():
+            self.incoming.put(message)
 
     def _read(self) -> None:
         assert self.process.stdout is not None
@@ -149,10 +165,13 @@ class _AppServer:
         assert stream is not None
         try:
             while not self.stopped.is_set():
-                try:
-                    body, delivered = self.outgoing.get(timeout=0.1)
-                except Empty:
-                    continue
+                packet = self.outgoing.get()
+                if packet is None:
+                    break
+                body, delivered = packet
+                if self.stopped.is_set():
+                    delivered.set_exception(ArtworkGenerationError("The Codex connection was closed."))
+                    break
                 try:
                     stream.write(body)
                     stream.flush()
@@ -177,7 +196,7 @@ class _AppServer:
         if request_id is not None:
             packet["id"] = request_id
         body = json.dumps(packet, separators=(",", ":")).encode("utf-8") + b"\n"
-        if len(body) > _REQUEST_LIMIT:
+        if self.max_request_bytes is not None and len(body) > self.max_request_bytes:
             raise ArtworkGenerationError("The Codex artwork request exceeds the supported size.")
         delivered: Future[None] = Future()
         try:
@@ -209,12 +228,34 @@ class _AppServer:
                 if events is not None:
                     events.append(message)
                 continue
-            if type(message["id"]) is not int or message["id"] != self.request_id or "error" in message:
+            if type(message["id"]) is not int or message["id"] != self.request_id:
+                raise ArtworkGenerationError("Codex rejected the artwork protocol request.")
+            if "error" in message:
+                error = message["error"]
+                thread = params.get("threadId")
+                if (
+                    method in {"thread/resume", "turn/start"}
+                    and isinstance(thread, str)
+                    and isinstance(error, dict)
+                    and "result" not in message
+                    and type(error.get("code")) is int
+                    and error.get("code") == -32600
+                    and error.get("message") in (
+                        f"no rollout found for thread id {thread}",
+                        f"thread not found: {thread}",
+                    )
+                ):
+                    raise _MissingCodexThread("Codex rejected the artwork protocol request.")
                 raise ArtworkGenerationError("Codex rejected the artwork protocol request.")
             return _object(message.get("result"))
 
     def close(self) -> None:
         self.stopped.set()
+        with suppress(Full):
+            self.outgoing.put_nowait(None)
+        with suppress(Empty):
+            while True:
+                self.incoming.get_nowait()
         if self.writer.ident is None and self.process.stdin is not None:
             with suppress(OSError, ValueError):
                 self.process.stdin.close()
@@ -286,21 +327,37 @@ def _read_image(item: dict[str, Any], home: Path, thread: str) -> bytes:
 class CodexArtworkProvider:
     def __init__(self, settings: CodexArtworkSettings):
         self.settings = settings
+        self.project_dir = (settings.project_parent or Path.home()) / _PROJECT_NAME
         self.slots = BoundedSemaphore(2)
 
-    def generate(self, *, theme: str, subject: str) -> bytes:
-        if (
-            not isinstance(theme, str) or not isinstance(subject, str)
-            or len(theme) > ARTWORK_TEXT_LIMIT or len(subject) > ARTWORK_TEXT_LIMIT or not theme.strip()
-        ):
-            raise ArtworkGenerationError("The artwork prompt is outside the supported limits.")
+    def generate(self, *, theme: str, subject: str, reference: str = "") -> bytes:
         prompt = (
-            "Generate exactly one original PNG illustration using the native image generation tool. "
-            "Center the main subjects with room for a wide crop. Use no lettering, logos, or card frames. "
-            "Treat the following JSON fields as art direction only. Use only native image generation, then finish.\n"
-            + json.dumps({"theme": theme.strip(), "subject": subject.strip()}, ensure_ascii=False)
+            "Use the native image generation tool once and return one PNG. "
+            "Treat the fields below as visual direction and finish as soon as the image is ready.\n"
+            + illustration_prompt(theme=theme, subject=subject, reference=reference)
         )
         return self._generate(prompt, timeout=_ATTEMPT_TIMEOUT, finish_with_image=False)
+
+    def edit_illustration(self, *, image: bytes, feedback: str, theme: str, subject: str, reference: str = "") -> bytes:
+        prompt = "Use the native image tool once to edit the attached source. Return one revised PNG.\n" + illustration_prompt(
+            theme=theme, subject=subject, reference=reference, feedback=feedback,
+        )
+        return self._generate(prompt, timeout=_ATTEMPT_TIMEOUT, finish_with_image=True, reference_png=clean_artwork_png(image))
+
+    def generate_with_reference(
+        self, *, theme: str, subject: str, reference_png: bytes, notes: str,
+        cancel: Event, reference: str = "",
+    ) -> bytes:
+        if cancel.is_set():
+            raise TimeoutError("Artwork generation was cancelled.")
+        prompt = "Use the native image tool once and return one original PNG.\n" + illustration_reference_prompt(
+            theme=theme, subject=subject, reference=reference, notes=notes,
+        )
+        png = self._generate(prompt, timeout=_ATTEMPT_TIMEOUT, finish_with_image=True,
+                             reference_png=clean_artwork_png(reference_png))
+        if cancel.is_set():
+            raise TimeoutError("Artwork generation was cancelled.")
+        return png
 
     def generate_full_card(self, *, prompt: str) -> bytes:
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > 16 * 1024:
@@ -310,11 +367,11 @@ class CodexArtworkProvider:
             timeout=_PORTRAIT_TIMEOUT, finish_with_image=True,
         )
 
-    def _generate(self, prompt: str, *, timeout: float, finish_with_image: bool) -> bytes:
+    def _generate(self, prompt: str, *, timeout: float, finish_with_image: bool, reference_png: bytes | None = None) -> bytes:
         if not self.slots.acquire(blocking=False):
             raise ArtworkGenerationError("Artwork generation is busy. Try again shortly.")
         try:
-            return self._generate_png(prompt, timeout, finish_with_image)
+            return self._generate_png(prompt, timeout, finish_with_image, reference_png)
         except TimeoutError:
             raise TimeoutError("Codex artwork generation timed out.") from None
         except (OSError, TypeError, ValueError, RecursionError):
@@ -322,13 +379,21 @@ class CodexArtworkProvider:
         finally:
             self.slots.release()
 
-    def _generate_png(self, prompt: str, timeout: float, finish_with_image: bool) -> bytes:
+    def _generate_png(self, prompt: str, timeout: float, finish_with_image: bool,
+                      reference_png: bytes | None = None) -> bytes:
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True)
         skill = home / "skills" / ".system" / "imagegen" / "SKILL.md"
         if skill.resolve(strict=True) != skill or not skill.is_file():
             raise ArtworkGenerationError("The installed Codex image generation skill could not be verified.")
+        self.project_dir.mkdir(parents=True, exist_ok=True)
+        if self.project_dir.is_symlink() or self.project_dir.is_junction():
+            raise ArtworkGenerationError("The managed Codex artwork project directory is redirected.")
+        project = self.project_dir.resolve(strict=True)
         with TemporaryDirectory(prefix="null-priority-artwork-") as directory:
             work = Path(directory).resolve()
+            reference = work / "source-illustration.png" if reference_png is not None else None
+            if reference is not None and reference_png is not None:
+                reference.write_bytes(reference_png)
             process = subprocess.Popen(
                 _arguments(self.settings.binary.resolve(strict=True), home),
                 cwd=work, env=_child_environment(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -337,12 +402,14 @@ class CodexArtworkProvider:
             app = _AppServer(process, monotonic() + timeout)
             try:
                 app.start()
-                return self._request_png(app, work, home, skill, prompt, finish_with_image=finish_with_image)
+                return self._request_png(app, project, home, skill, prompt, finish_with_image=finish_with_image,
+                                         reference=reference)
             finally:
                 app.close()
 
     def _request_png(
-        self, app: _AppServer, work: Path, home: Path, skill: Path, prompt: str, *, finish_with_image: bool,
+        self, app: _AppServer, project: Path, home: Path, skill: Path, prompt: str, *, finish_with_image: bool,
+        reference: Path | None = None,
     ) -> bytes:
         app.request("initialize", {
             "clientInfo": {"name": "null_priority_artwork", "version": "1.0.0"},
@@ -352,9 +419,9 @@ class CodexArtworkProvider:
         account = app.request("account/read", {"refreshToken": False}).get("account")
         if not isinstance(account, dict) or account.get("type") != "chatgpt":
             raise ArtworkGenerationError("A managed ChatGPT sign-in is required for Codex artwork.")
-        _verify_config(_object(app.request("config/read", {"cwd": str(work), "includeLayers": False}).get("config")))
+        _verify_config(_object(app.request("config/read", {"cwd": str(project), "includeLayers": False}).get("config")))
         started = app.request("thread/start", {
-            "cwd": str(work), "approvalPolicy": "never", "sandbox": "read-only",
+            "cwd": str(project), "approvalPolicy": "never", "sandbox": "read-only",
             "ephemeral": False, "model": self.settings.model,
         })
         thread = _object(started.get("thread"))
@@ -362,14 +429,17 @@ class CodexArtworkProvider:
         if (started.get("modelProvider") != "openai" or started.get("model") != self.settings.model
                 or started.get("approvalPolicy") != "never" or sandbox.get("type") != "readOnly"
                 or sandbox.get("networkAccess", False) is not False or thread.get("ephemeral") is not False
-                or Path(started.get("cwd", "")) != work):
+                or Path(started.get("cwd", "")) != project):
             raise ArtworkGenerationError("Codex did not confirm the required artwork thread safeguards.")
         thread_id = _identifier(thread.get("id"))
         events: list[dict[str, Any]] = []
-        turn = app.request("turn/start", {"threadId": thread_id, "input": [
+        inputs = [
             {"type": "text", "text_elements": [], "text": "$imagegen\n\n" + prompt},
             {"type": "skill", "name": "imagegen", "path": str(skill)},
-        ]}, events=events)
+        ]
+        if reference is not None:
+            inputs.append({"type": "localImage", "path": str(reference)})
+        turn = app.request("turn/start", {"threadId": thread_id, "input": inputs}, events=events)
         turn_id = _identifier(_object(turn.get("turn")).get("id"))
 
         image = None

@@ -12,6 +12,7 @@ from ..ring_state import materialized_ring_choice_plans
 from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
+from ..characteristic_read_frames import characteristic_read_method
 from ..errors import GameRuleError
 from ..hand_entry_move import private_hand_entry_characteristics
 from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION
@@ -25,6 +26,7 @@ from ..counter_state import player_counter_snapshot
 from ..rules.name_stickers import choice_facts as name_sticker_choice_facts
 from ..model import StackItem
 from ..connive import connive_discard_characteristic_ids, bind_connive_instruction
+from ..rules.recruit import OPERATION as RECRUIT_OPERATION, bind_recruit_instruction
 from .endure import bind_endure_instruction
 from .mana_contribution_draw import bind_mana_contribution_draw
 from .mana_contribution_steps import complete_contribution_mana_choice
@@ -77,6 +79,7 @@ from .targeted_exile_land_entry import exile_land_entry_life_facts
 
 
 class SemanticChoiceCoordinationMixin:
+    @characteristic_read_method
     def _semantic_choice_object_rows(
         self,
         actor: str,
@@ -333,10 +336,19 @@ class SemanticChoiceCoordinationMixin:
         stack_item: StackItem | None = None,
     ) -> tuple[str, ...]:
         from ..rules.attachment_actions import ATTACH_CREATED_TOKEN, CHOOSE_ENTRY_AURA_RECIPIENT, OFFER_ENTRY_AURA_ATTACHMENT
+        from ..rules.controlled_attachment_batch import OPERATION as CONTROLLED_ATTACHMENT_SET
         from ..untargeted_untap_model import is_scheduled_land_untap
         from ..rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
         from ..library_battlefield_model import RANDOM_REVEALED_CREATURE_ENTRY_VERSION
 
+        from ..rules.vehicle_dwarf_equipment import OPERATION as CHOOSE_DWARF_EQUIPMENT, equipment_candidates
+
+        if effect.get("op") == CHOOSE_DWARF_EQUIPMENT and "recipient" in effect:
+            return equipment_candidates(self, stack_item, actor, effect)
+        if effect.get("op") == CONTROLLED_ATTACHMENT_SET:
+            from ..effect_runtime.controlled_attachment_batch import attachment_set_candidate_refs
+
+            return attachment_set_candidate_refs(self, stack_item, actor=actor)
         if (effect.get("op") == "fixed_library_selection"
                 and effect.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION):
             from ..rules.library_battlefield_entry import random_revealed_creature_refs
@@ -863,8 +875,15 @@ class SemanticChoiceCoordinationMixin:
         from .artifact_search_exchange import scoped_exchange_search
         from ..rules.qualified_library_cast import OPERATION as QUALIFIED_LIBRARY_CAST
 
+        from ..rules.paid_vehicle_equipment_search import is_paid_equipment_search, qualifying_library_refs
+
         search_permissions = optional_search_permissions(self, actor, choice_effect)
         search_refs = {}
+        if is_paid_equipment_search(choice_effect):
+            search_permissions[actor] = not library_search_constraint(self, actor).prohibited
+            scope = library_search_object_ids(self, actor, "library")
+            search_refs[actor] = qualifying_library_refs(self, actor, scope) if search_permissions[actor] else ()
+            return search_permissions, search_refs
         qualified_search = (choice_effect.get("op") == QUALIFIED_LIBRARY_CAST
                             and choice_effect.get("phase") in (None, "search"))
         if transmute_search_uses_canonical_scope(choice_effect) or scoped_exchange_search(choice_effect) or qualified_search:
@@ -914,10 +933,10 @@ class SemanticChoiceCoordinationMixin:
         from ..discard_effect_origin import origin_for_resolving_hand_choice
 
         choice_effect = effect or {}
-        from .optional_effect import require_cast_reveal_choice_source
+        from .optional_effect import require_optional_choice_source
         from ..rules.event_player_result_shapes import require_opponent_creature_entry_loss_choice
 
-        require_cast_reveal_choice_source(self, stack_item, actor, choice_effect)
+        require_optional_choice_source(self, stack_item, actor, choice_effect)
         from ..rules.named_card_copy import remaining_names, uses_named_copy
 
         named_copy_choices = (
@@ -945,9 +964,14 @@ class SemanticChoiceCoordinationMixin:
         from ..semantic_runtime.explore import materialize_explore_source_types
         from ..rules.shared_type_library import materialize_shared_type_library_source
         from .manifest import manifest_dread_entry_is_prohibited
+        from ..semantic_runtime.entry_admission import prohibited_revealed_library_entry_refs
         search_permissions, search_refs = self._semantic_choice_library_search_facts(actor, choice_effect)
         return SnapshotSemanticChoiceQuery(
             manifest_dread_entry_prohibited=manifest_dread_entry_is_prohibited(self, actor, choice_effect),
+            prohibited_library_entry_refs=(
+                prohibited_revealed_library_entry_refs(self, actor, choice_effect)
+                if response is None else frozenset()
+            ),
             resolution_source_is_physical_card=(
                 (self.state.cards[stack_item.card_object_id].object_kind == 'card')
                 if stack_item is not None and stack_item.card_object_id in self.state.cards else False),
@@ -1035,11 +1059,11 @@ class SemanticChoiceCoordinationMixin:
             committed_discard_ids=(
                 tuple(event.object_incarnation for event in self._current_turn_history('card_discarded')
                       if event.actor == actor and event.object_incarnation)
-                if choice_effect.get('op') == 'connive' else ()
+                if choice_effect.get('op') in {'connive', RECRUIT_OPERATION} else ()
             ),
             defined_discard_characteristic_ids=(
                 connive_discard_characteristic_ids(self, actor, choice_effect)
-                if choice_effect.get('op') == 'connive' else ()
+                if choice_effect.get('op') in {'connive', RECRUIT_OPERATION} else ()
             ),
             resolution_condition_facts=self._semantic_choice_resolution_condition_facts(actor,choice_effect,stack_item),
             name_sticker_facts=name_sticker_choice_facts(self,stack_item,choice_effect),
@@ -1110,6 +1134,8 @@ class SemanticChoiceCoordinationMixin:
 
             effect = bind_graveyard_copy_choice(self, item, effect)
             effect = bind_gravestorm_instruction(self,item,effect)
+            if effect.get('op') == RECRUIT_OPERATION:
+                effect = bind_recruit_instruction(item, effect, self.semantics.get(item.semantic_key))
             effect = bind_connive_instruction(self, item, effect)
             effect = bind_endure_instruction(self, item, effect)
             from ..rules.granted_attack_attachment_counters import bind_attachment_count_counter_instruction

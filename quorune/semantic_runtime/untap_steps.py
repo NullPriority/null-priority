@@ -8,6 +8,7 @@ from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
+from ..drawing.model import QueuedDraw
 from ..object_query import object_query_result
 from ..phasing_model import PHASING_CAPABILITY, PHASING_EVENT, PHASING_HANDLER_ID
 from ..rules.capabilities import load_default_capability_registry
@@ -426,7 +427,7 @@ class PrintedPhasingHandler:
 class UntapStepComponentRegistry(
     RuntimeComponentRegistry[
         UntapStepSourceContext,
-        UntapStepParticipation | TurnStepSkip | PrintedPhasing,
+        UntapStepParticipation | TurnStepSkip | PrintedPhasing | QueuedDraw,
     ]
 ):
     pass
@@ -455,17 +456,15 @@ class FixedUntapSelectionLimitHandler(StaticUntapStepParticipationHandler):
 @lru_cache(maxsize=1)
 def default_untap_step_component_registry() -> UntapStepComponentRegistry:
     from .conditional_untap import ConditionalUntapStepParticipationHandler
+    from .command_step_emblems import CommandEmblemDrawHandler
 
     registry = UntapStepComponentRegistry(
         (StaticUntapStepParticipationHandler(), OptionalSourceUntapStepHandler(),
          ConditionalUntapStepParticipationHandler(),
          FixedUntapSelectionLimitHandler(), StaticTurnStepSkipHandler(), StaticExtraTurnSkipHandler(),
-         PrintedPhasingHandler())
+         PrintedPhasingHandler(), CommandEmblemDrawHandler())
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def _active_step_programs(host: UntapStepHost, event: str):
@@ -490,6 +489,11 @@ def _active_step_programs(host: UntapStepHost, event: str):
                     and program.key not in host._effective_static_component_keys(source)):
                 continue
             yield source, program
+
+    from .command_step_emblems import UNTAP_EVENT, command_step_programs
+
+    if event == UNTAP_EVENT:
+        yield from command_step_programs(host, event)
 
 
 def current_printed_phasing_object_ids(host: UntapStepHost) -> frozenset[str]:

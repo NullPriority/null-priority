@@ -121,8 +121,7 @@ def default_no_maximum_hand_size_registry() -> NoMaximumHandSizeRegistry:
     registry = NoMaximumHandSizeRegistry((
         NoMaximumHandSizeHandler(), FixedHandSizeAdjustmentHandler(), FixedHandSizeSettingHandler(),
     ))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 __all__ = [

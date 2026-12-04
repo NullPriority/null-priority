@@ -283,7 +283,10 @@ def fixed_owner_zone_move_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Recognize the closed owner-destination single-object move family."""
+    from .owner_library_position_shapes import END_STEP_SOURCE_OWNER_SHUFFLE_FIELD, end_step_source_owner_shuffle_capabilities
 
+    if len(effects) == 1 and END_STEP_SOURCE_OWNER_SHUFFLE_FIELD in effects[0]:
+        return end_step_source_owner_shuffle_capabilities(effects, target_schema, mechanic_ids)
     if len(effects) == 1 and effects[0].get("op") == OWNER_LIBRARY_POSITION_OPERATION:
         from .owner_library_position_shapes import owner_library_position_node_capabilities
 
@@ -315,9 +318,12 @@ def fixed_owner_zone_move_node_capabilities(
         return ()
     effect = effects[0]
     from .opponent_spell_or_permanent_return import (
-        ENTRY_FIELD, FIELD, OPPOSING_SPELL_FIELD, SPELL_FIELD, opponent_spell_or_permanent_return_capabilities,
+        ENTRY_FIELD, FIELD, MIXED_ORDINAL_FIELD, OPPOSING_SPELL_FIELD, SPELL_FIELD,
+        mixed_ordinal_capabilities, opponent_spell_or_permanent_return_capabilities,
     )
 
+    if MIXED_ORDINAL_FIELD in effect:
+        return mixed_ordinal_capabilities(effect, target_schema)
     if {FIELD, ENTRY_FIELD, SPELL_FIELD, OPPOSING_SPELL_FIELD}.intersection(effect):
         return opponent_spell_or_permanent_return_capabilities(effect, target_schema)
     if target_schema == owned_permanent_library_bottom_target_schema():
@@ -489,6 +495,24 @@ def _mixed_zone_exile_payload_dependencies(value: Mapping[str, Any]) -> tuple[st
     return ("zone.move.fixed_public_set", MIXED_ZONE_EXILE_CAPABILITY)
 
 
+def artifact_haste_return_program_dependencies(program):
+    from ..public_zone_moves import ARTIFACT_HASTE_RETURN_CAPABILITY, PUBLIC_ARTIFACT_HASTE_RETURN_VERSION
+    from .effect_shape_walkers import nested_effects
+
+    values = tuple(effect for effect in nested_effects((program.effects, program.handlers, program.target_schema))
+                   if isinstance(effect.get("set"), Mapping)
+                   and effect["set"].get("schema_version") == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION)
+    if not values and ARTIFACT_HASTE_RETURN_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (len(values) != 1 or tuple(program.effects) != values
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.target_schema is not None
+            or program.cost_schema is not None or program.event_condition is not None
+            or program.handlers or program.trigger_limit is not None):
+        raise ValueError("Artifact haste return requires its original complete untargeted spell")
+    return public_zone_move_set_payload_dependencies(values[0])
+
+
 def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     """Require the explicit owners of the versioned public zone sets."""
     from ..public_zone_moves import is_mixed_zone_exile_spec
@@ -496,7 +520,17 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
     if is_mixed_zone_exile_spec(value["set"]):
         return _mixed_zone_exile_payload_dependencies(value)
     spec = PublicZoneMoveSetSpec.from_dict(value["set"])
-    from ..public_zone_moves import PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, NONHISTORIC_NONLAND_RETURN_CAPABILITY
+    from ..public_zone_moves import (
+        ARTIFACT_HASTE_RETURN_CAPABILITY, NONHISTORIC_NONLAND_RETURN_CAPABILITY,
+        PUBLIC_ARTIFACT_HASTE_RETURN_VERSION, PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
+    )
+
+    if spec.schema_version == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION:
+        if set(value) != {"op", "source", "set"} or value.get("source") != "$source" or value.get("op") != "move_public_zone_set":
+            raise ValueError("Artifact haste return requires the complete typed movement")
+        return ("zone.move.fixed_public_set", "zone.change.destination_replacement",
+                "attachment.aura.typed_restriction", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                ARTIFACT_HASTE_RETURN_CAPABILITY)
 
     if spec.schema_version == PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION:
         if set(value) != {"op", "source", "set"} or value.get("source") != "$source":
@@ -810,6 +844,10 @@ def fixed_public_zone_move_set_node_capabilities(
     if spec.schema_version == CAST_NAME_RETURN_VERSION and (
         has_followup or spec.cast_spell_names != CAST_NAMES_VALUE
     ):
+        return ()
+    from ..public_zone_moves import PUBLIC_ARTIFACT_HASTE_RETURN_VERSION
+
+    if spec.schema_version == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and (target_schema is not None or has_followup):
         return ()
     dependencies = (*public_zone_move_set_payload_dependencies(effect), *result_caps)
     if spec.schema_version == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION:

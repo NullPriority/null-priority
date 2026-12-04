@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, load_assets, make_session
+from common import ROOT, keep_all, load_assets, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
@@ -1469,17 +1469,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_query_characteristic_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod
@@ -2001,3 +1991,147 @@ class PrefixedCountTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _CastCountWitnessCatalog(_NoRulingsDatabase):
+    def __init__(self, *records):
+        leader = query_amount_record(
+            "", suffix=356600004, name="Synthetic Quarry Speaker",
+            type_line="Legendary Creature — Construct",
+        )
+        self.leader = replace(
+            leader, oracle_id="fixture:quarry-speaker", mana_cost="{W}", mana_value=1,
+            toughness="6", colors=("W",), color_identity=("W",),
+        )
+        self.land = replace(
+            self.leader, oracle_id="fixture:quarry-ground", name="Synthetic Quarry Ground",
+            type_line="Basic Land — Plains", mana_cost="", mana_value=0,
+            colors=(), power=None, toughness=None, produced_mana=("W",),
+        )
+        self.records = (self.leader, self.land, *records)
+
+    def lookup(self, name, *, fuzzy=True):
+        folded = name.casefold()
+        return next(card for card in self.records if card.name.casefold() == folded)
+
+    def by_oracle_id(self, oracle_id):
+        return next(card for card in self.records if card.oracle_id == oracle_id)
+
+    def require_oracle_id(self, oracle_id):
+        self.by_oracle_id(oracle_id)
+
+    def metadata(self):
+        return {"test_catalog": "original-synthetic-quarry-v1"}
+
+
+class ControllerEndStepCastCountTokenTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = InheritedNativeFixture.session
+    add = InheritedNativeFixture.add
+    prepare = InheritedNativeFixture.prepare
+    cast_for = InheritedNativeFixture.cast_for
+    action = InheritedNativeFixture.action
+    priority = InheritedNativeFixture.priority
+    checkpoint = InheritedNativeFixture.checkpoint
+    until = InheritedNativeFixture.until
+    resolve = InheritedNativeFixture.resolve
+    replay = InheritedNativeFixture.replay
+    assert_closed = InheritedNativeFixture.assert_closed
+    text = (
+        "At the beginning of your end step, create a 2/3 red Lizard creature token with haste "
+        "for each spell you've cast this turn."
+    )
+    named_prefix_text = (
+        "At the beginning of your end step, for each spell you've cast this turn, "
+        "create a 2/3 red Lizard creature token with haste named Ember Newt."
+    )
+
+    def test_full_token_definition_and_controller_cast_history_lower_together(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+        registry = load_default_capability_registry()
+
+        def compile_text(text):
+            record = query_amount_record(text, suffix=356600001, name="Synthetic Sundown Kiln", type_line="Enchantment")
+            return compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+
+        for text, expected_name in ((self.text, "Lizard Token"), (self.named_prefix_text, "Ember Newt")):
+            with self.subTest(token_name=expected_name):
+                ir = compile_text(text)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                node, = ir.faces[0].nodes
+                effect, = node.effects
+                self.assertEqual(("step.begin", None, "$controller"), (node.event, node.target_schema, effect["controller"]))
+                self.assertEqual("create_token", effect["op"])
+                self.assertEqual(expected_name, effect["name"])
+                self.assertEqual(["R"], effect["characteristics"]["colors"])
+                self.assertEqual(("2", "3", ["Haste"]), tuple(effect["characteristics"][key] for key in ("power", "toughness", "keywords")))
+                quantity = ScalarEffectAmountSpec.from_dict(effect["quantity"])
+                self.assertEqual((ScalarAmountOrigin.HISTORY, "spells_cast", 1),
+                                 (quantity.origin, quantity.history_fact, quantity.coefficient))
+        for text in (
+            self.text.replace("your end step", "each end step"),
+            self.text.replace("you've cast", "an opponent has cast"),
+            self.text.replace("this turn.", "this turn, then draw a card."),
+            self.text.replace("a 2/3", "two 2/3").replace("token with", "tokens with"),
+            self.named_prefix_text.replace("you've cast", "an opponent has cast"),
+            self.named_prefix_text.replace("Ember Newt.", "Ember Newt, then draw a card."),
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_text(text).status)
+
+    def test_casts_are_counted_at_resolution_and_uncast_spell_copies_are_excluded(self):
+        from quorune.rules.evidence import _capability_validation_snapshot
+
+        source_record = query_amount_record(
+            self.named_prefix_text, suffix=356600001, name="Synthetic Sundown Kiln", type_line="Enchantment",
+        )
+        signal = replace(
+            query_amount_record("You gain 1 life.", suffix=356600002, name="Synthetic Ridge Signal", type_line="Instant"),
+            mana_cost="{0}", mana_value=0,
+        )
+        echo = query_amount_record("Copy target instant or sorcery spell. You may choose new targets for the copy.",
+                                   suffix=356600003, name="Synthetic Ridge Echo", type_line="Instant")
+        self.db = _CastCountWitnessCatalog(source_record, signal, echo)
+        self.deck = DeckDefinition("Original cast-count witness", [
+            DeckEntry(self.db.leader.name, 1, "commander"), DeckEntry(self.db.land.name, 30),
+        ], [self.db.leader.name])
+        with _capability_validation_snapshot(), mock.patch(
+            "quorune.semantics.BUILTIN_PACK_DIRECTORY", ROOT / "tests" / "absent-synthetic-cast-count-packs",
+        ):
+            self.registry = load_default_capability_registry()
+            for with_casts in (False, True):
+                with self.subTest(with_casts=with_casts):
+                    game = self.session(356600100 + with_casts)
+                    source = self.add(game.engine, source_record.name)
+                    self.assert_closed(game, source)
+                    if with_casts:
+                        opening = self.add(game.engine, signal.name, zone="hand", ref="ridge-opening")
+                        foreign = self.add(game.engine, signal.name, seat="B", zone="hand", ref="ridge-foreign")
+                        response = self.add(game.engine, echo.name, zone="hand", ref="ridge-response")
+                        for ref in ("ridge-land-one", "ridge-land-two"):
+                            self.add(game.engine, self.db.land.name, ref=ref)
+                    self.prepare(game)
+                    self.checkpoint(game)
+                    life = {seat: player.life for seat, player in game.state.players.items()}
+                    if with_casts:
+                        self.cast_for(game, "A", opening)
+                        self.assertIsNone(self.resolve(game))
+                    self.until(game, lambda s: s.state.step == "end_step" and any(
+                        item.source_object_id == source.object_id for item in s.state.stack
+                    ))
+                    if with_casts:
+                        self.cast_for(game, "B", foreign)
+                        foreign_stack = next(item.ref for item in game.state.stack if item.card_object_id == foreign.object_id)
+                        self.cast_for(game, "A", response, (foreign_stack,))
+                        life["A"] += 2
+                        life["B"] += 1
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(life, {seat: player.life for seat, player in game.state.players.items()})
+                    tokens = [card for card in game.state.cards.values() if card.is_token]
+                    self.assertEqual(2 if with_casts else 0, len(tokens))
+                    for token in tokens:
+                        self.assertEqual(("A", "battlefield", "Ember Newt"), (token.controller, token.zone, token.printed_name))
+                        self.assertIn("haste", game.engine._combat_keywords(token))
+                    self.replay(game, load=True)

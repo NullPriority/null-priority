@@ -51,6 +51,11 @@ def permanent_control_exchange_node_capabilities(*, effects, target_schema, mech
 
 
 def permanent_control_exchange_runtime_dependencies(program):
+    from .creature_exchange_payment import exchange_energy_runtime_dependencies
+
+    priced = exchange_energy_runtime_dependencies(program)
+    if priced:
+        return priced
     exchanges = tuple(
         effect for effect in program.effects if effect.get("op") == PERMANENT_CONTROL_EXCHANGE_OPERATION
     )
@@ -109,6 +114,11 @@ def damaged_player_artifact_control_runtime_dependencies(program):
 
 def resolution_control_node_capabilities(*,effects,target_schema,mechanic_ids):
     """Keep strictly shaped control effects on the shared control owner."""
+    from .creature_exchange_payment import exchange_energy_node_capabilities
+
+    priced = exchange_energy_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
+    if priced:
+        return priced
     exchange = permanent_control_exchange_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     )

@@ -132,11 +132,18 @@ def created_token_haste_closure(effect):
         created_token_keyword_grant, temporary_haste_lifelink_goblin_effect,
     )
     from ..replacement.immutable import FrozenMap
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, CREATED_TOKEN_COMBAT_ATTACK_FIELD
 
     if not isinstance(effect, Mapping) or type(effect.get(CREATED_TOKEN_HASTE_FIELD)) is not int:
         raise ValueError("Created-token haste requires its explicit instruction version")
     keywords = created_token_keyword_grant(effect[CREATED_TOKEN_HASTE_FIELD])
-    base = {key: value for key, value in effect.items() if key != CREATED_TOKEN_HASTE_FIELD}
+    combat_attack = CREATED_TOKEN_COMBAT_ATTACK_FIELD in effect
+    if combat_attack and (type(effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD]) is not int
+                          or effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD] != 1
+                          or effect[CREATED_TOKEN_HASTE_FIELD] != 1 or effect.get("quantity") != 1):
+        raise ValueError("A current combat attack requires one fixed token and its haste grant")
+    base = {key: value for key, value in effect.items()
+            if key not in {CREATED_TOKEN_HASTE_FIELD, CREATED_TOKEN_COMBAT_ATTACK_FIELD}}
     if not fixed_token_effect_shape_is_closed(base) or (
         len(keywords) == 2 and FrozenMap(effect) != FrozenMap(temporary_haste_lifelink_goblin_effect())
     ):
@@ -146,7 +153,62 @@ def created_token_haste_closure(effect):
         raise ValueError("Created-token haste requires a closed creature token definition")
     required, mechanics = creation
     capability = CREATED_TOKEN_HASTE_CAPABILITY if len(keywords) == 1 else CREATED_TOKEN_HASTE_LIFELINK_CAPABILITY
-    return (*required, capability, "continuous.resolution.fixed_keyword_zone_object"), mechanics
+    combat_requirements = (
+        (CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, "combat.declaration.typed_components") if combat_attack else ()
+    )
+    return (*required, capability, "continuous.resolution.fixed_keyword_zone_object", *combat_requirements), mechanics
+
+
+FIXED_VEHICLE_TOKEN_MECHANIC = "fixed-vehicle-token"
+FIXED_VEHICLE_TOKEN_CAPABILITY = "token.creation.fixed_vehicle_crew"
+
+
+def _fixed_vehicle_token_closure(effect):
+    from ..replacement.immutable import thaw_value
+    from ..ability_fragments import ability_fragment_from_dict
+
+    if not fixed_token_effect_shape_is_closed(effect) or effect["quantity"] != 1 or effect.get("tapped"):
+        return None
+    definition = thaw_value(effect["characteristics"])
+    fields = {"type_line", "power", "toughness", "colors", "keywords"}
+    optional = {"ability_fragments", "literal_token_name_version"}
+    name_version = definition.get("literal_token_name_version")
+    if (not fields <= set(definition) <= fields | optional
+            or "literal_token_name_version" in definition and (type(name_version) is not int or name_version != 1)
+            or definition["type_line"] != "Token Artifact — Vehicle"
+            or definition["colors"] != [] or definition["keywords"] not in ([], ["Flying"])
+            or any(type(definition[k]) is not str or not re.fullmatch(r"[0-9]+", definition[k])
+                   for k in ("power", "toughness"))):
+        return None
+    mechanics = {_TOKEN_MECHANIC, FIXED_VEHICLE_TOKEN_MECHANIC,
+                 *(value.casefold() for value in definition["keywords"])}
+    if name_version is not None:
+        mechanics.add("fixed-named-token")
+    dependencies = {"token.creation.fixed_definition", FIXED_VEHICLE_TOKEN_CAPABILITY}
+    if "ability_fragments" not in definition:
+        return tuple(sorted(dependencies)), mechanics
+    try:
+        crew, = (ability_fragment_from_dict(row) for row in definition["ability_fragments"])
+    except (TypeError, ValueError, KeyError):
+        return None
+    if (not isinstance(crew, GrantedActivatedAbilitySpec) or crew.crew_threshold is None
+            or ":token:" not in crew.ability_id or not crew.semantic_key.endswith(f":{crew.ability_id}")):
+        return None
+    dependencies.update({"activation.crew.fixed_power", TYPED_TOKEN_ABILITY_CAPABILITY_ID})
+    mechanics.add(TYPED_TOKEN_ABILITY_MECHANIC_ID)
+    return tuple(sorted(dependencies)), mechanics
+
+
+def is_closed_fixed_vehicle_token_program(program):
+    if program.target_schema is not None or len(program.effects) != 1:
+        return False
+    effect = program.effects[0]
+    characteristics = effect.get("characteristics")
+    if (not isinstance(characteristics, Mapping) or "ability_fragments" not in characteristics
+            or characteristics.get("type_line") != "Token Artifact — Vehicle"):
+        return False
+    closure = _fixed_vehicle_token_closure(effect)
+    return bool(closure) and set(closure[0]).issubset(program.capability_dependencies)
 
 
 def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] = ()) -> tuple[str, ...]:
@@ -168,6 +230,18 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
             from .created_token_cleanup_shapes import created_token_cleanup_closure
 
             return created_token_cleanup_closure(value)[0]
+        if (value.get("op") == "create_token" and type(value.get(CREATED_TOKEN_HASTE_FIELD)) is int
+                and value[CREATED_TOKEN_HASTE_FIELD] == 1 and isinstance(value.get("quantity"), Mapping)):
+            from ..cast_event_amounts import CAST_MANA_VALUE_MECHANIC
+            from ..compiler.scalar_effect_amounts import is_scoped_cast_mana_value_haste_amount
+            from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
+            from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
+
+            if (CREATED_TOKEN_COMBAT_ATTACK_FIELD not in value
+                    and {CAST_MANA_VALUE_MECHANIC, SCALAR_AMOUNT_MECHANIC} <= set(mechanics)
+                    and is_scoped_cast_mana_value_haste_amount(value["quantity"])):
+                # Check the fixed definition separately from the committed cast quantity.
+                return created_token_haste_closure({**value, "quantity": 1})[0]
         return created_token_haste_closure(value)[0]
     if isinstance(value, Mapping) and value.get('op')=='choose_option':
         from .fixed_token_choices import fixed_token_choice_payload_dependencies
@@ -222,6 +296,13 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
         closure = fixed_equipment_token_closure(value)
         if closure is None:
             raise ValueError('Fixed Equipment token definition has an unrepresented payload')
+        return (*closure[0], *target_dependencies)
+    if (isinstance(value, Mapping) and value.get("op") == "create_token"
+            and isinstance(value.get("characteristics"), Mapping)
+            and value["characteristics"].get("type_line") == "Token Artifact — Vehicle"):
+        closure = _fixed_vehicle_token_closure(value)
+        if closure is None or "ability_fragments" not in value["characteristics"]:
+            raise ValueError("A Vehicle token requires its typed printed Crew fragment")
         return (*closure[0], *target_dependencies)
     if (isinstance(value,Mapping) and value.get('op')=='create_token'
             and isinstance(value.get('characteristics'),Mapping)
@@ -611,6 +692,8 @@ def _fixed_token_effect_closure(
     predefined = _fixed_predefined_effect_is_closed(effect)
     if predefined is not None:
         return predefined
+    if effect["characteristics"].get("type_line") == "Token Artifact — Vehicle":
+        return _fixed_vehicle_token_closure(effect)
     from .equipment_token_shapes import fixed_equipment_token_closure
     equipment = fixed_equipment_token_closure(effect)
     if equipment is not None:

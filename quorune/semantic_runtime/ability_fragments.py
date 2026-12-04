@@ -50,7 +50,7 @@ from ..untap_restraint_model import AttachedUntapRestraintSpec,UNTAP_RESTRAINT_C
 from ..enchanted_player_model import EnchantedPlayerAttackRequirementSpec,ENCHANTED_PLAYER_ATTACK_CAPABILITY,ENCHANTED_PLAYER_ATTACK_HANDLER
 from ..bound_declaration_model import BoundStaticDeclarationRulesSpec,BOUND_DECLARATION_CAPABILITY,BOUND_DECLARATION_HANDLER
 from ..rules.capabilities import load_default_capability_registry
-from ..trigger_participation import TriggerMultiplierSpec, WardSpec
+from ..trigger_participation import TriggerMultiplierSpec, WardSpec, WARD_MANA_AND_LIFE_CAPABILITY
 from ..trigger_participation_query_model import DUNGEON_ROOM_MULTIPLIER_COMPONENT
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
@@ -1103,10 +1103,9 @@ class WardAbilityFragmentHandler:
             event=self.event,
             expected_type=WardSpec,
         )
-        if spec.generic_cost is None:
-            raise SemanticNodeError(
-                "Fixed-generic Ward handler received a nonmana cost"
-            )
+        requires_life = WARD_MANA_AND_LIFE_CAPABILITY in self.capability_dependencies
+        if error := spec.mana_payment_validation_error(requires_life=requires_life):
+            raise SemanticNodeError(error)
         return spec
 
     def lower(
@@ -1116,6 +1115,13 @@ class WardAbilityFragmentHandler:
     ) -> tuple[StaticAbilityFragment, ...]:
         del context
         return (self.validate(descriptor),)
+
+
+@dataclass(frozen=True, slots=True)
+class WardManaAndLifeAbilityFragmentHandler(WardAbilityFragmentHandler):
+    handler_id: str = "ability.trigger.ward.fixed-mana-and-life.v1"
+    rule_references: tuple[str, ...] = ("118.4", "118.5", "119.4", "603.3", "702.21a")
+    capability_dependencies: tuple[str, ...] = ("trigger.keyword.ward.fixed_mana_and_life",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1506,9 +1512,10 @@ class AbilityFragmentRegistry(
 
 @lru_cache(maxsize=1)
 def default_ability_fragment_registry() -> AbilityFragmentRegistry:
+    from .crew_abilities import crew_toughness_fragment_handlers
     from .ward_blight_fragment import WardBlightAbilityFragmentHandler
 
-    from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler
+    from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler, FixedCreatureSubtypeDefinitionHandler
     from .off_battlefield_creatures import OffBattlefieldSelfCreatureHandler
     from .combat_metadata import AttachedGoadFragmentHandler
     from .deck_copy_limits import DeckCopyLimitFragmentHandler
@@ -1518,6 +1525,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .counter_permissions import CounterProhibitionAbilityFragmentHandler
     from ..rules.activation.battlefield_grants import (
         BattlefieldCreatureActivationGrantHandler, GraveyardCreatureActivationGrantHandler,
+        OpponentCreatureActivationGrantHandler,
     )
     registry = AbilityFragmentRegistry(
         (
@@ -1551,18 +1559,20 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
                 rule_references=("609.4", "611.3b", "702.122a", "702.122b", "702.171a", "702.171c"),
                 capability_dependencies=(CREW_SADDLE_POWER_BONUS_CAPABILITY,), saddle_mounts=True,
             ),
+            *crew_toughness_fragment_handlers(),
             EnchantedPlayerAttackRequirementHandler(),
             BoundStaticDeclarationRulesHandler(),
             AttachedActivationRuleHandler(),
             BattlefieldCreatureActivationGrantHandler(),
             GraveyardCreatureActivationGrantHandler(),
+            OpponentCreatureActivationGrantHandler(),
             DeclarationRequirementComponentHandler(),
             DeclarationRestrictionAbilityFragmentHandler(),
             DeclarationRestrictionComponentHandler(),
             ConditionalKeywordAbilityFragmentHandler(),
             ColorlessCharacteristicDefinitionAbilityFragmentHandler(),
             AllColorsDefinitionHandler(),
-            AllNonbasicLandTypesDefinitionHandler(),
+            AllNonbasicLandTypesDefinitionHandler(), FixedCreatureSubtypeDefinitionHandler(),
             OffBattlefieldSelfCreatureHandler(),
             DethroneAbilityFragmentHandler(),
             DynamicPowerToughnessAbilityFragmentHandler(),
@@ -1599,27 +1609,19 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             TypedTriggerParticipationAbilityFragmentHandler(**DUNGEON_ROOM_MULTIPLIER_COMPONENT),
             ToxicAbilityFragmentHandler(),
             WardAbilityFragmentHandler(),
+            WardManaAndLifeAbilityFragmentHandler(),
             WardNonmanaAbilityFragmentHandler(),
             WardSacrificeAbilityFragmentHandler(),
             WardBlightAbilityFragmentHandler(),
         )
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def fragments_from_descriptors(
     descriptors: tuple[Mapping[str, Any], ...] | list[Mapping[str, Any]],
 ) -> tuple[StaticAbilityFragment, ...]:
-    registry = default_ability_fragment_registry()
-    fragments: list[StaticAbilityFragment] = []
-    for descriptor in descriptors:
-        if registry.describe(str(descriptor.get("handler_id") or "")) is None:
-            continue
-        fragments.extend(registry.lower(descriptor, None))
-    return tuple(fragments)
+    return default_ability_fragment_registry().lower_registered(descriptors, None)
 
 
 __all__ = [

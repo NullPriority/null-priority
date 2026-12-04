@@ -24,6 +24,49 @@ CLOSED_EFFECT_PROGRAM_CAPABILITY = (
 )
 
 
+GROUPED_DESTROY_DRAW_TURN_CAPABILITY = "resolution.effect_program.grouped_destroy_draw_extra_turn"
+
+
+def destroy_draw_turn_target_schema():
+    from ..compiler.program_composition import _composed_target_schema
+
+    return _composed_target_schema((
+        {"zones": ["battlefield"], "categories": ["permanent"], "count": 1},
+        {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1},
+    ))
+
+
+def grouped_destroy_draw_turn_dependencies(effects, target_schema):
+    from ..target_clause_binding import scope_clause_effect
+    from ..util import stable_json
+
+    if len(effects) != 3:
+        return ()
+    destroy, draw, turn = effects
+    if (thaw_value(destroy) != {"op": "destroy", "card": "$target_group.clause_0.0"}
+            or set(draw) != {"op", "player", "count", "private"} or draw["op"] != "draw"
+            or draw["player"] != "$target_group.clause_1.0" or type(draw["count"]) is not int or draw["count"] < 1
+            or draw["private"] is not True
+            or thaw_value(turn) != {"op": "extra_turn", "player": "$controller", "source": "$source"}):
+        return ()
+    if stable_json(thaw_value(target_schema)) != stable_json(destroy_draw_turn_target_schema()):
+        return ()
+    destroy_schema = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1}
+    draw_schema = {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1}
+    parts = (
+        closed_effect_component_capabilities((scope_clause_effect(destroy, 0, restore=True),), target_schema=destroy_schema,
+                                             mechanics={"destroy", "cr-115-targets"}),
+        closed_effect_component_capabilities((scope_clause_effect(draw, 1, restore=True),), target_schema=draw_schema,
+                                             mechanics={"cr-121-drawing-a-card", "cr-115-targets"}),
+        closed_effect_component_capabilities((turn,), target_schema=None,
+                                             mechanics={"fixed-extra-turn-after-current"}),
+    )
+    if any(not part for part in parts):
+        return ()
+    return tuple(sorted({CLOSED_EFFECT_PROGRAM_CAPABILITY, GROUPED_DESTROY_DRAW_TURN_CAPABILITY,
+                         *(capability for part in parts for capability in part)}))
+
+
 def _linked_exile_then_life_dependencies(effects, target_schema, mechanics):
     if (len(effects) != 3 or not isinstance(effects[0], Mapping)
             or effects[0].get("op") != LINKED_EXILE_RETURN_OPERATION
@@ -86,6 +129,9 @@ def closed_effect_program_node_capabilities(
     )
     if named_mana:
         return (CLOSED_EFFECT_PROGRAM_CAPABILITY, *named_mana)
+    grouped = grouped_destroy_draw_turn_dependencies(effects, target_schema)
+    if grouped:
+        return grouped
     target_effects = tuple(
         effect for effect in effects if _contains_target_reference(effect)
     )
@@ -133,6 +179,12 @@ def _ordered_body_runtime_dependencies(program, schema):
 
     effects = program.effects
     mechanics = set(program.coverage) | {CLOSED_EFFECT_PROGRAM_MECHANIC}
+    grouped = grouped_destroy_draw_turn_dependencies(effects, schema)
+    if grouped or GROUPED_DESTROY_DRAW_TURN_CAPABILITY in program.capability_dependencies:
+        if (not grouped or (program.event, program.active_zone) != ("resolve", "stack")
+                or program.cost_schema is not None or program.event_condition is not None or program.handlers):
+            raise ValueError("The ordered destruction, draw and turn require independent ordinary spell targets")
+        return grouped
     if effects and effects[-1].get("op") == "apply_if_public_condition":
         from .resolution_condition_shapes import RESOLUTION_CONDITION_MECHANIC, resolution_condition_node_capabilities
 

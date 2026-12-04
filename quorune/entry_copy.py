@@ -9,7 +9,10 @@ from .creature_subtypes import canonical_creature_subtype
 from .copiable_program_source import COPIABLE_ORACLE_FIELD
 from .object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from .target_numeric import TargetNumericCharacteristic, TargetNumericComparison
-from .token_copy_recipes import RETAINED_LEGEND_PARTNER_VERSION, TokenCopyExceptionSpec
+from .token_copy_recipes import (
+    NAMED_LEGENDARY_COPY_VERSION, NAMED_LEGENDARY_RETURN_COPY_VERSION, RETAINED_LEGEND_PARTNER_VERSION,
+    TokenCopyExceptionSpec,
+)
 from .entry_copy_predicates import EntryCopyPredicate
 from .conditional_copy_model import ConditionalCopyException
 from .defined_token_faces import DEFINED_TOKEN_FACES_FIELD,defined_token_current_characteristics
@@ -58,6 +61,13 @@ TEMPORARY_HASTE_COPY_CAPABILITIES = (
 )
 TEMPORARY_HASTE_COPY_QUERY = ObjectQuerySpec(zones=('battlefield',), types_all=('creature',))
 TEMPORARY_HASTE_COPY_EXCEPTION = TokenCopyExceptionSpec(add_keywords=('Haste',))
+NAMED_LEGENDARY_ENTRY_COPY_VERSION = 16
+NAMED_LEGENDARY_ENTRY_COPY_HANDLER = 'replacement.zone.entry-copy.v16'
+NAMED_LEGENDARY_ENTRY_COPY_CAPABILITY = 'zone.entry.copy_named_legendary_delayed_return'
+NAMED_LEGENDARY_ENTRY_COPY_CAPABILITIES = (
+    ENTRY_COPY_CAPABILITY, ENTRY_COPY_VALUES_CAPABILITY, NAMED_LEGENDARY_ENTRY_COPY_CAPABILITY,
+)
+NAMED_LEGENDARY_ENTRY_COPY_QUERY = ObjectQuerySpec(zones=('battlefield',), types_all=('creature',))
 COPIABLE_FACE_FIELD = '_copiable_face_id'
 
 
@@ -172,7 +182,7 @@ class EntryCopySpec:
     type_directed_counters: bool = False
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, TEMPORARY_HASTE_COPY_VERSION}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, TEMPORARY_HASTE_COPY_VERSION, NAMED_LEGENDARY_ENTRY_COPY_VERSION}:
             raise ValueError('Entry copy requires one current typed schema')
         if not isinstance(self.selection, ObjectQuerySpec) or not isinstance(self.exception, TokenCopyExceptionSpec):
             raise ValueError('Entry copy requires typed selection and copy exceptions')
@@ -212,6 +222,12 @@ class EntryCopySpec:
             if self.schema_version != 1 or query != RETAINED_LEGEND_PARTNER_COPY_QUERY:
                 raise ValueError('The retained legend and Partner abilities require another creature you control')
             query = replace(query, exclude_ref=None)
+        if self.exception.schema_version == NAMED_LEGENDARY_COPY_VERSION:
+            raise ValueError("Named legendary occurrence exceptions require their resolving copy owner")
+        named_legendary = self.schema_version == NAMED_LEGENDARY_ENTRY_COPY_VERSION
+        if (named_legendary != (self.exception.schema_version == NAMED_LEGENDARY_RETURN_COPY_VERSION)
+                or named_legendary and query != NAMED_LEGENDARY_ENTRY_COPY_QUERY):
+            raise ValueError('Named legendary copy requires its exact public creature selection and exception')
         if self.temporary_haste and (
             query != TEMPORARY_HASTE_COPY_QUERY or self.exception != TEMPORARY_HASTE_COPY_EXCEPTION
         ):

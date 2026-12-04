@@ -1,0 +1,842 @@
+import { createHash } from "node:crypto";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import type { DetectedLoop, GameLifecycle, LoopResponse, Room } from "../src/api";
+import type { CommandEnvelope, Decision, JsonValue } from "../src/generated/protocol";
+
+const roomId = "a".repeat(32);
+const gameId = "b".repeat(32);
+const guestId = "c".repeat(32);
+const singletonCard = { name: "objects", label: "Objects", control: "refs", required: true,
+  minimum: 1, maximum: 1, options: [{ label: "Only card", value: "A17" }] };
+
+function modal(id: string, fields: Record<string, JsonValue>[], operation: string, actor = "A"): Decision {
+  return {
+    id, kind: "semantic.choice", actor, sim: 0, allow: ["choose"], cap: `cap:${id}`, ctx: { operation },
+    legal_actions: [{ id: "choose", action: "choose", form: { v: 1, fields, submit_label: "Confirm" } }],
+  };
+}
+
+async function table(page: Page) {
+  let stream: WebSocketRoute | undefined;
+  let revision = 0;
+  let status: GameLifecycle["status"] = "active";
+  let loopVersion: number | undefined;
+  let loopHolds: string[] | undefined;
+  let loopResult: GameLifecycle["loop_result"];
+  let currentLoop: DetectedLoop | null = null;
+  const loopResponses: LoopResponse[] = [];
+  const commands: CommandEnvelope[] = [];
+  const room: Room = { room_id: roomId, owner_guest_id: guestId, game_id: gameId, status: "active", spectator: false,
+    format_profile: "commander_duel", seat_count: 2, seats: [] };
+  const lifecycle = (): GameLifecycle => ({
+    game_id: gameId, room_id: roomId, format_profile: "commander_duel", status, state_revision: revision,
+    loop_version: loopVersion, loop_holds: loopHolds, loop_result: loopResult,
+    loop_pending: currentLoop !== null && currentLoop.stage !== "finished",
+    seat: "A", spectator: false, role: "player", owner: true, can_stop: true, can_resume: false,
+    created_at: "2026-11-28T12:00:00Z", updated_at: "2026-11-28T12:00:00Z", turn_sequence: 1,
+    active_player: "A", phase: "precombat_main", step: "main", pending_principals: ["pilot:A"],
+    winner: null, game_over: false, draw: false, pause_reason: null, commands: commands.length, decisions: 0, events: 0,
+    persistence: { pending: false, pending_seconds: null, last_total_seconds: null,
+      last_authoritative_seconds: null, last_derived_review_seconds: null },
+  });
+  await page.addInitScript((id) => sessionStorage.setItem("commander-room", id), roomId);
+  await page.route("**/api/v1/**", async (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+      case "/api/v1/me": return route.fulfill({ json: { guest: { guest_id: guestId, display_name: "Fixture player", expires_at: "2099-01-01" } } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences: {}, colors: null } });
+      case "/api/v1/rooms/" + roomId: return route.fulfill({ json: { room } });
+      case "/api/v1/games/" + gameId: return route.fulfill({ json: { game: lifecycle() } });
+      case "/api/v1/games/" + gameId + "/priority-holds":
+        if (loopVersion !== undefined) return route.fulfill({ json: { holds: route.request().postDataJSON() } });
+        return route.fulfill({ status: 404, body: "No fixture priority holds." });
+      case "/api/v1/games/" + gameId + "/loop-shortcut": {
+        if (route.request().method() === "POST") {
+          const response = route.request().postDataJSON() as LoopResponse;
+          loopResponses.push(response);
+          if ("release_hold" in response) {
+            loopHolds = [];
+            loopVersion = (loopVersion ?? 0) + 1;
+            stream!.send(JSON.stringify({ type: "lifecycle", game: lifecycle() }));
+          }
+        }
+        return route.fulfill({ json: { loop: currentLoop } });
+      }
+      case "/api/v1/games/" + gameId + "/commands": {
+        const command = route.request().postDataJSON() as CommandEnvelope;
+        commands.push(command);
+        return route.fulfill({ json: { receipt: {
+          ok: true, code: "accepted", summary: "Fixture accepts the command.", game_id: gameId,
+          command_id: command.command_id, decision_id: command.decision_id, state_revision: revision,
+          state_changed: false, event_ids: [], replayed: false,
+        } } });
+      }
+      default: return route.fulfill({ status: 404, body: "Fixture route unavailable." });
+    }
+  });
+  await page.routeWebSocket(`**/api/v1/games/${gameId}/stream`, (socket) => { stream = socket; });
+  await page.goto("/");
+  await expect.poll(() => Boolean(stream)).toBe(true);
+  return {
+    commands,
+    loopResponses,
+    showLoop(loop: DetectedLoop | null, holds = loopHolds, result = loopResult) {
+      currentLoop = loop;
+      loopHolds = holds;
+      loopResult = result;
+      loopVersion = (loopVersion ?? 0) + 1;
+      stream!.send(JSON.stringify({ type: "lifecycle", game: lifecycle() }));
+    },
+    async publish(decision: Decision | null, nextStatus: GameLifecycle["status"] = "active",
+      stack: Record<string, JsonValue>[] = [], battlefield: Record<string, JsonValue>[] = [],
+      opponentBattlefield?: Record<string, JsonValue>[], hand: Record<string, JsonValue>[] = [],
+      opponentZones?: { lib_n: number; gy: Record<string, JsonValue>[] }) {
+      status = nextStatus;
+      revision++;
+      const state = { game: { id: gameId }, players: {
+        A: { life: 40, in: 1, bf: battlefield, hand },
+        B: { life: 40, in: 1, bf: opponentBattlefield ?? [], ...opponentZones },
+        ...(opponentBattlefield ? { C: { life: 40, in: 1 }, D: { life: 40, in: 1 } } : {}),
+      }, stack, turn: { active: "A", phase: "precombat_main", priority: "A", seq: 1, step: "main" } };
+      const canonical = JSON.stringify(state, (_key, value: unknown) => {
+        if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+        const row = value as Record<string, unknown>;
+        return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
+      });
+      stream!.send(JSON.stringify({ type: "projection", game: lifecycle(), packet: {
+        v: "3.0", mode: "full", principal: "pilot:A", base: null, view_revision: revision, pkt: revision,
+        view: createHash("sha256").update(canonical).digest("hex").slice(0, 20), decision, state,
+      } }));
+      await expect(page.locator(".game-shell").first()).toHaveAttribute("data-view-revision", String(revision));
+    },
+  };
+}
+
+test("submits a uniquely forced modal once, including after remount, through the ordinary command", async ({ page }) => {
+  const fixture = await table(page);
+  const choice = modal("forced", [singletonCard, { name: "amount", control: "integer", required: true, minimum: 3, maximum: 3 }],
+    "move_permanent");
+  await fixture.publish(choice);
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  expect(fixture.commands[0]).toMatchObject({
+    action_id: "choose", decision_id: "forced", capability: "cap:forced", choices: { objects: ["A17"], amount: 3 },
+  });
+  await fixture.publish(choice);
+  await fixture.publish(null);
+  await fixture.publish(choice);
+
+  await fixture.publish(modal("new-forced", [{ name: "destination", control: "select", required: true,
+    options: [{ label: "Graveyard", value: "graveyard" }] }], "move_permanent"));
+  await expect.poll(() => fixture.commands.length).toBe(2);
+  expect(fixture.commands.map((command) => command.decision_id)).toEqual(["forced", "new-forced"]);
+});
+
+test("waits for an active table and submits the sole offered mode and target", async ({ page }) => {
+  const fixture = await table(page);
+  const group = { id: "creature", zones: ["battlefield"], categories: ["permanent"],
+    min: 1, max: 1, distinct: true, allow_reuse: false, different_from_groups: [], legal_refs: ["B1"] };
+  const fields = [{ name: "targets", control: "targets", required: true, schema: {
+    mode_count: 1, min_modes: 1, max_modes: 1, legal_modes: ["1"], legal_refs: ["B1"], mode_schemas: { "1": { groups: [group] } },
+  } }];
+  const decision = { ...modal("mandatory-mode", fields, ""), kind: "semantic.target" };
+  await fixture.publish(decision, "paused");
+  await expect(page.getByTestId("paused-decision")).toBeVisible();
+  await expect(page.getByTestId("submit-choice")).toHaveCount(0);
+  expect(fixture.commands).toEqual([]);
+  await fixture.publish(decision);
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  expect(fixture.commands[0]).toMatchObject({ capability: "cap:mandatory-mode", choices: {
+    modes: ["1"], targets: { creature: ["B1"] },
+  } });
+});
+
+test("defaults a single required choice but leaves unfinished, optional, and foreign forms unsubmitted", async ({ page }) => {
+  const fixture = await table(page);
+  const mixed = modal("mixed", [singletonCard, { name: "name", label: "Name", control: "text", required: true }], "choose_name");
+  await fixture.publish(mixed);
+  const form = page.getByTestId("contextual-decision");
+  await expect(form.getByRole("checkbox", { name: "Only card" })).toBeChecked();
+  expect(fixture.commands).toEqual([]);
+  await form.getByTestId("choice-name").fill("Forest");
+  await form.getByTestId("submit-choice").click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  expect(fixture.commands[0].choices).toEqual({ objects: ["A17"], name: "Forest" });
+
+  await fixture.publish(modal("optional-pay", [{ name: "pay", control: "boolean", required: true, legal_values: [true] }],
+    "offer_optional_mana_payment"));
+  await expect(form.getByRole("radio", { name: "Pay" })).toBeVisible();
+  await fixture.publish(modal("zero", [{ ...singletonCard, minimum: 0, required: false }], "select_objects"));
+  await expect(form.getByRole("checkbox", { name: "Only card" })).not.toBeChecked();
+  await fixture.publish(modal("other-seat", [singletonCard], "move_permanent", "B"));
+  await fixture.publish(modal("next-forced", [singletonCard], "move_permanent"));
+  await expect.poll(() => fixture.commands.length).toBe(2);
+  expect(fixture.commands.map((command) => command.decision_id)).toEqual(["mixed", "next-forced"]);
+});
+
+test("auto-pass resumes after a remembered draw interrupts Pass turn", async ({ page }) => {
+  const fixture = await table(page);
+  const tutor = { id: "S1", kind: "spell", ctl: "B", label: "Enlightened Tutor" };
+  const trigger = { id: "S2", kind: "triggered_ability", ctl: "A", cid: "rhystic", label: "Rhystic Study" };
+  const priority = (id: string, otherActions: Decision["legal_actions"] = []): Decision => ({
+    id, kind: "priority", actor: "A", sim: 0, allow: ["pass"], cap: `cap:${id}`, ctx: {},
+    legal_actions: [{ id: "pass", action: "pass", label: "Pass" }, ...otherActions],
+  });
+  const offer = {
+    ...modal("rhystic-draw", [{ name: "choice", control: "select", required: true, options: [
+      { label: "Draw", value: "draw" }, { label: "Decline", value: "decline" },
+    ] }], "offer_draw"),
+    ctx: { operation: "offer_draw", stack: trigger.id },
+  };
+  await page.evaluate(({ game, source }) => {
+    const scope = ["pilot:A", "A", source.cid, source.ctl, source.label, "offer_draw", null];
+    sessionStorage.setItem(`quorune:trigger-response:${game}:${JSON.stringify(scope)}`, JSON.stringify("draw"));
+  }, { game: gameId, source: trigger });
+
+  await fixture.publish(priority("before-trigger", [{ id: "cast", action: "cast", label: "Respond" }]), "active", [trigger, tutor]);
+  await page.getByRole("button", { name: "Pass turn", exact: true }).click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  await fixture.publish(offer, "active", [trigger, tutor]);
+  await expect.poll(() => fixture.commands.length).toBe(2);
+  expect(fixture.commands[1]).toMatchObject({ decision_id: "rhystic-draw", choices: { choice: "draw" } });
+  await fixture.publish(priority("after-trigger"), "active", [tutor]);
+  await expect.poll(() => fixture.commands.length).toBe(3);
+  expect(fixture.commands[2]).toMatchObject({ decision_id: "after-trigger", action_id: "pass", choices: {} });
+  await expect(page.getByText("Priority held · Required choice", { exact: true })).toHaveCount(0);
+});
+
+test("shares the dock toolbar and resizes the right column and activity independently", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  const fixture = await table(page);
+  await fixture.publish(null);
+  const toolbar = page.getByTestId("table-bottom-dock").locator(".table-dock-toolbar");
+  await expect(toolbar.getByText("Loop shortcut", { exact: true })).toBeVisible();
+  await expect(toolbar.getByText("Priority stops", { exact: true })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Pass turn", exact: true })).toBeVisible();
+  const zones = toolbar.getByRole("group", { name: "Seat A card zones" });
+  await expect(zones.getByRole("button", { name: "Library 0", exact: true })).toBeVisible();
+  expect((await zones.boundingBox())!.width).toBeLessThan(330);
+  const panel = page.getByTestId("activity-panel");
+  await expect(panel.getByRole("button", { name: "Compact", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Full log", exact: true })).toHaveCount(0);
+
+  const sidebar = page.getByRole("complementary", { name: "Stack, card viewer and game activity" });
+  const width = (await sidebar.boundingBox())!.width;
+  await page.getByRole("separator", { name: "Resize the right column" }).press("ArrowLeft");
+  await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeGreaterThan(width);
+  const height = (await panel.boundingBox())!.height;
+  await panel.getByRole("separator", { name: "Resize recent activity" }).press("ArrowDown");
+  await expect.poll(async () => (await panel.boundingBox())!.height).toBeGreaterThan(height);
+  await panel.getByRole("button", { name: "Full screen", exact: true }).click();
+  const log = page.getByRole("dialog", { name: "Complete game log" });
+  await expect(log.getByRole("list", { name: "Game events" })).toBeVisible();
+  await expect(log.getByRole("button", { name: "Full log", exact: true })).toHaveCount(0);
+  await log.getByRole("button", { name: "Back to table" }).click();
+
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect(toolbar.getByRole("button", { name: "Pass turn", exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("land cards use available room before shrinking a crowded row", async ({ page }) => {
+  await page.setViewportSize({ width: 850, height: 750 });
+  const fixture = await table(page);
+  const lands = (count: number) => Array.from({ length: count }, (_, index) => ({
+    id: `A${index + 1}`, n: `Test land ${index + 1}`, t: "Land",
+  }));
+  await fixture.publish(null, "active", [], lands(2));
+  const row = page.getByTestId("player-A").getByRole("group", { name: "Lands", exact: true });
+  const cards = row.locator(".battlefield-card");
+  await expect(cards).toHaveCount(2);
+  const roomy = (await cards.first().boundingBox())!.width;
+  expect(roomy).toBeGreaterThan(44);
+  await fixture.publish(null, "active", [], lands(22));
+  await expect(cards).toHaveCount(22);
+  await expect.poll(async () => (await cards.first().boundingBox())!.width).toBeLessThan(roomy);
+  const first = (await cards.first().boundingBox())!;
+  const last = (await cards.last().boundingBox())!;
+  expect(Math.abs(first.y - last.y)).toBeLessThanOrEqual(1);
+});
+
+test("many priority actions keep the main control and organize spells and abilities", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fixture = await table(page);
+  const spells = Array.from({ length: 10 }, (_, index) => ({
+    id: `cast:${index}`, action: "cast", label: `Cast playable card ${index + 1}`,
+  }));
+  await fixture.publish({
+    id: "busy-priority", kind: "priority", actor: "A", sim: 0,
+    allow: ["pass", "cast", "activate"], cap: "cap:busy-priority", ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" }, ...spells, { id: "activate", action: "activate", label: "Activate Zimone and Dina" }],
+  });
+  const menu = page.getByTestId("decision-panel");
+  await expect(menu.getByRole("group", { name: "Priority controls" }).getByTestId("action-pass")).toBeVisible();
+  const choices = menu.getByRole("region", { name: "Cast spells" });
+  await expect(choices.getByRole("button")).toHaveCount(10);
+  await expect(menu.getByRole("region", { name: "Activate abilities" }).getByRole("button")).toHaveCount(1);
+  const firstRow = await choices.getByRole("button").evaluateAll((buttons) =>
+    buttons.slice(0, 2).map((button) => button.getBoundingClientRect().y));
+  expect(firstRow[0]).toBe(firstRow[1]);
+  await page.setViewportSize({ width: 390, height: 700 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await choices.getByRole("button", { name: "Cast playable card 10" }).click();
+  await expect.poll(() => fixture.commands.map((command) => command.action_id)).toEqual(["cast:9"]);
+});
+
+test("expanded card chooser uses larger cards while keeping confirmation available", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 960 });
+  const fixture = await table(page);
+  const cards = Array.from({ length: 9 }, (_, index) => ({
+    id: `A${index + 1}`, n: `Playable card ${index + 1}`, t: "Creature",
+  }));
+  await fixture.publish({ ...modal("discard-many", [{
+    name: "cards", label: "Cards", control: "refs", required: true, minimum: 2, maximum: 2,
+    options: cards.map(({ id, n }) => ({ label: n, value: id })),
+  }], "discard_cards"), kind: "cleanup.discard" }, "active", [], cards);
+  const tray = page.getByTestId("decision-panel");
+  const expand = tray.getByRole("button", { name: "Expand choice", exact: true });
+  if (await expand.isVisible()) await expand.click();
+  const dialog = page.locator(".adaptive-decision-surface:modal");
+  await expect(dialog).toBeVisible();
+  const first = dialog.getByRole("button", { name: "Playable card 1", exact: true });
+  expect((await first.boundingBox())!.width).toBeGreaterThan(140);
+  expect((await dialog.locator(".card-choice-preview").boundingBox())!.width).toBeGreaterThan(285);
+  await first.click();
+  await dialog.getByRole("button", { name: "Playable card 2", exact: true }).click();
+  const confirm = dialog.getByTestId("submit-choice");
+  await expect(confirm).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect(confirm).toBeInViewport();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(confirm).toBeEnabled();
+});
+
+test("battlefield packs six permanents before paging and still pages crowded lanes", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 790 });
+  const fixture = await table(page);
+  const permanents = (count: number) => Array.from({ length: count }, (_, index) => ({
+    id: `B${index + 1}`, n: `Permanent ${index + 1}`, t: "Creature", p: 2, q: 2,
+    ...(index % 4 === 3 ? { tap: 1 } : {}),
+  }));
+  await fixture.publish(null, "active", [], [], permanents(6));
+  const group = page.getByTestId("player-B").getByRole("group", { name: "Creatures", exact: true });
+  const track = group.locator("[data-packed-battlefield]");
+  const tiles = track.locator(".battlefield-card");
+  await expect(tiles).toHaveCount(6);
+  await expect(group.getByRole("button", { name: "Next Creatures page" })).toHaveCount(0);
+  const footprints = await track.evaluate((row) => {
+    const bounds = row.getBoundingClientRect();
+    const slots = Array.from(row.querySelectorAll(".battlefield-card-slot"), (node) => node.getBoundingClientRect());
+    return { rows: new Set(slots.map((slot) => Math.round(slot.top))).size,
+      fits: slots.every((slot) => slot.right <= bounds.right + 1 && slot.bottom <= bounds.bottom + 1) };
+  });
+  expect(footprints.rows).toBeGreaterThanOrEqual(2);
+  expect(footprints.fits).toBe(true);
+
+  await fixture.publish(null, "active", [], [], permanents(32));
+  const next = group.getByRole("button", { name: "Next Creatures page" });
+  await expect(next).toBeVisible();
+  const original = await tiles.first().getAttribute("data-card-ref");
+  await next.click();
+  await expect(tiles.first()).not.toHaveAttribute("data-card-ref", original!);
+});
+
+test("crowded creatures with an attachment leave every card accessible after resizing", async ({ page }) => {
+  await page.setViewportSize({ width: 1678, height: 1020 });
+  const fixture = await table(page);
+  const creatures = ["Henzie", "Broadside Bombardiers", "Orcish Bowmasters", "Formidable Speaker",
+    "Badgermole Cub", "Orc Army", "Protean Hulk", "Imperial Recruiter"];
+  const battlefield = [
+    ...creatures.map((n, index) => ({ id: `B${index + 1}`, n, t: "Creature", p: 2, q: 2, cid: `creature-${index}` })),
+    ...Array.from({ length: 8 }, (_, index) => ({ id: `B${20 + index}`, n: `Land ${index + 1}`, t: "Land", tap: index % 2 })),
+    { id: "B30", n: "Attached card", t: "Artifact", at: "B7" },
+    { id: "B31", n: "Support permanent", t: "Artifact" },
+  ];
+  await fixture.publish(null, "active", [], [], battlefield);
+  await page.getByRole("button", { name: "Seat B", exact: true }).click();
+  const group = page.getByTestId("player-B").getByRole("group", { name: "Creatures", exact: true });
+  const track = group.locator("[data-packed-battlefield]");
+  const recruiter = track.getByRole("button", { name: "Inspect Imperial Recruiter", exact: true });
+  for (const [width, height] of [[1678, 1020], [1412, 900], [1190, 808], [940, 660], [670, 550]]) {
+    await page.setViewportSize({ width, height });
+    const previous = group.getByRole("button", { name: "Previous Creatures page" });
+    const next = group.getByRole("button", { name: "Next Creatures page" });
+    while (await previous.count() && await previous.isEnabled()) await previous.click();
+    for (let pageIndex = 0; pageIndex < creatures.length; pageIndex++) {
+      await expect.poll(() => track.evaluate((row) => {
+        const bounds = row.getBoundingClientRect();
+        return Array.from(row.querySelectorAll(".battlefield-card-art")).flatMap((node) => {
+          const face = node.getBoundingClientRect();
+          if (face.bottom <= bounds.bottom + 1 && face.right <= bounds.right + 1) return [];
+          return [{
+            card: node.closest("[data-card-ref]")?.getAttribute("data-card-ref"),
+            face: [face.width, face.height, face.right, face.bottom],
+            track: [bounds.width, bounds.height, bounds.right, bounds.bottom],
+          }];
+        });
+      }), { message: `Card faces must fit within their lane at ${width}×${height}` }).toEqual([]);
+      if (await recruiter.count()) break;
+      await expect(next).toBeEnabled();
+      await next.click();
+    }
+    const face = recruiter.locator(".battlefield-card-art");
+    await face.scrollIntoViewIfNeeded();
+    await expect(face).toBeInViewport({ ratio: .99 });
+    const stats = recruiter.getByTestId("card-current-stats");
+    await stats.scrollIntoViewIfNeeded();
+    await expect(stats).toBeInViewport({ ratio: .99 });
+  }
+});
+
+test("Pass turn holds for a legal response that can save a threatened permanent", async ({ page }) => {
+  const fixture = await table(page);
+  const creature = { id: "A1", n: "Threatened creature", t: "Creature", p: 2, q: 2 };
+  const shield = { id: "A2", n: "Protection source", t: "Artifact" };
+  const destroy = { id: "S1", kind: "spell", ctl: "B", n: "Targeted destroy spell",
+    o: "Destroy target creature.", targets: [creature.id] };
+  const protection = (ref: string) => ({
+    id: "activate:A2:0", action: "activate", source: shield.id,
+    label: "Protection source — Target creature gains indestructible until end of turn.",
+    form: { v: 1, fields: [{ name: "targets", control: "targets", required: true,
+      schema: { groups: [{ id: "target", min: 1, max: 1, legal_refs: [ref] }] } }], submit_label: "Activate" },
+  });
+  const priority = (id: string, offered: Decision["legal_actions"][number]): Decision => ({
+    id, kind: "priority", actor: "A", sim: 0, allow: ["pass", "activate"], cap: `cap:${id}`, ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" }, offered],
+  });
+  await fixture.publish(priority("yield-start", protection(creature.id)), "active", [], [creature, shield]);
+  await page.getByRole("button", { name: "Pass turn", exact: true }).click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  await fixture.publish(priority("threat-present", protection(creature.id)), "active", [destroy], [creature, shield]);
+  await expect(page.getByText("Priority held · Possible response to protect Threatened creature", { exact: true })).toBeVisible();
+  expect(fixture.commands).toHaveLength(1);
+  await page.getByRole("button", { name: "Pass turn anyway", exact: true }).click();
+  await expect.poll(() => fixture.commands.length).toBe(2);
+  await fixture.publish(priority("wrong-target", protection(shield.id)), "active", [{ ...destroy, id: "S2" }], [creature, shield]);
+  await expect.poll(() => fixture.commands.map((command) => command.decision_id))
+    .toEqual(["yield-start", "threat-present", "wrong-target"]);
+});
+
+test("double-clicking the table handles fits the hand and toggles panel sizes", async ({ page }) => {
+  await page.setViewportSize({ width: 2000, height: 900 });
+  const fixture = await table(page);
+  const cards = Array.from({ length: 4 }, (_, index) => ({
+    id: `A${index + 1}`, n: `Hand card ${index + 1}`, t: "Creature",
+  }));
+  await fixture.publish(null, "active", [], [], undefined, cards);
+  const hand = page.getByTestId("hand-panel");
+  const divider = page.getByRole("separator", { name: "Resize hand and action panels" });
+  await divider.dblclick();
+  await expect(page.getByTestId("table-bottom-dock")).toHaveAttribute("data-manual-hand-width", "true");
+  const width = (await hand.boundingBox())!.width;
+  const height = (await hand.boundingBox())!.height;
+  await hand.getByRole("button", { name: "Resize hand", exact: true }).dblclick();
+  await expect.poll(async () => (await hand.boundingBox())!.height).toBeGreaterThan(height);
+  await divider.dblclick();
+  await expect(page.getByTestId("table-bottom-dock")).not.toHaveAttribute("data-manual-hand-width", "true");
+  await expect.poll(async () => (await hand.boundingBox())!.width).toBeLessThan(width);
+
+  const rail = page.getByRole("separator", { name: "Resize the right column" });
+  await rail.dblclick();
+  await expect(rail).toHaveAttribute("aria-valuenow", "520");
+  await rail.dblclick();
+  await expect(rail).toHaveAttribute("aria-valuenow", "270");
+  const activity = page.getByRole("separator", { name: "Resize recent activity" });
+  await activity.dblclick();
+  await expect(activity).toHaveAttribute("aria-valuenow", "640");
+  await activity.dblclick();
+  await expect(activity).toHaveAttribute("aria-valuenow", "260");
+});
+
+test("raising a wide hand grows printed cards beyond the old width cap", async ({ page }) => {
+  await page.setViewportSize({ width: 2000, height: 1200 });
+  const fixture = await table(page);
+  const cards = Array.from({ length: 5 }, (_, index) => ({
+    id: `A${index + 1}`, n: `Hand card ${index + 1}`, t: "Creature",
+  }));
+  await fixture.publish(null, "active", [], [], undefined, cards);
+  await page.getByRole("separator", { name: "Resize hand and action panels" }).dblclick();
+
+  const tiles = page.getByTestId("own-hand").locator(".card-tile");
+  const handle = page.getByRole("button", { name: "Resize hand", exact: true });
+  await expect(tiles).toHaveCount(5);
+  const initial = (await tiles.first().boundingBox())!;
+  await handle.hover();
+  const drag = (await handle.boundingBox())!;
+  const x = drag.x + drag.width / 2;
+  const y = drag.y + drag.height / 2;
+  await page.mouse.down();
+  await page.mouse.move(x, y - 240, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await tiles.first().boundingBox())!.width).toBeGreaterThan(200);
+
+  const wider = (await tiles.first().boundingBox())!;
+  expect(wider.width - initial.width).toBeCloseTo((wider.height - initial.height) * 63 / 88, -1);
+  await expect(tiles).toHaveCount(5);
+});
+
+test("offers detected repeats and lets an opponent hold after the last repeat", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  const offer: DetectedLoop = {
+    id: "loop-offer", revision: 1, proposer: "A", target: "B", max_repeats: 7,
+    repeat_count: null, responses: {}, stage: "offer", held: [],
+  };
+  fixture.showLoop(offer);
+  const prompt = page.getByTestId("detected-loop");
+  await expect(prompt.getByRole("heading")).toHaveText("Walking Ballista loop");
+  await prompt.getByLabel("Repeat count").fill("8");
+  await expect(prompt.getByRole("button", { name: "Offer loop" })).toBeDisabled();
+  await prompt.getByLabel("Repeat count").fill("3");
+  await prompt.getByRole("button", { name: "Offer loop" }).click();
+  await expect.poll(() => fixture.loopResponses).toEqual([{ id: offer.id, repeat_count: 3 }]);
+
+  const consent: DetectedLoop = {
+    ...offer, id: "opponent-loop", proposer: "B", target: "A", repeat_count: 3, stage: "consent",
+  };
+  fixture.showLoop(consent);
+  await expect(prompt.getByLabel("Hold after repeat")).toHaveValue("3");
+  await prompt.getByRole("button", { name: "Confirm hold" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({
+    id: consent.id, pass_repeats: 3, hold_after: true,
+  });
+
+  fixture.showLoop({ ...consent, stage: "finished", held: ["A"] }, ["A"]);
+  await expect(prompt.getByRole("heading")).toHaveText("Priority held after the loop");
+  fixture.showLoop(null);
+  await fixture.publish({
+    id: "after-loop", kind: "priority", actor: "A", sim: 0, allow: ["pass"], cap: "cap:after-loop",
+    ctx: {}, legal_actions: [{ id: "pass", action: "pass" }],
+  });
+  await expect(page.getByTestId("decision-panel")).toHaveAttribute("data-decision-id", "after-loop");
+  await expect(page.getByTestId("decision-panel").getByRole("button", { name: /continue|pass/i })).toBeVisible();
+  expect(fixture.commands).toHaveLength(0);
+  await prompt.getByRole("button", { name: "Release loop hold" }).click();
+  await expect(prompt).toHaveCount(0);
+  expect(fixture.loopResponses.at(-1)).toEqual({ release_hold: true });
+  await expect.poll(() => fixture.commands.map(({ decision_id }) => decision_id)).toEqual(["after-loop"]);
+});
+
+test("life highlights follow the next stack item instead of a covered target", async ({ page }) => {
+  const fixture = await table(page);
+  const ping = { id: "ping", ctl: "A", kind: "activated_ability", label: "Walking Ballista", targets: ["B"] };
+  const untargeted = { id: "trigger", ctl: "A", kind: "triggered_ability", label: "Undying", targets: [] };
+  const life = page.locator('.life[data-player-ref="B"]');
+  await fixture.publish(null, "active", [ping]);
+  await expect(life).toHaveClass(/target-highlight/);
+  await fixture.publish(null, "active", [untargeted, ping]);
+  await expect(life).not.toHaveClass(/target-highlight/);
+  await fixture.publish(null, "active", [ping]);
+  await expect(life).toHaveClass(/target-highlight/);
+  await fixture.publish(null, "active", []);
+  await expect(life).not.toHaveClass(/target-highlight/);
+});
+
+test("shows the complete ordered loop plan and uses an absolute hold count", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  const offer: DetectedLoop = {
+    id: "endgame-loop", revision: 1, proposer: "A", target: "B", max_repeats: 7,
+    repeat_count: null, eligible_targets: ["B", "C", "D"], responses: {}, stage: "offer", held: [],
+  };
+  fixture.showLoop(offer);
+  const prompt = page.getByTestId("detected-loop");
+  await prompt.getByLabel("Plan a loop for each remaining opponent").check();
+  await prompt.getByLabel("Opponent 1").selectOption("C");
+  await prompt.getByRole("button", { name: "Offer loop" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: offer.id, targets: ["C", "B", "D"] });
+
+  const endgame: DetectedLoop = {
+    ...offer, id: "opponents-endgame-loop", proposer: "D", target: "C", repeat_count: 15, stage: "consent",
+    segments: [{ target: "C", repeats: 6 }, { target: "B", repeats: 5 }, { target: "A", repeats: 4 }],
+  };
+  fixture.showLoop(endgame);
+  await expect(prompt.getByTestId("loop-repeat-total")).toHaveText("15 repeats selected");
+  await expect(prompt.getByRole("listitem").first()).toHaveText("Seat C · 6 repeats");
+  await prompt.getByLabel("Hold after repeat").fill("7");
+  await expect(prompt.getByText("Hold after 7 of 15 repeats.")).toBeVisible();
+  await prompt.getByRole("button", { name: "Confirm hold" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({
+    id: "opponents-endgame-loop", pass_repeats: 7, hold_after: true,
+  });
+  fixture.showLoop({ ...endgame, stage: "executing", responses: { A: 7, B: 11, C: 15 } });
+  await expect(prompt.getByRole("status")).toHaveText("Applying 7 of 15 selected repeats…");
+  const reason = "Seat B requested ordinary priority before the shortcut.";
+  fixture.showLoop(null, [], { id: endgame.id, selected: 15, completed: 0, reason });
+  await expect(page.getByText(reason)).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss loop result" }).click();
+  await expect(page.getByText(reason)).toHaveCount(0);
+});
+
+test("can request priority at a named step of the next repeat", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  fixture.showLoop({
+    id: "named-priority-window", revision: 1, proposer: "D", target: "B",
+    max_repeats: 15, repeat_count: 15, responses: {}, stage: "consent", held: [],
+    steps: [
+      { source: "D1", description: "{T}: Activate the demonstrated ability." },
+      { source: "D1", description: "Resolve undying.", window: "undying" },
+      { source: "D2", description: "Resolve the damage ability.", window: "damage" },
+    ],
+  });
+  const prompt = page.getByTestId("detected-loop");
+  await expect(prompt.getByRole("img", { name: "tap" })).toBeVisible();
+  await expect(prompt.getByRole("button", { name: "Pass through loop" })).toBeInViewport();
+  await prompt.getByLabel("Priority window").selectOption("undying");
+  await prompt.getByLabel("Hold after repeat").fill("10");
+  await expect(prompt.getByText("Hold before the selected ability resolves in repeat 11.")).toBeVisible();
+  await prompt.getByRole("button", { name: "Confirm hold" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({
+    id: "named-priority-window", pass_repeats: 10, hold_step: "undying",
+  });
+});
+
+test("shows the tokens produced by the demonstrated repeat", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  fixture.showLoop({
+    id: "token-loop", revision: 1, kind: "tokens", tokens: ["Pestermite"], proposer: "A", target: null,
+    max_repeats: 200, repeat_count: null, eligible_targets: [], responses: {}, stage: "offer", held: [],
+  });
+  const prompt = page.getByTestId("detected-loop");
+  await expect(prompt.getByRole("heading", { name: "Token loop" })).toBeVisible();
+  await expect(prompt.getByText("Seat A creates Pestermite tokens each repeat.")).toBeVisible();
+  await prompt.getByLabel("Repeat count").fill("12");
+  await prompt.getByRole("button", { name: "Offer loop" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "token-loop", repeat_count: 12 });
+});
+
+test("offers a bounded mana loop with the verified gain per repeat", async ({ page }) => {
+  const fixture = await table(page);
+  const druid = { id: "A1", n: "Devoted Druid", t: "Creature", o: "{T}: Add {G}." };
+  await fixture.publish(null, "active", [], [druid]);
+  fixture.showLoop({
+    id: "mana-loop", revision: 1, kind: "mana", mana_gain: { G: 1 }, proposer: "A", target: null,
+    max_repeats: 200, repeat_count: null, eligible_targets: [], responses: {}, stage: "offer", held: [],
+    steps: [{ source: druid.id, description: "Add one green mana." }],
+  });
+  const prompt = page.getByTestId("detected-loop");
+  await expect(prompt.getByRole("heading", { name: "Mana loop" })).toBeVisible();
+  await expect(prompt.getByRole("img", { name: "green mana" })).toBeVisible();
+  await prompt.getByRole("button", { name: "Devoted Druid" }).hover();
+  await expect(page.getByTestId("hover-card-preview")).toContainText("Add");
+  await expect(prompt.getByLabel("Plan a loop for each remaining opponent")).toHaveCount(0);
+  await prompt.getByLabel("Repeat count").fill("100");
+  await prompt.getByRole("button", { name: "Offer loop" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "mana-loop", repeat_count: 100 });
+});
+
+test("shows entry damage alongside the blink loop mana gain", async ({ page }) => {
+  const fixture = await table(page);
+  const tremors = { id: "A1", n: "Impact Tremors", t: "Enchantment", o: "Deal 1 damage to each opponent." };
+  await fixture.publish(null, "active", [], [tremors]);
+  fixture.showLoop({
+    id: "blink-ping", revision: 1, kind: "mana", mana_gain: { U: 3 }, proposer: "A", target: null,
+    entry_damage: { source: tremors.id, amount: 1, opponents: ["B", "C", "D"] },
+    max_repeats: 197, repeat_count: null, eligible_targets: [], responses: {}, stage: "offer", held: [],
+    steps: [{ source: tremors.id, description: "Deal 1 damage to each opponent.", window: "return-trigger-2" }],
+  });
+  const prompt = page.getByTestId("detected-loop");
+  await expect(prompt.getByRole("heading", { name: "Blink and damage loop" })).toBeVisible();
+  await expect(prompt.getByRole("img", { name: "blue mana" })).toBeVisible();
+  await expect(prompt.getByTestId("loop-entry-damage")).toHaveText("Each repeat deals 1 damage to seats B, C, D.");
+  await expect(prompt.getByRole("button", { name: "Impact Tremors" })).toBeVisible();
+});
+
+test("shows the token and damage caused by one repeat", async ({ page }) => {
+  const fixture = await table(page);
+  const tremors = { id: "A1", n: "Impact Tremors", t: "Enchantment", o: "Deal 1 damage to each opponent." };
+  await fixture.publish(null, "active", [], [tremors]);
+  fixture.showLoop({
+    id: "token-ping", revision: 1, kind: "tokens", tokens: ["Pestermite"], proposer: "A", target: null,
+    entry_damage: { source: tremors.id, amount: 1, opponents: ["B", "C", "D"] },
+    max_repeats: 197, repeat_count: null, eligible_targets: [], responses: {}, stage: "offer", held: [],
+    steps: [{ source: tremors.id, description: "Deal 1 damage to each opponent.", window: "return-trigger-1" }],
+  });
+  const prompt = page.getByTestId("detected-loop");
+  await expect(prompt.getByRole("heading", { name: "Token and damage loop" })).toBeVisible();
+  await expect(prompt.getByText("Pestermite", { exact: false })).toBeVisible();
+  await expect(prompt.getByTestId("loop-entry-damage")).toHaveText("Each repeat deals 1 damage to seats B, C, D.");
+  await expect(prompt.getByRole("button", { name: "Impact Tremors" })).toBeVisible();
+});
+
+test("shows newly created tokens one repeat at a time", async ({ page }) => {
+  await page.clock.install();
+  const fixture = await table(page);
+  await fixture.publish(null);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  fixture.showLoop(null, [], { id: "token-playback", selected: 2, completed: 2, reason: null,
+    token_playback: { per_repeat: 1, refs: ["T1", "T2"] } });
+  await fixture.publish(null, "active", [], [
+    { id: "T1", n: "First token", t: "Token Creature" },
+    { id: "T2", n: "Second token", t: "Token Creature" },
+  ]);
+  const board = page.locator(".boards-grid");
+  await expect(board.locator('[data-card-ref="T1"]')).toHaveCount(0);
+  await expect(board.locator('[data-card-ref="T2"]')).toHaveCount(0);
+  await page.clock.runFor(100);
+  await expect(board.locator('[data-card-ref="T1"]')).toBeVisible();
+  await expect(board.locator('[data-card-ref="T2"]')).toHaveCount(0);
+  await page.clock.runFor(100);
+  await expect(board.locator('[data-card-ref="T2"]')).toBeVisible();
+});
+
+test("plays each resolved repeat on the battlefield before showing the result", async ({ page }) => {
+  await page.clock.install();
+  const fixture = await table(page);
+  await fixture.publish(null);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  fixture.showLoop(null, [], { id: "resolved-loop", selected: 12, completed: 12, reason: null,
+    playback: [{ seat: "B", starting_life: 10, repeats: 4 }, { seat: "A", starting_life: 48, repeats: 8 }] });
+  await fixture.publish(null, "complete");
+  const playback = page.getByTestId("loop-playback");
+  const opponentLife = page.locator('[data-player-ref="B"].life');
+  await expect(playback).toContainText("0 / 12 repeats");
+  await expect(opponentLife).toHaveAttribute("aria-label", "10 life");
+  await expect(page.getByTestId("game-over-banner")).toHaveCount(0);
+  await page.clock.runFor(100);
+  await expect(playback).toContainText("1 / 12 repeats");
+  await expect(opponentLife).toHaveAttribute("aria-label", "9 life");
+  await page.clock.runFor(100);
+  await expect(playback).toContainText("2 / 12 repeats");
+  await expect(opponentLife).toHaveAttribute("aria-label", "8 life");
+  await playback.getByRole("button", { name: "Skip to result" }).click();
+  await expect(playback).toHaveCount(0);
+  await expect(page.getByTestId("game-over-banner")).toBeVisible();
+});
+
+test("shows milled cards and zone counts one repeat at a time", async ({ page }) => {
+  await page.clock.install();
+  const fixture = await table(page);
+  await fixture.publish(null);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  const older = { id: "OLD", n: "Older card", t: "Creature" };
+  const milled = Array.from({ length: 5 }, (_, index) => ({ id: `M${index + 1}`, n: `Milled card ${index + 1}`, t: "Land" }));
+  fixture.showLoop(null, [], { id: "mill-playback", selected: 3, completed: 2, reason: "Changed trigger",
+    life_playback: [{ seat: "B", starting_life: 34, delta: -2 }],
+    mill_playback: { seat: "B", per_repeat: 2, starting_library: 8, starting_graveyard: 1, refs: milled.map((card) => card.id) } });
+  await fixture.publish(null, "active", [], [], undefined, [], { lib_n: 3, gy: [older, ...milled] });
+
+  const library = page.getByTestId("zone-B-library");
+  const graveyard = page.getByTestId("zone-B-graveyard");
+  await expect(library).toHaveAttribute("aria-label", "Library 8");
+  await expect(graveyard).toHaveAttribute("aria-label", "Graveyard 1");
+  await expect(graveyard).toContainText("Older card");
+  await page.clock.runFor(100);
+  await expect(page.getByTestId("loop-mill-counts")).toContainText("Library 6 · Graveyard 3");
+  await expect(library).toHaveAttribute("aria-label", "Library 6");
+  await expect(graveyard).toContainText("Milled card 2");
+  await expect(page.locator('[data-player-ref="B"].life')).toHaveAttribute("aria-label", "32 life");
+  await page.clock.runFor(100);
+  await expect(library).toHaveAttribute("aria-label", "Library 4");
+  await expect(graveyard).toContainText("Milled card 4");
+  await page.getByRole("button", { name: "Skip to result" }).click();
+  await expect(library).toHaveAttribute("aria-label", "Library 3");
+  await expect(graveyard).toHaveAttribute("aria-label", "Graveyard 6");
+  await expect(graveyard).toContainText("Milled card 5");
+});
+
+test("@browser-rules expanded choice Escape preserves a draft and inline Escape cancels it", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 520 });
+  const fixture = await table(page);
+  const action = {
+    id: "activate-review", action: "activate", label: "Review fixture activation",
+    form: { v: 1, fields: [{ name: "name", label: "Name", control: "text", required: true }], submit_label: "Confirm" },
+  };
+  await fixture.publish({
+    id: "activation", kind: "priority", actor: "A", sim: 0, allow: ["pass", "activate"], cap: "cap:activation", ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" }, action],
+  });
+  const opener = page.getByTestId("action-activate-review");
+  await opener.click();
+  const dock = page.getByTestId("adaptive-decision");
+  const draft = page.getByTestId("choice-dialog");
+  const input = draft.getByTestId("choice-name");
+  await input.fill("Unsubmitted fixture name");
+  if (await dock.getAttribute("data-decision-presentation") === "inline") {
+    await draft.getByRole("button", { name: "Expand choice", exact: true }).click();
+  }
+  await expect(dock).toHaveAttribute("data-decision-presentation", "fullscreen");
+  await input.focus();
+
+  await page.keyboard.press("Escape");
+  await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
+  await expect(input).toHaveValue("Unsubmitted fixture name");
+  await expect(input).toBeFocused();
+  expect(fixture.commands).toEqual([]);
+
+  await page.keyboard.press("Escape");
+  await expect(draft).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(fixture.commands).toEqual([]);
+
+  await opener.click();
+  await expect(input).toHaveValue("");
+  await expect(draft.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(draft).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  await opener.click();
+  const cancel = draft.getByRole("button", { name: "Cancel", exact: true });
+  await cancel.click();
+  await expect(opener).toBeFocused();
+
+  await opener.click();
+  await expect(cancel).toBeFocused();
+  const menu = page.getByTestId("open-game-menu");
+  await page.evaluate(() => {
+    window.addEventListener("keydown", () => {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="open-game-menu"]')?.focus());
+    }, { capture: true, once: true });
+  });
+  await page.keyboard.press("Escape");
+  await expect(draft).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  expect(fixture.commands).toEqual([]);
+});
+
+test("@browser-rules search controls stay reachable above a scrollable result list on short screens", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 520 });
+  const fixture = await table(page);
+  const cards = Array.from({ length: 24 }, (_, index) => ({ id: `choice-${index + 1}`, n: `Fixture land ${index + 1}`, t: "Land" }));
+  const search = modal("short-search", [{
+    name: "search_cards", label: "Search results", control: "refs", minimum: 0, maximum: 1,
+    options: cards.map(({ id, n }) => ({ label: n, value: id })),
+  }], "search_library");
+  search.kind = "semantic.search";
+  search.ctx = { ...search.ctx, preview_cards: cards, presentation: { title: "Find a fixture land", accept: "Put onto battlefield" } };
+  await fixture.publish(search);
+  const dock = page.getByTestId("adaptive-decision");
+  const form = page.getByRole("form", { name: "Find a fixture land" });
+  const toggle = form.getByRole("button", { name: /^(Expand choice|Return to table)$/ });
+  if (await dock.getAttribute("data-decision-presentation") === "inline") await toggle.click();
+  await expect(dock).toHaveAttribute("data-decision-presentation", "fullscreen");
+  for (const viewport of [{ width: 900, height: 520 }, { width: 740, height: 432 }, { width: 420, height: 440 }]) {
+    await page.setViewportSize(viewport);
+    const confirm = form.getByTestId("submit-choice");
+    for (const control of [confirm, toggle, form.getByRole("button", { name: "Minimize choice" })]) {
+      await expect(control).toBeInViewport({ ratio: 1, timeout: 2500 });
+      await expect.poll(() => control.evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      })).toBe(true);
+    }
+  }
+
+  await form.getByRole("button", { name: "Return to table" }).click();
+  await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
+  await expect(form.getByTestId("submit-choice")).toBeInViewport({ ratio: 1, timeout: 2500 });
+  await form.getByRole("button", { name: "Expand choice" }).click();
+  await expect(dock).toHaveAttribute("data-decision-presentation", "fullscreen");
+  const fields = await form.locator(".contextual-fields").boundingBox();
+  const footer = await form.locator("footer").boundingBox();
+  expect(fields!.y + fields!.height).toBeLessThanOrEqual(footer!.y + 1);
+
+  await form.getByRole("searchbox", { name: "Filter cards by name" }).fill("Fixture land 24");
+  const last = form.getByRole("button", { name: "Fixture land 24", exact: true });
+  await last.click();
+  await expect(last).toHaveAttribute("aria-pressed", "true");
+  await form.getByRole("button", { name: "Put onto battlefield", exact: true }).click();
+  await expect.poll(() => fixture.commands.map((command) => command.choices)).toEqual([{ search_cards: ["choice-24"] }]);
+});

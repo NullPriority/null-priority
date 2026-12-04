@@ -26,7 +26,7 @@ from ..library_search_model import (
     EXILED_TARGET_SEARCH_VERSION,
     FETCH_ENTRY_PLACEMENT_VERSION, QUERY_BOUND_SEARCH_VERSION, FIXED_CREATURE_GROUP_BATTLEFIELD_SEARCH_VERSION, PAID_ARTIFACT_SEARCH_VERSION, PAID_CREATURE_SEARCH_VERSION,
     CAST_X_ZONE_SEARCH_VERSION, COMMITTED_ATTACKING_EXILE_SEARCH_VERSION, COMMITTED_LAND_SEARCH_VERSION,
-    LINKED_ARTIFACT_SEARCH_VERSION, LINKED_SAGA_LIBRARY_SEARCH_VERSION,
+    LINKED_ARTIFACT_SEARCH_VERSION,
     CREATURE_SUBSET_MANA_VALUE_FIELD, CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION,
     RECRUITING_LIBRARY_SEARCH_VERSION,
     SEARCHED_LAND_UNTAP_VERSION,
@@ -45,7 +45,7 @@ from ..rules.affected_library_search_batch import (
     advance_exile_land_search, is_exile_land_search, verify_exile_land_search,
 )
 from ..rules.library_search_rules import untap_search_result_after_shuffle
-from .search_predicates import search_leaf_matches
+from .search_predicates import search_leaf_matches, validate_search_excluded_types
 from .search_resolution import SemanticSearchCompletionContext, begin_exile_land_search
 from .controlled_search import resolve_controlled_finds, search_control_payload
 from .search_result_reporting import log_semantic_search_result
@@ -121,7 +121,10 @@ _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS = (
 
 
 def _battlefield_search_can_resume(effect):
-    return (effect.get("schema_version") in _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS
+    from ..library_search_model import is_repeat_plains_search
+
+    return (is_repeat_plains_search(effect)
+            or effect.get("schema_version") in _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS
             or is_up_to_two_forest_search(effect) or is_artifact_or_dragon_battlefield_search(effect))
 
 
@@ -500,10 +503,7 @@ class HiddenSearchOwnerMixin:
     def _search_characteristic_query(
         selector: Mapping[str, Any], zone: str, *, entry_x_search: bool = False,
     ) -> ObjectQuerySpec:
-        # This codec does not represent type exclusions. Reject a descriptor
-        # carrying one rather than silently executing a weaker predicate.
-        if "excluded_types" in selector:
-            raise GameRuleError("Semantic search selector type exclusions are unsupported")
+        validate_search_excluded_types(selector, (zone,))
         excluded_subtypes = selector.get("excluded_subtypes", ())
         if excluded_subtypes and (
             not entry_x_search or not isinstance(excluded_subtypes, (list, tuple)) or tuple(excluded_subtypes) != ("human",)
@@ -520,6 +520,7 @@ class HiddenSearchOwnerMixin:
                 zones=(zone,),
                 types_all=tuple(selector.get("types") or ()),
                 types_any=tuple(selector.get("types_any") or ()),
+                excluded_types=tuple(selector.get("excluded_types") or ()),
                 subtypes_all=tuple(selector.get("subtypes") or ()),
                 subtypes_any=tuple(selector.get("subtypes_any") or ()),
                 excluded_subtypes=tuple(excluded_subtypes),
@@ -594,8 +595,7 @@ class HiddenSearchOwnerMixin:
                 f"Unsupported semantic search zone {raw_zone!r}"
             )
         selector = dict(effect.get("selector") or {})
-        if "excluded_types" in selector:
-            raise GameRuleError("Semantic search selector type exclusions are unsupported")
+        validate_search_excluded_types(selector, zones)
         options = [
             {
                 "id": self.state.cards[object_id].ref,
@@ -623,6 +623,14 @@ class HiddenSearchOwnerMixin:
         note: str,
         instruction_pointer: int,
     ) -> None:
+        from ..library_search_model import is_repeat_plains_search
+        from ..rules.library_search_rules import require_repeat_plains_search_resolution
+
+        if is_repeat_plains_search(effect):
+            try:
+                require_repeat_plains_search_resolution(self, item, effect)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise GameRuleError(str(exc)) from exc
         if begin_exile_land_search(self, item, effect, remaining=remaining,
                                    destination=destination, note=note, instruction_pointer=instruction_pointer):
             return
@@ -1058,6 +1066,21 @@ class HiddenSearchOwnerMixin:
                 return move_counted_public_search_batch(
                     owner, seat, selected_cards, destination, item, reveal, replacement_selections,
                 )
+        from ..rules.paid_creature_library_search import COUNTER_ENTRY_FIELD, is_paid_creature_search
+        if is_paid_creature_search(effect) and effect.get(COUNTER_ENTRY_FIELD) is True:
+            from ..entry_counter_model import EffectEntryCounter
+
+            if destination != "battlefield":
+                raise GameRuleError("Paid creature search changed its battlefield destination")
+            counter = EffectEntryCounter("+1/+1", 1, seat, item.ref, "614.1c", additional=True)
+            return owner.move_cards_simultaneously(
+                tuple((card.object_id, destination) for card in selected_cards),
+                destination_controllers={card.object_id: seat for card in selected_cards},
+                putting_players={card.object_id: seat for card in selected_cards},
+                effect_entry_counters={card.object_id: (counter,) for card in selected_cards},
+                reason=f"{item.label} search", log=False, replacement_selections=replacement_selections,
+            )
+
         tapped_land_batch = effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
         if is_up_to_two_forest_search(effect) or tapped_land_batch:
             from .forest_search_entry import move_up_to_two_forests
@@ -1171,6 +1194,11 @@ class HiddenSearchOwnerMixin:
             }
         )
         remaining = [dict(value) for value in context.continuation.get("remaining", [])]
+        from ..library_search_model import is_repeat_plains_search
+        from ..rules.library_search_rules import defer_repeat_plains_search_shuffle
+
+        if is_repeat_plains_search(effect):
+            defer_repeat_plains_search_shuffle(context, remaining)
         if exile_life:
             remaining = targeted_library_exile_life_followups(self, context, moved) + remaining
         if is_bargain_search_effect(effect):

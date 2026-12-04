@@ -106,6 +106,9 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
             activation = host.semantics.get(stack_item.semantic_key) if stack_item is not None else None
             validate_temporary_combat_draw_unblockable_child(activation, host.semantics.get)
             validate_power_bounded_combat_draw_child(activation, host.semantics.get)
+            from ..rules.crew_capability_shapes import validate_first_crew_draw_child
+
+            validate_first_crew_draw_child(activation, host.semantics.get)
         if fragments and fragments[0]["kind"] == COMBAT_PREVENTION_DRAW_FRAGMENT:
             if not source.stack_ref or not any(item.ref == source.stack_ref for item in host.state.stack):
                 raise GameRuleError("Combat prevention and draw requires its resolving grant")

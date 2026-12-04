@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT, keep_all, load_assets, make_session
+from common import ROOT, keep_all, load_assets, make_session, pass_fixture_stack
 from quorune.affected_permanents import (
     AffectedPermanentSetError,
     AffectedPermanentSetSpec,
@@ -380,13 +380,7 @@ class MassDestructionRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_stack(session):
-        while session.state.stack:
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Stack resolution stopped without priority")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
+        pass_fixture_stack(session)
 
     def test_mass_destruction_apnap_shield_indestructible_and_replay(self):
         session = self.session(7013101)

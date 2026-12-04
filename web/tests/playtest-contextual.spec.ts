@@ -264,7 +264,7 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     await expect(goblin).toHaveAttribute("data-tapped", "false");
     await expect(goblin).toHaveAccessibleDescription(/Staged to attack Seat A/);
     await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-staged-combat-arrow-count", "1");
-    await arrowStartsNear(attacker, boardCard(attacker, "Raging Goblin"), "#ffd489");
+    await arrowStartsNear(attacker, boardCard(attacker, "Raging Goblin"), "#acc9ff");
     if (process.env.QUORUNE_COMBAT_ART_FIXTURES) {
       await expect.poll(() => boardCard(attacker, "Raging Goblin").locator("img").first()
         .evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
@@ -285,15 +285,17 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-attack-arrow-count", "1");
     const publicAttacker = host.getByTestId("player-B").locator(".battlefield .card-tile")
       .filter({ has: host.getByText("Raging Goblin", { exact: true }) });
-    await arrowStartsNear(host, publicAttacker, "#ffae87");
+    await arrowStartsNear(host, publicAttacker, "#acc9ff");
     await expect(ornithopter.getByText("Flying", { exact: true })).toBeVisible();
     await ornithopter.click();
     await incoming.click();
-    await block.getByRole("button", { name: "Expand choice", exact: true }).click();
+    const expandBlock = block.getByRole("button", { name: "Expand choice", exact: true });
+    if (await expandBlock.isVisible()) await expandBlock.click();
+    await expect(block.getByRole("button", { name: "Return to table", exact: true })).toBeVisible();
     await expect(group).toContainText("Ornithopter");
     await expect(host.getByTestId("target-arrow-layer")).toHaveAttribute("data-block-arrow-count", "1");
     await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-block-arrow-count", "0");
-    await arrowStartsNear(host, boardCard(host, "Ornithopter"), "#8bd9ff");
+    await arrowStartsNear(host, boardCard(host, "Ornithopter"), "#9fe6b8");
     const bank = block.getByRole("group", { name: "Eligible blockers", exact: true });
     async function revealBlocker(button: typeof memnite) {
       if (!(await button.isVisible())) {

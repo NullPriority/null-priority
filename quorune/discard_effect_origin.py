@@ -51,7 +51,10 @@ OPPONENT_SOURCE_DISCARD_EVENT = "card.discarded.opponent_effect"
 DISCARD_BATCH_EVENT = 'card.discarded.batch'
 DISCARD_BATCH_CAPABILITY = 'trigger.event.normalized_discard_batch'
 DISCARD_BATCH_VARIANT = 'controller_discards_one_or_more_cards'
+DISCARD_BATCH_COUNTER_AMOUNT = "$event.controller_discard_count"
 PUBLIC_DISCARD_DESTINATION_SCOPE = "public_discard_destination"
+DISCARD_EVENT_JOURNAL_VERSION = 1
+DISCARD_EVENT_JOURNAL_VERSION_FIELD = "discard_event_journal_version"
 
 
 def discard_effect_origin_version_fields(version):
@@ -74,6 +77,37 @@ def read_discard_effect_origin_version(data):
 def validate_discard_effect_provenance(format_value, state):
     if read_discard_effect_origin_version(format_value) != getattr(state, DISCARD_EFFECT_ORIGIN_VERSION_FIELD, None):
         raise ValueError("Discard effect provenance does not match the initial checkpoint")
+
+
+def discard_event_journal_fields(version):
+    if version is None:
+        return {}
+    if type(version) is not int or version != DISCARD_EVENT_JOURNAL_VERSION:
+        raise ValueError("Unsupported discard event journal version")
+    return {DISCARD_EVENT_JOURNAL_VERSION_FIELD: version}
+
+
+def read_discard_event_journal_version(data):
+    if DISCARD_EVENT_JOURNAL_VERSION_FIELD not in data:
+        return None
+    version = data[DISCARD_EVENT_JOURNAL_VERSION_FIELD]
+    if not discard_event_journal_fields(version):
+        raise ValueError("Discard event journal version cannot be null")
+    return version
+
+
+def discard_state_fields(state):
+    return {
+        **discard_effect_origin_version_fields(getattr(state, DISCARD_EFFECT_ORIGIN_VERSION_FIELD, None)),
+        **discard_event_journal_fields(getattr(state, DISCARD_EVENT_JOURNAL_VERSION_FIELD, None)),
+    }
+
+
+def read_discard_state_fields(data):
+    return {
+        DISCARD_EFFECT_ORIGIN_VERSION_FIELD: read_discard_effect_origin_version(data),
+        DISCARD_EVENT_JOURNAL_VERSION_FIELD: read_discard_event_journal_version(data),
+    }
 
 
 def _capture_discard_origin(state, item):

@@ -342,10 +342,11 @@ def matching_battlefield_objects(
 
 def _characteristic_effect_timing(host, effect, *, actor, source):
     from .resolution_characteristic_model import (
-        INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS, NEXT_TURN_TARGET_LAND_ANIMATION_VERSION,
+        INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
+        NEXT_TURN_TARGET_LAND_ANIMATION_VERSION,
     )
 
-    if effect.get("schema_version") in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS:
+    if effect.get("schema_version") in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS | {INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION}:
         return ContinuousEffectDuration.ZONE_OBJECT, None, None
     if effect.get("schema_version") == NEXT_TURN_TARGET_LAND_ANIMATION_VERSION:
         return ContinuousEffectDuration.UNTIL_END_OF_TURN, actor, None
@@ -377,7 +378,7 @@ def apply_fixed_resolution_characteristics(
         FixedResolutionCardTypeAdditionSpec,
         IndefiniteTargetArtifactAnimationSpec, IndefiniteTargetLandAnimationSpec,
         NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, LOYALTY_TARGET_LAND_ANIMATION_VERSION,
-        CountedTargetLandAnimationSpec,
+        CountedTargetLandAnimationSpec, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
     )
     from .target_land_type_model import FixedTargetLandTypeSpec
     from .errors import GameRuleError
@@ -411,6 +412,10 @@ def apply_fixed_resolution_characteristics(
             if artifact.phased_out or "creature" in host._effective_type_parts(artifact)[0]:
                 return []
         version = effect.get("schema_version")
+        if version == INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION:
+            target, = affected
+            if target.phased_out or not {"artifact", "creature"}.intersection(host._effective_type_parts(target)[0]):
+                return []
         if version == LOYALTY_TARGET_LAND_ANIMATION_VERSION and affected[0].phased_out:
             return []
         if (isinstance(spec, (IndefiniteTargetLandAnimationSpec, CountedTargetLandAnimationSpec, GrantedLandAnimation))
@@ -923,7 +928,9 @@ def expire_end_of_turn_continuous_effects(state: Any) -> int:
     retained = [
         effect
         for effect in journal
-        if (not effect.expires_at_cleanup(state) if isinstance(effect, (ContinuousEffect, ResolvedNextTurnAttackRestriction, ResolvedChosenAttackTurn))
+        if (not effect.expires_at_cleanup(state) if isinstance(effect, (
+            ContinuousEffect, ResolvedNextTurnAttackRestriction, ResolvedChosenAttackTurn, ResolvedCastRestriction,
+        ))
             else effect.duration is not ContinuousEffectDuration.UNTIL_END_OF_TURN)
     ]
     expired = len(journal) - len(retained)
@@ -938,11 +945,15 @@ def next_turn_expiry_players(state: Any) -> frozenset[str]:
     )
 
 
-def expire_next_turn_continuous_effects(state: Any, player: str) -> None:
+def expire_next_turn_continuous_effects(state: Any, player: str, *, departed_turn: bool = False) -> None:
     """End the effects anchored to the first eligible turn of this player."""
     journal = state.continuous_effects
     if journal:
-        retained = [effect for effect in journal if getattr(effect, "expires_on_next_turn_of", None) != player]
+        retained = [
+            effect for effect in journal
+            if getattr(effect, "expires_on_next_turn_of", None) != player
+            or not departed_turn and effect.duration is ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN
+        ]
         if len(retained) != len(journal):
             journal[:] = retained
 

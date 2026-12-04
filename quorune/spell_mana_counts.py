@@ -8,6 +8,28 @@ from typing import Any, Mapping
 
 MANA_SPENT_COUNTS_CAPABILITY = 'casting.payment.mana_unit_counts'
 MANA_TYPES = 'WUBRGC'
+TREASURE_MANA_ORIGIN_VERSION_FIELD = "treasure_mana_origin_version"
+TREASURE_MANA_SPENT_FIELD = "treasure_mana_spent"
+
+
+def treasure_mana_origin_version(value: Any) -> int | None:
+    if value is not None and (type(value) is not int or value != 1):
+        raise ValueError("Unsupported Treasure mana provenance version")
+    return value
+
+
+def is_treasure_mana_source(state, card_types, subtypes) -> bool:
+    return (
+        treasure_mana_origin_version(getattr(state, TREASURE_MANA_ORIGIN_VERSION_FIELD, None)) == 1
+        and "artifact" in card_types and "treasure" in subtypes
+    )
+
+
+def treasure_mana_spent(state, payments) -> int | None:
+    """Count only units in committed final cast allocations, including Assist."""
+    if treasure_mana_origin_version(getattr(state, TREASURE_MANA_ORIGIN_VERSION_FIELD, None)) != 1:
+        return None
+    return sum(count for payment in payments for unit, count in payment.units if unit.treasure) or None
 
 
 def spell_mana_counts_version(value: Any) -> int | None:

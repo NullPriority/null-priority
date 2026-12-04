@@ -217,14 +217,14 @@ def begin_draw_batch(
 
     if any(not isinstance(draw, QueuedDraw) for draw in draws):
         raise DrawError("Draw batch requires typed queued draws")
+    final = DrawResume.from_dict(dict(continuation or {"kind": "none"}))
+    if final.kind == "turn_draw":
+        draws = tuple(draw for draw in draws
+                      if draw.player not in host.state.players or host.state.players[draw.player].in_game)
     if not draws:
-        resume_after_draw(
-            host,
-            DrawResume.from_dict(dict(continuation or {"kind": "none"})),
-        )
+        resume_after_draw(host, final)
         return
     current, remaining = draws[0], draws[1:]
-    final = DrawResume.from_dict(dict(continuation or {"kind": "none"}))
     begin_draw_sequence(
         host,
         current.player,
@@ -467,6 +467,11 @@ def _continue_draw_sequence(
             return
 
         current, queued = resume.draws[0], resume.draws[1:]
+        final = resume.after or DrawResume.none()
+        resume = _draw_batch_resume(queued, after=final)
+        if (final.kind == "turn_draw" and current.player in host.state.players
+                and not host.state.players[current.player].in_game):
+            continue
         seat = current.player
         reason = current.reason
         private = current.private
@@ -478,10 +483,6 @@ def _continue_draw_sequence(
             current.count,
             reason=reason,
             private=private,
-        )
-        resume = _draw_batch_resume(
-            queued,
-            after=resume.after or DrawResume.none(),
         )
 
 
@@ -725,7 +726,7 @@ def decode_dredge_mill_replacement(continuation_type, value, batch, effects):
 def resume_dredge_mill_replacement(host, restored, selection, *, error_type):
     from ..replacement.immutable import thaw_value
     from ..replacement.ordering import ReplacementChoiceRequired
-    from .discard_coordination import same_draw_mill_choice
+    from .discard_coordination import same_draw_movement_choice
 
     try:
         continuation = DrawDecisionContinuation.from_dict(restored.thaw_effect())
@@ -737,7 +738,7 @@ def resume_dredge_mill_replacement(host, restored, selection, *, error_type):
             try:
                 commit_prepared_draw_result(host, prepared, mill_replacement_selections=selections)
             except ReplacementChoiceRequired as required:
-                if not same_draw_mill_choice(required, restored):
+                if not same_draw_movement_choice(required, restored):
                     raise DrawError("The Dredge Mill replacement inputs changed") from required
             else:
                 raise DrawError("The Dredge Mill no longer needs a replacement choice")

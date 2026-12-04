@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { projectedPacket } from "./support/playtest";
+import { openGameMenu } from "./support/startup";
 
 test.use({ actionTimeout: 15_000 });
 
@@ -11,19 +13,15 @@ async function owned(page: Page, url: string) {
   }, url);
 }
 
-test("pairs Codex and returns generated artwork to the saved card face", async ({ page, context }) => {
+test("uses a live Codex grant to generate artwork for the saved card face", async ({ page, context }) => {
   const canonical = "Yargle and Multani";
   const deckName = "Codex artwork fixture";
-  const pairingCode = "fixture-valid";
-  const wrongCode = "fixture-invalid";
-  const denial = "The Codex pairing code is invalid or expired.";
-  const pairingRequired = "Connect this browser to Codex artwork first.";
+  const accessDenied = "Permission required: deck.codex_artwork";
   const apiDenial = "Artwork access denied.";
-  const cookie = "quorune_fixture_codex=connected";
   const candidate = "01010101010101010101010101010101";
   const requests: string[] = [];
   let generated = false;
-  let pairingInvalidated = false;
+  let granted = true;
   let workspaceReads = 0;
   let provider: "codex" | "openai" = "codex";
 
@@ -32,10 +30,11 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
   await page.goto("/");
   await page.getByTestId("display-name").fill("Codex artwork reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON")
     .fill("Commander:\n1 " + canonical + "\nMainboard:\n99 Swamp");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
@@ -65,8 +64,6 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
   await page.route((url) => url.pathname.startsWith(base), async (route) => {
     const request = route.request();
     const suffix = new URL(request.url()).pathname.slice(base.length);
-    const headers = await request.allHeaders();
-    const paired = !pairingInvalidated && (headers.cookie?.split("; ").includes(cookie) ?? false);
     if (!suffix) {
       workspaceReads++;
       const original = await route.fetch();
@@ -74,67 +71,40 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
       return route.fulfill({ response: original, json: {
         ...body,
         generation_provider: provider,
-        generation_available: provider === "openai" || paired,
-        codex_pairing_required: provider === "codex" && !paired,
+        generation_available: provider === "openai" || granted,
         candidates: generated ? [...body.candidates, {
           id: candidate, oracle, face: 0, origin: "generation", status: "ready",
           attempt: 1, approved: false, kind: "illustration",
         }] : body.candidates,
       } });
     }
-    if (suffix === "/codex/authorize") {
-      requests.push(suffix);
-      expect(request.method()).toBe("POST");
-      expect(headers["x-csrf-token"]).toBeTruthy();
-      const body = request.postDataJSON();
-      const valid = requests.length !== 1;
-      expect(body).toEqual({ code: valid ? pairingCode : wrongCode, deck_revision: deckRevision });
-      if (!valid) return route.fulfill({ status: 403, json: { detail: denial } });
-      pairingInvalidated = false;
-      return route.fulfill({
-        headers: { "Set-Cookie": cookie + "; HttpOnly; SameSite=Strict; Path=/" },
-        json: { connected: true },
-      });
-    }
     if (suffix === "/candidates/generate" || suffix === "/candidates/" + candidate + "/retry") {
       requests.push(suffix);
       expect(request.method()).toBe("POST");
       expect(request.postDataJSON()).toEqual(suffix === "/candidates/generate" ? {
-        deck_revision: deckRevision, oracle, face: 0, subject: "A bronze lantern", display_name: null,
+        deck_revision: deckRevision, oracle, face: 0, kind: "illustration", subject: "A bronze lantern", display_name: null,
       } : { deck_revision: deckRevision });
       if (provider === "openai") return route.fulfill({ status: 403, json: { detail: apiDenial } });
-      if (!paired) return route.fulfill({ status: 403, json: { detail: pairingRequired } });
+      if (!granted) return route.fulfill({ status: 403, json: { detail: accessDenied } });
       generated = true;
       return route.fulfill({ json: { candidate, status: "ready" } });
     }
     if (suffix === "/candidates/" + candidate + "/image") {
-      expect(paired).toBe(true);
       return route.fulfill({ json: { png, card: exactFace.body.card } });
     }
     return route.continue();
   });
 
   await artwork.click();
-  const panel = workspace.getByTestId("deck-artwork");
+  const panel = page.getByTestId("deck-artwork");
   const code = panel.getByLabel("Codex pairing code");
   const generate = panel.getByRole("button", { name: "Generate with Codex", exact: true });
   const retry = panel.getByRole("button", { name: "Retry with Codex", exact: true });
-  const pair = panel.getByRole("button", { name: "Pair Codex", exact: true });
-  await expect(generate).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Import candidate", exact: true })).toBeVisible();
-  await expect(pair).toBeDisabled();
-  await expect(code).toHaveAttribute("type", "password");
-  await code.fill(wrongCode);
-  await code.press("Enter");
-  await expect(panel.getByRole("alert")).toHaveText(denial);
-  await expect(code).toHaveValue("");
-
-  await panel.getByLabel("Illustration description").fill("A bronze lantern");
-  await code.fill(pairingCode);
-  await pair.click();
   await expect(code).toHaveCount(0);
+  await panel.getByLabel("Art direction", { exact: true }).fill("A bronze lantern");
   await expect(generate).toBeDisabled();
-  await panel.getByLabel("Deck theme").fill("Moonlit lanterns");
+  await panel.getByLabel("Theme brief", { exact: true }).fill("Moonlit lanterns");
   await panel.getByRole("button", { name: "Save theme", exact: true }).click();
   await expect(generate).toBeEnabled();
   await generate.click();
@@ -144,24 +114,21 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(180);
   const ready = panel.getByText("Generated · Ready for review", { exact: true });
   await expect(ready).toBeVisible();
-  pairingInvalidated = true;
+  granted = false;
   await retry.click();
-  await expect(panel.getByRole("alert")).toHaveText(pairingRequired);
-  await expect(code).toHaveValue("");
+  await expect(panel.getByRole("alert")).toHaveText(accessDenied);
+  await expect(code).toHaveCount(0);
   await expect(ready).toBeVisible();
   await expect(retry).toHaveCount(0);
-  await code.fill(pairingCode);
-  await pair.click();
-  await expect(code).toHaveCount(0);
+  granted = true;
+  await panel.getByRole("button", { name: "Back to card row" }).click();
+  await artwork.click();
   await retry.click();
   await expect(image).toBeVisible();
   await expect(retry).toBeEnabled();
   expect(requests).toEqual([
-    "/codex/authorize", "/codex/authorize", "/candidates/generate", "/candidates/" + candidate + "/retry",
-    "/codex/authorize", "/candidates/" + candidate + "/retry",
+    "/candidates/generate", "/candidates/" + candidate + "/retry", "/candidates/" + candidate + "/retry",
   ]);
-  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
-  expect(stored.includes(pairingCode) || stored.includes(wrongCode)).toBe(false);
   expect(context.pages()).toHaveLength(1);
 
   provider = "openai";
@@ -173,7 +140,7 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
   const readsBeforeApiRetry = workspaceReads;
   await apiRetry.click();
   await expect(panel.getByRole("alert")).toHaveText(apiDenial);
-  await expect(panel.getByLabel("Deck theme")).toHaveCount(0);
+  await expect(panel.getByLabel("Theme brief", { exact: true })).toHaveCount(0);
   expect(workspaceReads).toBe(readsBeforeApiRetry);
 });
 
@@ -193,10 +160,11 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   await page.goto("/");
   await page.getByTestId("display-name").fill("Saved artwork reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON")
     .fill("Commander:\n1 " + entry + "\nMainboard:\n99 " + otherCard);
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
@@ -208,7 +176,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   const commanderRow = rows.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Artwork for " + canonical, exact: true }) });
   const mountainRow = rows.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Artwork for " + otherCard, exact: true }) });
   await expect(commanderArtwork).toHaveCount(0);
-  await expect(workspace.getByText("Save this deck version to manage artwork for its cards.")).toBeVisible();
+  await expect(workspace.getByRole("link", { name: "Alternate artwork", exact: true })).toHaveCount(0);
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(commanderArtwork).toBeVisible();
   const listed = (await owned(page, "/api/v1/me/decks")).body.decks.find((row: { name: string }) => row.name === deckName);
@@ -222,8 +190,8 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
 
   await commanderArtwork.focus();
   await commanderArtwork.press("Enter");
-  const panel = workspace.getByTestId("deck-artwork");
-  await expect(panel.locator("summary")).toBeFocused();
+  const panel = page.getByTestId("deck-artwork");
+  await expect(panel.getByRole("heading", { name: "Alternate artwork" })).toBeFocused();
   await expect(panel.getByRole("heading", { name: canonical, exact: true })).toBeVisible();
   await expect(panel.getByLabel("Card", { exact: true })).toHaveCount(0);
   await panel.getByLabel("Alternate display name (optional)").fill(alternate);
@@ -258,18 +226,21 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await panel.getByLabel("The alternate title and canonical name are correct.").check();
   }
   await panel.getByRole("button", { name: "Approve for face", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Undo approval", exact: true })).toBeEnabled();
+  await panel.getByRole("button", { name: "Back to card row" }).click();
   await expect(commanderRow.getByText("Approved artwork available")).toBeVisible();
   await expect(mountainRow.getByText("Approved artwork available")).toHaveCount(0);
+  await commanderArtwork.click();
   await panel.getByRole("checkbox", { name: realPortrait ? "Include " + alternate + " · complete card" : "Include " + alternate, exact: true }).check();
   await panel.getByLabel("Artwork revision name").fill(artRevisionName);
   await panel.getByRole("button", { name: "Save artwork revision", exact: true }).click();
   await panel.getByRole("button", { name: "Use this artwork revision", exact: true }).click();
-  await expect(commanderRow.getByText("Selected artwork · " + artRevisionName)).toBeVisible();
   const active = (await owned(page, savedRoute + "/artwork")).body.selected_revision;
   expect(active).toMatch(/^[0-9a-f]{32}$/);
   await panel.getByRole("button", { name: "Back to card row" }).click();
   await expect(commanderArtwork).toBeFocused();
-  await expect(panel).not.toHaveAttribute("open", "");
+  await expect(panel).toHaveCount(0);
+  await expect(commanderRow.getByText("Selected artwork · " + artRevisionName)).toBeVisible();
 
   await mountainArtwork.click();
   await expect(panel.getByRole("heading", { name: otherCard, exact: true })).toBeVisible();
@@ -280,11 +251,12 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   const selected = panel.getByRole("region", { name: "Selected artwork", exact: true });
   await expect(selected.getByRole("heading", { name: alternate, exact: true })).toBeVisible();
   await expect(selected.getByTestId("artwork-card-face")).toBeVisible();
-  await expect(commanderRow.getByText(canonical, { exact: true })).toBeVisible();
+  await expect(workspace).toHaveCount(0);
   expect((await owned(page, savedRoute)).body.deck).toEqual(original.body.deck);
   if (realPortrait) {
-    await commanderRow.screenshot({ path: info.outputPath("saved-row-desktop.png") });
     await selected.screenshot({ path: info.outputPath("selected-alt-desktop.png") });
+    await panel.getByRole("button", { name: "Back to card row" }).click();
+    await commanderRow.screenshot({ path: info.outputPath("saved-row-desktop.png") });
     await page.setViewportSize({ width: 390, height: 780 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const phoneRow = await commanderRow.evaluate((row) => {
@@ -298,6 +270,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     });
     expect(phoneRow).toEqual({ readable: true, actionBelow: true });
     await commanderRow.screenshot({ path: info.outputPath("saved-row-phone.png") });
+    await commanderArtwork.click();
     await selected.screenshot({ path: info.outputPath("selected-alt-phone.png") });
     await page.setViewportSize(desktop);
   }
@@ -311,8 +284,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     }, tab);
     await stale.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
     await stale.route("**/api/v1/cards/*/image?*", (route) => route.abort());
-    await stale.goto("/");
-    await stale.getByRole("button", { name: "Edit " + deckName, exact: true }).click();
+    await stale.goto("/#/decks/owned/" + listed.id);
     const staleArtwork = stale.getByRole("button", { name: "Artwork for " + canonical, exact: true });
     await expect(staleArtwork).toBeVisible();
 
@@ -329,6 +301,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     try {
       await commanderArtwork.click();
       await expect.poll(() => awaitingPreview).toBe(true);
+      await page.goBack();
       await page.getByRole("button", { name: "Add one " + otherCard, exact: true }).click();
       await expect(panel).toHaveCount(0);
     } finally {
@@ -337,7 +310,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     }
     await expect(panel).toHaveCount(0);
     await expect(commanderArtwork).toHaveCount(0);
-    await expect(workspace.getByText("Save this deck version to manage artwork for its cards.")).toBeVisible();
+    await expect(workspace.getByRole("link", { name: "Alternate artwork" })).toBeVisible();
     const carry = workspace.getByRole("checkbox", { name: /Carry selected artwork when saving this draft/ });
     await expect(carry).toBeVisible();
     await expect(carry).not.toBeChecked();
@@ -374,8 +347,8 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     expect(media.body.card).toMatchObject({ name: canonical, display_name: alternate, index: 0 });
     expect(media.body.png.length).toBeGreaterThan(50);
 
-    await workspace.getByRole("button", { name: "Back to deck library", exact: true }).click();
-    await page.getByRole("button", { name: "Edit " + deckName, exact: true }).click();
+    await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
+    await page.getByRole("complementary", { name: "Your decks" }).getByRole("link", { name: new RegExp(deckName) }).click();
     await commanderArtwork.click();
     await expect(selected.getByRole("heading", { name: alternate, exact: true })).toBeVisible();
     if (realPortrait) await selected.screenshot({ path: info.outputPath("carried-artwork-reopened.png") });
@@ -391,6 +364,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await expect(staleArtwork).toHaveCount(0);
     expect(oldImageReads).toEqual([]);
 
+    await panel.getByRole("button", { name: "Back to card row" }).click();
     await workspace.getByLabel("Tags", { exact: true }).fill("Carry test tag");
     await expect(carry).toBeVisible();
     await expect(carry).not.toBeChecked();
@@ -407,4 +381,493 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   } finally {
     await stale.close();
   }
+});
+
+test("@browser-lifecycle cancels remaining deck artwork and resumes with the approved sample", async ({ page }) => {
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Themed artwork owner");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const workspace = page.getByRole("region", { name: "Deck workspace" });
+  const deckName = "The observatory draft";
+  const name = "Krenko, Tin Street Kingpin";
+  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
+  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill(
+    "Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n98 Mountain\n1 Valakut Awakening // Valakut Stoneforge",
+  );
+  await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(workspace.getByRole("link", { name: "Alternate artwork" })).toBeVisible();
+
+  const saved = (await owned(page, "/api/v1/me/decks")).body.decks.find((row: { name: string }) => row.name === deckName);
+  const path = "/api/v1/me/decks/" + saved.id + "/artwork";
+  const artworkWorkspace = (await owned(page, path)).body;
+  const oracle = artworkWorkspace.cards.find((row: { name: string }) => row.name === name).oracle;
+  const sampleFace = (await owned(page, path + "/faces/" + oracle + "/0")).body.card;
+  const sample = "1".repeat(32);
+  const batchId = "2".repeat(32);
+  const appliedRevision = "3".repeat(32);
+  const theme = "Brass observatories";
+
+  const initial = {
+    id: batchId, theme, provider: "openai", total: 3,
+    active: false, stopping: false, started: false, cancelled: false, interrupted: false,
+    revision: null as string | null, retryable: true, failed_faces: [],
+    counts: { ready: 1, skipped: 0, waiting: 2, running: 0, failed: 0 },
+    commander: { name, oracle, face: 0, status: "ready", candidate: sample, approved: false, retryable: false },
+  };
+  let batch: typeof initial | null = null;
+  let requestLimit = 2;
+  let requestsUsed = 0;
+  const commands: string[] = [];
+  const batchWorkspace = () => ({ batch, can_plan: true, estimate: {
+    sample_requests: batch ? 0 : 1,
+    bulk_requests: batch ? batch.counts.waiting : 2,
+    reused_faces: 0, exhausted_faces: 0, request_limit: requestLimit,
+    requests_used: requestsUsed, requests_remaining: requestLimit - requestsUsed,
+  } });
+
+  await page.route("**" + path, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: {
+      ...await response.json(), generation_available: true, generation_provider: "openai",
+    } });
+  });
+  await page.route("**" + path + "/batch", (route) => route.fulfill({ json: batchWorkspace() }));
+  await page.route("**" + path + "/candidates/" + sample + "/image", (route) => route.fulfill({ json: {
+    png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgCP0PAAGtAVWRWINUAAAAAElFTkSuQmCC",
+    card: sampleFace,
+  } }));
+  await page.route("**" + path + "/candidates/" + sample + "/review", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ deck_revision: artworkWorkspace.deck_revision, approved: true });
+    expect(batch?.commander.candidate).toBe(sample);
+    batch = { ...initial, commander: { ...initial.commander, approved: true } };
+    commands.push("approve");
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**" + path + "/batch/*", (route) => {
+    const action = new URL(route.request().url()).pathname.split("/").at(-1);
+    const payload = route.request().postDataJSON();
+    expect(payload.deck_revision).toBe(artworkWorkspace.deck_revision);
+    if (action === "sample") {
+      batch = initial;
+      requestsUsed = 1;
+    } else {
+      if (!batch) throw new Error("The commander sample is required");
+      expect(payload.batch).toBe(batch.id);
+      if (action === "run") {
+        expect(batch.commander.approved).toBe(true);
+        expect(batch.commander.candidate).toBe(sample);
+        requestsUsed += batch.cancelled ? 1 : 2;
+        batch = batch.cancelled
+          ? { ...batch, active: false, cancelled: false, retryable: false,
+              counts: { ...batch.counts, ready: 3, waiting: 0, running: 0 } }
+          : { ...batch, active: true, started: true, counts: { ...batch.counts, ready: 2, waiting: 0, running: 1 } };
+      } else if (action === "cancel") {
+        expect(batch.active).toBe(true);
+        batch = { ...batch, cancelled: true };
+      } else if (action === "apply") {
+        batch = { ...batch, revision: appliedRevision };
+      } else {
+        throw new Error("Unexpected batch action " + action);
+      }
+    }
+    commands.push(action!);
+    return route.fulfill({ json: batchWorkspace() });
+  });
+
+  const artwork = page.getByTestId("deck-artwork");
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
+  await artwork.getByLabel("Theme brief", { exact: true }).fill(theme);
+  await artwork.getByRole("button", { name: "Save theme", exact: true }).click();
+  const themed = artwork.getByRole("region", { name: "Themed deck artwork", exact: true });
+  const estimate = themed.getByRole("group", { name: "Provider request estimate", exact: true });
+  await expect(estimate).toContainText("1 for the commander sample · 2 for remaining faces");
+  await themed.getByRole("button", { name: "Generate commander sample with API credits", exact: true }).click();
+  await themed.getByRole("button", { name: "Preview commander sample", exact: true }).click();
+  await themed.getByRole("button", { name: "Approve commander sample", exact: true }).click();
+  const generateBulk = themed.getByRole("button", { name: "Generate remaining artwork with API credits", exact: true });
+  await expect(estimate).toContainText("1 of 2 request slots used or reserved · 1 left");
+  await expect(estimate).toContainText("The remaining requests exceed this batch’s allowance.");
+  await expect(generateBulk).toBeDisabled();
+  expect(commands).toEqual(["sample", "approve"]);
+  requestLimit = 4;
+  await page.goBack();
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
+  await generateBulk.click();
+  await themed.getByRole("button", { name: "Cancel remaining artwork", exact: true }).click();
+  await expect(themed.getByRole("status")).toHaveText("2 of 3 faces ready or kept · Cancelling");
+  await expect(themed.getByRole("button", { name: "Cancel remaining artwork", exact: true })).toBeDisabled();
+  if (!batch) throw new Error("Expected an active batch");
+  const settling: typeof initial = batch;
+  batch = { ...settling, active: false, counts: { ...settling.counts, waiting: 1, running: 0 } };
+  await expect(themed.getByRole("status")).toHaveText("2 of 3 faces ready or kept · Cancelled");
+
+  await page.reload();
+  await expect(themed.getByRole("status")).toHaveText("2 of 3 faces ready or kept · Cancelled");
+  await themed.getByRole("button", { name: "Resume deck generation with API credits", exact: true }).click();
+  await expect(themed.getByRole("status")).toHaveText("3 of 3 faces ready or kept");
+  await expect(estimate).toContainText("4 of 4 request slots used or reserved · 0 left");
+  await themed.getByRole("button", { name: "Apply themed artwork", exact: true }).click();
+  await expect(themed.getByRole("status")).toHaveText("3 of 3 faces ready or kept · Applied");
+  expect(commands).toEqual(["sample", "approve", "run", "cancel", "run", "apply"]);
+});
+
+test("@browser-lifecycle uses the theme example and revises the commander sample from its preview", async ({ page }) => {
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Named sample playtester");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+  const name = "Zimone and Dina";
+  const deckName = "Woodland sample revision";
+  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
+  await workspace.getByLabel("List in Public decks", { exact: true }).uncheck();
+  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill(`Commander:\n1 ${name}\nMainboard:\n99 Forest`);
+  await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  const panel = page.getByTestId("deck-artwork");
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
+  const themeSection = panel.getByRole("region", { name: "Deck artwork theme", exact: true });
+  const themeInput = themeSection.getByRole("textbox", { name: "Theme brief", exact: true });
+  await themeSection.getByText("Theme template and example", { exact: true }).click();
+  await expect(themeSection.getByRole("textbox", { name: "ChatGPT prompt", exact: true })).toHaveValue(/200 words or fewer/);
+  await themeSection.getByText("Zimone and Dina example", { exact: true }).click();
+  await themeSection.getByRole("button", { name: "Use Zimone and Dina example", exact: true }).click();
+  const suggested = "Princess Bubblegum and Marceline";
+  const reference = "Adventure Time";
+  await expect(themeInput).toHaveValue(new RegExp(`Cast ${suggested} as ${name}`));
+  await expect(themeSection.getByLabel("Reference / franchise", { exact: false })).toHaveValue(reference);
+  const initialTheme = await themeInput.inputValue();
+  expect(initialTheme.length).toBeGreaterThan(400);
+
+  const saved = (await owned(page, "/api/v1/me/decks")).body.decks.find((row: { name: string }) => row.name === deckName);
+  const path = "/api/v1/me/decks/" + saved.id + "/artwork";
+  const art = (await owned(page, path)).body;
+  expect(art.theme).toBe("");
+  expect(art.reference).toBe("");
+  const oracle = art.cards.find((row: { name: string }) => row.name === name).oracle;
+  const canonical = (await owned(page, path + "/faces/" + oracle + "/0")).body.card;
+  const originalSample = "1".repeat(32), retitledSample = "2".repeat(32), regeneratedSample = "3".repeat(32);
+  const digest = "4".repeat(64), regeneratedDigest = "5".repeat(64);
+  const editedSample = "6".repeat(32), editedDigest = "7".repeat(64);
+  const feedback = "Give the flask a warmer glow.";
+  let editPending = false, editedApproved = false;
+  const revisedTheme = "Keep both subjects close in a teal moonlit woodland. Use silver bevels and candy-glass corners.\n"
+    + "Frame template: enamel #18111F #D8D9EB #E868AB #F0E2F6\nRules treatment: glass";
+  const override = "Bubblegum and Marceline, Forest Inventors";
+  const render = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgCP0PAAGtAVWRWINUAAAAAElFTkSuQmCC";
+  const revisedRender = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 20;
+    canvas.height = 28;
+    const draw = canvas.getContext("2d")!;
+    draw.fillStyle = "#cf497c";
+    draw.fillRect(0, 0, 20, 28);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  let batch = {
+    id: "a".repeat(32), theme: initialTheme, reference, provider: "openai", total: 2,
+    active: false, stopping: false, started: false, cancelled: false, interrupted: false,
+    revision: null, retryable: true, failed_faces: [], counts: { ready: 1, skipped: 0, waiting: 1, running: 0, failed: 0 },
+    commander: { oracle, name, face: 0, candidate: originalSample, approved: false, status: "ready", retryable: true,
+      title_configured: false, suggested_display_name: suggested },
+  };
+  let calls = 0;
+  const batchWorkspace = () => ({ batch: { ...batch, reviewable_faces: [
+    { oracle, name, face: 0, candidate: batch.commander.candidate },
+  ] }, can_plan: true, estimate: {
+    sample_requests: 0, bulk_requests: 1, reused_faces: 0, exhausted_faces: 0,
+    request_limit: 5, requests_used: 1, requests_remaining: 4,
+  } });
+  await page.route("**" + path, async (route) => {
+    const response = await route.fetch();
+    const original = await response.json();
+    await route.fulfill({ response, json: { ...original, theme: batch.theme, reference,
+      generation_available: true, editing_available: true, generation_provider: "openai",
+      candidates: editPending ? [...original.candidates, { id: editedSample, oracle, face: 0, origin: "feedback",
+        status: "ready", attempt: 1, approved: editedApproved, kind: "illustration", display_name: override }]
+        : original.candidates,
+    } });
+  });
+  await page.route("**" + path + "/batch", (route) => route.fulfill({ json: batchWorkspace() }));
+  await page.route("**" + path + "/candidates/*/image", (route) => {
+    const id = new URL(route.request().url()).pathname.split("/").at(-2);
+    const alternate = id === originalSample ? undefined : override;
+    const pixels = id === editedSample ? revisedRender : render;
+    const sha = id === editedSample ? editedDigest : id === regeneratedSample ? regeneratedDigest : digest;
+    return route.fulfill({ json: { png: pixels, card: { ...canonical, display_name: alternate }, image_sha256: sha } });
+  });
+  await page.route("**" + path + "/batch/sample/title", (route) => {
+    expect(route.request().method()).toBe("PUT");
+    expect(route.request().postDataJSON()).toMatchObject({ batch: batch.id, sample: originalSample, display_name: override });
+    batch = { ...batch, commander: { ...batch.commander, candidate: retitledSample, title_configured: true } };
+    return route.fulfill({ json: batchWorkspace() });
+  });
+  await page.route("**" + path + "/batch/sample", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ previous_sample: retitledSample, theme: revisedTheme,
+      reference, display_name: override });
+    calls++;
+    batch = { ...batch, theme: revisedTheme, commander: { ...batch.commander, candidate: regeneratedSample } };
+    return route.fulfill({ status: 202, json: batchWorkspace() });
+  });
+  await page.route("**" + path + "/candidates/" + regeneratedSample + "/review", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ approved: true, display_name: override,
+      image_sha256: regeneratedDigest, legibility_confirmed: true });
+    batch = { ...batch, commander: { ...batch.commander, approved: true } };
+    return route.fulfill({ json: { ok: true } });
+  });
+
+  await page.route("**" + path + "/candidates/feedback", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ deck_revision: art.deck_revision, oracle, face: 0,
+      candidate: regeneratedSample, revision: null, image_sha256: regeneratedDigest, feedback });
+    editPending = true;
+    return route.fulfill({ status: 202, json: { candidate: editedSample, status: "pending" } });
+  });
+  await page.route("**" + path + "/candidates/" + editedSample + "/status", (route) => {
+    expect(editPending).toBe(true);
+    return route.fulfill({ json: { status: "ready" } });
+  });
+  await page.route("**" + path + "/candidates/" + editedSample + "/review", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ approved: true, display_name: override,
+      image_sha256: editedDigest, legibility_confirmed: true });
+    editedApproved = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**" + path + "/batch/edited-face", (route) => {
+    expect(route.request().method()).toBe("PUT");
+    expect(route.request().postDataJSON()).toEqual({ deck_revision: art.deck_revision, batch: batch.id, oracle, face: 0,
+      source: regeneratedSample, candidate: editedSample });
+    expect(editedApproved).toBe(true);
+    batch = { ...batch, commander: { ...batch.commander, candidate: editedSample, approved: true } };
+    return route.fulfill({ json: batchWorkspace() });
+  });
+
+  const saveTheme = themeSection.getByRole("button", { name: "Save theme", exact: true });
+  await themeInput.fill("word ".repeat(201));
+  await expect(saveTheme).toBeDisabled();
+  await themeInput.fill(initialTheme);
+  await saveTheme.click();
+  const themed = panel.getByRole("region", { name: "Themed deck artwork", exact: true });
+  await themed.getByRole("button", { name: "Preview commander sample", exact: true }).click();
+  const face = themed.getByTestId("artwork-card-face");
+  const editor = themed.getByRole("group", { name: "Edit commander sample", exact: true });
+  await expect(face.locator(".artwork-card-nameplate strong")).toHaveText(suggested);
+  await expect(face.getByTestId("artwork-card-original")).toHaveText(name);
+  const oldOracleText = await face.getByTestId("artwork-card-rules").textContent();
+  const draftTitle = editor.getByLabel("Alternate commander title", { exact: true });
+  await draftTitle.fill(override);
+  await expect(face.locator(".artwork-card-nameplate strong")).toHaveText(override);
+  await editor.getByRole("button", { name: "Update preview title", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(calls).toBe(0);
+  await themed.getByRole("button", { name: "Edit commander sample", exact: true }).click();
+  await editor.getByRole("textbox", { name: "Revised theme brief", exact: true }).fill(revisedTheme);
+  await editor.getByRole("button", { name: "Save theme and regenerate sample with API credits", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(face.locator(".artwork-card-nameplate strong")).toHaveText(override);
+  await expect(face.getByTestId("artwork-card-original")).toHaveText(name);
+  await expect(face.getByTestId("artwork-card-rules")).toHaveText(oldOracleText!);
+  await expect(face).toHaveAttribute("data-frame-template", "enamel");
+  await expect(face).toHaveCSS("--frame-metal", "#D8D9EB");
+  await expect(face).toHaveCSS("--frame-inlay", "#E868AB");
+  await expect(face).toHaveAttribute("data-rules-treatment", "glass");
+  const illustration = face.getByRole("img", { name: "Alternate artwork for " + name, exact: true });
+  const imageSource = await illustration.getAttribute("src");
+  const rules = face.getByTestId("artwork-card-rules");
+  await expect(face.locator("img")).toHaveCount(1);
+  const imageCoversRules = async () => {
+    const artBounds = await illustration.boundingBox();
+    const rulesBounds = await rules.boundingBox();
+    return Boolean(artBounds && rulesBounds && artBounds.y < rulesBounds.y
+      && artBounds.y + artBounds.height >= rulesBounds.y + rulesBounds.height - 1);
+  };
+  await expect.poll(imageCoversRules).toBe(true);
+  const treatment = themed.getByRole("combobox", { name: "Preview rules treatment", exact: true });
+  await treatment.selectOption("over-art");
+  await expect(face).toHaveAttribute("data-rules-treatment", "over-art");
+  await expect(illustration).toHaveAttribute("src", imageSource!);
+  await expect(face.locator("img")).toHaveCount(1);
+  await expect.poll(imageCoversRules).toBe(true);
+  const cost = face.locator(".artwork-card-nameplate .mana-cost");
+  await expect(cost.locator(".ms")).toHaveCount(3);
+  await expect(cost.getByRole("img", { name: "black mana", exact: true })).toHaveClass(/\bms-b\b/);
+  await expect(cost.getByRole("img", { name: "green mana", exact: true })).toHaveClass(/\bms-g\b/);
+  await expect(cost.getByRole("img", { name: "blue mana", exact: true })).toHaveClass(/\bms-u\b/);
+  expect(await cost.locator(".ms").evaluateAll((icons) => icons.map((icon) => icon.getAttribute("aria-label"))))
+    .toEqual(["black mana", "green mana", "blue mana"]);
+  await expect(face.getByTestId("artwork-card-rules").getByRole("img", { name: "tap", exact: true })).toHaveClass(/\bms-tap\b/);
+  await treatment.selectOption("paper");
+  await expect(face).toHaveAttribute("data-rules-treatment", "paper");
+  await expect(illustration).toHaveAttribute("src", imageSource!);
+  await expect.poll(imageCoversRules).toBe(false);
+  await treatment.selectOption("glass");
+  await test.info().attach("named-commander-preview", { body: await face.screenshot(), contentType: "image/png" });
+  const approve = themed.getByRole("button", { name: "Approve commander sample", exact: true });
+  await expect(approve).toBeDisabled();
+  await themed.getByLabel("The alternate title and canonical name are correct.", { exact: true }).check();
+  await approve.click();
+  await expect(approve).toHaveCount(0);
+  expect(calls).toBe(1);
+
+  const review = themed.getByRole("combobox", { name: "Review generated artwork", exact: true });
+  await expect(review).toHaveValue(regeneratedSample);
+  await themed.getByLabel("Feedback for this image", { exact: true }).fill(feedback);
+  await themed.getByRole("button", { name: "Edit this illustration with API credits", exact: true }).click();
+  await expect(illustration).toHaveAttribute("src", "data:image/png;base64," + revisedRender);
+  await expect(face.getByTestId("artwork-card-rules")).toHaveText(oldOracleText!);
+  await themed.getByText("Earlier illustration", { exact: true }).click();
+  await expect(themed.getByRole("img", { name: "Earlier illustration for " + name, exact: true })).toHaveAttribute("src", imageSource!);
+  const approveEdit = themed.getByRole("button", { name: "Approve edited illustration", exact: true });
+  await expect(approveEdit).toBeDisabled();
+  await themed.getByLabel("The alternate title and canonical name are correct.", { exact: true }).check();
+  await approveEdit.click();
+  const useEdit = themed.getByRole("button", { name: "Use edit in themed artwork", exact: true });
+  await useEdit.click();
+  await expect(review).toHaveValue(editedSample);
+  await expect(useEdit).toHaveCount(0);
+  expect(calls).toBe(1);
+});
+
+test("@browser-lifecycle the approved frame, crop and title carry into a real match card viewer", async ({ page, browser, baseURL }) => {
+  test.setTimeout(150_000);
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Framed match owner");
+  await page.getByTestId("create-guest").click();
+  await expect(page.getByRole("heading", { name: "Find your table", exact: true })).toBeVisible();
+  const commander = "Adeline, Resplendent Cathar";
+  const deckName = "Frame viewer deck";
+  const revisionName = "Copper evening";
+  const artwork = await page.evaluate(async ({ commander, deckName, revisionName }) => {
+    const module = "/src/api.ts";
+    const { api, request } = await import(module);
+    await api.saveDeckDraft({
+      name: deckName, public: true,
+      entries: [{ name: commander, quantity: 1, board: "commander" },
+        { name: "Plains", quantity: 99, board: "mainboard" }],
+    });
+    const { decks } = await api.savedDecks();
+    const deck = decks.find((row: { name: string }) => row.name === deckName);
+    const path = "/api/v1/me/decks/" + encodeURIComponent(deck.id) + "/artwork";
+    const ready = await request(path);
+    const oracle = ready.cards.find((card: { name: string }) => card.name === commander).oracle;
+    const canvas = document.createElement("canvas");
+    canvas.width = 360;
+    canvas.height = 504;
+    const brush = canvas.getContext("2d")!;
+    const gradient = brush.createLinearGradient(0, 0, 360, 504);
+    gradient.addColorStop(0, "#168679");
+    gradient.addColorStop(1, "#792844");
+    brush.fillStyle = gradient;
+    brush.fillRect(0, 0, 360, 504);
+    const png = canvas.toDataURL("image/png").split(",")[1];
+    const write = (suffix: string, method: string, data: object) =>
+      request(path + suffix, { method, body: JSON.stringify({ deck_revision: ready.deck_revision, ...data }) });
+    const theme = "Frame template: enamel #18111F #D8D9EB #E868AB #F0E2F6";
+    await write("/theme", "PUT", { theme: theme + "\nRules treatment: over-art" });
+    const { candidate } = await write("/candidates/import", "POST", { oracle, face: 0, png });
+    await write("/candidates/" + candidate + "/review", "PUT", { approved: true });
+    const { revision } = await write("/revisions", "POST", { name: revisionName, candidates: [candidate] });
+    await write("/theme", "PUT", { theme: theme + "\nRules treatment: glass" });
+    await write("/selection", "PUT", { revision });
+    const stored = await request(path + "/revisions/" + revision + "/faces/" + oracle + "/0/image");
+    return { deckId: deck.id, revision, png: stored.png, oracle, path, digest: ready.deck_revision };
+  }, { commander, deckName, revisionName });
+
+  await page.goto("/#/decks/owned/" + artwork.deckId);
+  await page.reload();
+  await page.getByRole("button", { name: "Artwork for " + commander, exact: true }).click();
+  const panel = page.getByTestId("deck-artwork");
+  const revision = panel.getByRole("region", { name: "Selected artwork", exact: true });
+  await revision.getByRole("button", { name: "Edit crop and title" }).click();
+  const controls = revision.getByRole("form", { name: "Crop and title" });
+  const alternateTitle = "Lantern Brigade Captain";
+  await controls.getByLabel("Alternate title").fill(alternateTitle);
+  await controls.getByRole("slider", { name: "Horizontal position" }).fill("75");
+  await controls.getByRole("slider", { name: "Zoom" }).fill("150");
+  await expect(revision.getByTestId("artwork-card-face")).toContainText(alternateTitle);
+  await expect(revision.locator(".artwork-card-scene-image")).toHaveCSS("scale", "1.5");
+  await controls.getByRole("button", { name: "Save adjustment" }).click();
+  await revision.getByLabel("The crop and card names are correct.").check();
+  await revision.getByRole("button", { name: "Approve edited illustration" }).click();
+  await revision.getByRole("button", { name: "Use edit in selected artwork" }).click();
+  await expect.poll(async () =>
+    (await owned(page, artwork.path)).body.selected_revision
+  ).not.toBe(artwork.revision);
+  const updatedId = (await owned(page, artwork.path)).body.selected_revision;
+  const oldImage = (await owned(page, artwork.path + "/revisions/" + artwork.revision
+    + "/faces/" + artwork.oracle + "/0/image")).body;
+  const newImage = (await owned(page, artwork.path + "/revisions/" + updatedId
+    + "/faces/" + artwork.oracle + "/0/image")).body;
+  expect(oldImage.crop).toBeUndefined();
+  expect(oldImage.card.display_name).toBeUndefined();
+  expect(newImage.crop).toEqual({ x: 75, y: 50, zoom: 150 });
+  expect(newImage.png).toBe(artwork.png);
+  expect(newImage.card.display_name).toBe(alternateTitle);
+  await page.evaluate(async ({ path, updatedId, digest }) => {
+    const module = "/src/api.ts";
+    const { request } = await import(module);
+    await request(path + "/publication", {
+      method: "PUT", body: JSON.stringify({ deck_revision: digest, revision: updatedId }),
+    });
+  }, { path: artwork.path, updatedId, digest: artwork.digest });
+  const audience = await browser.newContext({ baseURL });
+  try {
+    const visitor = await audience.newPage();
+    await visitor.goto("/");
+    await visitor.getByTestId("display-name").fill("Artwork gallery viewer");
+    await visitor.getByTestId("create-guest").click();
+    await visitor.getByRole("link", { name: "Decks", exact: true }).click();
+    const discover = visitor.getByRole("search", { name: "Discover decks" });
+    await discover.getByRole("searchbox").fill(deckName);
+    await visitor.locator(`a[href="#/decks/${artwork.deckId}"]`).click();
+    await visitor.getByText("Shared artwork (1)", { exact: true }).click();
+    const shared = visitor.getByTestId("artwork-card-face");
+    await expect(shared).toContainText(alternateTitle);
+    await expect(shared.getByTestId("artwork-card-original")).toHaveText(commander);
+    await expect(shared.locator(".artwork-card-scene-image")).toHaveCSS("scale", "1.5");
+  } finally {
+    await audience.close();
+  }
+  await page.getByRole("link", { name: "Practice", exact: true }).click();
+  const practice = page.getByRole("region", { name: "Solo practice" });
+  await practice.getByLabel("Saved deck").selectOption({ label: deckName });
+  await practice.getByRole("button", { name: "Save setup and start" }).click();
+  await expect(page.getByTestId("action-keep")).toBeVisible({ timeout: 60_000 });
+  await openGameMenu(page);
+  await page.getByText("Match artwork", { exact: true }).click();
+  await page.getByLabel("Match artwork revision", { exact: true }).selectOption(updatedId);
+  await page.getByRole("button", { name: "Apply artwork to this match", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Apply artwork to this match", exact: true })).toBeDisabled();
+  await page.getByTestId("open-game-menu").click();
+  const packet = await projectedPacket(page);
+  const commandCard = packet.state.players.A.cmd[0];
+  expect(commandCard.n).toBe(commander);
+  expect(commandCard.cid).toBe(artwork.oracle.slice(0, 8));
+  await page.locator(`.game-shell [data-card-ref="${commandCard.id}"]`).first().hover();
+  const viewer = page.getByTestId("card-inspector").getByTestId("artwork-card-face");
+  await expect(viewer).toHaveAttribute("data-rules-treatment", "over-art");
+  await expect(viewer).toContainText(alternateTitle);
+  await expect(viewer.getByTestId("artwork-card-original")).toHaveText(commander);
+  await expect(viewer.locator(".artwork-card-scene-image")).toHaveCSS("scale", "1.5");
+  await expect(viewer.locator(".artwork-card-scene-image")).toHaveCSS("object-position", "75% 50%");
+  await expect(viewer.locator(".artwork-card-scene-image")).toHaveAttribute("src", "data:image/png;base64," + artwork.png);
+  const bounds = await viewer.locator(".artwork-card-scene-image").boundingBox();
+  const rules = await viewer.getByTestId("artwork-card-rules").boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(rules).not.toBeNull();
+  expect(bounds!.y).toBeLessThan(rules!.y);
+  expect(bounds!.y + bounds!.height).toBeGreaterThanOrEqual(rules!.y + rules!.height - 1);
 });

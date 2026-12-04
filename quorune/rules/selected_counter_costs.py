@@ -123,7 +123,10 @@ def counter_cost_candidates_with_mana(host, actor, source, ability, choice):
     refs = selected_counter_cost_candidates(host, actor, choice)
     if not refs:
         return ()
-    spend_context = ability_mana_spend_context(str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone)
+    spend_context = ability_mana_spend_context(
+        str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
+        activation_id=ability.ability_id, payer=actor,
+    )
     excluded = {source.object_id} if ability.tap_source else set()
     sacrificing_sources = sacrificing_mana_source_ids(
         host, actor, refs, spend_context=spend_context, exclude_sources=excluded,

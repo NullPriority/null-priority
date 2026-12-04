@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, evidence, projectedState, startPlaytestPod } from "./support/playtest";
+import { boardCard, castOffer, clickMove, driveTo, evidence, projectedPacket, projectedState, startPlaytestPod } from "./support/playtest";
 
 for (const payLife of [true, false]) {
   test(`@browser-rules Arid Mesa previews eligible lands and ${payLife ? "pays for untapped" : "accepts tapped"} entry`, async ({ browser }, info) => {
@@ -41,12 +41,16 @@ for (const payLife of [true, false]) {
         await filter.fill("steam");
         await expect(plains).toHaveCount(0);
         await steamVents.click();
-        await selection.getByRole("button", { name: "Expand choice", exact: true }).click();
-        const expanded = host.getByRole("dialog");
+        const expanded = host.getByTestId("adaptive-decision").getByRole("dialog");
+        if (!(await expanded.isVisible())) {
+          await selection.getByRole("button", { name: "Expand choice", exact: true }).click();
+        }
         await expect(expanded).toBeVisible();
         await expect(expanded.getByRole("button", { name: "Steam Vents", exact: true })).toHaveAttribute("aria-pressed", "true");
         await expanded.getByRole("button", { name: "Return to table", exact: true }).click();
         await expect(steamVents).toHaveAttribute("aria-pressed", "true");
+        await expect(filter).toHaveValue("steam");
+        await filter.fill("");
       }
       await plains.click();
       await expect(selection.getByRole("button", { name: /pay 2 life/i })).toHaveCount(0);
@@ -240,4 +244,82 @@ test("@browser-rules entry designation starts with deck types and searches the f
   await choice.getByRole("radio", { name: "Brushwagg", exact: true }).check();
   await choice.getByTestId("submit-choice").click();
   await expect(page.locator("body")).toHaveAttribute("data-chosen-type", "A87:brushwagg");
+});
+
+
+test("@browser-rules Polluted Delta offers private hover and focus previews with reachable short-window controls", async ({ browser }, info) => {
+  const decks = [
+    { commander: "The First Sliver", cards: "1 Polluted Delta\n1 Watery Grave\n1 Island\n96 Forest" },
+    { commander: "Yargle and Multani", cards: "99 Forest" },
+  ];
+  const { pages, contexts } = await startPlaytestPod(browser, decks, 1, { width: 1460, height: 900 });
+  const [owner, peer] = pages;
+  try {
+    const play = owner.getByTestId("own-hand").getByRole("button", { name: "Play Polluted Delta", exact: true });
+    await driveTo(pages, play, info, "Offer Polluted Delta");
+    await clickMove(owner, play);
+    await boardCard(owner, "Polluted Delta").first().click();
+    const review = owner.getByTestId("submit-choice");
+    if (await review.isVisible()) await clickMove(owner, review);
+    const selection = owner.getByTestId("contextual-decision");
+    const island = selection.getByRole("button", { name: /^Island(?: |$)/ });
+    const grave = selection.getByRole("button", { name: /^Watery Grave(?: |$)/ });
+    await driveTo(pages, grave, info, "Resolve the actual Polluted Delta activation");
+    const pending = await projectedPacket(owner);
+    expect(pending.decision.kind).toBe("search.fetch");
+    const eligible = pending.decision.ctx.preview_cards as { id: string; n: string }[];
+    expect(eligible.map((card) => card.n).sort()).toEqual(["Island", "Watery Grave"]);
+    const foreign = await projectedPacket(peer);
+    expect(foreign.decision).toBeNull();
+    for (const card of eligible) expect(JSON.stringify(foreign)).not.toContain(JSON.stringify(card.id));
+    expect(JSON.stringify(foreign)).not.toContain("Watery Grave");
+    await expect(peer.getByTestId("contextual-decision")).toHaveCount(0);
+
+    const viewer = owner.getByRole("region", { name: "Card viewer", exact: true });
+    await grave.hover();
+    await expect(viewer.locator(".inspector-heading strong").filter({ hasText: /^Watery Grave$/ }).first()).toBeVisible();
+    await island.focus();
+    await expect(island).toBeFocused();
+    await expect(viewer.locator(".inspector-heading strong").filter({ hasText: /^Island$/ }).first()).toBeVisible();
+    await expect(peer.getByRole("region", { name: "Card viewer", exact: true })).not.toContainText("Watery Grave");
+
+    const noLand = selection.getByRole("button", { name: "Find no land", exact: true });
+    const expand = selection.getByRole("button", { name: /^(Expand choice|Return to table)$/ });
+    for (const viewport of [{ width: 740, height: 432 }, { width: 420, height: 440 }]) {
+      await owner.setViewportSize(viewport);
+      for (const control of [noLand, expand, island]) {
+        await expect(control).toBeInViewport();
+        await expect.poll(() => control.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+        })).toBe(true);
+      }
+    }
+    const opened = owner.getByTestId("adaptive-decision").getByRole("dialog");
+    if (!(await opened.isVisible())) await expand.click();
+    await expect(opened).toBeVisible();
+    await owner.keyboard.press("Escape");
+    await expect(opened).toHaveCount(0);
+    await expect(noLand).toBeInViewport();
+    await island.focus();
+    await island.press("Space");
+    await expect(island).toHaveAttribute("aria-pressed", "true");
+    const chosen = owner.waitForResponse((response) => response.request().method() === "POST" &&
+      response.url().endsWith("/commands") && response.request().postDataJSON().action_id === "choose");
+    await selection.getByTestId("submit-choice").press("Enter");
+    const response = await chosen;
+    const islandRef = eligible.find((card) => card.n === "Island")!.id;
+    expect(response.request().postDataJSON().choices.search_card).toBe(islandRef);
+    expect((await response.json()).receipt.code).toBe("accepted");
+    await expect.poll(async () => (await projectedState(owner)).players.A.bf.some((card: { id: string }) => card.id === islandRef)).toBe(true);
+    // The desktop viewer is hidden by the phone layout while the choice is active.
+    const finished = await projectedPacket(owner);
+    expect(finished.decision?.kind).not.toBe("search.fetch");
+    expect(JSON.stringify(finished.state.players)).not.toContain("Watery Grave");
+    await owner.setViewportSize({ width: 1460, height: 900 });
+    await expect(viewer).toBeVisible();
+    await expect(viewer).not.toContainText("Watery Grave");
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
 });

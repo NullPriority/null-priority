@@ -50,57 +50,7 @@
       "toughness": "1",
       "type_line": "Artifact Creature \u2014 Robot Villain"
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "G",
-        "U"
-      ],
-      "colors": [
-        "G",
-        "U"
-      ],
-      "defense": null,
-      "keywords": [
-        "Power-up"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{G/U}",
-      "name": "Brawn, Amadeus Cho",
-      "oracle_id": "19910a90-d334-4d99-89f2-cd81cea3c824",
-      "oracle_text": "When Brawn enters, draw a card.\nPower-up \u2014 {4}{G/U}: Put a +1/+1 counter on Brawn for each card in your hand. (Activate each power-up ability only once. Reduce the cost by his mana cost if he entered this turn.)",
-      "power": "1",
-      "produced_mana": [],
-      "released_at": "2026-06-26",
-      "toughness": "1",
-      "type_line": "Legendary Creature \u2014 Gamma Scientist Hero"
-    },
+    {"fixture_card": "Brawn, Amadeus Cho"},
     {
       "cmc": 5.0,
       "color_identity": [

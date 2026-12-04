@@ -7,31 +7,17 @@ from . import regex_working_set as re
 from typing import Any, Mapping
 
 from ..counter_placement_event_model import PROLIFERATE_ORDER_VERSION_FIELD
+from .effect_template_result import EffectTemplate
 
 
 @dataclass(frozen=True, slots=True)
-class ProliferateEffectTemplate:
+class ProliferateEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     template_id: str = "proliferate-once-v1"
     effects: tuple[Mapping[str, Any], ...] = (
         {"op": "proliferate", PROLIFERATE_ORDER_VERSION_FIELD: 1},
     )
     target_schema: Mapping[str, Any] | None = None
     mechanics: tuple[str, ...] = ("proliferate",)
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
 
 
 def counter_snapshot_proliferate_template(text):

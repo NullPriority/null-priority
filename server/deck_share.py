@@ -11,7 +11,7 @@ from .store import StoreNotFound
 
 _BOARDS = (
     ("commander", "Commander"), ("mainboard", "Mainboard"), ("sideboard", "Sideboard"),
-    ("companion", "Companion"), ("maybeboard", "Maybeboard"),
+    ("companion", "Companion"), ("maybeboard", "Maybeboard"), ("tokens", "Tokens"),
 )
 _READ_ONLY_HEADERS = {
     "Cache-Control": "no-store",

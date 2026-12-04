@@ -46,7 +46,7 @@ from ..rules.finality_counters import finality_counter_replacement
 from ..rules.damage_death_exile import damage_death_exile_replacements
 from ..rules.reanimation_followup import linked_departure_exile_replacements
 from ..zone_trigger_events import ZoneTransitionKind
-from .component_registry import RuntimeComponentRegistry, exact_fields
+from .component_registry import RuntimeComponentRegistry, exact_fields, validate_handler_envelope
 from .context import SemanticNodeError
 from .counter_replacements import (
     collect_counter_placement_replacement_effects,
@@ -62,7 +62,7 @@ from .entry_choices import ReadAheadEntryChoiceHandler, RiotEntryChoiceHandler, 
 from .tribute import TributeEntryHandler
 from .entry_designations import (
     CountedCreatureTypeEntryDesignationHandler, EntryCardNameHandler, EntryDesignationHandler,
-    LimitedCreatureTypeEntryDesignationHandler, LinkedCardTypeEntryHandler,
+    EntryNumberDesignationHandler, LimitedCreatureTypeEntryDesignationHandler, LinkedCardTypeEntryHandler,
     LinkedProtectionCardTypeEntryHandler,
     CountedEntryOpponentHandler, EntryOpponentDesignationHandler, EntryPlayerDesignationHandler,
     EntryControlOpponentHandler, SelfChosenSubtypeEntryHandler,
@@ -73,7 +73,7 @@ from .entry_copy import EntryCopyHandler, entry_copy_handler, entry_copy_replace
 from .entry_reveal import EntryRevealHandler,entry_reveal_replacement_effects
 from .day_night_entry import DayNightEntryHandler
 from .entry_land_discard import EntryLandDiscardHandler, entry_land_discard_effects
-from .linked_graveyard_entry import LinkedGraveyardEntryHandler
+from .linked_graveyard_entry import LINKED_GRAVEYARD_ENTRY_HANDLERS
 from ..rules.amplify import AMPLIFY_HANDLER
 from .amplify import AmplifyEntryHandler, amplify_replacement_effects
 from .devour import DevourEntryHandler,devour_replacement_effects,capture_devour_candidates
@@ -200,26 +200,7 @@ class ZoneDestinationReplacementHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> ZoneDestinationReplacementNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "destination",
-                _COUNTERS_FIELD,
-            },
-            field="runtime handler",
-        )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(f"{self.handler_id} must handle {self.event}")
+        validate_handler_envelope(self, descriptor, {"condition", "destination", _COUNTERS_FIELD})
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError("runtime handler condition must be an object")
@@ -382,14 +363,7 @@ class ZoneChangeReplacementRegistry(
         descriptor: Mapping[str, Any],
         context: ZoneChangeReplacementContext,
     ) -> ReplacementEffect:
-        handler = self._handler(descriptor)
-        compiler = getattr(handler, "replacement_effect", None)
-        if compiler is None:
-            raise SemanticNodeError(
-                f"Runtime handler {handler.handler_id} cannot compile a "
-                "replacement effect"
-            )
-        return compiler(descriptor, context)
+        return self._compile_replacement_effect(descriptor, context)
 
     def source_replacement_effect(
         self,
@@ -482,6 +456,7 @@ def default_zone_change_replacement_registry(
             ExternalNontokenEntryCounterHandler(),
             FixedEntryConditionReplacementHandler(),
             EntryDesignationHandler(),
+            EntryNumberDesignationHandler(),
             LinkedCardTypeEntryHandler(),
             LinkedProtectionCardTypeEntryHandler(),
             EntryCardNameHandler(),
@@ -509,7 +484,8 @@ def default_zone_change_replacement_registry(
             entry_copy_handler(13),
             entry_copy_handler(14),
             entry_copy_handler(15),
-            LinkedGraveyardEntryHandler(),
+            entry_copy_handler(16),
+            *LINKED_GRAVEYARD_ENTRY_HANDLERS,
             EntryRevealHandler(),
             DayNightEntryHandler(),
             EntryLandDiscardHandler(),
@@ -535,10 +511,7 @@ def default_zone_change_replacement_registry(
             GraveyardExileTokenTriggerHandler(),
         )
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def _zone_change_programs_for_record(
@@ -961,6 +934,7 @@ def _zone_change_snapshot_effects(
     return tuple(sorted((*effects,*commanders),key=lambda effect:effect.effect_id))
 
 
+@characteristic_read_method
 def capture_zone_change_replacement_snapshot(
     host: ZoneReplacementHost,
     changes: Sequence[tuple[str, str]],

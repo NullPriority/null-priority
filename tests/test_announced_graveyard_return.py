@@ -151,3 +151,104 @@ class AnnouncedGraveyardReturnTests(unittest.TestCase):
         with patch("quorune.compiler.declared_effect_amounts._announced_graveyard_set_template", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(source, capability_registry=self.registry,
                                                              capability_profile="commander_review").status)
+
+    @staticmethod
+    def aggregate_target_schema(maximum):
+        from quorune.target_cardinality import AnnouncedTargetCardinality
+
+        return {"zones": ["graveyard"], "categories": ["card"], "types_any": ["creature"],
+                "count_parameter": AnnouncedTargetCardinality("up_to", "any_number", 2).to_dict(),
+                "mana_value_total_max": maximum}
+
+    def test_graveyard_target_budget_is_typed_and_never_uses_a_fixed_target_count(self):
+        from quorune.target_cardinality import bind_any_number_target_schema
+        from quorune.targets import target_plan
+
+        raw = self.aggregate_target_schema(3)
+        bound = bind_any_number_target_schema(raw, 14)
+        group, = target_plan(bound).groups
+        self.assertEqual((0, 14, 3), (group.min_targets, group.max_targets, group.mana_value_total_max))
+        for change in ({"mana_value_total_max": -1}, {"mana_value_total_max": True},
+                       {"mana_value_total_max": 3.5}, {"zones": ["hand"]}, {"types_any": ["artifact"]},
+                       {"owner_relation": "you"}, {"allow_reuse": True}, {"distinct": False}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                target_plan({**bound, **change})
+
+    def test_public_graveyard_target_budget_accepts_exact_and_unbounded_zero_value_sets(self):
+        from quorune.model import StackItem
+        from quorune.trigger_processing import enqueue_trigger_batch
+
+        for select_zero in (False, True):
+            with self.subTest(select_zero=select_zero):
+                game = self.session(136300 + select_zero)
+                engine = game.engine
+                source = self.add(engine, self.low, zone="battlefield", ref="target-budget-source")
+                zeros = tuple(self.add(engine, self.zero, seat="D", zone="graveyard",
+                                       ref=f"budget-zero-{index}") for index in range(7))
+                cheap_a = self.add(engine, self.low, zone="graveyard", ref="budget-cheap-a")
+                cheap_b = self.add(engine, self.low, seat="B", zone="graveyard", ref="budget-cheap-b")
+                expensive = self.add(engine, self.high, seat="C", zone="graveyard", ref="budget-expensive")
+                noncreature = self.add(engine, self.artifact, seat="B", zone="graveyard", ref="budget-noncreature")
+                hidden = self.add(engine, self.low, seat="B", zone="hand", ref="budget-foreign-hidden")
+                self.prepare(game, mana={})
+                ref = engine._next_ref("S")
+                enqueue_trigger_batch(engine, (StackItem(
+                    stack_id=engine._stable_runtime_id("stack", ref), ref=ref, kind="triggered_ability",
+                    controller="A", source_object_id=source.object_id, label="Aggregate target witness",
+                    visibility=list(engine.seats), context={"dynamic_effects": [],
+                        "trigger_target_selection_pending": True,
+                        "target_schema_override": self.aggregate_target_schema(2)},
+                ),))
+                engine.permissions.invalidate_current()
+                game.state.pending_decision = None
+                game.state.priority_player = None
+                game.state.priority_passes = []
+                engine._grant_priority("A")
+                engine.pump()
+                self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                self.checkpoint(game)
+                game = self.replay(game, load=True)
+                packet = game.packet("pilot:A", full=True)["decision"]
+                action, = [row for row in packet["legal_actions"] if row["id"] == "choose"]
+                group, = action["target_schema"]["groups"]
+                expected = {card.ref: 0 for card in zeros} | {cheap_a.ref: 2, cheap_b.ref: 2}
+                self.assertEqual({"maximum": 2, "values": expected}, group["mana_value_budget"])
+                self.assertEqual(set(expected), set(group["legal_refs"]))
+                self.assertEqual((0, 9), (group["min"], group["max"]))
+                for viewer in "ACD":
+                    self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{viewer}", full=True)))
+                initial = authoritative_state_hash(game.state)
+                for actor, refs in (("B", [cheap_a.ref]), ("A", [cheap_a.ref, cheap_b.ref]),
+                                    ("A", [cheap_b.ref, cheap_b.ref]), ("A", [expensive.ref]),
+                                    ("A", [noncreature.ref]), ("A", [hidden.ref])):
+                    denied = game.act(f"pilot:{actor}", {"action_id": "choose", "targets": refs})
+                    self.assertFalse(denied.ok, denied.summary)
+                    self.assertEqual(initial, authoritative_state_hash(game.state))
+                selected = [] if select_zero else [cheap_b.ref, *(card.ref for card in zeros)]
+                accepted = game.act("pilot:A", {"action_id": "choose", "targets": selected})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual(selected, game.state.stack[-1].targets)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.replay(game, load=True)
+
+    def test_public_graveyard_total_projection_is_not_a_per_card_only_mutant(self):
+        from types import SimpleNamespace
+        from quorune.errors import GameRuleError
+        from quorune.selection.target_validation import validate_grouped_target_assignment
+        from quorune.target_cardinality import bind_any_number_target_schema
+        from quorune.targets import target_plan
+
+        plan = target_plan(bind_any_number_target_schema(self.aggregate_target_schema(3), 2))
+        group, = plan.groups
+        chosen = {group.group_id: ["target-A", "target-B"]}
+        host = SimpleNamespace(_target_snapshot=lambda ref: {"zone": "graveyard", "category": "card", "mana_value": 2})
+
+        def correct_total():
+            with self.assertRaises(GameRuleError):
+                validate_grouped_target_assignment(host, plan, chosen, chosen)
+
+        correct_total()
+        with patch("quorune.selection.target_validation.graveyard_target_mana_value", return_value=0):
+            with self.assertRaises(AssertionError):
+                correct_total()

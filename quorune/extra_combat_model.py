@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Mapping
 
+from .keyword_capability_model import FIXED_KEYWORD_CAPABILITIES
+
 
 EXTRA_COMBAT_FOLLOWUP_FIELD = "extra_combat_after_untap"
 EXTRA_COMBAT_CAPABILITY = "turn.phase.extra_combat_after_current"
@@ -16,6 +18,9 @@ PAID_ATTACKING_COMBAT_CAPABILITY = "turn.phase.extra_combat_after_paid_attacker_
 CONTROLLED_UNTAP_COMBAT_CAPABILITY = "turn.phase.combat_and_main_after_controlled_creature_untap"
 CONTROLLED_UNTAP_COMBAT_MECHANIC = "fixed-combat-and-main-after-controlled-creature-untap"
 ATTACKING_CREATURES_VERSION = 4
+ATTACKING_KEYWORDS_COMBAT_VERSION = 7
+ATTACKING_KEYWORDS_COMBAT_MECHANIC = "fixed-attacking-keywords-extra-combat"
+ATTACKING_COMBAT_KEYWORDS = ("Trample", "Lifelink", "Haste")
 MOST_LIFE_ATTACKING_CREATURES_VERSION = 6
 MOST_LIFE_ATTACK_COMBAT_CAPABILITY = "turn.phase.extra_combat_after_first_most_life_attack"
 CONTROLLED_CREATURES_MAIN_PAIR_VERSION = 5
@@ -44,6 +49,7 @@ class ExtraCombatUntap(StrEnum):
     OTHER_CONTROLLED_CREATURES = "other_controlled_creatures"
     CONTROLLED_CREATURES_IF_OWN_COMBAT = "controlled_creatures_if_own_combat"
     ATTACKING_CREATURES = "attacking_creatures"
+    ATTACKING_CREATURES_WITH_KEYWORDS = "attacking_creatures_with_keywords"
     MOST_LIFE_ATTACKING_CREATURES = "attacking_creatures_after_most_life_attack"
     CONTROLLED_CREATURES_MAIN_PAIR = "controlled_creatures_main_pair"
 
@@ -81,6 +87,11 @@ def extra_combat_effect(untap: ExtraCombatUntap) -> dict[str, Any]:
         return {
             "op": "set_public_tap_state", "tapped": False,
             EXTRA_COMBAT_FOLLOWUP_FIELD: {"schema_version": ATTACKING_CREATURES_VERSION, "attacking_creatures": True},
+        }
+    if untap is ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS:
+        return {
+            "op": "set_public_tap_state", "tapped": False,
+            EXTRA_COMBAT_FOLLOWUP_FIELD: {"schema_version": ATTACKING_KEYWORDS_COMBAT_VERSION, untap.value: True},
         }
     if untap is ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES:
         return {
@@ -133,6 +144,9 @@ def decode_extra_combat_effect(
         return ExtraCombatUntap.TARGET_CREATURE
     if uses_paid_attacking_combat(value):
         return _decode_immediate_combat_untap(value, followup, ExtraCombatUntap.ATTACKING_CREATURES, "attacking_creatures")
+    keywords = ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS
+    if _uses_combat_untap_result(value, ATTACKING_KEYWORDS_COMBAT_VERSION, keywords.value):
+        return _decode_immediate_combat_untap(value, followup, keywords, keywords.value)
     most_life = ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES
     if _uses_combat_untap_result(value, MOST_LIFE_ATTACKING_CREATURES_VERSION, most_life.value):
         return _decode_immediate_combat_untap(value, followup, most_life, most_life.value)
@@ -196,6 +210,10 @@ def extra_combat_effect_capabilities(value: Mapping[str, Any]) -> tuple[str, ...
     )
     if untap is ExtraCombatUntap.GRANTED_COMBAT_CREATURES:
         return EXTRA_COMBAT_CAPABILITY, MAIN_PHASE_EXTRA_COMBAT_CAPABILITY, tap_capability
+    if untap is ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS:
+        return (EXTRA_COMBAT_CAPABILITY, tap_capability, "state_query.permanent.public_state_predicate",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                *(cap for keyword in ATTACKING_COMBAT_KEYWORDS for cap in FIXED_KEYWORD_CAPABILITIES[keyword]))
     if untap is ExtraCombatUntap.ATTACKING_CREATURES:
         return EXTRA_COMBAT_CAPABILITY, tap_capability, PAID_ATTACKING_COMBAT_CAPABILITY, "state_query.permanent.public_state_predicate"
     if untap is ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES:
@@ -225,7 +243,7 @@ def extra_combat_node_capabilities(*, effects, target_schema, mechanic_ids) -> t
 
 def is_closed_main_combat_spell(program) -> bool:
     if ((program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
+            or not getattr(program, "ability_id", "").startswith("spell:") or program.handlers
             or program.event_condition is not None):
         return False
     required = extra_combat_node_capabilities(
@@ -283,7 +301,8 @@ class ScheduleExtraCombatIntent:
                 and self.untap not in {ExtraCombatUntap.SOURCE, ExtraCombatUntap.OTHER_CONTROLLED_CREATURES}):
             raise ValueError("Only an extra combat's source untap uses a specific permanent")
         grant_source = (self.grant_source_object_id, self.grant_source_logical_id)
-        if targeted or self.untap in {ExtraCombatUntap.GRANTED_COMBAT_CREATURES, ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR}:
+        if targeted or self.untap in {ExtraCombatUntap.GRANTED_COMBAT_CREATURES, ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR,
+                                          ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS}:
             if (type(self.grant_stack_ref) is not str or not self.grant_stack_ref
                     or (grant_source[0] is None) != (grant_source[1] is None)
                     or any(value is not None and (type(value) is not str or not value) for value in grant_source)):

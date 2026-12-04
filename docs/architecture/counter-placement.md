@@ -53,6 +53,14 @@ An unqualified one-or-more-counters subscription consumes only the first kind
 in that subject's simultaneous placement, so a multi-kind instruction does not
 duplicate its trigger.
 
+A scoped quantity replacement adds one counter of each kind the controller or
+their qualifying artifact or creature would receive, regardless of who places
+the counters. The affected player orders competing effects for one multi-kind
+placement, including proliferate. A choice modifies only the kinds it
+applies to. Prohibited placements and kinds reduced to zero stay zero. Player
+and artifact-or-creature instruction markers use versions two and three.
+The earlier unrestricted controlled-permanent marker retains version one.
+
 An Aura can supply a counter placement prohibition for its currently enchanted
 creature alongside a separate absolute untap restraint. The counter permission
 snapshot carries the Aura as the rule source and the enchanted creature's
@@ -98,7 +106,10 @@ A beginning-of-combat placement for another controlled creature reads the
 original source's effective power at resolution. If the source left the
 battlefield, the placement uses its last known power. The trigger selects
 and revalidates the target through ordinary targeting, then sends its positive
-quantity to the counter transaction.
+quantity to the counter transaction. If the printed instruction also grants
+haste, the same target gains it until end of turn after the counter transaction.
+Zero or prohibited counter placement still permits the haste. An illegal
+original target stops both instructions.
 
 A beginning-of-combat intervening condition can count the active source
 controller's completed draws this turn. A resolving trigger checks its

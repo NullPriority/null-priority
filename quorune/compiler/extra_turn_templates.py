@@ -7,6 +7,7 @@ from . import regex_working_set as re
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .oracle_source_text import without_parenthetical_reminder
 from ..public_history_query_model import SPELL_COLOR_HISTORY_FIELD
+from ..compensated_turn_control import COMPENSATION_FIELD
 from ..turn_priority_model import FIXED_NEXT_TURN_CONTROL_MECHANIC, TURN_CONTROL_LIFETIME_VERSION_FIELD
 from ..rules.fixed_rule_action_coverage import FIXED_END_TURN_CAPABILITY, FIXED_END_TURN_MECHANIC
 
@@ -41,12 +42,30 @@ _NEXT_TURN_CONTROL = re.compile(
 )
 
 
-def fixed_next_turn_control_target():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1}
+def fixed_next_turn_control_target(*, compensated=False):
+    relation = "opponent" if compensated else "any"
+    return {"zones": ["player"], "categories": ["player"], "player_relation": relation, "count": 1}
 
 
-def fixed_next_turn_control_instruction():
-    return {"op": "control_next_turn", "player": "$target.0", TURN_CONTROL_LIFETIME_VERSION_FIELD: 1}
+def fixed_next_turn_control_instruction(*, compensated=False):
+    return {"op": "control_next_turn", "player": "$target.0", TURN_CONTROL_LIFETIME_VERSION_FIELD: 1,
+            **({COMPENSATION_FIELD: 1, "source": "$source"} if compensated else {})}
+
+
+def compensated_source_cast_turn_control_result(binding, body):
+    from ..replacement.immutable import FrozenMap
+    from ..rules.discover_capability_shapes import original_source_cast_condition
+
+    normalized = " ".join(body.casefold().split()).replace("’", "'")
+    if ((binding.event.value, binding.active_zone) != ("spell.cast", "stack")
+            or FrozenMap(binding.event_condition or {}) != original_source_cast_condition()
+            or body != binding.body or normalized != (
+                "you gain control of target opponent during that player's next turn. after that turn, "
+                "that player takes an extra turn."
+            )):
+        return None
+    return ("compensated-next-turn-control-v1", (fixed_next_turn_control_instruction(compensated=True),),
+            fixed_next_turn_control_target(compensated=True), (FIXED_NEXT_TURN_CONTROL_MECHANIC, "cr-115-targets"))
 
 
 def fixed_next_turn_control_effect_template(text: str):

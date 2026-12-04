@@ -8,12 +8,17 @@ from .fixed_mana_abilities import FixedActivatedManaAbilitySpec, compile_fixed_a
 from .public_quantity_mana_model import (
     CHOSEN_DEVOTION_MANA_VERSION, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION,
     CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
-    PAID_SACRIFICE_QUANTITY_MANA_VERSION, PublicQuantityManaOutput,
+    CONTROLLED_CREATURE_POWER_MANA_VERSION, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
+    TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput,
 )
 from .replacement.immutable import FrozenMap
 from .sacrifice_union_model import COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, controlled_permanent_predicate
 
 PUBLIC_QUANTITY_MANA_HANDLER_ID='ability.activated.mana.public-quantity.v1'
+_SOURCE_TAP_MANA_VERSIONS = frozenset({
+    CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION, CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION,
+    CONTROLLED_CREATURE_POWER_MANA_VERSION, TAP_DEVOTION_MANA_VERSION,
+})
 
 
 def _generic_two_tap_mana_price(costs: FixedActivatedManaAbilitySpec) -> bool:
@@ -71,9 +76,9 @@ class PublicQuantityActivatedManaAbilitySpec:
             raise ValueError("The chosen quantity requires the exact generic-two tap activation")
         if self.output.schema_version == PAID_SACRIFICE_QUANTITY_MANA_VERSION and not _paid_sacrifice_mana_price(self.costs):
             raise ValueError("Paid mana value requires a tap and one exact selected sacrifice")
-        if self.output.schema_version in {CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION, CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION}:
+        if self.output.schema_version in _SOURCE_TAP_MANA_VERSIONS:
             if not _ordinary_source_tap_mana_price(self.costs):
-                raise ValueError("Conditional fixed mana requires only the ordinary source tap")
+                raise ValueError("This quantity mana output requires only the ordinary source tap")
 
     def to_dict(self) -> dict[str,Any]:
         return {'costs':self.costs.to_dict(),'output':self.output.to_dict()}
@@ -100,7 +105,7 @@ def compile_public_quantity_activated_mana_ability(ability,output):
         return None
     if output.schema_version == PAID_SACRIFICE_QUANTITY_MANA_VERSION and not _paid_sacrifice_mana_price(costs):
         return None
-    if (output.schema_version in {CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION, CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION}
+    if (output.schema_version in _SOURCE_TAP_MANA_VERSIONS
             and not _ordinary_source_tap_mana_price(costs)):
         return None
     return PublicQuantityActivatedManaAbilitySpec(costs, output)

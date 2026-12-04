@@ -21,6 +21,7 @@ from .mana_undo import (
 )
 from .mana_mode_effects import apply_mana_mode_effects
 from .mana_spend_rules import is_source_bound_cast_mana
+from .spell_mana_counts import is_treasure_mana_source
 from .util import normalize_mana_bundle, pay_mana_from_pool
 from .tap_state import set_permanent_tapped
 from .mana_source_discovery import mana_plan_abilities
@@ -56,6 +57,7 @@ class ManaActivationHost(Protocol):
         *,
         restriction: str | None = None,
         snow_source: bool = False,
+        treasure_source: bool = False,
     ) -> None: ...
 
     def _log(self, *args: Any, **kwargs: Any) -> Any: ...
@@ -102,6 +104,7 @@ def complete_mana_activation(
     paid_objects: Sequence[str],
     payment_activations: Sequence[Mapping[str, Any]],
     source_was_snow: bool,
+    source_was_treasure: bool = False,
     source_information=None,
     mana_payment=None,
     trigger_source: TapManaSource | None = None,
@@ -136,6 +139,7 @@ def complete_mana_activation(
         bundle,
         restriction=restriction,
         snow_source=source_was_snow,
+        **({"treasure_source": True} if source_was_treasure else {}),
     )
     selected_mode = _commit_mana_activation_results(host, seat, source, ability, response, base_bundle)
     host._log(
@@ -185,6 +189,7 @@ def complete_mana_activation(
                 payment_activations,
                 restriction,
                 source_was_snow,
+                source_was_treasure,
                 selected_mode is not None and bool(selected_mode.side_effects),
             )
         )
@@ -388,6 +393,7 @@ def _commit_plan_mode(
     restriction: str | None,
     snow_source: bool,
     *,
+    treasure_source: bool = False,
     payment_id: str | None,
     replacement_selections_by_event: Mapping[str, Any] | None,
     triggered_mana_option: str | None = None,
@@ -418,6 +424,11 @@ def _commit_plan_mode(
         replacement_selections_by_event=replacement_selections_by_event,
     )
     publish_creature_ability_activation(host, creature_activation)
+    if mode.devotion_color is not None:
+        from .devotion import current_devotion
+
+        if bundle[mode.devotion_color] != current_devotion(host, seat, (mode.devotion_color,)):
+            raise GameRuleError("The mana plan no longer matches the selected color's current devotion")
     if chosen_subtype_mana is not None:
         from .public_quantity_mana_runtime import public_quantity_mana_amount
 
@@ -439,6 +450,7 @@ def _commit_plan_mode(
         bundle,
         restriction=restriction,
         snow_source=snow_source,
+        **({"treasure_source": True} if treasure_source else {}),
     )
     apply_mana_mode_effects(
         host,
@@ -492,7 +504,7 @@ def complete_mana_plan_activations(
             if card.tapped and tap_source:
                 raise GameRuleError(f"{card.ref} is already tapped")
             data = host._effective_card_data(card)
-            card_types, _subtypes, supertypes = host._type_parts(
+            card_types, subtypes, supertypes = host._type_parts(
                 str(data.get("type_line") or "")
             )
             if (
@@ -547,6 +559,7 @@ def complete_mana_plan_activations(
             bundle,
             restriction,
             "snow" in supertypes,
+            treasure_source=card.zone == "battlefield" and is_treasure_mana_source(host.state, card_types, subtypes),
             payment_id=payment_id,
             replacement_selections_by_event=replacement_selections_by_event,
             chosen_subtype_mana=chosen_subtype_mana,

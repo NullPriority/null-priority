@@ -30,6 +30,13 @@ def public_value_cost_dependencies(value):
             from ..self_cast_reductions import CastReductionMetric
             CastReductionMetric.from_dict(value)
             own.add(PUBLIC_SOURCE_POWER_COST_CAPABILITY)
+        aggregate = value.get("aggregate")
+        if (value.get("kind") == "public_characteristic_aggregate" and isinstance(aggregate, Mapping)
+                and aggregate.get("schema_version") == 4):
+            from ..self_cast_reductions import CastReductionMetric
+
+            metric = CastReductionMetric.from_dict(value)
+            own.update(metric.aggregate.capability_dependencies)
         return tuple(sorted(own | {cap for child in value.values() for cap in public_value_cost_dependencies(child)}))
     if isinstance(value, (list, tuple)):
         return tuple(sorted({cap for child in value for cap in public_value_cost_dependencies(child)}))

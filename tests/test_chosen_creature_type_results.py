@@ -1,6 +1,7 @@
 """Actual creature-type choices with a locked stat set and a private draw."""
 
 from copy import deepcopy
+from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,10 +18,12 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.resolution_characteristic_model import (
+    CHOSEN_CREATURE_TYPE_GRAVEYARD_RETURN_CAPABILITY,
     CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY, CHOSEN_CREATURE_TYPE_RESULT_FIELD,
     ChosenCreatureTypeResult,
 )
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.apnap_type_return import type_return_program_dependencies
 from quorune.rules.fixed_resolution_characteristic_shapes import fixed_resolution_characteristic_set_node_capabilities
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
@@ -29,6 +32,7 @@ from test_controller_creature_keyword_absence import register_card
 FEAR = "Crippling Fear"
 MELODY = "Distant Melody"
 PALISADE = "Raise the Palisade"
+BLOODLINE = "Bloodline Bidding"
 ORIGINALS = {
     FEAR: ChosenCreatureTypeResult.NONMATCHING_CREATURE_STATS,
     MELODY: ChosenCreatureTypeResult.CONTROLLED_PERMANENT_DRAW,
@@ -130,6 +134,75 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIs(mode, ChosenCreatureTypeResult.from_effect(effect))
                 self.assertIsNone(program.target_schema)
                 self.assertLessEqual(set(mode.capability_dependencies), set(program.capability_dependencies))
+
+    def test_bloodline_retains_convoke_and_admits_only_the_owned_untargeted_return(self):
+        record = self.db.lookup(BLOODLINE, fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        nodes = tuple(node for face in ir.faces for node in face.nodes)
+        self.assertTrue(any("casting.payment.convoke" in node.capability_dependencies for node in nodes))
+        node, = [node for node in nodes if CHOSEN_CREATURE_TYPE_GRAVEYARD_RETURN_CAPABILITY in node.capability_dependencies]
+        self.assertIsNone(node.target_schema)
+        bound, semantics = register_card(self.db, self.registry, BLOODLINE)
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        mode = ChosenCreatureTypeResult.OWN_GRAVEYARD_CREATURE_RETURN
+        program, = [program for program in semantics.programs_for_oracle(record.oracle_id)
+                    if program.event == "resolve"]
+        self.assertEqual(mode.capability_dependencies, type_return_program_dependencies(program))
+        with self.assertRaisesRegex(ValueError, "original untargeted spell"):
+            type_return_program_dependencies(replace(program, target_schema={"zones": ["player"], "count": 1}))
+        malformed = record.oracle_text.replace("your graveyard", "target opponent's graveyard")
+        self.assertIsNone(fixed_resolution_characteristics._chosen_creature_type_result_template(malformed.splitlines()[-1]))
+        with patch.object(fixed_resolution_characteristics, "_chosen_creature_type_result_template", return_value=None):
+            mutated = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertEqual(1, len(mutated.material_residuals))
+            self.assertTrue(any("casting.payment.convoke" in node.capability_dependencies
+                                for face in mutated.faces for node in face.nodes))
+
+    def test_bloodline_returns_owned_creatures_in_one_batch_and_replays_the_type_choice(self):
+        game = self.session(6500151)
+        spell = self.add(game.engine, BLOODLINE, zone="hand")
+        goblin = self.add(game.engine, "Goblin Piker", zone="graveyard")
+        changeling = self.add(game.engine, "Universal Automaton", zone="graveyard")
+        kindred = self.add(game.engine, "Boggart Shenanigans", zone="graveyard")
+        bear = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        foreign = self.add(game.engine, "Raging Goblin", seat="B", zone="graveyard")
+        private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="bloodline-private")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 5, "B": 4})
+        self.checkpoint(game)
+
+        self.cast(game, "A", spell)
+        self.assertEqual([], game.state.stack[-1].targets)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        self._choose(game, "Goblin")
+        self.assertIsNone(self.resolve(game))
+        returned = [game.state.cards[creature.object_id] for creature in (goblin, changeling)]
+        for current in returned:
+            self.assertEqual(("battlefield", "A"), (current.zone, current.controller))
+        self.assertEqual(returned[0].zone_timestamp, returned[1].zone_timestamp)
+        for excluded in (kindred, bear, foreign):
+            self.assertEqual("graveyard", game.state.cards[excluded.object_id].zone)
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))
+        self.replay(game, load=True)
+
+    def test_bloodline_can_choose_a_type_with_no_matching_owned_creature(self):
+        game = self.session(6500152)
+        spell = self.add(game.engine, BLOODLINE, zone="hand")
+        own = self.add(game.engine, "Goblin Piker", zone="graveyard")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
+        self.prepare(game, mana={"C": 5, "B": 4})
+        self.checkpoint(game)
+
+        self.cast(game, "A", spell)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self._choose(game, "Bear")
+        self.assertIsNone(self.resolve(game))
+        for excluded in (own, foreign):
+            self.assertEqual("graveyard", game.state.cards[excluded.object_id].zone)
+        self.replay(game, load=True)
 
     def test_paid_fear_locks_creature_incarnations_through_later_entry_and_type_changes(self):
         game = self.session(6500120)
@@ -286,6 +359,12 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(result["strict_capability_ready"], result)
 
     def test_genuine_type_result_withdrawal_retains_the_separate_extinction_choice(self):
+        self._assert_type_result_withdrawal(CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY, ORIGINALS, "Extinction")
+
+    def test_bloodline_authority_withdrawal_retains_distant_melody(self):
+        self._assert_type_result_withdrawal(CHOSEN_CREATURE_TYPE_GRAVEYARD_RETURN_CAPABILITY, (BLOODLINE,), MELODY)
+
+    def _assert_type_result_withdrawal(self, capability, denied_cards, retained_card):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
@@ -295,18 +374,18 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)
-        next(row for row in document["capabilities"] if row["id"] == CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY).update(
+        next(row for row in document["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped creature-type result authority withdrawal"])
         registry = CapabilityRegistry(document)
         index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
         registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
-        closure = registry.closure((CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY,), profile=PROFILE)
-        self.assertIn("status:" + CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY + ":blocked", closure.blockers)
+        closure = registry.closure((capability,), profile=PROFILE)
+        self.assertIn("status:" + capability + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))
-        for name in ORIGINALS:
+        for name in denied_cards:
             report, _ = register_card(self.db, registry, name)
             self.assertFalse(report["strict_capability_ready"], report)
-        prior, _ = register_card(self.db, registry, "Extinction")
+        prior, _ = register_card(self.db, registry, retained_card)
         self.assertTrue(prior["strict_capability_ready"], prior["blockers"])
 
 

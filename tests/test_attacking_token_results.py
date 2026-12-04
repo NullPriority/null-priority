@@ -561,3 +561,335 @@ class SourceCounterAttackingTokenNativeTests(InheritedNativeFixture, unittest.Te
         result = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(result["strict"])
         self.assertIn(f"capability:undeclared_runtime_dependency:{CAPABILITY}", result["blockers"])
+
+
+class OtherAttackerTokenModeNativeTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Ghalta and Mavren"
+
+    @classmethod
+    def setUpClass(cls):
+        from tempfile import TemporaryDirectory
+
+        temporary = TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        path = Path(temporary.name) / "other-attacker-modes.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/ghalta-and-mavren-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Sliver Hivelord"
+        cls.deck = DeckDefinition("Grouped attack token modes", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        pass
+
+    def scene(self, seed, *, source_attacks, others=True):
+        game = self.session(seed)
+        source = self.add(game.engine, self.source_name, seat="B", ref="modal-grouped-source")
+        game.engine.change_control(source.object_id, "A", reason="Current attack controller")
+        source.acquired_control_turn_count = -1
+        attackers = tuple(self.add(game.engine, name, ref=f"grouped-attacker-{index}")
+                          for index, name in enumerate(("Grizzly Bears", "Runeclaw Bear", "Colossal Dreadmaw")))
+        for creature in attackers:
+            creature.acquired_control_turn_count = -1
+        walker = self.add(game.engine, "Chandra Nalaar", seat="C", ref="unrelated-walker")
+        walker.counters["loyalty"] = 6
+        battle = self.add(game.engine, "Invasion of Zendikar // Awakened Skyclave", seat="B", ref="unrelated-battle")
+        battle.battle_protector = "D"
+        battle.counters["defense"] = 3
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        hidden = self.add(game.engine, "Grizzly Bears", zone="hand", seat="D", ref="other-attack-hidden")
+        for card in (source, bounce):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        self.assertEqual((12, 12), tuple(game.engine._numeric_stat(source.object_id, stat) for stat in ("power", "toughness")))
+        self.assertIn("trample", game.engine._combat_keywords(source))
+        assignments = [(source, "B")] if source_attacks else []
+        if others:
+            assignments.extend(zip(attackers, ("B", "C", "D"), strict=True))
+        self.attack(game, assignments)
+        pending = game.state.pending_decision
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        item, = game.state.stack
+        self.assertEqual(("A", source.object_id, []), (item.controller, item.source_object_id, item.targets))
+        self.assertEqual(source_attacks, source.object_id in game.state.combat.attackers)
+        return game, source, attackers, bounce, walker, battle, hidden
+
+    def reject(self, game, seat, command):
+        initial = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(initial, authoritative_state_hash(game.state))
+
+    def choose_mode(self, game, mode):
+        command = {"action_id": "choose", "modes": [mode]}
+        self.reject(game, "B", command)
+        self.reject(game, "A", {**command, "modes": ["mode_1", "mode_2"]})
+        self.reject(game, "A", {**command, "modes": ["forged-mode"]})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        item, = game.state.stack
+        self.assertEqual(([mode], []), (item.modes, item.targets))
+
+    def choose_recipient(self, game, recipient):
+        packet = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual("semantic.choice", packet["kind"])
+        context = packet["ctx"]
+        self.assertEqual("choose_fixed_attacking_token_destinations", context["operation"])
+        key, = context["legal_actions"][0]["choice_schema"]["legal_refs"]
+        self.assertIn(recipient, context["destinations"])
+        command = {"action_id": "choose", "attacking": {key: recipient}}
+        self.reject(game, "D", command)
+        self.reject(game, "A", {**command, "attacking": {key: "A"}})
+        self.reject(game, "A", {**command, "attacking": {"forged-token": recipient}})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        return context
+
+    @staticmethod
+    def token_events(game):
+        return [event for event in game.state.events if event.code == "token.create"]
+
+    def visible_tokens(self, game, subtype):
+        return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"
+                and subtype in game.engine._effective_type_parts(card)[1]]
+
+    def test_actual_modal_dinosaur_uses_live_tied_power_and_independent_recipient(self):
+        import json
+
+        game, source, attackers, bounce, walker, battle, hidden = self.scene(1404001, source_attacks=True)
+        game = self.replay(game, load=True)
+        self.choose_mode(game, "mode_1")
+        self.cast(game, "B", bounce, [attackers[2].ref])
+        self.resolve_top(game)
+        self.assertNotIn(attackers[2].object_id, game.state.combat.attackers)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        for seat in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        context = self.choose_recipient(game, walker.ref)
+        self.assertTrue({"B", "C", "D", battle.ref, walker.ref} <= set(context["destinations"]))
+        dinosaur, = self.visible_tokens(game, "dinosaur")
+        data = game.engine._effective_card_data(dinosaur)
+        self.assertEqual(("A", "A", True), (dinosaur.owner, dinosaur.controller, dinosaur.tapped))
+        self.assertEqual((2, 2, ["G"]), (int(data["power"]), int(data["toughness"]), data["colors"]))
+        self.assertIn("trample", game.engine._combat_keywords(dinosaur))
+        self.assertEqual("B", game.state.combat.attackers[source.object_id])
+        self.assertEqual(walker.ref, game.state.combat.attackers[dinosaur.object_id])
+        self.assertFalse(any(item.source_object_id == source.object_id for item in game.state.stack))
+        self.assertEqual(1, len(self.token_events(game)))
+        self.replay(game, load=True)
+
+    def test_actual_vampires_count_survivors_when_the_source_stays_home(self):
+        import json
+
+        game, source, attackers, bounce, _, _, hidden = self.scene(1404002, source_attacks=False)
+        self.choose_mode(game, "mode_2")
+        self.cast(game, "B", bounce, [attackers[2].ref])
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertNotIn(source.object_id, game.state.combat.attackers)
+        vampires = self.visible_tokens(game, "vampire")
+        self.assertEqual(2, len(vampires))
+        for token in vampires:
+            data = game.engine._effective_card_data(token)
+            self.assertEqual((1, 1, ["W"]), (int(data["power"]), int(data["toughness"]), data["colors"]))
+            self.assertEqual(("A", "A", False), (token.owner, token.controller, token.tapped))
+            self.assertNotIn(token.object_id, game.state.combat.attackers)
+            self.assertIn("lifelink", {keyword.casefold() for keyword in data["keywords"]})
+        for seat in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        self.replay(game, load=True)
+
+    def test_actual_empty_other_set_creates_a_zero_dinosaur_but_no_vampires(self):
+        for index, mode in enumerate(("mode_1", "mode_2")):
+            with self.subTest(mode=mode):
+                game, source, _, _, _, _, _ = self.scene(1404003 + index, source_attacks=True, others=False)
+                self.choose_mode(game, mode)
+                pending = self.resolve(game)
+                if mode == "mode_1":
+                    self.assertEqual("semantic.choice", pending.kind)
+                    game = self.replay(game, load=True)
+                    self.choose_recipient(game, "D")
+                    token, = self.token_events(game)
+                    self.assertEqual(1, token.details["base_quantity"])
+                    self.assertTrue(token.details["base_name"].casefold().startswith("dinosaur"))
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                else:
+                    self.assertIsNone(pending)
+                    self.assertEqual([], self.token_events(game))
+                self.assertEqual([], self.visible_tokens(game, "dinosaur"))
+                self.assertEqual([], self.visible_tokens(game, "vampire"))
+                self.replay(game, load=True)
+
+    def test_printed_modal_requires_both_exact_untargeted_other_attacker_branches(self):
+        from unittest.mock import patch
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.other_attacker_token_modes import CAPABILITY, CREATURE_COUNT, MAXIMUM_POWER, RESULT_FIELD
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        settings = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = [node for node in ir.faces[0].nodes if node.event == "creature.attacks"]
+        self.assertIn(CAPABILITY, trigger.capability_dependencies)
+        effects = tuple(mode["effects"][0] for mode in trigger.target_schema["modes"].values())
+        self.assertEqual((MAXIMUM_POWER, CREATURE_COUNT), tuple(effect[RESULT_FIELD]["metric"] for effect in effects))
+        for old, new in (("Whenever you attack", "Whenever this creature attacks"),
+                         ("greatest power", "least power"), ("other attacking creatures", "attacking creatures"),
+                         ("lifelink", "flying")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **settings).status)
+        with patch("quorune.compiler.modal_token_branches.other_attacker_token_mode", return_value=None):
+            stripped = compile_oracle_card(card, **settings)
+        self.assertEqual(3, len(stripped.material_residuals))
+
+
+
+class DeclaredDefenderAttackingTokenTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Synthetic Estuary Lookout"
+    attacker_name = "Synthetic Estuary Scout"
+    trigger_text = (
+        "Whenever you attack a player, create a 2/3 blue Otter enchantment creature token "
+        "that's tapped and attacking that player."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        directory = Path(cls.temporary.name)
+        cards = []
+        for index, (name, type_line, text, stats) in enumerate((
+            ("Synthetic Estuary Captain", "Legendary Creature — Human", "", {"power": "2", "toughness": "3"}),
+            ("Synthetic Estuary Land", "Basic Land — Plains", "", {"produced_mana": ["W"]}),
+            (cls.source_name, "Enchantment", cls.trigger_text, {}),
+            (cls.attacker_name, "Creature — Otter", "", {"power": "2", "toughness": "2"}),
+            ("Synthetic Estuary Guide", "Legendary Planeswalker — Guide", "", {"loyalty": "3"}),
+        ), 1):
+            cards.append({
+                "oracle_id": f"c91f51a8-53c6-4d2c-9cbc-42c2d731{index:04d}",
+                "name": name, "layout": "normal", "type_line": type_line,
+                "oracle_text": text, "mana_cost": "" if "Land" in type_line else "{W}",
+                "cmc": 0 if "Land" in type_line else 1,
+                "legalities": {"commander": "legal"}, **stats,
+            })
+        fixture = directory / "declared-defender-cards.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+        db_path = directory / "declared-defender.sqlite3"
+        build_fixture_database(fixture, db_path)
+        cls.db = CardDatabase(db_path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Original estuary witness",
+            [DeckEntry("Synthetic Estuary Captain", 1, "commander"), DeckEntry("Synthetic Estuary Land", 30)],
+            ["Synthetic Estuary Captain"],
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        pass
+
+    def test_declared_defender_compiles_only_for_its_exact_player_attack(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_CAPABILITY, DECLARED_DEFENDER_TOKEN_FIELD
+
+        record = self.db.lookup(self.source_name, fuzzy=False)
+
+        def compile_text(text):
+            return compile_oracle_card(replace(record, oracle_text=text), capability_registry=self.registry,
+                                       capability_profile="commander_review")
+
+        ir = compile_text(self.trigger_text)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = ir.faces[0].nodes
+        self.assertEqual("combat.player_attacked", trigger.event)
+        self.assertIsNone(trigger.target_schema)
+        effect, = trigger.effects
+        self.assertEqual(1, effect[DECLARED_DEFENDER_TOKEN_FIELD])
+        self.assertEqual("opponent_player", effect["opponent_scope"]["destination"])
+        self.assertIn(DECLARED_DEFENDER_TOKEN_CAPABILITY, trigger.capability_dependencies)
+        for text in (
+            self.trigger_text.replace("you attack a player", "an opponent attacks you"),
+            self.trigger_text.replace("you attack a player", "this creature attacks"),
+            self.trigger_text.replace("that player.", "a planeswalker they control."),
+            self.trigger_text.replace("create a 2/3", "create two 2/3").replace("token that's", "tokens that are"),
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_text(text).status)
+        unqualified = compile_text(self.trigger_text.replace(" attacking that player.", " attacking."))
+        self.assertEqual("exact", unqualified.status, unqualified.material_residuals)
+        self.assertNotIn(DECLARED_DEFENDER_TOKEN_FIELD, unqualified.faces[0].nodes[0].effects[0])
+
+    def _declared_attack(self, seed):
+        session = self.session(seed)
+        source = self.add(session.engine, self.source_name)
+        attackers = [self.add(session.engine, self.attacker_name, ref=f"estuary-attacker-{i}") for i in range(4)]
+        for attacker in attackers:
+            attacker.acquired_control_turn_count = -1
+        walker = self.add(session.engine, "Synthetic Estuary Guide", seat="D")
+        walker.counters["loyalty"] = 3
+        self.assert_closed(session, source)
+        self.prepare(session)
+        self.checkpoint(session)
+        self.attack(session, list(zip(attackers, ("B", "B", "C", walker.ref))))
+        triggers = tuple(item for item in session.state.stack if item.source_object_id == source.object_id)
+        self.assertEqual({"B": 2, "C": 1},
+                         {item.context["defender"]: item.context["attacker_count"] for item in triggers})
+        self.assertEqual(2, len(triggers))
+        return session, triggers
+
+    def test_declared_defenders_keep_original_token_destinations_and_replay(self):
+        session, _ = self._declared_attack(355400201)
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        tokens = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(2, len(tokens))
+        self.assertEqual(["B", "C"], sorted(card.attacking for card in tokens),
+                         "one token must attack each original direct defender")
+        for token in tokens:
+            self.assertEqual(("A", True, "Otter Token"), (token.controller, token.tapped, token.printed_name))
+            self.assertEqual((2, 3), tuple(session.engine._numeric_stat(token.object_id, label)
+                                         for label in ("power", "toughness")))
+        self.replay(session, load=True)
+
+    def test_declared_defender_rejects_unsealed_occurrences_and_copies_keep_their_recipient(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_CAPABILITY, bind_declared_defender_token
+
+        session, triggers = self._declared_attack(355400202)
+        original = triggers[-1]
+        program = session.engine.semantics.get(original.semantic_key)
+        effect, = program.effects
+        deps = tuple(dep for dep in program.capability_dependencies if dep != DECLARED_DEFENDER_TOKEN_CAPABILITY)
+        unproven = replace(program, capability_dependencies=deps,
+                           capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        binding = bind_semantic_program_runtime(unproven, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(binding["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + DECLARED_DEFENDER_TOKEN_CAPABILITY, binding["blockers"])
+        original_context = {**original.context, "currently_resolving": True}
+        for field, value in (("player", "D"), ("defender", "A"), ("defender", "unknown"),
+                             ("attacker_count", True), ("currently_resolving", False)):
+            with self.subTest(field=field, value=value):
+                with self.assertRaisesRegex(ValueError, "original resolving attack trigger"):
+                    bind_declared_defender_token(session.engine, replace(
+                        original, context={**original_context, field: value},
+                    ), effect)
+        session.engine._copy_stack_item(
+            controller="D", target=original, targets=[], target_groups={},
+            reason="Original declared-defender copy interaction",
+        )
+        self.checkpoint(session)
+        self.assertIsNone(self.resolve(session))
+        copied, = [card for card in session.state.cards.values() if card.is_token and card.controller == "D"]
+        self.assertTrue(copied.tapped)
+        self.assertIsNone(copied.attacking)
+        self.replay(session, load=True)

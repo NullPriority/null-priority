@@ -1,0 +1,47 @@
+.deck-primer-panel {
+  display: grid;
+  gap: .65rem;
+  padding: .8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+}
+.deck-primer-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.deck-primer-panel[open] > summary { margin-bottom: .65rem; }
+.deck-primer-panel .deck-workspace-tools { margin-block: .65rem; }
+.deck-primer-reader {
+  display: grid;
+  grid-template-columns: minmax(8rem, 26%) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+  text-align: start;
+}
+.deck-primer-contents {
+  max-block-size: min(47vh, 28rem);
+  overflow: auto;
+}
+.deck-primer-contents ul {
+  list-style: none;
+  margin: .35rem 0 0;
+  padding-inline: 0;
+}
+.deck-primer-contents button {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.deck-primer-scroll {
+  max-block-size: min(47vh, 28rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: .65rem;
+  border: 1px solid var(--line);
+  border-radius: .35rem;
+}
+.deck-primer-scroll pre { white-space: pre-wrap; }
+@media (max-width: 560px) {
+  .deck-primer-reader { grid-template-columns: 1fr; }
+  .deck-primer-contents { max-block-size: 6rem; }
+}

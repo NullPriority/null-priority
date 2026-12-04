@@ -14,7 +14,7 @@ from ..rules.damage_capability_shapes import (
     CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER, controller_damage_result_life_floor_descriptor,
 )
 from ..turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
-from .component_registry import RuntimeComponentRegistry, exact_fields
+from .component_registry import RuntimeComponentRegistry, exact_fields, validate_handler_envelope
 from .context import SemanticNodeError
 from .current_ability_components import program_has_current_ability_fragments
 from .life_replacements import collect_life_change_replacement_effects
@@ -95,29 +95,7 @@ class DamageResultLifeFloorHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> DamageResultLifeFloorNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modification",
-            },
-            field="runtime handler",
-        )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError(
-                "Runtime handler ID does not match registry"
-            )
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                f"{self.handler_id} must handle {self.event}"
-            )
+        validate_handler_envelope(self, descriptor, {"condition", "modification"})
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError(
@@ -233,14 +211,7 @@ class DamageResultReplacementRegistry(
         descriptor: Mapping[str, Any],
         context: DamageResultReplacementSourceContext,
     ) -> ReplacementEffect:
-        handler = self._handler(descriptor)
-        compiler = getattr(handler, "replacement_effect", None)
-        if compiler is None:
-            raise SemanticNodeError(
-                f"Runtime handler {handler.handler_id} cannot compile a "
-                "replacement effect"
-            )
-        return compiler(descriptor, context)
+        return self._compile_replacement_effect(descriptor, context)
 
 
 @lru_cache(maxsize=1)
@@ -249,10 +220,7 @@ def default_damage_result_replacement_registry(
     registry = DamageResultReplacementRegistry(
         (DamageResultLifeFloorHandler(), ControllerDamageResultLifeFloorHandler())
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def collect_damage_result_replacement_effects(

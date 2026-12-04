@@ -236,6 +236,11 @@ def controlled_combat_quest_counter_runtime_dependencies(program):
 
 
 def optional_public_counter_event_dependencies(event, condition, mechanics, effects, target_schema):
+    if event == "step.begin":
+        from . import opponent_end_step_zero_life_counter as zero_life_counter
+
+        if zero_life_counter.matches_occurrence(event, condition):
+            return (zero_life_counter.CAPABILITY,) if zero_life_counter.closes_counter(effects, target_schema) else None
     if (not {"fixed-public-event-source-counter", "fixed-public-event-target-counter"}.intersection(mechanics)
             or event in {"permanent.sacrificed", "card.discarded"}):
         return ()

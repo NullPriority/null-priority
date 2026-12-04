@@ -102,6 +102,10 @@ def special_result_trigger_runtime_dependencies(program):
     third=third_life_program_dependencies(program)
     required=set(third);manifest=False;half=bool(third)
     required.update(grouped_zone_event_dependencies(program))
+    from .crew_capability_shapes import resolved_crew_runtime_dependencies, vehicle_animation_runtime_dependencies
+
+    required.update(vehicle_animation_runtime_dependencies(program))
+    required.update(resolved_crew_runtime_dependencies(program))
     required.update(coin_runtime_dependencies(program))
     from .unpaid_creature_entry import graveyard_copy_program_dependencies
 
@@ -153,6 +157,10 @@ def special_result_trigger_runtime_dependencies(program):
 
 def _owned_special_result_capabilities(**context):
     """Keep independently owned special results ahead of generic amount walking."""
+    from .creature_stat_counter_set import other_creature_stat_counter_node_capabilities
+
+    if owned := other_creature_stat_counter_node_capabilities(**context):
+        return owned
     from ..counter_placement_sets import (
         SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC, source_power_combat_target_counter_node_capabilities,
     )
@@ -186,6 +194,7 @@ def _owned_special_result_capabilities(**context):
     from .departure_counter_transfer import departure_counter_transfer_node_capabilities
     from .counter_placement_blocking import counter_placement_blocking_node_capabilities
     from .chosen_counter_placement import chosen_counter_placement_node_capabilities
+    from .controlled_attachment_batch import controlled_attachment_set_node_capabilities
     from .captured_draw_keyword_grant import captured_draw_keyword_grant_node_capabilities
     from .captured_counter_keyword_grant import captured_counter_keyword_node_capabilities
     from .source_upkeep_handoff import source_upkeep_handoff_node_capabilities
@@ -200,7 +209,8 @@ def _owned_special_result_capabilities(**context):
                      post_exchange_token_node_capabilities, fixed_counter_movement_node_capabilities,
                      departure_counter_transfer_node_capabilities,
                      counter_placement_blocking_node_capabilities,
-                     chosen_counter_placement_node_capabilities, captured_draw_keyword_grant_node_capabilities,
+                     chosen_counter_placement_node_capabilities, controlled_attachment_set_node_capabilities,
+                     captured_draw_keyword_grant_node_capabilities,
                      captured_counter_keyword_node_capabilities,
                      graveyard_exile_type_outcome_node_capabilities, source_upkeep_handoff_node_capabilities,
                      fame_fortune_node_capabilities, offer_node_capabilities, owned_commander_amount_node_capabilities):
@@ -219,6 +229,10 @@ def _early_source_and_choice_capabilities(effects, target_schema, mechanics, cos
 
     if (tokens := source_counter_attacking_tokens_node_capabilities(effects, target_schema)) is not None:
         return tokens if cost_schema is None else ()
+    from .other_attacker_token_modes import other_attacker_token_node_capabilities
+
+    if (other := other_attacker_token_node_capabilities(effects, target_schema, mechanics, cost_schema)) is not None:
+        return other
     from .created_token_fights import created_token_fight_node_capabilities
 
     if (fights := created_token_fight_node_capabilities(effects, target_schema, cost_schema)) is not None:
@@ -644,7 +658,7 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     if len(effects) == 1 and effects[0].get('op') == 'recycle_graveyards_into_libraries':
         from .graveyard_recycling import graveyard_recycling_node_capabilities
         return graveyard_recycling_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
-    if any(effect.get('op') == 'inspect_target_library' for effect in effects):
+    if any(effect.get("op") in {"inspect_target_library", "order_target_library_then_offer_shuffle"} for effect in effects):
         from .target_library_inspection import target_library_inspection_node_capabilities
         return target_library_inspection_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
     if (zone_search := _multi_zone_search_shape_capabilities(effects, target_schema, mechanics)) is not None:
@@ -689,6 +703,14 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
 
 
 def _zone_transition_and_target_capabilities(effects, target_schema, mechanics, cost_schema):
+    from .landfall_plains_return import (
+        MECHANIC as PLAINS_RETURN_MECHANIC, landfall_return_capabilities, uses_landfall_return,
+    )
+
+    if PLAINS_RETURN_MECHANIC in mechanics or any(uses_landfall_return(effect) for effect in effects):
+        return landfall_return_capabilities(
+            effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
+        )
     from .graveyard_card_targets import OPPOSING_GRAVEYARD_RETURN_MECHANIC, opposing_graveyard_return_sequence_capabilities
     if OPPOSING_GRAVEYARD_RETURN_MECHANIC in mechanics:
         return opposing_graveyard_return_sequence_capabilities(effects=effects, target_schema=target_schema)
@@ -801,9 +823,25 @@ def _zone_and_keyword_shape_capabilities(*, effects, target_schema, mechanics, c
     return standalone_fractional_result_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics)
 
 
+def _rolled_result_mechanics():
+    from .die_roll_draw import CAPABILITY as DIE_DRAW_CAPABILITY, MECHANIC as DIE_DRAW_HAND_SIZE_MECHANIC
+    from .die_roll_token_count import CAPABILITY as DIE_TOKEN_COUNT_CAPABILITY, MECHANIC as DIE_TOKEN_COUNT_MECHANIC
+    from .rolled_graveyard_reanimation import (
+        CAPABILITY as DIE_GRAVEYARD_REANIMATION_CAPABILITY, MECHANIC as DIE_GRAVEYARD_REANIMATION_MECHANIC,
+    )
+    return {
+        DIE_DRAW_CAPABILITY: DIE_DRAW_HAND_SIZE_MECHANIC,
+        DIE_TOKEN_COUNT_CAPABILITY: DIE_TOKEN_COUNT_MECHANIC,
+        DIE_GRAVEYARD_REANIMATION_CAPABILITY: DIE_GRAVEYARD_REANIMATION_MECHANIC,
+    }
+
+
 def special_node_covered_mechanics(supplied):
     """Keep special capability coverage with its typed shape routing."""
+    from .controlled_attachment_batch import CAPABILITY as ATTACHMENT_SET_CAPABILITY, MECHANIC as ATTACHMENT_SET_MECHANIC
+    from .creature_stat_counter_set import CAPABILITY as STAT_COUNTER_SET_CAPABILITY, MECHANIC as STAT_COUNTER_SET_MECHANIC
     from .nonmana_activation_copy import ATTACHED_ACTIVATION_COPY_CAPABILITY, ATTACHED_ACTIVATION_COPY_MECHANIC
+    from .landfall_plains_return import CAPABILITY as PLAINS_RETURN_CAPABILITY, MECHANIC as PLAINS_RETURN_MECHANIC
     from .artifact_mana_tap_control import EVENT_CAPABILITY as ARTIFACT_TAP_CAPABILITY, MECHANIC as ARTIFACT_TAP_MECHANIC
     from .controller_damage_redirection import (
         CAPABILITY as CONTROLLER_REDIRECTION_CAPABILITY, MECHANIC as CONTROLLER_REDIRECTION_MECHANIC,
@@ -843,8 +881,6 @@ def special_node_covered_mechanics(supplied):
         HAND_COUNT_UNBLOCKABLE_CAPABILITY, HAND_COUNT_UNBLOCKABLE_MECHANIC,
         WATCHED_COMBAT_DRAW_CAPABILITY, WATCHED_COMBAT_DRAW_MECHANIC,
     )
-    from .die_roll_draw import CAPABILITY as DIE_DRAW_CAPABILITY, MECHANIC as DIE_DRAW_HAND_SIZE_MECHANIC
-    from .die_roll_token_count import CAPABILITY as DIE_TOKEN_COUNT_CAPABILITY, MECHANIC as DIE_TOKEN_COUNT_MECHANIC
     from .paid_sacrifice_copy import CAPABILITY as PAID_SACRIFICE_COPY_CAPABILITY, MECHANIC as PAID_SACRIFICE_COPY_MECHANIC
     from .cast_coin_transform import CAPABILITY as CAST_COIN_CAPABILITY, MECHANIC as CAST_COIN_MECHANIC
 
@@ -856,8 +892,10 @@ def special_node_covered_mechanics(supplied):
 
     from .temporary_declaration_restrictions import SOURCE_CONTROLLED_BLOCK_CAPABILITY, SOURCE_CONTROLLED_BLOCK_MECHANIC
     from .untap_tap_damage_grant import CAPABILITY as UNTAP_TAP_DAMAGE_CAPABILITY, MECHANIC as UNTAP_TAP_DAMAGE_MECHANIC
+    from .other_attacker_token_modes import CAPABILITY as OTHER_ATTACKERS_CAPABILITY, MECHANIC as OTHER_ATTACKERS_MECHANIC
 
     mapping = {
+        OTHER_ATTACKERS_CAPABILITY: OTHER_ATTACKERS_MECHANIC,
         UNTAP_TAP_DAMAGE_CAPABILITY: UNTAP_TAP_DAMAGE_MECHANIC,
         SAGA_CHAPTER_GRANT_CAPABILITY: SAGA_CHAPTER_GRANT_MECHANIC,
         ATTACHED_ACTIVATION_COPY_CAPABILITY: ATTACHED_ACTIVATION_COPY_MECHANIC,
@@ -869,8 +907,7 @@ def special_node_covered_mechanics(supplied):
         OPPOSING_OWNER_ENTRY_LIFE_CAPABILITY: OPPOSING_OWNER_ENTRY_LIFE_MECHANIC,
         OWNED_COMMANDER_AMOUNT_CAPABILITY: OWNED_COMMANDER_AMOUNT_MECHANIC,
         DRAW_STEP_SETTLEMENT_CAPABILITY: DRAW_STEP_SETTLEMENT_MECHANIC,
-        DIE_DRAW_CAPABILITY: DIE_DRAW_HAND_SIZE_MECHANIC,
-        DIE_TOKEN_COUNT_CAPABILITY: DIE_TOKEN_COUNT_MECHANIC,
+        **_rolled_result_mechanics(),
         CAST_COIN_CAPABILITY: CAST_COIN_MECHANIC,
         DEPARTURE_COUNTER_COPY_CAPABILITY: DEPARTURE_COUNTER_COPY_MECHANIC,
         DEATH_COUNTER_SET_CAPABILITY: DEATH_COUNTER_SET_MECHANIC,
@@ -888,6 +925,7 @@ def special_node_covered_mechanics(supplied):
         ATTACK_COUNTER_UNBLOCKABLE_CAPABILITY: ATTACK_COUNTER_UNBLOCKABLE_MECHANIC,
         LIBRARY_BOTTOM_RESULT_CAPABILITY: LIBRARY_BOTTOM_RESULT_MECHANIC,
         TEMPORARY_OCCURRENCE_COPY_CAPABILITY: TEMPORARY_OCCURRENCE_COPY_MECHANIC,
+        PLAINS_RETURN_CAPABILITY: PLAINS_RETURN_MECHANIC,
         PHASE_OUT_CAPABILITY: PHASE_OUT_MECHANIC,
         TOKEN_RELEASE_CAPABILITY: TOKEN_RELEASE_MECHANIC,
         RESOLUTION_TARGET_COLOR_CAPABILITY: RESOLUTION_TARGET_COLOR_MECHANIC,
@@ -932,10 +970,11 @@ def special_node_covered_mechanics(supplied):
         'casting.resolution.fixed_bounded_hand': 'fixed-bounded-hand-free-cast',
         HAND_COUNT_UNBLOCKABLE_CAPABILITY: HAND_COUNT_UNBLOCKABLE_MECHANIC,
         WATCHED_COMBAT_DRAW_CAPABILITY: WATCHED_COMBAT_DRAW_MECHANIC,
+        ATTACHMENT_SET_CAPABILITY: ATTACHMENT_SET_MECHANIC,
+        STAT_COUNTER_SET_CAPABILITY: STAT_COUNTER_SET_MECHANIC,
+        ARTIFACT_TAP_CAPABILITY: ARTIFACT_TAP_MECHANIC,
     }
     covered = {mechanic for capability, mechanic in mapping.items() if capability in supplied}
-    if ARTIFACT_TAP_CAPABILITY in supplied:
-        covered.add(ARTIFACT_TAP_MECHANIC)
     from ..source_block_defender_model import SOURCE_BLOCK_DEFENDER_CAPABILITY, SOURCE_BLOCK_DEFENDER_MECHANIC
 
     if PAID_SACRIFICE_COPY_CAPABILITY in supplied:

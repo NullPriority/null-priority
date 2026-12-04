@@ -8,7 +8,8 @@ from ..cast_timing import (
     CAST_PERMISSION_EVENT,
     CastTimingPermission,
     CastTimingPermissionError,
-    CLASSIC_FLASH_CAPABILITY,CLASSIC_FLASH_HANDLER,
+    CLASSIC_FLASH_CAPABILITY, CLASSIC_FLASH_HANDLER,
+    COMMANDER_TARGET_FLASH_CAPABILITY, COMMANDER_TARGET_FLASH_HANDLER, COMMANDER_TARGET_FLASH_SCOPE,
 )
 from ..rules.capabilities import load_default_capability_registry
 from ..continuous_conditions import FixedPublicStateConditionSpec
@@ -37,6 +38,7 @@ class FlashCastPermissionHandler:
     capability_dependencies: tuple[str, ...] = (
         "timing.cast.printed_flash",
     )
+    permission_scope: str = "this_face"
 
     def validate(
         self, descriptor: Mapping[str, Any]
@@ -65,9 +67,12 @@ class FlashCastPermissionHandler:
                 "Flash cast-permission value must be an object"
             )
         try:
-            return CastTimingPermission.from_dict(permission)
+            timing = CastTimingPermission.from_dict(permission)
         except CastTimingPermissionError as exc:
             raise SemanticNodeError(str(exc)) from exc
+        if timing.scope != self.permission_scope:
+            raise SemanticNodeError("Cast permission uses an unexpected scope")
+        return timing
 
     def lower(
         self,
@@ -86,6 +91,15 @@ class ClassicFlashPermissionHandler(FlashCastPermissionHandler):
     capability_dependencies: tuple[str,...]=(CLASSIC_FLASH_CAPABILITY,)
 
 
+@dataclass(frozen=True, slots=True)
+class CommanderTargetFlashPermissionHandler(FlashCastPermissionHandler):
+    handler_id: str = COMMANDER_TARGET_FLASH_HANDLER
+    family: str = COMMANDER_TARGET_FLASH_CAPABILITY
+    rule_references: tuple[str, ...] = ("601.2c", "601.2e", "609.4", "702.8a", "903.3")
+    capability_dependencies: tuple[str, ...] = (COMMANDER_TARGET_FLASH_CAPABILITY,)
+    permission_scope: str = COMMANDER_TARGET_FLASH_SCOPE
+
+
 class CastPermissionRegistry(
     RuntimeComponentRegistry[object, CastTimingPermission | FixedPublicStateConditionSpec | DeclareAttackCastSpec]
 ):
@@ -99,11 +113,9 @@ def default_cast_permission_registry() -> CastPermissionRegistry:
     from .declare_attack_cast import DeclareAttackCastRestrictionHandler
     from .surcharge_flash import ManaSurchargeFlashPermissionHandler
     registry = CastPermissionRegistry((FlashCastPermissionHandler(),ConditionalFlashPermissionHandler(),
-        SelfCastRestrictionHandler(),DeclareAttackCastRestrictionHandler(),ClassicFlashPermissionHandler(),ManaSurchargeFlashPermissionHandler()))
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+        SelfCastRestrictionHandler(), DeclareAttackCastRestrictionHandler(), ClassicFlashPermissionHandler(),
+        ManaSurchargeFlashPermissionHandler(), CommanderTargetFlashPermissionHandler()))
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 __all__ = [

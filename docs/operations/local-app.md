@@ -2,7 +2,7 @@
 title: "Local application operations"
 status: "current"
 authoritative_source: "server launcher, settings, managed data service, and browser build"
-verified: "2026-08-07"
+verified: "2026-12-01"
 audience: "local users and contributors"
 maintenance: "hand-maintained"
 concern: "local-operations"
@@ -20,10 +20,10 @@ From the repository root in PowerShell:
 ```
 
 Null Priority requires CPython 3.12.x. Bootstrap creates a local environment,
-installs project and browser dependencies, and validates the runtime without
-changing global `PATH`, elevating, or removing another Python. The server builds
-the browser when needed, prepares card data, serves same-origin HTTP/WebSocket
-and static assets, and prints the local URL.
+installs the Python dependencies, and validates the runtime. Install Node.js
+24 with npm to build the browser. The server installs browser dependencies and
+builds when needed, prepares card data, and serves same-origin HTTP, WebSocket,
+and static assets. It prints the local URL.
 
 The `quorune-server` executable remains an alias for existing launchers.
 The default never opens or focuses a browser. Open the printed URL yourself or
@@ -112,7 +112,9 @@ staging and rerun the check before deployment.
 | `QUORUNE_ARTWORK_PROVIDER` | Alternate-art generation provider. Defaults to `off`. Select either `codex` or `openai`. |
 | `QUORUNE_ARTWORK_OPENAI_API_KEY` | Server process secret used when the artwork provider is set to `openai`. |
 | `QUORUNE_ARTWORK_CODEX_BINARY` | Absolute local path to the Codex executable used in `codex` mode. |
-| `QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE` | Absolute local path to a private text file containing one random browser pairing code. |
+| `QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE` | Absolute path to the server's private Codex artwork pairing file. |
+| `QUORUNE_CODEX_PILOT_EXECUTABLE` | Absolute local path to the Codex executable for seats, deck reviews, and primers. |
+| `QUORUNE_CODEX_PILOT_PAIRING_CODE_FILE` | Absolute path to the server's private Codex pilot pairing file. |
 | `MTG_CARD_DB` | Use an explicit existing card database |
 | `MTG_DATA_ROOT` | Managed card-data root |
 | `MTG_BULK_DIR` | Managed bulk-download directory |
@@ -123,12 +125,43 @@ staging and rerun the check before deployment.
 | `MTG_AUTO_UPDATE_CARDS` | Enable or disable managed refresh |
 | `MTG_CARD_UPDATE_SECONDS` | Manifest-check interval |
 | `MTG_SYSTEM_REFRESH_TOKEN` | Optional operator-only credential for manual refresh. Unset disables manual refresh. |
+| `MTG_ADMIN_GUEST_ID` | Durable guest ID of the active, Discord-linked bootstrap administrator. Defaults to the configured system account operator. |
+| `MTG_SYSTEM_ACCOUNT_OPERATOR` | Durable guest ID of one active Discord-linked account allowed to manage system accounts. Unset hides those classification controls. |
 | `MTG_ALLOWED_ORIGINS` | Additional development/deployment browser origins |
 | `MTG_SECURE_COOKIES` | Require secure cookies behind HTTPS |
 | `MTG_COOKIE_NAMESPACE` | Public port for an additional listener on the same hostname |
 
 The server's own HTTP origin is accepted automatically for WebSocket upgrades;
 do not repeat it in `MTG_ALLOWED_ORIGINS`. Restrict additional origins exactly.
+
+### Configure administration and Codex
+
+Set `MTG_ADMIN_GUEST_ID` to the intended administrator's existing guest ID.
+The account must be active, linked to Discord, and classified as a player.
+On installations with a configured system account operator, use that
+identity by leaving the override unset. Sign in as that account and use
+[Administration](../product/browser.md#account-and-match-administration) to
+create and grant roles.
+
+For optional Codex features, run the server under an operator account with
+access to the signed-in local Codex executable. Configure the pilot file
+settings for seats, deck reviews, or primers. Configure the artwork file
+settings separately for alternate artwork. Generate each pairing code from
+at least 32 random bytes encoded as URL-safe Base64 and keep its file outside
+the checkout and static assets with operator-only access. The server reads
+those files locally. Users sign in normally and access Codex according to
+their granted permissions.
+
+| Permission | Allows |
+| --- | --- |
+| `match.codex` | Configure and run Codex seats in tables the user hosts. |
+| `deck.codex_review` | Request a Codex deck review. |
+| `deck.codex_primer` | Request a Codex primer draft. |
+| `deck.codex_artwork` | Generate or revise artwork with Codex. |
+
+Revoke the relevant role or permission in **Administration** to stop further
+Codex use. The operator's Codex account supplies the service allowance. A
+provider request already sent cannot be recalled.
 
 ### Enable alternate artwork generation
 
@@ -138,20 +171,10 @@ review. The server limits each prompt field to 400 characters and the review
 pipeline accepts PNGs up to 5 MiB. Restart Null Priority after changing the
 provider setting. Use `off` for import-only operation. Saved artwork stays selectable.
 
-For generation using a signed-in ChatGPT account, run Null Priority under the
-local operator account with access to the signed-in Codex executable. Set
-`QUORUNE_ARTWORK_PROVIDER=codex` and the two Codex file settings above. Generate
-the pairing code from at least 32 random bytes encoded as URL-safe Base64 and
-save it outside the checkout and static asset directories. Restrict the file
-to the operator account using the filesystem ACL or owner-only permissions.
-Enter the code in **Alternate artwork** for an owned deck to connect that
-browser. The server sets a private session cookie tied to the current Null
-Priority identity. On a hosted instance, pair over HTTPS with
-`MTG_SECURE_COOKIES=1`. Generation uses the operator's ChatGPT allowance and
-adds the prompt to that operator's Codex session history. Share the pairing
-code only with creators authorized to use that allowance. To revoke all
-artwork pairings, replace the code and restart the server. Codex mode uses the
-signed-in client and does not require a platform API key.
+Set `QUORUNE_ARTWORK_PROVIDER=codex` to use the configured signed-in Codex
+client. Each image starts a chat in the `Null Priority Artwork` project
+beside the pairing file, and its prompt appears in the operator's Codex
+session history.
 
 For direct generation with API credits, configure
 `QUORUNE_ARTWORK_PROVIDER=openai` and supply `QUORUNE_ARTWORK_OPENAI_API_KEY`
@@ -204,6 +227,34 @@ To roll back, stop the new server with `Ctrl+C`, move the current `app`
 directory to an unused sibling to retain any new records, and rename the
 reported `app.rollback-*` directory to `app`. Restart it using the original
 settings and port.
+
+## Graceful operator restart
+
+Run the supervisor with the supported Python interpreter for the installed application. Provision `MTG_SERVER_RESTART_TOKEN` as a private operator credential containing 32–128 URL-safe characters. The normal unsupervised launcher keeps the restart routes disabled.
+
+```powershell
+.\.venv\Scripts\python.exe -m server.managed_restart -- --host 127.0.0.1 --port 8000 --offline --no-open
+```
+
+For a release with its own trusted Python launcher, invoke the supervisor from that release's application directory and pass the operator-selected launcher. Each generation starts a fresh interpreter, reruns the same launcher and reloads its on-disk settings. The launcher keeps responsibility for verifying and selecting its release. Use the usual release cutover procedure to select a different installation.
+
+```powershell
+.\.venv\Scripts\python.exe -m server.managed_restart --launcher ..\run-product-release.py -- live
+```
+
+Pause active games and allow writes to finish. Read the generation tag, then request a restart with the same tag. A `202` acknowledges acceptance. Poll the health endpoint for the expected build and read the restart endpoint again for a new generation.
+
+```powershell
+$restartUrl = 'http://127.0.0.1:8000/api/v1/system/restart'
+$headers = @{ Authorization = "Bearer $env:MTG_SERVER_RESTART_TOKEN" }
+$worker = Invoke-WebRequest -Uri $restartUrl -Headers $headers
+$headers['If-Match'] = [string]::Join('', $worker.Headers['ETag'])
+Invoke-WebRequest -Method Post -Uri $restartUrl -Headers $headers
+```
+
+The endpoint accepts an empty POST. The operator's configured launcher determines the executable and its arguments. A stale generation returns `412`, and active games or in-flight writes return `409`. Once accepted, new writes receive `503` with a retry hint. Uvicorn drains accepted requests, closes WebSockets and runs the normal application shutdown before the supervisor starts another worker. Clients reconnect through the ordinary session and projection paths.
+
+The supervisor exits on an ordinary shutdown or a failed worker. It reserves the worker's standard input for a private shutdown pipe, so use a noninteractive launcher. Loss of the supervisor also asks the worker to drain. If a new build fails to start, use the retained release and its normal startup procedure. Keep the single-writer deployment model and keep the credential out of URLs, logs and browser storage.
 
 ## Validate browser changes
 

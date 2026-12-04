@@ -14,6 +14,7 @@ from common import (
     make_session,
     pass_current,
     set_fixture_turn,
+    load_fixture_decks,
 )
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import (
@@ -28,7 +29,6 @@ from quorune.compiler.delayed_draw_templates import (
     fixed_next_turn_upkeep_draw_effect_template,
 )
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckLoader
 from quorune.delayed_triggers import materialize_delayed_trigger
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance, DelayedTrigger
@@ -46,6 +46,10 @@ from quorune.rules.delayed_draw_capability_shapes import (
     fixed_next_turn_draw_node_capabilities,
 )
 from quorune.semantics import SemanticRegistry
+from quorune.target_library_inspection_model import (
+    TARGET_LIBRARY_ORDER_CAPABILITY,
+    TARGET_LIBRARY_ORDER_TEMPLATE,
+)
 from scripts.build_test_database import build_fixture_database
 
 
@@ -171,6 +175,12 @@ class FixedNextTurnDrawCompilerTests(unittest.TestCase):
         self.assertTrue(records)
         for record in records:
             with self.subTest(card=record.name):
+                orders_target_library = record.name == "Portent"
+                template_id = (
+                    TARGET_LIBRARY_ORDER_TEMPLATE
+                    if orders_target_library
+                    else FIXED_NEXT_TURN_DRAW_TEMPLATE
+                )
                 ir = compile_oracle_card(
                     record,
                     capability_registry=self.capabilities,
@@ -180,7 +190,7 @@ class FixedNextTurnDrawCompilerTests(unittest.TestCase):
                     node
                     for face in ir.faces
                     for node in face.nodes
-                    if node.template_id == FIXED_NEXT_TURN_DRAW_TEMPLATE
+                    if node.template_id == template_id
                 ]
                 self.assertEqual(1, len(nodes))
                 node = nodes[0]
@@ -192,12 +202,32 @@ class FixedNextTurnDrawCompilerTests(unittest.TestCase):
                 }
                 dependencies = set(node.capability_dependencies)
                 self.assertTrue(common_dependencies.issubset(dependencies))
+                extra_dependencies = set()
+                if node.kind == "triggered_ability":
+                    extra_dependencies.add("trigger.event.normalized_zone_change")
+                if orders_target_library:
+                    self.assertEqual("exact", ir.status, ir.material_residuals)
+                    self.assertEqual(
+                        {"zones": ["player"], "categories": ["player"], "count": 1},
+                        node.target_schema,
+                    )
+                    self.assertEqual(
+                        (
+                            {
+                                "op": "order_target_library_then_offer_shuffle",
+                                "player": "$controller",
+                                "target": "$target.0",
+                                "schema_version": 2,
+                            },
+                            fixed_next_turn_upkeep_draw_effect(),
+                        ),
+                        node.effects,
+                    )
+                    extra_dependencies.update(
+                        {TARGET_LIBRARY_ORDER_CAPABILITY, "target.revalidate_resolution"}
+                    )
                 self.assertEqual(
-                    (
-                        {"trigger.event.normalized_zone_change"}
-                        if node.kind == "triggered_ability"
-                        else set()
-                    ),
+                    extra_dependencies,
                     dependencies - common_dependencies,
                 )
                 self.assertIn(
@@ -213,11 +243,9 @@ class FixedNextTurnDrawCompilerTests(unittest.TestCase):
                         capability_registry=self.capabilities,
                         capability_profile="commander_review",
                     )
-                    if program.provenance.get("template_id")
-                    == FIXED_NEXT_TURN_DRAW_TEMPLATE
+                    if program.provenance.get("template_id") == template_id
                     or any(
-                        component.get("template_id")
-                        == FIXED_NEXT_TURN_DRAW_TEMPLATE
+                        component.get("template_id") == template_id
                         for component in program.provenance.get("components", ())
                     )
                 ]
@@ -327,17 +355,7 @@ class FixedNextTurnDrawRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name, runtime=True)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

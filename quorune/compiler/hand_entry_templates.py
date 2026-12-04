@@ -12,6 +12,7 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..hand_entry_queries import decode_hand_entry_queries, historic_hand_entry_query_descriptor
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..util import stable_json
+from .effect_template_result import EffectTemplate
 
 
 FIXED_PRIVATE_HAND_ENTRY_CAPABILITY = "zone.move.fixed_private_hand_choice"
@@ -92,7 +93,7 @@ def _hand_entry_query(subject: str) -> ObjectQuerySpec | None:
 
 
 @dataclass(frozen=True, slots=True)
-class FixedPrivateHandEntryTemplate:
+class FixedPrivateHandEntryTemplate(EffectTemplate[Mapping[str, Any] | None]):
     query: ObjectQuerySpec | Mapping[str, Any]
     tapped: bool = False
 
@@ -134,14 +135,6 @@ class FixedPrivateHandEntryTemplate:
         return (
             FIXED_PRIVATE_HAND_ENTRY_MECHANIC,
             "fixed-public-zone-move",
-        )
-
-    def compiled(self):
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 
@@ -234,6 +227,45 @@ def fixed_draw_then_hand_entry_template(text: str):
         return ("fixed-life-draw-then-private-land-entry-v1", (life, *draw[1], *entry.effects),
                 None, (*mechanics, "cr-119-life"))
     return ("fixed-draw-then-private-hand-entry-v1", (*draw[1], *entry.effects), None, mechanics)
+
+
+def source_departure_land_bounded_hand_node(*, node_id, line, material_line, span, card_name,
+                                            capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.hand_entry_followup import (
+        DEPARTURE_DRAW_LAND_BOUNDED_HAND_TEMPLATE, departure_draw_land_bounded_hand_effects,
+    )
+    from ..rules.source_references import SourceReferenceSpec
+    from .dependency_gate import dependency_gate
+    from .ir_model import OracleNode, append_residual
+
+    match = re.fullmatch(
+        r"When (?P<source>.+?) leaves the battlefield, draw a card, then you may put a permanent card "
+        r"with mana value less than or equal to the number of lands you control from your hand "
+        r"onto the battlefield tapped[.]",
+        material_line, re.I,
+    )
+    if match is None or (match["source"].casefold() not in {"this creature", "this permanent"}
+                         and not SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    effects = departure_draw_land_bounded_hand_effects()
+    mechanics = ("closed-effect-program", "cr-121-drawing-a-card", FIXED_PRIVATE_HAND_ENTRY_MECHANIC,
+                 "fixed-public-zone-move", "cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change")
+    gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=None, trusted_mechanics=frozenset(),
+                          capability_registry=capability_registry, capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="Departure draw and private hand entry require their live land count and ordered choice",
+        blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="permanent.leave.self", effects=effects, mechanics=mechanics, lowerable=True, exact=not blocked,
+        template_id=DEPARTURE_DRAW_LAND_BOUNDED_HAND_TEMPLATE, residual_ids=blocked,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
 
 
 def fixed_private_hand_entry_followup_template(text):

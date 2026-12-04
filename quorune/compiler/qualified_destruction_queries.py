@@ -45,7 +45,9 @@ def qualified_destruction_query(phrase,*,parse_base):
         return replace(parsed[0],commander=False) if parsed is not None else None
     if phrase=='non-aura enchantments':
         return ObjectQuerySpec(zones=('battlefield',),types_all=('enchantment',),excluded_subtypes=('aura',))
-    if phrase=='nonbasic lands':
+    if phrase in ("permanents except artifacts and lands", "permanents except for artifacts and lands"):
+        return ObjectQuerySpec(zones=("battlefield",), excluded_types=("artifact", "land"))
+    if phrase=="nonbasic lands":
         return ObjectQuerySpec(zones=('battlefield',),types_all=('land',),excluded_supertypes=('basic',))
     if phrase == "nonartifact, nonblack creatures":
         return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),

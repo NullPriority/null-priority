@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from ..replacement.immutable import thaw_value
-from .effect_shape_walkers import nested_effects
+from .effect_shape_walkers import contains_nested_key, nested_effects
 from .modal_selection import OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY, optional_trigger_mode_capability
 
 
@@ -23,6 +23,47 @@ OPPOSING_SPELL_SUBJECT = "other-controller-spell"
 OWNER_HAND_RETURN_FIELDS = frozenset({FIELD, ENTRY_FIELD, SPELL_FIELD, OPPOSING_SPELL_FIELD, COPY_RETURN_FIELD})
 REQUIREMENTS = (CAPABILITY, "zone.single_owner_move.fixed_destination",
                 "target.revalidate_resolution", "zone.change.destination_replacement")
+
+
+MIXED_ORDINAL_FIELD = "mixed_spell_or_nonland_owner_ordinal"
+MIXED_ORDINAL_CAPABILITY = "zone.move.spell_or_nonland_owner_library_ordinal"
+MIXED_ORDINAL_SUBJECT = "spell-or-nonland-permanent-owner-ordinal"
+
+
+def mixed_ordinal_target_schema():
+    return {"zones": ["stack", "battlefield"], "categories": ["spell", "permanent"],
+            "types_none": ["land"], "count": 1, "source_exclusion": True}
+
+
+def mixed_ordinal_effect():
+    return {"op": "move", "card": "$target.0", "destination": "library", "position": 2, MIXED_ORDINAL_FIELD: 1}
+
+
+def mixed_ordinal_capabilities(effect, schema):
+    if (
+        isinstance(schema, Mapping) and type(schema.get("count")) is int
+        and type(effect.get("position")) is int and type(effect.get(MIXED_ORDINAL_FIELD)) is int
+        and thaw_value(effect) == mixed_ordinal_effect()
+        and thaw_value(schema) == mixed_ordinal_target_schema()
+    ):
+        return (MIXED_ORDINAL_CAPABILITY, *REQUIREMENTS[1:])
+    return ()
+
+
+def mixed_ordinal_program_dependencies(program):
+    secondary = (program.target_schema, program.handlers, program.cost_schema, program.event_condition)
+    if (MIXED_ORDINAL_CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key((program.effects, *secondary), MIXED_ORDINAL_FIELD)):
+        return ()
+    if ((program.event, program.active_zone) != ("resolve", "stack") or len(program.effects) != 1
+            or program.handlers or program.cost_schema is not None or program.event_condition is not None
+            or program.trigger_limit is not None or program.requires_arbiter
+            or contains_nested_key(secondary, MIXED_ORDINAL_FIELD)):
+        raise ValueError("Mixed ordinal movement requires its original single-target spell")
+    required = mixed_ordinal_capabilities(program.effects[0], program.target_schema)
+    if not required:
+        raise ValueError("Mixed ordinal movement requires its closed spell-or-nonland target and second position")
+    return required
 
 
 def target_schema():
@@ -125,6 +166,8 @@ def _modal_spell_return_dependencies(program):
 
 
 def opponent_spell_or_permanent_return_runtime_dependencies(program):
+    if required := mixed_ordinal_program_dependencies(program):
+        return required
     modal_required = _modal_spell_return_dependencies(program)
     fields = {FIELD, ENTRY_FIELD, SPELL_FIELD, COPY_RETURN_FIELD}
     marked = tuple(row for row in nested_effects((program.effects, program.handlers, program.target_schema))

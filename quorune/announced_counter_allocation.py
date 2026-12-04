@@ -124,7 +124,16 @@ def bind_announced_counter_allocation(effect, item):
     return {**effect, "amount": 1, BOUND_COUNTER_SHARES: bound}
 
 
-def validate_bound_counter_shares(shares, *, refs, counter_name, amount, maximum_targets):
+def validate_bound_counter_shares(
+    shares, *, refs, counter_name, amount, maximum_targets, resolution_allocation_version=None,
+):
+    if resolution_allocation_version is not None:
+        from .rules.reanimation_counter_allocation import validate_resolution_counter_allocation
+
+        return validate_resolution_counter_allocation(
+            shares, refs=refs, counter_name=counter_name, amount=amount,
+            maximum_targets=maximum_targets, version=resolution_allocation_version,
+        )
     if (maximum_targets != 3 or type(maximum_targets) is not int or counter_name != "+1/+1"
             or type(amount) is not int or amount != 1 or not isinstance(shares, Mapping)
             or any(type(ref) is not str or not ref for ref in shares)

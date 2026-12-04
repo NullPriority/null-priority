@@ -467,6 +467,10 @@ class SoulbondRuntimeTests(unittest.TestCase):
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.assertTrue(session.act('pilot:A', {'action_id':'choose','cards':[partner.ref]}).ok)
         self.assertIsNone(self.resolve(session))
+        self.assertFalse(any(
+            effect.source_id == source.object_id and any(operation.op == "add_ability_fragment" for operation in effect.operations)
+            for effect in session.engine._static_component_candidate_effects()
+        ))
         prior = session.state.cards[partner.object_id].logical_object_id
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         activation = next(row for row in actions if row['id'].startswith('activate:' + partner.ref + ':'))

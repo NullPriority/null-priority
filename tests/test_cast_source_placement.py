@@ -103,7 +103,8 @@ class CastSourcePlacementTests(fixtures.StateTriggerFixture,unittest.TestCase):
             discoveries.clear()
             with patch("quorune.rules.casting.source_placement.quote_cast_affordability", uncached):
                 self.assertEqual(maximum(), 1)
-            self.assertEqual(discoveries, [("A", "creature_spell")] * 3)
+            # The zero-price probe can be paid directly from the mana pool.
+            self.assertEqual(discoveries, [("A", "creature_spell")] * 2)
 
             discoveries.clear()
             spell_quote = quote_cast_affordability(host, "A", "creature_spell")
@@ -149,6 +150,8 @@ class CastSourcePlacementTests(fixtures.StateTriggerFixture,unittest.TestCase):
         anchor = authoritative_state_hash(session.state)
         with patch.object(CommanderEngine, "available_mana_sources", discover):
             with characteristic_read_frame(session.engine):
+                self.assertTrue(front_quote._cost_is_affordable("A", {}, spend_context="creature_spell"))
+                self.assertEqual([], discoveries)
                 self.assertTrue(front_quote._cost_is_affordable("A", {}, spend_context="creature_spell", snow_required=1))
                 self.assertFalse(front_quote._cost_is_affordable(
                     "A", {}, spend_context="creature_spell", snow_required=1, exclude_sources={snow.object_id},

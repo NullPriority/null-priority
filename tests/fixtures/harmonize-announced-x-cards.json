@@ -1,1 +1,615 @@
-{"cards":[{"cmc":2.0,"color_identity":["G"],"colors":["G"],"defense":null,"keywords":["Harmonize"],"layout":"normal","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{X}{G}{G}","name":"Nature's Rhythm","oracle_id":"0259f063-3e3f-4e07-9066-f748d4819829","oracle_text":"Search your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle.\nHarmonize {X}{G}{G}{G}{G} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by an amount of generic mana equal to its power. Then exile this spell.)","power":null,"produced_mana":[],"released_at":"2025-04-11","toughness":null,"type_line":"Sorcery"}],"fixture_kind":"public_exact-list_card_data","rulings":[],"schema_version":1,"source":"Scryfall Oracle/rulings subset for offline tests"}
+{
+  "cards": [
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "defense": null,
+      "keywords": [
+        "Harmonize"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{X}{G}{G}",
+      "name": "Nature's Rhythm",
+      "oracle_id": "0259f063-3e3f-4e07-9066-f748d4819829",
+      "oracle_text": "Search your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle.\nHarmonize {X}{G}{G}{G}{G} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by an amount of generic mana equal to its power. Then exile this spell.)",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-04-11",
+      "toughness": null,
+      "type_line": "Sorcery"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Harmonize"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{R}",
+      "name": "Channeled Dragonfire",
+      "oracle_id": "91179937-6f55-4d1b-8f06-2efe1c8fea7a",
+      "oracle_text": "Channeled Dragonfire deals 2 damage to any target.\nHarmonize {5}{R}{R} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-04-11",
+      "toughness": null,
+      "type_line": "Sorcery"
+    },
+    {
+      "cmc": 5.0,
+      "color_identity": [
+        "G",
+        "R",
+        "U"
+      ],
+      "colors": [
+        "G",
+        "R",
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Harmonize"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{G}{U}{R}",
+      "name": "Mammoth Bellow",
+      "oracle_id": "6f2e4607-bece-42ba-a2a3-5dc50f246793",
+      "oracle_text": "Create a 5/5 green Elephant creature token.\nHarmonize {5}{G}{U}{R} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-04-11",
+      "toughness": null,
+      "type_line": "Sorcery"
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "defense": null,
+      "keywords": [
+        "Harmonize"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{G}",
+      "name": "Roamer's Routine",
+      "oracle_id": "cf2355f3-11d2-4b03-b663-9fad6b07e4b2",
+      "oracle_text": "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.\nHarmonize {4}{G} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-04-11",
+      "toughness": null,
+      "type_line": "Sorcery"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Harmonize"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{U}",
+      "name": "Unending Whisper",
+      "oracle_id": "c5da5c31-0cf1-4393-8701-eda7880ecebc",
+      "oracle_text": "Draw a card.\nHarmonize {5}{U} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-04-11",
+      "toughness": null,
+      "type_line": "Sorcery"
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Harmonize"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{U}",
+      "name": "Ureni's Rebuff",
+      "oracle_id": "c0b7e989-8194-484c-93aa-a44df0764a77",
+      "oracle_text": "Return target creature to its owner's hand.\nHarmonize {5}{U} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-04-11",
+      "toughness": null,
+      "type_line": "Sorcery"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Harmonize"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{R}",
+      "name": "Wild Ride",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "oracle_text": "Target creature gets +3/+0 and gains haste until end of turn.\nHarmonize {4}{R} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-04-11",
+      "toughness": null,
+      "type_line": "Sorcery"
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Harmonize"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{U}",
+      "name": "Winternight Stories",
+      "oracle_id": "d64687e4-ec37-4db2-9e60-4626c7a3b011",
+      "oracle_text": "Draw three cards. Then discard two cards unless you discard a creature card.\nHarmonize {4}{U} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-04-11",
+      "toughness": null,
+      "type_line": "Sorcery"
+    }
+  ],
+  "fixture_kind": "public_exact-list_card_data",
+  "rulings": [
+    {
+      "comment": "A spell cast using harmonize will always be exiled afterward, whether it resolves, is countered, or leaves the stack in some other way.",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a card with harmonize is put into your graveyard during your turn, you can cast it if it’s legal to do so before any other player can take any actions.",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "Tapping a creature won’t reduce colored mana components of harmonize costs.",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost (such as a harmonize cost) you’re paying, add any cost increases, then apply any cost reductions (such as the cost reduction from tapping a creature). The mana value of the spell is determined only by its mana cost, no matter what the total cost to cast the spell was.",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can cast a spell using harmonize even if it was somehow put into your graveyard without having been cast.",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You must still follow any timing restrictions and permissions, including those based on the card’s type. For instance, you can cast a sorcery using harmonize only when you could normally cast a sorcery.",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "“Harmonize [cost]” means “You may cast this card from your graveyard by paying [cost] and tapping up to one untapped creature you control rather than paying the spell’s mana cost,” “If you cast this spell using its harmonize ability, its total cost is reduced by an amount of generic mana equal to the tapped creature’s power,” and “If the harmonize cost was paid, exile this card instead of putting it anywhere else any time it would leave the stack.”",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "A spell cast using harmonize will always be exiled afterward, whether it resolves, is countered, or leaves the stack in some other way.",
+      "oracle_id": "6f2e4607-bece-42ba-a2a3-5dc50f246793",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a card with harmonize is put into your graveyard during your turn, you can cast it if it’s legal to do so before any other player can take any actions.",
+      "oracle_id": "6f2e4607-bece-42ba-a2a3-5dc50f246793",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "Tapping a creature won’t reduce colored mana components of harmonize costs.",
+      "oracle_id": "6f2e4607-bece-42ba-a2a3-5dc50f246793",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost (such as a harmonize cost) you’re paying, add any cost increases, then apply any cost reductions (such as the cost reduction from tapping a creature). The mana value of the spell is determined only by its mana cost, no matter what the total cost to cast the spell was.",
+      "oracle_id": "6f2e4607-bece-42ba-a2a3-5dc50f246793",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can cast a spell using harmonize even if it was somehow put into your graveyard without having been cast.",
+      "oracle_id": "6f2e4607-bece-42ba-a2a3-5dc50f246793",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You must still follow any timing restrictions and permissions, including those based on the card’s type. For instance, you can cast a sorcery using harmonize only when you could normally cast a sorcery.",
+      "oracle_id": "6f2e4607-bece-42ba-a2a3-5dc50f246793",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "“Harmonize [cost]” means “You may cast this card from your graveyard by paying [cost] and tapping up to one untapped creature you control rather than paying the spell’s mana cost,” “If you cast this spell using its harmonize ability, its total cost is reduced by an amount of generic mana equal to the tapped creature’s power,” and “If the harmonize cost was paid, exile this card instead of putting it anywhere else any time it would leave the stack.”",
+      "oracle_id": "6f2e4607-bece-42ba-a2a3-5dc50f246793",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "A spell cast using harmonize will always be exiled afterward, whether it resolves, is countered, or leaves the stack in some other way.",
+      "oracle_id": "91179937-6f55-4d1b-8f06-2efe1c8fea7a",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a card with harmonize is put into your graveyard during your turn, you can cast it if it’s legal to do so before any other player can take any actions.",
+      "oracle_id": "91179937-6f55-4d1b-8f06-2efe1c8fea7a",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "Tapping a creature won’t reduce colored mana components of harmonize costs.",
+      "oracle_id": "91179937-6f55-4d1b-8f06-2efe1c8fea7a",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost (such as a harmonize cost) you’re paying, add any cost increases, then apply any cost reductions (such as the cost reduction from tapping a creature). The mana value of the spell is determined only by its mana cost, no matter what the total cost to cast the spell was.",
+      "oracle_id": "91179937-6f55-4d1b-8f06-2efe1c8fea7a",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can cast a spell using harmonize even if it was somehow put into your graveyard without having been cast.",
+      "oracle_id": "91179937-6f55-4d1b-8f06-2efe1c8fea7a",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You must still follow any timing restrictions and permissions, including those based on the card’s type. For instance, you can cast a sorcery using harmonize only when you could normally cast a sorcery.",
+      "oracle_id": "91179937-6f55-4d1b-8f06-2efe1c8fea7a",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "“Harmonize [cost]” means “You may cast this card from your graveyard by paying [cost] and tapping up to one untapped creature you control rather than paying the spell’s mana cost,” “If you cast this spell using its harmonize ability, its total cost is reduced by an amount of generic mana equal to the tapped creature’s power,” and “If the harmonize cost was paid, exile this card instead of putting it anywhere else any time it would leave the stack.”",
+      "oracle_id": "91179937-6f55-4d1b-8f06-2efe1c8fea7a",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "A spell cast using harmonize will always be exiled afterward, whether it resolves, is countered, or leaves the stack in some other way.",
+      "oracle_id": "c5da5c31-0cf1-4393-8701-eda7880ecebc",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a card with harmonize is put into your graveyard during your turn, you can cast it if it’s legal to do so before any other player can take any actions.",
+      "oracle_id": "c5da5c31-0cf1-4393-8701-eda7880ecebc",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "Tapping a creature won’t reduce colored mana components of harmonize costs.",
+      "oracle_id": "c5da5c31-0cf1-4393-8701-eda7880ecebc",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost (such as a harmonize cost) you’re paying, add any cost increases, then apply any cost reductions (such as the cost reduction from tapping a creature). The mana value of the spell is determined only by its mana cost, no matter what the total cost to cast the spell was.",
+      "oracle_id": "c5da5c31-0cf1-4393-8701-eda7880ecebc",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can cast a spell using harmonize even if it was somehow put into your graveyard without having been cast.",
+      "oracle_id": "c5da5c31-0cf1-4393-8701-eda7880ecebc",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You must still follow any timing restrictions and permissions, including those based on the card’s type. For instance, you can cast a sorcery using harmonize only when you could normally cast a sorcery.",
+      "oracle_id": "c5da5c31-0cf1-4393-8701-eda7880ecebc",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "“Harmonize [cost]” means “You may cast this card from your graveyard by paying [cost] and tapping up to one untapped creature you control rather than paying the spell’s mana cost,” “If you cast this spell using its harmonize ability, its total cost is reduced by an amount of generic mana equal to the tapped creature’s power,” and “If the harmonize cost was paid, exile this card instead of putting it anywhere else any time it would leave the stack.”",
+      "oracle_id": "c5da5c31-0cf1-4393-8701-eda7880ecebc",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "A spell cast using harmonize will always be exiled afterward, whether it resolves, is countered, or leaves the stack in some other way.",
+      "oracle_id": "d64687e4-ec37-4db2-9e60-4626c7a3b011",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a card with harmonize is put into your graveyard during your turn, you can cast it if it’s legal to do so before any other player can take any actions.",
+      "oracle_id": "d64687e4-ec37-4db2-9e60-4626c7a3b011",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "Tapping a creature won’t reduce colored mana components of harmonize costs.",
+      "oracle_id": "d64687e4-ec37-4db2-9e60-4626c7a3b011",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost (such as a harmonize cost) you’re paying, add any cost increases, then apply any cost reductions (such as the cost reduction from tapping a creature). The mana value of the spell is determined only by its mana cost, no matter what the total cost to cast the spell was.",
+      "oracle_id": "d64687e4-ec37-4db2-9e60-4626c7a3b011",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can cast a spell using harmonize even if it was somehow put into your graveyard without having been cast.",
+      "oracle_id": "d64687e4-ec37-4db2-9e60-4626c7a3b011",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "You must still follow any timing restrictions and permissions, including those based on the card’s type. For instance, you can cast a sorcery using harmonize only when you could normally cast a sorcery.",
+      "oracle_id": "d64687e4-ec37-4db2-9e60-4626c7a3b011",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    },
+    {
+      "comment": "“Harmonize [cost]” means “You may cast this card from your graveyard by paying [cost] and tapping up to one untapped creature you control rather than paying the spell’s mana cost,” “If you cast this spell using its harmonize ability, its total cost is reduced by an amount of generic mana equal to the tapped creature’s power,” and “If the harmonize cost was paid, exile this card instead of putting it anywhere else any time it would leave the stack.”",
+      "oracle_id": "d64687e4-ec37-4db2-9e60-4626c7a3b011",
+      "published_at": "2025-04-04",
+      "source": "wotc"
+    }
+  ],
+  "schema_version": 1,
+  "source": "Scryfall Oracle/rulings subset for offline tests"
+}

@@ -10,18 +10,13 @@ from typing import Any, Callable, Mapping
 
 from ..util import stable_json
 from ..rules.optional_draw_discard import optional_draw_discard_is_closed
+from .effect_template_result import CompiledEffectTemplate, EffectTemplate
 
 
 FIXED_OPTIONAL_EFFECT_MECHANIC = "fixed-optional-effect-choice"
 FIXED_OPTIONAL_EFFECT_CAPABILITY = "effect.choice.optional_fixed"
 OPTIONAL_EFFECT_OPERATION = "offer_optional_effect"
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 EffectCompiler = Callable[[str], CompiledEffectTemplate]
 
 _OPTIONAL_EFFECT = re.compile(r"you may (?P<body>.+)", re.IGNORECASE)
@@ -53,7 +48,7 @@ def _optional_source_departure_pair_is_closed(effects, target_schema, mechanics)
 
 
 @dataclass(frozen=True, slots=True)
-class FixedOptionalEffectTemplate:
+class FixedOptionalEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One resolution-time apply-or-decline choice around one closed clause."""
 
     component_template_id: str
@@ -123,14 +118,6 @@ class FixedOptionalEffectTemplate:
     @property
     def mechanics(self) -> tuple[str, ...]:
         return self.mechanic_ids
-
-    def compiled(self) -> CompiledEffectTemplate:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
 
 
 def optional_landfall_life_loss_counter_result(binding, body, *, card_name):

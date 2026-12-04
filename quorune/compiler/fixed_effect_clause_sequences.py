@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from . import regex_working_set as re
 from typing import Any, Callable, Mapping
+from .effect_template_result import CompiledEffectTemplate
 
 
 FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC = "fixed-effect-clause-sequence"
@@ -17,12 +18,6 @@ _DAMAGE_ATTACK_REQUIREMENT = re.compile(
     r"That creature attacks this turn if able\.?$", re.I,
 )
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 ClauseCompiler = Callable[[str], CompiledEffectTemplate]
 
 

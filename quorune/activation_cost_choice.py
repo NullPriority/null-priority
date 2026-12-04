@@ -92,6 +92,13 @@ class CostChoice:
                     or any(value is not None for value in (self.predicate_union, self.counter_amount,
                         self.tap_schema_version, self.return_schema_version, self.sacrifice_schema_version))):
                 raise ValueError("An announced count requires its closed artifact sacrifice query")
+        from .rules.linked_vehicle_token import COST_KIND as VEHICLE_COMPONENT_COST, validate_cost_choice
+
+        if self.kind == VEHICLE_COMPONENT_COST:
+            validate_cost_choice(self)
+        from .rules.selected_untap_price import COST_KIND, validate_untap_choice
+        if self.kind == COST_KIND:
+            validate_untap_choice(self)
         if self.kind == "forage" and (
             self.count != 1 or self.zone != "battlefield" or self.card_type is not None or self.another
             or any(value is not None for value in (self.predicate, self.tap_schema_version,

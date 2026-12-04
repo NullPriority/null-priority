@@ -21,6 +21,7 @@ const events = [
 
 function Surface() {
   const [done, setDone] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
   const players = { A: { in: 1, life: 35, turns_begun: 2, bf: [goblin] },
     B: { in: done ? 0 : 1, life: done ? 0 : 1, turns_begun: 3, bf: [] } };
   const view = {
@@ -45,7 +46,8 @@ function Surface() {
       <aside className="table-sidebar">
         <RecentActivity events={projectedPublicEvents(view)} cards={cards} describeEvent={publicEventSummary}
           seatTurns={players} latestTurn={7} onInspect={() => undefined} onOpenLog={() => undefined}
-          collapsed={false} onToggle={() => undefined} />
+          collapsed={false} onToggle={() => undefined} showPanel
+          fullScreen={fullScreen} onFullScreenChange={setFullScreen} dialogHost={null} />
       </aside>
     </section>
     <div className="table-bottom-dock"><button onClick={() => setDone(true)}>Apply public outcome</button></div>

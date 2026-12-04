@@ -100,12 +100,12 @@ test("@browser-rules @mana-action manual payment preserves a cast target across 
     await expect(pool.locator(".mana-pool-amount")).toHaveText("{U}×1");
     await expect(opponent.getByRole("button", { name: "Undo mana from Island", exact: true }).first()).toBeVisible();
     if (!await opponent.getByTestId("activity-panel").isVisible()) await opponent.getByTestId("stack-toggle").click();
-    await opponent.getByTestId("activity-panel").getByRole("button", { name: "Full log" }).click();
+    await opponent.getByTestId("activity-panel").getByRole("button", { name: "Full screen" }).click();
     const log = opponent.getByTestId("public-game-log");
     await expect(log.getByText("Activated Island for mana.", { exact: true })).toBeVisible();
     await expect(log.getByText("Tapped Swamp for 1 black mana.", { exact: true })).toBeVisible();
     await expect(log.getByText("Played Island.", { exact: true })).toBeVisible();
-    await log.getByRole("button", { name: "Close", exact: true }).click();
+    await log.getByRole("button", { name: "Back to table", exact: true }).click();
     await parked.getByRole("button", { name: "Resume cast" }).click();
     await expect(draft).toContainText("1 / 1 · Sol Ring");
     await evidence(opponent, info, "manual-mana-resumed-target");

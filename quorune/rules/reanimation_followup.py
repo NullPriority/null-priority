@@ -322,6 +322,10 @@ def reanimation_entry_handler(effect):
         return apply_ordered_graveyard_reanimation
     if is_enchanted_departure_return(effect):
         return apply_enchanted_departure_return
+    from .attached_death_reattachment import FIELD as ATTACHED_DEATH_FIELD, apply_attached_death_return
+
+    if ATTACHED_DEATH_FIELD in effect:
+        return apply_attached_death_return
     from .sacrifice_battlefield_return import apply_sacrifice_return, uses_sacrifice_return
 
     if uses_sacrifice_return(effect):

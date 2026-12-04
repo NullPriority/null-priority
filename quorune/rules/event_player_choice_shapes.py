@@ -91,11 +91,14 @@ def event_player_sacrifice_node_capabilities(*, effects, target_schema, mechanic
 def is_closed_event_player_sacrifice_program(program):
     from .opponent_damage_source_sacrifice import (
         is_opponent_damage_source_sacrifice, opponent_damage_source_sacrifice_runtime_dependencies,
+        counted_damage_source_sacrifice_runtime_dependencies, uses_counted_damage_source_sacrifice,
     )
 
-    if any(is_opponent_damage_source_sacrifice(effect) for effect in program.effects):
+    if any(uses_counted_damage_source_sacrifice(effect) or is_opponent_damage_source_sacrifice(effect)
+           for effect in program.effects):
         try:
-            required = opponent_damage_source_sacrifice_runtime_dependencies(program)
+            required = (counted_damage_source_sacrifice_runtime_dependencies(program)
+                        or opponent_damage_source_sacrifice_runtime_dependencies(program))
         except (TypeError, ValueError):
             return False
         return bool(required) and set(required).issubset(program.capability_dependencies)
@@ -215,7 +218,10 @@ def spell_caster_land_return_runtime_dependencies(program):
 
 
 def event_bound_public_choice_recipient_has_left(host, raw_effect, effect):
-    if not (attacked_defender_exile_effect_is_closed(raw_effect)
+    from .opponent_damage_source_sacrifice import counted_damage_source_sacrifice_node_capabilities
+
+    if not (counted_damage_source_sacrifice_node_capabilities(effects=(raw_effect,), target_schema=None)
+            or attacked_defender_exile_effect_is_closed(raw_effect)
             or spell_caster_land_return_effect_is_closed(raw_effect)
             or upkeep_creature_return_effect_is_closed(raw_effect)):
         return False
@@ -230,8 +236,11 @@ def event_player_choice_node_capabilities(*, effects, target_schema, mechanic_id
     """Resolve one of the independently closed affected-player choice results."""
     from .opponent_damage_source_sacrifice import (
         is_opponent_damage_source_sacrifice, opponent_damage_source_sacrifice_node_capabilities,
+        counted_damage_source_sacrifice_node_capabilities, uses_counted_damage_source_sacrifice,
     )
 
+    if len(effects) == 1 and uses_counted_damage_source_sacrifice(effects[0]):
+        return counted_damage_source_sacrifice_node_capabilities(effects=effects, target_schema=target_schema)
     if len(effects) == 1 and is_opponent_damage_source_sacrifice(effects[0]):
         return opponent_damage_source_sacrifice_node_capabilities(effects=effects, target_schema=target_schema)
     mechanics = tuple(mechanic_ids)

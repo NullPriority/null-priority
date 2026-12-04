@@ -700,55 +700,7 @@
       "toughness": null,
       "type_line": "Sorcery"
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "B"
-      ],
-      "colors": [
-        "B"
-      ],
-      "defense": null,
-      "keywords": [
-        "Shadow"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{B}{B}",
-      "name": "Dauthi Voidwalker",
-      "oracle_id": "f1c2dbe2-fbe0-4058-bdf1-91d1b1832786",
-      "oracle_text": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nIf a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.",
-      "power": "3",
-      "produced_mana": [],
-      "released_at": "2025-04-11",
-      "toughness": "2",
-      "type_line": "Creature — Dauthi Rogue"
-    }
+    {"fixture_card": "Dauthi Voidwalker"}
   ],
   "rulings": [
     {

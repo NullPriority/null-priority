@@ -197,52 +197,6 @@
       },
       "id": "fixture-mixed-upkeep-discard"
     },
-    {
-      "cmc": 4.0,
-      "color_identity": [
-        "W"
-      ],
-      "colors": [
-        "W"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{W}{W}",
-      "name": "Ivory Mask",
-      "oracle_id": "028bc726-0e86-4c53-9648-625153ae4b01",
-      "oracle_text": "You have shroud. (You can't be the target of spells or abilities.)",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2005-07-29",
-      "toughness": null,
-      "type_line": "Enchantment"
-    }
+    {"fixture_card": "Ivory Mask"}
   ]
 }

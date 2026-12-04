@@ -462,13 +462,21 @@ def _basic_land_type_runtime_template(text):
 
 
 def _self_characteristic_runtime_template(text: str, *, source_name: str) -> StaticRuntimeTemplate | None:
-    from .all_colors_definitions import all_colors_definition_handler, all_nonbasic_land_types_handler
+    from .all_colors_definitions import (
+        all_colors_definition_handler, all_nonbasic_land_types_handler, fixed_creature_subtypes_definition_handler,
+    )
 
     land_types = all_nonbasic_land_types_handler(text)
     if land_types is not None:
         return StaticRuntimeTemplate(compiled=land_types, kind="static_ability", event="continuous", active_zone="all",
             runtime_coverage=("layer_4_all_nonbasic_land_types",),
             dependency_reason="All nonbasic land types require the all-zone subtype definition owner")
+    if fixed_types := fixed_creature_subtypes_definition_handler(text, source_name=source_name):
+        return StaticRuntimeTemplate(
+            compiled=fixed_types, kind="static_ability", event="continuous", active_zone="all",
+            runtime_coverage=("layer_4_fixed_creature_subtypes_definition",),
+            dependency_reason="Fixed creature subtypes require the all-zone subtype definition owner",
+        )
     definition=all_colors_definition_handler(text,source_name=source_name)
     if definition is not None:
         return StaticRuntimeTemplate(compiled=definition,kind='static_ability',event='continuous',active_zone='all',
@@ -722,6 +730,16 @@ def _continuous_static_runtime_template(
 
 def _constant_static_characteristic_template(text, *, source_name, source_is_class):
     from .fixed_characteristic_settings import nonowner_creature_modifier_handler
+    from ..semantic_runtime.global_color_setting import GlobalColorlessHandler
+
+    clause = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
+    if not source_is_class and clause == "all cards that aren't on the battlefield, spells, and permanents are colorless":
+        owner = GlobalColorlessHandler()
+        return StaticRuntimeTemplate(
+            compiled=("global-colorless-cards-spells-permanents-v1", owner.descriptor(), owner.capability_dependencies),
+            kind="static_ability", event=owner.event, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="The global color setting requires live layer-five characteristics in each zone",
+        )
     modifier = None if source_is_class else nonowner_creature_modifier_handler(text)
     if modifier is not None:
         return StaticRuntimeTemplate(compiled=modifier, kind='static_ability', event='characteristics.evaluate',

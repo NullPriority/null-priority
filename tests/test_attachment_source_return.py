@@ -460,3 +460,265 @@ class AttachmentSourceReturnNativeTests(AttachmentSourceReturnFixture, unittest.
             type(self)('test_actual_old_trigger_cannot_return_a_recast_aura_after_a_second_death').run(result)
         self.assertFalse(result.errors, result.errors)
         self.assertTrue(result.failures, 'Later Aura incarnation was accepted by the original death trigger')
+
+
+class GiftOfImmortalityNativeTests(InheritedNativeFixture, unittest.TestCase):
+    next_end_step = AttachmentSourceReturnNativeTests.next_end_step
+    kill_carrier = AttachmentSourceReturnNativeTests.kill_carrier
+
+    @classmethod
+    def setUpClass(cls):
+        from os import environ
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        fixtures = ROOT / "tests/fixtures"
+        chosen = Path(environ.get("QUORUNE_GIFT_IMMORTALITY_FIXTURE", fixtures / "gift-of-immortality-cards.json"))
+        path = Path(cls.temporary.name) / "attached-death-reattachment.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", chosen], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Attached death reattachment", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def world(self, seed, *, owner="B"):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        aura = self.add(game.engine, "Gift of Immortality", zone="hand")
+        body = self.add(game.engine, "Grizzly Bears", seat=owner, ref="gift-original-creature")
+        private = self.add(game.engine, "Memnite", seat="D", zone="hand", ref="gift-private-fourth-seat-card")
+        self.assertEqual("2c11c72f-5b04-47d8-bdf8-8d9d197ebc1b", aura.oracle_id)
+        self.assert_closed(game, aura)
+        return game, aura, body, private
+
+    def begin(self, game, aura, body):
+        if body is not None:
+            self.cast_for(game, "A", aura, [body.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(body.object_id, game.state.cards[aura.object_id].attached_to)
+
+    def init_scene(self, game, *, mana=None):
+        self.prepare(game, mana=mana or {"C": 8, "W": 3, "B": 2})
+        self.checkpoint(game)
+
+    def current(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def assert_hidden(self, game, private):
+        import json
+
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.assertIn(private.ref, json.dumps(game.packet("pilot:D", full=True)))
+
+    def rejected(self, game, seat, command):
+        from quorune.projection import StateProjector
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        views = {player: StateProjector(self.db, game.state)._snapshot("pilot:" + player) for player in "ABCD"}
+        rejected = game.act("pilot:" + seat, command)
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for player, view in views.items():
+            self.assertEqual(view, StateProjector(self.db, game.state)._snapshot("pilot:" + player))
+
+    def expect_death_trigger(self, game, aura, body, *, actor="A"):
+        trigger, = [item for item in game.state.stack if item.source_object_id == aura.object_id]
+        self.assertEqual((actor, "creature.dies", body.ref, []),
+                         (trigger.controller, trigger.context["event"], trigger.context["card"], trigger.targets))
+        self.assertEqual("graveyard", self.current(game, aura).zone)
+
+    def test_actual_gift_returns_owner_creature_and_borrowed_aura_through_hexproof(self):
+        game, aura, body, private = self.world(40076001, owner="C")
+        removal = self.add(game.engine, "Murder", zone="hand")
+        borrow = self.add(game.engine, "Steal Enchantment", seat="B", zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        for index in range(2):
+            self.add(game.engine, "Island", seat="B", ref=f"gift-borrow-island-{index}")
+        skill = self.add(game.engine, "Blacksmith's Skill", seat="C", zone="hand")
+        self.add(game.engine, "Plains", seat="C")
+        self.init_scene(game)
+        self.begin(game, aura, body)
+        original = self.current(game, body).logical_object_id
+        self.cast_for(game, "B", borrow, [aura.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("B", self.current(game, aura).controller)
+        self.kill_carrier(game, body, removal)
+        self.expect_death_trigger(game, aura, body, actor="B")
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        returned = self.current(game, body)
+        self.assertEqual(("battlefield", "C"), (returned.zone, returned.controller))
+        self.assertNotEqual(original, returned.logical_object_id)
+        self.assertEqual("graveyard", self.current(game, aura).zone)
+        self.next_end_step(game)
+        delayed, = [item for item in game.state.stack if item.source_object_id == aura.object_id]
+        self.assertEqual(("B", []), (delayed.controller, delayed.targets))
+        self.cast_for(game, "C", skill, [body.ref])
+        self.resolve_top(game)
+        self.assertIn("hexproof", game.engine._combat_keywords(self.current(game, body)))
+        self.assertIsNone(self.resolve(game))
+        current = self.current(game, aura)
+        self.assertEqual(("battlefield", "A", "B", returned.object_id),
+                         (current.zone, current.owner, current.controller, current.attached_to))
+        self.assert_hidden(game, private)
+        self.replay(game, load=True)
+
+    def test_actual_gift_preserves_simultaneous_death_and_exact_source(self):
+        game, aura, body, private = self.world(40076002)
+        wipe = self.add(game.engine, "Planar Cleansing", zone="hand")
+        extra = self.add(game.engine, "Grizzly Bears", seat="C", ref="gift-unenchanted-creature")
+        self.init_scene(game, mana={"C": 5, "W": 4})
+        self.begin(game, aura, body)
+        self.cast(game, "A", wipe)
+        self.resolve_top(game)
+        self.expect_death_trigger(game, aura, body)
+        self.assertEqual("graveyard", self.current(game, extra).zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", self.current(game, body).zone)
+        self.next_end_step(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(body.object_id, self.current(game, aura).attached_to)
+        self.assert_hidden(game, private)
+        self.replay(game, load=True)
+
+    def test_actual_gift_rejects_blinked_creature_or_graveyard_interference(self):
+        for index, mode in enumerate(("blink in response", "protection in response", "exile aura", "exile creature")):
+            with self.subTest(mode=mode):
+                game, aura, body, private = self.world(40076005 + index)
+                unrelated = self.add(game.engine, "Grizzly Bears", seat="C", ref="gift-unrelated-candidate")
+                removal = self.add(game.engine, "Murder", zone="hand")
+                if mode == "blink in response":
+                    reply = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+                    self.add(game.engine, "Plains", seat="B")
+                elif mode == "protection in response":
+                    reply = self.add(game.engine, "Alseid of Life's Bounty", seat="B")
+                    self.assert_closed(game, reply)
+                    self.add(game.engine, "Plains", seat="B")
+                else:
+                    reply = self.add(game.engine, "Cremate", seat="C", zone="hand")
+                    self.add(game.engine, "Swamp", seat="C")
+                self.init_scene(game)
+                self.begin(game, aura, body)
+                self.kill_carrier(game, body, removal)
+                self.expect_death_trigger(game, aura, body)
+                if mode.startswith("exile"):
+                    target = aura if mode == "exile aura" else body
+                    self.cast_for(game, "C", reply, [target.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("exile", self.current(game, target).zone)
+                self.assertIsNone(self.resolve(game))
+                self.next_end_step(game)
+                if mode == "blink in response":
+                    returned = self.current(game, body).logical_object_id
+                    self.cast_for(game, "B", reply, [body.ref])
+                    self.resolve_top(game)
+                    self.assertNotEqual(returned, self.current(game, body).logical_object_id)
+                elif mode == "protection in response":
+                    self.priority(game, "B")
+                    actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    ability, = (row for row in actions if row["id"].startswith("activate:" + reply.ref + ":"))
+                    activation = game.act("pilot:B", {"action_id": ability["id"], "targets": [body.ref], "pay": "auto"})
+                    self.assertTrue(activation.ok, activation.summary)
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    protected = game.act("pilot:B", {"action_id": "choose", "choice": "W"})
+                    self.assertTrue(protected.ok, protected.summary)
+                    self.assertEqual("graveyard", self.current(game, reply).zone)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile" if mode == "exile aura" else "graveyard", self.current(game, aura).zone)
+                self.assertEqual("exile" if mode == "exile creature" else "battlefield", self.current(game, body).zone)
+                self.assertFalse(self.current(game, unrelated).attachments)
+                self.assert_hidden(game, private)
+                self.replay(game, load=True)
+
+    def test_actual_gift_token_death_keeps_aura_in_graveyard(self):
+        game, aura, _, private = self.world(40076010)
+        produce = self.add(game.engine, "Raise the Alarm", zone="hand")
+        removal = self.add(game.engine, "Murder", zone="hand")
+        self.init_scene(game)
+        self.cast_for(game, "A", produce)
+        self.assertIsNone(self.resolve(game))
+        first, second = [card for card in game.state.cards.values() if card.is_token and card.owner == "A"]
+        self.begin(game, aura, first)
+        self.kill_carrier(game, first, removal)
+        self.expect_death_trigger(game, aura, first)
+        self.assertIsNone(self.resolve(game))
+        self.next_end_step(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(any(card.object_id == first.object_id and card.zone == "battlefield"
+                             for card in game.state.cards.values()))
+        self.assertEqual("graveyard", self.current(game, aura).zone)
+        self.assertFalse(self.current(game, second).attachments)
+        self.assert_hidden(game, private)
+        self.replay(game, load=True)
+
+    def test_actual_gift_composition_return_offers_only_its_legal_survivors(self):
+        from test_mutate_cast_native import MutateCastNativeTests
+
+        game, aura, body, private = self.world(40076012, owner="A")
+        mutate = self.add(game.engine, "Glowstone Recluse", zone="hand")
+        removal = self.add(game.engine, "Murder", zone="hand")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="C", ref="gift-excluded-creature")
+        self.assert_closed(game, mutate)
+        self.init_scene(game, mana={"C": 12, "W": 2, "B": 2, "G": 2})
+        self.begin(game, aura, body)
+        MutateCastNativeTests.mutate(self, game, mutate, body)
+        MutateCastNativeTests.choose_merge(self, game, "bottom")
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", removal, [body.ref])
+        MutateCastNativeTests._complete_public_departure_order(self, game, "A", (body, mutate))
+        self.expect_death_trigger(game, aura, body)
+        self.assertIsNone(self.resolve(game))
+        for card in (body, mutate):
+            self.assertEqual(("battlefield", "A"), (self.current(game, card).zone, self.current(game, card).controller))
+        self.next_end_step(game)
+        decision = self.resolve(game)
+        self.assertEqual(("aura.entry", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual({body.ref, mutate.ref}, set(game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]))
+        command = {"action_id": "choose", "aura_target": mutate.ref}
+        self.rejected(game, "D", command)
+        self.rejected(game, "A", {**command, "aura_target": foreign.ref})
+        game = self.replay(game, load=True)
+        accepted = game.act("pilot:A", command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(mutate.object_id, self.current(game, aura).attached_to)
+        self.assert_hidden(game, private)
+        self.replay(game, load=True)
+
+    def test_gift_compiler_and_runtime_reject_unrelated_attachments_and_stages(self):
+        from unittest.mock import patch
+
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.attached_death_reattachment import CAPABILITY, attached_death_runtime_dependencies
+
+        record = self.db.lookup("Gift of Immortality")
+        def compile_record(original):
+            return compile_oracle_card(original, capability_registry=self.registry, capability_profile="commander_review")
+
+        self.assertEqual("exact", compile_record(record).status)
+        for old, new in (("Enchant creature", "Enchant creature you control"),
+                        ("under its owner's control", "under your control"),
+                        ("attached to that creature", "attached to any creature"),
+                        ("the next end step", "your next upkeep")):
+            with self.subTest(phrase=new):
+                ir = compile_record(replace(record, oracle_text=record.oracle_text.replace(old, new)))
+                self.assertNotEqual("exact", ir.status)
+        with patch("quorune.compiler.enchanted_departure_return_templates.attached_death_reattachment_template", return_value=None):
+            self.assertNotEqual("exact", compile_record(record).status)
+        game, aura, _, _ = self.world(40076015)
+        program, = [p for p in game.engine.semantics.programs_for_oracle(aura.oracle_id) if CAPABILITY in p.capability_dependencies]
+        self.assertIn(CAPABILITY, attached_death_runtime_dependencies(program))
+        with self.assertRaises(ValueError):
+            attached_death_runtime_dependencies(replace(program, event="permanent.leave"))
+        with self.assertRaises(ValueError):
+            attached_death_runtime_dependencies(replace(program, effects=({**program.to_dict()["effects"][0], "stage": "aura"},)))

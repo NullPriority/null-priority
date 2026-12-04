@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Protocol, Sequence
 
 from .characteristic_read_frames import characteristic_read_method
-from .entry_state_conditions import FixedEntryMetric
+from .entry_state_conditions import FixedEntryMetric, OPTIONAL_CONTROLLER_ENTRY_METRICS
 from .landwalk import BASIC_LAND_TYPES
 
 
@@ -60,13 +60,18 @@ def controller_active_turn_number(
 def entry_condition_metrics(
     host: EntryConditionMetricHost,
     destination_controller: str | None,
+    *,
+    optional_metrics: frozenset[FixedEntryMetric] = frozenset(),
 ) -> dict[str, int]:
     """Snapshot closed predicates over already-present phased-in permanents."""
 
+    planeswalker_metric = FixedEntryMetric.CONTROLLER_PLANESWALKERS
+    equipment_metric = FixedEntryMetric.CONTROLLER_EQUIPMENT
     metrics = {
         metric.value: 0
         for metric in FixedEntryMetric
         if metric is not FixedEntryMetric.CONTROLLER_ACTIVE_TURN_NUMBER
+        and (metric not in OPTIONAL_CONTROLLER_ENTRY_METRICS or metric in optional_metrics)
     }
     active = tuple(host.active_seats)
     if active:
@@ -106,6 +111,10 @@ def entry_condition_metrics(
                 metrics[FixedEntryMetric.OPPONENT_LANDS.value] += 1
         if controller != destination_controller:
             continue
+        if planeswalker_metric in optional_metrics and "planeswalker" in types:
+            metrics[planeswalker_metric.value] += 1
+        if equipment_metric in optional_metrics and "equipment" in subtypes:
+            metrics[equipment_metric.value] += 1
         if "creature" in types and "legendary" in supertypes:
             metrics[
                 FixedEntryMetric.CONTROLLER_LEGENDARY_CREATURES.value

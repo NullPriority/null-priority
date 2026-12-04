@@ -98,14 +98,118 @@ class SemanticEventInterestTests(unittest.TestCase):
         )
         self.assertEqual(["read", "read"], builds)
 
-    def test_shared_keyword_paths_are_never_filtered(self):
-        self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations={}), 'spell.cast', ()))
-        for annotations in ({'evoked': True}, {'fixed_blitz_designation': {}}, {'fixed_blitz_designation': False}):
-            with self.subTest(annotations=annotations):
-                self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations=annotations), 'permanent.enter', ()))
+    def test_spell_cast_shares_the_frame_through_empty_sources_and_refreshes_after_observers(self):
+        from quorune.characteristic_read_frames import memoized_characteristic_read
+        from quorune.trigger_discovery import _iter_event_observers
+
+        host = SimpleNamespace()
+        empty, printed, granted, later = (SimpleNamespace(annotations={}) for _ in range(4))
+        board = {"generation": 1, "grant_present": True}
+        reads = []
+
+        def read_programs(source):
+            generation = memoized_characteristic_read(
+                host, ("trigger-characteristics",), lambda: reads.append(board["generation"]) or board["generation"],
+            )
+            fragments = ["present"] if source is granted and board["grant_present"] else []
+            programs = (self.program("spell.cast"),) if source is printed else ()
+            return "battlefield", {"ability_fragments": fragments, "generation": generation}, programs
+
+        sources = _iter_event_observers(host, (empty, printed, empty, granted, later, granted), "spell.cast", read_programs)
+        source, (_, characteristics, _) = next(sources)
+        self.assertIs(source, printed)
+        self.assertEqual(1, characteristics["generation"])
+
+        board["generation"] = 2
+        source, (_, characteristics, _) = next(sources)
+        self.assertIs(source, granted)
+        self.assertEqual(2, characteristics["generation"])
+
+        board["generation"] = 3
+        board["grant_present"] = False
+        self.assertEqual([], list(sources))
+        self.assertEqual([1, 2, 3], reads)
+        self.assertTrue(_source_may_observe_event(empty, "spell.cast", (), characteristics={"ability_fragments": None}))
+        self.assertFalse(_source_may_observe_event(empty, "spell.cast", (), characteristics={}))
+
+    def test_cast_interest_keeps_effective_prowess_and_matching_subscriptions(self):
+        from quorune.ability_fragments import (
+            SpellCastKeywordTriggerKind, SpellCastKeywordTriggerSpec, ability_fragment_to_dict,
+        )
+        from quorune.rules.event_subscriptions import FixedEventSubscription, FixedEventSubscriptionSet
+        from quorune.semantics import SemanticProgram
+
+        source = SimpleNamespace(annotations={}, object_kind="card")
+        program = SemanticProgram(
+            key="fixture:observer", label="Fixture observer", event="activate", oracle_id="fixture",
+            trust_level="trusted", tests=["fixture-observer"],
+            provenance={"source_oracle_hash": "0"*64, "source_rulings_hash": "1"*64,
+                        "authored_by": "fixture", "review_status": "reviewed"},
+        )
+        def observes(programs, fragments):
+            return _source_may_observe_event(source, "spell.cast", programs,
+                                             characteristics={"ability_fragments": fragments})
+
+        cascade = SpellCastKeywordTriggerSpec(SpellCastKeywordTriggerKind.CASCADE)
+        prowess = SpellCastKeywordTriggerSpec(SpellCastKeywordTriggerKind.PROWESS)
+        self.assertFalse(observes((), (cascade,)))
+        self.assertFalse(observes([(program, None)], [ability_fragment_to_dict(cascade)]))
+        self.assertTrue(observes((), [ability_fragment_to_dict(prowess)]))
+        self.assertTrue(observes((), ["unknown-fixture-fragment"]))
+        program.event_condition = FixedEventSubscriptionSet((
+            FixedEventSubscription("creature.enter"), FixedEventSubscription("spell.cast.self"),
+        )).to_condition()
+        self.assertTrue(observes([(program, None)], ()))
+        program.event_condition = {EVENT_SUBSCRIPTIONS_FIELD: []}
+        self.assertTrue(observes([(program, None)], ()))
+        program.event_condition = None
+        program.event = "state.condition"
+        self.assertTrue(observes([(program, None)], ()))
+        source.object_kind = "emblem"
+        self.assertTrue(observes((), ()))
+
+    def test_shared_keyword_paths_remain_available_for_their_actual_events(self):
+        self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations={}), "spell.cast", ()))
+        cases = (
+            ({"evoked": True}, "permanent.enter"),
+            ({"fixed_blitz_designation": {}}, "creature.dies"),
+            ({"fixed_blitz_designation": {"schema_version": 2}}, "permanent.graveyard"),
+        )
+        for annotations, event in cases:
+            with self.subTest(annotations=annotations, event=event):
+                source = SimpleNamespace(annotations=annotations)
+                self.assertTrue(_source_may_observe_event(source, event, ()))
+                self.assertFalse(_source_may_observe_event(source, "state.condition", ()))
+        malformed = SimpleNamespace(annotations={"fixed_blitz_designation": False})
+        self.assertFalse(_source_may_observe_event(malformed, "permanent.graveyard", ()))
+
+    def test_shared_observer_read_is_detached_while_an_observer_can_mutate(self):
+        from quorune.characteristic_read_frames import characteristic_read_frame, memoized_characteristic_read
+        from quorune.trigger_discovery import _iter_event_observers
+
+        host = SimpleNamespace()
+        version = [0]
+        read = lambda: version[0]
+        seen = []
+        sources = (
+            SimpleNamespace(annotations={"evoked": True}),
+            SimpleNamespace(annotations={}),
+        )
+
+        def read_programs(source):
+            value = memoized_characteristic_read(host, "board", read)
+            seen.append(value)
+            return "battlefield", {}, []
+
+        with characteristic_read_frame(host):
+            for _ in _iter_event_observers(host, sources, "permanent.enter", read_programs, shared_reads=True):
+                version[0] += 1
+                self.assertEqual(1, memoized_characteristic_read(host, "board", read))
+            self.assertEqual(1, memoized_characteristic_read(host, "board", read))
+        self.assertEqual([0, 1], seen)
 
     def test_unrelated_source_dispatch_allocates_nothing_and_skips_participation(self):
-        source = SimpleNamespace(annotations={})
+        source = SimpleNamespace(zone="battlefield", annotations={})
         batch = []
         with patch('quorune.trigger_discovery._ordered_event_sources', return_value=[source]), \
              patch('quorune.trigger_discovery._event_programs_for_source',

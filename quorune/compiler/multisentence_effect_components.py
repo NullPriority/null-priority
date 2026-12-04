@@ -3,7 +3,10 @@ from __future__ import annotations
 """Compose independently exact leaves whose own grammar spans sentences."""
 
 from . import regex_working_set as re
-from .closed_effect_programs import ClosedEffectProgramTemplate, _NESTED_SEQUENCE_MECHANICS, _top_level_positions
+from .closed_effect_programs import (
+    CLOSED_EFFECT_PROGRAM_MECHANIC, ClosedEffectProgramTemplate, _NESTED_SEQUENCE_MECHANICS, _top_level_positions,
+)
+from .fixed_numbers import FIXED_COUNT_PATTERN
 
 
 _CAPTURED_DRAW_KEYWORD_GRANT = re.compile(
@@ -13,8 +16,44 @@ _CAPTURED_DRAW_KEYWORD_GRANT = re.compile(
 )
 
 
+_DESTROY_DRAW_TURN = re.compile(
+    rf"(Destroy target permanent\.) (Target player draws (?:a card|(?:{FIXED_COUNT_PATTERN}) cards?)\.) "
+    r"(Take an extra turn after this one\.)",
+    re.IGNORECASE,
+)
+
+
+def grouped_destroy_draw_turn_clauses(text):
+    match = _DESTROY_DRAW_TURN.fullmatch(" ".join(text.split()))
+    return match.groups() if match is not None else None
+
+
+def _grouped_destroy_draw_turn(text, compile_component):
+    clauses = grouped_destroy_draw_turn_clauses(text)
+    if clauses is None:
+        return None
+    from ..rules.closed_effect_program_shapes import destroy_draw_turn_target_schema, grouped_destroy_draw_turn_dependencies
+    from ..target_clause_binding import scope_clause_effect
+
+    components = tuple(compile_component(text) for text in clauses)
+    if any(template is None or len(effects) != 1 for template, effects, _, _ in components):
+        return None
+    destroy, draw, turn = (component[1][0] for component in components)
+    effects = (scope_clause_effect(destroy, 0), scope_clause_effect(draw, 1), turn)
+    schema = destroy_draw_turn_target_schema()
+    if not grouped_destroy_draw_turn_dependencies(effects, schema):
+        return None
+    mechanics = tuple(dict.fromkeys((CLOSED_EFFECT_PROGRAM_MECHANIC,
+                     *(value for part in components for value in part[3]))))
+    return ClosedEffectProgramTemplate(
+        tuple(component[0] for component in components), (1, 1, 1), effects, schema, mechanics,
+    ).compiled()
+
+
 def multisentence_effect_program(text: str, *, compile_component):
     normalized = text.strip()
+    if grouped := _grouped_destroy_draw_turn(normalized, compile_component):
+        return grouped
     if _CAPTURED_DRAW_KEYWORD_GRANT.fullmatch(" ".join(normalized.split())):
         from ..rules.captured_draw_keyword_grant import CAPTURED_DRAW_KEYWORD_MECHANICS, captured_draw_keyword_instruction
 

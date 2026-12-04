@@ -21,6 +21,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import ReadOnlyHandlerContext,SemanticNodeError
 from quorune.semantic_runtime.fixed_target_set_handlers import DestroyPermanentTargetSetHandler
 from quorune.semantics import SemanticRegistry
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths,_card_payload
 
 NAMES=('Spiteful Blow','Stomp and Howl','Churning Eddy','Grip of Desolation','Plague Spores','Fumarole',
@@ -72,7 +73,7 @@ class CompoundTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
             'Sol Ring','Forest','Plains','Mountain','Unsummon','Boomerang','Island','Regenerate','Darksteel Myr',
             'Liquimetal Coating','Zulaport Cutthroat','Solemn Simulacrum','Dauthi Voidwalker','Casualties of War'}
         paths=(*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json')
-        documents=[json.loads(p.read_text(encoding='utf-8')) for p in paths]
+        documents=[read_card_fixture(p) for p in paths]
         cards={r['name']:r for value in documents for r in value['cards'] if r['name'] in names}
         assert set(cards)==names,names-set(cards)
         control=replace(records.card_record('Choose one or both —\n• Destroy target artifact and target enchantment.\n• Return target creature to its owner\'s hand.'),

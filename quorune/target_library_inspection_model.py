@@ -50,3 +50,38 @@ def decode_target_library_inspection(effect, *, actor=None):
     elif target is not None and (type(target) is not str or not target or target.startswith("$")):
         raise ValueError("Inspection requires a bound player target")
     return TargetLibraryInspectionSpec.from_dict(effect["inspection"])
+
+
+TARGET_LIBRARY_ORDER_OPERATION = "order_target_library_then_offer_shuffle"
+TARGET_LIBRARY_ORDER_MECHANIC = "fixed-target-library-order-optional-shuffle"
+TARGET_LIBRARY_ORDER_CAPABILITY = "library.order.fixed_target_then_optional_shuffle"
+TARGET_LIBRARY_ORDER_TEMPLATE = "fixed-target-library-order-optional-shuffle-v2"
+TARGET_LIBRARY_ORDER_COUNT = 3
+TARGET_LIBRARY_ORDER_STAGE = "_shuffle_after_order"
+_TARGET_LIBRARY_ORDER_FIELDS = {"op", "player", "target", "schema_version"}
+
+
+def target_library_order_schema():
+    return TargetLibraryInspectionSpec(TARGET_LIBRARY_ORDER_COUNT, "look").target_schema()
+
+
+def target_library_order_effect(*, player="$controller", target="$target.0"):
+    return {"op": TARGET_LIBRARY_ORDER_OPERATION, "player": player, "target": target, "schema_version": 2}
+
+
+def validate_target_library_order_effect(effect, *, actor=None):
+    if (
+        not isinstance(effect, Mapping)
+        or set(effect) != _TARGET_LIBRARY_ORDER_FIELDS
+        or effect["op"] != TARGET_LIBRARY_ORDER_OPERATION
+        or type(effect["schema_version"]) is not int
+        or effect["schema_version"] != 2
+        or effect["player"] != ("$controller" if actor is None else actor)
+    ):
+        raise ValueError("Library order requires a closed version-two resolving actor")
+    target = effect["target"]
+    if actor is None and target == "$target.0":
+        return target
+    if actor is not None and type(target) is str and target and not target.startswith("$"):
+        return target
+    raise ValueError("Library order requires its original player target")

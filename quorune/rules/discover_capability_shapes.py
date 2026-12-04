@@ -30,6 +30,60 @@ from ..fixed_top_exile import (
 )
 
 
+CAST_CREATURE_DISCOVER_MECHANIC = "cast-creature-power-discover"
+CAST_CREATURE_DISCOVER_CAPABILITY = "library.discover.cast_creature_spell_mana_value"
+
+
+def cast_creature_discover_capabilities():
+    from ..cast_event_amounts import CAST_MANA_VALUE_CAPABILITY
+    from ..discover_model import DISCOVER_CAPABILITY
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
+
+    return (CAST_CREATURE_DISCOVER_CAPABILITY, "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+            CAST_MANA_VALUE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY, DISCOVER_CAPABILITY)
+
+
+def cast_creature_discover_mechanics():
+    from ..cast_event_amounts import CAST_MANA_VALUE_MECHANIC
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
+
+    return ("discover", CAST_CREATURE_DISCOVER_MECHANIC, CAST_MANA_VALUE_MECHANIC, SCALAR_AMOUNT_MECHANIC)
+
+
+def cast_creature_discover_condition(minimum):
+    from .spell_cast_events import CONTROLLER_CREATURE_CAST_POWER_FIELD
+
+    return {"field": CONTROLLER_CREATURE_CAST_POWER_FIELD, "op": "gte", "value": minimum}
+
+
+def cast_creature_discover_minimum(condition):
+    minimum = condition.get("value") if isinstance(condition, Mapping) else None
+    if type(minimum) is not int or not 0 <= minimum <= 999 or condition != cast_creature_discover_condition(minimum):
+        raise ValueError("A power-qualified Discover requires one printed creature cast power minimum")
+    return minimum
+
+
+def cast_creature_discover_effect():
+    from ..mana_value_filter import cast_spell_mana_value_operand
+
+    return {"op": DISCOVER_OPERATION, "schema_version": 1, "player": "$controller",
+            "amount": cast_spell_mana_value_operand().to_dict()}
+
+
+def cast_creature_discover_dependencies(program, subscriptions):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import immutable_fingerprint
+
+    cast_creature_discover_minimum(program.event_condition)
+    if (subscriptions is not None or (program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or program.cost_schema is not None or program.target_schema is not None or program.handlers
+            or program.trigger_limit is not None or "intervening_condition" in program.coverage
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, *cast_creature_discover_mechanics()} <= set(program.coverage)
+            or immutable_fingerprint(program.effects) != immutable_fingerprint((cast_creature_discover_effect(),))):
+        raise ValueError("Power-qualified Discover requires the original cast and its committed mana value")
+    return cast_creature_discover_capabilities()
+
+
 def discover_node_capabilities(*,effects,target_schema,mechanic_ids):
     if len(effects) != 1 or not isinstance(effects[0], Mapping):
         return ()

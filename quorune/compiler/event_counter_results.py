@@ -158,8 +158,20 @@ def public_event_target_counter_result(binding, body, *, effect_template, card_n
     return (compiled[0], compiled[1], compiled[2], (*compiled[3], PUBLIC_TARGET_COUNTER_MECHANIC)), True
 
 
+def is_discard_batch_source_counter_body(body):
+    return " ".join(body.casefold().split()) == "put that many +1/+1 counters on this creature."
+
+
 def public_event_source_counter_result(binding, body, *, effect_template, card_name, accepted_variants=(), allow_source_pronoun=False):
     """Bind one printed fixed source result independently from the event object."""
+    from ..discard_effect_origin import DISCARD_BATCH_EVENT
+
+    if binding.event.value == DISCARD_BATCH_EVENT and is_discard_batch_source_counter_body(body):
+        from ..rules.discarded_card_exile import controller_discard_condition, discard_batch_counter_effect
+
+        if binding.event_condition == controller_discard_condition():
+            return ("controller-discard-batch-source-counters-v1", (discard_batch_counter_effect(),),
+                    None, ("cr-122-counters",)), True
     if binding.variant == "one_or_more_controlled_tokens_enter" and re.fullmatch(
         r"Put that many \+1/\+1 counters on this creature\.", body.strip(), re.I,
     ) is not None:

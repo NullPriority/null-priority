@@ -21,6 +21,7 @@ from .rules.cast_cascade_grants import announced_cascade_instances
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
 from .semantic_runtime.battlefield_cascade_grants import (
     CASCADE_GRANT_EVENT, conditional_stack_cascade_programs, first_exile_cascade_specs_after_payment,
+    first_treasure_cascade_specs_after_payment,
 )
 
 
@@ -93,6 +94,7 @@ def cascade_trigger_items(
     *,
     spell: StackItem,
     card: CardInstance,
+    treasure_spent: int | None = None,
 ) -> tuple[StackItem, ...]:
     """Materialize one ordinary trigger occurrence per typed Cascade instance."""
 
@@ -110,6 +112,7 @@ def cascade_trigger_items(
             canonical_ability_fragments(effective.get("ability_fragments", ()))
         ) if fragment.kind is SpellCastKeywordTriggerKind.CASCADE)
         specs += first_exile_cascade_specs_after_payment(host, spell)
+        specs += first_treasure_cascade_specs_after_payment(host, spell, treasure_spent=treasure_spent)
     if not specs:
         return ()
     source_mana_value = mana_value_of_cost(

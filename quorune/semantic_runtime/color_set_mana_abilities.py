@@ -127,8 +127,7 @@ def default_color_set_mana_ability_registry() -> ColorSetManaAbilityRegistry:
             ),
         )
     )
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def color_set_mana_specs_from_descriptors(

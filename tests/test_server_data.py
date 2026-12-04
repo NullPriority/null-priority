@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from io import BytesIO
 import json
@@ -21,15 +22,19 @@ import zlib
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from quorune import DeckDefinition, deck_list_fingerprint
 from quorune.bulk import ScryfallBulkItem
 from quorune.card_printing import CardPrinting
 from quorune.carddb import CardDatabase, build_card_database
+from quorune.https_fetch import HttpsFetchBudget
+from quorune.persistence import SQLITE_SCHEMA
 from quorune.record import database_fingerprint
 from server.app import ServerSettings, create_app
 from server.data import CardImageCache, ManagedScryfallData
 from server.deck_artwork_media import MAX_ARTWORK_BYTES
 from server.deck_artwork_routes import _MAX_IMPORT_REQUEST
 from server.request_body_limit import MAX_HTTP_BODY_BYTES, RequestBodyLimit
+from server.store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
 
 class _ImageResponse(BytesIO):
@@ -225,6 +230,753 @@ class RequestBodyLimitAppTests(unittest.TestCase):
         self.assertEqual(head + end, base64.b64decode(stored.json()["png"]))
 
 
+
+class GamesDirectoryTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = root
+        app = create_app(ServerSettings(
+            card_db=_build_database(root),
+            database=root / "server.sqlite3",
+            game_root=root / "games",
+            bulk_dir=root / "bulk",
+            card_snapshot_dir=root / "snapshots",
+            image_cache=root / "images",
+            static_dir=root / "browser",
+        ))
+        self.client = self.enterContext(TestClient(app))
+        self.runtime = app.state.runtime
+        self.store = self.runtime.store
+
+    def guest(self, name):
+        response = self.client.post("/api/v1/guests", json={"display_name": name})
+        self.assertEqual(201, response.status_code, response.text)
+        result = response.json()
+        self.client.cookies.clear()
+        return result["guest"]["guest_id"], {"Authorization": "Bearer " + result["access_token"]}
+
+    def create_room(self, auth, options):
+        response = self.client.post("/api/v1/rooms", headers=auth, json=options)
+        self.assertEqual(201, response.status_code, response.text)
+        return response.json()
+
+    def test_my_deck_reads_the_authenticated_seats_frozen_submission_and_pinned_catalog(self):
+        owner_id, owner = self.guest("Deck owner")
+        other_id, other = self.guest("Other player")
+        _, spectator = self.guest("Deck spectator")
+        _, outsider = self.guest("Outside the game")
+        created = self.create_room(owner, {"player_count": 2})
+        room_id = created["room"]["room_id"]
+        invite = {"invite_code": created["invite_code"]}
+        joined = self.client.post("/api/v1/rooms/join", headers=other, json={**invite, "seat": "B"})
+        self.assertEqual(200, joined.status_code, joined.text)
+        watched = self.client.post("/api/v1/rooms/watch", headers=spectator, json=invite)
+        self.assertEqual(200, watched.status_code, watched.text)
+
+        deck = DeckDefinition.from_dict({
+            "name": "Frozen submission",
+            "commanders": ["Pinned Fixture Card"],
+            "source": "private-deck-origin",
+            "metadata": {"note": "private-deck-note"},
+            "entries": [
+                {"name": "Pinned Fixture Card", "quantity": 1, "board": "commander"},
+                {"name": "Catalog unavailable", "quantity": 98, "board": "mainboard", "tags": ["private-tag"],
+                 "printing": {"set_code": "tst", "collector_number": "13", "finish": "foil",
+                              "provider_id": "private-printing-provider"}},
+                {"name": "Companion entry", "quantity": 1, "board": "companion"},
+                {"name": "Considering only", "quantity": 1, "board": "maybeboard"},
+                {"name": "Sideboard only", "quantity": 1, "board": "sideboard"},
+            ],
+        })
+        fingerprint = deck_list_fingerprint(deck)
+        saved = self.store.save_library_deck(owner_id, deck, fingerprint=fingerprint, previous_id=None)
+        frozen = self.store.save_deck(owner_id, room_id, self.store.saved_deck(owner_id, saved["id"]),
+                                      fingerprint=fingerprint, preflight={})
+        other_deck = DeckDefinition.from_dict({
+            "name": "Other frozen deck", "commanders": [],
+            "entries": [{"name": "Other private list card", "quantity": 100, "board": "mainboard"}],
+        })
+        self.store.save_deck(other_id, room_id, other_deck, fingerprint=deck_list_fingerprint(other_deck), preflight={})
+
+        pinned = _build_database(
+            self.root / "pinned", name="Pinned Fixture Card", image_host=None,
+            oracle_id="87654321-1234-1234-1234-1234567890ab", mana_cost="{2}{G}", cmc=3,
+            colors=["G"], color_identity=["U", "G"],
+        )
+        live = _build_database(
+            self.root / "live", name="Pinned Fixture Card", image_host=None,
+            colors=["R"], color_identity=["R"],
+        )
+        with closing(sqlite3.connect(pinned)) as connection:
+            connection.execute("UPDATE metadata SET value='pinned' WHERE key='scryfall_oracle_updated_at'")
+            connection.commit()
+        with CardDatabase(pinned) as database:
+            pinned_fingerprint = database_fingerprint(database)["metadata_hash"]
+        snapshots = self.root / "snapshots"
+        snapshots.mkdir(exist_ok=True)
+        shutil.copyfile(pinned, snapshots / f"{pinned_fingerprint}.sqlite3")
+        game_id = "a" * 32
+        record = self.root / "games" / game_id
+        manifest = record / "manifest.json"
+
+        def save_record():
+            record.mkdir()
+            manifest.write_text(json.dumps({"scryfall": {"metadata_hash": pinned_fingerprint}}), encoding="utf-8")
+
+        self.store.commit_started_game(
+            room_id, game_id, str(record), 12,
+            expected_roster=self.store.start_spec(room_id, owner_id).roster, save_record=save_record,
+        )
+        revised = DeckDefinition.from_dict({"name": "Later saved revision", "entries": []})
+        updated = self.store.save_library_deck(owner_id, revised, fingerprint=deck_list_fingerprint(revised),
+                                               previous_id=saved["id"])
+        self.assertNotEqual(saved["id"], updated["id"])
+        self.store.delete_saved_deck(owner_id, frozen["deck_id"])
+        with self.assertRaises(StoreNotFound):
+            self.store.saved_deck(owner_id, frozen["deck_id"])
+
+        path = f"/api/v1/games/{game_id}/my-deck"
+        game_before = self.store.game_row(game_id)
+        with (
+            CardDatabase(live) as live_catalog,
+            patch.object(self.runtime, "card_db", live_catalog),
+            patch.object(self.runtime, "actor", side_effect=AssertionError("A deck read opened the game actor")),
+            patch.object(self.runtime, "_database_for_game", wraps=self.runtime._database_for_game) as catalog,
+        ):
+            for auth, status in (({}, 401), (spectator, 403), (outsider, 403)):
+                with self.subTest(status=status, auth=bool(auth)):
+                    denied = self.client.get(path, headers=auth, params={"seat": "A", "deck_id": frozen["deck_id"]})
+                    self.assertEqual(status, denied.status_code, denied.text)
+                    self.assertIn("no-store", denied.headers["Cache-Control"])
+                    self.assertNotIn("Frozen submission", denied.text)
+            catalog.assert_not_called()
+
+            own = self.client.get(path, headers=owner, params={"seat": "B"})
+            self.assertEqual(200, own.status_code, own.text)
+            self.assertEqual("private, no-store", own.headers["Cache-Control"])
+            projection = own.json()
+            self.assertEqual({
+                "name": "Frozen submission", "commanders": ["Pinned Fixture Card"],
+                "entries": [
+                    {"name": "Pinned Fixture Card", "quantity": 1, "board": "commander", "printing": None},
+                    {"name": "Catalog unavailable", "quantity": 98, "board": "mainboard",
+                     "printing": {"set_code": "tst", "collector_number": "13", "finish": "foil"}},
+                    {"name": "Companion entry", "quantity": 1, "board": "companion", "printing": None},
+                ],
+            }, projection["deck"])
+            self.assertEqual({"deck", "card_details"}, set(projection))
+            self.assertEqual({
+                "Pinned Fixture Card": {"cid": "87654321", "mana_cost": "{2}{G}", "mana_value": 3.0,
+                                        "type_line": "Artifact", "color_identity": ["U", "G"],
+                                        "colors": ["G"], "produced_mana": []},
+            }, projection["card_details"])
+            catalog.assert_called_once_with(game_id)
+
+            opponent = self.client.get(path, headers=other, params={"seat": "A", "guest_id": owner_id})
+            self.assertEqual(200, opponent.status_code, opponent.text)
+            self.assertEqual("Other frozen deck", opponent.json()["deck"]["name"])
+            self.assertNotIn("Pinned Fixture Card", opponent.text)
+
+            manifest.unlink()
+            without_metadata = self.client.get(path, headers=owner)
+            self.assertEqual({"deck": projection["deck"], "card_details": {}}, without_metadata.json())
+        self.assertEqual(game_before, self.store.game_row(game_id))
+
+    def test_default_public_and_invite_only_entries_keep_seat_admission_separate(self):
+        _, first_host = self.guest("Public owner")
+        _, private_host = self.guest("Invitation owner")
+        _, viewer = self.guest("Directory reader")
+        public = self.create_room(first_host, {})["room"]
+        hidden = self.create_room(private_host, {"visibility": "invite"})
+        invite_only = hidden["room"]
+        self.assertEqual("public", public["visibility"])
+        browse = self.client.get("/api/v1/public/rooms", headers=viewer)
+        self.assertEqual(200, browse.status_code, browse.text)
+        entries = {row["room_id"]: row for row in browse.json()["rooms"]}
+        self.assertEqual(("public", "Public owner"), (
+            entries[public["room_id"]]["visibility"], entries[public["room_id"]]["host_name"],
+        ))
+        private_entry = entries[invite_only["room_id"]]
+        self.assertEqual(("invite", ""), (private_entry["visibility"], private_entry["host_name"]))
+        self.assertEqual(
+            {"room_id", "host_name", "seat_count", "occupied", "status", "format_profile", "visibility"},
+            set(private_entry),
+        )
+        self.assertEqual(403, self.client.post(
+            "/api/v1/public/rooms/" + invite_only["room_id"] + "/join", headers=viewer, json={},
+        ).status_code)
+        with self.store._connection() as connection:
+            self.assertEqual(1, connection.execute(
+                "SELECT count(*) FROM room_members WHERE room_id=?", (invite_only["room_id"],),
+            ).fetchone()[0])
+        invited = self.client.post(
+            "/api/v1/rooms/join", headers=viewer, json={"invite_code": hidden["invite_code"], "seat": "B"},
+        )
+        self.assertEqual(200, invited.status_code, invited.text)
+        room = invited.json()["room"]
+        self.assertFalse(room["spectator"])
+        self.assertEqual(["B"], [seat["seat"] for seat in room["seats"] if seat["mine"]])
+
+    def test_invite_only_watch_rejects_ordinary_spectators_and_preserves_owner(self):
+        owner_id, owner = self.guest("Private table owner")
+        viewer_id, viewer = self.guest("Former spectator")
+        created = self.create_room(owner, {"visibility": "invite"})
+        room_id = created["room"]["room_id"]
+        watch = self.client.post("/api/v1/rooms/watch", headers=viewer, json={"invite_code": created["invite_code"]})
+        self.assertEqual(403, watch.status_code, watch.text)
+        game_id = "c" * 32
+        with self.store._connection(write=True) as connection:
+            connection.execute(
+                "INSERT INTO games(game_id, room_id, status, record_path, state_revision, created_at, updated_at) "
+                "VALUES (?, ?, 'active', ?, 0, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')",
+                (game_id, room_id, str(self.root / "games" / game_id)),
+            )
+            connection.execute(
+                "INSERT INTO room_members(room_id, guest_id, spectator, joined_at) "
+                "VALUES (?, ?, 1, '2026-01-01T00:00:00+00:00')",
+                (room_id, viewer_id),
+            )
+            connection.execute("UPDATE room_members SET spectator=1 WHERE room_id=? AND guest_id=?", (room_id, owner_id))
+        for accessor, identity in ((self.store.room, room_id), (self.store.game_membership, game_id),
+                                   (self.store.game_summary, game_id)):
+            with self.subTest(accessor=accessor.__name__):
+                with self.assertRaises(StoreForbidden):
+                    accessor(identity, viewer_id)
+                self.assertTrue(accessor(identity, owner_id)["spectator"])
+        directory = self.client.get("/api/v1/public/games", headers=viewer)
+        self.assertEqual(200, directory.status_code, directory.text)
+        result = directory.json()["games"]
+        self.assertEqual([(game_id, "invite", "")], [(row["game_id"], row["visibility"], row["host"]) for row in result])
+        self.assertEqual(404, self.client.post(
+            f"/api/v1/public/games/{game_id}/watch", headers=viewer, json={},
+        ).status_code)
+
+
+class PublicDeckDiscoveryTests(unittest.TestCase):
+    drafts = "/api/v1/me/decks/draft"
+    discovery = "/api/v1/public/decks"
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.database = self.root / "server.sqlite3"
+        app = create_app(ServerSettings(
+            card_db=_build_database(self.root),
+            database=self.database,
+            game_root=self.root / "games",
+            bulk_dir=self.root / "bulk",
+            card_snapshot_dir=self.root / "snapshots",
+            image_cache=self.root / "images",
+            static_dir=self.root / "browser",
+        ))
+        self.client = self.enterContext(TestClient(app))
+        self.store = app.state.runtime.store
+
+    def guest(self, name):
+        response = self.client.post("/api/v1/guests", json={"display_name": name})
+        self.assertEqual(201, response.status_code, response.text)
+        payload = response.json()
+        self.client.cookies.clear()
+        return payload["guest"]["guest_id"], {"Authorization": f"Bearer {payload['access_token']}"}
+
+    def save(self, auth, body):
+        response = self.client.post(self.drafts, headers=auth, json=body)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("no-store", response.headers["Cache-Control"])
+        return response.json()["deck"]
+
+    def public_url(self, deck_id):
+        return f"{self.discovery}/{deck_id}"
+
+    def owner_url(self, deck_id):
+        return f"/api/v1/me/decks/{deck_id}"
+
+    def row(self, deck_id):
+        with closing(sqlite3.connect(self.database)) as connection:
+            return connection.execute(
+                "SELECT definition_json, preflight_json, created_at FROM decks WHERE deck_id = ?",
+                (deck_id,),
+            ).fetchone()
+
+    def test_public_projection_and_copies_are_bounded_and_independent(self):
+        owner, owner_auth = self.guest("Public deck owner")
+        viewer, viewer_auth = self.guest("Copy recipient")
+        entries = [
+            {"name": "Éowyn, Shieldmaiden", "quantity": 1, "board": "commander", "tags": ["owner-note"]},
+            {"name": "Mountain", "quantity": 99, "board": "mainboard", "tags": ["private-role"],
+             "printing": {"set_code": "m21", "collector_number": "269", "language": "ja", "finish": "foil",
+                          "provider_id": "private-printing-provider", "faces": ["private-face-note"]}},
+            {"name": "Plains", "quantity": 2, "board": "maybeboard"},
+        ]
+        body = {"name": "Café command", "entries": entries,
+                "origin": {"source_url": "https://moxfield.com/decks/PrivateSource001", "format": "commander"}}
+        draft = self.save(owner_auth, {**body, "public": True})
+        before = self.row(draft["id"])
+        path = self.public_url(draft["id"])
+        summary = {"id": draft["id"], "name": body["name"], "commanders": ["Éowyn, Shieldmaiden"]}
+        for query in (" CAFÉ ", "ÉOWYN", "shieldmaiden"):
+            response = self.client.get(self.discovery, params={"query": query})
+            self.assertEqual({"decks": [{**summary, "creator": "Public deck owner", "bracket": None}],
+                              "has_more": False}, response.json())
+            self.assertEqual("no-store", response.headers["Cache-Control"])
+        for query in ("%", "private-printing-provider", "private-role", "PrivateSource001"):
+            self.assertEqual([], self.client.get(self.discovery, params={"query": query}).json()["decks"])
+        for params in ({"query": "a" * 201}, {"page": 0}, {"page": 10_001}):
+            self.assertEqual(422, self.client.get(self.discovery, params=params).status_code)
+
+        detail = self.client.get(path)
+        self.assertEqual(200, detail.status_code, detail.text)
+        self.assertEqual("no-store", detail.headers["Cache-Control"])
+        expected_entries = [
+            {"name": entries[0]["name"], "quantity": 1, "board": "commander"},
+            {"name": "Mountain", "quantity": 99, "board": "mainboard", "printing": {
+                "set_code": "m21", "collector_number": "269", "language": "ja", "finish": "foil",
+            }},
+            entries[2],
+        ]
+        self.assertEqual({
+            "deck": {**summary, "entries": expected_entries, "saved_at": before[2]},
+            "is_owner": False,
+            "can_follow": False,
+            "following": False,
+            "follower_count": 0,
+        }, detail.json())
+        self.assertEqual(404, self.client.get(self.owner_url(draft["id"]), headers=viewer_auth).status_code)
+        self.assertEqual(403, self.client.post(f"{path}/copy").status_code)
+
+        existing = self.save(viewer_auth, {
+            "name": body["name"], "entries": expected_entries, "public": False,
+        })
+        copied_ids = set()
+        for _ in range(2):
+            result = self.client.post(f"{path}/copy", headers=viewer_auth)
+            self.assertEqual(201, result.status_code, result.text)
+            self.assertEqual("no-store", result.headers["Cache-Control"])
+            copied = result.json()["deck"]
+            self.assertEqual({"revision": 1, "previous_id": None}, copied["draft"])
+            self.assertFalse(copied["public"])
+            self.assertNotIn(copied["id"], {draft["id"], existing["id"], *copied_ids})
+            copied_ids.add(copied["id"])
+            self.assertEqual(404, self.client.get(self.public_url(copied["id"])).status_code)
+            self.assertEqual(404, self.client.get(self.owner_url(copied["id"]), headers=owner_auth).status_code)
+
+        owned_ids = {row["id"] for row in self.store.saved_decks(viewer)}
+        self.assertEqual({existing["id"], *copied_ids}, owned_ids)
+        first, second = sorted(copied_ids)
+        copied_deck = self.client.get(self.owner_url(first), headers=viewer_auth).json()["deck"]
+        self.assertEqual("browser-editor", copied_deck["source"])
+        self.assertEqual([[]] * len(entries), [entry["tags"] for entry in copied_deck["entries"]])
+        self.assertEqual(expected_entries[1]["printing"], copied_deck["entries"][1]["printing"])
+        self.assertNotIn("PrivateSource001", json.dumps(copied_deck))
+        self.assertNotIn(owner, json.dumps(copied_deck))
+        self.assertEqual(200, self.client.delete(self.owner_url(first), headers=viewer_auth).status_code)
+        self.assertEqual({existing["id"], second}, {row["id"] for row in self.store.saved_decks(viewer)})
+        edited = self.save(viewer_auth, {
+            "name": "Editable independent copy", "entries": expected_entries, "previous_id": second,
+        })
+        self.assertFalse(edited["public"])
+        self.assertEqual({"revision": 2, "previous_id": second}, edited["draft"])
+        self.assertEqual(before, self.row(draft["id"]))
+
+    def test_curated_notes_and_portable_exports_stay_on_the_exact_public_revision(self):
+        _, owner = self.guest("Curated deck author")
+        _, viewer = self.guest("Curated deck viewer")
+        entries = [{
+            "name": "Setup Test Card", "quantity": 1, "board": "commander", "tags": ["private tag"],
+            "printing": {"set_code": "tst", "language": "en", "provider_id": "private-printing-reference"},
+        }]
+        body = {"name": "Café challenge", "entries": entries,
+                "origin": {"source_url": "https://moxfield.com/decks/HiddenOrigin002"}}
+        listing = {"kind": "challenge", "note": "Build with cards you already own."}
+        private_listing = {"kind": "curated", "note": "Private working note."}
+        draft = self.save(owner, {**body, "public": False, "publication": private_listing})
+        self.assertEqual(private_listing, draft["publication"])
+        path = self.public_url(draft["id"])
+        self.assertEqual(404, self.client.get(path + "/export", headers=owner).status_code)
+        self.assertEqual({"decks": [], "has_more": False}, self.client.get(self.discovery).json())
+        self.assertEqual(404, self.client.post(self.drafts, headers=viewer, json={
+            **body, "previous_id": draft["id"], "publication": listing,
+        }).status_code)
+
+        state = self.row(draft["id"])
+        art_path = self.owner_url(draft["id"]) + "/artwork"
+        artwork = self.client.get(art_path, headers=owner).json()
+        oracle = artwork["cards"][0]["oracle"]
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgCP0PAAGtAVWRWINUAAAAAElFTkSuQmCC"
+        revision = {"deck_revision": artwork["deck_revision"]}
+        imported = self.client.post(art_path + "/candidates/import", headers=owner, json={
+            **revision, "oracle": oracle, "face": 0, "png": png,
+        })
+        self.assertEqual(201, imported.status_code, imported.text)
+        candidate = imported.json()["candidate"]
+        approved = self.client.put(art_path + f"/candidates/{candidate}/review", headers=owner, json={
+            **revision, "approved": True,
+        })
+        self.assertEqual(200, approved.status_code, approved.text)
+        created = self.client.post(art_path + "/revisions", headers=owner, json={
+            **revision, "name": "Approved private artwork", "candidates": [candidate],
+        })
+        self.assertEqual(201, created.status_code, created.text)
+        chosen = created.json()["revision"]
+        self.assertEqual(200, self.client.put(art_path + "/selection", headers=owner, json={
+            **revision, "revision": chosen,
+        }).status_code)
+
+        revised_note = self.save(owner, {**body, "previous_id": draft["id"],
+                                         "publication": {**listing, "note": " " + listing["note"] + " "}})
+        self.assertEqual((draft["id"], False, listing), (revised_note["id"], revised_note["public"], revised_note["publication"]))
+        published = self.save(owner, {**body, "previous_id": draft["id"], "public": True})
+        self.assertEqual(draft["id"], published["id"])
+        self.assertEqual(listing, published["publication"])
+        unchanged = self.row(draft["id"])
+        self.assertEqual((state[0], state[2]), (unchanged[0], unchanged[2]))
+        owned_art = self.client.get(art_path, headers=owner).json()
+        self.assertEqual((revision["deck_revision"], chosen), (owned_art["deck_revision"], owned_art["selected_revision"]))
+        summary = {
+            "id": draft["id"], "name": body["name"], "commanders": ["Setup Test Card"],
+            "publication_kind": "challenge", "creator": "Curated deck author", "bracket": None,
+            "commander_art": [{"name": "Setup Test Card", "cid": "12345678"}],
+        }
+        self.assertEqual({"decks": [summary], "has_more": False}, self.client.get(self.discovery).json())
+
+        export = self.client.get(path + "/export", headers=viewer)
+        self.assertEqual(200, export.status_code, export.text)
+        self.assertEqual("no-store", export.headers["Cache-Control"])
+        self.assertIn("attachment", export.headers["Content-Disposition"])
+        envelope = export.json()
+        safe_entry = {**entries[0], "tags": [], "printing": {"set_code": "tst", "language": "en"}}
+        self.assertEqual({
+            "format": "quorune-deck", "version": 1,
+            "revision": {"id": draft["id"], "saved_at": state[2]},
+            "deck": {"name": body["name"], "commanders": ["Setup Test Card"], "entries": [safe_entry]},
+        }, envelope)
+        self.assertEqual(0, self.client.get(path, headers=owner).json()["viewer_count"])
+        with patch("server.deck_workspace.PORTABLE_DECK_MAX_BYTES", len(export.content) - 1):
+            capped = self.client.get(path + "/export")
+        self.assertEqual(413, capped.status_code)
+        self.assertNotIn("Content-Disposition", capped.headers)
+        checked = self.client.post("/api/v1/me/deck-editor/import", headers=viewer, json={
+            "name": envelope["deck"]["name"], "entries": envelope["deck"]["entries"],
+        })
+        self.assertEqual(200, checked.status_code, checked.text)
+        self.assertEqual([safe_entry], checked.json()["deck"]["entries"])
+        public = self.client.get(path, headers=viewer).json()["deck"]
+        self.assertEqual((listing, state[2]), (public["publication"], public["saved_at"]))
+        copy = self.client.post(path + "/copy", headers=viewer).json()["deck"]
+        self.assertFalse(copy["public"])
+        self.assertNotIn("publication", copy)
+        self.assertEqual(200, self.client.put(path + "/follow", headers=viewer).status_code)
+
+        successor = self.save(owner, {**body, "name": "Updated challenge", "previous_id": draft["id"]})
+        newest = self.row(successor["id"])[2]
+        self.assertEqual(
+            {"decks": [{**summary, "id": successor["id"], "name": successor["name"]}], "has_more": False},
+            self.client.get(self.discovery).json(),
+        )
+        self.assertEqual(404, self.client.get(path + "/export", headers=viewer).status_code)
+        followed = self.client.get(path, headers=viewer).json()["deck"]
+        self.assertEqual((successor["id"], listing, newest), (followed["id"], followed["publication"], followed["saved_at"]))
+        latest_path = self.public_url(successor["id"])
+        self.assertEqual({"id": successor["id"], "saved_at": newest}, self.client.get(latest_path + "/export").json()["revision"])
+        cleared = self.save(owner, {**body, "name": successor["name"], "previous_id": successor["id"],
+                                    "publication": {"kind": None}})
+        self.assertEqual(successor["id"], cleared["id"])
+        self.assertNotIn("publication", self.client.get(latest_path).json()["deck"])
+        self.assertEqual(newest, self.row(successor["id"])[2])
+        self.save(owner, {**body, "name": successor["name"], "previous_id": successor["id"], "public": False})
+        self.assertEqual(404, self.client.get(latest_path + "/export").status_code)
+        self.assertEqual({"decks": [], "has_more": False}, self.client.get(self.discovery).json())
+        self.assertEqual({"deck": None, "following": True}, self.client.get(path, headers=viewer).json())
+
+    def test_visibility_updates_preserve_history_links_and_submitted_decks(self):
+        owner, auth = self.guest("Publishing owner")
+        _, viewer_auth = self.guest("Publishing viewer")
+        entries = [{"name": "Setup Test Card", "quantity": 1, "board": "commander", "tags": ["owner-only"]}]
+        body = {"name": "Legacy editing draft", "entries": entries}
+        default_listed = self.save(viewer_auth, {**body, "name": "Default listed draft"})
+        self.assertTrue(default_listed["public"])
+        self.assertEqual(200, self.client.get(self.public_url(default_listed["id"])).status_code)
+
+        draft = self.save(auth, {**body, "public": False})
+        deck_id = draft["id"]
+        path = self.public_url(deck_id)
+        self.assertFalse(draft["public"])
+        self.assertEqual(404, self.client.get(path).status_code)
+        self.assertEqual(draft, self.save(auth, {**body, "previous_id": deck_id}))
+        self.assertEqual(404, self.client.get(path).status_code)
+        self.assertEqual(422, self.client.post(self.drafts, headers=auth, json={
+            **body, "public": "false",
+        }).status_code)
+
+        published = self.save(auth, {**body, "previous_id": deck_id, "public": True})
+        self.assertEqual({**draft, "public": True}, published)
+        self.assertEqual(200, self.client.get(path).status_code)
+        original = self.row(deck_id)
+        room = self.client.post("/api/v1/rooms", headers=auth, json={"player_count": 2}).json()["room"]["room_id"]
+        definition = self.store.saved_deck(owner, deck_id)
+        submitted = self.store.save_deck(owner, room, definition, fingerprint=deck_list_fingerprint(definition),
+                                        preflight={})["deck_id"]
+        frozen = self.row(submitted)
+        library = self.client.get("/api/v1/me/decks", headers=auth)
+        self.assertEqual(200, library.status_code, library.text)
+        self.assertEqual([published], library.json()["decks"])
+        self.assertEqual(404, self.client.get(self.public_url(submitted)).status_code)
+
+        share_url = self.client.post(f"/api/v1/me/deck-editor/share/{deck_id}", headers=auth).json()["path"]
+        self.assertEqual(404, self.client.post(self.drafts, headers=viewer_auth, json={
+            **body, "previous_id": deck_id, "public": False,
+        }).status_code)
+        skipped = self.save(auth, {**body, "previous_id": deck_id, "public": False})
+        self.assertEqual(draft, skipped)
+        hidden = self.client.get(path)
+        self.assertEqual(404, hidden.status_code)
+        self.assertEqual("no-store", hidden.headers["Cache-Control"])
+        self.assertEqual(404, self.client.post(f"{path}/copy", headers=viewer_auth).status_code)
+        download = self.client.get(share_url, params={"download": True})
+        self.assertEqual(200, download.status_code, download.text)
+        self.assertEqual(entries, download.json()["deck"]["entries"])
+        self.assertEqual(200, self.client.get(self.owner_url(deck_id), headers=auth).status_code)
+        self.assertEqual(original, self.row(deck_id))
+        self.assertEqual(frozen, self.row(submitted))
+
+        self.assertEqual(published, self.save(auth, {**body, "previous_id": deck_id, "public": True}))
+        updated = self.save(auth, {**body, "name": "Updated listed draft", "previous_id": deck_id})
+        self.assertTrue(updated["public"])
+        self.assertEqual({"revision": 2, "previous_id": deck_id}, updated["draft"])
+        self.assertEqual(404, self.client.get(path).status_code)
+        self.assertEqual(404, self.client.get(share_url).status_code)
+        self.assertEqual(404, self.client.post(f"{path}/copy", headers=viewer_auth).status_code)
+        self.assertEqual(original, self.row(deck_id))
+        self.assertEqual(200, self.client.get(self.public_url(updated["id"])).status_code)
+        self.assertEqual(200, self.client.delete(self.owner_url(updated["id"]), headers=auth).status_code)
+        self.assertEqual(404, self.client.get(self.public_url(updated["id"])).status_code)
+        self.assertEqual(404, self.client.post(f"{self.public_url(updated['id'])}/copy", headers=viewer_auth).status_code)
+        self.assertEqual(frozen, self.row(submitted))
+        with closing(sqlite3.connect(self.database)) as connection:
+            self.assertEqual((submitted,), connection.execute(
+                "SELECT deck_id FROM room_seats WHERE guest_id = ? AND room_id = ?", (owner, room),
+            ).fetchone())
+
+    def test_copy_rechecks_publication_under_the_write_transaction(self):
+        owner, auth = self.guest("Unpublishing owner")
+        viewer, _ = self.guest("Concurrent recipient")
+        draft = self.save(auth, {"name": "Race deck", "entries": [], "public": True})
+        deck_id = draft["id"]
+        definition = self.store.saved_deck(owner, deck_id)
+        copy_started = Event()
+
+        def copy():
+            copy_started.set()
+            return self.store.copy_public_deck(viewer, deck_id)
+
+        from server.store import public_deck_row
+
+        def verify_transaction(connection, candidate_id):
+            self.assertTrue(connection.in_transaction)
+            return public_deck_row(connection, candidate_id)
+
+        with ThreadPoolExecutor(max_workers=1) as executor, patch(
+            "server.store.public_deck_row", side_effect=verify_transaction,
+        ):
+            with self.store._connection(write=True) as connection:
+                self.store._save_library_deck(
+                    connection, owner, definition, fingerprint=deck_list_fingerprint(definition),
+                    previous_id=deck_id, public=False,
+                )
+                copying = executor.submit(copy)
+                self.assertTrue(copy_started.wait(2))
+            with self.assertRaises(StoreNotFound):
+                copying.result(timeout=4)
+        self.assertEqual([], self.store.saved_decks(viewer))
+
+    def test_follow_and_view_counts_belong_to_public_lineage(self):
+        _, owner = self.guest("Deck author")
+        viewer_id, viewer = self.guest("Deck follower")
+        _, reader = self.guest("Other reader")
+        draft = self.save(owner, {"name": "First public version", "entries": [], "public": True})
+        original = self.public_url(draft["id"])
+        library = "/api/v1/me/deck-follows"
+        follow = original + "/follow"
+
+        self.assertEqual(403, self.client.put(follow, headers=owner).status_code)
+        self.assertEqual(403, self.client.post(original + "/copy", headers=owner).status_code)
+        self.assertEqual(403, self.client.put(follow).status_code)
+        self.assertEqual(200, self.client.get(self.discovery, headers=reader).status_code)
+        for _ in range(2):
+            self.assertEqual(200, self.client.get(original).status_code)
+        self.assertEqual(200, self.client.get(original, headers={"Authorization": "Bearer expired"}).status_code)
+        own_detail = self.client.get(original, headers=owner).json()
+        self.assertTrue(own_detail["is_owner"])
+        self.assertFalse(own_detail["can_follow"])
+        self.assertEqual(0, own_detail["viewer_count"])
+
+        for _ in range(2):
+            self.assertEqual({"following": True}, self.client.put(follow, headers=viewer).json())
+        self.assertEqual(0, self.client.get(original, headers=owner).json()["viewer_count"])
+        for auth in (viewer, viewer, reader):
+            detail = self.client.get(original, headers=auth).json()
+            self.assertEqual(1, detail["follower_count"])
+            self.assertNotIn("viewer_count", detail)
+            self.assertNotIn(viewer_id, json.dumps(detail))
+        self.assertEqual(2, self.client.get(original, headers=owner).json()["viewer_count"])
+        self.assertEqual([], self.store.saved_decks(viewer_id))
+        self.assertEqual(404, self.client.get(self.owner_url(draft["id"]), headers=viewer).status_code)
+
+        revised = self.save(owner, {"name": "Second public version", "entries": [], "previous_id": draft["id"]})
+        current = self.public_url(revised["id"])
+        latest = {"id": revised["id"], "name": revised["name"], "commanders": []}
+        followed_summary = {**latest, "creator": "Deck author", "bracket": None}
+        self.assertEqual({"decks": [{"id": draft["id"], "deck": followed_summary}]},
+                         self.client.get(library, headers=viewer).json())
+        self.assertEqual(404, self.client.get(original, headers=reader).status_code)
+        followed_detail = self.client.get(original, headers=viewer).json()
+        self.assertEqual({**latest, "entries": [], "saved_at": self.row(revised["id"])[2]}, followed_detail["deck"])
+        self.assertTrue(followed_detail["following"])
+        self.assertEqual(2, self.client.get(current, headers=owner).json()["viewer_count"])
+
+        private = self.save(owner, {"name": "Private title", "entries": [
+            {"name": "Private card", "quantity": 1, "board": "mainboard"},
+        ], "previous_id": revised["id"], "public": False})
+        hidden = self.public_url(private["id"])
+        for path in (original, current, hidden):
+            unavailable = self.client.get(path, headers=viewer)
+            self.assertEqual({"deck": None, "following": True}, unavailable.json())
+            self.assertEqual("no-store", unavailable.headers["Cache-Control"])
+            self.assertEqual(404, self.client.get(path, headers=reader).status_code)
+        self.assertEqual({"decks": [{"id": draft["id"], "deck": None}]}, self.client.get(library, headers=viewer).json())
+        self.assertEqual(404, self.client.put(hidden + "/follow", headers=reader).status_code)
+        for path in (hidden, original):
+            self.assertEqual({"following": False}, self.client.delete(path + "/follow", headers=viewer).json())
+        self.assertEqual({"decks": []}, self.client.get(library, headers=viewer).json())
+        self.assertEqual(404, self.client.get(hidden, headers=viewer).status_code)
+
+        republished = self.save(owner, {"name": "Third public version", "entries": [], "previous_id": private["id"],
+                                        "public": True})
+        activity = self.client.get(self.public_url(republished["id"]), headers=owner).json()
+        self.assertEqual(0, activity["follower_count"])
+        self.assertEqual(2, activity["viewer_count"])
+
+    def test_followed_history_reads_and_copies_only_published_revisions(self):
+        _, owner = self.guest("History owner")
+        _, follower = self.guest("History follower")
+        _, outsider = self.guest("History outsider")
+        entries = [{"name": "Setup Test Card", "quantity": 1, "board": "commander", "tags": ["owner tag"]}]
+        first = self.save(owner, {"name": "Published first", "entries": entries, "public": True})
+        self.assertEqual(200, self.client.put(self.public_url(first["id"]) + "/follow", headers=follower).status_code)
+        historical_path = f"/api/v1/me/deck-follows/{first['id']}/revisions/"
+        private = self.save(owner, {"name": "Owner-only second", "entries": entries,
+                                    "previous_id": first["id"], "public": False})
+        self.assertEqual(404, self.client.get(historical_path + first["id"], headers=follower).status_code)
+
+        third = self.save(owner, {"name": "Published third", "entries": entries,
+                                  "previous_id": private["id"], "public": True})
+        path = self.public_url(third["id"]) + "?workspace=true"
+        selected = self.client.get(path, headers=follower).json()
+        self.assertEqual(first["id"], selected["followed_id"])
+        self.assertEqual([3, 1], [row["revision"] for row in selected["revisions"]])
+        self.assertIn("Setup Test Card", selected["card_details"])
+        self.assertNotIn("revisions", self.client.get(path, headers=outsider).json())
+        self.assertEqual(404, self.client.get(historical_path + private["id"], headers=follower).status_code)
+        self.assertEqual(404, self.client.get(historical_path + first["id"], headers=outsider).status_code)
+
+        previous = self.client.get(historical_path + first["id"], headers=follower)
+        self.assertEqual(200, previous.status_code, previous.text)
+        self.assertEqual("Published first", previous.json()["deck"]["name"])
+        self.assertNotIn("tags", previous.json()["deck"]["entries"][0])
+        copy_path = historical_path + first["id"] + "/copy"
+        self.assertEqual(404, self.client.post(copy_path, headers=outsider).status_code)
+        copied = self.client.post(copy_path, headers=follower)
+        self.assertEqual(201, copied.status_code, copied.text)
+        copy = copied.json()["deck"]
+        self.assertEqual("Published first", copy["name"])
+        self.assertFalse(copy["public"])
+        self.assertNotEqual(first["id"], copy["id"])
+
+        self.assertEqual(200, self.client.delete(self.public_url(third["id"]) + "/follow", headers=follower).status_code)
+        self.assertEqual(404, self.client.get(historical_path + first["id"], headers=follower).status_code)
+        self.assertEqual(404, self.client.post(copy_path, headers=follower).status_code)
+
+    def test_followed_room_submission_rechecks_authority_and_stays_read_only(self):
+        owner, auth = self.guest("Publication for play")
+        viewer, viewer_auth = self.guest("Follower for play")
+        owner_room, _ = self.store.create_room(owner, seed=7, player_count=2)
+        submitted_deck = DeckDefinition("Earlier table submission", [], [])
+        submitted = self.store.save_deck(
+            owner, owner_room["room_id"], submitted_deck,
+            fingerprint=deck_list_fingerprint(submitted_deck), preflight={},
+        )["deck_id"]
+        draft = self.save(auth, {"name": "New public lineage", "entries": [], "public": True, "previous_id": submitted})
+        self.assertEqual({"revision": 1, "previous_id": submitted}, draft["draft"])
+        response = self.client.put(self.public_url(draft["id"]) + "/follow", headers=viewer_auth)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual([draft["id"]], [row["id"] for row in self.store.followed_decks(viewer)])
+        self.assertEqual(404, self.client.get(self.public_url(submitted), headers=viewer_auth).status_code)
+        room, _ = self.store.create_room(viewer, seed=8, player_count=2)
+        source = self.store.followed_deck_for_play(viewer, draft["id"])
+        advanced = self.save(auth, {"name": "Latest revision for play", "entries": [], "previous_id": draft["id"]})
+
+        def submit(followed):
+            return self.store.save_deck(
+                viewer, room["room_id"], followed.deck, fingerprint=deck_list_fingerprint(followed.deck),
+                preflight={}, followed_source=followed,
+            )
+
+        with self.assertRaises(StoreConflict):
+            submit(source)
+        latest = self.store.followed_deck_for_play(viewer, draft["id"])
+        self.assertEqual(advanced["id"], latest.revision_id)
+        self.save(auth, {"name": advanced["name"], "entries": [], "previous_id": advanced["id"], "public": False})
+        with self.assertRaises(StoreNotFound):
+            submit(latest)
+        self.save(auth, {"name": advanced["name"], "entries": [], "previous_id": advanced["id"], "public": True})
+        saved = submit(latest)
+        self.assertEqual("Latest revision for play", saved["name"])
+        self.assertEqual([], self.store.saved_decks(viewer))
+        self.assertEqual(404, self.client.get(self.owner_url(saved["deck_id"]), headers=viewer_auth).status_code)
+        seat, *_ = self.store.room(room["room_id"], viewer)["seats"]
+        self.assertTrue(seat["ready"])
+        self.assertTrue(seat["deck"]["followed"])
+        self.client.delete(self.public_url(advanced["id"]) + "/follow", headers=viewer_auth)
+        with self.assertRaises(StoreNotFound):
+            submit(latest)
+        self.assertEqual(saved["deck_id"], self.store.room(room["room_id"], viewer)["seats"][0]["deck"]["deck_id"])
+
+    def test_discovery_paginates_large_result_sets(self):
+        owner, _ = self.guest("Deck publisher")
+        for number in range(25):
+            deck = DeckDefinition(f"Page deck {number:02}", [], [])
+            self.store.save_library_deck(owner, deck, fingerprint=deck_list_fingerprint(deck),
+                                         previous_id=None, public=True)
+        first = self.client.get(self.discovery, params={"query": "page deck"}).json()
+        second = self.client.get(self.discovery, params={"query": "page deck", "page": 2}).json()
+        self.assertTrue(first["has_more"])
+        self.assertFalse(second["has_more"])
+        self.assertEqual(24, len(first["decks"]))
+        self.assertEqual(["Page deck 00"], [row["name"] for row in second["decks"]])
+        self.assertEqual(25, len({row["id"] for row in first["decks"] + second["decks"]}))
+
+    def test_earlier_database_rows_migrate_private(self):
+        legacy = self.root / "previous.sqlite3"
+        with closing(sqlite3.connect(legacy)) as connection:
+            connection.executescript(SQLITE_SCHEMA)
+            connection.execute(
+                "INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at) "
+                "VALUES ('owner', 'hash', 'Legacy owner', 'now', 'later')",
+            )
+            connection.execute(
+                "INSERT INTO decks(deck_id, owner_guest_id, name, deck_list_fingerprint, definition_json, "
+                "preflight_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                ("legacy", "owner", "Earlier revision", "fingerprint",
+                 json.dumps({"name": "Earlier revision", "commanders": [], "entries": [], "source": "legacy-source"}),
+                 json.dumps({"library_draft": {"revision": 1, "previous_id": None}}), "now"),
+            )
+            connection.commit()
+        upgraded = ServerStore(legacy)
+        self.assertFalse(upgraded.saved_decks("owner")[0]["public"])
+        self.assertEqual("legacy-source", upgraded.saved_deck("owner", "legacy").source)
+        self.assertEqual({"decks": [], "has_more": False}, upgraded.public_decks("", 1))
+        self.assertFalse(ServerStore(legacy).saved_decks("owner")[0]["public"])
+
+
 class SystemRefreshAuthorizationTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -376,6 +1128,37 @@ class CardImageDatabaseTests(unittest.TestCase):
                 )
                 self.assertEqual("1", database.metadata()["image_reference_count"])
 
+    def test_projected_image_prefix_keeps_case_order_and_ambiguity(self):
+        oracle = "aBcD5678-1234-1234-1234-1234567890ab"
+        urls = [f"https://cards.scryfall.io/normal/{face}/test.jpg" for face in ("front", "back")]
+        with tempfile.TemporaryDirectory() as temporary:
+            database_path = _build_database(
+                Path(temporary), oracle_id=oracle, layout="transform",
+                card_faces=[
+                    {"name": name, "image_uris": {"normal": url}}
+                    for name, url in zip(("Front", "Back"), urls, strict=True)
+                ],
+            )
+            with CardDatabase(database_path) as database:
+                rows = database.image_uris(oracle.lower())
+                self.assertEqual([(0, urls[0]), (1, urls[1])], [
+                    (row["face_index"], row["normal"]) for row in rows
+                ])
+                self.assertEqual(rows, database.image_uris("ABCD5678"))
+                self.assertEqual(rows, database.image_uris("AbC"))
+                self.assertEqual((), database.image_uris("ABCDFFFF"))
+
+                database.connection.execute(
+                    "INSERT INTO card_images(oracle_id, face_index, normal_uri) VALUES (?, ?, ?)",
+                    ("AbCd5678-0000-0000-0000-000000000000", 0, urls[0]),
+                )
+                with self.assertRaisesRegex(KeyError, "Ambiguous oracle_id prefix"):
+                    database.image_uris("abcd5678")
+                self.assertEqual(rows, database.image_uris(oracle.upper()))
+
+                database.connection.execute("DROP TABLE card_images")
+                self.assertEqual((), database.image_uris("abcd5678"))
+
     def test_compact_rules_database_can_serve_art_from_a_separate_catalog(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -397,6 +1180,58 @@ class CardImageDatabaseTests(unittest.TestCase):
                 self.assertEqual(compact, app.state.runtime.card_db.path)
                 self.assertEqual("https://cards.scryfall.io/normal/front/test.jpg", download.call_args.args[0])
 
+    def test_card_image_admits_only_raster_mime_before_serving_or_caching(self):
+        rasters = (
+            ("normal", "jpg", "image/jpeg", "image/jpeg", b"\xff\xd8\xff"),
+            ("png", "png", "Image/PNG ; fixture=1", "image/png", b"\x89PNG\r\n\x1a\n"),
+            ("small", "webp", "image/webp", "image/webp", b"RIFF\x00\x00\x00\x00WEBP"),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache = root / "images"
+            catalog = _build_database(root / "catalog", image_uris={
+                size: f"https://cards.scryfall.io/{size}/front/test.{suffix}"
+                for size, suffix, _, _, _ in rasters
+            })
+            app = create_app(ServerSettings(
+                card_db=catalog, database=root / "server.sqlite3", game_root=root / "games",
+                image_cache=cache,
+            ))
+            unsupported_bytes = b"inert unsupported media"
+            unsupported = _ImageResponse(unsupported_bytes)
+            unsupported.headers["Content-Type"] = "image/svg+xml"
+            admitted = []
+            for size, _, header, _, signature in rasters:
+                image = _ImageResponse(signature + f"inert {size} raster fixture".encode())
+                image.headers["Content-Type"] = header
+                admitted.append(image)
+            with (
+                TestClient(app) as client,
+                patch("server.data.open_public_https_get", side_effect=[unsupported, *admitted]) as fetch,
+                patch.object(unsupported, "read1", wraps=unsupported.read1) as read_unsupported,
+            ):
+                path = "/api/v1/cards/12345678/image"
+                denied = client.get(path, params={"size": "normal"})
+                self.assertEqual(502, denied.status_code)
+                self.assertEqual(
+                    {"detail": "Scryfall image response was not a supported raster type"},
+                    denied.json(),
+                )
+                self.assertNotIn(unsupported_bytes, denied.content)
+                self.assertTrue(unsupported.closed)
+                read_unsupported.assert_not_called()
+                self.assertFalse(any(entry.is_file() for entry in cache.rglob("*")))
+
+                for size, _, _, media, signature in rasters:
+                    with self.subTest(size=size):
+                        for _ in range(2):
+                            response = client.get(path, params={"size": size})
+                            self.assertEqual(200, response.status_code)
+                            self.assertEqual(media, response.headers["content-type"])
+                            self.assertEqual(signature + f"inert {size} raster fixture".encode(), response.content)
+                self.assertEqual(4, fetch.call_count)
+                self.assertEqual(3, len([entry for entry in cache.rglob("*") if entry.is_file()]))
+
     def test_missing_printing_can_fall_back_to_the_same_oracle_card(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -406,7 +1241,7 @@ class CardImageDatabaseTests(unittest.TestCase):
                 image_cache=root / "images",
             ))
 
-            def image(url, *, headers, allowed_hosts, timeout, provider):
+            def image(url, *, headers, allowed_hosts, timeout, provider, budget):
                 if "api.scryfall.com" in url:
                     raise HTTPError(url, 404, "Printing unavailable", None, None)
                 return _ImageResponse(url.encode())
@@ -422,6 +1257,52 @@ class CardImageDatabaseTests(unittest.TestCase):
             self.assertEqual(b"https://cards.scryfall.io/normal/front/test.jpg", fallback.content)
             self.assertEqual("public, max-age=300", fallback.headers["cache-control"])
             self.assertEqual(404, missing.status_code)
+
+    def test_same_name_token_art_uses_creation_variant_and_keeps_name_fallback(self):
+        from quorune.carddb import token_art_key
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            variants = (
+                ("a1" * 16, "1", ["Flying"], "flying", "2026-01-01"),
+                ("b2" * 16, "2", [], "vanilla", "2025-01-01"),
+            )
+            cards = [
+                dict(oracle_id=oid, name="Spirit", layout="token", power=pt, toughness=pt, colors=["W"],
+                     keywords=keywords, type_line="Token Creature — Spirit", released_at=date,
+                     image_uris={"normal": f"https://cards.scryfall.io/{label}.jpg"})
+                for oid, pt, keywords, label, date in variants
+            ]
+            oracle = root / "tokens.jsonl"
+            oracle.write_text("".join(json.dumps(card) + "\n" for card in cards), encoding="utf-8")
+            rulings = root / "rulings.jsonl"
+            rulings.write_text("", encoding="utf-8")
+            catalog = root / "tokens.sqlite3"
+            build_card_database(oracle, rulings, catalog)
+            app = create_app(ServerSettings(
+                card_db=catalog, database=root / "server.sqlite3", game_root=root / "games", image_cache=root / "cache",
+            ))
+            signature = b"\xff\xd8\xff"
+            with (
+                TestClient(app) as client,
+                patch("server.data.open_public_https_get",
+                      side_effect=lambda url, **_: _ImageResponse(signature + url.encode())) as fetch,
+            ):
+                route = "/api/v1/cards/token/image"
+                vanilla = token_art_key("Creature — Spirit", "2", "2", ["W"], [])
+                flying = token_art_key("Creature — Spirit", "1", "1", ["W"], ["Flying"])
+                for key, label in ((vanilla, "vanilla"), (flying, "flying"), ("c" * 24, "flying"), (None, "flying")):
+                    with self.subTest(key=key):
+                        params = {"token_name": "Spirit Token"}
+                        if key is not None:
+                            params["token_art"] = key
+                        art = client.get(route, params=params)
+                        self.assertEqual(200, art.status_code)
+                        self.assertEqual(signature + f"https://cards.scryfall.io/{label}.jpg".encode(), art.content)
+                self.assertEqual(2, fetch.call_count)
+                unknown = client.get(route, params={"token_name": "Unknown Fixture Token", "token_art": vanilla})
+                self.assertEqual(404, unknown.status_code)
+                self.assertEqual(2, fetch.call_count)
 
     def test_token_art_uses_exact_token_aliases_and_the_matching_face(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -441,8 +1322,10 @@ class CardImageDatabaseTests(unittest.TestCase):
                 game_root=root / "games", image_cache=root / "images",
             ))
 
-            def download(url, *, headers, allowed_hosts, timeout, provider):
-                return _ImageResponse(url.encode())
+            signature = b"\xff\xd8\xff"
+
+            def download(url, *, headers, allowed_hosts, timeout, provider, budget):
+                return _ImageResponse(signature + url.encode())
 
             with TestClient(app) as client, patch("server.data.open_public_https_get", side_effect=download) as fetch:
                 images = "/api/v1/cards/token/image"
@@ -454,9 +1337,9 @@ class CardImageDatabaseTests(unittest.TestCase):
 
             for response, source in ((goblin, front), (spirit, back), (fallback, front)):
                 self.assertEqual(200, response.status_code, response.text)
-                self.assertEqual(source.encode(), response.content)
+                self.assertEqual(signature + source.encode(), response.content)
             self.assertEqual(200, exact.status_code, exact.text)
-            self.assertEqual(b"https://cards.scryfall.io/normal/front/test.jpg", exact.content)
+            self.assertEqual(signature + b"https://cards.scryfall.io/normal/front/test.jpg", exact.content)
             self.assertEqual(404, missing.status_code)
             self.assertEqual(3, fetch.call_count)
 
@@ -472,7 +1355,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
         unrelated = {**english, "oracle_id": "00000000-0000-0000-0000-000000000000"}
         requests = []
 
-        def printings(url, *, headers, allowed_hosts, timeout, provider):
+        def printings(url, *, headers, allowed_hosts, timeout, provider, budget):
             self.assertEqual(frozenset({"api.scryfall.com"}), allowed_hosts)
             query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
             requests.append(query)
@@ -492,6 +1375,85 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["true"], requests[1]["include_multilingual"])
         self.assertNotIn(" lang:en", requests[1]["q"][0])
 
+    async def test_printing_pages_share_requests_without_blocking_cached_or_unrelated_pages(self):
+        oracle = "12345678-1234-1234-1234-1234567890ab"
+        started = asyncio.Event()
+        release = asyncio.Event()
+        requests = []
+
+        async def query(_budget, _lookup, _oracle, page, languages):
+            requests.append((page, languages))
+            if page == 2:
+                started.set()
+                await release.wait()
+            return {"printings": [], "has_more": page < 3}
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        cache = CardImageCache(Path(directory.name), lambda: ())
+        with patch.object(cache, "_query_printing", side_effect=query):
+            cached = await cache.printing_options(oracle, 1)
+            first = asyncio.create_task(cache.printing_options(oracle, 2))
+            second = asyncio.create_task(cache.printing_options(oracle, 2))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=2)
+                self.assertEqual(cached, await asyncio.wait_for(cache.printing_options(oracle, 1), timeout=2))
+                result = await asyncio.wait_for(cache.printing_options(oracle, 3), timeout=2)
+                self.assertFalse(result["has_more"])
+                first.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await first
+            finally:
+                release.set()
+                results = await asyncio.gather(first, second, return_exceptions=True)
+
+        self.assertEqual({"printings": [], "has_more": True}, results[1])
+        self.assertEqual([(1, False), (2, False), (3, False)], requests)
+
+
+    async def test_deck_warmup_prepares_the_same_printed_reverse_tile_the_table_requests(self):
+        oracle = "12345678-1234-1234-1234-1234567890ab"
+        faces = [
+            {"name": side, "image_uris": {
+                size: f"https://cards.scryfall.io/{size}/{side.lower()}/print.jpg"
+                for size in ("normal", "small")
+            }}
+            for side in ("Front", "Back")
+        ]
+        metadata = {"oracle_id": oracle, "card_faces": faces}
+        provider = "https://api.scryfall.com/cards/tst/42/en"
+        requested = []
+
+        def urlopen(url, **kwargs):
+            requested.append(url)
+            if url == provider:
+                return BytesIO(json.dumps(metadata).encode())
+            return _ImageResponse(b"\xff\xd8\xff" + url.encode())
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            snapshot = _build_database(root, layout="transform", card_faces=faces)
+            with CardDatabase(snapshot) as database:
+                card, = database.iter_cards()
+                self.assertEqual(oracle, card.oracle_id)
+                printing = CardPrinting(
+                    scryfall_id="00be5512-ec1e-4cdf-9c6c-40867ca36640",
+                    set_code="tst", collector_number="42", finish="foil",
+                )
+                coordinates = CardPrinting(set_code="tst", collector_number="42")
+                cache = CardImageCache(root / "images", lambda: (database,))
+                with patch("server.data.open_public_https_get", side_effect=urlopen):
+                    await cache.prefetch([(card, printing), (card, printing)])
+                    warmed = list(requested)
+                    path, mime = await cache.get(oracle[:8], face=1, size="small", printing=coordinates)
+                self.assertEqual(warmed, requested)
+                self.assertEqual("image/jpeg", mime)
+                self.assertEqual(b"\xff\xd8\xff" + faces[1]["image_uris"]["small"].encode(), path.read_bytes())
+                self.assertEqual(provider, warmed[0])
+                self.assertCountEqual(list(faces[0]["image_uris"].values()), warmed[1:-1])
+                self.assertEqual(faces[1]["image_uris"]["small"], warmed[-1])
+
+
     async def test_adventure_uses_the_cached_front_image_for_both_faces(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -500,7 +1462,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
             )
             with CardDatabase(snapshot) as database:
                 cache = CardImageCache(root / "images", lambda: (database,))
-                with patch("server.data.open_public_https_get", return_value=_ImageResponse(b"front")) as download:
+                with patch("server.data.open_public_https_get", return_value=_ImageResponse(b"\xff\xd8\xfffront image fixture")) as download:
                     front, _ = await cache.get("12345678", face=0)
                     adventure, _ = await cache.get("12345678", face=1)
                     with self.assertRaises(KeyError):
@@ -517,7 +1479,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
             metadata = "https://api.scryfall.com/cards/soc/210/en"
             calls: list[str] = []
 
-            def read(url, *, headers, allowed_hosts, timeout, provider):
+            def read(url, *, headers, allowed_hosts, timeout, provider, budget):
                 calls.append(url)
                 attempt = calls.count(url)
                 if url == metadata:
@@ -549,7 +1511,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
             oracle_id = "12345678-1234-1234-1234-1234567890ab"
             first_started, second_started = Event(), Event()
 
-            def read(url, *, headers, allowed_hosts, timeout, provider):
+            def read(url, *, headers, allowed_hosts, timeout, provider, budget):
                 if url.endswith("/tst/1/en"):
                     first_started.set()
                     if not second_started.wait(5):
@@ -587,7 +1549,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
                 },
             }
 
-            def urlopen(url, *, headers, allowed_hosts, timeout, provider):
+            def urlopen(url, *, headers, allowed_hosts, timeout, provider, budget):
                 payload = printings.get(url)
                 if payload is not None:
                     return BytesIO(json.dumps(payload).encode())
@@ -611,18 +1573,22 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
             root = Path(temporary)
             database = CardDatabase(_build_database(root))
             cache = CardImageCache(root / "images", lambda: (database,))
+            destination = root / "images" / database.lookup("Setup Test Card").oracle_id / "0-normal.jpg"
+            destination.parent.mkdir(parents=True)
+            destination.write_bytes(b"inert non-raster cache fixture")
+            valid = b"\xff\xd8\xffjpeg-bytes"
             calls = []
 
-            def urlopen(url, *, headers, allowed_hosts, timeout, provider):
+            def urlopen(url, *, headers, allowed_hosts, timeout, provider, budget):
                 calls.append((url, timeout))
-                return _ImageResponse(b"jpeg-bytes")
+                return _ImageResponse(valid)
 
             try:
                 with patch("server.data.open_public_https_get", side_effect=urlopen):
                     first, media_type = await cache.get("12345678", size="normal")
                     second, _ = await cache.get("12345678", size="normal")
                 self.assertEqual(first, second)
-                self.assertEqual(b"jpeg-bytes", first.read_bytes())
+                self.assertEqual(valid, first.read_bytes())
                 self.assertEqual("image/jpeg", media_type)
                 self.assertEqual(1, len(calls))
                 self.assertEqual(1, cache.downloaded)
@@ -638,12 +1604,12 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
             started = Event()
             finish = Event()
 
-            def download(_source, destination):
+            def download(_source, destination, _budget):
                 started.set()
                 if not finish.wait(5):
                     raise TimeoutError("Image cache fixture was not released")
                 destination.parent.mkdir(parents=True)
-                destination.write_bytes(b"fixture image")
+                destination.write_bytes(b"\xff\xd8\xfffixture image")
                 return "image/jpeg"
 
             with patch.object(cache, "_download", side_effect=download) as fetch:
@@ -666,7 +1632,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
                     finish.set()
                     await asyncio.gather(*requests, *cache._downloads.values(), return_exceptions=True)
 
-                self.assertEqual(b"fixture image", destination.read_bytes())
+                self.assertEqual(b"\xff\xd8\xfffixture image", destination.read_bytes())
                 self.assertEqual("image/jpeg", content_type)
                 self.assertEqual(1, cache.downloaded)
                 self.assertEqual({}, cache._downloads)
@@ -681,7 +1647,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
         ):
             cache = CardImageCache(Path(temporary) / "images", lambda: (database,))
 
-            def retry(_source, destination):
+            def retry(_source, destination, _budget):
                 destination.parent.mkdir(parents=True)
                 destination.write_bytes(b"fixture image")
                 return "image/jpeg"
@@ -697,6 +1663,78 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
                 destination, _ = await cache.get("12345678")
                 self.assertEqual(b"fixture image", destination.read_bytes())
             self.assertEqual({}, cache._downloads)
+            self.assertEqual(1, cache.downloaded)
+
+    async def test_expired_metadata_body_cannot_publish_or_start_its_retry(self):
+        from quorune.https_fetch import HttpsFetchBudgetExpired
+
+        with tempfile.TemporaryDirectory() as temporary:
+            clock = Mock(return_value=100.0)
+            path = "tst/7/en"
+            identity = "12345678-1234-1234-1234-1234567890ab"
+            payload = json.dumps({"oracle_id": identity}).encode()
+            late, valid = BytesIO(payload), BytesIO(payload)
+            opener = Mock()
+            opener.open.side_effect = [late, valid]
+            read = late.read1
+
+            def read_late(size):
+                chunk = read(size)
+                clock.return_value = 121.0
+                return chunk
+
+            cache = CardImageCache(Path(temporary), lambda: ())
+            with (
+                patch.object(late, "read1", side_effect=read_late),
+                patch("quorune.https_fetch.monotonic", clock),
+                patch("quorune.https_fetch.urllib.request.build_opener", return_value=opener),
+            ):
+                with self.assertRaises(HttpsFetchBudgetExpired):
+                    await cache._metadata_for_printing(path)
+                opener.open.assert_called_once()
+                self.assertTrue(late.closed)
+                self.assertNotIn(path, cache._printing_metadata)
+                accepted = await cache._metadata_for_printing(path)
+                self.assertEqual(identity, accepted["oracle_id"])
+                self.assertEqual(accepted, await cache._metadata_for_printing(path))
+            self.assertEqual(2, opener.open.call_count)
+
+    async def test_expired_art_body_releases_cache_key_without_retry_or_publish(self):
+        from quorune.https_fetch import HttpsFetchBudgetExpired
+
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            CardDatabase(_build_database(Path(temporary) / "catalog")) as database,
+        ):
+            root = Path(temporary)
+            clock = Mock(return_value=100.0)
+            late = _ImageResponse(b"inert late thumbnail")
+            valid = _ImageResponse(b"inert next thumbnail")
+            opener = Mock()
+            opener.open.side_effect = [late, valid]
+            read = late.read1
+
+            def read_late(size):
+                chunk = read(size)
+                clock.return_value = 191.0
+                return chunk
+
+            destination = root / "images"
+            cache = CardImageCache(destination, lambda: (database,))
+            with (
+                patch.object(late, "read1", side_effect=read_late),
+                patch("quorune.https_fetch.monotonic", clock),
+                patch("quorune.https_fetch.urllib.request.build_opener", return_value=opener),
+            ):
+                with self.assertRaises(HttpsFetchBudgetExpired):
+                    await cache.get("12345678")
+                opener.open.assert_called_once()
+                self.assertTrue(late.closed)
+                self.assertFalse(any(entry.is_file() for entry in destination.rglob("*")))
+                self.assertEqual(0, cache.downloaded)
+                result, mime = await cache.get("12345678")
+                self.assertEqual((b"inert next thumbnail", "image/jpeg"), (result.read_bytes(), mime))
+            self.assertEqual(2, opener.open.call_count)
             self.assertEqual(1, cache.downloaded)
 
     async def test_scryfall_image_redirect_retains_bytes_mime_and_cache_write(self):
@@ -746,7 +1784,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
                     {"Location": "https://cards.scryfall.io/fixture"}, BytesIO(),
                 )
                 with self.assertRaisesRegex(ValueError, "Scryfall API redirected outside"):
-                    CardImageCache._printing_page(oracle, 1)
+                    CardImageCache._printing_page(oracle, 1, budget=HttpsFetchBudget(12))
                 opener.open.assert_called_once()
                 self.assertTrue(opener.open.call_args.args[0].full_url.startswith("https://api.scryfall.com/"))
 
@@ -987,6 +2025,8 @@ class CodexArtworkTransportTests(unittest.TestCase):
         from server import codex_artwork_provider as codex
 
         directory = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.directory = directory
+        self.enterContext(patch.object(Path, "home", return_value=directory))
         self.home = directory / ".codex"
         skill = self.home / "skills" / ".system" / "imagegen" / "SKILL.md"
         skill.parent.mkdir(parents=True)
@@ -1026,7 +2066,7 @@ class CodexArtworkTransportTests(unittest.TestCase):
             },
         }
 
-    def connection(self, *, events=None, early=(), account="chatgpt", config_overrides=None, kill=False):
+    def connection(self, *, events=None, early=(), account="chatgpt", config_overrides=None, kill=False, thread_cwd=None):
         import subprocess
 
         codex = self.codex
@@ -1050,7 +2090,7 @@ class CodexArtworkTransportTests(unittest.TestCase):
                     "thread": {"id": self.thread_id, "ephemeral": False},
                     "model": "gpt-6.2-sol", "modelProvider": "openai",
                     "sandbox": {"type": "readOnly", "networkAccess": False},
-                    "approvalPolicy": "never", "cwd": str(kwargs["cwd"]),
+                    "approvalPolicy": "never", "cwd": str(thread_cwd or self.directory / "Null Priority Artwork"),
                 }},
                 *early,
                 {"id": 5, "result": {"turn": {"id": self.turn_id}}},
@@ -1088,6 +2128,13 @@ class CodexArtworkTransportTests(unittest.TestCase):
         self.assertEqual(["initialize", "initialized", "account/read", "config/read", "thread/start", "turn/start"],
                          [row["method"] for row in sent])
         self.assertEqual({"refreshToken": False}, sent[2]["params"])
+        project = self.directory / "Null Priority Artwork"
+        self.assertEqual(str(project), sent[3]["params"]["cwd"])
+        self.assertEqual(str(project), sent[4]["params"]["cwd"])
+        scratch = launch.call_args.kwargs["cwd"]
+        self.assertNotEqual(project, scratch)
+        self.assertFalse(scratch.exists())
+        self.assertEqual([], list(project.iterdir()))
         self.assertEqual(("read-only", "never", False),
                          tuple(sent[4]["params"][key] for key in ("sandbox", "approvalPolicy", "ephemeral")))
         text, skill = sent[-1]["params"]["input"]
@@ -1096,6 +2143,51 @@ class CodexArtworkTransportTests(unittest.TestCase):
                           "path": str(self.home / "skills" / ".system" / "imagegen" / "SKILL.md")}, skill)
         process.stdin.close.assert_called_once()
         process.kill.assert_not_called()
+
+    def test_artwork_pairing_directory_keeps_distinct_chats_in_one_empty_project(self):
+        from server.app import _codex_artwork_environment
+
+        parent = self.directory / "operator-settings"
+        parent.mkdir()
+        pairing = parent / "artwork-pairing.txt"
+        pairing.write_text("x" * 48, encoding="ascii")
+        settings, _ = _codex_artwork_environment({
+            "QUORUNE_ARTWORK_PROVIDER": "codex",
+            "QUORUNE_ARTWORK_CODEX_BINARY": str(self.provider.settings.binary),
+            "QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE": str(pairing),
+        })
+        self.assertEqual(parent, settings.project_parent)
+        provider = self.codex.CodexArtworkProvider(settings)
+        project = parent / "Null Priority Artwork"
+        scratches = []
+        turns = []
+        for index, thread_id in enumerate((self.thread_id, "00000000-0000-4000-8000-000000000003")):
+            self.thread_id = thread_id
+            process, launch = self.connection(thread_cwd=project)
+            with launch as launched:
+                image = provider.generate_full_card(prompt="A complete original card") if index else (
+                    provider.generate(theme="Blue stone", subject="Fern")
+                )
+            self.assertEqual(self.png, image)
+            rows = self.sent(process)
+            self.assertEqual(str(project), rows[3]["params"]["cwd"])
+            self.assertEqual(str(project), rows[4]["params"]["cwd"])
+            self.assertNotIn("threadId", rows[4]["params"])
+            self.assertEqual(["thread/start", "turn/start"], [row["method"] for row in rows[-2:]])
+            turns.append(rows[-1]["params"]["threadId"])
+            scratches.append(launched.call_args.kwargs["cwd"])
+        self.assertEqual(2, len(set(turns)))
+        self.assertEqual(2, len(set(scratches)))
+        self.assertTrue(all(not scratch.exists() and not scratch.is_relative_to(project) for scratch in scratches))
+        self.assertEqual([], list(project.iterdir()))
+        self.assertFalse((parent / "Null Priority Pilots").exists())
+
+    def test_artwork_rejects_a_thread_in_a_different_project(self):
+        process, launch = self.connection(thread_cwd=self.directory / "Null Priority Pilots")
+        with launch, self.assertRaisesRegex(self.codex.ArtworkGenerationError, "thread safeguards"):
+            self.provider.generate(theme="Blue stone", subject="Fern")
+        self.assertNotIn("turn/start", [row["method"] for row in self.sent(process)])
+        process.stdin.close.assert_called_once()
 
     def test_native_codex_accepts_only_the_exact_thread_saved_png(self):
         expected = self.home / "generated_images" / self.thread_id / "image.png"

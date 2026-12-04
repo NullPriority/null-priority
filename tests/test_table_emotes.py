@@ -1,0 +1,244 @@
+"""Table emotes use current human seats and stay outside the Game Record."""
+
+from contextlib import asynccontextmanager
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from common import ROOT
+from quorune import CardDatabase, CommanderSession, GameConfig, GameManager, GameService, deck_list_fingerprint
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.record import authoritative_state_hash, replay_record
+from scripts.build_test_database import build_fixture_database
+from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders
+from server.spectator_admission import initialize_spectator_admission
+from server.store import ServerStore
+from server.table_emotes import _TableEmotes, register_table_emote_routes
+
+
+CSRF = {"X-CSRF-Token": "emote-csrf"}
+UNAVAILABLE = {"available": False, "can_send": False, "emotes": []}
+
+
+class _ActorProbe:
+    def __init__(self):
+        self.status = "active"
+        self.defeated = set()
+        self.observations = []
+        self.dropped = []
+        self.before_return = None
+
+    async def observe(self, principal, *, cursor_key, include_lifecycle):
+        self.observations.append((principal, cursor_key, include_lifecycle))
+        if self.before_return is not None:
+            self.before_return()
+        return {
+            "packet": {
+                "principal": "spectator" if principal in self.defeated else principal,
+                "private": "fixture-private-actor-state",
+            },
+            "lifecycle": {"status": self.status},
+        }
+
+    async def drop_projection_cursor(self, cursor_key):
+        self.dropped.append(cursor_key)
+
+
+class TableEmoteTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.store = ServerStore(self.root / "emotes.sqlite3")
+        with self.store._connection(write=True) as connection:
+            initialize_spectator_admission(connection)
+        self.now = 100
+        self.probe = _ActorProbe()
+        self.manager = SimpleNamespace(get=lambda _game: self.probe)
+        self.deck = DeckDefinition(
+            "Emote fixture deck", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"],
+        )
+
+    def guest(self, name="Same displayed name"):
+        guest, token = self.store.create_guest(name)
+        return guest["guest_id"], token
+
+    @staticmethod
+    def auth(guest):
+        return {"Authorization": f"Bearer {guest[1]}"}
+
+    @staticmethod
+    def path(game):
+        return f"/api/v1/games/{game}/emotes"
+
+    def game(self, game_id, owner, *, other_seats=(), observers=(), save_record=lambda: None, record_path="fixture"):
+        room, invite = self.store.create_room(owner[0], seed=19, player_count=len(other_seats) + 1, visibility="public")
+        room_id = room["room_id"]
+        for seat, guest in zip("BCD", other_seats, strict=False):
+            self.store.join_room(guest[0], invite_code=invite, seat=seat)
+        for viewer in observers:
+            self.store.join_spectator(viewer[0], invite_code=invite)
+        for participant in (owner, *other_seats):
+            self.store.save_deck(participant[0], room_id, self.deck, fingerprint=deck_list_fingerprint(self.deck), preflight={})
+        start = self.store.start_spec(room_id, owner[0])
+        self.store.commit_started_game(
+            room_id, game_id, record_path, 0, expected_roster=start.roster, save_record=save_record,
+        )
+        return room_id
+
+    def app(self, *, policy=None, lifespan=None):
+        app = FastAPI(lifespan=lifespan)
+        app.state.runtime = SimpleNamespace(store=self.store, manager=self.manager)
+        app.add_middleware(PrivateResponseHeaders)
+        register_table_emote_routes(app, can_receive_live_emotes=policy, clock=lambda: self.now)
+        return app
+
+    def test_default_membership_and_exact_human_seat_are_required(self):
+        host, system, codex, pilot, observer, outsider = (self.guest() for _ in range(6))
+        game = "a" * 32
+        room = self.game(game, host, other_seats=(system, codex, pilot), observers=(observer,))
+        with self.store._connection(write=True) as connection:
+            connection.execute("UPDATE guest_sessions SET is_system_account=1 WHERE guest_id=?", (system[0],))
+            connection.execute(
+                """INSERT INTO room_codex_seats(room_id, seat, model, reasoning_effort, ultrafast, call_limit, instructions)
+                   VALUES (?, 'C', 'fixture', 'medium', 0, 1, '')""",
+                (room,),
+            )
+        url = self.path(game)
+        app = self.app()
+        with TestClient(app) as client:
+            self.assertEqual(401, client.get(url).status_code)
+            for viewer in (system, codex, pilot, observer, outsider):
+                with self.subTest(viewer=viewer[0]):
+                    read = client.get(url, headers=self.auth(viewer))
+                    if viewer == outsider:
+                        self.assertEqual(403, read.status_code)
+                    elif viewer == observer:
+                        self.assertEqual(UNAVAILABLE, read.json())
+                    else:
+                        self.assertEqual(viewer == pilot, read.json()["can_send"])
+                    expected = 201 if viewer == pilot else 403
+                    self.assertEqual(expected, client.post(url, headers=self.auth(viewer), json={"preset": "hello"}).status_code)
+            for bad in ({"preset": "free text"}, {"preset": "thanks", "seat": "B"}, {"preset": True}, {}):
+                self.assertEqual(422, client.post(url, headers=self.auth(host), json=bad).status_code)
+        with TestClient(app, cookies={COOKIE_NAME: host[1], CSRF_COOKIE_NAME: "emote-csrf"}) as client:
+            self.assertEqual(403, client.post(url, json={"preset": "nice_play"}).status_code)
+            sent = client.post(url, headers=CSRF, json={"preset": "nice_play"})
+            self.assertEqual(201, sent.status_code, sent.text)
+            self.assertEqual("private, no-store", sent.headers["cache-control"])
+            self.assertEqual("A", sent.json()["emote"]["seat"])
+            self.assertNotIn("fixture-private-actor-state", sent.text)
+        self.assertEqual(["pilot:D", "pilot:A"], [principal for principal, _, _ in self.probe.observations])
+        self.assertEqual([cursor for _, cursor, _ in self.probe.observations], self.probe.dropped)
+
+    def test_live_observer_cannot_send_and_delayed_observer_never_reads_the_sidecar(self):
+        host, pilot, live, delayed = (self.guest() for _ in range(4))
+        game = "b" * 32
+        seen = []
+
+        def policy(_runtime, game_id, guest_id, membership):
+            seen.append((game_id, guest_id, membership["seat"], membership["spectator"]))
+            return guest_id != delayed[0]
+
+        self.game(game, host, other_seats=(pilot,), observers=(live, delayed))
+        url = self.path(game)
+        with TestClient(self.app(policy=policy)) as client:
+            delayed_before = client.get(url, headers=self.auth(delayed)).json()
+            send = client.post(url, headers=self.auth(host), json={"preset": "good_game"}).json()
+            with patch.object(self.store, "game_row", side_effect=AssertionError("delayed viewer loaded current lifecycle")), \
+                 patch.object(_TableEmotes, "list", side_effect=AssertionError("delayed viewer read the sidecar")):
+                denied = client.get(url, headers=self.auth(delayed))
+            self.assertEqual(UNAVAILABLE, delayed_before)
+            self.assertEqual(delayed_before, denied.json())
+            self.assertEqual("private, no-store", denied.headers["cache-control"])
+            observer = client.get(url, headers=self.auth(live)).json()
+            self.assertEqual({"available": True, "can_send": False, "emotes": [send["emote"]]}, observer)
+            self.assertEqual(403, client.post(url, headers=self.auth(live), json={"preset": "thanks"}).status_code)
+        self.assertIn((game, host[0], "A", False), seen)
+        self.assertIn((game, delayed[0], None, True), seen)
+
+    def test_cooldown_is_atomic_and_independent_per_sender_and_game(self):
+        host, pilot = (self.guest() for _ in range(2))
+        game, other_game = "c" * 32, "d" * 32
+        self.game(game, host, other_seats=(pilot,))
+        self.game(other_game, host, other_seats=(pilot,))
+        url = self.path(game)
+        with TestClient(self.app()) as client:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [pool.submit(client.post, url, headers=self.auth(host), json={"preset": "thanks"}) for _ in range(2)]
+                results = sorted((future.result() for future in futures), key=lambda result: result.status_code)
+            self.assertEqual([201, 429], [result.status_code for result in results])
+            self.assertEqual({"retry_after_ms": 3000}, results[1].json()["detail"])
+            self.assertEqual("3", results[1].headers["retry-after"])
+            self.assertEqual(201, client.post(url, headers=self.auth(pilot), json={"preset": "hello"}).status_code)
+            self.assertEqual(201, client.post(self.path(other_game), headers=self.auth(host), json={"preset": "good_game"}).status_code)
+            original = client.get(url, headers=self.auth(host)).json()["emotes"]
+            self.assertEqual(["A", "B"], [row["seat"] for row in original])
+            self.assertEqual({"id", "seat", "preset", "expires_in_ms"}, set(original[0]))
+            self.assertEqual(12000, original[0]["expires_in_ms"])
+            self.now += 3
+            self.assertEqual(201, client.post(url, headers=self.auth(host), json={"preset": "nice_play"}).status_code)
+            self.now += 12
+            self.assertEqual([], client.get(url, headers=self.auth(host)).json()["emotes"])
+
+    def test_departed_paused_or_revoked_sender_cannot_publish(self):
+        host, pilot = (self.guest() for _ in range(2))
+        game = "e" * 32
+        self.game(game, host, other_seats=(pilot,))
+        url = self.path(game)
+        with TestClient(self.app()) as client:
+            self.probe.defeated.add("pilot:B")
+            self.assertEqual(403, client.post(url, headers=self.auth(pilot), json={"preset": "hello"}).status_code)
+            self.probe.status = "paused"
+            self.assertEqual(409, client.post(url, headers=self.auth(host), json={"preset": "hello"}).status_code)
+            self.probe.status = "active"
+            self.probe.before_return = lambda: self.store.revoke_session(pilot[1])
+            self.probe.defeated.clear()
+            self.assertEqual(403, client.post(url, headers=self.auth(pilot), json={"preset": "hello"}).status_code)
+            self.assertEqual([], client.get(url, headers=self.auth(host)).json()["emotes"])
+        self.assertEqual(3, len(self.probe.dropped))
+
+    def test_actual_actor_preserves_record_and_pending_action_capabilities(self):
+        fixture = self.root / "cards.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json"], fixture)
+        with CardDatabase(fixture) as database:
+            session = CommanderSession.create(database, {seat: self.deck for seat in "AB"}, first_player="A",
+                                              config=GameConfig(seed=19, auto_pass_empty_priority=False))
+            game = session.state.game_id
+            record = self.root / "record"
+            files = ("manifest.json", "checkpoint.json", "commands.jsonl", "decisions.jsonl", "events.jsonl")
+            host, pilot = (self.guest() for _ in range(2))
+            self.game(game, host, other_seats=(pilot,), record_path=str(record), save_record=lambda: session.save(record))
+            old_bytes = {name: (record / name).read_bytes() for name in files}
+            old_state = authoritative_state_hash(session.state)
+            caps = tuple(cap.token for cap in session.engine.permissions.pending_capabilities())
+            self.assertTrue(caps)
+            saved = []
+            manager = GameManager()
+
+            @asynccontextmanager
+            async def lifespan(app):
+                app.state.runtime.manager = manager
+                await manager.add(GameService(session), persistence=SimpleNamespace(save=saved.append))
+                try:
+                    yield
+                finally:
+                    await manager.close()
+
+            with TestClient(self.app(lifespan=lifespan)) as client:
+                accepted = client.post(self.path(game), headers=self.auth(host), json={"preset": "hello"})
+                self.assertEqual(201, accepted.status_code, accepted.text)
+                self.assertEqual("hello", client.get(self.path(game), headers=self.auth(pilot)).json()["emotes"][0]["preset"])
+            self.assertEqual([], saved)
+            self.assertEqual(caps, tuple(cap.token for cap in session.engine.permissions.pending_capabilities()))
+            self.assertFalse(any(key.startswith("table-emote:") for key in session.cursors))
+            self.assertEqual(old_state, authoritative_state_hash(session.state))
+            self.assertEqual(old_bytes, {name: (record / name).read_bytes() for name in files})
+            self.assertTrue(replay_record(record, database, verify=True)["ok"])

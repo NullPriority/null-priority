@@ -90,3 +90,40 @@ def legendary_wizard_hand_cast_trigger_result(binding, body):
         LEGENDARY_WIZARD_HAND_CAST_TEMPLATE, (legendary_wizard_hand_cast_effect(),), None,
         (BOUNDED_HAND_CAST_MECHANIC,),
     ), True
+
+
+_COUNTER_ARTIFACT_CAST = re.compile(
+    r"You may cast an artifact spell from your hand with mana value less than or equal to "
+    r"the number of (?P<name>[a-z][a-z0-9+/-]*?) counters on (?P<source>.+?) without paying its mana cost[.]",
+    re.I,
+)
+
+
+def counter_artifact_hand_cast_template(text, *, source_name):
+    from ..bounded_hand_cast_model import counter_artifact_hand_cast_effect
+    from ..rules.source_references import SourceReferenceSpec
+
+    match = _COUNTER_ARTIFACT_CAST.fullmatch(" ".join(text.split()))
+    if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
+        return None
+    effect = counter_artifact_hand_cast_effect(match["name"].casefold())
+    return "source-counter-bounded-artifact-hand-cast-v1", (effect,), None, (BOUNDED_HAND_CAST_MECHANIC,)
+
+
+def counter_artifact_hand_cast_activation_gate(*, effects, target_schema, active_zone, cost_schema,
+                                                capability_registry, capability_profile, **scope):
+    from ..bounded_hand_cast_model import (
+        COUNTER_ARTIFACT_HAND_CAST_CAPABILITY, bounded_hand_cast_payload_dependencies,
+        is_counter_artifact_hand_cast_effect,
+    )
+    from .dependency_gate import DependencyGate, explicit_capabilities_gate
+
+    if not any(is_counter_artifact_hand_cast_effect(effect) for effect in effects):
+        return None
+    if (len(effects) != 1 or target_schema is not None or active_zone != "battlefield"
+            or (cost_schema or {}).get("tap_source") is not True):
+        return DependencyGate(blockers=(f"capability:{COUNTER_ARTIFACT_HAND_CAST_CAPABILITY}",))
+    return explicit_capabilities_gate(
+        bounded_hand_cast_payload_dependencies(effects[0]),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )

@@ -121,8 +121,12 @@ class HandDiscardActivationXCompilerTests(unittest.TestCase):
 
     def test_unrelated_channel_siblings_remain_residual(self):
         card = self.db.lookup('Shigeki, Jukai Visionary', fuzzy=False)
-        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile='commander_review')
-        self.assertNotEqual('exact', ir.status); self.assertTrue(ir.material_residuals)
+        options = dict(capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('exact', compile_oracle_card(card, **options).status)
+        unresolved = replace(card, oracle_text=card.oracle_text + '\nInvent an unrepresented sibling.')
+        ir = compile_oracle_card(unresolved, **options)
+        self.assertNotEqual('exact', ir.status)
+        self.assertTrue(ir.material_residuals)
 
     def test_verified_withdrawal_keeps_old_hand_and_battlefield_costs_and_concrete_target_owners_distinct(self):
         from copy import deepcopy

@@ -145,7 +145,8 @@ def validate_capability_evidence_index(
     ] = {}
     identities: set[tuple[str, str, str]] = set()
     verified_strings: dict[tuple[str, ...], tuple[str, ...]] = {}
-    normalized: list[dict[str, Any]] = []
+    previous_identity: tuple[str, str, str] | None = None
+    canonical_order = True
     for index, row in enumerate(declarations):
         if not isinstance(row, Mapping):
             raise CapabilityEvidenceError(
@@ -207,31 +208,26 @@ def validate_capability_evidence_index(
             raise CapabilityEvidenceError(
                 f"{test_id} requires an applicability_note"
             )
-        normalized.append(
-            {
-                "capability_id": capability_id,
-                "evidence_class": evidence_class,
-                "test_id": test_id,
-                "official_rule_ids": list(rules),
-                "supported_profiles": list(profiles),
-                "applicability_note": note,
-            }
-        )
+        if canonical_order:
+            canonical_order = (
+                (previous_identity is None or previous_identity < identity)
+                and len(row) == len(_DECLARATION_FIELDS)
+                and row["capability_id"] == capability_id
+                and row["evidence_class"] == evidence_class
+                and row["test_id"] == test_id
+                and tuple(row["official_rule_ids"]) == rules
+                and tuple(row["supported_profiles"]) == profiles
+                and row["applicability_note"] == note
+            )
+        previous_identity = identity
         evidence_by_capability.setdefault(capability_id, set()).add(
             evidence_class
         )
         profiles_by_capability_evidence.setdefault(
             (capability_id, evidence_class), set()
         ).update(profiles)
-    expected_order = sorted(
-        normalized,
-        key=lambda row: (
-            row["capability_id"],
-            row["evidence_class"],
-            row["test_id"],
-        ),
-    )
-    if declarations != expected_order:
+    # Check canonical representation after validating every declaration.
+    if not canonical_order:
         raise CapabilityEvidenceError(
             "Capability evidence declarations are not canonically ordered"
         )

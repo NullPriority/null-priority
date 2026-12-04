@@ -13,7 +13,13 @@ KEEP_PERMANENTS_BY_TYPE_CAPABILITY = "choice.affected_player.keep_by_permanent_t
 KEEP_PERMANENTS_BY_TYPE_TEMPLATE = "keep-permanents-by-type-then-sacrifice-v1"
 OPPONENT_KEEP_TYPES_CAPABILITY = "choice.affected_player.opponent_keep_each_permanent_type"
 OPPONENT_KEEP_TYPES_MODE = "opponent_all_types_choice"
+OPPONENT_NONLAND_KEEP_MODE = "opponent_nonland_types_choice"
+CONTROLLER_CREATURE_KEEP_MODE = "controller_creature_choice"
+CONTROLLER_CREATURE_KEEP_CAPABILITY = "choice.affected_player.controller_keeps_one_creature"
+KEEP_CREATURE_OR_PLANESWALKER_MODE = "creature_or_planeswalker_self_choice"
+KEEP_CREATURE_OR_PLANESWALKER_TEMPLATE = "keep-creature-or-planeswalker-and-restrict-casting-v1"
 _KEEP_TYPES = ("artifact", "creature", "enchantment")
+_CREATURE_OR_PLANESWALKER = ("creature", "planeswalker")
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,33 +28,55 @@ class KeepPermanentsByType:
 
     def __post_init__(self):
         if type(self.mode) is not str or self.mode not in {
-            "nonland_self_choice", "nonland_controller_choice", "land_self_choice", OPPONENT_KEEP_TYPES_MODE,
+            "nonland_self_choice", "nonland_controller_choice", "land_self_choice",
+            OPPONENT_KEEP_TYPES_MODE, OPPONENT_NONLAND_KEEP_MODE,
+            CONTROLLER_CREATURE_KEEP_MODE, KEEP_CREATURE_OR_PLANESWALKER_MODE,
         }:
             raise ValueError("Keep-by-type sacrifice requires one exact printed chooser and domain")
 
     @property
     def opponents_only(self):
-        return self.mode == OPPONENT_KEEP_TYPES_MODE
+        return self.mode in {OPPONENT_KEEP_TYPES_MODE, OPPONENT_NONLAND_KEEP_MODE}
+
+    @property
+    def creatures_only(self):
+        return self.mode == CONTROLLER_CREATURE_KEEP_MODE
 
     @property
     def schema_version(self):
-        return 2 if self.opponents_only else 1
+        return {
+            OPPONENT_KEEP_TYPES_MODE: 2,
+            OPPONENT_NONLAND_KEEP_MODE: 4,
+            CONTROLLER_CREATURE_KEEP_MODE: 3,
+            KEEP_CREATURE_OR_PLANESWALKER_MODE: 3,
+        }.get(self.mode, 1)
 
     @property
     def types(self):
-        if self.opponents_only:
+        if self.creatures_only:
+            return ("creature",)
+        if self.mode == OPPONENT_KEEP_TYPES_MODE:
             return tuple(sorted(PERMANENT_CARD_TYPES))
         fourth = "land" if self.mode == "land_self_choice" else "planeswalker"
         return (*_KEEP_TYPES, fourth)
 
+    def choice_groups(self):
+        if self.mode == KEEP_CREATURE_OR_PLANESWALKER_MODE:
+            return (("creature or planeswalker", _CREATURE_OR_PLANESWALKER),)
+        return tuple((kind, (kind,)) for kind in self.types)
+
     def chooser(self, controller, affected):
-        return controller if self.mode == "nonland_controller_choice" else affected
+        return controller if self.mode in {"nonland_controller_choice", CONTROLLER_CREATURE_KEEP_MODE} else affected
 
     def can_keep(self, types):
-        return self.mode != "nonland_self_choice" or "land" not in types
+        return self.mode not in {"nonland_self_choice", OPPONENT_NONLAND_KEEP_MODE} or "land" not in types
 
     def can_sacrifice(self, types):
-        return self.opponents_only or self.mode == "land_self_choice" or "land" not in types
+        if self.creatures_only:
+            return "creature" in types
+        if self.mode == KEEP_CREATURE_OR_PLANESWALKER_MODE:
+            return any(kind in types for kind in _CREATURE_OR_PLANESWALKER)
+        return self.mode in {OPPONENT_KEEP_TYPES_MODE, "land_self_choice"} or "land" not in types
 
     def effect(self):
         return {
@@ -72,30 +100,63 @@ def keep_by_type_capabilities(effect, target_schema):
     if target_schema is not None:
         raise ValueError("Keeping a permanent is a public choice without targets")
     scope = KeepPermanentsByType.from_effect(effect)
+    return _keep_by_type_scope_capabilities(scope) if scope.mode != KEEP_CREATURE_OR_PLANESWALKER_MODE else ()
+
+
+def _keep_by_type_scope_capabilities(scope):
     return (KEEP_PERMANENTS_BY_TYPE_CAPABILITY, "choice.affected_player.fixed_sacrifice",
             "zone.change.destination_replacement",
             *((OPPONENT_KEEP_TYPES_CAPABILITY,) if scope.opponents_only else ()),
+            *((CONTROLLER_CREATURE_KEEP_CAPABILITY,) if scope.creatures_only else ()),
             *(("trigger.event.normalized_zone_change", "trigger.placement.apnap")
               if scope.mode == "nonland_self_choice" else ()))
+
+
+def keep_creature_or_planeswalker_effects():
+    from ..temporary_cast_rule_model import creature_or_planeswalker_until_next_cleanup_effect
+
+    return (KeepPermanentsByType(KEEP_CREATURE_OR_PLANESWALKER_MODE).effect(),
+            creature_or_planeswalker_until_next_cleanup_effect())
+
+
+def keeper_and_cast_prohibition_dependencies(effects, target_schema):
+    from ..temporary_cast_rule_model import CAPABILITY, NEXT_CLEANUP_CREATURE_OR_PLANESWALKER_CAPABILITY
+
+    expected = tuple(FrozenMap(effect) for effect in keep_creature_or_planeswalker_effects())
+    if target_schema is not None or tuple(FrozenMap(effect) for effect in effects) != expected:
+        return ()
+    if type(effects[0].get("schema_version")) is not int or type(effects[1]["restriction"]["schema_version"]) is not int:
+        return ()
+    scope = KeepPermanentsByType.from_effect(effects[0])
+    return (*_keep_by_type_scope_capabilities(scope), CAPABILITY, NEXT_CLEANUP_CREATURE_OR_PLANESWALKER_CAPABILITY)
 
 
 def keep_by_type_runtime_dependencies(program):
     marked = tuple(effect for effect in nested_effects((*program.effects, *program.handlers))
                    if effect.get("op") == KEEP_PERMANENTS_BY_TYPE_OPERATION)
-    if not marked and not {KEEP_PERMANENTS_BY_TYPE_CAPABILITY, OPPONENT_KEEP_TYPES_CAPABILITY}.intersection(
+    if not marked and not {KEEP_PERMANENTS_BY_TYPE_CAPABILITY, OPPONENT_KEEP_TYPES_CAPABILITY,
+                           CONTROLLER_CREATURE_KEEP_CAPABILITY}.intersection(
         program.capability_dependencies,
     ):
         return ()
-    if len(marked) != 1 or tuple(program.effects) != marked:
+    if len(marked) != 1:
         raise ValueError("Keep-by-type sacrifice requires one original complete result")
     scope = KeepPermanentsByType.from_effect(marked[0])
-    if scope.opponents_only:
+    if scope.mode == KEEP_CREATURE_OR_PLANESWALKER_MODE:
+        result = keeper_and_cast_prohibition_dependencies(program.effects, program.target_schema)
+        if (not result or (program.event, program.active_zone) != ("resolve", "stack")
+                or program.handlers or program.cost_schema is not None or program.event_condition is not None):
+            raise ValueError("The original one-of choice must be followed by its untargeted casting prohibition")
+        return result
+    if tuple(program.effects) != marked:
+        raise ValueError("Keep-by-type sacrifice requires one original complete result")
+    if scope.opponents_only or scope.creatures_only:
         from .repeated_apnap_payment import is_plain_loyalty_removal_program
 
         if not is_plain_loyalty_removal_program(program):
-            raise ValueError("Opponent type choices require their original untargeted loyalty ability")
+            raise ValueError("Loyalty type choices require their original untargeted ability")
         return keep_by_type_capabilities(marked[0], program.target_schema)
-    if (OPPONENT_KEEP_TYPES_CAPABILITY in program.capability_dependencies
+    if ({OPPONENT_KEEP_TYPES_CAPABILITY, CONTROLLER_CREATURE_KEEP_CAPABILITY}.intersection(program.capability_dependencies)
             or program.handlers or program.cost_schema is not None):
         raise ValueError("The original printed type choices need their unmodified resolution")
     original = ("permanent.enter.self", "battlefield") if scope.mode == "nonland_self_choice" else ("resolve", "stack")
@@ -118,15 +179,17 @@ def keep_by_type_plan(scope, query, order, *, controller=None):
         if scope.opponents_only and seat == controller:
             continue
         rows = sorted(query.objects(zones=("battlefield",), controller=seat), key=lambda row: row.ref)
-        current = tuple(row for row in rows if not row.phased_out)
+        current = tuple(row for row in rows if not row.phased_out
+                        and (not scope.creatures_only or "creature" in row.types))
         for row in current:
             if row.ref in identities or not row.logical_object_id or row.controller != seat:
                 raise ValueError("Keep-by-type sacrifice lost an original public permanent")
             identities[row.ref] = row.logical_object_id
             if scope.can_sacrifice(row.types):
                 sacrifices.append(row.ref)
-        for category in scope.types:
-            options = [row.ref for row in current if category in row.types and scope.can_keep(row.types)]
+        for category, types in scope.choice_groups():
+            options = [row.ref for row in current
+                       if any(kind in row.types for kind in types) and scope.can_keep(row.types)]
             if options:
                 slots.append({"affected": seat, "category": category, "options": options})
     return FrozenMap({"slots": slots, "sacrifices": sacrifices, "identities": identities})

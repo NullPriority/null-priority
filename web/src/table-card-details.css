@@ -9,28 +9,27 @@
 .game-shell .player-board:not(:has(.command-cards > .card-tile)) .command-zone { display: none; }
 
 /* Keep the creature slots stable across changes to current stats. */
-.game-shell .battlefield-row.battlefield-creatures .battlefield-card-slot {
+.game-shell .battlefield-row:is(.battlefield-creatures, .battlefield-planeswalkers) .battlefield-card-slot {
   --battlefield-caption-height: 1.2rem;
   --creature-caption-min-width: 112px;
   --battlefield-slot-width: min(100cqw - 4px, max(var(--creature-caption-min-width), var(--battlefield-card-height)));
 }
 @container battlefield-row (max-width: 330px) {
-  .game-shell .battlefield-row.battlefield-creatures .battlefield-card-slot {
+  .game-shell .battlefield-row:is(.battlefield-creatures, .battlefield-planeswalkers) .battlefield-card-slot {
     --creature-caption-min-width: 106px;
   }
-  .game-shell .battlefield-creatures.has-attachment-rails > .battlefield-card-slot {
+  .game-shell :is(.battlefield-creatures, .battlefield-planeswalkers).has-attachment-rails > .battlefield-card-slot {
     --attachment-gap: .4rem;
     --attachment-rail-width: clamp(26px, 10cqw, 31px);
   }
 }
-.game-shell .battlefield-row:not(.battlefield-land-grid, .battlefield-creatures) .battlefield-card-slot:has(.battlefield-card-footer) {
+.game-shell .battlefield-row:not(.battlefield-land-grid, :is(.battlefield-creatures, .battlefield-planeswalkers)) .battlefield-card-slot:has(.battlefield-card-footer) {
   --battlefield-caption-height: 1.25rem;
   --battlefield-slot-width: min(100cqw - 4px, max(96px, var(--battlefield-card-height)));
 }
 .battlefield-land-grid .battlefield-card-slot:has(.battlefield-card-footer) {
-  --battlefield-card-height: max(1px, min(calc((100cqh - var(--battlefield-caption-height) - 3px) * var(--land-print-axis)), 100cqw - 4px,
-    calc(clamp(var(--land-preferred-min), 44cqh, 54px) * var(--battlefield-lane-card-scale, 1))));
-  --battlefield-slot-width: min(100cqw - 4px, max(44px, var(--battlefield-card-height)));
+  --land-printed-width: calc(var(--battlefield-card-height) * var(--land-print-width-ratio));
+  --battlefield-slot-width: min(100cqw - 4px, max(44px, var(--land-printed-width)));
 }
 .game-shell .battlefield-row .battlefield-card:has(.battlefield-card-footer) {
   display: grid;
@@ -137,4 +136,78 @@
 @media (max-width: 415px) {
   .own-board .support-lane-full { display: none; }
   .own-board .support-lane-short { display: inline; }
+}
+
+/* Keep packed cards reachable if an attachment or a late image changes the rendered footprint. */
+.game-shell .battlefield-row[data-packed-battlefield] {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card:has(> .battlefield-card-footer) {
+  min-block-size: calc(var(--frame-height) + 22px);
+}
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-current-stats { max-inline-size: 100%; }
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card > .battlefield-card-footer {
+  position: absolute;
+  inset-block-start: calc(var(--frame-height) + 2px);
+  inset-inline-start: 0;
+}
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card:not(.has-loaded-art) > .battlefield-card-footer {
+  inset-block-start: max(0px, calc(var(--frame-height) - 1.05rem));
+}
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card:not(.has-loaded-art) > .card-copy {
+  position: absolute;
+  inset: max(0px, calc(var(--frame-height) - 2.2rem)) 0 auto;
+  z-index: 1;
+  padding: .12rem .24rem;
+  background: rgb(12 21 16 / .9);
+}
+
+/* The battlefield packer measures printable footprints before deciding to paginate. */
+.game-shell .battlefield-row[data-packed-battlefield] > .battlefield-card-slot {
+  --battlefield-card-height: var(--packed-card-height, 58px);
+  --packed-face-width: var(--battlefield-print-width);
+  --packed-face-height: var(--battlefield-card-height);
+  --battlefield-slot-width: max(54px, round(up, var(--packed-face-width), 1px));
+  --creature-caption-min-width: 0px;
+  --attachment-primary-width: var(--packed-face-width);
+  flex: 0 0 calc(var(--battlefield-slot-width) + 4px);
+  min-block-size: 0;
+  block-size: calc(round(up, var(--packed-face-height), 1px) + 24px);
+  padding-inline: 2px;
+  overflow: visible;
+}
+.game-shell .battlefield-row[data-packed-battlefield] > .battlefield-card-slot:has(> .battlefield-card:is(.tapped, [data-staged-attack="true"])) {
+  --packed-face-width: var(--battlefield-card-height);
+  --packed-face-height: var(--battlefield-print-width);
+}
+.game-shell .battlefield-row[data-packed-battlefield] > .battlefield-card-slot.has-attached-cards {
+  --attachment-rail-width: var(--packed-attachment-width, 36px);
+  --attachment-gap: 6px;
+  flex-basis: calc(var(--battlefield-slot-width) + var(--attachment-rail-width) + var(--attachment-gap) + 4px);
+}
+
+.battlefield-loyalty {
+  display: inline-flex;
+  align-items: center;
+  block-size: 1.15rem;
+  justify-content: center;
+  padding-inline: .18rem;
+}
+.battlefield-loyalty .ms-loyalty-start {
+  font-size: 1.18rem;
+  line-height: 1;
+  color: var(--surface-raised);
+  -webkit-text-stroke: .04em var(--line-strong);
+}
+.battlefield-loyalty .ms-loyalty-start::after {
+  content: attr(data-value);
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  color: var(--ink);
+  font: 750 .66rem/1 var(--mono);
+  -webkit-text-stroke: 0;
 }

@@ -1,10 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function mount(page: Page, mode: string, imageAvailable = true) {
-  await page.route(/\/api\/v1\/cards\/.+\/image\?/, (route) => imageAvailable ? route.fulfill({
-    contentType: "image/svg+xml",
-    body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>',
-  }) : route.fulfill({ status: 404 }));
+async function mount(page: Page, mode: string, imageAvailable = true, images?: URL[], frontResponse?: Promise<void>) {
+  await page.route(/\/api\/v1\/cards\/.+\/image\?/, async (route) => {
+    const url = new URL(route.request().url());
+    images?.push(url);
+    if (url.searchParams.get("face") === "0") await frontResponse;
+    return imageAvailable ? route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>',
+    }) : route.fulfill({ status: 404 });
+  });
   await page.goto("/");
   await page.evaluate(async (mode) => {
     const support = "/tests/support/card-condition-surface.tsx";
@@ -42,6 +47,30 @@ test("@browser-rules card viewer identifies projected counters separately from d
   await expect(counters.getByText("Temporary +2 power, −1 toughness", { exact: true })).toHaveCount(0);
 });
 
+test("@browser-rules battlefield tiles show the current Flying and Shroud glyphs", async ({ page }) => {
+  await mount(page, "battlefield");
+  const tile = page.getByRole("button", { name: "Inspect Hanweir Militia Captain", exact: true });
+  await expect(tile.locator(".ms-ability-flying")).toBeVisible();
+  await expect(tile.locator(".ms-ability-shroud")).toBeVisible();
+  await expect(tile.locator(".battlefield-ability-badge")).toHaveCount(2);
+  await expect(tile).toHaveAccessibleDescription(/Flying, Shroud/);
+});
+
+test("@browser-rules battlefield badges omit ability words and keyword actions", async ({ page }) => {
+  await mount(page, "battlefield");
+  for (const name of ["Fleet Captain Christopher Pike", "Jumbo Cactuar", "Badgermole Cub", "Viscera Seer"]) {
+    const tile = page.getByRole("button", { name: `Inspect ${name}`, exact: true });
+    await expect(tile).toBeVisible();
+    await expect(tile.locator(".battlefield-ability-badges")).toHaveCount(0);
+    await expect(tile).not.toHaveAccessibleDescription(/Yes|No|10,000 Needles|Earthbend|Scry/i);
+  }
+  const keywords = page.getByRole("button", { name: "Inspect Public keywords", exact: true });
+  await expect(keywords.locator('[data-ability="toxic 2"] .ms-ability-toxic')).toBeVisible();
+  await expect(keywords.locator('[data-ability="protection from red"] .ms-ability-protection-red')).toBeVisible();
+  await expect(keywords.locator('[data-ability="undying"] .ms-ability-undying')).toBeVisible();
+  await expect(keywords).toHaveAccessibleDescription(/Protection from red, Toxic 2, Undying/);
+});
+
 test("@browser-rules card viewer keeps conditions current-face only and preserves the art fallback", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   const conditions = await mount(page, "viewer", false);
@@ -58,7 +87,8 @@ test("@browser-rules card viewer keeps conditions current-face only and preserve
 });
 
 test("@browser-rules face-down and hover card viewers retain their visibility boundaries", async ({ page }) => {
-  const hidden = await mount(page, "face-down");
+  const hiddenImages: URL[] = [];
+  const hidden = await mount(page, "face-down", true, hiddenImages);
   const viewer = page.getByTestId("card-inspector-expanded");
   await expect(viewer.getByText("Face-down card", { exact: true })).toBeVisible();
   await expect(viewer.getByText("This card’s identity is hidden.", { exact: true })).toBeVisible();
@@ -66,9 +96,57 @@ test("@browser-rules face-down and hover card viewers retain their visibility bo
   await expect(viewer.getByRole("button", { name: "Westvale Cult Leader" })).toHaveCount(0);
   await expect(hidden.getByText("Current 2/2", { exact: true })).toBeVisible();
   await expect(hidden.locator('[data-counter-name="vigilance"]')).toContainText("1 ×");
+  expect(hiddenImages).toHaveLength(0);
 
-  const compact = await mount(page, "hover");
+  const hoverImages: URL[] = [];
+  const compact = await mount(page, "hover", true, hoverImages);
   await expect(page.getByTestId("hover-card-preview")).toBeVisible();
   await expect(compact.locator('[data-counter-name="shadow"]')).toContainText("1 ×");
   await expect(compact.locator('[data-counter-name="shadow"] .card-inspector-counter-detail')).toHaveCount(0);
+  await expect.poll(() => hoverImages.map((url) => url.searchParams.get("face"))).toEqual(["0"]);
+});
+
+test("@browser-rules card viewer warms the alternate face of its exact printing while the front loads", async ({ page }) => {
+  const images: URL[] = [];
+  const { promise, resolve } = Promise.withResolvers<void>();
+  try {
+    await mount(page, "printing", true, images, promise);
+    const viewer = page.getByTestId("card-inspector-expanded");
+    const art = viewer.locator(".inspector-art img");
+    const other = viewer.getByRole("button", { name: "Westvale Cult Leader" });
+    await expect(other).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => images.map((url) => url.searchParams.get("face"))).toEqual(["0", "1"]);
+    expect(await art.evaluate((image: HTMLImageElement) => image.complete)).toBe(false);
+    const warmed = images[1];
+    expect(warmed.pathname).toBe("/api/v1/cards/2d8eba16/image");
+    expect(Object.fromEntries(warmed.searchParams)).toEqual({
+      size: "large", face: "1", edition: "soi", collector: "21", language: "en", fallback: "true",
+    });
+    await other.click();
+    await expect(art).toHaveAttribute("src", warmed.pathname + warmed.search);
+    await expect.poll(() => art.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(63);
+  } finally {
+    resolve();
+  }
+});
+
+test("@browser-rules Oracle text puts loyalty symbols and abilities on separate lines", async ({ page }) => {
+  await mount(page, "loyalty");
+  const rules = page.getByRole("region", { name: "Oracle text", exact: true });
+  const abilities = rules.locator(".oracle-loyalty-ability");
+  await expect(abilities).toHaveCount(3);
+  await expect(abilities.nth(0).getByRole("img", { name: "Plus 1 loyalty" })).toHaveClass(/ms-loyalty-up/);
+  await expect(abilities.nth(1).getByRole("img", { name: "Zero loyalty" })).toHaveClass(/ms-loyalty-zero/);
+  await expect(abilities.nth(1).getByRole("img", { name: "blue mana" })).toBeVisible();
+  await expect(abilities.nth(2).getByRole("img", { name: "Minus 7 loyalty" })).toHaveClass(/ms-loyalty-down/);
+  await expect(rules).not.toContainText(" / ");
+});
+
+test("@browser-rules an emblem can show its exact public creation rules before a server upgrade", async ({ page }) => {
+  await mount(page, "emblem");
+  const viewer = page.getByTestId("card-inspector-expanded");
+  await expect(viewer.locator(".emblem-placeholder")).toBeVisible();
+  await expect(viewer.getByRole("region", { name: "Oracle text" })).toContainText("Untap your permanents.");
+  await expect(viewer.getByRole("region", { name: "Oracle text" })).toContainText("Draw a card.");
+  await expect(viewer).not.toContainText("Hidden event text.");
 });

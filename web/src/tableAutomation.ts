@@ -9,11 +9,6 @@ type AutoPassAction = {
 };
 
 export type AutoPassWindow = {
-  activePlayer?: string;
-  phase?: string;
-  principalSeat?: string;
-  stackDepth?: number;
-  allowActiveMain?: boolean;
   passWithOptionalActivations?: boolean;
   ignoredActivations?: ReadonlyMap<string, string>;
 };
@@ -52,16 +47,8 @@ export function findSafeAutoPass<T extends AutoPassAction>(
   actions: readonly T[],
   window: AutoPassWindow = {},
 ): T | null {
-  const activeEmptyMain = window.principalSeat !== undefined
-    && window.principalSeat === window.activePlayer
-    && (window.stackDepth ?? 0) === 0
-    && ["precombat_main", "postcombat_main"].includes(window.phase ?? "");
   const pass = actions.find((action) => action.action === "pass") ?? null;
   if (!pass) return null;
-  if (activeEmptyMain && !window.allowActiveMain
-      && !actions.some((action) => isRoutineManaOffer(action) || skipsOptionalActivation(action, window))) {
-    return null;
-  }
   return hasPriorityResponse(actions.filter((action) => !skipsOptionalActivation(action, window))) ? null : pass;
 }
 
@@ -73,7 +60,7 @@ export function remainsOfCapturedStack(captured: readonly string[], current: rea
 }
 
 export function stackItemSignature(item: Readonly<Record<string, unknown>>): string {
-  const { source_priority_yield: _, ...stackItem } = item;
+  const { source_priority_yield: _, trace: _trace, ...stackItem } = item;
   return JSON.stringify(stackItem);
 }
 
@@ -107,7 +94,7 @@ export function sourcePriorityYieldStatus(scope: string | undefined, offer: Sour
   return actions.some((action) => action.action === "pass") ? "ready" : "inactive";
 }
 
-export type TurnYieldScope = { gameId: string; seat: string; startedTurn: number; releasedPoint: string | null };
+export type TurnYieldScope = { gameId: string; seat: string; startedTurn: number; releasedPoint: string | null; releasedThreat?: string };
 
 export function turnYieldProgress(scope: TurnYieldScope | null, gameId: string, turn: number, activeSeat: string) {
   if (!scope || scope.gameId !== gameId || turn < scope.startedTurn) return "inactive";
@@ -159,6 +146,22 @@ export function selectedPriorityStop(
   if (option && (selected.includes(option.id) || allCombat)
     && (option.id !== "declare_attackers" || hasAttackers || allCombat)) return option.label;
   return allCombat ? "Combat" : undefined;
+}
+
+export type PriorityStopVisit = {
+  boundary: string;
+  firstDecision: string | null;
+  released: boolean;
+};
+
+export function observePriorityStop(
+  previous: PriorityStopVisit | null, boundary: string | null, decisionId: string | null,
+): PriorityStopVisit | null {
+  if (boundary === null) return null;
+  if (previous?.boundary === boundary && (previous.firstDecision !== null || decisionId === null)) {
+    return previous;
+  }
+  return { boundary, firstDecision: decisionId, released: false };
 }
 
 export function priorityActivityHold(

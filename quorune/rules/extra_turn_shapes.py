@@ -11,6 +11,8 @@ from ..compiler.extra_turn_templates import (
     fixed_next_turn_control_instruction, fixed_next_turn_control_target,
 )
 from ..public_history_query_model import SPELL_COLOR_HISTORY_FIELD
+from ..compensated_turn_control import COMPENSATED_CONTROL_CAPABILITY, COMPENSATION_FIELD
+from ..replacement.immutable import FrozenMap
 from ..replacement.immutable import thaw_value
 from ..turn_priority_model import (
     FIXED_NEXT_TURN_CONTROL_CAPABILITY, FIXED_NEXT_TURN_CONTROL_MECHANIC,
@@ -27,9 +29,13 @@ def is_versioned_next_turn_control(effect):
 
 
 def validate_versioned_next_turn_control(effect):
-    if read_turn_control_lifetime_version(effect) != 1 or effect != fixed_next_turn_control_instruction():
+    compensated = COMPENSATION_FIELD in effect
+    if (read_turn_control_lifetime_version(effect) != 1
+            or compensated and type(effect[COMPENSATION_FIELD]) is not int
+            or effect != fixed_next_turn_control_instruction(compensated=compensated)):
         raise ValueError("Turn control requires the exact versioned target-player instruction")
-    return (FIXED_NEXT_TURN_CONTROL_CAPABILITY,)
+    return (FIXED_NEXT_TURN_CONTROL_CAPABILITY,
+            *((COMPENSATED_CONTROL_CAPABILITY, FIXED_EXTRA_TURN_CAPABILITY) if compensated else ()))
 
 
 def fixed_next_turn_control_node_capabilities(*, effects, target_schema, mechanic_ids):
@@ -37,7 +43,8 @@ def fixed_next_turn_control_node_capabilities(*, effects, target_schema, mechani
     if not marked:
         return ()
     targets = thaw_value(target_schema)
-    if (len(effects) != 1 or targets != fixed_next_turn_control_target()
+    compensated = COMPENSATION_FIELD in marked[0]
+    if (len(effects) != 1 or targets != fixed_next_turn_control_target(compensated=compensated)
             or type(targets["count"]) is not int
             or FIXED_NEXT_TURN_CONTROL_MECHANIC not in mechanic_ids):
         raise ValueError("Turn control requires one complete targeted next-turn instruction")
@@ -45,14 +52,32 @@ def fixed_next_turn_control_node_capabilities(*, effects, target_schema, mechani
 
 
 def is_closed_fixed_next_turn_control_program(program):
-    if (program.event, program.active_zone) != ("activate", "battlefield"):
-        return False
-    if tuple(handler.get("handler_id") for handler in program.handlers) != ("activation.catalog.pinned.v1",):
+    compensated = any(COMPENSATION_FIELD in effect for effect in program.effects)
+    if compensated:
+        from .discover_capability_shapes import original_source_cast_condition
+
+        if ((program.event, program.active_zone) != ("spell.cast", "stack")
+                or FrozenMap(program.event_condition or {}) != original_source_cast_condition()
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
+            return False
+    elif ((program.event, program.active_zone) != ("activate", "battlefield")
+            or tuple(handler.get("handler_id") for handler in program.handlers) != ("activation.catalog.pinned.v1",)):
         return False
     required = fixed_next_turn_control_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
     return bool(required and set(required) <= set(program.capability_dependencies))
+
+
+def compensated_turn_control_runtime_dependencies(program):
+    if (COMPENSATED_CONTROL_CAPABILITY not in program.capability_dependencies
+            and not any(COMPENSATION_FIELD in effect for effect in program.effects)):
+        return ()
+    if not is_closed_fixed_next_turn_control_program(program):
+        raise ValueError("Compensated turn control requires the original source-cast target")
+    return (*fixed_next_turn_control_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    ), "trigger.effect.fixed_event", "trigger.event.normalized_spell_cast", "trigger.placement.apnap")
 
 
 def is_versioned_end_turn(effect):

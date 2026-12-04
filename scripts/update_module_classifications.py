@@ -46,6 +46,14 @@ def _hash(value: Any) -> str:
 
 
 def _layer(relative: str, protected_rules_modules: set[str]) -> str:
+    if relative in {
+        "quorune/sealed_journal.py",
+        "quorune/keyword_capability_model.py",
+        "quorune/transaction_snapshot.py",
+    }:
+        return "domain"
+    if relative == "quorune/shortcut_priority.py":
+        return "rules"
     if relative in {"quorune/turn_creature_cast_draw_model.py", "quorune/next_cast_library_model.py"}:
         return "domain"
     if relative in {
@@ -284,7 +292,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative in {'quorune/commander_cast_counts.py','quorune/commander_cast_copies.py'}:return 'rules'
     if relative=='quorune/composition_commander_replacement_model.py':return 'domain'
     if relative=='quorune/composition_zone_replacement_model.py':return 'domain'
-    if relative=='quorune/life_total_setting_model.py':return 'domain'
+    if relative in {"quorune/life_total_setting_model.py", "quorune/life_payment_log_model.py"}:
+        return "domain"
     if relative=='quorune/token_creation_batch_model.py':return 'domain'
     if relative=='quorune/token_creation_events.py':return 'rules'
     if relative == "quorune/creature_token_definition_replacement.py": return "rules"
@@ -306,7 +315,6 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/attachment_duration.py",
         "quorune/spell_mana_counts.py",
         "quorune/spell_mana_conditions.py",
-        "quorune/loyalty_usage.py",
         "quorune/ability_fragment_primitives.py",
         "quorune/ability_fragments.py",
         "quorune/object_query_union.py",
@@ -506,6 +514,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/riot.py",
         "quorune/trigger_batches.py",
         "quorune/trigger_participation.py",
+        "quorune/compensated_turn_control.py",
+        "quorune/next_creature_cast_entry_model.py",
         "quorune/turn_priority_model.py",
         "quorune/unleash.py",
     }:
@@ -709,6 +719,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/land_entry_coordination.py",
         "quorune/landwalk.py",
         "quorune/land_mana_potential.py",
+        "quorune/mana_followup.py",
         "quorune/mana.py",
         "quorune/mana_planning.py",
         "quorune/mana_activation.py",
@@ -784,6 +795,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/work_selection_common.py",
         "quorune/frontier_storage.py",
         "quorune/work_selection_evidence.py",
+        "quorune/work_selection_history_metrics.py",
         "quorune/work_selection_measurement.py",
         "quorune/saga_lifecycle.py",
         "quorune/saga_progression.py",
@@ -814,6 +826,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/targets.py",
         "quorune/token_creation.py",
         "quorune/turn_history.py",
+        "quorune/loyalty_usage.py",
+        "quorune/loyalty_permission_history.py",
         "quorune/trigger_targeting.py",
         "quorune/trigger_processing.py",
         "quorune/object_query.py",
@@ -823,16 +837,21 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
 
 
 def _owner(relative: str, layer: str) -> str:
+    if relative == "quorune/shortcut_priority.py":
+        return "turn_priority_and_decisions"
+    if relative in {"quorune/sealed_journal.py", "quorune/transaction_snapshot.py"}:
+        return "game_record"
+    if relative in {"quorune/loyalty_usage.py", "quorune/loyalty_permission_history.py"}:
+        return "activated_abilities"
+    if relative in {"quorune/next_creature_cast_entry_model.py", "quorune/rules/next_creature_cast_entry.py"}:
+        return "trigger_processing"
     if relative == "quorune/next_cast_library_model.py":
         return "casting_activation_and_costs"
     if relative == "quorune/turn_creature_cast_draw_model.py":
         return "trigger_processing"
     if relative == "quorune/declaration_condition_precedence.py":
         return "combat_declaration"
-    if relative in {
-        "quorune/harmonize.py", "quorune/escalate_mana_model.py",
-        "quorune/paid_discard_model.py", "quorune/loyalty_usage.py",
-    }:
+    if relative in {"quorune/harmonize.py", "quorune/escalate_mana_model.py", "quorune/paid_discard_model.py"}:
         return "casting_activation_and_costs"
     if relative == "quorune/recipient_counter_occurrences.py":
         return "counter_placement"
@@ -955,7 +974,8 @@ def _owner(relative: str, layer: str) -> str:
     if relative=='quorune/commander_damage_identity_model.py':return 'commander_variant'
     if relative=='quorune/composition_commander_replacement_model.py':return 'commander_variant'
     if relative=='quorune/composition_zone_replacement_model.py':return 'zones_and_object_identity'
-    if relative=='quorune/life_total_setting_model.py':return 'life_state'
+    if relative in {"quorune/life_total_setting_model.py", "quorune/life_payment_log_model.py"}:
+        return "life_state"
     if relative in {'quorune/token_creation_batch_model.py','quorune/token_creation_events.py'}:return 'token_creation'
     if relative == "quorune/creature_token_definition_replacement.py": return "token_creation"
     if relative=='quorune/crime_model.py':return 'targeting'
@@ -1324,6 +1344,7 @@ def _owner(relative: str, layer: str) -> str:
     if relative in {
         "quorune/activation_mana_cost.py",
         "quorune/cost_payments.py",
+        "quorune/mana_followup.py",
         "quorune/mana_spending_model.py",
         "quorune/land_mana_potential.py",
         "quorune/mana.py",
@@ -1476,6 +1497,7 @@ def _owner(relative: str, layer: str) -> str:
     }:
         return "day_night_and_transform"
     if relative in {
+        "quorune/compensated_turn_control.py",
         "quorune/turn_priority_model.py",
         "quorune/turn_priority_owner.py",
         "quorune/turn_step_owner.py",
@@ -1524,6 +1546,7 @@ def _owner(relative: str, layer: str) -> str:
         "quorune/work_selection_common.py",
         "quorune/frontier_storage.py",
         "quorune/work_selection_evidence.py",
+        "quorune/work_selection_history_metrics.py",
         "quorune/work_selection_measurement.py",
     }:
         return "rules_governance"
@@ -1584,6 +1607,9 @@ def build_classifications() -> dict[str, Any]:
                         marker in relative
                         for marker in (
                             "projection",
+                            "match_hand_display",
+                            "game_response_time",
+                            "decision_bookmark_boundary",
                             "pilot",
                             "session",
                             "action_explanations",
@@ -1605,6 +1631,8 @@ def build_classifications() -> dict[str, Any]:
                             "beheld_exile_state.py",
                             "event_spell_copy",
                             "turn_creature_cast_draw_model.py",
+                            "compensated_turn_control.py",
+                            "rules/next_creature_cast_entry.py",
                             "spell_mana_payments.py",
                             "copied_aura_entry.py",
                             "ability_fragment_host.py",
@@ -1623,7 +1651,6 @@ def build_classifications() -> dict[str, Any]:
                             "self_cast_reductions.py",
                             "cast_cost_modifiers.py",
                             "next_spell_cost_model.py",
-                            "loyalty_usage.py",
                             "next_spell_costs.py",
                             "graveyard_target_unions.py",
                             "cast_lifecycles.py",

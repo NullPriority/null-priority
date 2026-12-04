@@ -3,44 +3,8 @@
   "fixture_kind": "public_persist_undying_card_data",
   "source": "Scryfall-compatible Oracle subset for Persist and Undying tests",
   "cards": [
-    {
-      "oracle_id": "27faa94b-c7a7-45e7-8630-80126fab74ba",
-      "name": "Putrid Goblin",
-      "mana_cost": "{1}{B}",
-      "cmc": 2.0,
-      "type_line": "Creature — Zombie Goblin",
-      "oracle_text": "Persist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
-      "power": "2",
-      "toughness": "2",
-      "loyalty": null,
-      "defense": null,
-      "colors": ["B"],
-      "color_identity": ["B"],
-      "keywords": ["Persist"],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2019-06-14",
-      "legalities": {"commander": "legal"}
-    },
-    {
-      "oracle_id": "8b492764-10b6-4506-be11-22daa9220a91",
-      "name": "Young Wolf",
-      "mana_cost": "{G}",
-      "cmc": 1.0,
-      "type_line": "Creature — Wolf",
-      "oracle_text": "Undying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
-      "power": "1",
-      "toughness": "1",
-      "loyalty": null,
-      "defense": null,
-      "colors": ["G"],
-      "color_identity": ["G"],
-      "keywords": ["Undying"],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2025-01-24",
-      "legalities": {"commander": "legal"}
-    }
+    {"fixture_card": "Putrid Goblin"},
+    {"fixture_card": "Young Wolf"}
   ],
   "rulings": []
 }

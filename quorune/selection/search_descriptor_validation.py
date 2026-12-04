@@ -378,6 +378,15 @@ def _validate_bound_target_library(effect):
 
 
 def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
+    from ..library_search_model import is_repeat_plains_search, validate_repeat_plains_search_leaf
+
+    if is_repeat_plains_search(effect):
+        try:
+            validate_repeat_plains_search_leaf({key: value for key, value in effect.items()
+                if key not in {_SEARCH_COMPLETION_FIELD, _REPLACEMENT_SELECTIONS_FIELD}})
+        except (ValueError, TypeError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        return
     if effect.get("schema_version") == SACRIFICE_BOUND_CREATURE_SEARCH_VERSION:
         from ..rules.named_searches import sacrifice_bound_creature_search_zones
 

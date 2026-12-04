@@ -215,6 +215,7 @@ def pay_for_cost(
     host, seat: str, requirements: dict[str,int], response: Mapping[str,Any], *,
     exclude_sources: set[str] | None=None, spend_context: str | None=None, snow_required: int=0,
     preserve_source_id: str | None = None,
+    unavailable_for_reply: frozenset[str] = frozenset(),
 ) -> ManaCostPayment:
     from .artifact_hand_mana_model import ARTIFACT_HAND_MANA_STEP
     from .rules.hand_artifact_mana import artifact_hand_mana_payment_steps, validate_artifact_payment_sources
@@ -245,19 +246,51 @@ def pay_for_cost(
                 raise GameRuleError("Automatic payment accepts explicit artifact selections and plans the remaining mana")
             _activate_payment_sources(host, seat, activations, response, spend_context, preserve_source_id,
                                       **payment_window)
-        sources = _payment_mana_sources(
-            host.available_mana_sources(seat, spend_context=spend_context), exclude_sources, preserve_source_id,
-        )
-        plan = auto_plan_payment(
-            requirements,sources,
-            allow_conditional=bool(response.get('allow_conditional_mana',False)) and not host.state.config.strict_mana,
-            reserve=normalize_mana_bundle(response.get('reserve')),
-            starting_pool=host._spendable_mana_pool(seat,spend_context),
-            snow_required=snow_required,starting_snow_pool=host._snow_mana_pool(seat,spend_context),
-            spending_policy=spending_policy,funding=_plan_funding(host,seat,sources,spend_context),
-            prefer_lower_life_cost=(getattr(host.state, "mana_auto_payment_preference_version", None)
-                                    == MANA_AUTO_PAYMENT_PREFERENCE_VERSION),
-        )
+        reserve = normalize_mana_bundle(response.get("reserve"))
+        pool = host._spendable_mana_pool(seat, spend_context)
+        preference_version = getattr(host.state, "mana_auto_payment_preference_version", None)
+        options = {
+            "allow_conditional": bool(response.get("allow_conditional_mana", False)) and not host.state.config.strict_mana,
+            "reserve": reserve,
+            "starting_pool": pool,
+            "snow_required": snow_required,
+            "starting_snow_pool": host._snow_mana_pool(seat, spend_context),
+            "spending_policy": spending_policy,
+            "prefer_lower_life_cost": preference_version in (1, MANA_AUTO_PAYMENT_PREFERENCE_VERSION),
+        }
+        demand = sum(int(requirements.get(color, 0)) for color in ("GENERIC", *"WUBRGC"))
+        plan = None
+        if type(snow_required) is int and sum(pool.values()) >= demand + snow_required + sum(reserve.values()):
+            try:
+                # The planner ranks the zero-activation payment first whenever
+                # the existing pool satisfies the same restrictions and reserve.
+                plan = auto_plan_payment(requirements, (), **options)
+            except ManaPlanError:
+                pass
+        def discover():
+            return _payment_mana_sources(
+                host.available_mana_sources(seat, spend_context=spend_context), exclude_sources, preserve_source_id,
+            )
+
+        sources = discover() if plan is None else None
+        if plan is None:
+            plan = auto_plan_payment(
+                requirements, sources, funding=_plan_funding(host, seat, sources, spend_context), **options,
+            )
+        if (preference_version == MANA_AUTO_PAYMENT_PREFERENCE_VERSION and demand and "reserve" not in response
+                and not activations and not (preserve_source_id or response.get("_mana_replacement_selections"))):
+            from .mana_followup import preserve_response_mana
+            from .mana_restrictions import is_spell_mana_spend_context
+
+            if is_spell_mana_spend_context(spend_context):
+                plan = preserve_response_mana(
+                    host, seat, plan, exclude_sources or (), unavailable_for_reply,
+                    discover if sources is None else lambda: sources,
+                    lambda available, reserve: auto_plan_payment(
+                        requirements, available, funding=_plan_funding(host, seat, available, spend_context),
+                        **{**options, "reserve": reserve},
+                    ),
+                )
         _activate_payment_sources(host, seat, plan.activations, response, spend_context, preserve_source_id)
         activations.extend(plan.activations)
         payment = plan.payment
@@ -354,16 +387,34 @@ def _cost_is_affordable(
     snow_required=0, preserve_source_id=None, public_hand_mana_bound=False,
 ):
     spending_policy = current_mana_spending_policy(host, seat, spend_context)
+    demand = {key: int(requirements.get(key, 0)) for key in ("GENERIC", "W", "U", "B", "R", "G", "C")}
+    pool = host._spendable_mana_pool(seat, spend_context)
+    snow_pool = host._snow_mana_pool(seat, spend_context)
+    if (
+        type(snow_required) is int and snow_required >= 0
+        and min(demand.values()) >= 0
+        and sum(pool.values()) >= sum(demand.values()) + snow_required
+    ):
+        # No source can change whether an already valid pool payment exists.
+        # Use the same planner for snow, payment colors and spending permissions.
+        try:
+            auto_plan_payment(
+                demand, (), starting_pool=pool, starting_snow_pool=snow_pool,
+                snow_required=snow_required, spending_policy=spending_policy,
+            )
+        except ManaPlanError:
+            pass
+        else:
+            return True
     try:
         sources = _payment_mana_sources(discover(), exclude_sources, preserve_source_id)
         # Feasibility can use the greatest selectable amount. The payment
         # planner still requires the pilot's explicit refs before any reveal.
         sources = _affordability_mana_sources(host, seat, sources, public_hand_mana_bound=public_hand_mana_bound)
         auto_plan_payment(
-            {key:int(requirements.get(key,0)) for key in ('GENERIC','W','U','B','R','G','C')},sources,
-            starting_pool=host._spendable_mana_pool(seat,spend_context),snow_required=snow_required,
-            starting_snow_pool=host._snow_mana_pool(seat,spend_context),spending_policy=spending_policy,
-            funding=_plan_funding(host,seat,sources,spend_context),
+            demand, sources, starting_pool=pool, starting_snow_pool=snow_pool,
+            snow_required=snow_required, spending_policy=spending_policy,
+            funding=_plan_funding(host, seat, sources, spend_context),
         )
         return True
     except ManaPlanError:

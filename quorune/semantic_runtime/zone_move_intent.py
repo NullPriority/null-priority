@@ -3,10 +3,10 @@ from __future__ import annotations
 """Immutable zone-movement intents and replacement selection values."""
 
 from dataclasses import dataclass
-from typing import Literal, Mapping, TYPE_CHECKING
+from typing import Any, Literal, Mapping, TYPE_CHECKING
 
 from ..entry_counter_model import EffectEntryCounter
-from ..replacement.immutable import FrozenMap, freeze_value
+from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from ..zone_trigger_events import ZoneTransitionKind
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..public_zone_moves import FixedMixedZoneExileSpec, PublicZoneMoveSetSpec, PUBLIC_AURA_ENTRY_VERSIONS
@@ -201,12 +201,12 @@ class ReturnedCreatureCounterIntent(FrontFaceGraveyardCreatureReturnIntent):
 
 @dataclass(frozen=True, slots=True)
 class MultiownerFrontFaceGraveyardReturnIntent(FrontFaceGraveyardCreatureReturnIntent):
-    """Return a type union across physical owner graveyards in one batch."""
+    """Return a physical card set across owner graveyards in one batch."""
 
     def __post_init__(self) -> None:
         MoveObjectsSimultaneouslyIntent.__post_init__(self)
         if (self.expected_zones != ("graveyard",) or self.destination != "battlefield"
-                or self.battlefield_controller is not PublicBattlefieldController.OWNER
+                or self.battlefield_controller not in {PublicBattlefieldController.OWNER, PublicBattlefieldController.ACTOR}
                 or self.owned_only or self.controlled_only or self.battlefield_tapped
                 or self.transition_kind is not ZoneTransitionKind.ORDINARY or self.entry_life_payment_refs):
             raise ValueError("Multiowner return requires an ordinary physical graveyard batch")
@@ -457,3 +457,42 @@ class MillCardsIntent:
         object.__setattr__(self, "replacement_selections", _freeze_replacement_selections(
             self.replacement_selections, family="Mill",
         ))
+
+
+def simultaneous_move_intent_identity(
+    intent: MoveObjectsSimultaneouslyIntent,
+) -> tuple[str, dict[str, Any]]:
+    from .graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
+    if isinstance(intent, GraveyardLibraryCostBatchIntent):
+        return 'graveyard_library_cost_batch', intent.identity()
+
+    identity = {
+        "actor": intent.actor,
+        "object_refs": list(intent.object_refs),
+        "expected_zones": list(intent.expected_zones),
+        "destination": intent.destination,
+        "reason": intent.reason,
+        "owned_only": intent.owned_only,
+        "controlled_only": intent.controlled_only,
+    }
+    if intent.transition_kind is not ZoneTransitionKind.ORDINARY:
+        identity["transition_kind"] = intent.transition_kind.value
+    if intent.library_order is not None:
+        identity["library_order"] = intent.library_order.to_dict()
+    if intent.discard_effect_origin is not None:
+        identity["discard_effect_origin"] = intent.discard_effect_origin.to_dict()
+    if intent.entry_life_payment_refs:
+        identity["entry_life_payment_refs"] = list(intent.entry_life_payment_refs)
+    if isinstance(intent, MultiownerFrontFaceGraveyardReturnIntent):
+        identity["multiowner_graveyard_creature_return"] = (
+            2 if intent.battlefield_controller is PublicBattlefieldController.ACTOR else 1
+        )
+    if isinstance(intent, GroupedLibraryLandReturnIntent):
+        identity["grouped_library_land_return"] = {"schema_version": 1, "graveyard_owner": intent.graveyard_owner}
+    from .linked_landfall_settlement_intent import LinkedLandfallSettlementIntent
+    if isinstance(intent, LinkedLandfallSettlementIntent):
+        identity["linked_landfall_settlement"] = {
+            **({"damage_source":thaw_value(intent.damage_source)} if intent.spawn_receipt is None
+               else {"spawn_receipt":thaw_value(intent.spawn_receipt)}),
+            "orders":intent.orders.to_dict() if intent.orders is not None else None}
+    return "move_objects_simultaneously", identity

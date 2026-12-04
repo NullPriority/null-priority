@@ -124,55 +124,7 @@
       "toughness": null,
       "type_line": "Kindred Enchantment \u2014 Goblin"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [
-        "G"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{G}",
-      "name": "Elvish Mystic",
-      "oracle_id": "3f3b2c10-21f8-4e13-be83-4ef3fa36e123",
-      "oracle_text": "{T}: Add {G}.",
-      "power": "1",
-      "produced_mana": [
-        "G"
-      ],
-      "released_at": "2026-08-14",
-      "toughness": "1",
-      "type_line": "Creature \u2014 Elf Druid"
-    },
+    {"fixture_card": "Elvish Mystic"},
     {
       "oracle_id": "34b2f465-0b15-428a-a1c2-bcd41af07d01",
       "name": "Boneknitter",
@@ -223,53 +175,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
-      "name": "Naturalize",
-      "mana_cost": "{1}{G}",
-      "cmc": 2.0,
-      "type_line": "Instant",
-      "oracle_text": "Destroy target artifact or enchantment.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2018-07-13",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Naturalize"},
     {
       "oracle_id": "339bddf5-a8fb-46d3-877e-b0441ca8a597",
       "name": "Sporeback Troll",
@@ -320,77 +226,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "fcb2a95b-cef0-4b29-8b2b-538f380aff2b",
-      "name": "Vampire Hexmage",
-      "mana_cost": "{B}{B}",
-      "cmc": 2.0,
-      "type_line": "Creature \u2014 Vampire Shaman",
-      "oracle_text": "First strike\nSacrifice this creature: Remove all counters from target permanent.",
-      "power": "2",
-      "toughness": "1",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [
-        "First strike"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2020-08-07",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
-      "oracle_id": "fixture-kindred-zombie-enchantment",
-      "name": "Generic Kindred Zombie Enchantment",
-      "mana_cost": "{1}{B}",
-      "cmc": 2,
-      "type_line": "Kindred Enchantment \u2014 Zombie",
-      "oracle_text": "",
-      "power": null,
-      "toughness": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "layout": "normal",
-      "released_at": "2026-01-01",
-      "legalities": {
-        "commander": "legal"
-      },
-      "id": "fixture-kindred-zombie-enchantment"
-    }
+    {"fixture_card": "Vampire Hexmage"},
+    {"fixture_card": "Generic Kindred Zombie Enchantment"}
   ]
 }

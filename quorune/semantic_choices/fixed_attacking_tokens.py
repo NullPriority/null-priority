@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 from ..rules.attacking_token_results import (ATTACKING_TOKEN_OPERATION, ATTACKING_TOKEN_CAPABILITY,
-    attacking_token_result_closure)
+    ATTACKER_CONTROLLER_TOKEN_VERSION, attacking_token_result_closure)
 from ..rules.targeted_attack_die_copy import is_rolled_attacking_copy, validate_attacking_copy
 from ..semantic_runtime.intents import CreateTokenIntent
 from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
@@ -23,7 +23,7 @@ def _validate_effect(effect, actor):
             from ..rules.attacking_entry_copy import validate_materialized
             validate_materialized(public, actor)
             return
-        public['player'] = '$controller'
+        public['player'] = '$context.controller' if effect.get("token_entry_version") == ATTACKER_CONTROLLER_TOKEN_VERSION else '$controller'
         from ..rules.source_counter_attacking_tokens import source_counter_attacking_token_closure, uses_source_counter_attacking_tokens
 
         if uses_source_counter_attacking_tokens(public):

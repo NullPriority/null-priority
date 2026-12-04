@@ -52,6 +52,7 @@ from .component_registry import (
     RuntimeComponentRegistry,
     exact_fields,
     nonempty_strings,
+    validate_handler_envelope,
 )
 from .context import SemanticNodeError
 
@@ -308,27 +309,7 @@ class FixedPowerToughnessAnthemHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> FixedPowerToughnessAnthemNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modifier",
-            },
-            field="runtime handler",
-        )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                f"{self.handler_id} must handle {self.event}"
-            )
+        validate_handler_envelope(self, descriptor, {"condition", "modifier"})
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError(
@@ -436,28 +417,9 @@ class FixedQueryPowerToughnessAnthemHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> FixedQueryPowerToughnessAnthemNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modifier",
-            },
-            field="runtime handler",
+        version = validate_handler_envelope(
+            self, descriptor, {"condition", "modifier"}, require_integer_version=True,
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        version = descriptor["schema_version"]
-        if type(version) is not int or version != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                f"{self.handler_id} must handle {self.event}"
-            )
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError(
@@ -613,27 +575,7 @@ class AddBasicLandTypeHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> AddBasicLandTypeNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modifier",
-            },
-            field="runtime handler",
-        )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                f"{self.handler_id} must handle {self.event}"
-            )
+        validate_handler_envelope(self, descriptor, {"condition", "modifier"})
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError(
@@ -726,25 +668,7 @@ class FixedQueryAbilityGrantHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> FixedQueryAbilityGrantNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modifier",
-            },
-            field="runtime handler",
-        )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(f"{self.handler_id} must handle {self.event}")
+        validate_handler_envelope(self, descriptor, {"condition", "modifier"})
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError("runtime handler condition must be an object")
@@ -1005,28 +929,9 @@ class FixedQueryKeywordGrantHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> FixedQueryKeywordGrantNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modifier",
-            },
-            field="runtime handler",
+        validate_handler_envelope(
+            self, descriptor, {"condition", "modifier"}, require_integer_version=True,
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if (
-            type(descriptor["schema_version"]) is not int
-            or descriptor["schema_version"] != self.schema_version
-        ):
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(f"{self.handler_id} must handle {self.event}")
         condition = descriptor["condition"]
         predicate = _fixed_query_keyword_receiver(condition)
         modifier = descriptor["modifier"]
@@ -1154,25 +1059,9 @@ class FixedQueryCharacteristicGrantHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> FixedQueryCharacteristicGrantNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modifier",
-            },
-            field="runtime handler",
+        validate_handler_envelope(
+            self, descriptor, {"condition", "modifier"}, require_integer_version=True,
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if type(descriptor['schema_version']) is not int or descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(f"{self.handler_id} must handle {self.event}")
         modifier = descriptor["modifier"]
         if not isinstance(modifier, Mapping):
             raise SemanticNodeError("runtime handler modifier must be an object")

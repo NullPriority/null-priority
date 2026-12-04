@@ -28,6 +28,26 @@ class DiscardResultTests(unittest.TestCase):
         for counts in ((('A', True),), (('A', -1),), (('A', 1), ('A', 0))):
             with self.assertRaises(ValueError):PlayerDiscardCounts(counts)
 
+    def test_scoped_descriptor_reuse_checks_changed_payloads_and_mechanics(self):
+        from quorune.card_programs import descriptor_requirements as owner
+        from quorune.compiler.discard_result_templates import discard_result_draw_template
+
+        effect = discard_result_draw_template("Discard your hand, then draw that many cards.")[1][0]
+        expected = ("zone.discard.whole_hand_result",)
+        decode = owner.typed_result_amount_runtime_dependencies
+        with patch.object(owner, "_scan_typed_result_amount", wraps=owner._scan_typed_result_amount) as scan:
+            with owner.descriptor_requirement_snapshot():
+                self.assertEqual(expected, decode(effect))
+                self.assertEqual(expected, decode(dict(effect)))
+                self.assertEqual(1, scan.call_count)
+
+                self.assertEqual(expected, decode(effect, mechanics=("other",)))
+                self.assertEqual(2, scan.call_count)
+                with self.assertRaises(ValueError):
+                    decode({**effect, "offset": 2})
+            self.assertEqual(expected, decode(effect))
+            self.assertEqual(4, scan.call_count)
+
     def test_discard_result_identity_seals_private_members_and_rejects_malformed_data(self):
         from quorune.semantic_choices.intent_replacement import semantic_intent_identity, validate_semantic_intent_identity, with_replacement_selections
         intent = DiscardWholeHandsResultIntent('A', ('B',), FrozenMap({'B': [{'object_id': 'b', 'logical_object_id': 'b@1', 'ref': 'private-b'}]}), 'Discard')

@@ -7,8 +7,9 @@ test("@browser-lifecycle removes the current saved deck from its editor", async 
   await page.goto("/");
   await page.getByTestId("display-name").fill("Saved deck removal reviewer");
   await page.getByTestId("create-guest").click();
-  const library = page.getByRole("region", { name: "Saved decks", exact: true });
-  await library.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const library = page.getByRole("complementary", { name: "Your decks", exact: true });
+  await library.getByRole("link", { name: "New deck", exact: true }).click();
 
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   const remove = workspace.getByRole("button", { name: "Remove saved deck", exact: true });
@@ -16,6 +17,7 @@ test("@browser-lifecycle removes the current saved deck from its editor", async 
   const name = workspace.getByLabel("Deck name", { exact: true });
   await name.fill("First saved revision");
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill("Mainboard:\n1 Mountain");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
@@ -48,14 +50,15 @@ test("@browser-lifecycle removes the current saved deck from its editor", async 
   expect(deletions).toEqual([]);
 
   await remove.press("Enter");
-  const button = confirm.getByRole("button", { name: "Remove saved deck", exact: true });
+  await expect(confirm.getByRole("button")).toHaveText(["Remove", "Cancel"]);
+  const button = confirm.getByRole("button", { name: "Remove", exact: true });
   await button.focus();
   await button.press("Enter");
-  await expect(workspace).toHaveCount(0);
-  await expect(library.getByRole("heading", { name: "Saved decks" })).toBeFocused();
-  await expect(library.getByText("Removed Current saved revision from Saved decks.", { exact: true })).toBeVisible();
+  await expect(remove).toHaveCount(0);
+  await expect(library.getByRole("heading", { name: "Your decks" })).toBeFocused();
+  await expect(page.getByText("Removed Current saved revision from Saved decks.", { exact: true })).toBeVisible();
   expect(deletions).toEqual(["/api/v1/me/decks/" + id]);
   await page.reload();
-  await expect(library.getByRole("button", { name: "New deck", exact: true })).toBeVisible();
-  await expect(library.getByRole("button", { name: /Edit .*saved revision/ })).toHaveCount(0);
+  await expect(library.getByRole("link", { name: "New deck", exact: true })).toBeVisible();
+  await expect(library.getByRole("link", { name: /saved revision/ })).toHaveCount(0);
 });

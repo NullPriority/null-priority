@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import StaticComponentSpec
 from quorune.attachments import attach_objects
@@ -31,7 +31,7 @@ from quorune.day_night_model import (
     DAY_NIGHT_CAPABILITY_ID,
     NIGHTBOUND_TEMPLATE_ID,
 )
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.effect_runtime.objects_stack_and_tokens import _apply_transform
 from quorune.errors import GameRuleError
 from quorune.model import (
@@ -127,17 +127,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
         cls.registry_value = json.loads(REGISTRY.read_text(encoding="utf-8"))
 

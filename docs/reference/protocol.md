@@ -33,15 +33,30 @@ forwards observations and commands, and owns connection-local projection
 cursors. `principal` is trusted transport metadata, never request content. A
 room spectator maps to the capability-free `spectator` principal.
 
+A WebSocket browser origin must match the effective HTTP or HTTPS scheme,
+host, and port, or appear in the configured additional origins. Raw clients
+can omit the Origin header. Game authorization still applies.
+
 HTTP owns request/response lifecycle operations. The game WebSocket carries
 the same principal-scoped full and delta packets plus safe lifecycle metadata.
 The in-process and network paths share protocol and validation code; neither is
 a second rules interface.
 
+A game WebSocket offers at most one `commander.tab.<tab-id>` selector.
+The server uses that tab's session cookie. Clients that omit a tab selector
+can use the legacy session cookie. Malformed or competing tab selectors end
+the stream with `game_access_lost` and close code `4401`.
+
 `GET /api/v1/me` reports whether the authenticated player has linked Discord.
 `POST /api/v1/auth/logout` revokes the credential presented by the request and
 clears its matching browser cookies. Cookie-authenticated callers submit the
 normal CSRF header. Logout preserves the player's identity and owned records.
+
+`GET /api/v1/me/permissions` describes the caller's effective permissions.
+An optional match ID adds the relevant match-scoped grants to the result.
+Administrative role writes and account actions recheck the current credential
+and permission. Scoped match operations can return status to a moderator
+without granting any seat, spectator membership, or projected data.
 
 Matches that require a different saved rules build return HTTP `409` with
 `game_rules_build_required`. The stream sends the same code in a terminal
@@ -55,10 +70,21 @@ several players’ actions, so they are reported separately.
 
 The guest library exposes the authenticated guest's saved decks and games
 they can access. A saved deck is resolved and validated again when submitted
-to a table. The host of a completed match can prepare a fresh room for the
-previously seated players who have an active guest or Discord sign-in. The
-original room membership continues to govern access to that match and its
-projections.
+to a table. The host of a completed match can prepare a fresh room for seated
+players who stayed and have an active guest or Discord sign-in. The host role
+can pass to a remaining player after the original host leaves. The fresh
+room resets readiness for every seat and keeps each player's selected saved
+deck when it is still available. Its lookup is limited to eligible seated
+players. Leaving through the game room route removes a spectator's membership.
+A departing player keeps access to their original seat and record and is
+excluded from automatic entry into the next room.
+
+A lobby host can use `PUT /api/v1/rooms/{room_id}/rule-zero` with the normal
+same-origin and CSRF checks. Acceptable fields are `bracket` from 1 to 5,
+`proxy_policy` of `allowed`, `ask_first`, or `disallowed`, `expected_minutes`
+from 1 to 720, and trimmed `house_rules` up to 500 characters. An empty
+checklist clears the optional `room.rule_zero` property. The property is
+visible to the host and seated players while the lobby is open.
 
 `GET /api/v1/me/profile` preserves the recent seats and their counts. Its
 lifetime counts use the authenticated player's seats and recorded completed
@@ -71,6 +97,138 @@ Recent entries associate an outcome with its saved format, occupied seats,
 and the requesting seat's submitted deck revision and commanders when
 available. Removing a deck from the library preserves its historic entry.
 
+The Games directory includes active and paused matches. Listings and histories
+report a blocked open action when the saved manifest requires another engine
+or rules build. The check reads the manifest without loading the match.
+`GET /api/v1/me/games`, `GET /api/v1/me/profile`, `GET /api/v1/public/games`,
+`GET /api/v1/public/games/{game_id}`, and `GET /api/v1/ai-games` accept
+`availability=summary` for visible rows before the build check. Profile and
+AI summaries use already indexed outcomes. AI summaries set `can_rejoin` and
+`can_watch` to `false`. The default response verifies availability. The
+browser waits for verification before offering game controls.
+Active and paused lifecycle responses can include `reconnecting_seats` for
+authorized table members. Its transient seat labels represent human streams
+that dropped within the grace window.
+
+`GET /api/v1/games/{game_id}/events/history` returns public events in
+descending ID order. An omitted `before` starts at the latest event.
+Each page returns an exclusive `next_before` and `has_more` for earlier
+pages. The forward `/events` cursor remains available to existing readers.
+Match lifecycle responses can include the host-configured turn clock readout
+for the committed turn.
+
+Admitted spectators receive current public projections and event pages.
+Additional hidden zones still require consent from the owning seat.
+
+`GET /api/v1/games/{game_id}/recap` reads a host-published recap from a
+completed public table. Its deck links require approval from the player
+who submitted a matching list. Publications and links are revocable.
+
+Current stack items can carry public trace facts. The projection includes a
+source reference only while its original incarnation is visible. Committed
+costs come from the associated public cast or activation event and are
+limited to mana and aggregate counts. Copied items carry their copy state.
+
+`POST /api/v1/games/{game_id}/decision-bookmarks` accepts the seated actor's
+`decision_id`, `expected_view_revision`, and private `label`. The actor
+captures the current command and event boundary. `GET /api/v1/me/decision-bookmarks`
+returns the owner’s recent bookmarks.
+
+`GET /api/v1/me/response-times` lists recent matches for the authenticated
+human seat, including matches with no recorded samples.
+`GET /api/v1/me/response-times/{game_id}` returns that account’s accepted
+action counts, elapsed totals and longest interval per turn and action.
+It reports separate counts for new windows after a pause and after a reopen.
+Pass the returned `next_before_turn` as `before_turn` to read earlier turns.
+These private responses use `Cache-Control: no-store`.
+
+`GET /api/v1/games/{game_id}/replay-chapters` lists turn openings and
+public stack spans from the completed command record. The authenticated
+viewer receives their own saved decision bookmarks for that game. Ranges
+use the existing bounded replay clip window. The link carries a chapter ID.
+Opening it requires the existing table membership.
+
+`GET` and `POST /api/v1/me/replay-playlists` list and create the authenticated
+owner’s private playlists. `GET` and `PUT /api/v1/me/replay-playlists/{playlist_id}`
+read a draft and replace its title and ordered chapters. Entries contain
+`game_id`, `chapter_id`, and a plain-text `note`. Updates require the current
+playlist revision.
+
+`POST` and `DELETE /api/v1/me/replay-playlists/{playlist_id}/share` publish
+and revoke a saved snapshot using that revision. Publication checks the
+current game revision and terminal release for every completed public chapter.
+Private bookmarks stay in the draft. A replacement share revokes the earlier
+link. A signed-in viewer sends the link’s token in the body of
+`POST /api/v1/replay-playlists/open-shared`. An eligible viewer may receive a public
+watch control. Chapter links, labels, and notes require existing replay
+membership. Watch admission uses the existing public game watch endpoint.
+
+The authenticated `GET /api/v1/ai-games` groups verified outcomes by format
+and assigned Codex model. It summarizes public games across hosts along with
+private games available to the requesting host or seated player. The recorded
+winning seat determines the result. A winning deck links to a matching current
+public publication. The host can see their frozen configured winner when no
+public link is available.
+
+`GET /api/v1/me/system-accounts` exposes account management to the configured
+Discord-linked manager. The matching `PUT` route updates the system flag with
+CSRF protection and leaves credentials and room roles intact. The directory
+and online invite picker exclude system accounts.
+
+Authenticated spectators use `/api/v1/games/{game_id}/spectator-requests` to
+request admission to an invite-only game. The host approves, declines, or
+revokes access. Approved watchers receive the ordinary spectator projection.
+Separate `spectator-shares` endpoints deliver consented hand or deck data.
+A grant is bound to the current watcher, match, seat occupant, and scope.
+The server checks consent and identity again after a read. The responses
+are private and carry no game commands or object references.
+
+Public deck detail reports the lineage's follower count and the caller's
+follow state. Only the deck owner receives the distinct signed-in viewer
+count. `PUT` and `DELETE` on the public deck's `follow` subresource manage the
+lineage relationship. `/api/v1/me/deck-follows` lists the caller's followed
+decks. Submitting a `followed_deck_id` pins the current public revision and
+checks it again in the room write.
+
+Seated human players use the game's `rewind` resource to load recorded decision
+boundaries, propose a target against a specific current revision, and vote on the
+proposal. The live game projection includes the proposal and a timeline ID
+after a successful rewind. A rewind preserves the original record, requires
+unanimous human votes, and restores an exact verified command prefix.
+
+Add `workspace=true` to public deck detail for card catalog summaries and, for
+a current follower, published revision references. The `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` resource reads a revision, and its `copy`
+subresource creates a private library draft. Both require an active follow,
+a current public deck, and a published revision from that deck’s lineage.
+
+`GET /api/v1/public/decks/{deck_id}/export` returns the portable v1 deck
+file for the exact active public revision, with `revision.id` and the
+recorded UTC `revision.saved_at`. The owner’s optional public listing note
+belongs to the public detail metadata.
+
+The public deck directory can filter by creator and numeric Commander bracket.
+Its optional facets reflect active public listings. Commander art references use
+the public card catalog. A deck owner can set or clear the bracket on a saved draft.
+
+The owner-only `workspace=true` deck response includes the exact saved revision,
+its library summary, and its primer. It permits read-only access to archived
+revisions while their lineage has an active head. The owner-only previous
+revision response can use the same option to include the primer comparison.
+A null result for the primer comparison means the revision history lacks a
+snapshot. Public discovery, follow, and read-only share permissions continue to
+be determined by their own endpoints.
+
+The owner-scoped Codex review accepts the working draft and optional author
+brief. The saved bracket is read as context from the authorized prior revision.
+The response separates the thesis, engine, findings, and paired mainboard
+packages. Accepted cuts identify exact input rows and available copies. The
+server resolves additions in the pinned catalog and checks color identity,
+copy counts, and the snapshot's Commander status. The detached proposed list
+preserves commander designations and includes the starting count and
+construction issues. The separate primer operation returns piloting Markdown.
+Both operations recheck their permissions and leave the draft and saved
+versions intact.
+
 The saved-deck artwork workspace addresses each card by Oracle ID and face
 index. Requests that create or select artwork carry the digest of the saved
 deck definition. An artwork revision contains only explicitly selected,
@@ -79,9 +237,41 @@ removal. Theme text and candidate and revision media use owner-only,
 noncacheable routes. Image responses include the selected face’s display
 fields from the pinned card database so the browser can compose the full card.
 The ordinary deck definition and match commands keep their original card and
-printing data. When a generation adapter is configured,
-an explicit generation or retry sends only the saved theme and the owner’s
-illustration description to that adapter.
+printing data. When a generation adapter is configured, a generation or retry
+sends the saved theme and the illustration direction to that adapter.
+
+The owner-only `/artwork/theme/direction` route proposes a guide from the
+saved deck’s distinct commander, resource, creature and spell faces.
+`PUT /theme/direction/guide` saves the edited fields. The
+`/theme/direction/reference` routes read, update and remove the saved private
+PNG and notes. The media read uses the owner’s current deck revision.
+Generation requests with a saved reference supply its exact hash as
+`reference_image_sha256`. The configured provider receives the PNG and notes
+for the commander sample. The bulk requests use the saved art direction.
+
+The owner-only `/artwork/batch` status is scoped to the saved deck digest.
+`/batch/sample` queues the first commander face using the saved theme.
+`/batch/run` requires approval of that exact illustration and the same
+theme, direction inputs, catalog faces, and generation provider. It queues
+the remaining faces in the background. A saved guide supplies the prompt for
+each role. Otherwise the approved commander’s brief guides later prompts.
+One batch works at a time. The owner can post to `/batch/cancel` to
+persist the cancellation and stop additional dispatch. Ready faces stay in the
+same plan. An explicit `/batch/run` resumes unfinished faces after the current
+lease settles. Failures stop generation and retain completed images. `/batch/pause` takes effect between images, and an
+interrupted attempt can resume after its lease expires. `/batch/apply` selects
+one immutable artwork revision from the finished batch and retains existing
+approved faces. All write routes require the current saved deck digest and
+normal request authorization. Generation sends the theme and original art
+direction based on the printed card name, type, and role to the configured
+provider. Codex generation also checks the caller's live artwork permission.
+
+The owner can post to `/candidates/adjustment` with a current saved deck digest,
+an exact face, a candidate or artwork revision, and the source image hash.
+An optional crop supplies whole percentages for horizontal and vertical
+position and zoom. The new candidate retains the original PNG and requires
+approval of its face. Crops and display titles travel with approved revisions.
+Public artwork can include those fields when the owner publishes the revision.
 
 A seated player can select an immutable approved artwork revision for a match
 whose submitted deck definition matches the revision's deck digest. Match
@@ -101,7 +291,9 @@ A duel requires two seated players. A four-seat room requires at least three.
 Every occupied seat must be ready for a standard start. The server checks that
 the roster and deck choices still match before committing the game.
 The start request accepts `first_player` as an occupied seat ID or `random`.
-The default selects a seat from the room seed. An optional positive integer
+The default chooses an occupied starting seat independently of the room's
+shuffle seed. The Game Record retains the seed for exact replay. Ordinary
+state projections keep the seed private. An optional positive integer
 `starting_life` applies to every seat. Leaving it unset uses the format
 default. The initial Game Record state stores the resolved order and life
 total.
@@ -119,6 +311,16 @@ and additional-cost fields used by the shared form and command validators.
 Cast-only fields are conditional on choosing to cast; declining needs no
 target or additional payment and does not submit inactive fields.
 Neither decision grants a general hand casting method.
+
+Owner-only practice endpoints return saved setups and recent runs through
+`GET /api/v1/me/practice`. Create a setup with
+`POST /api/v1/me/practice/setups` using an owned saved deck and the
+`first_player` seat. Start a new run with
+`POST /api/v1/me/practice/setups/{setup_id}/start`. The launch creates an
+ordinary private two-seat match with its own Game Record. On that match, only
+the owner’s game response includes the setup ID, display name, and whether the
+passing opponent has a blocked choice. The scripted seat uses the same
+single-use action capabilities and durable command path as another seat.
 
 ## Command envelope
 
@@ -250,6 +452,11 @@ capacities and choice-form row limits describe the allowed count. Every
 pairing must remain legal at submission; an ordinary creature retains capacity
 one. Existing single-reference payloads preserve their representation.
 
+Combat declaration views may include `ctx.unblockable_attackers` for the
+current unconditional restrictions on the offered attackers. This list is
+display metadata. The server-issued blocker-to-attacker options determine
+which pairings the current offer allows.
+
 Every network connection has an independent ephemeral cursor. Reconnect begins
 with a full packet, so cursor state is an optimization rather than replay or
 correctness authority. The Python `ProjectedClientView` implements the same
@@ -352,14 +559,31 @@ automatic pass still submits the ordinary server-issued `pass` action, and
 automatic mana still selects from authoritative mana modes. The engine
 revalidates the result; presentation code never predicts legality.
 
+## Primer and friendship visibility
+
+Owners manage a deck primer on its saved lineage. Public deck detail can
+include the primer only with an active public revision and access to the
+primer's visibility setting. `followers` requires a follow on that deck.
+The seated player's submitted-deck view resolves their own latest primer.
+The game's opponent primer response is restricted to seated readers and
+resolves each eligible submitted source through its current public revision.
+The response exposes the seat, deck name, and visible primer text.
+
+The profile community response lists the caller's friends and pending
+requests. Public profile detail includes a relationship only for its viewer.
+An invite candidate can carry a `friend` marker for an accepted friendship.
+That marker affects ordering only after admission and availability checks.
+
 ## Lifecycle and public history
 
 Safe game inspection, administrative stop/resume, command submission,
 projection reads, public-event pagination, and streaming all cross the same
 per-game actor. An accepted mutation is persisted before acknowledgement.
 Paused, corrupt, aborted, and complete games expose no reusable player action.
-Administrative resume can clear only its own stop reason; it cannot override a
-rules, fidelity, corruption, or terminal boundary.
+Administrative resume handles resumable pause reasons. Rules, fidelity,
+corruption, and terminal boundaries remain blocked. A match moderator can
+force-abandon an active or paused game. The actor persists its aborted status
+without recording a win, loss, or draw.
 
 The WebSocket event tail is bounded delivery context. The paginated public log
 returns spectator-filtered event descriptions and, when available, compact

@@ -388,25 +388,7 @@
       "released_at": "2026-08-14",
       "legalities": {"commander": "legal"}
     },
-    {
-      "oracle_id": "b872f147-00eb-4cf8-af8c-4144356b2089",
-      "name": "Faerie Vandal",
-      "mana_cost": "{1}{U}",
-      "cmc": 2.0,
-      "type_line": "Creature — Faerie Rogue",
-      "oracle_text": "Flash (You may cast this spell any time you could cast an instant.)\nFlying\nWhenever you draw your second card each turn, put a +1/+1 counter on this creature.",
-      "power": "1",
-      "toughness": "2",
-      "loyalty": null,
-      "defense": null,
-      "colors": ["U"],
-      "color_identity": ["U"],
-      "keywords": ["Flying", "Flash"],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2022-04-29",
-      "legalities": {"commander": "legal"}
-    }
+    {"fixture_card": "Faerie Vandal"}
   ],
   "rulings": []
 }

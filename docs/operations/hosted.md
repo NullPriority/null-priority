@@ -35,7 +35,9 @@ the tunnel while one app continues to own SQLite and Game Records.
 Set `MTG_SECURE_COOKIES=1` for the app used by either tunnel route. Preserve
 the public origin `https://nullpriority.com`. Register Discord's callback as
 `https://nullpriority.com/api/v1/auth/discord/callback` and configure the same
-URL in the app.
+URL in the app. Select the token exchange mode in the server environment.
+[Discord server settings](../architecture/server-runtime.md#optional-discord-sign-in)
+
 The proxy sends the public Host and HTTPS scheme to the upstream and removes
 client IP forwarding headers. Keep both listeners loopback-only. Leave the
 application's allowed-origin list empty unless there is a specific additional

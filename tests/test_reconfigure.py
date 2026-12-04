@@ -109,7 +109,7 @@ class ReconfigureTests(unittest.TestCase):
         with patch('quorune.compiler.reconfigure_nodes.reconfigure_nodes',return_value=None):
             with self.assertRaises(AssertionError):
                 getattr(type(self)(method),method)()
-        with patch('quorune.effect_runtime.zones_and_attachments.commit_reconfigure_attachment_effect'):
+        with patch('quorune.effect_runtime.controlled_attachment_batch.commit_reconfigure_attachment_effect'):
             with self.assertRaises(AssertionError):
                 getattr(type(self)(method),method)()
         with patch('quorune.attachment_duration.AttachmentDuration.is_current',return_value=True):

@@ -12,6 +12,11 @@ from ..replacement.immutable import FrozenMap
 CAPABILITY = "trigger.condition.opposing_end_step_permanent_advantage"
 COVERAGE = "opposing_end_step_permanent_advantage"
 FIELD = COVERAGE + "_v1"
+DEFENDING_LAND_CAPABILITY = "trigger.condition.defending_player_land_advantage"
+DEFENDING_LAND_COVERAGE = "defending-player-land-advantage"
+DEFENDING_LAND_FIELD = "defending_player_land_advantage_v1"
+OCCURRENCE_FIELDS = frozenset({FIELD, DEFENDING_LAND_FIELD})
+OCCURRENCE_COVERAGE = frozenset({COVERAGE, DEFENDING_LAND_COVERAGE})
 DEPENDENCIES = (
     CAPABILITY, "trigger.condition.fixed_public_state", "trigger.effect.fixed_event", "trigger.placement.apnap",
 )
@@ -27,10 +32,26 @@ def opposing_end_step_advantage_condition(metric):
     ]}
 
 
-def uses_opposing_end_step_advantage(value):
+def defending_land_advantage_condition():
+    return {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": DEFENDING_LAND_FIELD, "op": "eq", "value": "land_count"},
+    ]}
+
+
+def counted_public_trigger_coverage(condition):
+    from .upkeep_other_subtype import condition_coverage as upkeep_subtype_coverage
+
+    for field, coverage in ((FIELD, COVERAGE), (DEFENDING_LAND_FIELD, DEFENDING_LAND_COVERAGE)):
+        if uses_opposing_end_step_advantage(condition, field=field):
+            return coverage
+    return upkeep_subtype_coverage(condition)
+
+
+def uses_opposing_end_step_advantage(value, *, field=FIELD):
     if isinstance(value, Mapping):
-        return value.get("field") == FIELD or any(uses_opposing_end_step_advantage(child) for child in value.values())
-    return isinstance(value, (tuple, list)) and any(uses_opposing_end_step_advantage(child) for child in value)
+        return value.get("field") == field or any(uses_opposing_end_step_advantage(child, field=field) for child in value.values())
+    return isinstance(value, (tuple, list)) and any(uses_opposing_end_step_advantage(child, field=field) for child in value)
 
 
 def _metric_from_leaf(condition):
@@ -49,6 +70,10 @@ def opposing_end_step_advantage_value(host, condition, context, controller):
     if (context.get("step") != "end_step" or type(participant) is not str or participant not in host.state.players
             or type(controller) is not str or controller not in host.state.players):
         raise ValueError("Count advantage requires the original end-step player and trigger controller")
+    return _current_advantage(host, participant, controller, metric)
+
+
+def _current_advantage(host, participant, controller, metric):
     if participant == controller:
         return None
     counts = dict(current_player_metric_values(
@@ -58,6 +83,17 @@ def opposing_end_step_advantage_value(host, condition, context, controller):
     if participant in counts and controller in counts and counts[participant] > counts[controller]:
         return metric
     return None
+
+
+def event_count_advantage_value(host, condition, context, controller):
+    if condition.get("field") != DEFENDING_LAND_FIELD:
+        return opposing_end_step_advantage_value(host, condition, context, controller)
+    if FrozenMap(condition) != FrozenMap(defending_land_advantage_condition()["all"][1]):
+        raise ValueError("Defending-player advantage requires the original land comparison")
+    participant = context.get("defending_player")
+    if type(participant) is not str or participant not in host.state.players or controller not in host.state.players:
+        raise ValueError("Land advantage lost the original defending player or controller")
+    return _current_advantage(host, participant, controller, "land_count")
 
 
 def _program_metric(program):
@@ -78,6 +114,10 @@ def _optional_tapped_basic_search(effect):
             or not isinstance(children[0], Mapping)):
         return False
     child = children[0]
+    return _tapped_basic_search(child)
+
+
+def _tapped_basic_search(child):
     selector = child.get("selector")
     if not isinstance(selector, Mapping):
         return False
@@ -93,6 +133,15 @@ def _optional_tapped_basic_search(effect):
 
 
 def opposing_end_step_runtime_dependencies(program):
+    if (DEFENDING_LAND_COVERAGE in program.coverage or DEFENDING_LAND_CAPABILITY in program.capability_dependencies
+            or uses_opposing_end_step_advantage(program.event_condition, field=DEFENDING_LAND_FIELD)):
+        if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+                or not {"intervening_condition", DEFENDING_LAND_COVERAGE} <= set(program.coverage)
+                or FrozenMap(program.event_condition or {}) != FrozenMap(defending_land_advantage_condition())
+                or program.target_schema is not None or program.cost_schema is not None or program.handlers
+                or len(program.effects) != 1 or not _tapped_basic_search(program.effects[0])):
+            raise ValueError("Defending land advantage requires the source attack and fixed mandatory tapped basic search")
+        return (DEFENDING_LAND_CAPABILITY, *DEPENDENCIES[1:], "trigger.event.normalized_public_action")
     present = (uses_opposing_end_step_advantage(program.event_condition)
                or CAPABILITY in program.capability_dependencies or COVERAGE in program.coverage)
     if not present:
@@ -110,6 +159,12 @@ def opposing_end_step_runtime_dependencies(program):
 
 
 def recheck_opposing_end_step_advantage(host, program, context, controller):
+    if DEFENDING_LAND_COVERAGE in program.coverage:
+        if (not opposing_end_step_runtime_dependencies(program) or context.get("event") != "creature.attacks"
+                or context.get("intervening_condition_controller") != controller):
+            raise ValueError("Land advantage lost its original attacking object occurrence")
+        condition = defending_land_advantage_condition()["all"][1]
+        return event_count_advantage_value(host, condition, context, controller) == "land_count"
     metric = _program_metric(program)
     if context.get("event") != "step.begin" or context.get("intervening_condition_controller") != controller:
         raise ValueError("Count advantage lost its original occurrence or trigger controller")

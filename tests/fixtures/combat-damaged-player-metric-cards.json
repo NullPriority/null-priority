@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "name": "Battle Angels of Tyr",
+      "mana_cost": "{2}{W}{W}",
+      "cmc": 4.0,
+      "type_line": "Creature — Angel Knight",
+      "oracle_text": "Flying, myriad\nWhenever this creature deals combat damage to a player, draw a card if that player has more cards in hand than each other player. Then you create a Treasure token if that player controls more lands than each other player. Then you gain 3 life if that player has more life than each other player.",
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Myriad",
+        "Flying",
+        "Treasure"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2022-06-10",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {"fixture_card": "Isamaru, Hound of Konda"},
+    {"fixture_card": "Plains"},
+    {"fixture_card": "Island"},
+    {"fixture_card": "Forest"},
+    {"fixture_card": "Fervor"},
+    {"fixture_card": "Quick Study"},
+    {"fixture_card": "Fog"}
+  ],
+  "rulings": [
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "Each condition is checked, even if you don't get the benefit of one or more of them. You can create a Treasure token even if you didn't draw a card, for example."
+    },
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "You choose whether each token is attacking the player or a planeswalker they control as the token is created. If it’s attacking a planeswalker, you choose which one."
+    },
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "Each token copies exactly what was printed on the original creature and nothing else. It doesn’t copy whether that creature is tapped or untapped, whether it has any counters on it or Auras and Equipment attached to it, or any non-copy effects that have changed its power, toughness, types, color, and so on."
+    },
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "The tokens all enter the battlefield at the same time."
+    },
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "If the defending player is your only opponent, no tokens are put onto the battlefield."
+    },
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "If myriad creates more than one token for any given player (due to an effect such as the one Doubling Season creates), you may choose separately for each token whether it’s attacking the player or a planeswalker they control."
+    },
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "Each condition is checked as the triggered ability resolves, not when it is placed on the stack."
+    },
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "Although the tokens enter the battlefield attacking, they were never declared as attackers. Abilities that trigger whenever a creature attacks won’t trigger, including the myriad ability of the tokens. If there are any costs to have a creature attack, those costs won’t apply to the tokens."
+    },
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "Any enters-the-battlefield abilities of the copied creature will trigger when the tokens enter the battlefield. Any “as [this permanent] enters the battlefield” or “[this permanent] enters the battlefield with” abilities of the copied creature will also work."
+    },
+    {
+      "oracle_id": "c2bd0c24-3973-48bc-a591-3779e3640c5d",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "The term “defending player” in the myriad rules (or any other ability of an attacking creature) refers to the player the creature with myriad was attacking or the controller of the planeswalker it was attacking at the time the ability resolves. If that creature is no longer attacking, it refers to the player it was last attacking or the controller of the planeswalker it was last attacking."
+    }
+  ]
+}

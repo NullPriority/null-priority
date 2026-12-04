@@ -20,6 +20,13 @@ def _apply_delayed_trigger(
     op = operation
     from ..rules.destruction_result_model import NEXT_END_STEP_DESTRUCTION_FIELD, validate_next_end_step_destruction
     from ..event_spell_copy_model import NEXT_CAST_COPY_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
+    from ..rules.next_creature_cast_entry import FIELD as CREATURE_ENTRY_FIELD, schedule_next_creature_cast_entry
+
+    if CREATURE_ENTRY_FIELD in effect:
+        try:
+            return schedule_next_creature_cast_entry(host, effect, actor=actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
 
     if SAME_TURN_CAST_KEYWORD_FIELD in effect:
         from ..rules.event_spell_copy import schedule_same_turn_cast_keyword

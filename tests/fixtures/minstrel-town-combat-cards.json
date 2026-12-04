@@ -102,53 +102,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "7735eeba-693b-47e2-bd51-414379cf1016",
-      "name": "Beast Within",
-      "mana_cost": "{2}{G}",
-      "type_line": "Instant",
-      "oracle_text": "Destroy target permanent. Its controller creates a 3/3 green Beast creature token.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "layout": "normal",
-      "released_at": "2026-06-26",
-      "cmc": 3.0,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    }
+    {"fixture_card": "Beast Within"}
   ],
   "rulings": [
     {

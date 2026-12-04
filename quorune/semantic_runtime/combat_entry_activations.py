@@ -89,8 +89,7 @@ class FixedNinjutsuAbilityRegistry(
 @lru_cache(maxsize=1)
 def default_fixed_ninjutsu_ability_registry() -> FixedNinjutsuAbilityRegistry:
     registry = FixedNinjutsuAbilityRegistry((FixedNinjutsuAbilityHandler(),))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def fixed_ninjutsu_specs_from_descriptors(
@@ -248,8 +247,7 @@ class FixedEncoreAbilityRegistry(
 @lru_cache(maxsize=1)
 def default_fixed_encore_ability_registry() -> FixedEncoreAbilityRegistry:
     registry = FixedEncoreAbilityRegistry((FixedEncoreAbilityHandler(),))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def fixed_encore_specs_from_descriptors(

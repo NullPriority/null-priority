@@ -597,7 +597,10 @@ class ReusablePieceInventoryTests(unittest.TestCase):
     def test_tracked_matrix_is_valid_and_exposes_honest_boundaries(self) -> None:
         artifacts = load_tracked_reusable_piece_artifacts(ROOT)
         matrix = artifacts["matrix"]
-        self.assertEqual(matrix["summary"]["cards_indexed"], 31_623)
+        commander_census = json.loads(
+            (ROOT / "coverage" / "card-program-coverage-commander.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(commander_census["cards_considered"], matrix["summary"]["cards_indexed"])
         self.assertEqual(matrix["summary"]["unclassified_material_spans"], 0)
         self.assertFalse(matrix["complete_snapshot_claimed"])
         self.assertIn(

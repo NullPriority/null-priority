@@ -60,6 +60,10 @@ function hideInternalRefs(summary: string): string {
   return summary.replace(/\b(?:[ABCD]\d+|S\d+|DT\d+)(?=[\s:.,!?]|$):?\s*/g, "").replace(/\.\.+$/g, ".");
 }
 
+export function visibleStackLabel(label: string, resolve: (ref: string) => string | undefined): string {
+  return label.replace(/\b[ABCD]\d+\b/g, (ref) => resolve(ref) || "an unavailable card");
+}
+
 export function publicEventSummary(
   event: Pick<PublicGameEvent, "code" | "summary">,
   cardLabel?: (ref: string) => string | undefined,
@@ -176,12 +180,13 @@ function manaRequirementSymbols(requirements: JsonValue | undefined, snow = 0): 
     + "{S}".repeat(snow);
 }
 
-export function phyrexianCastCostLabels(action: LegalAction): Record<string, string> {
+export function manaCostOptionLabels(action: LegalAction): Record<string, string> {
   const options = action.cost_options;
-  if (action.action !== "cast" || !Array.isArray(options)) return {};
+  if (!Array.isArray(options)) return {};
   return Object.fromEntries(options.flatMap((raw) => {
     const option = raw as Record<string, JsonValue>;
-    if (typeof option.id !== "string" || !option.id.startsWith("printed-phyrexian-")) return [];
+    if (typeof option.id !== "string" || !(option.kind === "hybrid"
+      || option.id.startsWith("hybrid-") || option.id.startsWith("printed-phyrexian-"))) return [];
     const mana = manaRequirementSymbols(option.requirements, Number(option.snow ?? 0));
     const life = Number(option.additional_life ?? 0);
     const parts = [mana, life > 0 ? `${life} life` : ""].filter(Boolean);

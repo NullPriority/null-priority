@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from quorune.work_selection_evidence import ADMISSION_RECOVERY_IDS
+from quorune.work_selection_history_metrics import CATALOG_SNAPSHOT_CHANGE
 from tests.common import ROOT
 from scripts.validate_pr_body import (
     EVIDENCE_CLASSES,
@@ -212,6 +213,26 @@ class PullRequestBodyPolicyTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(PullRequestEvidenceError):
                 require_support_delivery_floor({**evidence, **mutation}, catalog)
 
+    def test_catalog_refresh_has_unscored_delivery_evidence(self) -> None:
+        change = {
+            "base": {"oracle_source_sha256": "a" * 64, "rulings_source_sha256": "b" * 64},
+            "head": {"oracle_source_sha256": "c" * 64, "rulings_source_sha256": "d" * 64},
+        }
+        catalog = {"work_selection": {"coverage_family": {"minimum_pr_complete_card_gain": 500}}}
+        metadata = {"bundle_id": None, CATALOG_SNAPSHOT_CHANGE: change}
+        evidence = {"cards": {"capability_closed": None}, "source_metadata": metadata}
+        with self.assertRaisesRegex(PullRequestEvidenceError, "exact unscored base/head proof"):
+            require_support_delivery_floor(evidence, catalog)
+        evidence["verified_catalog_snapshot_change"] = change
+        require_support_delivery_floor(evidence, catalog)
+        for mutation in (
+            {"cards": {"capability_closed": 1}},
+            {"source_metadata": {**metadata, "bundle_id": "bundle:some-gain"}},
+            {"verified_catalog_snapshot_change": {**change, "head": change["base"]}},
+        ):
+            with self.subTest(mutation=mutation), self.assertRaises(PullRequestEvidenceError):
+                require_support_delivery_floor({**evidence, **mutation}, catalog)
+
     def test_semantic_evidence_omits_internal_compiler_guard(self) -> None:
         catalog = json.loads(
             (ROOT / "platform" / "rules-subsystems.json").read_text(
@@ -220,9 +241,10 @@ class PullRequestBodyPolicyTests(unittest.TestCase):
         )
 
         metadata = semantic_evidence_metadata(catalog)
-        recovery = catalog["work_selection"]["semantic_transition_declaration"].get(ADMISSION_RECOVERY_IDS)
-        if recovery is not None:
-            self.assertEqual(recovery, metadata.pop(ADMISSION_RECOVERY_IDS))
+        declaration = catalog["work_selection"]["semantic_transition_declaration"]
+        for field in (ADMISSION_RECOVERY_IDS, CATALOG_SNAPSHOT_CHANGE):
+            if field in declaration:
+                self.assertEqual(declaration[field], metadata.pop(field))
 
         self.assertEqual(
             {

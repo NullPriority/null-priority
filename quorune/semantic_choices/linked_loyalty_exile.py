@@ -125,10 +125,11 @@ def _complete_creature_settlement(effect, response, query):
 
 
 def _prepare_linked_death_upkeep(effect, context):
-    from ..rules.linked_death_upkeep import OFFERED, instruction
+    from ..rules.linked_death_upkeep import GRAVEYARD_COMBAT_VERSION, OFFERED, instruction
 
     pair = effect.get("binding_id")
-    if FrozenMap(effect) != FrozenMap(instruction(pair, "choose")) or context.actor != context.stack_controller:
+    version = effect.get("schema_version")
+    if FrozenMap(effect) != FrozenMap(instruction(pair, "choose", version=version)) or context.actor != context.stack_controller:
         raise SemanticChoiceError("Linked death upkeep requires its original controller")
     offered = _current_offers(context.query)
     if not offered:
@@ -137,7 +138,9 @@ def _prepare_linked_death_upkeep(effect, context):
     rows = [context.query.object(ref, zones=("exile",)) for ref in offered]
     return SemanticChoicePreparation(
         request=SemanticChoiceRequest(
-            prompt="You may choose a linked creature card to return with a finality counter.",
+            prompt=("You may put a creature card from the linked exiles onto the battlefield."
+                    if version == GRAVEYARD_COMBAT_VERSION
+                    else "You may choose a linked creature card to return with a finality counter."),
             choice=ObjectChoice("objects", tuple(offered), ("exile",), minimum=0, maximum=1, optional=True),
             public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
                 "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
@@ -152,8 +155,9 @@ def _complete_linked_death_upkeep(effect, response, query):
     pair = effect.get("binding_id")
     offered = effect.get(OFFERED)
     selected = response.get("objects")
+    version = effect.get("schema_version")
     if (FrozenMap({key: value for key, value in effect.items() if key != OFFERED})
-            != FrozenMap(instruction(pair, "choose")) or not offered or offered != _current_offers(query)
+            != FrozenMap(instruction(pair, "choose", version=version)) or not offered or offered != _current_offers(query)
             or not isinstance(selected, (list, tuple)) or len(selected) > 1):
         raise SemanticChoiceError("Choose zero or one creature from the original linked exiles")
     if not selected:
@@ -161,4 +165,4 @@ def _complete_linked_death_upkeep(effect, response, query):
     if type(selected[0]) is not str or selected[0] not in offered:
         raise SemanticChoiceError("The selected creature is outside the original linked exiles")
     identity = ExiledObjectIdentity.from_dict(offered[selected[0]])
-    return SemanticChoiceCompletion(prepend_effects=(FrozenMap(instruction(pair, "enter", selected=identity)),))
+    return SemanticChoiceCompletion(prepend_effects=(FrozenMap(instruction(pair, "enter", selected=identity, version=version)),))

@@ -4,7 +4,7 @@ from typing import Any, Mapping
 
 from ..attachments import attach_objects, detach_object
 from ..attachment_source_return import apply_attachment_source_return
-from ..rules.reconfigure import source_has_reconfigure, commit_reconfigure_attachment_effect
+from .controlled_attachment_batch import commit_legal_object_attachment as _commit_legal_object_attachment
 from ..rules.attachment_actions import (
     ENTRY_ATTACHMENT_VERSION, PLANESWALKER_EQUIP_RESULT, PLANESWALKER_EQUIP_SEMANTIC_KEY,
     TARGETED_EQUIPMENT_VERSION, equipment_attachment_is_legal, uses_controlled_attachment_pair,
@@ -29,6 +29,8 @@ from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..model import CardInstance
 from ..milling import mill_cards, MillRequest
 from ..linked_exile_return import resolve_linked_exile_return, return_linked_exiled_objects
+from ..rules.vehicle_damage_land_play import OPERATION as EXILE_VEHICLE_DAMAGE, resolve_vehicle_damage_land_play
+from ..rules.voyage_exile import APPLY as APPLY_VOYAGE_CHOICE, resolve_voyage_choice
 from ..rules.opponents_graveyards_exile_cast import apply_exile_pool_cast, apply_return_exile_pool
 from .library_top_exile import apply_exile_top_library_card
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
@@ -67,6 +69,7 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
 ) -> Any:
     from ..rules.linked_hand_copy_cast import PAIR_FIELD
     from ..rules.linked_hand_mana_model import PAIR
+    from ..rules.nonland_imprint_cost import PAIR as NONLAND_PAIR
 
     op = operation
     if op == "move":
@@ -74,7 +77,7 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
 
         if FIELD in effect:
             return apply_selected_commander_entry(host, effect, actor=actor, reason=reason)
-    if op == "exile" and (PAIR in effect or PAIR_FIELD in effect):
+    if op == "exile" and {PAIR, PAIR_FIELD, NONLAND_PAIR}.intersection(effect):
         from .linked_hand_mana import apply_linked_hand_imprint
 
         return apply_linked_hand_imprint(host, effect, actor=actor, reason=reason)
@@ -88,8 +91,12 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
         from .cast_spell_suspend import apply_cast_spell_suspend
 
         return apply_cast_spell_suspend(host, effect, actor=actor, reason=reason)
-    from ..rules.opponent_spell_or_permanent_return import OWNER_HAND_RETURN_FIELDS
+    from ..rules.opponent_spell_or_permanent_return import MIXED_ORDINAL_FIELD, OWNER_HAND_RETURN_FIELDS
 
+    if op == "move" and MIXED_ORDINAL_FIELD in effect:
+        from .opponent_spell_or_permanent_return import apply_mixed_ordinal_owner_move
+
+        return apply_mixed_ordinal_owner_move(host, effect, actor=actor, reason=reason)
     if op == "move" and OWNER_HAND_RETURN_FIELDS.intersection(effect):
         from .opponent_spell_or_permanent_return import apply_opponent_spell_or_permanent_return
 
@@ -448,6 +455,16 @@ def _resolution_attachment_is_legal(host, effect, attachment, target, *, kind, a
 
 def _apply_attach_instruction(host, effect, *, actor, operation, reason):
     from ..manifest import MANIFEST_ATTACHMENT_RESULT
+    from ..rules.controlled_attachment_batch import COMMIT_FIELD
+
+    from ..rules.vehicle_dwarf_equipment import COMMIT_FIELD as DWARF_EQUIPMENT_RESULT, apply_equipment_result
+
+    if DWARF_EQUIPMENT_RESULT in effect:
+        return apply_equipment_result(host, effect, actor=actor, reason=reason)
+    if COMMIT_FIELD in effect:
+        from .controlled_attachment_batch import apply_attachment_set
+
+        return apply_attachment_set(host, effect, actor=actor, reason=reason)
 
     if MANIFEST_ATTACHMENT_RESULT in effect:
         from ..rules.manifest_shapes import manifested_attachment_is_current
@@ -572,50 +589,12 @@ def _apply_attach(
         return None
     from ..unattachment_triggers import dispatch_unattachment, prepare_equipment_unattachment
 
-    has_reconfigure = attachment_kind == 'equipment' and source_has_reconfigure(host, attachment)
     former = (prepare_equipment_unattachment(host, attachment)
               if attachment.attached_to != creature.object_id else None)
-    transition = attach_objects(
-        host.state.cards,
-        attachment,
-        creature,
-        source_timestamp=(
-            attachment.zone_timestamp
-            if attachment.attached_to == creature.object_id
-            else host._next_zone_timestamp()
-        ),
-        players=host.state.players,
-    )
-    if not transition.changed:
-        return creature.ref
-    if has_reconfigure:
-        commit_reconfigure_attachment_effect(host, attachment, creature)
-    host._log(
-        actor,
-        "attachment.attach",
-        f"{attachment.ref} became attached to {creature.ref}.",
-        (
-            {
-                "equipment": attachment.ref,
-                "creature": creature.ref,
-                "reason": reason,
-            }
-            if legacy_equipment_shape
-            else {
-                "attachment": attachment.ref,
-                "attachment_kind": attachment_kind,
-                "creature": creature.ref,
-                "reason": reason,
-            }
-        ),
-        importance=2,
-        changed_objects=[
-            attachment.object_id,
-            creature.object_id,
-        ],
-    )
+    result = _commit_legal_object_attachment(host, actor, attachment, creature, attachment_kind, reason,
+                                             legacy_equipment_shape=legacy_equipment_shape)
     dispatch_unattachment(host, former)
-    return creature.ref
+    return result
 
 
 def _apply_unattach(host: Any, effect: Mapping[str, Any], *, actor: str,
@@ -1143,13 +1122,30 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.entry_death_shrink import FIELD as ENTRY_DEATH_SHRINK_FIELD, apply_entry_death_shrink
+
+    if ENTRY_DEATH_SHRINK_FIELD in effect:
+        try:
+            return apply_entry_death_shrink(host, effect, actor=actor, commit_stats=_commit_temporary_stat_set)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     from ..rules.chosen_creature_departure import CHOSEN_CREATURE_DEBUFF
     from ..rules.combat_keyword_share import VERSION as COMBAT_KEYWORD_SHARE_VERSION
     from ..rules.attack_food_bonus import ATTACK_FOOD_STATS_VERSION_FIELD
     from ..rules.same_name_creature_modifiers import SAME_NAME_STAT_VERSION_FIELD, resolve_same_name_creature_stats
     from ..rules.target_player_stat_untap import TARGET_PLAYER_STAT_UNTAP_VERSION
+    from ..rules.creature_stat_counter_set import STAT_MEMBERS_FIELD
     from .combat_keyword_share import apply_combat_keyword_share
 
+    if STAT_MEMBERS_FIELD in effect:
+        from .creature_stat_counter_set import revalidate_other_creature_stat_members
+
+        try:
+            affected = revalidate_other_creature_stat_members(host, effect, actor=actor)
+        except (ContinuousEffectStateError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        return _commit_temporary_stat_set(host, effect, affected, actor=actor,
+                                          power_delta=effect["power"], toughness_delta=effect["toughness"])
     if CHOSEN_CREATURE_DEBUFF in effect:
         from .chosen_creature_departure import apply_chosen_creature_debuff
 
@@ -1552,6 +1548,8 @@ HANDLERS = {
     'recover_source_result': apply_recover_source_result,
     'linked_exile_return': resolve_linked_exile_return,
     'return_linked_exiled_objects': return_linked_exiled_objects,
+    EXILE_VEHICLE_DAMAGE: resolve_vehicle_damage_land_play,
+    APPLY_VOYAGE_CHOICE: resolve_voyage_choice,
     'prepare_graveyard_creature_aura': _apply_prepare_graveyard_creature_aura,
     'reanimate_attached_creature_aura': _apply_reanimate_attached_creature_aura,
     'attach': _apply_attach_instruction,

@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from ..activated_ability_descriptor import (
     SOURCE_COUNTER_PLACEMENT_CAPABILITY, SOURCE_COUNTER_PLACEMENT_FIELD,
+    SOURCE_HAND_RETURN_CAPABILITY, SOURCE_HAND_RETURN_FIELD, source_hand_return_mana_price,
     SOURCE_LIBRARY_BOTTOM_CAPABILITY, SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_TEXT, TOP_LIBRARY_EXILE_FIELD,
     normalize_source_library_bottom_cost, source_library_bottom_mana_price,
 )
@@ -13,7 +14,7 @@ from typing import Any, Mapping, Sequence
 from ..abilities import ActivatedAbility, ActivationLimit, parse_activated_abilities
 from ..activated_ability_descriptor import ABILITY_LOCAL_MANA_REDUCTION_FIELD
 from ..activation_cost_modifiers import ability_local_mana_reduction_capabilities
-from ..activation_usage import ACTIVATION_ONCE_PER_TURN_CAPABILITY
+from ..activation_usage import ACTIVATION_ONCE_PER_TURN_CAPABILITY, ACTIVATION_TWICE_PER_TURN_CAPABILITY
 from ..activation_usage import ACTIVATION_ONCE_PER_OBJECT_CAPABILITY
 from ..power_up_model import POWER_UP_CAPABILITY
 from ..boast import BOAST_CAPABILITY
@@ -22,6 +23,7 @@ from ..activation_condition_model import (
     ACTIVATION_PUBLIC_QUERY_CAPABILITY,
     CLASS_LEVEL_ACTIVATION_CAPABILITY,
     PUBLIC_ACTIVATION_FIELD,
+    SHARED_LAND_NAME_ACTIVATION_CAPABILITY,
     ActivationConditionKind,
     PublicActivationTiming,
     public_activation_descriptor,
@@ -74,16 +76,20 @@ def parse_compiled_activation_line(
 
 
 def _parse_compiled_activation_material(material, *, card_name, keywords):
-    from .public_quantity_activation_costs import compile_ability_local_mana_reduction
-
     from .announced_reinforce_nodes import parse_reinforce_activation_material
     abilities = parse_reinforce_activation_material(material, card_name=card_name, keywords=keywords)
-    return tuple(
-        fixed_library_top_exile_cost(fixed_source_library_bottom_cost(_compile_source_equipment_unattach_cost(
-            compile_ability_local_mana_reduction(_compile_commander_identity_life_cost(ability), source_name=card_name)
-        )))
-        for ability in abilities
-    )
+    return tuple(_compile_fixed_activation_costs(ability, card_name) for ability in abilities)
+
+
+def _compile_fixed_activation_costs(ability, card_name):
+    ability = _compile_commander_identity_life_cost(ability)
+    from .public_quantity_activation_costs import compile_ability_local_mana_reduction
+
+    ability = compile_ability_local_mana_reduction(ability, source_name=card_name)
+    ability = _compile_source_equipment_unattach_cost(ability)
+    ability = fixed_source_library_bottom_cost(ability)
+    ability = fixed_source_hand_return_cost(ability, card_name)
+    return fixed_untap_creature_cost(fixed_library_top_exile_cost(ability))
 
 
 def _compile_source_equipment_unattach_cost(ability):
@@ -132,12 +138,73 @@ def fixed_source_library_bottom_cost(ability: ActivatedAbility) -> ActivatedAbil
         return ability
 
 
+def fixed_source_hand_return_cost(ability: ActivatedAbility, source_name: str) -> ActivatedAbility:
+    if len(ability.uncompiled_costs) != 1:
+        return ability
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_pattern
+
+    source = f"{source_self_permanent_pattern()}|{SourceReferenceSpec(source_name).regex_pattern}"
+    if source_hand_return_mana_price(ability.cost_text, source_pattern=source) != dict(ability.mana):
+        return ability
+    try:
+        return replace(ability, source_hand_return=True, uncompiled_costs=())
+    except ValueError:
+        return ability
+
+
+def fixed_untap_creature_cost(ability: ActivatedAbility) -> ActivatedAbility:
+    from ..abilities import CostChoice
+    from ..rules.selected_untap_price import COST_KIND, printed_untap_cost
+
+    if len(ability.uncompiled_costs) != 1 or ability.choices:
+        return ability
+    price = printed_untap_cost(ability.cost_text)
+    if price is None or price[0] != dict(ability.mana):
+        return ability
+    try:
+        return replace(ability, choices=(CostChoice(COST_KIND, count=price[1]),), uncompiled_costs=())
+    except ValueError:
+        return ability
+
+
+def _selected_object_cost_capabilities(ability: ActivatedAbility) -> list[str]:
+    additional: list[str] = []
+    if any(
+        choice.fixed_zone_change_cost() is not None
+        for choice in ability.choices
+    ):
+        additional.append("activation.selected_zone_change.fixed")
+    if any(
+        choice.fixed_tap_cost() is not None for choice in ability.choices
+    ):
+        additional.append("activation.selected_tap.fixed")
+    if any(choice.fixed_tap_cost() is not None and choice.fixed_tap_cost().schema_version == 2 for choice in ability.choices):
+        from ..rules.activation_costs import COLORED_TAP_ACTIVATION_CAPABILITY
+        additional.append(COLORED_TAP_ACTIVATION_CAPABILITY)
+    if any(choice.tap_schema_version == 3 for choice in ability.choices):
+        from ..rules.activation_costs import LEGENDARY_TAP_ACTIVATION_CAPABILITY
+        additional.append(LEGENDARY_TAP_ACTIVATION_CAPABILITY)
+    from ..keyword_sacrifice_cost_model import KEYWORD_SACRIFICE_CAPABILITY, KEYWORD_SACRIFICE_COST_VERSION
+    from ..rules.named_sacrifice_cost_model import NAMED_SACRIFICE_CAPABILITY, NAMED_SACRIFICE_COST_VERSION
+    if any(choice.sacrifice_schema_version == KEYWORD_SACRIFICE_COST_VERSION for choice in ability.choices):
+        additional.append(KEYWORD_SACRIFICE_CAPABILITY)
+    if any(choice.sacrifice_schema_version == NAMED_SACRIFICE_COST_VERSION for choice in ability.choices):
+        additional.append(NAMED_SACRIFICE_CAPABILITY)
+    from ..rules.land_subtype_sacrifice import LAND_SUBTYPE_PAIR_CAPABILITY, LAND_SUBTYPE_PAIR_VERSION
+    if any(choice.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION for choice in ability.choices):
+        additional.append(LAND_SUBTYPE_PAIR_CAPABILITY)
+    return additional
+
+
 def activated_ability_cost_capabilities(
     ability: ActivatedAbility,
 ) -> tuple[str, ...]:
     """Return the reviewed capability owners for one typed activation cost."""
 
     additional: list[str] = []
+    from ..rules.selected_untap_price import CAPABILITY as UNTAP_COST_CAPABILITY, selected_untap_choice
+    if selected_untap_choice(ability) is not None:
+        additional.append(UNTAP_COST_CAPABILITY)
     from ..granted_activation_model import GrantingAttachmentPaymentKind, SOURCE_EQUIPMENT_UNATTACH_CAPABILITY
     if (ability.granting_attachment_payment is not None
             and ability.granting_attachment_payment.kind is GrantingAttachmentPaymentKind.UNATTACH_SOURCE):
@@ -220,6 +287,8 @@ def activated_ability_cost_capabilities(
         additional.append("activation.exhaust.once_per_object")
     if ability.activation_limit is ActivationLimit.ONCE_PER_TURN:
         additional.append(ACTIVATION_ONCE_PER_TURN_CAPABILITY)
+    if ability.activation_limit is ActivationLimit.TWICE_PER_TURN:
+        additional.append(ACTIVATION_TWICE_PER_TURN_CAPABILITY)
     if ability.activation_limit is ActivationLimit.ONCE_PER_OBJECT:additional.append(ACTIVATION_ONCE_PER_OBJECT_CAPABILITY)
     condition_kinds = {
         condition.kind for condition in ability.activation_conditions
@@ -231,8 +300,13 @@ def activated_ability_cost_capabilities(
         }
     ):
         additional.append(ACTIVATION_PHASE_CONDITION_CAPABILITY)
+    if ActivationConditionKind.GRAVEYARD_DISTINCT_PERMANENT_TYPES in condition_kinds:
+        from ..rules.activation.conditions import GRAVEYARD_PERMANENT_TYPES_CAPABILITY
+        additional.append(GRAVEYARD_PERMANENT_TYPES_CAPABILITY)
     if ActivationConditionKind.PUBLIC_QUERY_COUNT in condition_kinds:
         additional.append(ACTIVATION_PUBLIC_QUERY_CAPABILITY)
+    if ActivationConditionKind.CONTROLS_THREE_SAME_NAMED_LANDS in condition_kinds:
+        additional.append(SHARED_LAND_NAME_ACTIVATION_CAPABILITY)
     if condition_kinds & {ActivationConditionKind.CONTROLLER_CAST_INSTANT_SORCERY_THIS_TURN,ActivationConditionKind.OPPONENT_LOST_LIFE_THIS_TURN}:
         from ..rules.activation.turn_event_conditions import ACTIVATION_TURN_EVENT_CAPABILITY
         additional.append(ACTIVATION_TURN_EVENT_CAPABILITY)
@@ -248,34 +322,13 @@ def activated_ability_cost_capabilities(
         or ability.exile_source
     ):
         additional.append("activation.source_zone_change.fixed")
-    if any(
-        choice.fixed_zone_change_cost() is not None
-        for choice in ability.choices
-    ):
-        additional.append("activation.selected_zone_change.fixed")
-    if any(
-        choice.fixed_tap_cost() is not None for choice in ability.choices
-    ):
-        additional.append("activation.selected_tap.fixed")
-    if any(choice.fixed_tap_cost() is not None and choice.fixed_tap_cost().schema_version == 2 for choice in ability.choices):
-        from ..rules.activation_costs import COLORED_TAP_ACTIVATION_CAPABILITY
-        additional.append(COLORED_TAP_ACTIVATION_CAPABILITY)
-    if any(choice.tap_schema_version == 3 for choice in ability.choices):
-        from ..rules.activation_costs import LEGENDARY_TAP_ACTIVATION_CAPABILITY
-        additional.append(LEGENDARY_TAP_ACTIVATION_CAPABILITY)
-    from ..keyword_sacrifice_cost_model import KEYWORD_SACRIFICE_CAPABILITY, KEYWORD_SACRIFICE_COST_VERSION
-    from ..rules.named_sacrifice_cost_model import NAMED_SACRIFICE_CAPABILITY, NAMED_SACRIFICE_COST_VERSION
-    if any(choice.sacrifice_schema_version == KEYWORD_SACRIFICE_COST_VERSION for choice in ability.choices):
-        additional.append(KEYWORD_SACRIFICE_CAPABILITY)
-    if any(choice.sacrifice_schema_version == NAMED_SACRIFICE_COST_VERSION for choice in ability.choices):
-        additional.append(NAMED_SACRIFICE_CAPABILITY)
-    from ..rules.land_subtype_sacrifice import LAND_SUBTYPE_PAIR_CAPABILITY, LAND_SUBTYPE_PAIR_VERSION
-    if any(choice.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION for choice in ability.choices):
-        additional.append(LAND_SUBTYPE_PAIR_CAPABILITY)
+    additional.extend(_selected_object_cost_capabilities(ability))
     if ability.source_counter_placement_cost is not None:
         additional.append(SOURCE_COUNTER_PLACEMENT_CAPABILITY)
     if ability.source_library_bottom:
         additional.append(SOURCE_LIBRARY_BOTTOM_CAPABILITY)
+    if ability.source_hand_return:
+        additional.append(SOURCE_HAND_RETURN_CAPABILITY)
     if ability.exile_library_top:
         from ..rules.controller_top_exile_activation import PAID_TOP_EXILE_COUNTER_CAPABILITY
         additional.append(PAID_TOP_EXILE_COUNTER_CAPABILITY)
@@ -342,6 +395,8 @@ def activated_ability_cost(
     if ability.random_discard_payment:result['random_discard_payment']=ability.random_discard_payment
     if ability.source_library_bottom:
         result[SOURCE_LIBRARY_BOTTOM_FIELD] = True
+    if ability.source_hand_return:
+        result[SOURCE_HAND_RETURN_FIELD] = True
     if ability.exile_library_top:
         result[TOP_LIBRARY_EXILE_FIELD] = True
     if ability.mill_library_cost:

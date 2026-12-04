@@ -43,9 +43,8 @@ def _join(path: str, token: str | int) -> str:
 def json_patch(old: Any, new: Any, path: str = "") -> list[dict[str, Any]]:
     """Create a compact RFC-6902-compatible add/remove/replace patch.
 
-    Lists use a common-prefix/common-suffix edit. Projected zones are normally
-    stable enough that drawing, moving, or creating one object becomes one or
-    two list operations instead of retransmitting every player's full state.
+    Preserve card positions when their projected identities agree. Insertions
+    and removals use a common-prefix/common-suffix edit.
     """
 
     if old == new:
@@ -82,6 +81,23 @@ def json_patch(old: Any, new: Any, path: str = "") -> list[dict[str, Any]]:
         old_stop = len(old) - suffix
         new_stop = len(new) - suffix
         operations = []
+        changed_indices = range(prefix, old_stop)
+        if old_stop == new_stop and all(
+            isinstance(old[index], dict)
+            and isinstance(new[index], dict)
+            and isinstance(identity := old[index].get("id"), str)
+            and identity
+            and new[index].get("id") == identity
+            for index in changed_indices
+        ):
+            for index in changed_indices:
+                card_path = _join(path, index)
+                edits = json_patch(old[index], new[index], card_path)
+                if len(edits) <= 2:
+                    operations.extend(edits)
+                else:
+                    operations.append({"op": "replace", "path": card_path, "value": copy.deepcopy(new[index])})
+            return operations
         # Remove from the highest index so subsequent indexes stay valid.
         for index in range(old_stop - 1, prefix - 1, -1):
             operations.append({"op": "remove", "path": _join(path, index)})

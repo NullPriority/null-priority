@@ -365,7 +365,56 @@ def _conditional_cast_instruction(effect):
             and spec.get("schema_version") == CONDITIONAL_EXILE_CAST_VERSION)
 
 
+def owner_next_end_step_target_schema():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "up_to": 1,
+            "types_any": ["artifact", "creature"]}
+
+
+def uses_owner_next_end_step_return(effect):
+    from ..linked_exile_return_model import OWNER_NEXT_END_STEP_TIMING, OWNER_NEXT_END_STEP_VERSION
+
+    spec = effect.get("spec")
+    return isinstance(spec, Mapping) and (spec.get("schema_version") == OWNER_NEXT_END_STEP_VERSION
+                                          or spec.get("timing") == OWNER_NEXT_END_STEP_TIMING)
+
+
+def owner_next_end_step_activation_ok(active_zone, cost_schema):
+    from .silver_exile_loyalty import _closed_loyalty_price
+
+    return active_zone == "battlefield" and _closed_loyalty_price(cost_schema, 1)
+
+
+def _owner_next_end_step_runtime_dependencies(program):
+    from ..linked_exile_return_model import OWNER_NEXT_END_STEP_CAPABILITY
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    marked = any(uses_owner_next_end_step_return(effect) for effect in program.effects)
+    if not marked and OWNER_NEXT_END_STEP_CAPABILITY not in getattr(program, "capability_dependencies", ()):
+        return ()
+    required = linked_exile_return_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (not required or OWNER_NEXT_END_STEP_CAPABILITY not in required
+            or program.event != "activate" or program.event_condition is not None or program.trigger_limit is not None
+            or not owner_next_end_step_activation_ok(program.active_zone, program.cost_schema)
+            or len(program.handlers) != 1):
+        raise ValueError("The owner-timed linked return requires its exact positive loyalty activation")
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    if len(abilities) != 1:
+        raise ValueError("The owner-timed return lost its original loyalty action")
+    ability, = abilities
+    if (program.ability_id != f"ability:{ability.ability_id}" or ability.builtin_semantic_key != program.key
+            or ability.zones != ("battlefield",) or ability.mana_ability or ability.activation_conditions
+            or thaw_value(ability.target_schema) != owner_next_end_step_target_schema()
+            or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
+        raise ValueError("The owner-timed return lost its original cost or target authority")
+    return (*required, "activation.loyalty.positive_counter_cost")
+
+
 def linked_ability_exile_runtime_dependencies(program):
+    if owner_return := _owner_next_end_step_runtime_dependencies(program):
+        return owner_return
     from .named_artifact_echo import program_dependencies
 
     if named_echo := program_dependencies(program):
@@ -378,7 +427,7 @@ def linked_ability_exile_runtime_dependencies(program):
 
     if linked_death_upkeep.uses_instruction(program):
         return linked_death_upkeep.program_dependencies(program)
-    if saga_return := _saga_opponent_land_tap_runtime_dependencies(program):
+    if saga_return := _saga_front_face_return_runtime_dependencies(program):
         return saga_return
     from .effect_shape_walkers import nested_effects
     from .linked_return_subtype_counter import linked_subtype_counter_runtime_dependencies
@@ -412,6 +461,8 @@ def linked_ability_exile_runtime_dependencies(program):
         return public_set
     if same_name := _same_name_conditional_exile_runtime_dependencies(program):
         return same_name
+    if counter_end_step := counter_end_step_blink_runtime_dependencies(program):
+        return counter_end_step
     if not _uses_ability_link(program.effects):
         return ()
     effects = program.effects
@@ -448,6 +499,100 @@ def linked_ability_exile_runtime_dependencies(program):
             or phase == "return" and (program.event != "permanent.leave.self" or optional)):
         raise ValueError("The linked ability phase does not match its trigger")
     return (*required, *optional)
+
+
+COUNTER_END_STEP_BLINK_CAPABILITY = "trigger.condition.source_counter_end_step_blink"
+COUNTER_END_STEP_BLINK_BODY = (
+    "exile up to one target creature you control, then return it to the battlefield under its owner's control."
+)
+_COUNTER_END_STEP_BLINK_CONTEXT = "linked_blink_source_counters"
+_COUNTER_END_STEP_BLINK_MINIMUM = 4
+_COUNTER_END_STEP_BLINK_COUNTER = "quest"
+
+
+def counter_end_step_blink_condition():
+    from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+
+    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
+        amount=_COUNTER_END_STEP_BLINK_MINIMUM, counter_name=_COUNTER_END_STEP_BLINK_COUNTER)
+
+
+def counter_end_step_blink_runtime_dependencies(program):
+    declared = COUNTER_END_STEP_BLINK_CAPABILITY in program.capability_dependencies
+    if not declared and (program.event != "step.begin" or not any(
+        effect.get("op") == LINKED_EXILE_RETURN_OPERATION for effect in program.effects
+    )):
+        return ()
+    from ..continuous_conditions import (
+        FIXED_PUBLIC_STATE_INTERVENING_COVERAGE, FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
+    )
+    from ..controller_creature_keyword_absence import is_controller_end_step_schedule
+
+    condition = thaw_value(program.event_condition)
+    parts = condition.get("all", ()) if isinstance(condition, Mapping) and set(condition) == {"all"} else ()
+    predicate = {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy", "value": True,
+                 "condition": counter_end_step_blink_condition().to_dict()}
+    if not declared and (len(parts) != 2 or parts[1] != predicate):
+        return ()
+    target = {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+              "controller_relation": "you", "up_to": 1}
+    if ((program.event, program.active_zone) != ("step.begin", "battlefield")
+            or len(parts) != 2 or not is_controller_end_step_schedule(parts[0]) or parts[1] != predicate
+            or parts[1]["value"] is not True or type(parts[1]["condition"].get("amount")) is not int
+            or thaw_value(program.target_schema) != target or type(program.target_schema["up_to"]) is not int
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or FIXED_PUBLIC_STATE_INTERVENING_COVERAGE not in program.coverage or len(program.effects) != 2):
+        raise ValueError("End-step blink requires its original source-counter predicate and optional creature target")
+    spec = LinkedExileReturnSpec(timing="immediate").to_dict()
+    if any(thaw_value(effect.get("spec")) != spec for effect in program.effects):
+        raise ValueError("End-step blink requires immediate return under the owner's control")
+    required = linked_exile_return_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+        mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC, "cr-115-targets"))
+    if not required:
+        raise ValueError("End-step blink requires the paired linked exile and return")
+    return (*required, "target.revalidate_resolution", "trigger.condition.fixed_public_state", COUNTER_END_STEP_BLINK_CAPABILITY)
+
+
+def counter_end_step_blink_source_context(source, program):
+    if COUNTER_END_STEP_BLINK_CAPABILITY not in program.capability_dependencies:
+        return {}
+    from .event_counter_threshold import initial_source_counter_observation
+
+    return {
+        "source_logical_object_id": source.logical_object_id,
+        _COUNTER_END_STEP_BLINK_CONTEXT: initial_source_counter_observation(source, _COUNTER_END_STEP_BLINK_COUNTER),
+    }
+
+
+def _counter_end_step_blink_observation(context):
+    from .event_counter_threshold import source_counter_observation
+
+    return source_counter_observation(context, context_field=_COUNTER_END_STEP_BLINK_CONTEXT,
+                                      counter=_COUNTER_END_STEP_BLINK_COUNTER)
+
+
+def pin_counter_end_step_blink_departures(host, cards, *, error_type):
+    from .event_counter_threshold import pin_counter_observation_departures
+
+    pin_counter_observation_departures(host, cards, context_field=_COUNTER_END_STEP_BLINK_CONTEXT,
+                                       read_observation=_counter_end_step_blink_observation, error_type=error_type)
+
+
+def recheck_counter_end_step_blink(cards, context, *, controller, source_object_id):
+    from .event_counter_threshold import current_or_departed_counter_count
+
+    observation, subject = _counter_end_step_blink_observation(context)
+    original_id = subject["logical_object_id"]
+    original_controller = context.get("intervening_condition_controller")
+    copy_from = context.get("copied_from_stack")
+    if (context.get("event") != "step.begin" or context.get("step") != "end_step"
+            or type(original_controller) is not str or context.get("player") != original_controller
+            or (copy_from is None and controller != original_controller)
+            or ("copied_from_stack" in context and (type(copy_from) is not str or not copy_from))
+            or original_id != context.get("source_logical_object_id")
+            or original_id.rpartition("@")[0] != source_object_id):
+        raise ValueError("End-step blink lost its original source incarnation or scheduled occurrence")
+    return current_or_departed_counter_count(cards, observation, subject) >= _COUNTER_END_STEP_BLINK_MINIMUM
 
 
 def uses_controller_library_top_hand(effect: Mapping[str, Any]) -> bool:
@@ -536,7 +681,20 @@ def is_owned_creature_end_step_return(spec, target_schema):
 
 
 SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY = "zone.linked_exile_return.saga_opponent_land_tap"
+SAGA_GRAVEYARD_CREATURES_RETURN_CAPABILITY = "zone.linked_exile_return.saga_graveyard_creatures"
 _SAGA_TAP_MECHANICS = ("tap-and-untap", "fixed-public-tap-state-set")
+_SAGA_GRAVEYARD_RETURN_MECHANICS = ("fixed-public-zone-move", "fixed-public-zone-move-set")
+
+
+def _saga_front_face_return_pair():
+    linked = {
+        "op": LINKED_EXILE_RETURN_OPERATION,
+        "binding_id": LINKED_FRONT_FACE_UP_RETURN_BINDING,
+        "spec": LinkedExileReturnSpec(
+            controller="actor", schema_version=LINKED_FRONT_FACE_UP_RETURN_VERSION,
+        ).to_dict(),
+    }
+    return ({**linked, "phase": "exile", "cards": "$source.zone_object"}, {**linked, "phase": "return"})
 
 
 def saga_opponent_land_tap_return_effects():
@@ -547,18 +705,43 @@ def saga_opponent_land_tap_return_effects():
         query=ObjectQuerySpec(zones=("battlefield",), types_all=("land",)),
         controller_relation=PermanentControllerRelation.OPPONENTS,
     )
-    linked = {
-        "op": LINKED_EXILE_RETURN_OPERATION,
-        "binding_id": LINKED_FRONT_FACE_UP_RETURN_BINDING,
-        "spec": LinkedExileReturnSpec(
-            controller="actor", schema_version=LINKED_FRONT_FACE_UP_RETURN_VERSION,
-        ).to_dict(),
-    }
     return (
         {"op": "set_public_tap_state", "source": "$source", "set": lands.to_dict(), "tapped": True},
-        {**linked, "phase": "exile", "cards": "$source.zone_object"},
-        {**linked, "phase": "return"},
+        *_saga_front_face_return_pair(),
     )
+
+
+def saga_graveyard_creatures_return_effects():
+    from ..object_predicate import ObjectQuerySpec
+    from ..public_zone_moves import (
+        PUBLIC_AURA_ENTRY_VERSION, PublicBattlefieldController, PublicZoneDestination, PublicZoneMoveSetSpec,
+        PublicZoneOrigin, PublicZoneRelationAxis, PublicZoneSeatRelation,
+    )
+
+    cards = PublicZoneMoveSetSpec(
+        query=ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False),
+        origin=PublicZoneOrigin.GRAVEYARD, destination=PublicZoneDestination.BATTLEFIELD,
+        relation_axis=PublicZoneRelationAxis.OWNER, seat_relation=PublicZoneSeatRelation.ANY,
+        battlefield_controller=PublicBattlefieldController.ACTOR, schema_version=PUBLIC_AURA_ENTRY_VERSION,
+    )
+    return (
+        {"op": "move_public_zone_set", "source": "$source", "set": cards.to_dict()},
+        *_saga_front_face_return_pair(),
+    )
+
+
+def saga_graveyard_creatures_return_capabilities(effects, target_schema):
+    from .public_zone_move_capability_shapes import fixed_public_zone_move_set_node_capabilities
+
+    if target_schema is not None or thaw_value(effects) != list(saga_graveyard_creatures_return_effects()):
+        return ()
+    reanimate = fixed_public_zone_move_set_node_capabilities(
+        effects=effects[:1], target_schema=None, mechanic_ids=_SAGA_GRAVEYARD_RETURN_MECHANICS,
+    )
+    linked = linked_exile_return_node_capabilities(
+        effects=effects[1:], target_schema=None, mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC,),
+    )
+    return (SAGA_GRAVEYARD_CREATURES_RETURN_CAPABILITY, *reanimate, *linked) if reanimate and linked else ()
 
 
 def saga_opponent_land_tap_return_capabilities(effects, target_schema):
@@ -577,7 +760,7 @@ def saga_opponent_land_tap_return_capabilities(effects, target_schema):
     return (SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY, *tap, *linked)
 
 
-def _saga_opponent_land_tap_runtime_dependencies(program):
+def _saga_front_face_return_runtime_dependencies(program):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .effect_shape_walkers import nested_effects
 
@@ -586,14 +769,16 @@ def _saga_opponent_land_tap_runtime_dependencies(program):
         return (effect.get("binding_id") == LINKED_FRONT_FACE_UP_RETURN_BINDING or
                 isinstance(spec, Mapping) and spec.get("schema_version") == LINKED_FRONT_FACE_UP_RETURN_VERSION)
 
-    if (SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY not in program.capability_dependencies
+    declared = set(program.capability_dependencies)
+    if (not {SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY, SAGA_GRAVEYARD_CREATURES_RETURN_CAPABILITY} & declared
             and not any(uses_front_return(effect) for effect in nested_effects((program.effects, program.handlers)))):
         return ()
-    required = saga_opponent_land_tap_return_capabilities(program.effects, program.target_schema)
+    required = (saga_opponent_land_tap_return_capabilities(program.effects, program.target_schema)
+                or saga_graveyard_creatures_return_capabilities(program.effects, program.target_schema))
     if (not required or (program.event, program.active_zone) != ("saga.chapter.3", "battlefield")
             or program.handlers or program.cost_schema is not None or program.event_condition is not None
             or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-        raise ValueError("The ordered land tap and linked front return require a complete third Saga chapter")
+        raise ValueError("An ordered linked front-face return requires a complete third Saga chapter")
     return required
 
 
@@ -633,6 +818,14 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
         return ()
     try:
         spec = LinkedExileReturnSpec.from_dict(first["spec"])
+        if uses_owner_next_end_step_return(first):
+            from ..linked_exile_return_model import OWNER_NEXT_END_STEP_CAPABILITY
+
+            if (first["cards"] != "$targets" or thaw_value(target_schema) != owner_next_end_step_target_schema()
+                    or type(target_schema.get("up_to")) is not int or "cr-115-targets" not in mechanics):
+                return ()
+            return (LINKED_EXILE_RETURN_CAPABILITY, OWNER_NEXT_END_STEP_CAPABILITY,
+                    "target.revalidate_resolution", "zone.change.destination_replacement")
         if spec.front_face_up and (target_schema is not None or first["cards"] != "$source.zone_object"
                 or first["binding_id"] != LINKED_FRONT_FACE_UP_RETURN_BINDING):
             return ()

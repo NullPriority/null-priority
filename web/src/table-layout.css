@@ -30,6 +30,44 @@
 :where([data-seat="B"], [data-seat-accent="B"]) { --seat-color: #acc9ff; }
 :where([data-seat="C"], [data-seat-accent="C"]) { --seat-color: #ffd492; }
 :where([data-seat="D"], [data-seat-accent="D"]) { --seat-color: #f3a9e1; }
+:where([data-seat], [data-seat-accent]) { --seat-pattern-tile: auto; }
+:where([data-seat="A"], [data-seat-accent="A"]) {
+  --seat-pattern: radial-gradient(circle, #fff 0 1px, transparent 1.4px);
+  --seat-pattern-tile: 4px 4px;
+}
+:where([data-seat="B"], [data-seat-accent="B"]) {
+  --seat-pattern: repeating-linear-gradient(135deg, #fff 0 1px, transparent 1px 4px);
+}
+:where([data-seat="C"], [data-seat-accent="C"]) {
+  --seat-pattern: repeating-linear-gradient(90deg, #fff 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 4px);
+}
+:where([data-seat="D"], [data-seat-accent="D"]) {
+  --seat-pattern: repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 3px);
+}
+.game-shell :is(.player-board[data-seat] .seat-letter, .opponent-views button[data-seat], .commander-damage-chip[data-seat-accent])::after {
+  content: "";
+  display: var(--seat-pattern-display, none);
+  inline-size: .68rem;
+  block-size: .68rem;
+  flex: none;
+  border: 1px solid #f2f7f4;
+  border-radius: 2px;
+  background-color: #141a18;
+  background-image: var(--seat-pattern, none);
+  background-size: var(--seat-pattern-tile, auto);
+  forced-color-adjust: none;
+}
+.game-shell .player-board[data-seat] .seat-letter { position: relative; }
+.game-shell .player-board[data-seat] .seat-letter::after {
+  position: absolute;
+  inset-inline-end: -.25rem;
+  inset-block-end: -.08rem;
+}
+.game-shell :is(.opponent-views button[data-seat], .commander-damage-chip[data-seat-accent])::after {
+  margin-inline-start: .25rem;
+  vertical-align: -.1em;
+}
 .seat-label {
   width: fit-content;
   display: inline-flex;
@@ -87,10 +125,9 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-}
-@media (max-width: 520px) {
   .game-topbar > .turn-status:not(.terminal) {
     grid-template: "tools" auto "turn" auto "phases" auto / minmax(0, 1fr);
+    row-gap: .15rem;
   }
   .game-topbar .table-header-tools { justify-content: space-between; }
   .game-topbar .table-header-tools > .connection-group { flex: 0 0 auto; gap: .2rem; }
@@ -159,9 +196,31 @@
 .table-workspace { flex: 1 1 auto; min-height: 0; min-width: 0; margin: 0; gap: .45rem; grid-template-columns: minmax(0, 1fr); }
 .table-workspace.has-stack-rail { grid-template-columns: minmax(0, 1fr) clamp(184px, calc(var(--table-unit) * 18), var(--right-rail-width, 320px)); }
 .game-shell .main-table-workspace {
+  position: relative;
+  --table-rail-width: min(var(--right-rail-preview-width, var(--right-rail-width, 270px)), 48vw);
   grid-template: "board-controls sidebar" auto "boards sidebar" minmax(0, 1fr)
-    / minmax(0, 1fr) min(var(--right-rail-width, 270px), 28vw);
+    / minmax(0, 1fr) var(--table-rail-width);
   gap: .27rem .4rem;
+}
+.table-resize-handle {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  pointer-events: auto;
+}
+.table-resize-handle::before { content: ""; border-radius: 1rem; background: var(--line-strong); }
+.table-resize-handle:is(:hover, :focus-visible, :active)::before { background: var(--accent); }
+.main-table-workspace > .table-resize-x {
+  inset: 0 calc(var(--table-rail-width) - .16rem) 0 auto;
+  width: .75rem;
+  cursor: col-resize;
+}
+.main-table-workspace > .table-resize-x::before { width: 3px; height: min(65%, 5rem); }
+.main-table-workspace:not(:has(.table-sidebar :is(.stack-panel, .activity-panel > ol, .card-inspector-panel))) > .table-resize-x { display: none; }
+@media (max-width: 950px) {
+  .main-table-workspace > .table-resize-x { display: none; }
 }
 .main-table-workspace > .board-view-bar { grid-area: board-controls; }
 .main-table-workspace > .boards-grid { grid-area: boards; }
@@ -331,6 +390,8 @@
   overflow: hidden;
 }
 .lane-creatures { --battlefield-lane-scale: var(--creatures-lane-scale, 1); }
+.lane-planeswalkers { --battlefield-lane-scale: var(--planeswalkers-lane-scale, 1); }
+.lane-planeswalkers:not(:first-child) { border-block-start: 1px solid var(--line); }
 .lane-lands { --battlefield-lane-scale: var(--lands-lane-scale, 1); }
 .lane-support { --battlefield-lane-scale: var(--support-lane-scale, 1); }
 .battlefield-lane > .card-page-heading { position: relative; z-index: 1; min-height: 16px; }
@@ -427,7 +488,7 @@
   gap: .18rem;
   align-items: flex-start;
 }
-.battlefield-creatures { --preferred-card-height: clamp(82px, calc(var(--table-unit) * 10.3), 188px); }
+:is(.battlefield-creatures, .battlefield-planeswalkers) { --preferred-card-height: clamp(82px, calc(var(--table-unit) * 10.3), 188px); }
 .battlefield-card-slot:has(.battlefield-card-footer) { --battlefield-caption-height: 1.36rem; }
 .battlefield-row .battlefield-card-slot {
   --battlefield-card-height: max(1px, min(
@@ -698,6 +759,14 @@
 .inspector-text { flex: 0 0 auto; padding: .5rem; }
 .inspector-text small { color: var(--muted); font: 500 .74rem/1.4 system-ui, sans-serif; }
 .inspector-text p { font-size: .875rem; line-height: 1.46; }
+.oracle-rules { display: grid; gap: .55rem; }
+.inspector-text .oracle-rules p { margin: 0; }
+.oracle-loyalty-ability { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: .4rem; }
+.oracle-loyalty-ability > .ms::before {
+  color: #34463c;
+  text-shadow: 1px 0 var(--line-strong), -1px 0 var(--line-strong), 0 1px var(--line-strong), 0 -1px var(--line-strong);
+}
+
 .card-inspector-empty { min-height: 0; }
 .card-inspector-panel .inspector-art:has(.inspector-art-fallback) {
   flex: 0 0 auto;
@@ -1194,6 +1263,9 @@
   .game-shell .main-table-workspace > .table-sidebar {
     max-height: min(26dvh, 150px);
     overflow: auto;
+  }
+  .game-shell .main-table-workspace.has-active-stack:has(.player-board:not([hidden]) .battlefield-card[data-choice-candidate="true"]) > .table-sidebar {
+    max-height: min(9dvh, 64px);
   }
 }
 @media (651px <= width <= 900px) and (max-height: 740px) {

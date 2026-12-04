@@ -12,7 +12,10 @@ from .tap_state_templates import (
     fixed_combat_prevention_attackers_untap_template, next_player_untap_effect_template,
     target_combat_prevention_two_untaps_template,
 )
-from .whole_hand_discard_templates import whole_hand_discard_effect_template, whole_hand_discard_draw_sequence_template, whole_hand_discard_public_draw_sequence
+from .whole_hand_discard_templates import (
+    optional_whole_hand_redraw_template, whole_hand_discard_effect_template,
+    whole_hand_discard_draw_sequence_template, whole_hand_discard_public_draw_sequence,
+)
 from .discard_result_templates import discard_result_draw_template
 from .day_night_nodes import fixed_day_night_designation_template
 from .next_spell_cost_templates import next_spell_cost_reduction_template
@@ -120,12 +123,6 @@ from .source_fixed_protection import each_color_protection_template, source_fixe
 from .fixed_target_color import fixed_target_color_template
 
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 
 
 def _attachment_or_zone_result(
@@ -175,6 +172,7 @@ def _attachment_or_zone_result(
 
 
 from .creature_subtype_set_templates import creature_subtype_set_template
+from .effect_template_result import CompiledEffectTemplate
 
 
 def _budgeted_hand_graveyard_cast(text):
@@ -388,7 +386,9 @@ def _source_context_resolution_template(
     if next_cost is not None:return next_cost
     designation = fixed_day_night_designation_template(text)
     if designation is not None:return designation
-    discard = discard_result_draw_template(text) or random_discard_effect_template(text) or whole_hand_discard_effect_template(text) or whole_hand_discard_draw_sequence_template(text) or whole_hand_discard_public_draw_sequence(text,source_name=card_name)
+    discard = (optional_whole_hand_redraw_template(text) or discard_result_draw_template(text)
+               or random_discard_effect_template(text) or whole_hand_discard_effect_template(text)
+               or whole_hand_discard_draw_sequence_template(text) or whole_hand_discard_public_draw_sequence(text, source_name=card_name))
     if discard is not None:
         return discard
     from .die_roll_draw_templates import controller_hand_count_draw_and_size_template
@@ -428,6 +428,10 @@ def _source_context_resolution_template(
 
 
 def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate | None:
+    from .crew_nodes import targeted_vehicle_animation_template
+
+    if vehicle_animation := targeted_vehicle_animation_template(text):
+        return vehicle_animation
     from .permanent_protection_life import permanent_protection_then_life_template
 
     if protection := permanent_protection_then_life_template(text):

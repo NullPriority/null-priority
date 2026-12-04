@@ -14,6 +14,7 @@ from ..rules.earthbend_shapes import is_closed_earthbend_program
 from ..rules.suspect_shapes import is_closed_permanent_designation_program
 from ..rules.combat_removal_shapes import is_closed_combat_removal_program
 from ..rules.connive_capability_shapes import is_closed_fixed_connive_program
+from ..rules.recruit import is_closed_recruit_program
 from ..rules.endure_shapes import is_closed_fixed_endure_program
 from ..rules.blight_shapes import is_closed_fixed_blight_program
 from ..rules.goad_capability_shapes import is_closed_fixed_goad_program
@@ -87,6 +88,10 @@ def is_closed_fixed_next_turn_draw_program(program: SemanticProgram) -> bool:
 
 
 def is_closed_fixed_instruction_program(program):
+    from ..delayed_object_model import is_closed_paid_source_owner_hand_program
+
+    if is_closed_paid_source_owner_hand_program(program):
+        return True
     from ..rules.matching_discard_counter import is_closed_matching_counter_program
 
     if is_closed_matching_counter_program(program):
@@ -137,10 +142,11 @@ def is_closed_fixed_instruction_program(program):
     if is_closed_source_self_entry_counter_program(program):return True
     from ..rules.self_zone_move_followups import is_closed_self_entry_followup_program
     if is_closed_self_entry_followup_program(program):return True
-    return _is_closed_owned_fixed_result(program)
+    return _is_closed_typed_instruction_family(program)
 
 
-def _is_closed_owned_fixed_result(program):
+def _is_closed_typed_instruction_family(program):
+    """Check independently owned instruction shapes with their existing precedence."""
     from ..rules.departing_x_reflexive import is_closed_program as is_closed_departure_x_program
     from ..rules.name_stickers import is_closed_program as is_closed_name_sticker_program
     from ..resolving_cast_budget_model import is_closed_body as is_closed_budgeted_cast_body
@@ -164,6 +170,7 @@ def _is_closed_owned_fixed_result(program):
     from ..rules.fame_fortune_choices import is_closed_fame_fortune_program
     from ..rules.shared_type_sacrifice import is_closed_shared_type_sacrifice_program
     from ..rules.linked_death_token_copy import is_closed_linked_death_copy_program
+    from ..rules.controlled_creature_main_combat import is_closed_attacking_keywords_combat_program
     return any(recognizer(program) for recognizer in (
         is_closed_shared_type_sacrifice_program,
         is_closed_event_optional_draw_program,
@@ -197,6 +204,7 @@ def _is_closed_owned_fixed_result(program):
         is_closed_opponent_discard_program,
         is_closed_fame_fortune_program,
         is_closed_linked_death_copy_program,
+        is_closed_attacking_keywords_combat_program,
         is_closed_artifact_sacrifice_return_program,
         is_closed_created_token_counter_program,
         is_closed_token_creation_reflexive_program, is_closed_empower_jace_program,
@@ -244,7 +252,7 @@ def _is_closed_owned_fixed_result(program):
         is_closed_private_land_hand_program,
         is_closed_type_return_program,
         is_closed_fixed_extra_turn_program, is_closed_fixed_connive_program, is_closed_fixed_goad_program,
-        is_closed_scheduled_turn_skip_program,
+        is_closed_scheduled_turn_skip_program, is_closed_recruit_program,
         is_closed_earthbend_program,
         is_closed_permanent_designation_program,
         is_closed_combat_removal_program,

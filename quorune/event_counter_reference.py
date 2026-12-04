@@ -3,6 +3,7 @@ from __future__ import annotations
 """Sealed public incarnation for one counter-result occurrence object."""
 
 from collections.abc import Mapping
+from .discard_effect_origin import DISCARD_BATCH_COUNTER_AMOUNT
 from .damage_recipient_model import (DAMAGE_PERMANENT_OBJECT,DAMAGE_PERMANENT_CONTEXT,
     uses_damaged_permanent,capture_damaged_permanent)
 from .transform_timestamp_model import TRANSFORM_EVENT
@@ -74,6 +75,7 @@ def event_counter_recipient_context(program,event,context):
     if not (
         _uses_event_counter_reference(program.effects, (EVENT_COUNTER_OBJECT, "$event.permanent_object"))
         or uses_modal_event_counter_recipient(program.target_schema)
+        or _uses_event_counter_reference(program.target_schema, ("$event.permanent_object",))
     ):
         return {}
     return {EVENT_COUNTER_CONTEXT:event_object_identity(event,context)}
@@ -126,6 +128,10 @@ def resolve_block_counterpart_recipient(host, item):
 
 
 def resolve_sealed_event_object_value(host, item, value):
+    if value == DISCARD_BATCH_COUNTER_AMOUNT:
+        from .rules.discarded_card_exile import read_controller_discard_count
+
+        return True, read_controller_discard_count(item)
     if value == "$event.declared_attack_counter_members":
         from .rules.attack_batches import DECLARED_ATTACK_COUNTER_FIELD, validate_declared_attack_counter_members
 

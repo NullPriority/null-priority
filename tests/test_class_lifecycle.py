@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import StaticComponentSpec
 from quorune.carddb import CardDatabase, CardRecord
@@ -21,7 +21,7 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -331,17 +331,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = trusted_registry()
 
     @classmethod
@@ -1352,6 +1342,319 @@ class ArtistsTalentDamageTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(2 if add_first else 0, game.state.cards[recipient.object_id].marked_damage)
                 self.assertEqual([], game.state.stack)
                 self.replay(game, load=True)
+
+class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "alchemists-talent.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/alchemists-talent-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Treasure mana Class", [
+            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Sliver Hivelord"])
+
+    def levels(self, game, source, level, paid):
+        self.priority(game, "A")
+        abilities = game.engine._activated_abilities(game.state.cards[source.object_id])
+        ability, = (ability for ability in abilities if ability.effect_text == f"Level {level}")
+        command = {"action_id": f"activate:{source.ref}:{ability.ability_id}"}
+        before = sum(game.state.players["A"].mana_pool.values())
+        self.reject(game, "B", command)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(before - paid, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(level - 1, game.state.cards[source.object_id].class_level or 1)
+        self.resolve_top(game)
+        self.assertEqual(level, game.state.cards[source.object_id].class_level)
+
+    def reject(self, game, seat, command):
+        initial = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(initial, authoritative_state_hash(game.state))
+
+    def spend_source(self, game, source, color, *, doubled, seat="A"):
+        self.priority(game, seat)
+        modes = game.engine._activated_abilities(game.state.cards[source.object_id])
+        choices = [ability for ability in modes if ability.mana_ability and ability.sacrifice_source]
+        if doubled:
+            self.assertEqual(2, len(choices))
+        selected, = (ability for ability in choices
+            if any(sum(mode.bundle.values()) == (2 if doubled else 1)
+                for mode in game.engine._mana_modes_for_ability(seat, game.state.cards[source.object_id], ability)))
+        result = game.act("pilot:" + seat, {
+            "action_id": f"activate:{source.ref}:{selected.ability_id}",
+            "mana_output": {color: 2 if doubled else 1},
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(source.object_id not in game.state.cards or game.state.cards[source.object_id].zone != "battlefield")
+
+    def treasure(self, game, *, gold=False, seat="A"):
+        from quorune.fixed_token_production import gold_token_effect, treasure_token_effect
+
+        effect = gold_token_effect() if gold else treasure_token_effect(1)
+        token, = game.engine.create_token(seat, name=effect["name"], characteristics=effect["characteristics"])
+        return game.engine._resolve_object(seat, token, zones={"battlefield"})
+
+    def private_replay(self, game, hidden, *, pool=False):
+        for seat in "ABCD":
+            projection = game.packet("pilot:" + seat, full=True)
+            visible = json.dumps(projection)
+            if seat != hidden.owner:
+                self.assertNotIn(hidden.ref, visible)
+                self.assertNotIn(hidden.object_id, visible)
+                self.assertNotIn(hidden.printed_name, visible)
+            if pool and seat != "A":
+                self.assertNotIn("From Treasure", visible)
+                self.assertNotIn("mana_pool_rows", visible)
+        return self.replay(game, load=True)
+
+    def cast_paid(self, game, card, *, targets=(), x=None, allocation=None):
+        self.priority(game, "A")
+        action = self.action(game, "A", card)
+        command = {"action_id": action["id"], "pay": "auto"}
+        if targets:
+            command["targets"] = list(targets)
+        if x is not None:
+            command["x"] = x
+        if allocation is not None:
+            command.update(pay="manual", mana_pool_payment=allocation)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def assert_treasure_trigger(self, game, talent, value, paid):
+        from quorune.rules.spell_cast_events import SpellCastEvent
+
+        trigger, = [item for item in game.state.stack if item.source_object_id == talent.object_id]
+        cast = SpellCastEvent.from_context(trigger.context["event_context"])
+        self.assertEqual((value, paid, "A", []), (cast.mana_value, cast.treasure_mana_spent, trigger.controller, trigger.targets))
+        self.assertEqual(cast.stack_ref, trigger.context["stack"])
+        return cast
+
+    def test_actual_class_levels_and_paid_x_use_announced_value_after_source_departs(self):
+        from quorune.rules.mana_pool_payment import PoolManaUnit
+
+        game = self.session(71606021)
+        talent = self.add(game.engine, "Alchemist's Talent", zone="hand")
+        ballista = self.add(game.engine, "Walking Ballista", zone="hand")
+        early = self.add(game.engine, "Lightning Bolt", zone="hand")
+        inspector = self.add(game.engine, "Foundry Inspector")
+        untap = self.add(game.engine, "Dramatic Reversal", zone="hand")
+        remove = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        hidden = self.add(game.engine, "Humble", seat="D", zone="hand", ref="hidden-class-payment")
+        foreign_treasure = self.treasure(game, seat="B")
+        for card in (talent, ballista, early, inspector, untap, remove):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 11, "R": 3, "U": 2})
+        game.state.players["B"].mana_pool.update(C=1)
+        self.checkpoint(game)
+        self.cast(game, "A", talent)
+        self.resolve_top(game)
+        self.resolve_top(game)
+        first, second = [card for card in game.state.cards.values()
+                         if card.is_token and card.zone == "battlefield" and card.controller == "A"]
+        self.assertEqual(["Treasure Token", "Treasure Token"], [card.printed_name for card in (first, second)])
+        self.assertTrue(first.tapped and second.tapped)
+        self.levels(game, talent, 2, 2)
+
+        self.cast_paid(game, untap, allocation={PoolManaUnit("U").key: 2})
+        self.resolve_top(game)
+        self.assertFalse(game.state.cards[first.object_id].tapped)
+        self.spend_source(game, first, "R", doubled=True)
+        self.cast_paid(game, early, targets=("B",), allocation={PoolManaUnit("R", treasure=True).key: 1})
+        self.assertEqual(0, self.trigger_count(game, talent))
+        self.resolve_top(game)
+        self.levels(game, talent, 3, 5)
+
+        self.assertFalse(game.state.cards[second.object_id].tapped)
+        self.spend_source(game, second, "G", doubled=True)
+        game = self.private_replay(game, hidden, pool=True)
+        self.cast_paid(game, ballista, x=3, allocation={
+            PoolManaUnit("G", treasure=True).key: 2, PoolManaUnit("C").key: 3,
+        })
+        cast = self.assert_treasure_trigger(game, talent, 6, 2)
+        self.assertEqual(5, cast.mana_spent_total)
+        self.spend_source(game, foreign_treasure, "W", doubled=False, seat="B")
+        self.cast(game, "B", remove, [talent.ref])
+        self.assertEqual(1, self.trigger_count(game, talent))
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[talent.object_id].zone)
+        before = [game.state.players[seat].life for seat in "ABCD"]
+        game = self.private_replay(game, hidden)
+        self.resolve_top(game)
+        self.assertEqual([before[0], *(life - 6 for life in before[1:])],
+                         [game.state.players[seat].life for seat in "ABCD"])
+        self.resolve_top(game)
+        self.assertEqual(3, game.state.cards[ballista.object_id].counters.get("+1/+1"))
+        self.private_replay(game, hidden)
+
+    def test_actual_gold_and_same_color_pool_are_distinct_and_copy_is_not_a_cast(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.casting import commit as casting
+        from quorune.rules.mana_pool_payment import PoolManaUnit
+
+        game = self.session(71606022)
+        talent = self.add(game.engine, "Alchemist's Talent")
+        talent.class_level = 3
+        plain = self.add(game.engine, "Lightning Bolt", zone="hand", ref="plain-paid-bolt")
+        paid = self.add(game.engine, "Lightning Bolt", zone="hand", ref="treasure-paid-bolt")
+        copy_spell = self.add(game.engine, "Twincast", zone="hand")
+        hidden = self.add(game.engine, "Humble", seat="D", zone="hand", ref="hidden-pool-payment")
+        mountain = self.add(game.engine, "Mountain")
+        treasure, gold = self.treasure(game), self.treasure(game, gold=True)
+        self.prepare(game, mana={"U": 2})
+        self.checkpoint(game)
+        self.spend_source(game, treasure, "R", doubled=False)
+        self.spend_source(game, gold, "R", doubled=False)
+
+        ordinary, tagged = PoolManaUnit("R").key, PoolManaUnit("R", treasure=True).key
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        tap, = (action["id"] for action in actions if action.get("source") == mountain.ref
+                and action.get("mana_ability") is True)
+        tapped = game.act("pilot:A", {"action_id": tap})
+        self.assertTrue(tapped.ok, tapped.summary)
+        self.assertTrue(game.state.cards[mountain.object_id].tapped)
+        undo = {"action_id": f"undo-mana:{mountain.ref}"}
+        self.reject(game, "B", undo)
+        undone = game.act("pilot:A", undo)
+        self.assertTrue(undone.ok, undone.summary)
+        self.assertFalse(game.state.cards[mountain.object_id].tapped)
+
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["mana_pool_rows"]
+        red = {row["id"]: (row["label"], row["maximum"]) for row in rows if row["color"] == "R"}
+        self.assertEqual({ordinary: ("R · Ordinary", 1), tagged: ("R · From Treasure", 1)}, red)
+        game = self.private_replay(game, hidden, pool=True)
+        choice = self.action(game, "A", plain)
+        self.reject(game, "A", {"action_id": choice["id"], "targets": ["B"], "mana_pool_payment": {tagged: 2}})
+        self.cast_paid(game, plain, targets=("B",), allocation={ordinary: 1})
+        self.assertEqual(0, self.trigger_count(game, talent))
+        self.resolve_top(game)
+        self.assertEqual(37, game.state.players["B"].life)
+        action = self.action(game, "A", paid)
+        command = {"action_id": action["id"], "pay": "manual", "targets": ["B"], "mana_pool_payment": {tagged: 1}}
+        original_collect = casting.collect_trigger_items
+        observed = []
+
+        def reject_after_commit(host, event, context, **kwargs):
+            items = original_collect(host, event, context, **kwargs)
+            if event == "spell.cast" and context.get("card") == paid.ref:
+                observed.append(context.get("treasure_mana_spent"))
+                raise GameRuleError("Injected failure after Treasure spend")
+            return items
+
+        with mock.patch.object(casting, "collect_trigger_items", side_effect=reject_after_commit):
+            self.reject(game, "A", command)
+        self.assertEqual([1], observed)
+        self.cast_paid(game, paid, targets=("B",), allocation={tagged: 1})
+        self.assert_treasure_trigger(game, talent, 1, 1)
+        self.resolve_top(game)
+        self.assertEqual([40, 36, 39, 39], [game.state.players[seat].life for seat in "ABCD"])
+        spell, = game.state.stack
+        self.cast_paid(game, copy_spell, targets=(spell.ref,), allocation={PoolManaUnit("U").key: 2})
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        selected = game.act("pilot:A", {"action_id": "choose"})
+        self.assertTrue(selected.ok, selected.summary)
+        self.assertEqual(["spell", "spell_copy"], [item.kind for item in game.state.stack])
+        self.assertEqual(0, self.trigger_count(game, talent))
+        self.resolve_top(game)
+        self.resolve_top(game)
+        self.assertEqual([40, 30, 39, 39], [game.state.players[seat].life for seat in "ABCD"])
+        self.private_replay(game, hidden)
+
+    def test_actual_auto_payment_uses_the_cast_allocation_and_not_fixture_names(self):
+        game = self.session(71606023)
+        talent = self.add(game.engine, "Alchemist's Talent")
+        talent.class_level = 3
+        ballista = self.add(game.engine, "Walking Ballista", zone="hand")
+        source = self.treasure(game)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast_paid(game, ballista, x=1)
+        self.assert_treasure_trigger(game, talent, 2, 2)
+        self.assertTrue(source.object_id not in game.state.cards or game.state.cards[source.object_id].zone != "battlefield")
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual([40, 38, 38, 38], [game.state.players[seat].life for seat in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_original_treasure_scope_and_payment_authority_fail_closed(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.treasure_paid_cast import CAPABILITY as TREASURE_PAYMENT
+        from test_controller_creature_keyword_absence import register_card
+
+        original = self.db.lookup("Alchemist's Talent", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(original, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        admitted, semantics = register_card(self.db, self.registry, original.name)
+        self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
+        program, = (p for p in semantics.programs_for_oracle(original.oracle_id) if p.event == "spell.cast")
+        deps = [dep for dep in program.capability_dependencies if dep != TREASURE_PAYMENT]
+        denied = replace(program, capability_dependencies=deps,
+            capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        bindings = lambda value: bind_semantic_program_runtime(
+            value, capability_registry=self.registry, profile="commander_review",
+        )
+        self.assertIn("capability:undeclared_runtime_dependency:" + TREASURE_PAYMENT, bindings(denied)["blockers"])
+        effect, = program.effects
+        condition = thaw_value(program.event_condition)
+        for changed in (replace(program, event="spell.cast_or_copy"), replace(program, target_schema={"count": 1}),
+                replace(program, effects=[{**effect, "amount": 2}]),
+                replace(program, event_condition={**condition, "all": [condition["all"][1]]})):
+            self.assertFalse(bindings(changed)["strict"])
+        reminder, entry, two, grant, three, paid = original.oracle_text.splitlines()
+        for modified in (
+            "\n".join((reminder, entry, two, paid, three, grant)),
+            original.oracle_text.replace("from a Treasure", "from an artifact"),
+            original.oracle_text.replace("spell's mana value", "spell's power"),
+        ):
+            self.assertNotEqual("exact", compile_oracle_card(replace(original, oracle_text=modified), **options).status)
+
+    def test_legacy_pool_and_v3_formats_preserve_ordinary_spending(self):
+        from quorune.mana_provenance import ManaProvenanceLot, add_mana, mana_provenance_lots, spend_mana
+        from quorune.model import GameState
+        from quorune.record_state_provenance import format_state_versions
+        from quorune.rules.mana_pool_payment import PoolManaUnit, decode_pool_payment
+
+        game = self.session(71606024)
+        raw = game.state.to_dict()
+        self.assertEqual(1, format_state_versions(game.state)["treasure_mana_origin_version"])
+        del raw["treasure_mana_origin_version"]
+        legacy = GameState.from_dict(raw)
+        self.assertNotIn("treasure_mana_origin_version", legacy.to_dict())
+        self.assertNotIn("treasure_mana_origin_version", format_state_versions(legacy))
+        current = game.state.players["A"]
+        add_mana(current, {"R": 1})
+        add_mana(current, {"R": 2}, treasure=True, snow=True, retention="end_of_turn")
+        lot, = mana_provenance_lots(current)
+        self.assertEqual(lot, ManaProvenanceLot.from_dict(lot.to_dict()))
+        for invalid in (1, False, "true"):
+            with self.assertRaises(ValueError):
+                ManaProvenanceLot.from_dict({**lot.to_dict(), "treasure": invalid})
+        ordinary = PoolManaUnit("R")
+        allocation = decode_pool_payment({ordinary.key: 1}, current)
+        spent = spend_mana(current, {"R": 1}, snow_payment=None, restriction_allows=lambda *_: True,
+                           spend_context=None, pool_allocation=allocation)
+        self.assertEqual(((ordinary, 1),), spent.units)
+        self.assertEqual((lot,), mana_provenance_lots(current))
+        old_game = self.session(71606025)
+        source = self.treasure(old_game)
+        old_game.state.treasure_mana_origin_version = None
+        self.prepare(old_game)
+        self.checkpoint(old_game)
+        self.spend_source(old_game, source, "R", doubled=False)
+        self.assertEqual(1, old_game.state.players["A"].mana_pool["R"])
+        self.assertEqual((), mana_provenance_lots(old_game.state.players["A"]))
+        self.replay(old_game, load=True)
+
+    def test_withdrawing_treasure_provenance_breaks_the_actual_payment_witness(self):
+        with mock.patch("quorune.rules.casting.commit.treasure_mana_spent", return_value=None):
+            with self.assertRaises((AssertionError, ValueError)):
+                self.test_actual_auto_payment_uses_the_cast_allocation_and_not_fixture_names()
+
 
 if __name__ == "__main__":
     unittest.main()

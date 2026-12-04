@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..fixed_top_exile import CHOSEN_IMPULSE_CAPABILITY
-from ..discard_effect_origin import DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_EVENT
+from ..discard_effect_origin import DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_COUNTER_AMOUNT, DISCARD_BATCH_EVENT
 from ..impulse_access_model import ImpulseAccessDuration
 from ..replacement.immutable import thaw_value
 
@@ -17,6 +17,7 @@ DISCARD_EXILE_MECHANIC = "discarded-card-graveyard-exile"
 DISCARD_EXILE_VERSION = "discarded_card_exile_version"
 DISCARD_PLAY_VERSION = "discarded_card_play_version"
 DISCARD_PLAY_CAPABILITY = "zone.impulse_access.own_discard_occurrence"
+DISCARD_BATCH_COUNTER_CAPABILITY = "counter.producer.controller_discard_batch"
 MADNESS_ARRIVAL = "discarded_card_madness_arrival"
 DISCARD_EXILE_DEPENDENCIES = (
     DISCARD_EXILE_CAPABILITY,
@@ -36,6 +37,27 @@ DISCARD_PLAY_DEPENDENCIES = (
 
 def controller_discard_condition():
     return {"field": "previous_controller", "op": "eq", "value": "$source.controller"}
+
+
+def discard_batch_counter_effect():
+    return {"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1",
+            "amount": DISCARD_BATCH_COUNTER_AMOUNT, "source": "$source"}
+
+
+def discard_batch_counter_capabilities(effects, target_schema, mechanics):
+    if (target_schema is None and "cr-122-counters" in mechanics
+            and tuple(map(thaw_value, effects)) == (discard_batch_counter_effect(),)):
+        return (DISCARD_BATCH_CAPABILITY, "counter.producer.fixed_effect", DISCARD_BATCH_COUNTER_CAPABILITY)
+    return ()
+
+
+def read_controller_discard_count(item):
+    count = item.context.get("discard_count")
+    if (item.context.get("event") != DISCARD_BATCH_EVENT
+            or item.context.get("previous_controller") != item.controller
+            or type(count) is not int or count < 1):
+        raise ValueError("Discard-group counters require the original controller's committed count")
+    return count
 
 
 def discarded_card_exile_effect():
@@ -92,14 +114,21 @@ def discarded_card_exile_runtime_dependencies(program):
     from ..card_programs.admission import program_has_declared_complete_source_admission
 
     if program.event == DISCARD_BATCH_EVENT:
-        expected = {'op': 'fixed_impulse_access', 'player': '$controller', 'count': 1,
-                    'duration': ImpulseAccessDuration.NEXT_END_STEP.value}
         if (program.active_zone != 'battlefield' or program.handlers or program.cost_schema is not None
                 or program.target_schema is not None or thaw_value(program.event_condition) != controller_discard_condition()
-                or len(program.effects) != 1 or thaw_value(program.effects[0]) != expected
-                or type(program.effects[0]['count']) is not int):
-            raise ValueError('Grouped discards require the controller and fixed next-end-step impulse result')
+                or len(program.effects) != 1):
+            raise ValueError("Grouped discards require one untargeted result bound to the controller")
+        caps = discard_batch_counter_capabilities(program.effects, program.target_schema, program.coverage)
+        if caps:
+            return caps
+        expected = {'op': 'fixed_impulse_access', 'player': '$controller', 'count': 1,
+                    'duration': ImpulseAccessDuration.NEXT_END_STEP.value}
+        effect = program.effects[0]
+        if thaw_value(effect) != expected or type(effect['count']) is not int:
+            raise ValueError("The grouped discard requires a closed result")
         return (DISCARD_BATCH_CAPABILITY,)
+    if any(effect.get("amount") == DISCARD_BATCH_COUNTER_AMOUNT for effect in program.effects):
+        raise ValueError("Discard-group counters require the original discard event")
     if not any(uses_discarded_card_exile(effect) for effect in program.effects):
         return ()
     if (

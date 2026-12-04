@@ -252,7 +252,16 @@ def _additional_cost_result_node(
         capability_profile=capability_profile,
         cost_schema=cost.cost_schema,
     )
-    gate = paid_revealed_creature_gate(**dependency_context) or dependency_gate(
+    from ..rules.paid_creature_library_search import paid_creature_search_node_capabilities
+    from .dependency_gate import explicit_capabilities_gate
+
+    search_capabilities = paid_creature_search_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost.cost_schema,
+    )
+    search_gate = explicit_capabilities_gate(
+        search_capabilities, capability_registry=capability_registry, capability_profile=capability_profile,
+    ) if search_capabilities else None
+    gate = search_gate or paid_revealed_creature_gate(**dependency_context) or dependency_gate(
         **dependency_context, trusted_mechanics=trusted_mechanics,
     )
     residual_ids = (

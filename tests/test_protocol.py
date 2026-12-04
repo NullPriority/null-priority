@@ -29,6 +29,23 @@ class ProtocolPatchTests(unittest.TestCase):
         self.assertEqual(new, apply_json_patch(old, operations))
         self.assertTrue(any("~1" in op["path"] and "~0" in op["path"] for op in operations))
 
+    def test_sparse_updates_patch_existing_cards_without_replacing_the_zone(self):
+        old = {"bf": [{"id": str(index), "tap": False, "ctr": {}} for index in range(40)]}
+        new = {"bf": [dict(card) for card in old["bf"]]}
+        new["bf"][1]["tap"] = True
+        new["bf"][38]["ctr"] = {"loyalty": 2}
+
+        operations = json_patch(old, new)
+        self.assertEqual([
+            {"op": "replace", "path": "/bf/1/tap", "value": True},
+            {"op": "add", "path": "/bf/38/ctr/loyalty", "value": 2},
+        ], operations)
+        self.assertEqual(new, apply_json_patch(old, operations))
+
+        new["bf"][2], new["bf"][3] = new["bf"][3], new["bf"][2]
+        self.assertEqual(new, apply_json_patch(old, json_patch(old, new)))
+
+
     def test_view_hash_is_canonical_across_key_order(self):
         self.assertEqual(view_hash({"b": 2, "a": 1}), view_hash({"a": 1, "b": 2}))
 

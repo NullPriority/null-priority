@@ -45,7 +45,22 @@ def whole_hand_discard_node_capabilities(*,effects,target_schema,mechanic_ids,**
 
 def is_closed_whole_hand_discard_program(program):
     from .discard_result_shapes import is_closed_discard_result_program
+    from .optional_whole_hand_redraw import (
+        CAPABILITY as OPTIONAL_REDRAW_CAPABILITY, MECHANIC as OPTIONAL_WHOLE_HAND_REDRAW,
+        optional_whole_hand_redraw_node_capabilities,
+    )
+
     if is_closed_discard_result_program(program):return True
+    if OPTIONAL_WHOLE_HAND_REDRAW in program.coverage:
+        required = optional_whole_hand_redraw_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if required and (program.event, program.active_zone) == ("resolve", "stack"):
+            closure = program.capability_closure or {}
+            return (not program.handlers and program.event_condition is None
+                    and OPTIONAL_REDRAW_CAPABILITY in program.capability_dependencies
+                    and closure.get("trusted") is True
+                    and set(required).issubset(closure.get("reachable", ())))
     deps=whole_hand_discard_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
     if not deps and program.provenance.get('template_id')=='whole-hand-discard-public-draw-sequence-v1':
         from ..query_effect_amount_model import PublicQueryAmountSpec,PUBLIC_QUERY_AMOUNT_KIND

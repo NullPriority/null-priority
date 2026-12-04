@@ -164,8 +164,7 @@ class AttachedGoadFragmentHandler:
 @lru_cache(maxsize=1)
 def default_goad_prohibition_registry() -> GoadProhibitionRegistry:
     registry = GoadProhibitionRegistry((GoadProhibitionHandler(),))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 class CombatMetadataHost(Protocol):

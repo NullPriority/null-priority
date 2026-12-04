@@ -27,15 +27,18 @@ request authentication and CSRF dependencies. Transport dependencies do not ente
 
 ## Optional Discord sign-in
 
-Null Priority uses Discord sign-in when the server has
-`QUORUNE_DISCORD_CLIENT_ID`, `QUORUNE_DISCORD_CLIENT_SECRET`, and
-`QUORUNE_DISCORD_CALLBACK`. Register
+Set `QUORUNE_DISCORD_CLIENT_ID` and `QUORUNE_DISCORD_CALLBACK` to enable
+Discord sign-in. Register
 `https://nullpriority.com/api/v1/auth/discord/callback` in the Discord developer
-application and use that exact URL for the public callback setting. Keep the
-client secret in the server's runtime environment. Loopback development also
-accepts a registered HTTP callback. Sign-in
-requests only the identify scope through the authorization-code grant, with an
-S256 challenge and a browser-bound, single-use state value. The provider access
+application and use that exact URL for the public callback. Loopback development
+accepts a registered HTTP callback.
+
+Set `QUORUNE_DISCORD_TOKEN_AUTH=pkce` for a Discord application that permits
+public-client PKCE. The server exchanges the authorization code with its PKCE
+verifier. For confidential clients, use the default `basic` mode and set
+`QUORUNE_DISCORD_CLIENT_SECRET` in the server's private runtime environment.
+Both modes request only the identify scope through the authorization-code grant,
+with an S256 challenge and a browser-bound, single-use state value. The provider access
 token is used once to read the current user. Null Priority stores the account link and
 its own session credentials. Existing guests may link their current identity,
 which preserves their saved settings, decks, and seats when they sign in again.
@@ -54,17 +57,41 @@ sign out separately.
 - [Discord OAuth2 documentation](https://docs.discord.com/developers/topics/oauth2)
 - [Discord current-user endpoint](https://docs.discord.com/developers/resources/user#get-current-user)
 
-A new table is invite-only unless its host explicitly allows public
-spectators. Public browsing requires a guest session and lists only opted-in
-games. Watching creates spectator membership and preserves the existing
-seat and command boundaries. Public spectator room views omit owned deck
-metadata and guest identities. Invite links carry the code in a browser
+A new table defaults to public. The Games directory requires a guest session
+and shows bounded summaries of public and invite-only tables. Direct directory
+joining and ordinary spectator admission require public visibility. Watching
+creates spectator membership and preserves the seat and command boundaries.
+Invite-only games accept host-reviewed spectator requests. Approval creates
+an unseated membership bound to the current request. Revocation removes that
+membership and wakes the game stream to close it. A host who handed their
+seat to Codex keeps the owner spectator role. Other spectator room views omit
+owned deck metadata and guest identities. Individual hand and deck grants
+deliver separate read-only displays after revalidating the exact watcher and
+occupant. Ordinary projections keep their standard public visibility. A submitted deck's list fingerprint is visible
+to the account that submitted it. The host can see the fingerprint for a
+Codex seat they configured. Invite links carry the code in a browser
 fragment so loading the link does not send the code with the initial request.
 The authenticated profile summarizes the player's recent seats and lifetime
 results. It checks a bounded batch of completed Game Record manifests outside
 the game actor and indexes outcomes by game and saved state revision. Later
 requests use the stored outcomes. Unavailable records are retried after a
 short delay. Each game contributes one result for the player's seat.
+A player's decision bookmark records an immutable command and event boundary
+in private account storage. The serialized actor checks the current view
+revision and pilot grant before capturing it. The write rechecks the
+authenticated seat. A replay chapter uses the owner's bookmark when present.
+Codex history uses the same outcome index and the stored seat configuration to
+attribute each completed result. The configured saved-deck revision, when
+present, is bound to the bot's frozen submitted list during assignment.
+If the game index contains a record, server startup prepares the listing
+runtime provenance on a background worker. Each verified list request checks
+the current authority bytes and the manifests of the visible rows.
+
+Replay playlists store an owner’s ordered annotations separately from the
+command record. Publishing creates a snapshot with a revocable link. Shared
+reads recheck each match’s public visibility, game revision, spectator release,
+and the viewer’s replay access. Eligible viewers enroll through the existing
+public watch transaction before receiving chapter details.
 
 ## Replay clip previews
 
@@ -101,14 +128,23 @@ A request with the same principal and command ID and different content returns
 an idempotency conflict. The original receipt remains available and the actor
 can process the next command.
 
+The actor measures an uninterrupted server-ready window for an authenticated
+browser player's accepted action. It enqueues a sample after the durable
+command commit. A separate worker writes account-bound timing rows to SQLite
+and drains on shutdown. Samples carry fixed action categories and skip
+automatic actions and idempotent retries. Pausing closes the window, and
+resuming or reopening starts a new one. Game Record v3 and command receipts
+carry their ordinary fields.
+
 A deck review shares one validated capability snapshot between loading semantic
 packs and checking card readiness. Each fresh review creates its own semantic
-registry. An authenticated Check of an unchanged saved revision can supply its
-review to a later submission of that revision by the same owner. Submission
-reloads the owned revision, checks structure and format legality, and reuses
-the review only when the full deck, active catalog, profile, capabilities,
-evidence, and semantic packs match. Room authorization and persistence still
-run for each submission.
+registry. Each card report shares its parsed printed activations across
+material and activation diagnostics. Later checks and submissions of the same
+saved revision can reuse
+its review for the authenticated owner. Each request checks structure and
+format legality and reuses the review only when the full deck, active
+catalog, profile, capabilities, evidence, and semantic packs match. Each
+submission also checks room authorization and persists the submitted deck.
 
 Deck checks retain a bounded set of compiled Oracle groups in memory, keyed
 by the saved deck versions. A background worker combines them for the exact
@@ -180,6 +216,12 @@ See [Game Record](../reference/game-record.md) and
 
 ## Card-data and image services
 
+Ordinary creature-token art uses a browser-only key derived from the token's
+creation characteristics. The browser observation carries it outside the
+hashed game packet and sends it only for visible, face-up battlefield tokens.
+The image route tries the matching pinned variant first, then the existing
+name fallback. Equal variants share the same image request and cache entry.
+
 The managed-data service builds a pending Scryfall SQLite snapshot beside the
 active database and activates it only at a safe startup boundary. A game pins
 its card metadata hash; lazy recovery opens the matching retained snapshot.
@@ -187,40 +229,85 @@ Unreferenced snapshots and superseded downloads are pruned.
 
 The image route resolves a projected Oracle prefix against local metadata,
 accepts only the pinned HTTPS Scryfall host, bounds the response, writes the
-cache atomically, and serves the local copy thereafter. The client cannot name
-an arbitrary upstream URL or enumerate the bulk database.
+cache atomically, and checks the raster signature before serving cached art.
+A missing or unrecognized signature triggers a refetch of the same image.
+The client cannot name an arbitrary upstream URL or enumerate the bulk
+database.
+
+## Account and match authorization
+
+The control-plane store owns role definitions and their grants. Each grant
+is system-wide or applies to one match. A match-scoped grant contributes only
+permissions marked for match scope. The configured bootstrap identity must
+be active, linked to Discord, and classified as a player. Ordinary users
+retain the actions allowed by account ownership, lobby membership, and seat
+capabilities. Administrative grants govern additional actions.
+
+Match moderation checks the caller's current credential and scope when the
+serialized actor handles the request. It can return lifecycle status without
+adding the user to the room or to a private state projection. Abandoning an
+active or paused game commits its aborted status and retains the record.
+Verified win, loss, and draw totals count completed games.
+
+Session revocation invalidates all active credentials and pending account-link
+attempts. Account deletion removes account-owned settings, social data, private
+deck data, and publication access. A minimal anonymous account row preserves
+historical references. Shared Game Records and the data required for their
+replay follow their own retention boundary.
+
+See [local configuration](../operations/local-app.md#configure-administration-and-codex)
+and [browser administration](../product/browser.md#account-and-match-administration).
 
 ## Optional Codex seats
 
 The Windows operator can enable Codex seats with the absolute
 `QUORUNE_CODEX_PILOT_EXECUTABLE` path and a protected
 `QUORUNE_CODEX_PILOT_PAIRING_CODE_FILE`. The local Codex runtime must be
-signed in to ChatGPT. The browser uses a paired session to assign an open
-seat and start its game. The account holder's Codex allowance covers the
-model calls.
+signed in to ChatGPT. The server reads its private pairing file at startup.
+A host needs the live `match.codex` permission to configure and run those
+seats. The host can explicitly hand their occupied seat
+to Codex and watch as the room owner. The host's own room activity renews the
+lobby lease, and their ownership authorizes start, stop and resume while the
+game view remains a spectator projection. The account holder's Codex
+allowance covers the model calls.
 
 The host picks an advertised model and reasoning effort, requests
-Ultrafast when offered, and sets a per-seat call limit for the match.
+Ultrafast when offered.
 Each seat uses a pasted deck list or a public Moxfield or Archidekt
 deck. The same Commander deck validation and checked rules preparation
 apply as for a human seat.
 
 The server instantiates a versioned prompt with the current seat's
 projected state, enumerated legal offers, and the host's optional
-strategy instructions. Each seat uses its own Codex thread. The model
-proposes a numbered offer and delegated choices. The actor checks the
-current revision and makes the normal durable command commit. The
+strategy instructions. Each seat uses its own Codex thread. New threads
+start in the **Null Priority Pilots** project. The project directory stays beside the
+absolute pairing-code file across releases. Legacy relative configuration
+uses a directory of the same name in the operator's home. Provider processes run in separate temporary directories. A bounded pool
+reuses a worker for the same verified game, seat, thread generation, model,
+effort and speed. An idle worker reads from its pipe and sends no prompts.
+A reused worker rechecks the managed account and disabled-tool configuration
+when its next decision arrives. Timeouts or protocol failures discard the worker. The model
+proposes a numbered offer and delegated choices. The runner checks the
+same revision, decision and live capability through the actor mailbox
+without recalculating the seat projection. The host's permission is checked
+before dispatch and before accepting a result. The actor checks the command
+again and makes the normal durable commit. The
 provider only receives the assigned seat's view and the server retains
 capabilities and other game credentials.
 
-AI calls run outside the game mailbox. A failed response or exhausted
-budget pauses the game with a visible reason. A host can resume after
-a provider interruption within the original game budget. The stored
-setup and call count survive process restart.
+AI calls run outside the game mailbox. Each seat can make model calls
+throughout the match, subject to the account's provider allowance.
+Each retry uses the latest seat projection. Unusable replies receive fixed
+feedback about selecting an offered action and providing valid choices. A
+confirmed thread error or repeated unusable reply can spend one of the
+remaining attempts in a fresh chat. The mailbox rechecks the decision when
+recording a Codex pause. A seated player or the owner can resume the saved
+decision. The resumed pilots get fresh chats with the current seat view and
+recent public activity. The seat setup and call count survive process restart.
 
 The host can change the speed of an assigned Codex seat. A request
-already sent keeps its original settings. The next call reserves its
-budget and reads its current speed together. A single match-level
+already sent keeps its original settings. The next call records usage
+and reads its current speed together. A single match-level
 watcher collects the public activity stream for the next bot decision
 while the game waits for a person.
 
@@ -238,13 +325,44 @@ combat, casting, and board activity by record revision. Profile reads
 aggregate these durable results. Lifetime XP rewards completed turns
 and capped participation, and levels use increasing XP thresholds.
 Missing historical evidence stays distinct from a recorded zero.
-Public profiles are opt-in and expose only aggregate figures.
+Profiles are discoverable by default and expose only aggregate figures. An
+explicit opt-out persists across account restarts and directory backfills.
+A system account flag excludes an account from discovery and the online
+invite picker. It is set for Codex seat identities and managed otherwise
+by the configured linked account operator. It grants no game authority.
+Friendship records keep a pending request or an accepted relationship between
+two accounts. Only participants see the relationship. Available friends sort
+first in the invite picker under the same presence and privacy checks.
 
 Open public lobbies allow an authenticated player to claim a vacant
-seat in a transaction. An online availability setting allows a seated
-participant to send a short-lived invite to a specific player. Accepting
-an invitation rechecks its recipient, the room, and any available slot.
-A watch invitation adds spectator membership for a running table.
+seat in a transaction. A signed-in visible tab checks its private invitation
+inbox and renews its availability lease. Automatic listing follows profile
+visibility. An explicit invitation opt-in lets a private profile appear by
+display name in the room picker. A seated participant can send a short-lived,
+recipient-bound invitation. Accepting rechecks the recipient, room, and seat
+using the normal admission and ban rules. A watch invitation adds spectator
+membership.
+
+The public deck directory reads active revisions with a public listing.
+Listing changes belong to the owner and follow the current saved revision.
+Public detail includes the deck's visible cards and printing choices. Copying
+checks current listing access in the same write as the new private draft.
+Following tracks the same-owner revision chain. Its public head is checked
+again in the room write before freezing a read-only submission. Signed-in
+detail views are deduplicated per lineage and attributed only to its aggregate.
+The original revision, submitted room decks, and direct share links retain
+their own authority.
+
+An unstarted lobby holds a short lease renewed by authenticated seated human
+room polls. Expiry closes the lobby without deleting membership or records.
+The Commander bracket and house rules belong to the lobby record. A host
+write checks the current lease and room phase. Room responses expose the
+settings to the host and seated players in an open lobby.
+Seat admissions and the host's removal and request decisions share the SQLite
+write boundary. The host's removal token identifies the current seat occupant
+so a stale action cannot remove a replacement. Bans and one-use admission
+permissions belong to one guest and room. Running games keep their signed seat
+and record authority.
 
 ## Complete card artwork
 
@@ -261,12 +379,25 @@ artwork revision selection.
 - A rejected command leaves authoritative state and capability use unchanged.
 - A lost response is recovered through durable idempotency.
 - An ambiguous persistence failure fails the actor closed until durable reload.
-- Reconnect starts a new cursor with a full hash-verified projection.
+- The turn clock tracks the actor's committed turn boundary after a successful
+  save. The host controls its runtime settings. Clock expiry is a display
+  status. Restart clears the runtime clock.
+- Reconnect starts a new cursor with a full hash-verified projection. For a
+  human seat, an unexpected loss of its last stream starts a fifteen-second
+  reconnect notice. The server tracks streams by authenticated seat and tab.
+  The same seat's return clears the notice. A deliberate leave removes that
+  tab from transport tracking.
 - Process restart lazily recreates the actor from the checksummed record and
   exact card-data snapshot. The server verifies the saved engine, semantic
   programs, and declared runtime trust before issuing player capabilities.
-- Administrative resume clears only `administrative_stop`; rules, fidelity,
-  corruption, abort, and completion remain fail-closed.
+- Delayed spectators receive aged public snapshots, including event summaries
+  rendered at observation time. Actor hydration runs separately from the public
+  warm-up response. The host and seated players use the current actor. A
+  verified terminal release is recorded against the exact finished revision.
+- A recorded seated player or the room owner can resume a browser-resumable
+  administrative pause. The host controls stopping. Resume rotates saved
+  Codex chat bindings before scheduling the pending decision. Rules, fidelity,
+  corruption, abort, and completion boundaries remain fail-closed.
 - Loss of authenticated game access terminates the stream instead of creating
   a reconnect loop.
 

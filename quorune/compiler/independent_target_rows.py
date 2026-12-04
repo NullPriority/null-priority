@@ -18,11 +18,19 @@ _MUTATIONS = {'modify_stats_until_end_of_turn', 'grant_keyword_until_end_of_turn
 _TARGET_WORD = re.compile(r'\btarget\b', re.I)
 
 
+_OPTIONAL_TAP_PAIR = re.compile(
+    r"(?P<first>You may tap or untap target permanent), then "
+    r"(?P<second>you may tap or untap another target permanent[.])",
+    re.I,
+)
+
+
 def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle_text,card_name,type_line,keywords,
         trusted_mechanics,capability_registry,capability_profile,effect_template,activated_or_event_node,trigger_node,allow_linked_card_type=False):
     """Prepare source rows before their shared modal block classification."""
     distinct_spans=set()
     if spell:
+        material_rows = grouped_terminal_spell_rows(material_rows, source_name=card_name, oracle_text=oracle_text)
         material_rows,distinct_spans=independent_target_source_rows(material_rows,
             source_name=card_name,compile_effect=effect_template)
     from .modal_context_nodes import fixed_nonrepeating_modal_context_blocks
@@ -38,6 +46,24 @@ def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
     return material_rows,distinct_spans,blocks
+
+
+def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
+    from .counter_templates import is_intrinsically_uncounterable_spell
+    from .multisentence_effect_components import grouped_destroy_draw_turn_clauses
+    from .spell_self_exile import terminal_self_exile_body
+
+    if len(rows) not in (2, 3) or len(rows) == 3 and not is_intrinsically_uncounterable_spell(rows[0][1]):
+        return rows
+    (_, body, first), (_, terminal, last) = rows[-2:]
+    if grouped_destroy_draw_turn_clauses(body) is None:
+        return rows
+    material = f"{body} {terminal}"
+    if terminal_self_exile_body(material, source_name=source_name) is None:
+        return rows
+    span = SourceSpan(first.start, last.end, first.line)
+    original = oracle_text[span.start:span.end]
+    return [*rows[:-2], (original, material, span)]
 
 
 def _closed_grouped_target_component(effects, schema, mechanics):
@@ -106,10 +132,29 @@ def _mixed_target_component(effects, schema, scalar):
     )
 
 
+def _optional_tap_pair_partition(line, span):
+    match = _OPTIONAL_TAP_PAIR.fullmatch(line)
+    if match is None:
+        return None
+    parts = []
+    for role in ("first", "second"):
+        start, end = match.span(role)
+        raw = match[role]
+        lowered = re.sub(r"\banother target\b", "target", raw, count=1, flags=re.I)
+        parts.append((raw, lowered, SourceSpan(span.start + start, span.start + end, span.line)))
+    second = parts[1][2]
+    return parts, {(second.start, second.end)}
+
+
 def independent_target_source_rows(rows, *, source_name, compile_effect):
     expanded = []
     distinct_spans = set()
     for line, material, span in rows:
+        if pair := _optional_tap_pair_partition(line, span):
+            parts, marked = pair
+            expanded.extend(parts)
+            distinct_spans.update(marked)
+            continue
         positions = _top_level_positions(line, '. ')
         conjunction = positions == () and material.casefold().startswith('counter target ')
         if conjunction:

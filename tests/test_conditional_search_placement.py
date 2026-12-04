@@ -436,3 +436,228 @@ class ConditionalSearchNativeTests(InheritedNativeFixture,unittest.TestCase):
                     self.cast_mode(s,source,'mode_3',[extra['artifact'].ref]);s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))
                     self.assertEqual('exile',s.state.cards[extra['artifact'].object_id].zone);self.assertFalse(s.state.cards[gift.object_id].counters)
                 self.finish(s,private)
+
+
+class ClaimJumperNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from os import environ
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        fixtures = ROOT / 'tests/fixtures'
+        path = Path(cls.temporary.name) / 'claim-jumper.sqlite3'
+        build_fixture_database([
+            fixtures / 'bound-effect-program-cards.json',
+            fixtures / 'dealt-damage-recipient-cards.json',
+            Path(environ.get('QUORUNE_CLAIM_JUMPER_TEST_FIXTURE', fixtures / 'claim-jumper-cards.json')),
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition('Optional repeated Plains search', [
+            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
+        ], ['Isamaru, Hound of Konda'])
+
+    def scene(self, seed, *, opponents=(4, 5, 3)):
+        game = self.session(seed)
+        game.state.config.semantic_policy = 'trusted_only'
+        source = self.add(game.engine, 'Claim Jumper', zone='hand')
+        for seat, count in zip('ABCD', (3, *opponents), strict=True):
+            for index in range(count):
+                self.add(game.engine, 'Mountain', seat=seat, ref=f'land-{seat}-{index}')
+        plains = self.add(game.engine, 'Plateau', zone='library', ref='private-plains-subtype-dual')
+        other = self.add(game.engine, 'Mountain', zone='library', ref='private-non-plains-library-card')
+        self.assert_closed(game, source)
+        return game, source, plains, other
+
+    def begin(self, game, source):
+        self.cast(game, 'A', source)
+        self.resolve_top(game)
+        self.assertEqual('battlefield', game.state.cards[source.object_id].zone)
+
+    def search_events(self, game):
+        return [event.code for event in game.state.events
+                if event.actor == 'A' and event.code in ('library.search', 'library.shuffle')]
+
+    def optional(self, game, *, accept):
+        self.assertEqual('semantic.choice', self.resolve(game).kind)
+        self.assertEqual(['pilot:A'], list(game.pending_principals()))
+        payload = game.packet('pilot:A', full=True)['decision']['ctx']
+        self.assertNotIn('search_cards', payload)
+        command = {'action_id': 'choose', 'choice': 'apply' if accept else 'decline'}
+        result = game.act('pilot:A', command)
+        self.assertTrue(result.ok, result.summary)
+
+    def search(self, game, *, ref=None):
+        self.assertEqual('semantic.search', game.state.pending_decision.kind)
+        self.assertEqual(['pilot:A'], list(game.pending_principals()))
+        result = game.act('pilot:A', {'action_id': 'choose', 'search_cards': [ref] if ref else []})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_actual_claim_jumper_two_private_plains_searches_and_one_terminal_shuffle(self):
+        game, source, plains, other = self.scene(70123101)
+        haste = self.add(game.engine, 'Fervor')
+        self.assert_closed(game, haste)
+        self.prepare(game, mana={'C': 2, 'W': 1})
+        self.checkpoint(game)
+        before = self.search_events(game)
+        self.begin(game, source)
+        trigger, = game.state.stack
+        self.assertEqual(('A', source.object_id, []), (trigger.controller, trigger.source_object_id, trigger.targets))
+        self.assertEqual(0, sum(game.state.players['A'].mana_pool.values()))
+        self.optional(game, accept=True)
+        ctx = game.packet('pilot:A', full=True)['decision']['ctx']
+        self.assertIn(plains.ref, {row['id'] for row in ctx['search_cards']})
+        self.assertNotIn(other.ref, {row['id'] for row in ctx['search_cards']})
+        for seat in 'BCD':
+            packet = json.dumps(game.packet('pilot:' + seat, full=True))
+            self.assertNotIn(plains.ref, packet)
+            self.assertNotIn(other.ref, packet)
+        state = authoritative_state_hash(game.state)
+        for seat, card in (('C', plains), ('A', other)):
+            self.assertFalse(game.act('pilot:' + seat, {'action_id': 'choose', 'search_cards': [card.ref]}).ok)
+            self.assertEqual(state, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.search(game, ref=plains.ref)
+        land = game.state.cards[plains.object_id]
+        self.assertEqual(('battlefield', 'A', True), (land.zone, land.controller, land.tapped))
+        self.assertEqual([*before, 'library.search'], self.search_events(game))
+        self.optional(game, accept=True)
+        rows = game.packet('pilot:A', full=True)['decision']['ctx']['search_cards']
+        second = next(row['id'] for row in rows)
+        game = self.replay(game, load=True)
+        self.search(game, ref=second)
+        lands = [game.state.cards[oid] for oid in game.state.players['A'].zones['battlefield']
+                 if 'land' in game.engine._type_parts(game.engine._effective_card_data(game.state.cards[oid])['type_line'])[0]]
+        self.assertEqual(5, len(lands))
+        self.assertTrue(next(card for card in lands if card.ref == second).tapped)
+        self.assertEqual([*before, 'library.search', 'library.search', 'library.shuffle'], self.search_events(game))
+        self.attack(game, [(source, 'B')])
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.replay(game, load=True)
+
+    def test_actual_claim_jumper_first_plains_reaches_tie_and_stops_repeat(self):
+        game, source, plains, _other = self.scene(70123102, opponents=(4, 4, 3))
+        self.prepare(game, mana={'C': 2, 'W': 1})
+        self.checkpoint(game)
+        before = self.search_events(game)
+        self.begin(game, source)
+        self.optional(game, accept=True)
+        self.search(game, ref=plains.ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([*before, 'library.search', 'library.shuffle'], self.search_events(game))
+        self.assertTrue(game.state.cards[plains.object_id].tapped)
+        self.replay(game, load=True)
+
+    def test_actual_claim_jumper_decline_and_completed_failure_to_find_are_distinct(self):
+        for mode in ('decline_then_miss', 'miss_then_decline', 'decline_both'):
+            with self.subTest(mode=mode):
+                game, source, _, _ = self.scene(70123120 + len(mode))
+                bounce = self.add(game.engine, 'Unsummon', seat='D', zone='hand')
+                self.prepare(game, mana={'C': 2, 'W': 1})
+                game.state.players['D'].mana_pool['U'] = 1
+                self.checkpoint(game)
+                before = self.search_events(game)
+                self.begin(game, source)
+                if mode == 'decline_then_miss':
+                    self.cast(game, 'D', bounce, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual('hand', game.state.cards[source.object_id].zone)
+                first_search = mode == 'miss_then_decline'
+                self.optional(game, accept=first_search)
+                if first_search:
+                    self.search(game)
+                self.assertEqual([*before, *(['library.search'] if first_search else [])], self.search_events(game))
+                second_search = mode == 'decline_then_miss'
+                self.optional(game, accept=second_search)
+                if second_search:
+                    self.search(game)
+                self.assertIsNone(self.resolve(game))
+                suffix = ['library.search', 'library.shuffle'] if first_search or second_search else []
+                self.assertEqual([*before, *suffix], self.search_events(game))
+                self.replay(game, load=True)
+
+    def test_actual_claim_jumper_checks_entry_and_resolution_land_comparison(self):
+        for mode in ('never_behind', 'ties_on_resolution'):
+            with self.subTest(mode=mode):
+                game, source, _, _ = self.scene(70123137 + len(mode),
+                    opponents=(4, 3, 3) if mode == 'ties_on_resolution' else (3, 3, 3))
+                bounce = self.add(game.engine, 'Boomerang', seat='C', zone='hand')
+                target = next(card for card in game.state.cards.values() if card.ref == 'land-B-0')
+                self.prepare(game, mana={'C': 2, 'W': 1})
+                game.state.players['C'].mana_pool['U'] = 2
+                self.checkpoint(game)
+                before = self.search_events(game)
+                self.begin(game, source)
+                if mode == 'ties_on_resolution':
+                    trigger, = game.state.stack
+                    self.assertEqual(source.object_id, trigger.source_object_id)
+                    self.cast(game, 'C', bounce, [target.ref])
+                    self.resolve_top(game)
+                    self.assertEqual('hand', game.state.cards[target.object_id].zone)
+                    self.resolve_top(game)
+                self.assertFalse(game.state.stack)
+                self.assertEqual(before, self.search_events(game))
+                self.replay(game, load=True)
+
+    def test_actual_claim_jumper_honors_search_prohibition_and_replacement_window(self):
+        for mode in ('prohibited', 'top'):
+            with self.subTest(mode=mode):
+                game, source, _, _ = self.scene(70123158 + len(mode))
+                lock = self.add(game.engine, 'Mindlock Orb' if mode == 'prohibited' else 'Aven Mindcensor', seat='B')
+                self.assert_closed(game, lock)
+                self.prepare(game, mana={'C': 2, 'W': 1})
+                self.checkpoint(game)
+                before = self.search_events(game)
+                self.begin(game, source)
+                if mode == 'prohibited':
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(before, self.search_events(game))
+                else:
+                    self.optional(game, accept=True)
+                    view = game.packet('pilot:A', full=True)['decision']['ctx']
+                    window = {row['id'] for row in view['search_window']}
+                    self.assertEqual(4, len(window))
+                    self.assertTrue({row['id'] for row in view['search_cards']} <= window)
+                    outside = next(game.state.cards[oid].ref for oid in game.state.players['A'].zones['library']
+                                   if game.state.cards[oid].ref not in window)
+                    state = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act('pilot:A', {'action_id': 'choose', 'search_cards': [outside]}).ok)
+                    self.assertEqual(state, authoritative_state_hash(game.state))
+                    self.search(game)
+                    self.optional(game, accept=False)
+                    self.assertEqual([*before, 'library.search', 'library.shuffle'], self.search_events(game))
+                self.replay(game, load=True)
+
+    def test_repeated_plains_search_rejects_reordered_slots_and_unknown_variants(self):
+        from quorune.library_search_model import REPEAT_PLAINS_SEARCH_CAPABILITY, repeat_plains_search_leaf, validate_repeat_plains_search_leaf
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.library_search_rules import repeat_plains_search_program_dependencies
+
+        card = self.db.lookup('Claim Jumper')
+        result = compile_oracle_card(card, capability_registry=self.registry)
+        self.assertEqual('exact', result.status, result.material_residuals)
+        node, = (node for node in result.faces[0].nodes if REPEAT_PLAINS_SEARCH_CAPABILITY in node.capability_dependencies)
+        fields = dict(event=node.event, active_zone=node.active_zone, event_condition=node.event_condition,
+                      target_schema=None, cost_schema=None, handlers=(), effects=node.effects,
+                      capability_dependencies=node.capability_dependencies)
+        self.assertIn(REPEAT_PLAINS_SEARCH_CAPABILITY, repeat_plains_search_program_dependencies(SimpleNamespace(**fields)))
+        for mutation in ({'effects': tuple(reversed(node.effects))}, {'event_condition': None},
+                         {'event': 'permanent.leave.self'}):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                repeat_plains_search_program_dependencies(SimpleNamespace(**{**fields, **mutation}))
+        for false_leaf in ({'repeated_plains_search_slot': True}, {'shuffle_after': True}, {'count': {'minimum': 0, 'maximum': 1}}):
+            with self.subTest(false_leaf=false_leaf), self.assertRaises(ValueError):
+                validate_repeat_plains_search_leaf({**repeat_plains_search_leaf(1), **false_leaf})
+        for text in (card.oracle_text.replace('once.', 'twice.'), card.oracle_text.replace('Plains card', 'basic Plains card')):
+            altered = compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry)
+            self.assertFalse(any(REPEAT_PLAINS_SEARCH_CAPABILITY in node.capability_dependencies
+                                 for face in altered.faces for node in face.nodes))
+        with patch('quorune.compiler.conditional_search_templates.repeat_plains_search_entry_node', return_value=None):
+            self.assertNotEqual('exact', compile_oracle_card(card, capability_registry=self.registry).status)

@@ -21,7 +21,21 @@ def _bind_opponent_draw_result(host, item, raw_effect):
     return begin_opponent_draw(item) if raw_effect == opening else opponent_draw_reward(item)
 
 
-def _prepare_source_bound_set(host, item, raw_effect):
+def _prepare_source_bound_effect(host, item, raw_effect):
+    from ..rules.attack_batches import OTHER_ATTACK_DRAW_FIELD, bind_other_attack_draw
+    from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_FIELD, bind_declared_defender_token
+
+    if DECLARED_DEFENDER_TOKEN_FIELD in raw_effect:
+        try:
+            return True, bind_declared_defender_token(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    if OTHER_ATTACK_DRAW_FIELD in raw_effect:
+        try:
+            return True, bind_other_attack_draw(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
     from ..rules.qualified_destruction import (
         bind_combat_damaged_controller_destruction, is_combat_damaged_controller_destruction_set,
     )
@@ -40,10 +54,13 @@ def _prepare_source_bound_set(host, item, raw_effect):
 def _prepare_cast_and_discard_instruction(host, item, raw_effect):
     from ..rules.cast_hand_refill import FIELD as CAST_HAND_REFILL, bind_refill
     from ..rules.matching_discard_counter import FIELD as MATCHING_DISCARD_COUNTER, bind_counter
+    from ..rules.controller_end_step_hand_refill import FIELD as END_STEP_REFILL, bind_refill as bind_end_step_refill
 
     try:
         if CAST_HAND_REFILL in raw_effect:
             return True, bind_refill(host, item, raw_effect)
+        if END_STEP_REFILL in raw_effect:
+            return True, bind_end_step_refill(host, item, raw_effect)
         if MATCHING_DISCARD_COUNTER in raw_effect:
             return True, bind_counter(host, item, raw_effect)
     except (ValueError, TypeError) as exc:
@@ -51,8 +68,68 @@ def _prepare_cast_and_discard_instruction(host, item, raw_effect):
     return None
 
 
+def _prepare_rolled_resolution(host, item, raw_effect, instruction_pointer):
+    from ..rules.equipped_attack_die import DRAW_FIELD, ROLL_FIELD as EQUIPPED_ROLL_FIELD, bind_equipped_attack_die
+
+    if EQUIPPED_ROLL_FIELD in raw_effect or DRAW_FIELD in raw_effect:
+        try:
+            return True, bind_equipped_attack_die(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.die_roll_draw import ROLL_FIELD, bind_die_draw
+    from ..rules.targeted_attack_die_copy import (
+        ROLL_OPERATION, bind_targeted_attack_die_copy, is_repeat_offer, is_rolled_attacking_copy,
+        validate_attacking_copy,
+    )
+
+    if raw_effect.get("op") == ROLL_OPERATION:
+        try:
+            return True, bind_targeted_attack_die_copy(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    if is_rolled_attacking_copy(raw_effect):
+        try:
+            validate_attacking_copy(raw_effect, item.controller)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return True, dict(raw_effect)
+    if is_repeat_offer(raw_effect):
+        # The repeat already carries its bound, opaque copiable values.
+        return True, dict(raw_effect)
+
+    if ROLL_FIELD in raw_effect:
+        try:
+            return True, bind_die_draw(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.die_roll_token_count import bind_die_token_count, uses_die_token_count
+
+    if uses_die_token_count(raw_effect.get("quantity")):
+        try:
+            return True, bind_die_token_count(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.rolled_graveyard_reanimation import bind_die_graveyard_reanimation, uses_die_graveyard_reanimation
+
+    if uses_die_graveyard_reanimation(raw_effect):
+        try:
+            return True, bind_die_graveyard_reanimation(host, item, raw_effect,
+                                                       instruction_pointer=instruction_pointer)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    return False, None
+
+
 def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer):
     """Resolve typed source-bound instructions before generic resolution binding."""
+    from ..linked_exile_activation_model import LINKED_SELF_ACTIVATION_FIELD
+    from ..rules.linked_exile_activations import bind_self_linked_activation_exile
+
+    if LINKED_SELF_ACTIVATION_FIELD in raw_effect:
+        try:
+            return True, bind_self_linked_activation_exile(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     cast_or_discard = _prepare_cast_and_discard_instruction(host, item, raw_effect)
     if cast_or_discard is not None:
         return cast_or_discard
@@ -135,6 +212,13 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
 
+    from ..rules.other_attacker_token_modes import bind_other_attacker_token_result, uses_other_attacker_token_result
+
+    if uses_other_attacker_token_result(raw_effect):
+        try:
+            return True, bind_other_attacker_token_result(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD, bind_controlled_combat_token
 
     if COMBAT_TOKEN_FIELD in raw_effect:
@@ -161,46 +245,9 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, prepare_faction_derived_effect(host, item, raw_effect)
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
-    from ..rules.equipped_attack_die import DRAW_FIELD, ROLL_FIELD as EQUIPPED_ROLL_FIELD, bind_equipped_attack_die
-
-    if EQUIPPED_ROLL_FIELD in raw_effect or DRAW_FIELD in raw_effect:
-        try:
-            return True, bind_equipped_attack_die(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        except ValueError as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    from ..rules.die_roll_draw import ROLL_FIELD, bind_die_draw
-    from ..rules.targeted_attack_die_copy import (
-        ROLL_OPERATION, bind_targeted_attack_die_copy, is_repeat_offer, is_rolled_attacking_copy,
-        validate_attacking_copy,
-    )
-
-    if raw_effect.get("op") == ROLL_OPERATION:
-        try:
-            return True, bind_targeted_attack_die_copy(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        except (TypeError, ValueError, KeyError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    if is_rolled_attacking_copy(raw_effect):
-        try:
-            validate_attacking_copy(raw_effect, item.controller)
-        except (TypeError, ValueError, KeyError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
-        return True, dict(raw_effect)
-    if is_repeat_offer(raw_effect):
-        # The repeat already carries its bound, opaque copiable values.
-        return True, dict(raw_effect)
-
-    if ROLL_FIELD in raw_effect:
-        try:
-            return True, bind_die_draw(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        except ValueError as exc:
-            raise SemanticNodeError(str(exc)) from exc
-    from ..rules.die_roll_token_count import bind_die_token_count, uses_die_token_count
-
-    if uses_die_token_count(raw_effect.get("quantity")):
-        try:
-            return True, bind_die_token_count(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        except (TypeError, ValueError) as exc:
-            raise SemanticNodeError(str(exc)) from exc
+    prepared, result = _prepare_rolled_resolution(host, item, raw_effect, instruction_pointer)
+    if prepared:
+        return prepared, result
     from ..rules.black_devotion_library_search import BOUND_FIELD, bind_black_devotion_search
 
     if BOUND_FIELD in raw_effect:
@@ -227,4 +274,4 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, bind_power_adjusted_retarget_roll(host, item, raw_effect, instruction_pointer=instruction_pointer)
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
-    return _prepare_source_bound_set(host, item, raw_effect)
+    return _prepare_source_bound_effect(host, item, raw_effect)

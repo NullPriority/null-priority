@@ -106,7 +106,7 @@ function Surface({ mode }: { mode: Mode }) {
       { id: "C03", n: "Island", cid: "island" },
       { id: "C04", n: "Forest", cid: "forest" },
       { id: "C05", n: "Creature with counters", cid: "growth", t: "Creature", p: 5, q: 6,
-        ctr: { "+1/+1": 3, shield: 1 }, dmg: 2 },
+        ctr: { "+1/+1": 3, shield: 1 }, dmg: 2, k: ["Shroud", "Flying"] },
     ] };
     const definitions = Object.fromEntries([["forest", "G"], ["snow", "G"], ["island", "U"]]
       .map(([cid, mana]) => [cid, { cid, t: "Land", produced_mana: [mana] }]));

@@ -30,6 +30,7 @@ from ..rules.opponent_spell_or_permanent_return import (
     entry_effect, entry_target_schema, target_schema as opponent_return_target_schema,
     SPELL_SUBJECT, spell_return_effect, spell_return_target_schema,
     OPPOSING_SPELL_SUBJECT, spell_effect, spell_target_schema,
+    MIXED_ORDINAL_SUBJECT, mixed_ordinal_effect, mixed_ordinal_target_schema,
 )
 from .direct_target import direct_permanent_target_spec
 from .return_to_hand_templates import _own_graveyard_characteristic_target
@@ -37,6 +38,7 @@ from ..rules.graveyard_card_targets import (
     GraveyardCardTargetKind, OwnGraveyardCardTargetSpec,
     PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec,
 )
+from .effect_template_result import EffectTemplate
 
 
 class FixedOwnerZoneMoveReference(str, Enum):
@@ -47,7 +49,7 @@ class FixedOwnerZoneMoveReference(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class FixedOwnerZoneMoveTemplate:
+class FixedOwnerZoneMoveTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One closed single-object or selected owner-destination zone move."""
 
     reference: FixedOwnerZoneMoveReference
@@ -147,6 +149,8 @@ class FixedOwnerZoneMoveTemplate:
 
     @property
     def effects(self) -> tuple[Mapping[str, Any], ...]:
+        if self.subject_id == MIXED_ORDINAL_SUBJECT:
+            return (mixed_ordinal_effect(),)
         if self.subject_id == ENTRY_SUBJECT:
             return (entry_effect(),)
         if self.subject_id == OPPOSING_SPELL_SUBJECT:
@@ -201,14 +205,6 @@ class FixedOwnerZoneMoveTemplate:
                 if self.reference is FixedOwnerZoneMoveReference.TARGET
                 else ()
             ),
-        )
-
-    def compiled(self):
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 
@@ -567,6 +563,22 @@ def _targeted_owner_hand_move(
     )
 
 
+_MIXED_ORDINAL_MOVE = re.compile(
+    r"(?:Put|Place) target spell or nonland permanent "
+    r"(?:into its owner['’]s library second from the top|second from the top of its owner['’]s library)\.?",
+    re.IGNORECASE,
+)
+
+
+def _mixed_ordinal_library_move(text: str, *, source_is_permanent: bool | None) -> FixedOwnerZoneMoveTemplate | None:
+    if source_is_permanent is not False or _MIXED_ORDINAL_MOVE.fullmatch(" ".join(text.split())) is None:
+        return None
+    return FixedOwnerZoneMoveTemplate(
+        reference=FixedOwnerZoneMoveReference.TARGET, destination="library",
+        subject_id=MIXED_ORDINAL_SUBJECT, target_schema=mixed_ordinal_target_schema(), library_position=2,
+    )
+
+
 def fixed_owner_zone_move_effect_template(
     text: str,
     *,
@@ -575,7 +587,8 @@ def fixed_owner_zone_move_effect_template(
     source_attachment_relation: AttachmentReferenceKind | None,
 ) -> FixedOwnerZoneMoveTemplate | None:
     return (
-        _targeted_owner_library_move(text)
+        _mixed_ordinal_library_move(text, source_is_permanent=source_is_permanent)
+        or _targeted_owner_library_move(text)
         or _targeted_public_card_owner_move(text)
         or _targeted_bounded_graveyard_library_move(text)
         or _targeted_owner_hand_move(text, source_is_permanent=source_is_permanent)

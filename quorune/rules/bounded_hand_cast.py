@@ -10,6 +10,7 @@ from ..bounded_hand_cast_model import (
     ANNOUNCED_X_HAND_CAST_VERSION, has_announced_x_hand_cast_amount, is_announced_x_hand_cast_effect,
     EQUIPPED_DAMAGE_HAND_CAST_VERSION, EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY,
     equipped_damage_hand_cast_effect, is_equipped_damage_hand_cast_effect,
+    BOUNDED_HAND_CAST_FIELD, COUNTER_ARTIFACT_HAND_CAST_VERSION, is_counter_artifact_hand_cast_effect,
 )
 from ..characteristic_evaluation import type_parts
 from ..discover_model import discover_options_fingerprint
@@ -178,6 +179,10 @@ def _permits_proposed_spell(spec, effective):
     if spec.schema_version == 2:
         types, _, _ = type_parts(effective["type_line"])
         return bool(types.intersection(spec.shared_card_types))
+    if spec.schema_version == COUNTER_ARTIFACT_HAND_CAST_VERSION:
+        types, _, _ = type_parts(effective["type_line"])
+        if "artifact" not in types:
+            return False
     if spec.schema_version == LEGENDARY_WIZARD_HAND_CAST_VERSION:
         types, _, _ = type_parts(effective["type_line"])
         if types.isdisjoint({"instant", "sorcery"}):
@@ -224,6 +229,34 @@ def _require_announced_x_hand_cast(host, item, spec):
         raise GameRuleError(error)
 
 
+def counter_artifact_hand_cast_runtime_dependencies(program):
+    marked = tuple(effect for effect in nested_effects(program.effects) if is_counter_artifact_hand_cast_effect(effect))
+    if not marked:
+        return ()
+    if ((program.event, program.active_zone) != ("activate", "battlefield")
+            or tuple(program.effects) != marked or len(marked) != 1 or program.target_schema is not None
+            or program.event_condition is not None or (program.cost_schema or {}).get("tap_source") is not True):
+        raise ValueError("Counter-bounded artifact casting requires the original tap activation")
+    return bounded_hand_cast_payload_dependencies(marked[0])
+
+
+def _require_counter_artifact_hand_cast(host, item, spec):
+    from ..scalar_effect_amounts import resolve_scalar_effect_amount
+
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    try:
+        required = counter_artifact_hand_cast_runtime_dependencies(program) if program is not None else ()
+        if (not required or not set(required) <= set(program.capability_dependencies)
+                or item.kind not in {"activated_ability", "activated_ability_copy"}
+                or not host.semantic_program_is_current_trusted(program)):
+            raise ValueError("The artifact permission lost its original resolving activation")
+        template = program.effects[0][BOUNDED_HAND_CAST_FIELD]["mana_value_limit"]["maximum"]
+        if spec.mana_value_limit.maximum != resolve_scalar_effect_amount(host, template, item):
+            raise ValueError("The artifact permission changed the original source counter amount")
+    except (ValueError, TypeError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def _option_pairs(host, actor, spec, *, item=None):
     pairs = []
     owner = actor
@@ -231,6 +264,8 @@ def _option_pairs(host, actor, spec, *, item=None):
         _require_announced_x_hand_cast(host, item, spec)
     if spec.schema_version == EQUIPPED_DAMAGE_HAND_CAST_VERSION:
         _require_equipped_damage_hand_cast(host, item, spec)
+    if spec.schema_version == COUNTER_ARTIFACT_HAND_CAST_VERSION:
+        _require_counter_artifact_hand_cast(host, item, spec)
     if spec.schema_version == DAMAGED_PLAYER_HAND_CAST_VERSION:
         owner = _require_damage_recipient_hand(host, item, spec)
         if owner not in host.active_seats:

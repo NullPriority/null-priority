@@ -25,21 +25,32 @@ def scope_clause_target(value: Any, role: int, *, restore: bool = False) -> Any:
 def scope_clause_effect(effect: Mapping[str, Any], role: int, *, restore: bool = False) -> dict[str, Any]:
     scoped = scope_clause_target(effect, role, restore=restore)
     branches = scoped.get('then_by_choice')
-    if scoped.get('op') != 'choose_option' or not isinstance(branches, Mapping) or len(branches) != 2:
+    if scoped.get('op') != 'choose_option' or not isinstance(branches, Mapping):
         return scoped
     reference = '$target.0' if restore else f'$target_group.clause_{role}.0'
-    if not all(isinstance(branch, (list, tuple)) and len(branch) == 1
-               and isinstance(branch[0], Mapping)
-               and branch[0].get('op') == 'grant_keyword_until_end_of_turn'
-               and branch[0].get('card') == reference for branch in branches.values()):
+    if not _choice_uses_one_clause_target(branches, reference):
         return scoped
-    # The option only applies its own target's keyword. Expose that target to
-    # the existing instruction filter before the player is asked to choose.
+    # Expose the choice's target to the existing instruction legality filter.
     if restore and scoped.get('target') == reference:
         del scoped['target']
     elif not restore and 'target' not in scoped:
         scoped['target'] = reference
     return scoped
+
+
+def _choice_uses_one_clause_target(branches, reference):
+    if set(branches) == {"tap", "untap", "decline"}:
+        return (
+            branches["tap"] == [{"op": "tap", "card": reference}]
+            and branches["untap"] == [{"op": "untap", "card": reference}]
+            and branches["decline"] == []
+        )
+    return len(branches) == 2 and all(
+        isinstance(branch, (list, tuple)) and len(branch) == 1
+        and isinstance(branch[0], Mapping)
+        and branch[0].get("op") == "grant_keyword_until_end_of_turn"
+        and branch[0].get("card") == reference for branch in branches.values()
+    )
 
 
 def clause_target_roles_are_exact(value: Any, role: int) -> bool:

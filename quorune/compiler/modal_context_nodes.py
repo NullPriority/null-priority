@@ -169,6 +169,11 @@ def _context_node(
     trigger_node: NodeCompiler,
 ) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
     from .temporary_quoted_ability_nodes import temporary_land_mana_mode_nodes
+    from .modal_token_branches import other_attacker_token_mode
+    from .attack_event_results import vehicle_attack_first_strike_mode
+    from ..rules.other_attacker_token_modes import (
+        MECHANIC as OTHER_ATTACKERS_MECHANIC, validate_other_attacker_modal_schema,
+    )
 
     binding = _equipped_attack_binding(rows[0][1], card_name=card_name)
     mode_rows = iter(rows[1:])
@@ -176,6 +181,10 @@ def _context_node(
 
     def compile_mode(body: str):
         line, _material, span = next(mode_rows)
+        if vehicle := vehicle_attack_first_strike_mode(rows[0][1], body):
+            return vehicle
+        if attackers := other_attacker_token_mode(rows[0][1], body):
+            return attackers
         if combat := _controlled_combat_recipient_branch(rows[0][1], body):
             return combat
         ordinary = effect_template(body, card_name=card_name)
@@ -214,6 +223,11 @@ def _context_node(
     if modal is None or not modal.context_prefix:
         return None
     template, effects, target_schema, mechanics = modal.compiled()
+    if OTHER_ATTACKERS_MECHANIC in mechanics:
+        try:
+            validate_other_attacker_modal_schema(target_schema)
+        except (TypeError, ValueError):
+            return None
 
     def modal_effect_template(
         body: str,
@@ -260,6 +274,10 @@ def _context_node(
     node = _bind_combat_recipient_modes(node, target_schema)
     node = _bind_distinct_graveyard_mode_occurrence(node, target_schema)
     node = _bind_bounded_counter_removal_modes(node, target_schema)
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    if node is not None and OTHER_ATTACKERS_MECHANIC in mechanics:
+        node = replace(node, runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))))
     if node is None or not node.lowerable or (timing and node.event != "activate"):
         return None
     if modal.minimum_modes == 0:

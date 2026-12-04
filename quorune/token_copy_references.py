@@ -55,7 +55,9 @@ def copy_source_context(host: Any, source: Any, effects: Sequence[Mapping[str, A
 
 def triggered_copy_reference_context(host, program, event, context):
     from .rules.event_spell_copy import event_spell_copy_trigger_context
-    from .rules.temporary_occurrence_copy import represents_temporary_occurrence_copy
+    from .rules.temporary_occurrence_copy import (
+        represents_temporary_occurrence_copy, temporary_occurrence_copy_event,
+    )
 
     from .rules.nonmana_activation_copy import retained_nonmana_activation_context
 
@@ -68,7 +70,8 @@ def triggered_copy_reference_context(host, program, event, context):
         return {COPY_REFERENCE_CONTEXT: {"event_object": _snapshot(host, card)}}
     enchantment_copy = _enchantment_entry_copy(program)
     artifact_copy = marks_paid_entrant_artifact_copy(program.effects)
-    if not (enchantment_copy or artifact_copy or represents_temporary_occurrence_copy(program.effects)
+    occurrence_copy = represents_temporary_occurrence_copy(program.effects)
+    if not (enchantment_copy or artifact_copy or occurrence_copy
             or represents_occurrence_controller_copy(program.effects)):
         return retained
     logical_id = context.get("card_object_identity")
@@ -77,6 +80,8 @@ def triggered_copy_reference_context(host, program, event, context):
     expected_event = "artifact.enter" if artifact_copy else (
         "permanent.enter" if enchantment_copy else "creature.enter"
     )
+    if occurrence_copy:
+        expected_event = temporary_occurrence_copy_event(program.effects[0])
     if (event != expected_event or card is None or card.ref != context.get("card")
             or card.logical_object_id != logical_id or card.zone != "battlefield"):
         raise TokenCopyRecipeError("Occurrence copy lost its original entering incarnation")
@@ -320,6 +325,13 @@ def copy_reference_snapshot(host: Any, item: Any, recipe: TokenCopyRecipeSpec, *
         if target_index is not None:
             raise TokenCopyRecipeError("The original cast spell is not a selected target")
         return _cast_spell_token_reference(host,item)
+    if recipe.origin == "event_object" and target_index is None:
+        from .rules.linked_death_token_copy import SOURCE_DEATH_COPY_CAPABILITY, source_death_copy_reference
+
+        key = getattr(item, "semantic_key", None)
+        program = host.semantics.get(key) if key is not None else None
+        if program is not None and SOURCE_DEATH_COPY_CAPABILITY in program.capability_dependencies:
+            return source_death_copy_reference(item)
     paid_ref = None
     if paid_attachment:
         identity = _paid_attachment_copy_identity(item, required=True)
@@ -463,6 +475,11 @@ def pin_copy_characteristic_departures(host: Any, cards: Sequence[Any], *, error
             from .targets import mode_effects,has_scoped_modal_targets
             schema=getattr(program,'target_schema',None)
             if has_scoped_modal_targets(schema):
+                from .rules.announced_x_modal import bind_announced_x_modal_stack_schema
+                from .rules.announced_x_ordered_modes import uses_ordered_x_modal
+
+                if uses_ordered_x_modal(schema):
+                    schema = bind_announced_x_modal_stack_schema(program, item, schema)
                 effects=mode_effects(schema,item.modes,target_groups=item.context.get('target_groups') or item.context.get('target_groups_current') or {})
             from .token_copy_recipes import executable_copy_effects
             for effect in executable_copy_effects(effects):

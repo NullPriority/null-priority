@@ -65,6 +65,7 @@ export async function startPlaytestPod(
     }));
     await Promise.all(pages.map(async (page, index) => {
       const { commander, cards } = decks[index];
+      await page.getByTestId("deck-paste-toggle").click();
       await page.getByTestId("deck-name").fill(`Playtest deck ${"ABCD"[index]}`);
       await page.getByTestId("commander-name").fill(commander);
       await page.getByTestId("deck-list").fill(`Commander:\n1 ${commander}\n\nMainboard:\n${cards}\n`);
@@ -104,7 +105,9 @@ export async function submitSingleCleanupDiscard(pages: readonly Page[]): Promis
 }
 
 export async function driveTo(pages: readonly Page[], target: Locator, testInfo: TestInfo, label: string) {
-  await driveUntil(pages, async () => await target.isVisible() && await target.isEnabled().catch(() => false), testInfo, {
+  const ready = async () =>
+    await target.isVisible() && await target.isEnabled({ timeout: 250 }).catch(() => false);
+  await driveUntil(pages, ready, testInfo, {
     label,
     overallMs: 180_000,
     noProgressMs: 30_000,

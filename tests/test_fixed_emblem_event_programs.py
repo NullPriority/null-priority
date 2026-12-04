@@ -38,8 +38,8 @@ class FixedEmblemEventModelTests(unittest.TestCase):
         from quorune.rules.scheduled_player_shapes import scheduled_player_departure_runtime_dependencies
         choice = fixed_affected_player_sacrifice_effect_template('You sacrifice a creature.')
         effect = {**choice.effects[0], 'players': ['$context.player']}
-        fields = dict(effects=(effect,), target_schema=None, event='step.begin', active_zone='command', coverage=(),
-            handlers=(), cost_schema=None, capability_dependencies=(), trigger_limit=None,
+        fields = dict(effects=(effect,), handlers=(), capability_dependencies=(), target_schema=None,
+            event='step.begin', active_zone='command', coverage=(),
             event_condition={'all': [{'field':'step','op':'eq','value':'upkeep'}, {'field':'player','op':'ne','value':'$source.controller'}]})
         required = scheduled_player_departure_runtime_dependencies(SimpleNamespace(**fields))
         self.assertIn('trigger.event.scheduled_player_result', required); self.assertIn('choice.affected_player.fixed_sacrifice', required)

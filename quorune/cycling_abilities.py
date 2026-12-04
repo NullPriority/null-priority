@@ -2,8 +2,8 @@ from __future__ import annotations
 
 """Typed Cycling and Typecycling activation descriptors.
 
-The represented grammar covers ordinary fixed mana and one exact variable
-self-discard price. Other variable, hybrid, Phyrexian, snow, and nonmana
+The represented grammar covers ordinary fixed mana and reviewed variable
+self-discard prices. Other variable, hybrid, Phyrexian, snow, and nonmana
 prices remain outside these descriptors.
 """
 
@@ -20,6 +20,7 @@ CYCLING_HANDLER_ID = "ability.activated.cycling.v1"
 VARIABLE_CYCLING_HANDLER_ID = "ability.activated.cycling.v2"
 VARIABLE_CYCLING_CAPABILITY = "activation.cycling.announced_x"
 VARIABLE_CYCLING_PRICE = "{X}{1}{U}"
+VARIABLE_CYCLING_PRICES = frozenset({VARIABLE_CYCLING_PRICE, "{X}{2}{W}"})
 TYPECYCLING_HANDLER_ID = "ability.activated.typecycling.v1"
 CYCLING_MECHANIC_ID = "cycling"
 _ABILITY_ID = re.compile(r"^ab[1-9][0-9]*(?::typecycling-instance:[1-4])?$")
@@ -28,7 +29,8 @@ _ORDINARY_CYCLING = re.compile(
     rf"^Cycling\s+(?P<cost>{_ORDINARY_COST})\.?$",
     re.IGNORECASE,
 )
-_VARIABLE_CYCLING = re.compile(rf"^Cycling\s+(?P<cost>{re.escape(VARIABLE_CYCLING_PRICE)})\.?$", re.IGNORECASE)
+_VARIABLE_CYCLING_PATTERN = "|".join(re.escape(price) for price in sorted(VARIABLE_CYCLING_PRICES))
+_VARIABLE_CYCLING = re.compile(rf"^Cycling\s+(?P<cost>{_VARIABLE_CYCLING_PATTERN})\.?$", re.IGNORECASE)
 _TYPECYCLING_LABELS: dict[str, tuple[str, dict[str, list[str]]]] = {
     "basic land": (
         "basic land",
@@ -147,7 +149,7 @@ class OrdinaryCyclingAbilitySpec:
         fixed_price = self.cost_text
         if self.announced_x_symbols is not None:
             if (type(self.announced_x_symbols) is not int or self.announced_x_symbols != 1
-                    or self.cost_text != VARIABLE_CYCLING_PRICE):
+                    or self.cost_text not in VARIABLE_CYCLING_PRICES):
                 raise CyclingAbilityError("Variable Cycling requires its exact ordinary X and fixed mana")
             fixed_price = self.cost_text.removeprefix("{X}")
         frozen = _validate_fixed_mana_fields(

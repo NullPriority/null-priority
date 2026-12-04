@@ -99,55 +99,7 @@
       "toughness": "3",
       "type_line": "Creature — Elf Warrior"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [
-        "G"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{G}",
-      "name": "Llanowar Elves",
-      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
-      "oracle_text": "{T}: Add {G}.",
-      "power": "1",
-      "produced_mana": [
-        "G"
-      ],
-      "released_at": "2024-11-15",
-      "toughness": "1",
-      "type_line": "Creature — Elf Druid"
-    }
+    {"fixture_card": "Llanowar Elves"}
   ],
   "fixture_kind": "pinned-original-affected-opponent-blight",
   "rulings": [

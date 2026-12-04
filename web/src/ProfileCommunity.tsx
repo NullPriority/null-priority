@@ -1,6 +1,9 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { api, type ProfileActivity, type ProfileCommunity, type ProfileSummary } from "./api";
+import { api, type Friendship, type ProfileActivity, type ProfileCommunity, type ProfileSummary } from "./api";
 import { ProfileActivityView } from "./ProfileActivity";
+import { SystemAccountsPanel } from "./SystemAccountsPanel";
+
+type OwnProfileCommunity = ProfileCommunity & { profile: { system_account?: boolean } };
 
 function profileLink(id: string): string {
   return "#/profiles/" + encodeURIComponent(id);
@@ -13,8 +16,23 @@ function ProfileList({ profiles }: { profiles: ProfileSummary[] }) {
   </li>)}</ul>;
 }
 
+function FriendshipControls({ friendship, disabled, change }: {
+  friendship: Friendship;
+  disabled: boolean;
+  change: (accept: boolean) => void;
+}) {
+  const label = friendship.status === "received" ? "Decline request" :
+    friendship.status === "sent" ? "Withdraw request" : "Remove friend";
+  return <>
+    {friendship.status === "sent" && <small>Request sent</small>}
+    {friendship.status === "received" && <button type="button" className="secondary-button"
+      disabled={disabled} onClick={() => change(true)}>Accept request</button>}
+    <button type="button" className="secondary-button" disabled={disabled} onClick={() => change(false)}>{label}</button>
+  </>;
+}
+
 export function PrivateProfileCommunity() {
-  const [community, setCommunity] = useState<ProfileCommunity>();
+  const [community, setCommunity] = useState<OwnProfileCommunity>();
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
@@ -43,6 +61,23 @@ export function PrivateProfileCommunity() {
     }
   }
 
+  async function updateFriend(friendship: Friendship, accept: boolean) {
+    setSaving(true);
+    setProblem("");
+    try {
+      const { friendship: next } = await (accept ? api.acceptFriend(friendship.id) : api.removeFriend(friendship.id));
+      setCommunity((current) => current && {
+        ...current,
+        friends: current.friends?.flatMap((friend) => friend.id === friendship.id
+          ? (next ? [{ ...friend, ...next }] : []) : [friend]),
+      });
+    } catch (caught) {
+      setProblem(caught instanceof Error ? caught.message : "Could not update this friendship.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return <section aria-labelledby="profile-community-title">
     <h3 id="profile-community-title">Profile visibility</h3>
     {problem && <p role="alert">{problem}</p>}
@@ -52,13 +87,25 @@ export function PrivateProfileCommunity() {
     </button>}
     {community && <>
       <label className="profile-visibility">
-        <input type="checkbox" checked={community.profile.public} disabled={saving} aria-describedby="profile-visibility-note"
+        <input type="checkbox" checked={community.profile.public}
+          disabled={saving || community.profile.system_account} aria-describedby="profile-visibility-note"
           onChange={(event) => void changeVisibility(event.target.checked)} />
         Make my profile discoverable
       </label>
-      <p id="profile-visibility-note">Other players can see your display name, recorded activity, and level when your profile is public.</p>
+      <p id="profile-visibility-note">{community.profile.system_account
+        ? "This system account is hidden from the player directory."
+        : "Profiles are discoverable by default. When public, your display name, recorded activity, and level are visible to other players."}</p>
       {saving && <p role="status">Saving profile visibility…</p>}
       {community.profile.public && community.profile.id && <a href={profileLink(community.profile.id)}>View your public profile</a>}
+      {!community.profile.system_account && <section aria-labelledby="friends-title">
+        <h3 id="friends-title">Friends</h3>
+        {community.friends?.length ? <ul className="profile-people">
+          {community.friends.map((friend) => <li key={friend.id}>
+            {friend.profile_id ? <a href={profileLink(friend.profile_id)}>{friend.display_name}</a> : <span>{friend.display_name}</span>}
+            <FriendshipControls friendship={friend} disabled={saving} change={(accept) => void updateFriend(friend, accept)} />
+          </li>)}
+        </ul> : <p>No friends or pending requests.</p>}
+      </section>}
       <h3>Following</h3>
       {community.following.length ? <ProfileList profiles={community.following} /> : <p>You don’t follow anyone yet.</p>}
     </>}
@@ -100,6 +147,7 @@ export function ProfileDirectory() {
     {!profiles && !problem && <p role="status">Finding public profiles…</p>}
     {profiles?.length === 0 && <p>No public profiles found.</p>}
     {profiles && profiles.length > 0 && <ProfileList profiles={profiles} />}
+    <SystemAccountsPanel onChange={() => setSearch((current) => ({ ...current }))} />
   </section>;
 }
 
@@ -110,6 +158,8 @@ export function PublicPlayerProfile({ id }: { id: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    setData(undefined);
+    setProblem("");
     void api.publicProfile(id, controller.signal).then(async (result) => {
       const own = result.profile.mine === undefined
         ? await api.profileCommunity(controller.signal).catch(() => undefined)
@@ -123,7 +173,7 @@ export function PublicPlayerProfile({ id }: { id: string }) {
   }, [id]);
 
   async function toggleFollow() {
-    if (!data || saving) return;
+    if (!data || data.profile.id !== id || saving) return;
     setSaving(true);
     setProblem("");
     try {
@@ -136,12 +186,33 @@ export function PublicPlayerProfile({ id }: { id: string }) {
     }
   }
 
+  async function changeFriend(accept?: boolean) {
+    if (!data || data.profile.id !== id || saving) return;
+    setSaving(true);
+    setProblem("");
+    try {
+      const current = data.profile.friendship;
+      const { friendship } = await (!current ? api.requestFriend(id)
+        : accept ? api.acceptFriend(current.id) : api.removeFriend(current.id));
+      setData((prior) => prior?.profile.id === id ? { ...prior, profile: { ...prior.profile, friendship } } : prior);
+    } catch (caught) {
+      setProblem(caught instanceof Error ? caught.message : "Could not update this friendship.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return <section className="panel player-profile" aria-labelledby="public-profile-title">
     <a className="public-profile-back" href="#/profiles">Back to discover players</a>
     <div className="public-profile-header">
       <h2 id="public-profile-title">{data?.profile.display_name ?? "Public profile"}</h2>
-      {data && !data.profile.mine && <button type="button" className="secondary-button" disabled={saving}
-        onClick={() => void toggleFollow()}>{data.profile.following ? "Unfollow" : "Follow"}</button>}
+      {data && !data.profile.mine && <>
+        <button type="button" className="secondary-button" disabled={saving}
+          onClick={() => void toggleFollow()}>{data.profile.following ? "Unfollow" : "Follow"}</button>
+        {data.profile.friendship
+          ? <FriendshipControls friendship={data.profile.friendship} disabled={saving} change={(accept) => void changeFriend(accept)} />
+          : <button type="button" className="secondary-button" disabled={saving} onClick={() => void changeFriend()}>Add friend</button>}
+      </>}
     </div>
     {problem && <p role="alert">{problem}</p>}
     {!data && !problem && <p role="status">Loading public profile…</p>}

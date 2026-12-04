@@ -34,12 +34,32 @@ test("@browser-rules a single land play is direct and its fixed activation requi
     await expect(life).toHaveAttribute("aria-label", "40 life");
     expect(await viewRevision(host)).toBe(before);
 
-    await battlefieldVista.click();
+    let commandsWhileReviewing = 0;
+    host.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/commands")) {
+        commandsWhileReviewing += 1;
+      }
+    });
+    await battlefieldVista.press("Enter");
     await expect(draft).toBeVisible();
+    const dock = host.getByTestId("adaptive-decision");
+    await expect.poll(() => draft.evaluate((form) => form.contains(document.activeElement))).toBe(true);
+    if (await dock.getAttribute("data-decision-presentation") === "inline") {
+      await draft.getByRole("button", { name: "Expand choice", exact: true }).click();
+    }
+    await expect(dock).toHaveAttribute("data-decision-presentation", "fullscreen");
+    await host.keyboard.press("Escape");
+    await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
+    await expect(draft).toContainText("Sacrifice this card");
+    await expect.poll(() => draft.evaluate((form) => form.contains(document.activeElement))).toBe(true);
+    expect(commandsWhileReviewing).toBe(0);
+    expect(await viewRevision(host)).toBe(before);
+
     await host.keyboard.press("Escape");
     await expect(draft).toHaveCount(0);
-    await expect(battlefieldVista).toBeVisible();
+    await expect(battlefieldVista).toBeFocused();
     await expect(life).toHaveAttribute("aria-label", "40 life");
+    expect(commandsWhileReviewing).toBe(0);
     expect(await viewRevision(host)).toBe(before);
 
     await battlefieldVista.click();

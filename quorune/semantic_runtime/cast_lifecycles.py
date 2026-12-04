@@ -123,10 +123,7 @@ def default_fixed_cast_lifecycle_registry() -> FixedCastLifecycleRegistry:
     from .cipher import CipherSpellDeclarationHandler
     from .paradigm import ParadigmSpellDeclarationHandler
     registry = FixedCastLifecycleRegistry((FixedCastLifecycleHandler(), CipherSpellDeclarationHandler(), ParadigmSpellDeclarationHandler()))
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 __all__ = [

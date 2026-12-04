@@ -82,6 +82,11 @@ def _chosen_creature_type_result_template(text: str):
     elif normalized == "choose a creature type. return all creatures that aren't of the chosen type to their owners' hands.":
         result = ChosenCreatureTypeResult.NONMATCHING_CREATURE_RETURN
         mechanics = ("fixed-public-zone-move",)
+    elif normalized == (
+        "choose a creature type. return all creature cards of the chosen type from your graveyard to the battlefield."
+    ):
+        result = ChosenCreatureTypeResult.OWN_GRAVEYARD_CREATURE_RETURN
+        mechanics = ()
     else:
         return None
     return f"chosen-creature-type-{result.value}-v1", (result.choice_effect(),), None, mechanics
@@ -349,6 +354,12 @@ def fixed_resolution_characteristics_effect_template(
     cast_x_available: bool = False,
 ) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     """Consume one complete fixed end-of-turn instruction, never an open tail."""
+    from ..rules.creature_stat_counter_set import MECHANIC, other_creature_stat_counter_effect
+
+    if source_is_permanent is True and " ".join(text.split()).casefold() == (
+        "other creatures you control get +2/+2 until end of turn. put an indestructible counter on each of them."
+    ):
+        return MECHANIC + "-v1", (other_creature_stat_counter_effect(),), None, (MECHANIC,)
     if source_is_permanent is True and " ".join(text.split()).casefold() == (
         "target land you control becomes an x/x elemental creature with trample and haste until end of turn, "
         "where x is the number of enchantments you control. it's still a land."

@@ -455,6 +455,36 @@ def _owner_patterns(
     return tuple([*grouped, *spec.input_paths])
 
 
+def _resolve_owner_inputs(
+    spec: GeneratorSpec,
+    *,
+    specs: Sequence[GeneratorSpec],
+    input_groups: GeneratedArtifactInputGroups,
+    paths: Sequence[str],
+    read_text: Callable[[str], str],
+    import_cache: dict[str, tuple[str, ...]] | None = None,
+    content_import_cache: dict[tuple[str, str], tuple[str, ...]] | None = None,
+) -> tuple[str, ...]:
+    available = set(paths)
+    generated = set(all_outputs(specs))
+    direct = _match_patterns(paths, _owner_patterns(spec, input_groups))
+    direct -= generated | {MANIFEST_GIT_PATH}
+    implementation = _match_patterns(paths, spec.implementation_inputs)
+    implementation = _python_import_closure(
+        implementation,
+        available=available,
+        read_text=read_text,
+        import_cache=import_cache,
+        content_import_cache=content_import_cache,
+        traverse_package_initializers=(
+            spec.implementation_import_policy == "runtime_imports"
+        ),
+    )
+    return tuple(
+        sorted(direct | implementation | (available & _IDENTITY_IMPLEMENTATION_PATHS))
+    )
+
+
 def resolved_worktree_inputs(
     spec: GeneratorSpec,
     *,
@@ -470,23 +500,14 @@ def resolved_worktree_inputs(
         if available_paths is not None
         else _worktree_paths(root)
     )
-    available = set(paths)
-    generated = set(all_outputs(specs))
-    direct = _match_patterns(paths, _owner_patterns(spec, input_groups))
-    direct -= generated | {MANIFEST_GIT_PATH}
-    implementation = _match_patterns(paths, spec.implementation_inputs)
-    implementation = _python_import_closure(
-        implementation,
-        available=available,
+    return _resolve_owner_inputs(
+        spec,
+        specs=specs,
+        input_groups=input_groups,
+        paths=paths,
         read_text=lambda relative: (root / relative).read_text(encoding="utf-8"),
         import_cache=import_cache,
         content_import_cache=content_import_cache,
-        traverse_package_initializers=(
-            spec.implementation_import_policy == "runtime_imports"
-        ),
-    )
-    return tuple(
-        sorted(direct | implementation | (available & _IDENTITY_IMPLEMENTATION_PATHS))
     )
 
 
@@ -740,12 +761,6 @@ def _resolved_ref_inputs(
     import_cache: dict[str, tuple[str, ...]] | None = None,
     content_import_cache: dict[tuple[str, str], tuple[str, ...]] | None = None,
 ) -> tuple[str, ...]:
-    paths = tuple(sorted(entries))
-    available = set(paths)
-    generated = set(all_outputs(specs))
-    direct = _match_patterns(paths, _owner_patterns(spec, input_groups))
-    direct -= generated | {MANIFEST_GIT_PATH}
-    implementation = _match_patterns(paths, spec.implementation_inputs)
     cached_content = content_cache if content_cache is not None else {}
 
     def read_text(relative: str) -> str:
@@ -757,76 +772,14 @@ def _resolved_ref_inputs(
             cached_content[relative] = content
         return content
 
-    implementation = _python_import_closure(
-        implementation,
-        available=available,
+    return _resolve_owner_inputs(
+        spec,
+        specs=specs,
+        input_groups=input_groups,
+        paths=tuple(sorted(entries)),
         read_text=read_text,
         import_cache=import_cache,
         content_import_cache=content_import_cache,
-        traverse_package_initializers=(
-            spec.implementation_import_policy == "runtime_imports"
-        ),
-    )
-    return tuple(
-        sorted(direct | implementation | (available & _IDENTITY_IMPLEMENTATION_PATHS))
-    )
-
-
-def _direct_identity_at_ref(
-    spec: GeneratorSpec,
-    *,
-    specs: Sequence[GeneratorSpec],
-    input_groups: GeneratedArtifactInputGroups,
-    root: Path,
-    ref: str,
-    entries: Mapping[str, str],
-    content_cache: dict[str, str] | None = None,
-    import_cache: dict[str, tuple[str, ...]] | None = None,
-) -> str:
-    paths = _resolved_ref_inputs(
-        spec,
-        specs=specs,
-        input_groups=input_groups,
-        root=root,
-        ref=ref,
-        entries=entries,
-        content_cache=content_cache,
-        import_cache=import_cache,
-    )
-    return _canonical_json_fingerprint(
-        OWNER_INPUT_ALGORITHM,
-        {
-            "owner": spec.id,
-            "manifest_fingerprint": generator_manifest_fingerprint(spec),
-            "source_entries": {path: entries[path] for path in paths},
-        },
-    )
-
-
-def _direct_worktree_identity(
-    spec: GeneratorSpec,
-    *,
-    specs: Sequence[GeneratorSpec],
-    input_groups: GeneratedArtifactInputGroups,
-    root: Path,
-    available_paths: Sequence[str] | None = None,
-    import_cache: dict[str, tuple[str, ...]] | None = None,
-) -> str:
-    paths = resolved_worktree_inputs(
-        spec,
-        specs=specs,
-        input_groups=input_groups,
-        root=root,
-        available_paths=available_paths,
-        import_cache=import_cache,
-    )
-    return _canonical_json_fingerprint(
-        OWNER_INPUT_ALGORITHM,
-        {
-            "owner": spec.id,
-            "manifest_fingerprint": generator_manifest_fingerprint(spec),
-            "source_entries": dict(_path_entries(root, paths)),
-        },
     )
 
 

@@ -130,7 +130,11 @@ def fixed_activated_zone_change_cost(
     ability: ActivatedAbility,
 ) -> ActivatedAbility:
     """Lower one independently closed selected-object cost on an activation."""
+    from ..rules.linked_vehicle_token import recompile_cost
 
+    vehicle = recompile_cost(ability)
+    if vehicle is not ability:
+        return vehicle
     if (
         len(ability.choices) > 1
         or ability.discard_source

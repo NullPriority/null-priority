@@ -210,10 +210,11 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     from .creature_power_damage_model import uses_trample_bite
     from .rules.announced_x_damage_sets import SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD
     from .rules.secret_number_choices import OPERATION as PRIVATE_NUMBER_OPERATION
+    from .rules.recruit import OPERATION as RECRUIT_OPERATION
     from .rules.announced_permanent_reveal import OPERATION as ANNOUNCED_REVEAL_OPERATION
     from .rules.artifact_mana_tap_control import FIELD as ARTIFACT_MANA_TAP_CONTROL
     from .rules.discarded_card_exile import DISCARD_PLAY_VERSION
-    from .rules.effect_shape_walkers import nested_effects
+    from .rules.effect_shape_walkers import contains_nested_key, nested_effects
     from .chosen_attack_turn_model import (
         CHOOSE as CHOSEN_ATTACK_CHOICE, COMMIT as CHOSEN_ATTACK_COMMIT, DESTROY as CHOSEN_ATTACK_DESTROY,
     )
@@ -224,6 +225,10 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     )
     from .rules.target_entry_draw import uses_target_entry_draw
     from .rules.targeted_return_spell_copy import LAND_PAYMENT_FIELD, RETURN_TARGET_FIELD
+    from .rules.temporary_target_interactions import CHOSEN_CARD_TYPE_PROTECTION_FIELD
+    from .damage_modifier_state import (
+        SOURCE_NEXT_INSTANCE_BATCH_FIELD, SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION,
+    )
 
     effects = [dict(effect) for effect in raw or ()]
     for effect in nested_effects(effects):
@@ -249,6 +254,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("This resolution requires server-issued optional draw choices")
         if LAND_PAYMENT_FIELD in effect or RETURN_TARGET_FIELD in effect:
             raise GameRuleError("A return and copy resolution requires a bound card program")
+        if effect["op"].casefold() == RECRUIT_OPERATION:
+            raise GameRuleError("Recruit requires its registered self-entry occurrence")
         if effect["op"] == PRIVATE_NUMBER_OPERATION:
             raise GameRuleError("Secret numbers require an exact registered spell instruction")
         if effect["op"] == ANNOUNCED_REVEAL_OPERATION:
@@ -259,6 +266,10 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("Discarded-card play requires a bound card program")
         if effect["op"] == COUNTER_TRUCE_COMMIT or COUNTER_TRUCE_FIELD in effect:
             raise GameRuleError("This resolution requires server-issued APNAP counter choices")
+        if effect.get(SOURCE_NEXT_INSTANCE_BATCH_FIELD) == SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION:
+            raise GameRuleError("Ordered source next-instance prevention requires its original targeted spell")
+    if contains_nested_key(effects, CHOSEN_CARD_TYPE_PROTECTION_FIELD):
+        raise GameRuleError("Chosen card-type protection requires its registered tap activation")
     return effects
 
 
@@ -374,6 +385,9 @@ def complete_stack_resolution(host: StackResolutionCompletionHost,*,item: StackI
     from .saga_progression import dispatch_resolved_final_saga_chapter
 
     dispatch_resolved_final_saga_chapter(host, item)
+    from .crew import dispatch_resolved_crew
+
+    dispatch_resolved_crew(host, item)
 
 
 def _complete_stack_resolution(

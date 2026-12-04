@@ -25,10 +25,14 @@ class PoolManaUnit:
     snow: bool = False
     restriction: str | None = None
     retention: str | None = None
+    treasure: bool = False
 
     @property
     def key(self) -> str:
-        content = json.dumps((self.color, self.snow, self.restriction, self.retention),
+        traits = (self.color, self.snow, self.restriction, self.retention)
+        if self.treasure:
+            traits += ("treasure",)
+        content = json.dumps(traits,
             separators=(",", ":"), ensure_ascii=True)
         return "pool-" + sha256(content.encode("ascii")).hexdigest()[:24]
 
@@ -36,6 +40,8 @@ class PoolManaUnit:
         traits = []
         if self.snow:
             traits.append("Snow")
+        if self.treasure:
+            traits.append("From Treasure")
         if self.restriction:
             from ..mana_spend_rules import CommanderEntryCounterMana, CommanderScryMana, decode_source_bound_cast_mana
 
@@ -54,7 +60,7 @@ class PoolManaUnit:
 
 
 def unit_for_lot(color: str, lot: Any) -> PoolManaUnit:
-    return PoolManaUnit(color, lot.snow, lot.restriction, lot.retention)
+    return PoolManaUnit(color, lot.snow, lot.restriction, lot.retention, lot.treasure)
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +153,6 @@ def mana_pool_choice_context(state: Any, actor: str | None, kind: str, context: 
     if actor not in state.players or kind != "priority":
         return context
     units = mana_pool_units(state.players[actor])
-    if not any(unit.snow or unit.restriction is not None or unit.retention is not None for unit in units):
+    if not any(unit.snow or unit.restriction is not None or unit.retention is not None or unit.treasure for unit in units):
         return context
     return {**context, "mana_pool_rows": _pool_choice_rows(units)}

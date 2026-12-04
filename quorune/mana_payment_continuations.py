@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import copy
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Mapping, Protocol
 
 from .damage_transaction import damage_proposal_continuation_fields
 from .errors import GameRuleError
+from .shortcut_priority import observed_repeat_owns_rollback
 from .rules.mana_life_result import mana_life_replacement_event
 from .mana_undo import clear_mana_undo_stack
 from .additional_cost_vocabulary import BLIGHT_CAST_PAYMENT_FIELD
@@ -33,6 +34,8 @@ class ManaPaymentContinuationHost(Protocol):
     permissions: Any
 
     def transaction(self) -> AbstractContextManager[None]: ...
+
+    def _assert_invariants(self) -> None: ...
 
     def _cast(self, seat: str, response: Mapping[str, Any]) -> None: ...
 
@@ -236,11 +239,13 @@ def execute_mana_choice_capable_priority_action(
             raise ValueError("Only a cast can carry a private Splice announcement")
         payload[SPLICE_INTERNAL_SELECTION] = [dict(source) for source in splice_sources]
     payload.setdefault("_mana_payment_id", str(payment_id))
+    repeat_owns_rollback = action in {"activate", "cast"} and observed_repeat_owns_rollback(host)
     try:
         # A replacement choice is discovered while resolving a mana ability.
         # The nested boundary restores every tap, mana, life, and cost change
         # while leaving the already-authorized priority decision closed.
-        with host.transaction():
+        # A witnessed repeat restores its own earlier boundary on interruption.
+        with nullcontext() if repeat_owns_rollback else host.transaction():
             if action == "cast":
                 clear_mana_undo_stack(host.state.players[seat].stats)
                 host._cast(seat, payload)
@@ -267,10 +272,16 @@ def execute_mana_choice_capable_priority_action(
                     seat=seat,
                     response=payload,
                 )
+            if repeat_owns_rollback:
+                host._assert_invariants()
     except AssistCastStart as required:
+        if repeat_owns_rollback:
+            raise GameRuleError("The observed action requires a new assist choice") from required
         issue_assist_choice(host, required.frame)
         return False
     except ReplacementChoiceRequired as required:
+        if repeat_owns_rollback:
+            raise GameRuleError("The observed action requires a new replacement choice") from required
         issue_mana_payment_replacement_choice(
             host,
             seat=seat,

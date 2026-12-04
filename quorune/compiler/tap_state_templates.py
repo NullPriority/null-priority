@@ -17,11 +17,12 @@ from ..next_player_untap_model import (
 )
 from .direct_target import (
     DirectPermanentTargetSpec,
-    compiled_direct_target,
+    DirectTargetEffectTemplate,
     direct_permanent_target_spec,
     direct_target_effect,
 )
 from .fixed_source_effect_sequences import SOURCE_ZONE_OBJECT
+from .effect_template_result import EffectTemplate
 
 
 _TAP_STATE_SOURCE_TYPES = frozenset(
@@ -130,7 +131,7 @@ class TapStateAction(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class TargetedTapStateEffectTemplate:
+class TargetedTapStateEffectTemplate(DirectTargetEffectTemplate):
     """Typed lowering for one mandatory direct-target instruction."""
 
     action: TapStateAction
@@ -170,21 +171,6 @@ class TargetedTapStateEffectTemplate:
     def mechanics(self) -> tuple[str, ...]:
         return ("tap-and-untap", "cr-115-targets")
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return compiled_direct_target(
-            template_id=self.template_id,
-            effects=self.effects,
-            target_schema=self.target_schema,
-            mechanics=self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
 class TapThenProhibitNextUntapTemplate:
@@ -204,7 +190,7 @@ class TapThenProhibitNextUntapTemplate:
 
 
 @dataclass(frozen=True, slots=True)
-class SourceTapStateEffectTemplate:
+class SourceTapStateEffectTemplate(EffectTemplate[None]):
     """Typed lowering for the current physical source incarnation."""
 
     action: TapStateAction
@@ -232,24 +218,9 @@ class SourceTapStateEffectTemplate:
     def mechanics(self) -> tuple[str, ...]:
         return ("tap-and-untap",)
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class AttachedTapStateEffectTemplate:
+class AttachedTapStateEffectTemplate(EffectTemplate[None]):
     """Typed lowering for one source-relative attached permanent."""
 
     action: TapStateAction
@@ -300,24 +271,9 @@ class AttachedTapStateEffectTemplate:
     def mechanics(self) -> tuple[str, ...]:
         return ("tap-and-untap",)
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class OptionalTapStateEffectTemplate:
+class OptionalTapStateEffectTemplate(DirectTargetEffectTemplate):
     """Typed lowering for ``may tap or untap`` with an explicit decline."""
 
     target_spec: DirectPermanentTargetSpec
@@ -357,21 +313,6 @@ class OptionalTapStateEffectTemplate:
     @property
     def mechanics(self) -> tuple[str, ...]:
         return ("tap-and-untap", "cr-115-targets")
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return compiled_direct_target(
-            template_id=self.template_id,
-            effects=self.effects,
-            target_schema=self.target_schema,
-            mechanics=self.mechanics,
-        )
 
 
 @dataclass(frozen=True, slots=True)

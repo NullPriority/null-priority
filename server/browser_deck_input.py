@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import Field, model_validator
 
 from quorune import DeckLoader, parse_deck_text
-from quorune.deck import DeckDefinition, DeckEntry, is_moxfield_source
+from quorune.deck import DeckBoard, DeckDefinition, DeckEntry, is_moxfield_source
 from quorune.deck_imports import public_deck_source
 
 from .request_auth import StrictModel
@@ -15,7 +15,7 @@ from .store import ServerStore
 class EditableDeckEntry(StrictModel):
     name: str = Field(min_length=1, max_length=200)
     quantity: int = Field(ge=1, le=2**31 - 1, strict=True)
-    board: Literal["commander", "mainboard", "sideboard", "companion", "maybeboard"]
+    board: DeckBoard
     tags: list[str] = Field(default_factory=list)
     printing: dict[str, Any] | None = None
 
@@ -26,6 +26,7 @@ class DeckRequest(StrictModel):
     decklist: str = Field(default="", max_length=100_000)
     source_url: str | None = Field(default=None, max_length=500)
     saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    followed_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     entries: list[EditableDeckEntry] | None = Field(default=None, min_length=1)
     edited_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     legality_confirmation: str | None = Field(
@@ -39,8 +40,10 @@ class DeckRequest(StrictModel):
     def validate_source(self) -> "DeckRequest":
         has_text = bool(self.decklist.strip())
         has_url = bool((self.source_url or "").strip())
-        if sum((has_text, has_url, self.saved_deck_id is not None, self.entries is not None)) != 1:
-            raise ValueError("Choose one deck source: a pasted list, a public link, a saved deck, or editor entries")
+        sources = (has_text, has_url, self.saved_deck_id is not None,
+                   self.followed_deck_id is not None, self.entries is not None)
+        if sum(sources) != 1:
+            raise ValueError("Choose one deck source: a pasted list, a public link, a saved or followed deck, or editor entries")
         if self.edited_deck_id is not None and self.entries is None:
             raise ValueError("An edited saved deck requires editor entries")
         if has_text and not self.commander.strip():
@@ -50,8 +53,13 @@ class DeckRequest(StrictModel):
 
 def _browser_deck_input(
     loader: DeckLoader, store: ServerStore, guest_id: str, body: DeckRequest,
+    *, followed_deck: DeckDefinition | None = None,
 ) -> DeckDefinition:
-    if body.saved_deck_id:
+    if body.followed_deck_id is not None:
+        if followed_deck is None:
+            raise ValueError("The followed deck was not resolved for this room")
+        deck = followed_deck
+    elif body.saved_deck_id:
         deck = store.saved_deck(guest_id, body.saved_deck_id)
         deck.name = body.name.strip()
         deck.metadata.pop("format_legality", None)

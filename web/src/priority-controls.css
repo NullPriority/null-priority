@@ -1,0 +1,8 @@
+.game-shell .decision-panel .action-row > .action-button[data-resolve-pass="true"],
+.game-shell .turn-yield-dock > .table-control-toggle.resolve-stack-toggle {
+  flex: 0 0 auto;
+  min-inline-size: max-content;
+  max-inline-size: none;
+  text-overflow: clip;
+  white-space: nowrap;
+}

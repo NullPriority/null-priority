@@ -126,7 +126,7 @@ def selected_cast_program(host,request,record,face,method_spec,card):
 
 
 def offered_cast_methods(host,card):
-    from ...morph import FACE_DOWN_CAST_METHODS
+    from ...compiled_morph import printed_face_down_cast_methods
     record=host.card_record(card)
     from ...preparation_model import PREPARE_COPY_FIELD
     if PREPARE_COPY_FIELD in card.annotations:
@@ -145,7 +145,10 @@ def offered_cast_methods(host,card):
     prototype=(('prototype',None),) if compiled_prototype_spec(host,card) is not None else ()
     from ..fuse import compiled_fuse_spec
     fuse=(('fuse',None),) if card.zone=='hand' and compiled_fuse_spec(host,card) is not None else ()
-    return tuple((None,name) for name in faces)+prototype+fuse+tuple((method,None) for method in FACE_DOWN_CAST_METHODS)
+    face_down = tuple(
+        (method, None) for method in printed_face_down_cast_methods(record)
+    ) if card.annotations.get("copy_overrides") is None else ()
+    return tuple((None, name) for name in faces) + prototype + fuse + face_down
 
 
 def face_down_library_top_cast_permission(host, seat, card, method):

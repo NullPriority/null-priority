@@ -91,8 +91,34 @@ def _opponent_damage_source_sacrifice_binding_spec(text):
     )
 
 
+def _counted_damage_source_sacrifice_binding_spec(text, *, card_name):
+    match = re.fullmatch(
+        r"Whenever a source deals damage to (?P<recipient>.+?), "
+        r"(?P<body>that source['’]s controller sacrifices that many permanents of their choice\.)", text, re.I,
+    )
+    if match is None:
+        return None
+    recipient = match["recipient"]
+    if source_self_permanent_type(recipient) is None and not (
+        card_name and SourceReferenceSpec(card_name).matches(recipient)
+    ):
+        return None
+    from .fixed_public_event_trigger_bindings import _spec
+    from ..rules.opponent_damage_source_sacrifice import (
+        COUNTED_DAMAGE_SOURCE_SACRIFICE_TEMPLATE, COUNTED_DAMAGE_SOURCE_SACRIFICE_VARIANT,
+        counted_damage_source_sacrifice_condition,
+    )
+
+    return _spec(
+        "damage.dealt", COUNTED_DAMAGE_SOURCE_SACRIFICE_VARIANT, match["body"],
+        COUNTED_DAMAGE_SOURCE_SACRIFICE_TEMPLATE, "trigger-event-normalized-damage",
+        condition=counted_damage_source_sacrifice_condition(),
+    )
+
+
 def damage_permanent_binding_spec(text,*,card_name):
-    if sacrifice := _opponent_damage_source_sacrifice_binding_spec(text):
+    if sacrifice := (_opponent_damage_source_sacrifice_binding_spec(text)
+                     or _counted_damage_source_sacrifice_binding_spec(text, card_name=card_name)):
         return sacrifice
     if counters := _opponent_damage_counter_binding_spec(text) or _recipient_damage_counter_binding_spec(text):
         return counters

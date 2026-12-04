@@ -139,9 +139,11 @@ class CardProgramFingerprintAuditTests(unittest.TestCase):
 class CardProgramTrustTests(unittest.TestCase):
     def test_deck_component_binding_snapshot_has_isolated_inputs_and_results(self):
         from dataclasses import replace
-        from unittest.mock import patch
+        from unittest.mock import Mock, patch
         from quorune.card_programs import binding as owner
         from quorune.oracle_ir import generated_programs
+        from quorune.semantic_runtime import SemanticHandlerRegistry
+        from quorune.semantic_runtime.generic import DrawHandler
 
         profile = "commander_review"
         record = self.db.lookup("Stridehangar Automaton")
@@ -157,10 +159,14 @@ class CardProgramTrustTests(unittest.TestCase):
 
         expected = bind()
         self.assertTrue(expected["strict"], expected["blockers"])
+        replacement = SemanticHandlerRegistry().freeze()
+        replacement_hash = replacement.fingerprint
+        handler_fingerprint = Mock(side_effect=SemanticHandlerRegistry.fingerprint.fget)
         with (
             patch.object(owner, "runtime_component_inventory", wraps=owner.runtime_component_inventory) as inventory,
             patch.object(owner, "runtime_component_registry_fingerprint",
                          wraps=owner.runtime_component_registry_fingerprint) as fingerprint,
+            patch.object(SemanticHandlerRegistry, "fingerprint", property(handler_fingerprint)),
         ):
             with owner.deck_component_binding_snapshot():
                 result = bind()
@@ -172,11 +178,58 @@ class CardProgramTrustTests(unittest.TestCase):
                 })
                 self.assertIn("capability:closure_binding_mismatch", bind(stale)["blockers"])
                 self.assertEqual((1, 1), (inventory.call_count, fingerprint.call_count))
+                self.assertEqual(1, handler_fingerprint.call_count)
             self.assertEqual(expected, bind())
             self.assertEqual((2, 2), (inventory.call_count, fingerprint.call_count))
+            self.assertEqual(2, handler_fingerprint.call_count)
+            with self.assertRaisesRegex(RuntimeError, "review interrupted"):
+                with owner.deck_component_binding_snapshot():
+                    self.assertEqual(expected, bind())
+                    self.assertEqual((3, 3), (inventory.call_count, fingerprint.call_count))
+                    self.assertEqual(3, handler_fingerprint.call_count)
+                    with patch.object(owner, "default_semantic_handler_registry", return_value=replacement):
+                        changed = bind()
+                    self.assertEqual(replacement_hash, changed["semantic_handler_registry_fingerprint"])
+                    self.assertNotEqual(expected["fingerprint"], changed["fingerprint"])
+                    self.assertEqual(4, handler_fingerprint.call_count)
+                    raise RuntimeError("review interrupted")
+            self.assertEqual(expected, bind())
+            self.assertEqual(5, handler_fingerprint.call_count)
+
+        mutable_registry = SemanticHandlerRegistry()
+        with (
+            patch.object(owner, "default_semantic_handler_registry", return_value=mutable_registry),
+            owner.deck_component_binding_snapshot(),
+        ):
+            old = bind()["semantic_handler_registry_fingerprint"]
+            mutable_registry.register(DrawHandler())
+            self.assertNotEqual(old, bind()["semantic_handler_registry_fingerprint"])
+
+    def test_execution_binding_reuses_exact_inputs_with_detached_provenance(self):
+        from unittest.mock import patch
+        from quorune.card_programs import binding as owner
+        from quorune.semantics import SemanticProgram
+
+        program = SemanticProgram(key="execution-cache-probe", label="Probe", effects=[{"op": "draw", "count": 1}])
+
+        def provenance():
+            return owner.semantic_program_execution_provenance(
+                program, None, capability_registry=self.capabilities, profile="commander_review",
+            )
+
+        with patch.object(owner, "bind_semantic_program_runtime", wraps=owner.bind_semantic_program_runtime) as bind:
             with owner.deck_component_binding_snapshot():
-                self.assertEqual(expected, bind())
-                self.assertEqual((3, 3), (inventory.call_count, fingerprint.call_count))
+                expected = provenance()
+                detached = provenance()
+                self.assertEqual(expected, detached)
+                detached["semantic_handler_ids"].append("external mutation")
+                self.assertEqual(expected, provenance())
+                self.assertEqual(1, bind.call_count)
+                program.effects[0]["count"] = 2
+                changed = provenance()
+                self.assertEqual(2, bind.call_count)
+            self.assertEqual(changed, provenance())
+            self.assertEqual(3, bind.call_count)
 
     def test_deck_review_requirements_cache_preserves_mutable_program_authority(self):
         from unittest.mock import patch
@@ -201,6 +254,47 @@ class CardProgramTrustTests(unittest.TestCase):
                 self.assertEqual(2, collect.call_count)
             self.assertEqual(({"2"}, set()), owner.program_dynamic_runtime_requirements(program))
             self.assertEqual(3, collect.call_count)
+
+    def test_decoded_effect_shapes_preserve_order_keys_and_scope(self):
+        from quorune.rules.effect_shape_walkers import contains_nested_key, decoded_effect_shapes, nested_effects
+
+        child = {"op": "draw", "count": 1}
+        parent = {"op": "sequence", "otherwise": [child, {"op": "gain_life", "side": "own"}]}
+        effects = [parent, child]
+        expected = tuple(nested_effects(effects))
+        with decoded_effect_shapes():
+            self.assertEqual(expected, tuple(nested_effects(effects)))
+            self.assertIs(child, tuple(nested_effects(effects))[-1])
+            self.assertTrue(contains_nested_key(effects, "side"))
+            self.assertTrue(contains_nested_key(child, "count"))
+            self.assertFalse(contains_nested_key(child, "side"))
+        parent["otherwise"].pop()
+        child["op"] = "scry"
+        with decoded_effect_shapes():
+            self.assertEqual(["sequence", "scry", "scry"], [effect["op"] for effect in nested_effects(effects)])
+            self.assertFalse(contains_nested_key(effects, "side"))
+        self.assertFalse(contains_nested_key(effects, "side"))
+
+    def test_decoded_shapes_reuse_only_the_same_ordered_group_within_the_scope(self):
+        from quorune.rules import effect_shape_walkers as shapes
+
+        draw = {"op": "draw", "count": 1}
+        scry = {"op": "scry", "seen": True}
+        parts = [[draw], [scry]]
+        with shapes.decoded_effect_shapes():
+            cache = shapes._DECODED_SHAPES.get()
+            first = shapes._read_shape(tuple(parts), cache)
+            self.assertIs(first, shapes._read_shape(tuple(parts), cache))
+            self.assertEqual((scry, draw), tuple(shapes.nested_effects(tuple(reversed(parts)))))
+            self.assertEqual((draw, draw), tuple(shapes.nested_effects((parts[0], parts[0]))))
+            self.assertTrue(shapes.contains_nested_key(tuple(parts), "seen"))
+            deferred = shapes.nested_effects(tuple(parts))
+
+        parts[0].clear()
+        with shapes.decoded_effect_shapes():
+            self.assertEqual((scry,), tuple(shapes.nested_effects(tuple(parts))))
+            self.assertFalse(shapes.contains_nested_key(tuple(parts), "count"))
+        self.assertEqual((scry,), tuple(deferred))
 
     def test_corrected_bare_subtype_anthem_supersedes_only_matching_reviewed_source(self):
         from dataclasses import replace
@@ -566,6 +660,10 @@ class CardProgramTrustTests(unittest.TestCase):
         )
         self.assertIn(("prevention.damage.half_rounded_up.v1", "prevention.damage.fixed"), component_families)
         self.assertIn(
+            ("participation.draw-step.command-emblem.v1", "participation.draw_step.command_emblem"),
+            component_families,
+        )
+        self.assertIn(
             "replacement.counter.quantity.v2",
             {
                 row["handler_id"]
@@ -605,6 +703,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.unearth",
                 "continuous.ability.battlefield_creature_activation_grant",
                 "continuous.ability.graveyard_creature_activation_grant",
+                "continuous.ability.opponent_creature_activation_grant",
                 "continuous.ability.graveyard_unearth_grant",
                 "continuous.ability.hand_ninjutsu_grant",
                 "ability.enchant.linked_graveyard_creature",
@@ -618,6 +717,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.static.all_colors_characteristic_definition",
                 "continuous.characteristics.off_battlefield_self_creature",
                 "continuous.characteristics.all_nonbasic_land_types",
+                "continuous.characteristics.fixed_creature_subtypes_definition",
                 "ability.static.ascend",
                 "ability.static.colorless_characteristic_definition",
                 "ability.static.counter_maximum",
@@ -628,6 +728,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.static.attached_untap_restraint",
                 "ability.static.crew_power_bonus",
                 "ability.static.crew_and_saddle_power_bonus",
+                "ability.static.crew_toughness_contribution",
                 "ability.static.enchanted_player_attack_requirement",
                 "ability.static.bound_declaration_rules",
                 "ability.static.attached_activation_rule",
@@ -705,6 +806,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.evoke.fixed_hand_exile",
                 "casting.flashback.fixed_mana",
                 "casting.harmonize.fixed_announced_x",
+                "casting.harmonize.fixed_mana",
                 "casting.flashback.fixed_creature_sacrifice",
                 "casting.kicker.fixed_mana",
                 "casting.kicker.fixed_nonmana",
@@ -762,6 +864,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "continuous.characteristics.fixed_type_replacement",
                 "continuous.characteristics.cross_zone_chosen_creature_type",
                 "continuous.characteristics.cross_zone_type_addition",
+                "continuous.color.all_cards_spells_permanents_colorless",
                 "continuous.characteristics.self_chosen_creature_type_addition",
                 "continuous.characteristics.controlled_chosen_creature_subtype",
                 "continuous.ability.fixed_subtype_composite_grant",
@@ -792,6 +895,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "continuous.characteristics.linked_color_protection",
                 "continuous.characteristics.linked_exile_creature",
                 "continuous.ability.linked_exile_activations",
+                "continuous.ability.linked_self_exile_activations",
                 "continuous.characteristics.linked_card_type_protection",
                 "continuous.characteristics.linked_player_protection",
                 "continuous.characteristics.leveler_bands",
@@ -816,6 +920,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "prevention.damage.fixed",
                 "prevention.damage.fixed_self_counter",
                 "prohibition.combat.goad",
+                "participation.draw_step.command_emblem",
                 "participation.untap_step.static",
                 "participation.turn_step.skip",
                 "untap.phasing.keyword",
@@ -825,6 +930,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "permission.action.library-search-rule",
                 "permission.cast.self-zone",
                 "permission.cast.classic_flash_cleanup",
+                "timing.cast.commander_target_flash",
                 "permission.cast.mana_surcharge_flash",
                 "state_query.devotion.fixed_increase",
                 "replacement.counter.quantity",

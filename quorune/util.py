@@ -52,6 +52,20 @@ def stable_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def is_exact_json_value(value: Any, depth: int = 12) -> bool:
+    """Recognize native JSON shapes without coercing tuples or custom objects."""
+    kind = type(value)
+    if kind in (str, int, float, bool, type(None)):
+        return True
+    if not depth:
+        return False
+    if kind is list:
+        return all(is_exact_json_value(entry, depth - 1) for entry in value)
+    if kind is dict:
+        return all(type(key) is str and is_exact_json_value(entry, depth - 1) for key, entry in value.items())
+    return False
+
+
 def sha256_file(path: str | Path, chunk_size: int = 1024 * 1024) -> str:
     digest = hashlib.sha256()
     with Path(path).open("rb") as handle:

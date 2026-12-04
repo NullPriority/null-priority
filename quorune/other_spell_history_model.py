@@ -9,6 +9,8 @@ from .replacement.immutable import FrozenMap, thaw_value
 
 
 OTHER_SPELL_CAST_FIELD = "other_spell_cast_this_turn"
+OTHER_CAST_MANA_VALUE_CAPABILITY = "quantity_expression.other_cast_spell_mana_values"
+OTHER_CAST_MANA_VALUE_FACT = "other_cast_spell_mana_values"
 OTHER_SPELL_CAST_MECHANIC = "other-spell-cast-this-turn"
 OTHER_SPELL_DRAW_VERSION = 22
 OTHER_SPELL_DRAW_CONDITION = {"kind": OTHER_SPELL_CAST_FIELD, "schema_version": 1}
@@ -49,6 +51,19 @@ def other_spell_was_cast_this_turn(state, *, player, excluded_incarnation):
                              for entry in events):
         raise ValueError("The other-spell query requires current committed cast identities")
     return any(entry.object_incarnation != excluded_incarnation for entry in events)
+
+
+def other_cast_spell_mana_value_this_turn(state, *, player, excluded_incarnation=None) -> int:
+    """Read the resolving player's committed values, excluding only the resolving cast."""
+    if getattr(state.turn_history, "spell_cast_value_history_version", None) != 1:
+        raise ValueError("As-cast mana-value history is unavailable")
+    if excluded_incarnation is not None and (type(excluded_incarnation) is not str or not excluded_incarnation):
+        raise ValueError("The excluded cast requires its exact incarnation")
+    events = matching_public_history_events(state, player, _CONTROLLER_CASTS)
+    if events is None or any(type(event.object_incarnation) is not str or not event.object_incarnation
+                             or type(event.amount) is not int or event.amount < 0 for event in events):
+        raise ValueError("Current committed cast values are unavailable")
+    return sum(event.amount for event in events if event.object_incarnation != excluded_incarnation)
 
 
 def is_other_spell_draw(effect):

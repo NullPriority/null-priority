@@ -19,6 +19,17 @@ the checkpoint and its hash. The wire state retains fields that are omitted
 or normalized for hashing, and the complete checkpoint replaces the previous
 file atomically.
 
+The live directory writer seals finalized journal rows in memory and reuses
+their verified prefix across saves. It hashes and appends newly committed
+rows in the existing JSON Lines format. Unchanged journals require no
+write. A save records the previous file lengths before appending so crash
+recovery can restore the committed prefix. Reopening a match or replacing
+a journal can require rebuilding the verified prefix once.
+
+For a large live game, the checkpoint stores the committed opportunity
+row count and reconstructs those rows from the journal when loaded.
+Checkpoint verification still checks the full canonical state hash.
+
 A physical card can carry imported printing details in the optional
 `printing` field. Oracle identity still selects the card's rules program.
 Historical cards without printing data continue to omit the field when
@@ -609,6 +620,12 @@ remains on the source incarnation through the existing activation owner.
 Pending load preserves both facts. Earlier ability payloads retain their key
 sets and constructor order when the optional marker is absent.
 
+`CombatState.attack_requirements` optionally records the physical and logical
+identities of tokens required to attack in that combat. The combat state drops
+these requirements when the combat ends. Haste granted to those tokens has
+its own end-of-turn duration. Checkpoints omit the attack requirement field
+when it is empty and retain the existing format.
+
 `CombatState.blocking_requirements` is an optional version-one array of resolved
 block-specific-attacker requirements. Each entry retains a unique requirement
 identity and both physical/logical combatant incarnations. Pending load keeps
@@ -950,12 +967,26 @@ recorded pending state intact until the player submits it.
 ## Replay contract
 
 Current records pin resolving discard provenance with
-\`discard_effect_origin_version: 1\`. A resolving discard keeps the public
+`discard_effect_origin_version: 1`. A resolving discard keeps the public
 stack reference, effect kind and controller in its replacement continuation
 and committed discard event. The record format and initial checkpoint
 version must agree. Earlier checkpoints omit the version and retain the
 original discard event shape.
 
+New games also record `discard_event_journal_version: 1` in the initial
+checkpoint and manifest format. The zone-move owner journals each committed
+discard, including discards in otherwise unlogged simultaneous batches. It
+records the affected seat, the actual destination after replacements, and the
+resolving source when the public source is available. A concealed identity
+stays in the restricted event. An explicit reveal can name the card without
+exposing its subsequent hidden location. The same marker enables source
+snapshots for hand inspection events and preserves their existing visibility.
+
+Earlier v3 checkpoints omit this marker and retain their original event
+sequence and journal fields during replay. Existing logs display the card and
+source facts they recorded. A missing source stays unspecified. Unknown
+versions, null, booleans, and mismatches between the manifest and checkpoint
+reject the record.
 
 Current records pin Ward discard option ordering with
 `ward_discard_order_version: 1`. The private choice and its saved identities
@@ -1222,6 +1253,13 @@ uses only the matching prefix through that occurrence. Later casts therefore
 preserve the queued event's ordinal during replay and any intervening-if
 recheck. It adds no fields to historical cast events or checkpoints. Earlier
 unqualified spell-number conditions keep their serialized form.
+
+`turn_history.spell_cast_value_history_version` enables committed as-cast mana
+values when set to one. The version is included in format provenance. Each
+cast records its announced mana value in the existing amount field and keeps
+the casting seat and spell incarnation. A stack copy records no cast entry.
+Turn reset preserves the mode. Historical records without this version retain
+their original cast entries and cannot supply a mana-value sum.
 
 Fixed event-player damage reuses the existing damage instruction and sealed
 context player references. Its distinct capability identifies the closed
@@ -1581,16 +1619,235 @@ of the pilots' priority hold settings for that command. Replay restores those
 settings when scheduling priority windows. Older commands with no settings
 use their recorded game's original advancement behavior.
 
+Commands for a consented loop may carry a versioned `shortcut_priority` scope
+for the seats and new stack items covered by that iteration. Replay applies
+these passes through native priority and keeps all resolution events. Version
+2 binds a demonstrated pass order to the exact public activation or
+trigger-target decision, its announced targets, the preceding event, and the
+underlying stack. It can also name the next observed mana
+activation when the same source remains available after resolution.
+Observed activation playback can use one rollback snapshot for the repeat.
+A rejected activation or new payment choice restores the repeat before ordinary
+execution is tried. The journal records successful native commands and their
+usual replay checks. Version 3 binds consented passes to the same public
+physical card cast from its owner's graveyard. The native cast, resolution,
+and turn-history facts retain their usual command verification. Priority-scope
+version 4 can bind the single follow-up graveyard cast offer after the
+demonstrated sacrifice. It checks the payment and zone change and grants
+a fresh native offer for that card. Priority-scope version 5 can also bind
+the exact next mana activation after the spell resolves to the battlefield,
+when another full repeat is already approved.
+Priority-scope version 6 records a native pass at an already announced public
+trigger. It binds the exact stack object, its source, announced targets, and
+consented pass order. Replay verifies the live priority boundary before applying
+the remaining passes.
+Priority-scope version 7 follows a demonstrated mana activation with one exact
+public activation offer. The engine checks the committed mana event and the
+next activation's current legality before issuing that offer. Each activation
+keeps its own command and replay check.
+Priority-scope version 8 records the consented passes after a native public
+trigger order. Replay checks that the order produces the recorded top trigger
+and lower stack. A new target or mode choice retains its ordinary decision.
+Priority-scope version 9 records the consented passes after a fixed land-untap
+choice. Replay checks the exact resolving choice and the public trigger that
+will be on top after it finishes.
+
+A compact damage loop records its approved full repeats as one
+`loop_shortcut` command with `consented_loop` execution. The row binds the
+source objects, ordered targets, each seat's consent, and the state hashes
+around the full repeats. A hold within the next repeat appends ordinary
+commands up to the selected priority window. Replay verifies the compact
+prefix and those commands in order.
+
+Compact blink version 8 binds the ordered native actions and each seat's
+consent. It runs the first and final repeats through the native engine. For
+the intervening repeats it projects the verified mana gain, new card
+incarnations, pair identity, and public turn facts. Active programs outside the
+closed payment, untap, and pairing pattern use ordinary repeat execution.
+
+Compact counter-and-token version 9 runs native repeats before and after the
+projected interval. It preserves the created token identities, counter totals,
+public turn facts, and the next announced trigger. The compact path requires
+the engine to verify that no active observer can change the growing resources.
+The summary event reserves the native event-number range so the following
+triggers retain their native occurrence identities.
+
+Compact extra-combat version 10 binds the combat step for each witnessed
+action. It runs the first and final combats through native rules. The
+projected interval preserves public damage, lifelink, combat identities,
+temporary keyword grants and turn facts. An active blocker or observer outside
+the verified combat rules uses ordinary repeat execution. Holds inside the
+next combat are recorded as ordinary commands after the compact prefix.
+
+Compact mill version 11 binds the public trigger permutation and ballots. It
+runs the first and final repeats through the native engine. When the command
+starts at an optional trigger choice, the engine regenerates that choice from
+the new stack object after projection. The intervening
+mills preserve the library order, public zone changes, triggered stack objects,
+and turn facts. For mixed libraries, the engine rebuilds each trigger's public
+characteristics and graveyard arrival facts from the revealed card. Eligibility
+is checked after consent. If only a prefix can be compacted, the record stores
+its `committed_repeats` alongside the original ballots. The rest runs through
+the native engine, which stops at any changed decision and retains cards
+already made public.
+Later Codex holds are checked after the preceding repeats commit and before the
+next mill can reveal a card. If the named action is unavailable, the shortcut
+continues. Later compact commands record `prior_repeats` to preserve the same
+per-seat repeat bounds across that priority check.
+
+Compact sacrifice-token version 12 binds the two demonstrated token roles,
+the target, the ordered passes, and the ballots. The first and final repeats
+run natively. The closed interval preserves each consumed token's retirement,
+each replacement's identity, and the queued abilities and turn facts. A
+changed effect or additional observer returns execution to native rules.
+For automatic payment, the witness also binds the Treasure spent by the
+previous activation. The next activation must use its demonstrated replacement.
+
+Compact linked-spell version 13 binds the exiled card's original incarnation,
+the mana abilities, the ordered passes, and each opponent's ballot. The native
+engine runs the first and final repeats. The closed interval preserves copy
+identities and updates the cast history. Holds at either stack window use
+ordinary commands after the compact record.
+An alternating payment uses a two-cast repeat and stores the second mana gain
+in `next_gain`. The native allocator verifies the payment of each projected
+cast against its public mana pool.
+
+Compact counter-recharge version 14 binds the two priority rounds, the source
+that spends counters, and each seat's approved repeat count. The rules engine
+runs the first and last repeats. It projects the intervening life totals and
+turn facts only when the active rules prove the same nonlethal result. A named
+hold starts a native partial repeat after the approved prefix.
+
+Compact life-exchange version 15 binds the alternating life-loss and life-gain
+triggers through their witnessed priority passes and target choice. A closed
+interval preserves each life and crime fact and the resulting stack identity.
+It stops below the lethal boundary. A repeat can begin at the pending target
+choice when the demonstration includes automatically passed priority windows.
+In that case the record binds the target before the two priority rounds and
+reopens the next target choice through the native targeting owner. Named holds
+within the next repeat use native priority.
+
+Compact draw-and-damage version 16 binds the witnessed damage and draw
+triggers, their choices, the two priority rounds, and the approved count.
+The server verifies the rules scope after consent and runs the first and last
+repeats through native rules. The interval keeps exact hand order, draw and
+damage facts, stack identities, and the next target selection. Its shared trace
+contains only the draw count and damage. Card identities remain in the drawing
+seat's private trace. A named hold opens the actual priority window in the
+next repeat. After a declined intervention, a later compact command records
+how many repeats already ran and binds its next interval to the updated
+ballots. If the closed rules scope ends within the approved interval, the
+compact command records the number of repeats it committed. The remaining
+repeats run through native rules with their own command and replay checks.
+
+Compact paid ability-copy version 17 binds the activated mana source, the
+observed payment and three priority rounds, and each seat's approved count.
+The priority rounds include pass-only decisions witnessed in the opportunity
+journal. The first and last repeats run through native rules. The intervening repeats
+add the verified mana gain only when the repeated payment and its observers
+have a closed rules scope. A named hold enters the next repeat through native
+priority.
+
+Compact hand recast version 18 binds two public casts, their selected return
+modes and targets, and the four priority rounds. It runs the first and last
+repeats through native rules. A closed interval preserves the two physical
+cards, their new incarnations and timestamps, the cast-name ledger, turn
+facts, and net mana. A named hold reopens the corresponding return or spell
+through native priority.
+
+Compact extra-turn copy version 19 binds the original spell, the copy
+activation, the retained target, and both priority rounds. It verifies the
+ordinary mana allocator for every projected payment. The interval preserves
+copy identities and timestamps and queues the new turns in native order.
+The original spell stays on the stack, and play remains in the current phase.
+
+Compact spell-copy tokens version 20 binds the original spell, the chosen
+copy target, and the two priority rounds. It runs the first and last
+repeats through native rules. In a closed interval, intermediate copies
+retain the resulting spell and token identities, the next targeted trigger,
+and each token's end-step cleanup. The original spell remains on the stack.
+Version 21 covers a demonstration that copies the creature that produced the
+current trigger. The record binds the first creature at the starting
+boundary. Subsequent repeats select the next trigger's actual source and
+preserve which previous object each token copied.
+
+Compact extra-turn version 22 binds the observed relative turn steps, their
+priority windows, the physical card returned to the top, and the approved
+repeat count. Native opening and closing turns verify the same rule results
+and clock strides. The record advances the intervening turn, entry, and draw
+journals only inside the closed rules scope. Draw identities stay in the
+drawing seat's private trace. A deferred intervention resumes at a native
+priority window after the approved prefix. Any later compact segment records
+`prior_repeats` so the updated vote counts apply to the correct suffix.
+
+Compact blink-and-damage version 23 includes a fixed public creature-entry
+damage trigger in the witnessed mana blink loop. The verifier requires the
+exact damage source, opponents, and amounts, and checks the native opening and
+closing repeats. The middle projects nonlethal life changes and their turn
+history along with the mana and returned permanent. Named holds still reopen
+the actual trigger priority window. The browser plays back mana and each
+opponent's life total together.
+
+Compact token-and-damage version 24 uses the same entry-damage proof with a
+token-copy loop. Trigger ordering can bind a generated copy to its original
+public source role. Replay resolves that role to the fresh token in each
+native repeat, and rejects ambiguous matches. The middle projects the token
+identities, cleanup triggers, nonlethal life changes, and their turn history.
+The browser plays back token arrivals and life changes together.
+
+Compact graveyard recast version 25 records an approved sacrifice and recast
+with no net mana change. Native opening and closing repeats check the same
+physical permanent and recurring price. Once the intervening rules scope is
+proved, the record advances the card's zone incarnations, cast counts, and
+turn-history facts together. A named response reopens the next cast on the
+ordinary stack.
+
+Compact mana version 26 covers a fixed tap-mana ability paired with a
+demonstrated self-untap on the same permanent. If the untap requires placing a
+counter, native placement must resolve to zero without a replacement choice.
+The loop checks both native edges, establishes that ambient rules cannot
+change the recurring price, and projects the mana pool and current reversible
+activation window. A named hold leaves the next untap on the ordinary stack.
+
+Version 4 records an approved token-loop prefix. It stores the demonstrated
+native actions, the repeat limit, and the opponents' ballots. Replay verifies
+the rules envelope and runs one native witness before reproducing the public
+tokens, their bound cleanup, and their turn-history facts. Priority stops
+within the next repeat use ordinary commands following the compact row.
+
+Version 5 omits intermediate priority menus within an approved lethal damage
+prefix. The native engine still owns each elimination and state-based choice.
+When ordinary priority returns, it offers the full legal action catalog.
+
+Version 6 reuses a completed damage-loop witness from the same turn. The
+compiler checks its physical sources, activation prices, and public history
+fields against the current board. Each span retains the normal replacement,
+observer, and state-based proofs. The verifier repeats these checks from the
+recorded starting state.
+
+Version 7 certifies the nonlethal prefix and the physical setup for the
+terminal hit together. The native damage resolver receives the source and
+recipient snapshots from immediately before the terminal hit. The native
+engine owns the damage result, departures, and player elimination.
+
 New checkpoints pin `priority_special_actions_version` in their game config.
 An otherwise empty priority window stays open when the action catalog offers a
 special action such as suspend or turning a face-down permanent face up. Older
 checkpoints without that field replay with their original empty-window rule.
 
-The record writer replaces the checkpoint and journals before publishing the
-manifest. The server retains the previous files in a private recovery directory
-until the entire save finishes. An interrupted save restores that revision before
+The record writer commits the checkpoint and journals before publishing the
+manifest. A verified journal can append its new rows inside the server's save
+transaction. An active checkpoint can record `opportunity_journal_rows` in place
+of inline priority history. Loading restores the rows from `opportunities.jsonl`
+and verifies the reconstructed state hash. Completed records and standalone
+exports include the priority history inline.
+The recovery directory preserves the original file lengths and any replaced
+files until the save finishes. An interrupted save restores that revision before
 the game loads, even when a new server process opens the record. The server
-acknowledges an accepted move after the save commits. Integrity verification
+acknowledges an accepted move after the save commits. For terminal shortcuts,
+the optional review and privacy audit can finish after publication. A pending
+marker belongs to the same durable transaction. On restart the current
+compatible runtime rebuilds only marked reviews from their committed records. Integrity verification
 checks that the manifest, journals, hashes, continuations, and source identity
 agree.
 

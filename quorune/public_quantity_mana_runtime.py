@@ -10,10 +10,10 @@ from .dynamic_characteristics import query_characteristic_count
 from .errors import GameRuleError
 from .mana import ManaMode
 from .public_quantity_mana_model import (
-    CHOSEN_DEVOTION_MANA_VERSION, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION,
+    CHOSEN_DEVOTION_MANA_VERSION, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, CONTROLLED_CREATURE_POWER_MANA_VERSION,
     ControlledCreatureThresholdManaAmount, ControlledLandSubtypePairManaAmount,
     PAID_ACTIVATION_MANA_VALUE_CONTEXT, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
-    PUBLIC_QUANTITY_MANA_KIND, PublicQuantityManaOutput,
+    PUBLIC_QUANTITY_MANA_KIND, TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput,
 )
 from .rules.chosen_type_events import chosen_type_event_value
 from .scalar_effect_amounts import resolve_scalar_effect_amount, scalar_source_context
@@ -92,6 +92,8 @@ def public_quantity_mana_amount(host, seat, source, output, *, source_informatio
             amount = 2 if count >= output.amount.minimum_creatures else 1
         elif isinstance(output.amount, LiveBattlefieldQuantitySpec):
             amount = current_live_battlefield_count(host, seat, output.amount, source_ref=locked.ref)
+            if output.schema_version == CONTROLLED_CREATURE_POWER_MANA_VERSION:
+                amount = 2 if amount else 1
         elif isinstance(output.amount, CharacteristicQuantitySpec):
             amount = query_characteristic_count(host, locked, output.amount)
         else:
@@ -119,6 +121,13 @@ def public_quantity_mana_modes(host, seat, source, ability):
     output = public_quantity_output(ability)
     if output.schema_version in {PAID_SACRIFICE_QUANTITY_MANA_VERSION, CHOSEN_DEVOTION_MANA_VERSION}:
         return ()
+    if output.schema_version == TAP_DEVOTION_MANA_VERSION:
+        from .devotion import current_devotion
+
+        return tuple(
+            ManaMode(normalize_mana_bundle({color: amount}), devotion_color=color)
+            for color in output.colors if (amount := current_devotion(host, seat, (color,))) > 0
+        )
     amount = public_quantity_mana_amount(host, seat, source, output)
     # Pure-color allocations are useful payment candidates. Mixed allocations
     # are represented by the closed choice schema, never exponential modes.
@@ -133,7 +142,7 @@ def public_quantity_mana_modes(host, seat, source, ability):
 
 def select_public_quantity_mana(host, seat, source, ability, response, *, source_information=None):
     output = public_quantity_output(ability)
-    if output.schema_version == CHOSEN_DEVOTION_MANA_VERSION:
+    if output.chosen_devotion:
         from .devotion import current_devotion
 
         color = response.get("mana_choice")
@@ -172,7 +181,7 @@ def public_quantity_mana_choice_schema(host, seat, source, ability):
     output = public_quantity_output(ability)
     if output is None or output.selection == 'fixed':
         return None
-    if output.schema_version == CHOSEN_DEVOTION_MANA_VERSION:
+    if output.chosen_devotion:
         labels = {"W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green"}
         return {"mana_choice": {"type": "enum", "label": "Mana color",
             "legal_values": list(labels), "option_labels": labels}}

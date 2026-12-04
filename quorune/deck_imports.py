@@ -13,6 +13,7 @@ from .deck import (
     DeckDefinition, DeckEntry, DeckParseError, _DeckExportError, _read_public_deck_export,
     _write_public_deck_cache, parse_deck_text,
 )
+from .https_fetch import HttpsFetchBudget
 from .util import unique_preserving_order
 from .version import __version__
 
@@ -159,7 +160,7 @@ def parse_tappedout_csv(raw: str, *, source: str, name: str) -> DeckDefinition:
     return _make_deck(name, entries, source, "tappedout")
 
 
-def _download(host: str, endpoint: str, timeout: float) -> str:
+def _download(host: str, endpoint: str, timeout: float, budget: HttpsFetchBudget) -> str:
     try:
         text, _ = _read_public_deck_export(
             endpoint,
@@ -168,7 +169,7 @@ def _download(host: str, endpoint: str, timeout: float) -> str:
                 "User-Agent": f"Quorune/{__version__} public deck import",
             },
             allowed_hosts=frozenset({host, f"www.{host}"}),
-            timeout=timeout,
+            timeout=timeout, budget=budget,
         )
     except _DeckExportError as exc:
         raise DeckImportError(str(exc)) from exc
@@ -187,24 +188,26 @@ def fetch_public_deck(
     cache = cache_dir / f"{provider}-{deck_id}.json" if cache_dir is not None else None
     if cache is not None and cache.is_file() and not force_refresh:
         return DeckDefinition.from_dict(json.loads(cache.read_text(encoding="utf-8")))
+    budget = HttpsFetchBudget(timeout if provider == "archidekt" else timeout * 2)
     try:
         if provider == "archidekt":
             endpoint = f"https://{host}/api/decks/{deck_id}/"
-            deck = parse_archidekt(json.loads(_download(host, endpoint, timeout)), source=source)
+            deck = parse_archidekt(json.loads(_download(host, endpoint, timeout, budget)), source=source)
         else:
             name = deck_id.replace("-", " ")
             try:
-                deck = parse_tappedout_csv(_download(host, f"{source}?fmt=csv", timeout), source=source, name=name)
+                deck = parse_tappedout_csv(_download(host, f"{source}?fmt=csv", timeout, budget), source=source, name=name)
             except DeckParseError:
-                exported = _download(host, f"{source}?fmt=txt", timeout)
+                exported = _download(host, f"{source}?fmt=txt", timeout, budget)
                 if exported.lstrip().startswith("<"):
                     raise DeckParseError("The deck provider returned a page instead of a text export")
                 deck = parse_deck_text(exported, name=name, source=source)
                 deck.metadata["import_provider"] = provider
+        budget.remaining()
+        if cache is not None:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            _write_public_deck_cache(cache, deck.to_dict(), budget)
     except (HTTPError, URLError, TimeoutError, UnicodeError, ValueError) as exc:
         label = "Archidekt" if provider == "archidekt" else "TappedOut"
         raise DeckImportError(f"Could not import this public {label} deck. Export a text list and paste it instead.") from exc
-    if cache is not None:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        _write_public_deck_cache(cache, deck.to_dict())
     return deck

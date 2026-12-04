@@ -21,6 +21,7 @@ from ..rules.draw_step_drawing_settlement import (
 )
 from ..rules.entry_permanent_results import UNTAPPED_ENTRY_TAP_FIELD, available_untapped_entrant
 from ..rules.graveyard_return_choices import EACH_GRAVEYARD_RETURN_FIELD, is_each_graveyard_return, is_paired_graveyard_return
+from ..rules.hand_or_top_reveal import FIELD as HAND_OR_TOP_REVEAL
 from ..rules.milled_permanent_battlefield import MILL_PERMANENT_CHOICE
 from ..rules.mill_paid_hand_return import MILL_HAND_CHOICE_FIELD
 from ..rules.milled_creature_land_to_hand import is_committed_mill_hand_subset_choice
@@ -32,6 +33,12 @@ from ..semantic_runtime.intents import (
     SetPermanentTappedIntent,
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
+from ..rules.opponent_graveyard_trigger_return import FIELD as OPPONENT_GRAVEYARD_RETURN_FIELD, is_opponent_graveyard_return
+from .opponent_graveyard_trigger_return import SNAPSHOT_FIELD as OPPONENT_GRAVEYARD_RETURN_SNAPSHOT
+from ..rules.temporary_target_interactions import (
+    CHOSEN_CARD_TYPE_PROTECTION_FIELD, LAND_COUNT_SIGN_FIELD,
+    chosen_card_type_protection_target_result, land_count_signed_target_result,
+)
 from ..rules.permanent_resolution_choices import (
     TYPE_DESTRUCTION_FIELD, TYPE_DESTRUCTION_TYPES, permanent_type_destruction_result,
 )
@@ -464,6 +471,14 @@ def _complete_creature_type_result(continuation, response, query):
     _require_resolving_type_chooser(continuation, query, actor)
     scope = _creature_type_result_scope(effect)
     subtype, chosen = _canonical_creature_type_selection(continuation, response, actor)
+    if scope is ChosenCreatureTypeResult.OWN_GRAVEYARD_CREATURE_RETURN:
+        from .apnap_type_return import chosen_type_graveyard_return_intents
+
+        intents = chosen_type_graveyard_return_intents(
+            query, actor=actor, owners=(actor,), chosen_types={subtype},
+            reason="Chosen creature type return",
+        )
+        return SemanticChoiceCompletion(intents=(chosen, *intents))
     if scope is ChosenCreatureTypeResult.REVEAL_UNTIL_ENTRY:
         from ..rules.chosen_type_library_entry import chosen_type_library_entry_intents
         try:
@@ -556,8 +571,17 @@ class ChooseOptionHandler:
         "any_paid",
         EACH_GRAVEYARD_RETURN_FIELD,
         "_each_graveyard_rows",
+        OPPONENT_GRAVEYARD_RETURN_FIELD,
+        OPPONENT_GRAVEYARD_RETURN_SNAPSHOT,
+        "cards",
         UNTAPPED_ENTRY_TAP_FIELD,
         "entrant",
+        "creature_exchange_energy_version",
+        "creature_exchange_energy_quote",
+        "_energy_price",
+        "source",
+        "target",
+        CHOSEN_CARD_TYPE_PROTECTION_FIELD,
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -606,10 +630,19 @@ class ChooseOptionHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        from ..rules.creature_exchange_payment import FIELD as CREATURE_EXCHANGE, QUOTE as CREATURE_EXCHANGE_QUOTE
+        if CREATURE_EXCHANGE in effect or CREATURE_EXCHANGE_QUOTE in effect:
+            from .creature_exchange_payment import prepare_creature_exchange, prepare_creature_exchange_payment
+            prepare = prepare_creature_exchange if CREATURE_EXCHANGE in effect else prepare_creature_exchange_payment
+            return prepare(effect, context)
         if uses_paired_token_creators(effect):
             from .paired_token_creators import prepare_paired_token_choice
 
             return prepare_paired_token_choice(effect, context)
+        if HAND_OR_TOP_REVEAL in effect:
+            from .hand_or_top_reveal import prepare_hand_or_top_reveal
+
+            return prepare_hand_or_top_reveal(effect, context)
         if "cast_trigger_life_payment" in effect:
             from .cast_trigger_life_payment import prepare_cast_trigger_life_payment
 
@@ -622,6 +655,10 @@ class ChooseOptionHandler:
             from .graveyard_return import prepare_paired_graveyard_return
 
             return prepare_paired_graveyard_return(effect, context)
+        if is_opponent_graveyard_return(effect):
+            from .opponent_graveyard_trigger_return import prepare_opponent_graveyard_return
+
+            return prepare_opponent_graveyard_return(effect, context)
         if is_committed_mill_hand_subset_choice(effect):
             from .milled_creature_land_to_hand import prepare_milled_hand_choice
 
@@ -699,10 +736,19 @@ class ChooseOptionHandler:
         response: Mapping[str, Any],
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
+        from ..rules.creature_exchange_payment import QUOTE as CREATURE_EXCHANGE_QUOTE
+        if CREATURE_EXCHANGE_QUOTE in continuation.effect:
+            from .creature_exchange_payment import complete_creature_exchange_payment
+
+            return complete_creature_exchange_payment(continuation, response, query)
         if uses_paired_token_creators(continuation.effect):
             from .paired_token_creators import complete_paired_token_choice
 
             return complete_paired_token_choice(continuation, response, query)
+        if HAND_OR_TOP_REVEAL in continuation.effect:
+            from .hand_or_top_reveal import complete_hand_or_top_reveal
+
+            return complete_hand_or_top_reveal(continuation, response, query)
         if "cast_trigger_life_payment" in continuation.effect:
             from .cast_trigger_life_payment import complete_cast_trigger_life_payment
 
@@ -715,6 +761,10 @@ class ChooseOptionHandler:
             from .graveyard_return import complete_paired_graveyard_return
 
             return complete_paired_graveyard_return(continuation, response, query)
+        if is_opponent_graveyard_return(continuation.effect):
+            from .opponent_graveyard_trigger_return import complete_opponent_graveyard_return
+
+            return complete_opponent_graveyard_return(continuation, response, query)
         if is_committed_mill_hand_subset_choice(continuation.effect):
             from .milled_creature_land_to_hand import complete_milled_hand_choice
 
@@ -785,6 +835,20 @@ class ChooseOptionHandler:
             if row is None or row.phased_out or row.logical_object_id != identity:
                 selected_effects = ()
 
+        if CHOSEN_CARD_TYPE_PROTECTION_FIELD in continuation.effect or LAND_COUNT_SIGN_FIELD in continuation.effect:
+            resolve_target = (chosen_card_type_protection_target_result
+                              if CHOSEN_CARD_TYPE_PROTECTION_FIELD in continuation.effect
+                              else land_count_signed_target_result)
+            value = {key: item for key, item in continuation.effect.items()
+                     if key not in {"_choice_actor", "_source_ref", "_legal_values", "_stack_label"}}
+            try:
+                selected_effects = resolve_target(
+                    value, stack=query.stack_object(continuation.stack_ref), actor=actor,
+                    controller=continuation.semantic_frame.controller, choices=legal_values,
+                    selected=choice, query=query,
+                )
+            except (TypeError, ValueError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
         if TYPE_DESTRUCTION_FIELD in continuation.effect:
             if (actor != continuation.semantic_frame.controller or actor not in query.active_seats
                     or legal_values != set(TYPE_DESTRUCTION_TYPES)):

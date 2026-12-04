@@ -34,6 +34,7 @@ from .activation_restriction_composition import activation_restriction_from_effe
 from .activated_ability_descriptor import (
     ABILITY_LOCAL_MANA_REDUCTION_FIELD, SOURCE_COUNTER_PLACEMENT_COST,
     SOURCE_COUNTER_PLACEMENT_FIELD, SOURCE_COUNTER_PLACEMENT_OFFER_FIELD,
+    SOURCE_HAND_RETURN_FIELD, SOURCE_HAND_RETURN_OFFER, source_hand_return_mana_price,
     SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER,
     TOP_LIBRARY_EXILE_FIELD, decode_source_counter_placement_cost, source_library_bottom_mana_price, validate_activated_ability_descriptor,
 )
@@ -186,6 +187,7 @@ class ActivatedAbility:
     mill_library_cost: int = 0
     exile_library_top: bool = False
     source_library_bottom: bool = False
+    source_hand_return: bool = False
     source_counter_placement_cost: CounterPlacementCostSpec | None = None
     loyalty_x: bool = False
     announced_energy_reanimation: bool = False
@@ -210,6 +212,8 @@ class ActivatedAbility:
         from .rules.announced_artifact_sacrifice_return import validate_announced_artifact_sacrifice_ability
         validate_announced_artifact_sacrifice_ability(self)
         validate_announced_hand_discard_ability(self)
+        from .rules.selected_untap_price import validate_untap_activation
+        validate_untap_activation(self)
         from .rules.linked_loyalty_exile_model import validate_loyalty_x_ability
         validate_loyalty_x_ability(self)
         price = self.variable_colored_reveal_price
@@ -227,18 +231,11 @@ class ActivatedAbility:
             raise ValueError('Fixed mana result must be typed')
         _validate_ability_identity_and_cost(self)
         _validate_ability_sequences_and_scalars(self)
-        if type(self.source_library_bottom) is not bool or self.source_library_bottom and (
-            self.zones != ("battlefield",) or self.tap_source is not True
-            or source_library_bottom_mana_price(self.cost_text) != dict(self.mana) or not any(self.mana.values())
-            or self.mana_ability or self.loyalty_delta is not None or self.announced_x_symbols is not None
-            or any((self.discard_source, self.sacrifice_source, self.exile_source, self.untap_source,
-                    self.complex_symbols, self.choices, self.uncompiled_costs, self.mana_cost_options,
-                    self.life_payment, self.energy_payment, self.random_discard_payment, self.waterbend,
-                    self.mill_library_cost, self.source_counter_placement_cost, self.source_counter_removal_cost,
-                    self.granting_attachment_payment, self.ability_local_mana_reduction,
-                    self.generic_reduction_per_legendary_creature))
-        ):
-            raise ValueError("Owner-library-bottom cost requires an ordinary source mana-and-tap activation")
+        if (type(self.source_library_bottom) is not bool or type(self.source_hand_return) is not bool
+                or self.source_library_bottom and self.source_hand_return):
+            raise ValueError("A fixed source destination requires one Boolean marker")
+        if self.source_library_bottom or self.source_hand_return:
+            _validate_fixed_source_destination(self)
         if (type(self.mill_library_cost) is not int or self.mill_library_cost not in {0, 1}
                 or self.mill_library_cost and (
                     self.zones != ("battlefield",) or not self.tap_source or self.mana_ability
@@ -346,6 +343,8 @@ class ActivatedAbility:
         if self.random_discard_payment:result['random_discard_payment']=self.random_discard_payment
         if self.source_library_bottom:
             result[SOURCE_LIBRARY_BOTTOM_FIELD] = True
+        if self.source_hand_return:
+            result[SOURCE_HAND_RETURN_FIELD] = True
         if self.exile_library_top:
             result[TOP_LIBRARY_EXILE_FIELD] = True
         if self.mill_library_cost:
@@ -420,6 +419,7 @@ class ActivatedAbility:
             mill_library_cost=value.get('mill_library_cost', 0),
             exile_library_top=value.get(TOP_LIBRARY_EXILE_FIELD, False),
             source_library_bottom=value.get(SOURCE_LIBRARY_BOTTOM_FIELD, False),
+            source_hand_return=value.get(SOURCE_HAND_RETURN_FIELD, False),
             source_counter_placement_cost=(
                 decode_source_counter_placement_cost(value[SOURCE_COUNTER_PLACEMENT_FIELD])
                 if SOURCE_COUNTER_PLACEMENT_FIELD in value else None
@@ -521,6 +521,8 @@ class ActivatedAbility:
             result['random_discard']=self.random_discard_payment
         if self.source_library_bottom:
             result[SOURCE_LIBRARY_BOTTOM_OFFER] = 1
+        if self.source_hand_return:
+            result[SOURCE_HAND_RETURN_OFFER] = 1
         if self.exile_library_top:
             result[TOP_LIBRARY_EXILE_FIELD] = True
         if self.mill_library_cost:
@@ -556,6 +558,23 @@ class ActivatedAbility:
         if self.library_search_types:
             result["search_types"] = list(self.library_search_types)
         return result
+
+
+def _validate_fixed_source_destination(ability: ActivatedAbility) -> None:
+    price = source_hand_return_mana_price if ability.source_hand_return else source_library_bottom_mana_price
+    if (
+        ability.zones != ("battlefield",) or ability.tap_source is not True
+        or price(ability.cost_text) != dict(ability.mana) or not any(ability.mana.values())
+        or ability.mana_ability or ability.loyalty_delta is not None or ability.announced_x_symbols is not None
+        or any((ability.discard_source, ability.sacrifice_source, ability.exile_source, ability.untap_source,
+                ability.complex_symbols, ability.choices, ability.uncompiled_costs, ability.mana_cost_options,
+                ability.life_payment, ability.energy_payment, ability.random_discard_payment, ability.waterbend,
+                ability.mill_library_cost, ability.source_counter_placement_cost, ability.source_counter_removal_cost,
+                ability.granting_attachment_payment, ability.ability_local_mana_reduction,
+                ability.generic_reduction_per_legendary_creature))
+        or ability.source_hand_return and (ability.announced_energy_reanimation or ability.exile_library_top)
+    ):
+        raise ValueError("A fixed source destination requires an ordinary battlefield mana-and-tap activation")
 
 
 def _validate_ability_identity_and_cost(ability: ActivatedAbility) -> None:
@@ -734,7 +753,7 @@ def _validate_ability_closed_vocabulary(ability: ActivatedAbility) -> None:
                 ability.energy_payment, ability.random_discard_payment, ability.waterbend,
                 ability.source_counter_removal_cost, ability.choices, ability.uncompiled_costs,
                 ability.announced_x_symbols, ability.announced_x_minimum, ability.mill_library_cost, ability.granting_attachment_payment,
-                ability.source_library_bottom, ability.exile_library_top,
+                ability.source_library_bottom, ability.source_hand_return, ability.exile_library_top,
                 ability.crew_threshold is not None, ability.saddle_threshold is not None,
                 ability.activation_conditions, ability.activation_limit is not None,
                 ability.sorcery_speed, ability.power_up, ability.boast, ability.forecast, ability.reconfigure))

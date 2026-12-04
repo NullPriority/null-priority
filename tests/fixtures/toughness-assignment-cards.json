@@ -397,55 +397,7 @@
       "toughness": null,
       "type_line": "Enchantment \u2014 Aura"
     },
-    {
-      "cmc": 3.0,
-      "color_identity": [
-        "U",
-        "W"
-      ],
-      "colors": [
-        "U",
-        "W"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{W}{U}",
-      "name": "High Alert",
-      "oracle_id": "5f657279-cc0f-4431-b517-47bd1c7109b6",
-      "oracle_text": "Each creature you control assigns combat damage equal to its toughness rather than its power.\nCreatures you control can attack as though they didn't have defender.\n{2}{W}{U}: Untap target creature.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2019-01-25",
-      "toughness": null,
-      "type_line": "Enchantment"
-    },
+    {"fixture_card": "High Alert"},
     {
       "cmc": 1.0,
       "color_identity": [

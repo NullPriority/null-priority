@@ -3,11 +3,13 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
+import marshal
 from typing import Any, Mapping
 
 from ..semantic_runtime import (
+    SemanticHandlerRegistry,
     default_semantic_handler_registry,
     runtime_component_inventory,
     runtime_component_registry_fingerprint,
@@ -25,6 +27,10 @@ from ..semantic_runtime.activated_abilities import (
 class _DeckComponentInventory:
     handlers: dict[str, dict[str, Any]] | None = None
     fingerprint: str | None = None
+    semantic_handler_fingerprint: tuple[SemanticHandlerRegistry, str] | None = None
+    execution_bindings: dict[tuple[bytes, str, str | None, str, SemanticHandlerRegistry], dict[str, Any]] = field(
+        default_factory=dict,
+    )
 
 
 _DECK_COMPONENT_INVENTORY: ContextVar[_DeckComponentInventory | None] = ContextVar(
@@ -34,7 +40,7 @@ _DECK_COMPONENT_INVENTORY: ContextVar[_DeckComponentInventory | None] = ContextV
 
 @contextmanager
 def deck_component_binding_snapshot():
-    """Reuse the default runtime component inventory within one deck review."""
+    """Reuse runtime inventory evidence within one synchronous validation scope."""
 
     token = _DECK_COMPONENT_INVENTORY.set(_DeckComponentInventory())
     try:
@@ -59,6 +65,20 @@ def _binding_component_fingerprint(snapshot):
     if snapshot is not None:
         snapshot.fingerprint = fingerprint
     return fingerprint
+
+
+def _binding_semantic_handler_fingerprint(snapshot, registry):
+    if (
+        snapshot is None
+        or type(registry) is not SemanticHandlerRegistry
+        or not registry._frozen
+    ):
+        return registry.fingerprint
+    cached = snapshot.semantic_handler_fingerprint
+    if cached is None or cached[0] is not registry:
+        cached = (registry, registry.fingerprint)
+        snapshot.semantic_handler_fingerprint = cached
+    return cached[1]
 
 
 def _hash(value: Any) -> str:
@@ -127,6 +147,51 @@ def _semantic_program_requirements(program):
 
 def _add_program_specific_dependencies(program, required, blockers):
     from ..activation_x import source_discard_activation_x_program_dependencies
+    from ..rules.reanimation_counter_allocation import program_dependencies as counter_allocation_dependencies
+    from ..rules.target_library_inspection import target_library_order_program_dependencies
+    from ..rules.linked_vehicle_token import program_dependencies as linked_vehicle_token_dependencies
+
+    from ..rules.vehicle_damage_land_play import program_dependencies as vehicle_damage_access_dependencies
+    from ..rules.voyage_exile import program_dependencies as voyage_exile_dependencies
+
+    from ..rules.creature_control_draw_wipe import program_dependencies as creature_draw_wipe_dependencies
+
+    from ..rules.attack_token_count_damage import program_dependencies as attack_token_damage_dependencies
+
+    from ..rules.upkeep_other_subtype import program_dependencies as upkeep_subtype_dependencies
+
+    from ..rules.target_artifact_animation import program_dependencies as artifact_animation_dependencies
+
+    from ..rules.vehicle_dwarf_equipment import program_dependencies as vehicle_dwarf_equipment_dependencies
+    from ..rules.bounded_hand_cast import counter_artifact_hand_cast_runtime_dependencies
+    from ..rules.depleted_pilot_tokens import program_dependencies as depleted_pilot_dependencies
+    from ..rules.paid_vehicle_equipment_search import program_dependencies as paid_equipment_search_dependencies
+    from ..rules.replacing_linked_exile import program_dependencies as replacing_linked_exile_dependencies
+    from ..rules.linked_power_toughness_exile import program_dependencies as linked_characteristic_exile_dependencies
+    from ..rules.linked_entry_vehicle_copy import program_dependencies as linked_entry_vehicle_copy_dependencies
+
+    for resolver in (vehicle_damage_access_dependencies, voyage_exile_dependencies, creature_draw_wipe_dependencies,
+                     attack_token_damage_dependencies, upkeep_subtype_dependencies, artifact_animation_dependencies,
+                     vehicle_dwarf_equipment_dependencies, counter_artifact_hand_cast_runtime_dependencies,
+                     depleted_pilot_dependencies, paid_equipment_search_dependencies, replacing_linked_exile_dependencies,
+                     linked_characteristic_exile_dependencies, linked_entry_vehicle_copy_dependencies):
+        try:
+            required.update(resolver(program))
+        except (TypeError, ValueError) as exc:
+            blockers.add(f"runtime_exile_occurrence:invalid:{exc}")
+    try:
+        required.update(linked_vehicle_token_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_linked_vehicle_token:invalid:{exc}")
+
+    try:
+        required.update(target_library_order_program_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_target_library_order:invalid:{exc}")
+    try:
+        required.update(counter_allocation_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_reanimation_counter_allocation:invalid:{exc}")
     try:required.update(source_discard_activation_x_program_dependencies(program))
     except (TypeError,ValueError) as exc:blockers.add(f'runtime_hand_activation_x:invalid:{exc}')
     from ..semantic_runtime.activated_abilities import hybrid_announced_x_program_dependencies
@@ -169,6 +234,11 @@ def bind_semantic_program_runtime(
     component_identities: list[dict[str, Any]] = []
     required, blockers = _semantic_program_requirements(program)
     _add_program_specific_dependencies(program, required, blockers)
+    from ..rules.recruit import recruit_program_dependencies
+    try:
+        required.update(recruit_program_dependencies(program))
+    except ValueError as exc:
+        blockers.add(f"runtime_recruit:invalid:{exc}")
     unregistered_operations: set[str] = set()
     for effect in program.effects:
         operation = str(effect.get("op") or "")
@@ -274,7 +344,9 @@ def bind_semantic_program_runtime(
         "capability_evidence_fingerprint": (
             capability_registry.evidence_fingerprint
         ),
-        "semantic_handler_registry_fingerprint": semantic_handlers.fingerprint,
+        "semantic_handler_registry_fingerprint": _binding_semantic_handler_fingerprint(
+            snapshot, semantic_handlers,
+        ),
         "runtime_component_registry_fingerprint": (
             _binding_component_fingerprint(snapshot)
         ),
@@ -332,6 +404,11 @@ def bind_card_program_runtime(
     }
     from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_linkage_blockers
     blockers.update(nonhuman_undying_anthem_linkage_blockers(card_program.abilities))
+    from ..rules.linked_death_upkeep import linked_graveyard_combat_pair_blockers
+
+    blockers.update(linked_graveyard_combat_pair_blockers(card_program.abilities))
+    from ..rules.linked_entry_vehicle_copy import pair_blockers as linked_vehicle_copy_pair_blockers
+    blockers.update(linked_vehicle_copy_pair_blockers(card_program.abilities))
     abilities_by_key = {ability.key: ability for ability in card_program.abilities}
     for ability in card_program.abilities:
         try:
@@ -354,6 +431,12 @@ def bind_card_program_runtime(
             validate_power_bounded_combat_draw_child(ability, abilities_by_key.get)
         except (TypeError, ValueError, KeyError) as exc:
             blockers.add(f"ability:{ability.ability_id}:runtime_power_bounded_combat_draw_child:invalid:{exc}")
+        from ..rules.crew_capability_shapes import validate_first_crew_draw_child
+
+        try:
+            validate_first_crew_draw_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_first_crew_draw_child:invalid:{exc}")
         try:
             validate_untap_tap_damage_child(ability, abilities_by_key.get)
         except (TypeError, ValueError, KeyError) as exc:
@@ -449,6 +532,33 @@ def bind_card_program_runtime(
     return result
 
 
+def _execution_runtime_binding(program, capability_registry, profile):
+    from ..rules.capabilities import CapabilityRegistry
+    from ..semantics import SemanticProgram
+
+    snapshot = _DECK_COMPONENT_INVENTORY.get()
+    cache_key = None
+    if snapshot is not None and type(program) is SemanticProgram and type(capability_registry) is CapabilityRegistry:
+        handlers = default_semantic_handler_registry()
+        if type(handlers) is SemanticHandlerRegistry and handlers._frozen:
+            try:
+                # Preserve nested types and ordering. A caller can edit a
+                # program in place without replacing the registry entry.
+                inputs = marshal.dumps(program.to_dict(), 2)
+            except ValueError:
+                pass
+            else:
+                cache_key = (inputs, capability_registry.fingerprint, capability_registry.evidence_fingerprint,
+                             profile, handlers)
+                cached = snapshot.execution_bindings.get(cache_key)
+                if cached is not None:
+                    return cached
+    binding = bind_semantic_program_runtime(program, capability_registry=capability_registry, profile=profile)
+    if cache_key is not None:
+        snapshot.execution_bindings[cache_key] = binding
+    return binding
+
+
 def semantic_program_execution_provenance(
     program: Any,
     card_program: Any | None,
@@ -458,11 +568,7 @@ def semantic_program_execution_provenance(
 ) -> dict[str, Any]:
     """Return the compact, replay-verifiable runtime binding for one ability."""
 
-    binding = bind_semantic_program_runtime(
-        program,
-        capability_registry=capability_registry,
-        profile=profile,
-    )
+    binding = _execution_runtime_binding(program, capability_registry, profile)
     closure = binding.get("capability_closure")
     return {
         "card_program_fingerprint": (

@@ -15,6 +15,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.paid_noncreature_counter_transform import CAPABILITY, paid_cast_transform_runtime_dependencies
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
 
 FRONT = "The Emperor of Palamecia"
@@ -34,7 +35,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         pieces = [FIXTURES / "mv-trigger-mana-transform-cards.json"]
         for name in ("bound-effect-program-cards", "increment-cards", "activation-restriction-material-cards",
                      "granted-static-characteristic-cards"):
-            document = json.loads((FIXTURES / (name + ".json")).read_bytes())
+            document = read_card_fixture(FIXTURES / (name + ".json"))
             cards = [row for row in document["cards"] if row["name"] in support]
             support.difference_update(row["name"] for row in cards)
             if cards:

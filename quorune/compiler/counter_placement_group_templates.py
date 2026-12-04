@@ -14,6 +14,7 @@ from .counter_placement_templates import (
     FixedCounterPlacementTemplate,
     fixed_counter_placement_effect_template,
 )
+from .effect_template_result import EffectTemplate
 
 
 _CLAUSE_SEPARATOR = re.compile(
@@ -28,7 +29,7 @@ _TARGET_PREFIX = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class FixedCounterPlacementGroupTemplate:
+class FixedCounterPlacementGroupTemplate(EffectTemplate[Mapping[str, Any]]):
     """One same-kind fixed placement instruction spanning two or three subjects."""
 
     placements: tuple[FixedCounterPlacementTemplate, ...]
@@ -159,21 +160,6 @@ class FixedCounterPlacementGroupTemplate:
             "cr-122-counters",
             "cr-115-targets",
             *((counter_mechanic,) if counter_mechanic is not None else ()),
-        )
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 

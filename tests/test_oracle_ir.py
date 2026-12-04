@@ -1726,6 +1726,46 @@ class OracleIRTests(unittest.TestCase):
         self.assertEqual(1, repeated["programs_skipped_existing"])
         self.assertEqual(0, repeated["runtime_handlers_promoted"])
 
+    def test_promoted_effect_report_reuses_only_the_exact_checked_program(self):
+        from unittest.mock import patch
+
+        from quorune.compiler import program_generation as owner
+        from quorune.semantics import SemanticProgram
+
+        program = SemanticProgram(
+            key="promoted-effect-proof", label="Promotion proof",
+            effects=[{"op": "draw", "count": 1}],
+        )
+        supplied: dict[str, str] = {}
+        flags = {
+            "promotable_effect_keys": {program.key},
+            "promote_exact_trigger_programs": False,
+            "promote_exact_effect_programs": True,
+            "promote_exact_capability_declarations": False,
+            "checked_effects": supplied,
+        }
+
+        def closed(current):
+            return current.effects[0]["count"] == 1
+
+        with patch.object(owner, "_is_closed_effect_program", side_effect=closed) as check:
+            self.assertTrue(owner._trusted_program_is_requested(program, **flags))
+            self.assertTrue(owner._reported_effect_is_closed(program, supplied))
+            self.assertEqual(1, check.call_count)
+            program.effects[0]["count"] = 2
+            self.assertFalse(owner._reported_effect_is_closed(program, supplied))
+            self.assertEqual(2, check.call_count)
+            supplied.clear()
+            self.assertFalse(owner._trusted_program_is_requested(program, **flags))
+            self.assertEqual({}, supplied)
+
+        with patch.object(owner, "_has_executable_runtime_handler", return_value=True):
+            self.assertTrue(owner._trusted_program_is_requested(program, **flags))
+            self.assertEqual({}, supplied)
+        with patch.object(owner, "_is_closed_effect_program", side_effect=closed) as check:
+            self.assertFalse(owner._reported_effect_is_closed(program, supplied))
+            self.assertEqual(1, check.call_count)
+
     def test_trusted_dependency_set_promotes_only_the_matching_template(self):
         bolt = compile_oracle_card(
             self.db.lookup("Lightning Bolt"),

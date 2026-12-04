@@ -29,6 +29,24 @@ def combat_die_token_count_result(binding, body):
         return None
     return TEMPLATE, (die_token_count_effect(token.effect),), None, (MECHANIC, *token.mechanics)
 
+def combat_die_graveyard_reanimation_result(binding, body):
+    from ..replacement.immutable import FrozenMap
+    from ..rules.rolled_graveyard_reanimation import (
+        MECHANIC, SOURCE_COMBAT_PLAYER_CONDITION, TEMPLATE, die_graveyard_reanimation_effect,
+    )
+
+    printed = (
+        "roll a d20. when you do, put any number of target creature cards with total mana value x or less "
+        "from graveyards onto the battlefield under your control, where x is the result."
+    )
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_PLAYER_CONDITION
+            or body != binding.body or " ".join(body.split()).casefold() != printed):
+        return None
+    return TEMPLATE, (die_graveyard_reanimation_effect(),), None, (MECHANIC,)
+
+
 _BODY = re.compile(
     r"Roll a d20\. Draw (?:a number of )?cards equal to the result\. "
     r"You have no maximum hand size for the rest of the game\.", re.IGNORECASE,

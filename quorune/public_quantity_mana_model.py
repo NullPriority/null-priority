@@ -7,6 +7,7 @@ from typing import Any, Mapping
 from .characteristic_fragments import CharacteristicQuantityReduction, CharacteristicQuantitySpec
 from .entry_designations import ENTRY_DESIGNATION_CAPABILITY
 from .object_predicate import ObjectQuerySpec
+from .target_numeric import TargetNumericCharacteristic, TargetNumericComparison
 from .scalar_effect_amount_model import ScalarEffectAmountSpec, ScalarAmountOrigin, SCALAR_AMOUNT_KIND
 from .mana_restrictions import valid_mana_spend_restriction
 from .characteristic_fragments import CharacteristicQuantityScope
@@ -22,9 +23,14 @@ PAID_SACRIFICE_QUANTITY_MANA_CAPABILITY = "mana.production.selected_sacrifice_ma
 PAID_ACTIVATION_MANA_VALUE_CONTEXT = "paid_activation_sacrifice_mana_value"
 CHOSEN_DEVOTION_MANA_VERSION = 4
 CHOSEN_DEVOTION_MANA_CAPABILITY = "mana.production.chosen_color_devotion"
+TAP_DEVOTION_MANA_VERSION = 8
+TAP_DEVOTION_MANA_CAPABILITY = "mana.production.tap_chosen_color_devotion"
+_CHOSEN_DEVOTION_VERSIONS = {CHOSEN_DEVOTION_MANA_VERSION, TAP_DEVOTION_MANA_VERSION}
 CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION = 5
 CONTROLLED_LAND_SUBTYPE_PAIR_MANA_CAPABILITY = "mana.production.controlled_land_subtype_pair"
 CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION = 6
+CONTROLLED_CREATURE_POWER_MANA_VERSION = 7
+CONTROLLED_CREATURE_POWER_MANA_CAPABILITY = "mana.production.controlled_creature_power_threshold"
 CONTROLLED_CREATURE_THRESHOLD_MANA_CAPABILITY = "mana.production.controlled_creature_threshold"
 _CREATURE_THRESHOLD_MANA_KIND = "controlled_creature_threshold_mana"
 _LAND_SUBTYPE_PAIR_MANA_KIND = "controlled_land_subtype_pair_mana"
@@ -109,6 +115,16 @@ class ControlledCreatureThresholdManaAmount:
         return cls(value["minimum_creatures"])
 
 
+def _is_controlled_creature_power_threshold(amount) -> bool:
+    if not isinstance(amount, LiveBattlefieldQuantitySpec) or amount.schema_version != 2 or amount.exclude_source:
+        return False
+    numeric = amount.query.numeric_characteristic
+    return (
+        numeric is not None and numeric.characteristic is TargetNumericCharacteristic.POWER
+        and numeric.comparison is TargetNumericComparison.AT_LEAST and 1 <= numeric.value <= 99
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class PublicQuantityManaOutput:
     selection: str
@@ -123,8 +139,8 @@ class PublicQuantityManaOutput:
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in {
             1, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
-            CHOSEN_DEVOTION_MANA_VERSION, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
-            CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION,
+            *_CHOSEN_DEVOTION_VERSIONS, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
+            CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, CONTROLLED_CREATURE_POWER_MANA_VERSION,
         }:
             raise ValueError('Unsupported public quantity mana version')
         if type(self.selection) is not str or self.selection not in {'fixed','choose_one','combination'}:
@@ -153,7 +169,7 @@ class PublicQuantityManaOutput:
             raise ValueError("Creature threshold mana has exactly one unrestricted output color")
         if (isinstance(self.amount, CharacteristicQuantitySpec)
                 and self.amount.scope is not CharacteristicQuantityScope.SOURCE_COUNTER
-                and self.schema_version != CHOSEN_DEVOTION_MANA_VERSION):
+                and not self.chosen_devotion):
             PublicQueryAmountSpec(replace(self.amount,exclude_source=False))
         if self.schema_version == PAID_SACRIFICE_QUANTITY_MANA_VERSION:
             if (not isinstance(self.amount, ScalarEffectAmountSpec)
@@ -173,7 +189,12 @@ class PublicQuantityManaOutput:
             or self.restriction is not None or self.amount != chosen_subtype_quantity_mana_count()
         ):
             raise ValueError("Chosen subtype mana requires one full ordinary color choice and its exact controlled creature count")
-        if self.schema_version == CHOSEN_DEVOTION_MANA_VERSION and (
+        if self.schema_version == CONTROLLED_CREATURE_POWER_MANA_VERSION and (
+            self.selection != "choose_one" or colors != tuple(sorted("WUBRG"))
+            or self.restriction is not None or not _is_controlled_creature_power_threshold(self.amount)
+        ):
+            raise ValueError("Power threshold mana requires an unrestricted color and a controlled creature power bound")
+        if self.chosen_devotion and (
             self.selection != "choose_one" or colors != tuple(sorted("WUBRG"))
             or self.restriction is not None or self.amount != chosen_devotion_mana_count()
         ):
@@ -181,13 +202,22 @@ class PublicQuantityManaOutput:
         object.__setattr__(self,'colors',colors)
 
     @property
+    def chosen_devotion(self) -> bool:
+        return self.schema_version in _CHOSEN_DEVOTION_VERSIONS
+
+    @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.schema_version == CONTROLLED_CREATURE_POWER_MANA_VERSION:
+            return (PUBLIC_QUANTITY_MANA_CAPABILITY, CONTROLLED_CREATURE_POWER_MANA_CAPABILITY,
+                    *self.amount.capability_dependencies)
         if self.schema_version == CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, CONTROLLED_CREATURE_THRESHOLD_MANA_CAPABILITY)
         if self.schema_version == CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_CAPABILITY)
         if self.schema_version == PAID_SACRIFICE_QUANTITY_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, PAID_SACRIFICE_QUANTITY_MANA_CAPABILITY)
+        if self.schema_version == TAP_DEVOTION_MANA_VERSION:
+            return (PUBLIC_QUANTITY_MANA_CAPABILITY, CHOSEN_DEVOTION_MANA_CAPABILITY, TAP_DEVOTION_MANA_CAPABILITY)
         if self.schema_version == CHOSEN_DEVOTION_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, CHOSEN_DEVOTION_MANA_CAPABILITY)
         if self.schema_version == CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION:

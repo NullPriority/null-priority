@@ -16,10 +16,11 @@ from .direct_target import (
     direct_permanent_target_spec,
 )
 from .fixed_source_effect_sequences import SOURCE_ZONE_OBJECT
+from .effect_template_result import EffectTemplate
 
 
 @dataclass(frozen=True, slots=True)
-class SelfRegenerationEffectTemplate:
+class SelfRegenerationEffectTemplate(EffectTemplate[None]):
     """One exact ``Regenerate this creature.`` instruction."""
 
     template_id: str = "regenerate-this-creature-v1"
@@ -29,24 +30,9 @@ class SelfRegenerationEffectTemplate:
     target_schema: None = None
     mechanics: tuple[str, ...] = ("regenerate",)
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class FixedRegenerationEffectTemplate:
+class FixedRegenerationEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One regeneration shield over a closed public object reference."""
 
     template_id: str
@@ -101,21 +87,6 @@ class FixedRegenerationEffectTemplate:
             else ("regenerate",)
         )
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 def self_regeneration_effect_template(
     text: str,
@@ -133,7 +104,7 @@ def self_regeneration_effect_template(
 
 
 @dataclass(frozen=True, slots=True)
-class ControlledCreatureRegenerationEffectTemplate:
+class ControlledCreatureRegenerationEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     template_id: str = "regenerate-current-controlled-creatures-v2"
     target_schema: None = None
     mechanics: tuple[str, ...] = ("regenerate",)
@@ -143,9 +114,6 @@ class ControlledCreatureRegenerationEffectTemplate:
         from ..regeneration import controlled_creature_regeneration_effect
 
         return (controlled_creature_regeneration_effect(),)
-
-    def compiled(self):
-        return self.template_id, self.effects, self.target_schema, self.mechanics
 
 
 def controlled_creature_regeneration_template(text):

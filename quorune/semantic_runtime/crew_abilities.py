@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Mapping
 
+from ..ability_fragment_primitives import (
+    CREW_SADDLE_TOUGHNESS_CAPABILITY, CREW_SADDLE_TOUGHNESS_HANDLER,
+    CREW_TOUGHNESS_CAPABILITY, CREW_TOUGHNESS_HANDLER, CrewToughnessSpec,
+)
 from ..crew import (
     CREW_CAPABILITY_ID,
     CREW_HANDLER_ID,
@@ -69,6 +73,41 @@ class OrdinaryCrewAbilityHandler:
         return (self.validate(descriptor),)
 
 
+@dataclass(frozen=True, slots=True)
+class CrewToughnessHandler:
+    handler_id: str = CREW_TOUGHNESS_HANDLER
+    family: str = "ability.static.crew_toughness_contribution"
+    schema_version: int = 1
+    event: str = "characteristics.evaluate"
+    rule_references: tuple[str, ...] = ("611.3b", "702.122a", "702.122b")
+    capability_dependencies: tuple[str, ...] = (CREW_TOUGHNESS_CAPABILITY,)
+    saddle_mounts: bool = False
+
+    def validate(self, descriptor):
+        from .ability_fragments import _fragment
+
+        fragment = _fragment(descriptor, handler_id=self.handler_id, event=self.event,
+                             expected_type=CrewToughnessSpec)
+        if fragment.saddle_mounts is not self.saddle_mounts:
+            raise SemanticNodeError("Crew toughness contribution has the wrong cost scope")
+        return fragment
+
+    def lower(self, descriptor, context):
+        del context
+        return (self.validate(descriptor),)
+
+
+def crew_toughness_fragment_handlers():
+    return (
+        CrewToughnessHandler(),
+        CrewToughnessHandler(
+            handler_id=CREW_SADDLE_TOUGHNESS_HANDLER,
+            rule_references=("611.3b", "702.122a", "702.122b", "702.171a", "702.171c"),
+            capability_dependencies=(CREW_SADDLE_TOUGHNESS_CAPABILITY,), saddle_mounts=True,
+        ),
+    )
+
+
 class OrdinaryCrewAbilityRegistry(
     RuntimeComponentRegistry[object, OrdinaryCrewAbilitySpec]
 ):
@@ -78,10 +117,7 @@ class OrdinaryCrewAbilityRegistry(
 @lru_cache(maxsize=1)
 def default_ordinary_crew_ability_registry() -> OrdinaryCrewAbilityRegistry:
     registry = OrdinaryCrewAbilityRegistry((OrdinaryCrewAbilityHandler(),))
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def ordinary_crew_specs_from_descriptors(

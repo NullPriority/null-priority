@@ -11,6 +11,11 @@ CREW_POWER_BONUS_CAPABILITY = "activation.crew.fixed_power_bonus"
 CREW_POWER_BONUS_HANDLER_ID = "ability.static.crew-power-bonus.v1"
 CREW_SADDLE_POWER_BONUS_CAPABILITY = "activation.saddle.fixed_power_bonus"
 CREW_SADDLE_POWER_BONUS_HANDLER_ID = "ability.static.crew-and-saddle-power-bonus.v1"
+CREW_TOUGHNESS_KIND = "crew_toughness_contribution"
+CREW_TOUGHNESS_CAPABILITY = "activation.crew.toughness_contribution"
+CREW_SADDLE_TOUGHNESS_CAPABILITY = "activation.saddle.toughness_contribution"
+CREW_TOUGHNESS_HANDLER = "ability.static.crew-toughness-contribution.v1"
+CREW_SADDLE_TOUGHNESS_HANDLER = "ability.static.crew-and-saddle-toughness-contribution.v1"
 
 
 INTRINSIC_ABILITIES_REMOVED = "intrinsic_abilities_removed"
@@ -69,6 +74,31 @@ class CrewPowerBonusSpec:
             expected.add("saddle_mounts")
         if set(value) != expected:
             raise AbilityFragmentError("Crew power bonus fragments have a closed schema")
+        return cls(**dict(value))
+
+
+@dataclass(frozen=True, slots=True)
+class CrewToughnessSpec:
+    """Use current toughness for the creature's contribution to the named costs."""
+
+    saddle_mounts: bool = False
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != 1 or type(self.saddle_mounts) is not bool:
+            raise AbilityFragmentError("Unsupported toughness contribution fragment")
+
+    @property
+    def capability_id(self) -> str:
+        return CREW_SADDLE_TOUGHNESS_CAPABILITY if self.saddle_mounts else CREW_TOUGHNESS_CAPABILITY
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"schema_version": self.schema_version, "saddle_mounts": self.saddle_mounts}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "CrewToughnessSpec":
+        if not isinstance(value, Mapping) or set(value) != {"schema_version", "saddle_mounts"}:
+            raise AbilityFragmentError("Toughness contribution fragments have a closed schema")
         return cls(**dict(value))
 
 

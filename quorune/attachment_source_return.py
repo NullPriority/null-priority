@@ -12,7 +12,9 @@ from .errors import GameRuleError
 
 
 def attachment_source_return_context(source, program):
-    if not any(is_attachment_source_return(effect) for effect in program.effects):
+    from .rules.attached_death_reattachment import FIELD as ATTACHED_DEATH_FIELD
+
+    if not any(is_attachment_source_return(effect) or ATTACHED_DEATH_FIELD in effect for effect in program.effects):
         return {}
     if source.zone != 'battlefield' or source.phased_out or source.object_kind not in {'card', 'token'}:
         raise ValueError('An attachment return requires its battlefield Aura occurrence')

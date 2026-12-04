@@ -86,8 +86,7 @@ class OrdinaryUnearthAbilityRegistry(
 def default_ordinary_unearth_ability_registry(
 ) -> OrdinaryUnearthAbilityRegistry:
     registry = OrdinaryUnearthAbilityRegistry((OrdinaryUnearthAbilityHandler(),))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def ordinary_unearth_specs_from_descriptors(

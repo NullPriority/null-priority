@@ -61,7 +61,11 @@ def _battlefield_departure_entry_phase_out(body):
             thaw_value(BATTLEFIELD_PHASE_HOLD_SCHEMA), (PHASE_OUT_MECHANIC, BATTLEFIELD_PHASE_HOLD_MECHANIC, "cr-115-targets"), None)
 
 
-def _entry_target_effect(body):
+def _entry_target_effect(body, *, card_name):
+    from .fixed_control_templates import creature_exchange_energy_entry_template
+
+    if exchange := creature_exchange_energy_entry_template(body, card_name=card_name):
+        return (*exchange, None)
     from ..creature_subtypes import canonical_creature_subtype
     from ..rules.conditional_artifact_results import UNTAP_MECHANICS, entry_untap_subtype_result
 
@@ -77,6 +81,16 @@ def _entry_target_effect(body):
 
     if airbend := entry_targeted_airbend_template(body):
         return airbend
+    if " ".join(body.casefold().replace("’", "'").split()) == (
+        "for each opponent, you may put up to one target creature card from that player's graveyard "
+        "onto the battlefield under your control."
+    ):
+        from ..rules.opponent_graveyard_trigger_return import (
+            MECHANIC, opponent_graveyard_return_effect, opponent_graveyard_target_schema,
+        )
+
+        return ("opponent-graveyard-targeted-entry-v1", (opponent_graveyard_return_effect(),),
+                opponent_graveyard_target_schema(), (MECHANIC, "cr-115-targets"), None)
     if " ".join(body.split()).casefold() != "up to one target creature phases out.":
         return None
     from ..phasing_model import PHASE_OUT_MECHANIC, optional_entry_phase_out_effect, optional_entry_phase_out_schema
@@ -180,6 +194,10 @@ def _unconditional_entry_mill_or_discard(body):
 
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+    if event_phrase == "enters" and body.strip().casefold() == "recruit.":
+        from ..rules.recruit import COMPILED_EFFECT, MECHANIC, TEMPLATE
+
+        return TEMPLATE, (COMPILED_EFFECT,), None, (MECHANIC,), None
     if event_phrase == "dies" and re.fullmatch(
         r"you may pay any amount of \{r\}\. when you do, it deals that much damage to any target\.",
         " ".join(body.casefold().split()),
@@ -227,7 +245,7 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         return ("entry-private-search-play-v1", (private_search_play_effect(),), None,
                 (PRIVATE_SEARCH_PLAY_MECHANIC,), None)
     if event_phrase == "enters" and (optional := _battlefield_departure_entry_phase_out(body)
-            or _entry_target_effect(body) or commander_battlefield_entry_result(body)) is not None:
+            or _entry_target_effect(body, card_name=card_name) or commander_battlefield_entry_result(body)) is not None:
         return optional
     if event_phrase == "enters":
         from .searched_pair_templates import searched_pair_entry_template
@@ -508,6 +526,24 @@ def _cycled_goblin_damage_amount(body):
     return PublicQueryAmountSpec(quantity)
 
 
+def source_cycled_optional_prevention_result(binding, body):
+    if ((binding.event.value, binding.variant, binding.active_zone) != ("card.cycled.self", "source_cycles", "hand")
+            or binding.event_condition is not None):
+        return None
+    match = re.fullmatch(r"you may (?P<shield>prevent .+)", body, re.I)
+    if match is None:
+        return None
+    from ..rules.prevention_component_shapes import cycled_optional_prevention_effect, cycled_optional_prevention_schema
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
+    from .prevention_templates import fixed_prevention_effect_template
+
+    template, effects, schema, mechanics = fixed_prevention_effect_template(match["shield"], card_name="")
+    wrapper = cycled_optional_prevention_effect()
+    if template is None or effects != tuple(wrapper["effects"]) or schema != cycled_optional_prevention_schema():
+        return None
+    return ("self-cycled-optional-prevention-v1", (wrapper,), schema, (FIXED_OPTIONAL_EFFECT_MECHANIC, *mechanics))
+
+
 def source_cycled_optional_damage_result(binding, body):
     """The damage source is the card discarded to pay for its own cycling."""
     if (binding.event.value != 'card.cycled.self' or binding.variant != 'source_cycles'
@@ -531,6 +567,10 @@ def source_cycled_optional_damage_result(binding, body):
     return FixedOptionalEffectTemplate(component_template_id=template,
         _component_effects=effects, _target_schema=target_schema,
         mechanic_ids=(FIXED_OPTIONAL_EFFECT_MECHANIC, CYCLED_SOURCE_DAMAGE_COVERAGE, *mechanics)).compiled()
+
+
+def source_cycled_optional_result(binding, body):
+    return source_cycled_optional_damage_result(binding, body) or source_cycled_optional_prevention_result(binding, body)
 
 
 def _source_self_optional_result(text, *, card_name, event_phrase, compile_effect):

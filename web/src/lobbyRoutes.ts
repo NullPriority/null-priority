@@ -1,11 +1,41 @@
+export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches";
+
 export type LobbyRoute =
   | { kind: "lobby" }
   | { kind: "invite"; code: string }
   | { kind: "public" }
+  | { kind: "ai-games" }
+  | { kind: "practice" }
+  | { kind: "administration"; section?: AdministrationSection }
+  | { kind: "replay-chapter"; gameId: string; chapterId: string }
+  | { kind: "replay-playlists"; chapterLink?: string }
+  | { kind: "shared-replay-playlist"; token: string }
+  | { kind: "recap"; gameId: string }
   | { kind: "watch"; gameId: string }
+  | { kind: "decks" }
+  | { kind: "discover-decks" }
+  | { kind: "owned-decks" }
+  | { kind: "new-deck" }
+  | { kind: "deck"; deckId: string }
+  | { kind: "saved-deck"; deckId: string }
+  | { kind: "deck-artwork"; deckId: string; oracle?: string }
   | { kind: "profile" }
   | { kind: "profiles" }
   | { kind: "player"; id: string };
+
+export type DeckRoute = Extract<LobbyRoute, {
+  kind: "decks" | "discover-decks" | "owned-decks" | "new-deck" | "deck" | "saved-deck" | "deck-artwork";
+}>;
+
+export function isDeckRoute(route: LobbyRoute): route is DeckRoute {
+  return ["decks", "discover-decks", "owned-decks", "new-deck", "deck", "saved-deck", "deck-artwork"].includes(route.kind);
+}
+
+export const savedDeckPath = (id: string) => "#/decks/owned/" + id;
+export const artworkPath = (id: string, oracle?: string) =>
+  savedDeckPath(id) + "/artwork" + (oracle ? "/" + oracle : "");
+
+export type LobbyNavigationGuard = (leave: (replaceFragment?: string) => void) => void;
 
 const INVITE_CODE = /^[A-Za-z0-9_-]{20,64}$/;
 
@@ -15,6 +45,29 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   const watch = /^#\/watch\/([0-9a-f]{32})$/.exec(hash);
   if (watch) return { kind: "watch", gameId: watch[1] };
   if (hash === "#/public") return { kind: "public" };
+  if (hash === "#/games/ai") return { kind: "ai-games" };
+  if (hash === "#/practice") return { kind: "practice" };
+  if (hash === "#/admin") return { kind: "administration" };
+  const administration = /^#\/admin\/(accounts|roles|permissions|matches)$/.exec(hash);
+  if (administration) return { kind: "administration", section: administration[1] as AdministrationSection };
+  const replay = /^#\/replay\/([0-9a-f]{32})\/((?:(?:turn|stack)-[0-9]{1,12}|bookmark-[0-9a-f]{32}))$/.exec(hash);
+  if (replay) return { kind: "replay-chapter", gameId: replay[1], chapterId: replay[2] };
+  const playlists = /^#\/replay-playlists(?:\?([^#]{0,600}))?$/.exec(hash);
+  if (playlists) return { kind: "replay-playlists", chapterLink: new URLSearchParams(playlists[1]).get("chapter") ?? undefined };
+  const sharedPlaylist = /^#\/replay-playlists\/shared\/([A-Za-z0-9_-]{32})$/.exec(hash);
+  if (sharedPlaylist) return { kind: "shared-replay-playlist", token: sharedPlaylist[1] };
+  const recap = /^#\/recap\/([0-9a-f]{32})$/.exec(hash);
+  if (recap) return { kind: "recap", gameId: recap[1] };
+  if (hash === "#/decks") return { kind: "decks" };
+  if (hash === "#/decks/discover") return { kind: "discover-decks" };
+  if (hash === "#/decks/owned") return { kind: "owned-decks" };
+  if (hash === "#/decks/new") return { kind: "new-deck" };
+  const owned = /^#\/decks\/owned\/([0-9a-f]{32})$/.exec(hash);
+  if (owned) return { kind: "saved-deck", deckId: owned[1] };
+  const artwork = /^#\/decks\/owned\/([0-9a-f]{32})\/artwork(?:\/([0-9a-f-]{36}))?$/.exec(hash);
+  if (artwork) return { kind: "deck-artwork", deckId: artwork[1], oracle: artwork[2] };
+  const deck = /^#\/decks\/([0-9a-f]{32})$/.exec(hash);
+  if (deck) return { kind: "deck", deckId: deck[1] };
   if (hash === "#/profile") return { kind: "profile" };
   if (hash === "#/profiles") return { kind: "profiles" };
   const player = /^#\/profiles\/([0-9a-f]{32})$/.exec(hash);

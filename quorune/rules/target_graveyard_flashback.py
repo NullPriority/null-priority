@@ -184,13 +184,38 @@ def graveyard_flashback_set_node_capabilities(*, effects, target_schema, mechani
     return GRAVEYARD_FLASHBACK_SET_DEPENDENCIES
 
 
+def _raw_flashback_mode_ids(schema):
+    modes = schema.get("modes") if isinstance(schema, Mapping) else None
+    if not isinstance(modes, Mapping):
+        return ()
+    return tuple(mode for mode, definition in modes.items() if isinstance(definition, Mapping)
+                 and GRAVEYARD_FLASHBACK_SET_OPERATION in nested_effect_operations(definition.get("effects", ())))
+
+
+def _flashback_set_modal_dependencies(program, mode_ids):
+    from .modal_node_capabilities import modal_schema_runtime_dependencies
+    from .modal_selection import commander_cast_mode_limit_matches
+
+    schema = program.target_schema
+    if (program.effects or len(mode_ids) != 1 or not commander_cast_mode_limit_matches(schema)
+            or any(definition.get("groups") for definition in schema["modes"].values())):
+        return ()
+    definition = schema["modes"][mode_ids[0]]
+    required = graveyard_flashback_set_node_capabilities(
+        effects=definition["effects"], target_schema=None, mechanic_ids=definition["mechanics"],
+    )
+    return required if required and set(required) <= set(modal_schema_runtime_dependencies(schema)) else ()
+
+
 def graveyard_flashback_set_runtime_dependencies(program):
-    if (GRAVEYARD_FLASHBACK_SET_OPERATION not in nested_effect_operations(program.effects)
+    mode_ids = _raw_flashback_mode_ids(program.target_schema)
+    if (not mode_ids and GRAVEYARD_FLASHBACK_SET_OPERATION not in nested_effect_operations(program.effects)
             and GRAVEYARD_FLASHBACK_SET_CAPABILITY not in program.capability_dependencies):
         return ()
-    required = graveyard_flashback_set_node_capabilities(
-        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
-    )
+    required = (_flashback_set_modal_dependencies(program, mode_ids) if mode_ids
+                else graveyard_flashback_set_node_capabilities(
+                    effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+                ))
     if (not required or (program.event, program.active_zone) != ("resolve", "stack")
             or not program.ability_id.startswith("spell:") or program.cost_schema is not None
             or program.handlers or program.event_condition is not None or program.trigger_limit is not None):
@@ -214,6 +239,9 @@ def apply_graveyard_flashback_set(host, effect, *, actor, operation, reason):
         if (item.targets or program is None or not host.semantic_program_is_current_trusted(program)
                 or not is_closed_graveyard_flashback_set_program(program)):
             raise ValueError("The Flashback set grant requires its admitted untargeted resolving spell")
+        mode_ids = _raw_flashback_mode_ids(program.target_schema)
+        if mode_ids and not set(mode_ids).intersection(item.modes):
+            raise ValueError("The announced modes do not include the Flashback set grant")
         cards = tuple(
             host.state.cards[object_id] for object_id in host.state.players[actor].zones["graveyard"]
         )

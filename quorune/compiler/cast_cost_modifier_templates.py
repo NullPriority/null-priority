@@ -76,6 +76,11 @@ _SELF_VARIABLE_REDUCTION = re.compile(
     r"(?P<metric>.+?)\.?$",
     re.IGNORECASE,
 )
+_OWN_GRAVEYARD_TYPE_REDUCTION = re.compile(
+    r"^This spell costs (?P<amount>\{[1-9][0-9]*\}) less to cast "
+    r"for each card type among cards in your graveyard\.?$",
+    re.IGNORECASE,
+)
 _DOMAIN_REDUCTION = re.compile(
     r"^Domain — This spell costs (?P<amount>\{[1-9][0-9]*\}) less to cast "
     r"for each basic land type among lands you control\.?$",
@@ -737,6 +742,11 @@ def self_spell_cost_reduction_handler(
                     return None
                 terms.append(_term(reduction, metric))
             specification = SelfSpellCostReductionSpec(tuple(terms))
+        elif graveyard := _OWN_GRAVEYARD_TYPE_REDUCTION.fullmatch(normalized):
+            specification = SelfSpellCostReductionSpec((
+                _term(_reduction_pairs(graveyard["amount"]),
+                      CastReductionMetric(kind=CastReductionMetricKind.OWN_GRAVEYARD_DISTINCT_CARD_TYPES)),
+            ))
         elif domain := _DOMAIN_REDUCTION.fullmatch(normalized):
             reduction = _reduction_pairs(domain.group("amount"))
             if reduction is None:

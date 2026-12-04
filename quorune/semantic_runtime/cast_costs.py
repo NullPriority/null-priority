@@ -656,7 +656,9 @@ class CastCostComponentRegistry(
 
 @lru_cache(maxsize=1)
 def default_cast_cost_component_registry() -> CastCostComponentRegistry:
-    from .chosen_type_cast_costs import ChosenTypeSpellCostModifierHandler, LinkedCardTypeSpellCostModifierHandler
+    from .chosen_type_cast_costs import (
+        ChosenTypeSpellCostModifierHandler, LinkedCardTypeSpellCostModifierHandler, NonlandImprintSpellCostModifierHandler,
+    )
     from .global_alternative_costs import GlobalAlternativeCostHandler
     from .offering import OfferingCostHandler
     from .splice_costs import SpliceCostHandler
@@ -679,6 +681,7 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
             ConditionalSpellCostModifierHandler(),
             ChosenTypeSpellCostModifierHandler(),
             LinkedCardTypeSpellCostModifierHandler(),
+            NonlandImprintSpellCostModifierHandler(),
             ImproviseCostHandler(),
             SelfSpellCostReductionHandler(),
             TypedAffinityCostHandler(),
@@ -707,8 +710,7 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
             *(SpellPaymentGrantHandler(kind) for kind in SPELL_PAYMENT_GRANT_HANDLERS),
         )
     )
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def convoke_handler_descriptor() -> dict[str, Any]:
@@ -969,6 +971,22 @@ def apply_final_spell_mana_floor(option: dict[str, Any], minimum_mana: int) -> N
         option.setdefault("cost_increases", []).append({"kind": "minimum_total_mana", "count": shortfall})
 
 
+def _nonland_imprint_cast_types(host, source, descriptor):
+    from ..continuous_effect_model import ContinuousObjectIdentity
+    from ..linked_ability_exile_state import current_linked_ability_exile
+    from ..rules.nonland_imprint_cost import nonland_imprint_cost_pair
+
+    pair = nonland_imprint_cost_pair(descriptor)
+    source_identity = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+    types = set()
+    for identity in current_linked_ability_exile(host, source=source_identity, ability_pair=pair):
+        card = host.state.cards[identity.object_id]
+        if not card.face_down:
+            data = host._effective_card_data(card)
+            types.update(host._type_parts(str(data.get("type_line") or ""))[0])
+    return tuple(sorted(types))
+
+
 def active_fixed_spell_cost_reductions(
     host: FixedSpellCostReductionHost,
     seat: str,
@@ -984,6 +1002,7 @@ def active_fixed_spell_cost_reductions(
     from ..compiled_cast_timing import prospective_conditional_flash_spell_data
     from ..linked_card_type import COST_HANDLER as LINKED_CARD_TYPE_COST_HANDLER, bound_card_type
     from ..rules.casting.source_placement import prospective_cost_spell_row
+    from ..rules.nonland_imprint_cost import COST_HANDLER as NONLAND_IMPRINT_COST_HANDLER
 
     prospective_row = None
     effective = dict(prospective_conditional_flash_spell_data(host,card,seat,face_down_method=face_down_method))
@@ -998,7 +1017,7 @@ def active_fixed_spell_cost_reductions(
     )
     registry = default_cast_cost_component_registry()
     reductions: list[FixedSpellCostReductionSpec] = []
-    chosen_handlers = {CHOSEN_TYPE_CAST_COST_HANDLER_ID, LINKED_CARD_TYPE_COST_HANDLER}
+    chosen_handlers = {CHOSEN_TYPE_CAST_COST_HANDLER_ID, LINKED_CARD_TYPE_COST_HANDLER, NONLAND_IMPRINT_COST_HANDLER}
     for source, program in _current_public_cost_programs(host):
         for descriptor in program.handlers:
             handler_id = descriptor.get("handler_id")
@@ -1010,7 +1029,14 @@ def active_fixed_spell_cost_reductions(
                 condition = FixedPublicStateConditionSpec.from_dict(descriptor['source_condition'])
                 if not host._fixed_public_state_condition_holds(source, condition, require_available=True):
                     continue
-            operand = bound_card_type(source, program.key) if handler_id == LINKED_CARD_TYPE_COST_HANDLER else source
+            if handler_id == NONLAND_IMPRINT_COST_HANDLER:
+                if source.controller != seat:
+                    continue
+                operand = _nonland_imprint_cast_types(host, source, descriptor)
+            elif handler_id == LINKED_CARD_TYPE_COST_HANDLER:
+                operand = bound_card_type(source, program.key)
+            else:
+                operand = source
             lowered = registry.lower(descriptor, operand)
             if not lowered:
                 continue

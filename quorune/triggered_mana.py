@@ -9,6 +9,7 @@ from typing import Any
 from .ability_fragments import static_component_keys
 from .all_player_turn_rule_model import ResolvedTurnLandManaTrigger
 from .attachments import attached_object_identity
+from .characteristic_read_frames import characteristic_read_method
 from .errors import GameRuleError
 from .fixed_mana_abilities import FixedManaMode
 from .mana_source_counter_payment_model import LAND_MANA_TAP_VERSION, LAND_MANA_TAP_VERSION_FIELD
@@ -46,6 +47,7 @@ class TriggeredManaOutput:
     snow: bool
     modifier_id: str | None = None
     needs_choice: bool = False
+    treasure: bool = False
 
     def survives(self, departed: frozenset[str]) -> bool:
         return self.provider_id not in departed and self.modifier_id not in departed
@@ -61,6 +63,7 @@ class _ManaProvider:
     modifier_id: str | None
     attachment: tuple[str, str] | None
     chosen_color: str | None = None
+    treasure: bool = False
 
     def options(self, base: Mapping[str, int]) -> tuple[TriggeredManaOutput, ...]:
         result = self.spec.output
@@ -69,7 +72,7 @@ class _ManaProvider:
         else:
             options = result.options(base) if isinstance(result, TriggeredManaChoice) else (result,)
         return tuple(TriggeredManaOutput(self.provider_id, self.provider_ref, output,
-                                        self.snow, self.modifier_id, len(options) > 1) for output in options)
+                                        self.snow, self.modifier_id, len(options) > 1, self.treasure) for output in options)
 
 
 def tap_mana_source(host: Any, card: Any, *, tap_source: bool) -> TapManaSource | None:
@@ -149,9 +152,11 @@ def resolved_turn_mana_providers(host):
     return tuple(providers)
 
 
+@characteristic_read_method
 def fixed_mana_providers(host: Any) -> tuple[_ManaProvider, ...]:
     from .trigger_discovery import applicable_trigger_multipliers
     from .rules.chosen_color_target_shapes import current_linked_entry_color
+    from .spell_mana_counts import is_treasure_mana_source
 
     programs = {
         program.key: fixed_triggered_mana_spec(program)
@@ -173,7 +178,9 @@ def fixed_mana_providers(host: Any) -> tuple[_ManaProvider, ...]:
             continue
         multipliers = applicable_trigger_multipliers(host, source=source, controller=source.controller,
             event=FIXED_TRIGGERED_MANA_EVENT, context={}, participation_sources=sources, ability_characteristics=data)
-        snow = "snow" in host._type_parts(str(data.get("type_line") or ""))[2]
+        types, subtypes, supertypes = host._type_parts(str(data.get("type_line") or ""))
+        snow = "snow" in supertypes
+        treasure = is_treasure_mana_source(host.state, types, subtypes)
         for key, spec in specs:
             color = None
             if spec.capability == SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY:
@@ -187,7 +194,8 @@ def fixed_mana_providers(host: Any) -> tuple[_ManaProvider, ...]:
                 continue
             attachment = (identity.object_id, identity.logical_object_id) if identity is not None else None
             for modifier in (None, *(entry.source_object_id for entry in multipliers)):
-                result.append(_ManaProvider(source.controller, spec, source.object_id, source.ref, snow, modifier, attachment, color))
+                result.append(_ManaProvider(source.controller, spec, source.object_id, source.ref, snow, modifier,
+                                            attachment, color, treasure))
     return tuple(result)
 
 
@@ -218,7 +226,7 @@ def _funding_signature(outputs: tuple[TriggeredManaOutput, ...], departures: fro
     lots = {}
     for output in outputs:
         dependent = tuple(sorted(departures.intersection((output.provider_id, output.modifier_id))))
-        key = (output.snow, dependent)
+        key = (output.snow, dependent, output.treasure)
         pool = lots.setdefault(key, normalize_mana_bundle(None))
         for color, amount in output.bundle.bundle.items():
             pool[color] += amount
@@ -341,7 +349,8 @@ def commit_triggered_mana(host: Any, actor: str, source: TapManaSource | None, b
     outputs = _selected_outputs(_matching_outputs(fixed_mana_providers(host), source, actor, bundle), bundle, selection)
     for output in outputs:
         mana = output.bundle.bundle
-        host._add_mana_to_pool(actor, mana, snow_source=output.snow)
+        host._add_mana_to_pool(actor, mana, snow_source=output.snow,
+                              **({"treasure_source": True} if output.treasure else {}))
         host._log(actor, "mana.triggered",
                   f"{output.provider_ref} added mana for {actor} after {source.ref} produced mana.",
                   {"source": output.provider_ref, "producer": source.ref,

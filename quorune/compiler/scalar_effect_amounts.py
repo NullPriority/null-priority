@@ -211,6 +211,16 @@ def _turn_damage_recovery_template(text: str, source_name: str):
     )
 
 
+def _matches_other_cast_mana_damage(quantity: str, body: str, source_name: str) -> bool:
+    return (
+        quantity.casefold().replace("’", "'") == "the total mana value of other spells you've cast this turn"
+        and re.fullmatch(
+            rf"{SourceReferenceSpec(source_name).regex_pattern} deals X damage to each creature your opponents control\.?",
+            body, re.I,
+        ) is not None
+    )
+
+
 def scalar_effect_amount_template(text: str, *, source_name: str, compile_fixed: Callable,
                                  event: str | None = None, source_event: bool = False):
     """Only replace result slots after complete consumption and fixed-shape proof."""
@@ -318,6 +328,10 @@ def scalar_effect_amount_template(text: str, *, source_name: str, compile_fixed:
         return None
     if producer is None:
         history_fact = _HISTORY.get(" ".join(quantity.casefold().split()))
+        if event is None and multiplier == 1 and _matches_other_cast_mana_damage(quantity, body, source_name):
+            from ..other_spell_history_model import OTHER_CAST_MANA_VALUE_FACT
+
+            history_fact = OTHER_CAST_MANA_VALUE_FACT
         if (event == "step.begin"
                 and body.casefold() == "put x +1/+1 counters on target creature you control"
                 and quantity.casefold().replace("’", "'") == "the number of cards you've drawn this turn minus one"):
@@ -374,6 +388,32 @@ def _nontoken_creature_entry_food_template(text, binding, compile_fixed):
             None, (*mechanics, SCALAR_AMOUNT_MECHANIC))
 
 
+def _controller_end_step_cast_count_tokens(text, binding, compile_fixed):
+    from ..controller_creature_keyword_absence import is_controller_end_step_schedule
+
+    if (binding.event.value != "step.begin" or binding.active_zone != "battlefield"
+            or not is_controller_end_step_schedule(binding.event_condition)):
+        return None
+    normalized = " ".join(text.split())
+    definition = r"(?P<definition>(?:a|an|one) [^.]+?)"
+    cast_count = r"for each spell you(?:['\u2019]ve)? cast this turn"
+    match = re.fullmatch(rf"Create {definition} {cast_count}[.]", normalized, re.I)
+    if match is None:
+        match = re.fullmatch(rf"{cast_count}, create {definition}[.]", normalized, re.I)
+    if match is None:
+        return None
+    template, effects, targets, mechanics = compile_fixed(f"Create {match['definition']}.")
+    if template is None or targets is not None or len(effects) != 1:
+        return None
+    effect, = effects
+    if (set(effect) != {"op", "controller", "name", "quantity", "characteristics"}
+            or effect["op"] != "create_token" or effect["controller"] != "$controller"
+            or type(effect["quantity"]) is not int or effect["quantity"] != 1):
+        return None
+    amount = ScalarEffectAmountSpec(ScalarAmountOrigin.HISTORY, history_fact="spells_cast")
+    return template, ({**effect, "quantity": amount.to_dict()},), None, (*mechanics, SCALAR_AMOUNT_MECHANIC)
+
+
 def _opponent_turn_threshold_end_step(text, binding, compile_fixed):
     if ((binding.event.value, binding.variant, binding.active_zone)
             != ("step.begin", "each end step", "battlefield")
@@ -406,8 +446,76 @@ def _opponent_turn_threshold_end_step(text, binding, compile_fixed):
     return "end-step-opponent-draw-and-land-thresholds-v1", tuple(effects), None, tuple(mechanics)
 
 
+_CAST_MANA_VALUE_HASTE = "committed-cast-mana-value:created-token-haste"
+_CONTROLLER_NONCREATURE_CAST = {"all": [
+    {"field": "controller", "op": "eq", "value": "$source.controller"},
+    {"not": {"field": "types", "op": "contains_any", "value": ["creature"]}},
+]}
+
+
+def cast_mana_value_haste_amount():
+    return ScalarEffectAmountSpec(
+        ScalarAmountOrigin.CAST_SPELL_MANA_VALUE, characteristic="mana_value",
+        schema_version=8, binding_id=_CAST_MANA_VALUE_HASTE,
+    ).to_dict()
+
+
+def is_scoped_cast_mana_value_haste_amount(value, *, face_id=None):
+    if not isinstance(value, Mapping) or type(value.get("binding_id")) is not str:
+        return False
+    from ..scalar_effect_amount_model import scope_scalar_amount_bindings
+
+    # scope_declared_card_faces emits face_id:node_id, where node_id is face_id:n<ordinal>.
+    scope, separator, marker = value["binding_id"].rpartition(":" + _CAST_MANA_VALUE_HASTE)
+    if not separator or marker:
+        return False
+    match = re.fullmatch(r"(?P<face>.+):(?P=face):n[1-9][0-9]*", scope)
+    if match is None or face_id is not None and face_id != match["face"]:
+        return False
+    expected = scope_scalar_amount_bindings(cast_mana_value_haste_amount(), scope)
+    try:
+        return ScalarEffectAmountSpec.from_dict(value) == ScalarEffectAmountSpec.from_dict(expected)
+    except (TypeError, ValueError):
+        return False
+
+
+def _cast_mana_value_haste_tokens(text, binding, source_name, compile_fixed):
+    if ((binding.event.value, binding.active_zone) != ("spell.cast", "battlefield")
+            or binding.event_condition != _CONTROLLER_NONCREATURE_CAST):
+        return None
+    match = re.fullmatch(
+        r"(?P<creation>Create X [^.]+ creature tokens(?: with [^.]+)?), where X is "
+        r"(?:(?:(?:that|the) spell['’]s|its) mana value|the mana value of that spell)\. "
+        r"(?:They|Those tokens) gain haste until end of turn\.?",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    from ..cast_event_amounts import CAST_MANA_VALUE_MECHANIC
+    from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD
+
+    projected = declared_effect_amount_template(
+        match["creation"] + ". They gain haste until end of turn.",
+        source_name=source_name, compile_fixed=compile_fixed, cast_x_available=True,
+    )
+    if projected is None or projected[2] is not None or len(projected[1]) != 1:
+        return None
+    result, = projected[1]
+    amount = result.get("quantity")
+    if (result.get("op") != "create_token" or result.get(CREATED_TOKEN_HASTE_FIELD) != 1
+            or not isinstance(amount, Mapping) or amount.get("kind") != CAST_X_AMOUNT_KIND):
+        return None
+    return (
+        "cast-mana-value-created-token-haste-v1",
+        ({**result, "quantity": cast_mana_value_haste_amount()},), None,
+        (*projected[3], SCALAR_AMOUNT_MECHANIC, CAST_MANA_VALUE_MECHANIC),
+    )
+
+
 def trigger_scalar_effect_amount_template(text: str, *, binding, source_name: str, compile_fixed: Callable):
     """Bind the scalar result to the quantities supplied by this subscription."""
+    if cast_tokens := _cast_mana_value_haste_tokens(text, binding, source_name, compile_fixed):
+        return cast_tokens
     if thresholds := _opponent_turn_threshold_end_step(text, binding, compile_fixed):
         return thresholds
     from .mana_value_destruction import cast_mana_value_destruction_template
@@ -416,10 +524,12 @@ def trigger_scalar_effect_amount_template(text: str, *, binding, source_name: st
         return destruction
     if food := _nontoken_creature_entry_food_template(text, binding, compile_fixed):
         return food
+    if cast_tokens := _controller_end_step_cast_count_tokens(text, binding, compile_fixed):
+        return cast_tokens
     from ..counter_placement_sets import (
         SOURCE_POWER_COMBAT_COUNTER_CONDITION, SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC,
         source_power_combat_counter_effect, source_power_combat_counter_target_schema,
-        source_power_combat_target_counter_effect,
+        source_power_combat_target_counter_effect, source_power_combat_target_haste_effect,
     )
 
     if ((binding.event.value, binding.variant) == ("step.begin", "combat on your turn")
@@ -441,6 +551,15 @@ def trigger_scalar_effect_amount_template(text: str, *, binding, source_name: st
                         r"where X is this creature['’]s power\.?", text.strip(), re.I):
             return ("source-power-combat-creature-counter-set-v1", (source_power_combat_counter_effect(),),
                     None, mechanics)
+        if re.fullmatch(
+            rf"Put X \+1/\+1 counters on another target creature you control, "
+            rf"where X is (?:this creature|{SourceReferenceSpec(source_name).regex_pattern})['’]s power\. "
+            rf"That creature gains haste until end of turn\.", text.strip(), re.I,
+        ):
+            return ("source-power-combat-target-counters-and-haste-v1",
+                    (source_power_combat_target_counter_effect(), source_power_combat_target_haste_effect()),
+                    source_power_combat_counter_target_schema(), (*mechanics, "cr-115-targets",
+                        SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC, "cr-611-continuous-effects", "haste"))
         if re.fullmatch(
             rf"Put a number of \+1/\+1 counters equal to "
             rf"(?:this creature|{SourceReferenceSpec(source_name).regex_pattern})['’]s power "
@@ -542,16 +661,16 @@ def scalar_amount_shape_context(effects, mechanics):
         fixed = source_death_legendary_counter_projection(effects[0]) if len(effects) == 1 else None
         return ((fixed,), set(mechanics) - {SCALAR_AMOUNT_MECHANIC, "declared-effect-amount"}) if fixed is not None else None
 
-    from ..counter_placement_sets import source_power_combat_counter_projection, uses_source_power_combat_counter_set
+    from ..counter_placement_sets import (
+        source_power_combat_counter_sequence_projection, uses_source_power_combat_counter_set,
+    )
 
     if any(uses_source_power_combat_counter_set(effect) for effect in effects):
-        if len(effects) != 1:
-            return None
         try:
-            fixed = source_power_combat_counter_projection(effects[0])
+            fixed = source_power_combat_counter_sequence_projection(effects)
         except (TypeError, ValueError):
             return None
-        return (fixed,), set(mechanics) - {SCALAR_AMOUNT_MECHANIC, "declared-effect-amount"}
+        return fixed, set(mechanics) - {SCALAR_AMOUNT_MECHANIC, "declared-effect-amount"}
     if len(effects) == 1 and effects[0].get("op") == "place_player_counters":
         from ..rules.event_player_result_shapes import combat_damage_energy_fixed_projection
 

@@ -30,6 +30,9 @@ def _unique_words(values: Any, *, allowed: set[str] | frozenset[str], label: str
 
 RETAINED_LEGEND_PARTNER_VERSION = 6
 SIGNED_COPY_BASE_STATS_VERSION = 7
+NAMED_LEGENDARY_RETURN_COPY_VERSION = 8
+NAMED_LEGENDARY_COPY_VERSION = 9
+_NAMED_LEGENDARY_COPY_VERSIONS = frozenset({NAMED_LEGENDARY_RETURN_COPY_VERSION, NAMED_LEGENDARY_COPY_VERSION})
 
 
 def retained_legend_rule_fragment():
@@ -58,7 +61,7 @@ class TokenCopyExceptionSpec:
     add_supertypes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, RETAINED_LEGEND_PARTNER_VERSION, SIGNED_COPY_BASE_STATS_VERSION} or type(self.remove_legendary) is not bool or type(self.remove_mana_cost) is not bool or self.remove_mana_cost and self.schema_version not in {2,3}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, RETAINED_LEGEND_PARTNER_VERSION, SIGNED_COPY_BASE_STATS_VERSION, *_NAMED_LEGENDARY_COPY_VERSIONS} or type(self.remove_legendary) is not bool or type(self.remove_mana_cost) is not bool or self.remove_mana_cost and self.schema_version not in {2,3}:
             raise TokenCopyRecipeError("Copy exception version or legendary flag is malformed")
         if type(self.retain_source_stats) is not bool or self.name is not None and (type(self.name) is not str or not self.name):
             raise TokenCopyRecipeError('Copy retained name/stats fields are malformed')
@@ -66,8 +69,10 @@ class TokenCopyExceptionSpec:
             object.__setattr__(self,'card_types',_unique_words(self.card_types,
                 allowed=frozenset({'artifact','creature'}),label='replacement copy types'))
             if self.card_types!=('artifact',):raise TokenCopyRecipeError('Replacement copy types currently retain only artifact')
-        if self.schema_version!=3 and (self.name is not None or self.card_types is not None or self.retain_source_stats):
-            raise TokenCopyRecipeError('Extended copy values require version three')
+        if self.schema_version != 3 and (self.card_types is not None or self.retain_source_stats):
+            raise TokenCopyRecipeError('Extended copy types and stats require version three')
+        if self.name is not None and self.schema_version not in {3, *_NAMED_LEGENDARY_COPY_VERSIONS}:
+            raise TokenCopyRecipeError('Named copy values require a named copy exception')
         if self.retain_source_stats and self.power is not None:raise TokenCopyRecipeError('Retained and fixed copy stats conflict')
         signed_stats = self.schema_version == SIGNED_COPY_BASE_STATS_VERSION
         if (self.power is None) != (self.toughness is None) or any(
@@ -103,9 +108,10 @@ class TokenCopyExceptionSpec:
                 raise TokenCopyRecipeError("Copy colors must use canonical order")
             object.__setattr__(self, "colors", colors)
         supertypes = _unique_words(self.add_supertypes, allowed={"legendary", "snow"}, label="add_supertypes")
-        if (self.schema_version == 4 and (supertypes != ("legendary", "snow") or self.remove_legendary)
-                or self.schema_version != 4 and supertypes):
-            raise TokenCopyRecipeError("Legendary and snow copy values require version four")
+        added_supertypes = {4: ("legendary", "snow"),
+                           **dict.fromkeys(_NAMED_LEGENDARY_COPY_VERSIONS, ("legendary",))}
+        if supertypes != added_supertypes.get(self.schema_version, ()) or supertypes and self.remove_legendary:
+            raise TokenCopyRecipeError("Added copy supertypes require their exact exception version")
         object.__setattr__(self, "add_supertypes", supertypes)
         from .ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_to_dict, canonical_ability_fragments
         maximum_fragments = 3 if self.schema_version == 5 else 2
@@ -125,6 +131,23 @@ class TokenCopyExceptionSpec:
             or fragments != (retained_legend_rule_fragment(),)
         ):
             raise TokenCopyRecipeError("The retained ability exception requires exactly Partner and the controller's legend-rule exemption")
+        if self.schema_version in _NAMED_LEGENDARY_COPY_VERSIONS and (
+            not self.name or self.add_card_types or self.add_subtypes or self.creature_subtypes is not None
+            or self.colors is not None or self.power is not None or self.add_keywords
+        ):
+            raise TokenCopyRecipeError("Named legendary copy requires the exact name and added supertype")
+        if self.schema_version == NAMED_LEGENDARY_COPY_VERSION and fragments:
+            raise TokenCopyRecipeError("A named legendary occurrence copy cannot add other abilities")
+        if self.schema_version == NAMED_LEGENDARY_RETURN_COPY_VERSION:
+            from .granted_activation_model import GrantedActivatedAbilitySpec
+
+            if len(fragments) != 1 or not isinstance(fragments[0], GrantedActivatedAbilitySpec):
+                raise TokenCopyRecipeError("Named legendary copy requires its one paid return ability")
+            ability, = fragments
+            if (ability.schema_version != 1 or ability.cost_text != "{2}{U}{U}"
+                    or {color: count for color, count in ability.mana if count} != {"GENERIC": 2, "U": 2}
+                    or ability.tap_source or ability.sorcery_speed or ability.mana_ability):
+                raise TokenCopyRecipeError("The copy return requires its ordinary paid activation")
         keyword_entries = tuple(fragment for fragment in fragments if isinstance(fragment, FixedKeywordEntryCounterSpec))
         if self.schema_version == 5:
             triggers = tuple(fragment for fragment in fragments if isinstance(fragment, GrantedTriggeredAbilitySpec))
@@ -148,8 +171,10 @@ class TokenCopyExceptionSpec:
             "add_ability_fragments": [thaw_value(fragment) for fragment in self.add_ability_fragments]}
         if self.schema_version in {2,3}:value['remove_mana_cost']=self.remove_mana_cost
         if self.schema_version==3:value.update(name=self.name,card_types=list(self.card_types) if self.card_types is not None else None,retain_source_stats=self.retain_source_stats)
-        if self.schema_version == 4:
+        if self.schema_version in {4, *_NAMED_LEGENDARY_COPY_VERSIONS}:
             value["add_supertypes"] = list(self.add_supertypes)
+        if self.schema_version in _NAMED_LEGENDARY_COPY_VERSIONS:
+            value["name"] = self.name
         return value
 
     @classmethod
@@ -159,6 +184,8 @@ class TokenCopyExceptionSpec:
         if isinstance(value,Mapping) and value.get('schema_version')==3:fields=fields|{'name','card_types','retain_source_stats'}
         if isinstance(value, Mapping) and value.get("schema_version") == 4:
             fields.add("add_supertypes")
+        if isinstance(value, Mapping) and value.get("schema_version") in _NAMED_LEGENDARY_COPY_VERSIONS:
+            fields.update({"add_supertypes", "name"})
         if not isinstance(value, Mapping) or set(value) != fields:
             raise TokenCopyRecipeError("Copy exceptions have a closed complete schema")
         try:
@@ -219,7 +246,7 @@ class TokenCopyRecipeSpec:
         if self.origin not in {"source", "target", "event_object", "source_attachment", "event_spell",
                                "cast_target", GRAVEYARD_TARGET_TOKEN_COPY_ORIGIN} or not isinstance(self.exception, TokenCopyExceptionSpec):
             raise TokenCopyRecipeError("Copy reference origin or exception is unsupported")
-        if self.exception.schema_version in {4, 5, RETAINED_LEGEND_PARTNER_VERSION}:
+        if self.exception.schema_version in {4, 5, RETAINED_LEGEND_PARTNER_VERSION, *_NAMED_LEGENDARY_COPY_VERSIONS}:
             raise TokenCopyRecipeError("These copy values require the entry copy owner")
         if self.exception.schema_version == SIGNED_COPY_BASE_STATS_VERSION:
             raise TokenCopyRecipeError("Signed copy values require a committed copy outcome")

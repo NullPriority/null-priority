@@ -7,12 +7,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, pass_current
+from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckLoader
 from quorune.errors import GameRuleError
 from quorune.engine import TURN_STEPS
 from quorune.milling import MillRequest, commit_mill, mill_cards, prepare_mill
@@ -412,17 +411,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod
@@ -1046,10 +1035,8 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
 
     def test_sequential_player_mill_mutant_is_killed_by_original_bell(self):
         def sequential(host, requests, *, replacement_selections=()):
-            return tuple(
-                mill_cards(host, request, replacement_selections=replacement_selections)
-                for request in requests
-            )
+            self.assertFalse(replacement_selections, "sequential Mill witness requires no replacement selections")
+            return tuple(mill_cards(host, request) for request in requests)
 
         with patch("quorune.milling.mill_player_batch", sequential):
             with self.assertRaisesRegex(AssertionError, "all-player Mill lost simultaneous commit"):

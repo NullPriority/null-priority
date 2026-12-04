@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.shared_type_library import mandatory_shared_type_cast_program_dependencies
 from quorune.rules.shared_type_library_model import SHARED_TYPE_REVEAL_CAST_CAPABILITY
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
 
 CARD = "Descendants' Path"
@@ -35,7 +36,7 @@ class MandatorySharedCreatureRevealCastTests(InheritedNativeFixture, unittest.Te
         }
         pieces = [FIXTURES / "upkeep-reveal-shared-creature-cast-cards.json"]
         for name, wanted in files.items():
-            document = json.loads((FIXTURES / (name + ".json")).read_bytes())
+            document = read_card_fixture(FIXTURES / (name + ".json"))
             cards = [card for card in document["cards"] if card["name"] in wanted]
             assert wanted == {card["name"] for card in cards}, name
             ids = {card["oracle_id"] for card in cards}

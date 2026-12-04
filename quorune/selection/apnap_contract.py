@@ -199,7 +199,8 @@ def revalidate_sacrifice_incarnations(host, state, player_order):
     elif TARGET_SACRIFICE_TOUGHNESS_FIELD in effect:
         players = [_target_sacrifice_toughness_player(host, effect, state["resume"])]
     elif ANY_NUMBER_SACRIFICE_FIELD in effect:
-        players = [_require_any_number_sacrifice(host, effect, state["resume"])]
+        controller = _require_any_number_sacrifice(host, effect, state["resume"])
+        players = host.apnap_order() if effect["players"] == "all" else [controller]
     elif COUNTED_SACRIFICE_TOKEN_FIELD in effect:
         controller = _require_counted_sacrifice_tokens(host, effect, state["resume"])
         players = [seat for seat in host.apnap_order() if seat != controller]

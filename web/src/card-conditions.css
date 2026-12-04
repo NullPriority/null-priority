@@ -67,3 +67,27 @@
     grid-template-rows: auto max-content minmax(0, 1fr);
   }
 }
+
+.battlefield-ability-badges {
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: .15rem;
+  inset-block-end: .15rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .12rem;
+  max-inline-size: calc(100% - .3rem);
+}
+.battlefield-ability-badge {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 1.15rem;
+  block-size: 1.15rem;
+  padding-inline: .1rem;
+  border: 1px solid #a4c4ad;
+  border-radius: .22rem;
+  background: #15231b;
+  color: #f1fff5;
+  box-shadow: 0 1px 3px #000b;
+  font: 700 .72rem/1 var(--mono);
+}

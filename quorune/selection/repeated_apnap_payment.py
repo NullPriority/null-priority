@@ -7,7 +7,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement import ReplacementChoiceRequired
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.repeated_apnap_payment import (
-    FIELD, FIXED_DISCARD_VERSION, payment_round_descriptor, payment_round_program_dependencies,
+    FIELD, FIXED_DISCARD_VERSION, TARGETED_MIXED_VERSION, payment_round_descriptor, payment_round_program_dependencies,
 )
 from .model import SelectionContinuation, SelectionContract, SelectionModelError, decode_selection_continuation
 
@@ -24,7 +24,13 @@ def _fixed_discard(effect):
     return effect.get(FIELD) == FIXED_DISCARD_VERSION
 
 
+def _targeted_mixed(effect):
+    return effect.get(FIELD) == TARGETED_MIXED_VERSION
+
+
 def _count(effect, item):
+    if _targeted_mixed(effect):
+        return 1
     return effect["fixed_rounds"] if _fixed_discard(effect) else item.x_value
 
 
@@ -39,7 +45,7 @@ def require_resolving_payment_item(host, resume, effect):
     expected = {key: value for key, value in effect.items() if key not in {_ROUND, _CHOICES, _REPLACEMENTS, PHYSICAL_ORDER}}
     try:
         payment_round_descriptor(expected)
-        fixed = _fixed_discard(expected)
+        fixed = _fixed_discard(expected) or _targeted_mixed(expected)
         kinds = {"activated_ability"} if fixed else {"spell", "spell_copy"}
         if (item.kind not in kinds or item.context.get("currently_resolving") is not True
                 or (not fixed and (type(item.x_value) is not int or item.x_value < 0))
@@ -75,12 +81,16 @@ def _options(host, seat, *, discard_only=False):
     return {"sacrifice": sacrifices, "discard": discards}
 
 
-def _order(host, item):
+def _order(host, item, effect):
+    if _targeted_mixed(effect):
+        if len(item.targets) != 1:
+            raise GameRuleError("The unless payment requires its exact single target")
+        return [seat for seat in item.targets if seat in host.active_seats]
     return [seat for seat in host.apnap_order() if seat != item.controller]
 
 
 def _check_prefix(host, item, effect, selected, *, complete):
-    order = _order(host, item)
+    order = _order(host, item, effect)
     if not isinstance(selected, (list, tuple)) or (complete and len(selected) != len(order)):
         raise GameRuleError("Repeated payment is missing one or more opponents")
     if any(not isinstance(row, Mapping) or set(row) != {"seat", "mode", "ref", "identity"} for row in selected):
@@ -117,7 +127,7 @@ def _issue(host, item, effect, resume, selected):
     discard_only = _fixed_discard(effect)
     options = _options(host, seat, discard_only=discard_only)
     refs = (*options["sacrifice"], *options["discard"])
-    if discard_only and not refs:
+    if (discard_only or _targeted_mixed(effect)) and not refs:
         _issue(host, item, effect, resume, (*selected, {"seat": seat, "mode": "life", "ref": None, "identity": None}))
         return
     selection = SelectionContinuation(
@@ -232,7 +242,7 @@ def _commit(host, item, effect, selected, index, resume):
 def begin_payment_round(host, effect, resume):
     item = require_resolving_payment_item(host, resume, effect)
     count = _count(effect, item)
-    if not count or not _order(host, item):
+    if not count or not _order(host, item, effect):
         _continue(host, resume, resume["effects"], advance=True)
         return
     index = _round(effect, item)

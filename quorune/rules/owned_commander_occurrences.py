@@ -1,0 +1,106 @@
+"""One public occurrence per actual entrant or declared attacker designated as your commander."""
+
+from collections.abc import Mapping
+
+from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..attack_transition_model import AttackTransitionEvent
+from ..commander import current_commander_objects
+from ..replacement.immutable import FrozenMap, thaw_value
+from .counter_placement_capability_shapes import fixed_counter_placement_node_capabilities
+from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+
+
+CAPABILITY = "trigger.event.owned_commander_entry_or_attack"
+ENTRY_EVENT = "permanent.enter"
+ATTACK_EVENT = "creature.attacks"
+ENTRY_FIELD = "owned_commander_entered"
+ATTACK_FIELD = "owned_commander_declared_attack"
+TEMPLATE = "fixed-owned-commander-entry-attack-page-v1"
+MECHANICS = ("cr-603-handling-triggered-abilities", "cr-122-counters")
+COVERAGE = (CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription")
+
+
+def _leaf(field):
+    return {"field": field, "op": "truthy", "value": True}
+
+
+def owned_commander_event_condition():
+    return fixed_event_subscription_condition((
+        FixedEventSubscription(ENTRY_EVENT, _leaf(ENTRY_FIELD)),
+        FixedEventSubscription(ATTACK_EVENT, _leaf(ATTACK_FIELD)),
+    ))
+
+
+def owned_commander_page_effect():
+    return {"op": "place_counters", "card": "$source.zone_object", "counter": "page", "amount": 1, "source": "$source"}
+
+
+def owned_commander_page_capabilities(effects, target_schema):
+    if (target_schema is not None or len(effects) != 1 or type(effects[0].get("amount")) is not int
+            or FrozenMap(effects[0]) != FrozenMap(owned_commander_page_effect())):
+        return ()
+    placement = fixed_counter_placement_node_capabilities(
+        effects=effects, target_schema=None, mechanic_ids=MECHANICS,
+    )
+    return (
+        CAPABILITY, *placement, "state_query.commander.designation", "trigger.event.normalized_zone_change",
+        "trigger.event.normalized_public_action", "trigger.placement.apnap", "trigger.subscription.fixed_multi_event",
+    ) if placement else ()
+
+
+def _uses_owned_commander_field(value):
+    if isinstance(value, Mapping):
+        return value.get("field") in (ENTRY_FIELD, ATTACK_FIELD) or any(
+            _uses_owned_commander_field(child) for child in value.values()
+        )
+    if isinstance(value, (list, tuple)):
+        return any(_uses_owned_commander_field(child) for child in value)
+    return False
+
+
+def owned_commander_occurrence_dependencies(program, subscriptions):
+    if CAPABILITY not in program.capability_dependencies and not _uses_owned_commander_field(program.event_condition):
+        return ()
+    required = owned_commander_page_capabilities(program.effects, program.target_schema)
+    if (not required or subscriptions is None or (program.event, program.active_zone) != (ENTRY_EVENT, "battlefield")
+            or thaw_value(program.event_condition) != owned_commander_event_condition() or program.handlers
+            or program.cost_schema is not None or program.trigger_limit is not None or program.destination is not None
+            or not set(COVERAGE) <= set(program.coverage) or "one_or_more_event_batch" in program.coverage
+            or "intervening_condition" in program.coverage):
+        raise ValueError("The page result requires its complete per-commander entry and declaration subscriptions")
+    return required
+
+
+def _original_declared_attacker(context):
+    event = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    if event.transition_id != context.get("event_id") or event.active_player != context.get("controller"):
+        raise ValueError("Commander attack matching lost its sealed declaration")
+    participant = next((row for row in event.participants if row.reference == context.get("card")), None)
+    if (participant is None or not participant.is_creature or participant.controller != event.active_player
+            or not any(row.attacker_object_id == participant.object_id for row in event.assignments)):
+        raise ValueError("Commander attack matching requires the individual declared attacker")
+    return participant
+
+
+def owned_commander_occurrence_holds(host, source, condition, context):
+    field = condition.get("field")
+    if (field not in (ENTRY_FIELD, ATTACK_FIELD) or thaw_value(condition) != _leaf(field)
+            or condition["value"] is not True):
+        raise ValueError("Commander occurrence matching requires its exact public fact")
+    reference = context.get("card")
+    controller = context.get("controller")
+    if field == ENTRY_FIELD:
+        if context.get("to") != "battlefield" or context.get("from") == "battlefield":
+            raise ValueError("Commander entry matching requires a committed battlefield arrival")
+        identity = context.get("card_object_identity")
+        object_id = None
+    else:
+        actor = _original_declared_attacker(context)
+        identity, object_id = actor.logical_object_id, actor.object_id
+    if any(type(value) is not str or not value for value in (reference, identity, controller)):
+        raise ValueError("Commander occurrence lost its public incarnation or controller")
+    return any(
+        card.zone == "battlefield" and card.ref == reference and card.logical_object_id == identity
+        and (object_id is None or card.object_id == object_id)
+        for card in current_commander_objects(host.state, source.controller)
+    )

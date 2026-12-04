@@ -23,6 +23,12 @@ from quorune.work_selection_evidence import (
     valid_admission_recovery_ids,
     validate_harvest_forecast_correction,
 )
+from quorune.work_selection_history_metrics import (
+    CATALOG_SNAPSHOT_CHANGE,
+    catalog_snapshot_change_matches,
+    incomparable_catalog_metrics,
+    valid_catalog_snapshot_change,
+)
 
 
 HARVEST_HISTORY_SCHEMA_VERSION = 3
@@ -719,8 +725,11 @@ def validated_semantic_transition_declaration(
     recovery = fields == common_fields | {
         "expected_complete_card_gain", ADMISSION_RECOVERY_IDS,
     }
+    catalog_change = fields == common_fields | {
+        "expected_complete_card_gain", CATALOG_SNAPSHOT_CHANGE,
+    }
     if not isinstance(declaration, Mapping) or not (
-        legacy_prediction or generated_prediction or recovery
+        legacy_prediction or generated_prediction or recovery or catalog_change
     ):
         raise HarvestOutcomeHistoryError(
             "Changed semantic support requires one transition declaration"
@@ -783,6 +792,7 @@ def validated_semantic_transition_declaration(
         (
             legacy_prediction
             or recovery and valid_admission_recovery_ids(declaration[ADMISSION_RECOVERY_IDS])
+            or catalog_change and valid_catalog_snapshot_change(declaration[CATALOG_SNAPSHOT_CHANGE])
         )
         and bundle_id is None
         and not candidate_ids
@@ -1248,22 +1258,36 @@ def _non_harvest_content_entry(
     if (
         declaration.get("outcome_kind") != "non_harvest"
         or declaration.get("compiler_version") != head.get("compiler_version")
-        or base["card_data_snapshot"] != head["card_data_snapshot"]
-        or base["cards_considered"] != head["cards_considered"]
     ):
         raise HarvestOutcomeHistoryError(
             "Non-harvest semantic transition identity is inconsistent"
         )
-    metrics = _transition_metrics(base, head)
-    recovery = {}
-    if ADMISSION_RECOVERY_IDS in declaration:
-        recovery[ADMISSION_RECOVERY_IDS] = verify_admission_recovery(
-            declaration[ADMISSION_RECOVERY_IDS], base=base, head=head, metrics=metrics,
-        )
-    elif not non_harvest_metrics_are_conservative(metrics):
-        raise HarvestOutcomeHistoryError(
-            "A non-harvest transition cannot increase card support or failures"
-        )
+    scope: dict[str, Any] = {}
+    if CATALOG_SNAPSHOT_CHANGE in declaration:
+        change = declaration[CATALOG_SNAPSHOT_CHANGE]
+        if not catalog_snapshot_change_matches(change, base, head):
+            raise HarvestOutcomeHistoryError(
+                "Catalog transition must match both pinned source identities"
+            )
+        scope[CATALOG_SNAPSHOT_CHANGE] = change
+        metrics = incomparable_catalog_metrics()
+    else:
+        if (
+            base["card_data_snapshot"] != head["card_data_snapshot"]
+            or base["cards_considered"] != head["cards_considered"]
+        ):
+            raise HarvestOutcomeHistoryError(
+                "Non-harvest semantic transition identity is inconsistent"
+            )
+        metrics = _transition_metrics(base, head)
+        if ADMISSION_RECOVERY_IDS in declaration:
+            scope[ADMISSION_RECOVERY_IDS] = verify_admission_recovery(
+                declaration[ADMISSION_RECOVERY_IDS], base=base, head=head, metrics=metrics,
+            )
+        elif not non_harvest_metrics_are_conservative(metrics):
+            raise HarvestOutcomeHistoryError(
+                "A non-harvest transition cannot increase card support or failures"
+            )
     entry = {
         "transition_id": str(declaration["transition_id"]),
         "compiler_version": str(declaration["compiler_version"]),
@@ -1277,7 +1301,7 @@ def _non_harvest_content_entry(
         "receipt_identity_kind": "semantic_content",
         "base_receipt": _content_public_receipt(base),
         "head_receipt": _content_public_receipt(head),
-        **recovery,
+        **scope,
         **metrics,
     }
     entry["entry_fingerprint"] = _hash(entry)
@@ -1505,6 +1529,8 @@ def validate_semantic_transition_source_identity(
                 )
             if recorded.get(ADMISSION_RECOVERY_IDS) != validated.get(ADMISSION_RECOVERY_IDS):
                 raise HarvestOutcomeHistoryError("Recorded admission recovery scope is immutable")
+            if recorded.get(CATALOG_SNAPSHOT_CHANGE) != validated.get(CATALOG_SNAPSHOT_CHANGE):
+                raise HarvestOutcomeHistoryError("Recorded catalog transition scope is immutable")
             return
     last_harvest = entries[-1]
     transition_id = validated["transition_id"]
@@ -1514,8 +1540,7 @@ def validate_semantic_transition_source_identity(
         and last_harvest.get("transition_id") == transition_id
         and (
             _declaration_revises_unlanded_content_entry(validated, last_harvest)
-            or (validated["outcome_kind"] == "non_harvest"
-                and validated["compiler_version"] == last_harvest["head_receipt"]["compiler_version"])
+            or _declares_unlanded_reclassification(validated, last_harvest)
         )
         and not _content_transition_is_landed(repository, transition_id)
     )
@@ -1546,8 +1571,7 @@ def _pending_non_harvest_declaration(value: Any) -> dict[str, Any] | None:
         "expected_complete_card_gain",
         "non_harvest_reason",
     }
-    if ADMISSION_RECOVERY_IDS in value:
-        fields.add(ADMISSION_RECOVERY_IDS)
+    fields.update(value.keys() & {ADMISSION_RECOVERY_IDS, CATALOG_SNAPSHOT_CHANGE})
     try:
         return validated_semantic_transition_declaration(
             {field: value.get(field) for field in fields}
@@ -1742,6 +1766,19 @@ def _replace_unlanded_content_entry(
     )
 
 
+def _declares_unlanded_reclassification(
+    declaration: Mapping[str, Any], entry: Mapping[str, Any],
+) -> bool:
+    return (
+        declaration.get("outcome_kind") == "non_harvest"
+        and declaration.get("transition_id") == entry.get("transition_id")
+        and (
+            declaration.get("compiler_version") == entry.get("head_receipt", {}).get("compiler_version")
+            or CATALOG_SNAPSHOT_CHANGE in declaration
+        )
+    )
+
+
 def _reclassify_unlanded_content_entry(
     entry: Mapping[str, Any],
     *,
@@ -1754,11 +1791,8 @@ def _reclassify_unlanded_content_entry(
 
     validated = _validate_content_entry(entry)
     if (
-        declaration.get("outcome_kind") != "non_harvest"
-        or validated.get("receipt_identity_kind") != "semantic_content"
-        or declaration.get("transition_id") != validated.get("transition_id")
-        or declaration.get("compiler_version")
-        != validated.get("head_receipt", {}).get("compiler_version")
+        validated.get("receipt_identity_kind") != "semantic_content"
+        or not _declares_unlanded_reclassification(declaration, validated)
     ):
         return None
     if not _semantic_receipts_match(
@@ -2041,8 +2075,7 @@ def build_harvest_outcome_history(
         and validated_declaration["outcome_kind"] == "non_harvest"
         and entries
         and entries[-1].get("receipt_identity_kind") == "semantic_content"
-        and validated_declaration["transition_id"]
-        == entries[-1].get("transition_id")
+        and _declares_unlanded_reclassification(validated_declaration, entries[-1])
         and not _content_transition_is_landed(
             repository,
             validated_declaration["transition_id"],
@@ -2127,6 +2160,8 @@ def build_harvest_outcome_history(
                 == non_harvest_transitions[-1]["compiler_version"]
                 and validated_declaration.get(ADMISSION_RECOVERY_IDS)
                 == non_harvest_transitions[-1].get(ADMISSION_RECOVERY_IDS)
+                and validated_declaration.get(CATALOG_SNAPSHOT_CHANGE)
+                == non_harvest_transitions[-1].get(CATALOG_SNAPSHOT_CHANGE)
             )
             if (
                 matching_content_entry

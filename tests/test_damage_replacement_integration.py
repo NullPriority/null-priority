@@ -49,6 +49,179 @@ from damage_replacement_support import (
 )
 
 
+class RedOrArtifactBonusShapeTests(unittest.TestCase):
+    text = (
+        "If a red or artifact source you control would deal damage to an opponent or a permanent "
+        "an opponent controls, that source deals that much damage plus 1 to that permanent or player instead."
+    )
+
+    def test_additive_source_union_uses_only_exact_sealed_damage_fields_and_scope(self):
+        from dataclasses import replace
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card, generated_programs
+        from quorune.replacement.applicability import DAMAGE_SOURCE_RED_OR_ARTIFACT_FIELD, event_field
+        from quorune.replacement.model import ReplaceableEvent
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.semantic_runtime.damage_replacements import (
+            RedOrArtifactDamageBonusHandler, red_or_artifact_damage_bonus_descriptor,
+        )
+        from test_fixed_query_keyword_grants import _NoRulingsDatabase
+        from test_granted_skulk import record
+
+        registry = load_default_capability_registry()
+        settings = {"capability_registry": registry, "capability_profile": "commander_review"}
+        card = replace(record(self.text), name="Copper Furnace")
+        ir = compile_oracle_card(card, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        program, = generated_programs(_NoRulingsDatabase(), card, trust_level="trusted", **settings)
+        raw = red_or_artifact_damage_bonus_descriptor()
+        self.assertEqual(raw["handler_id"], program.handlers[0]["handler_id"])
+        result = bind_semantic_program_runtime(program, capability_registry=registry, profile="commander_review")
+        self.assertTrue(result["strict"], result)
+        handler = RedOrArtifactDamageBonusHandler()
+        for malformed in (
+            {**raw, "schema_version": True},
+            {**raw, "condition": {**raw["condition"], "target_controller_relation": "any"}},
+            {**raw, "condition": {**raw["condition"], "combat": True}},
+            {**raw, "modification": {"multiplier": True, "additional": 1}},
+            {**raw, "modification": {"multiplier": 1, "additional": 2}},
+        ):
+            with self.subTest(malformed=malformed), self.assertRaises(SemanticNodeError):
+                handler.validate(malformed)
+
+        for kind, colors, types, expected in (
+            ("damage", ["R"], ["creature"], True),
+            ("damage", [], ["artifact"], True),
+            ("damage", ["R"], ["artifact"], True),
+            ("damage", ["W"], ["creature"], False),
+            ("damage", ["R"], None, False),
+            ("damage", "R", ["creature"], False),
+            ("damage", ["R", 1], ["artifact"], False),
+            ("life.change", ["R"], ["artifact"], False),
+        ):
+            with self.subTest(kind=kind, colors=colors, types=types):
+                event = ReplaceableEvent("source-facts-test", kind, "B", {
+                    "source_colors": colors, "source_types": types, "source_characteristics": ["artifact"],
+                })
+                self.assertIs(expected, event_field(event, DAMAGE_SOURCE_RED_OR_ARTIFACT_FIELD))
+
+
+class RedOrArtifactBonusNativeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.semantics import SemanticRegistry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        folder = Path(cls.temporary.name)
+        raw = folder / "original-source-bonus.json"
+        effect = "{0}: This creature deals 1 damage to any target."
+        rows = (
+            ("Copper Furnace", "Enchantment", RedOrArtifactBonusShapeTests.text, [], {}),
+            ("Saffron Sentry", "Creature — Scout", effect, ["R"], {"power": "1", "toughness": "8"}),
+            ("Brass Sentry", "Artifact Creature — Scout", effect, [], {"power": "1", "toughness": "8"}),
+            ("Ember Alloy", "Artifact Creature — Scout", effect, ["R"], {"power": "1", "toughness": "8"}),
+            ("Pearl Sentry", "Creature — Scout", effect, ["W"], {"power": "1", "toughness": "8"}),
+        )
+        raw.write_text(json.dumps({
+            "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+            "source": "Original disjunctive damage source and recipient witness", "rulings": [],
+            "cards": [dict(oracle_id=f"00000000-aaaa-4000-8000-{354500 + index:012d}",
+                name=name, type_line=kind, oracle_text=rules, colors=colors, color_identity=colors,
+                mana_cost="{0}", cmc=0, layout="normal", released_at="2026-01-01",
+                legalities={"commander": "legal"}, **extra)
+                for index, (name, kind, rules, colors, extra) in enumerate(rows)],
+        }), encoding="utf-8")
+        db_file = folder / "original-source-bonus.sqlite3"
+        build_fixture_database(raw, db_file)
+        cls.db = CardDatabase(db_file)
+        cls.addClassCleanup(cls.db.close)
+        registry = load_default_capability_registry()
+        cls.semantics = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(cls.db, cls.semantics, tuple(cls.db.iter_cards()), trust_level="provisional",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+            capability_registry=registry, capability_profile="commander_review")
+
+    def _game(self):
+        from quorune.engine import CommanderEngine, TURN_STEPS
+        from quorune.model import GameConfig, GameState, PlayerState, TurnEntry
+        from quorune.turn_history_model import TurnHistory
+
+        seats = ["A", "B"]
+        state = GameState(game_id="original-red-or-artifact-damage",
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False),
+            players={seat: PlayerState(seat, seat) for seat in seats}, cards={}, deck_names={},
+            commander_oracle_ids={}, turn_order=seats, current_turn=TurnEntry("damage-turn", "A", False),
+            last_normal_turn_player="A", turn_sequence=1, turn_history=TurnHistory(turn_sequence=1),
+            started=True, active_player="A", phase="precombat_main", step="main",
+            phase_index=TURN_STEPS.index(("precombat_main", "main")))
+        engine = CommanderEngine(self.db, state, self.semantics)
+        sources = (
+            ("Copper Furnace", "observer", "A"),
+            ("Saffron Sentry", "red", "A"), ("Brass Sentry", "artifact", "A"),
+            ("Ember Alloy", "both", "A"), ("Pearl Sentry", "neither", "A"),
+            ("Pearl Sentry", "own-recipient", "A"), ("Pearl Sentry", "other-recipient", "B"),
+            ("Saffron Sentry", "foreign-red", "B"),
+        )
+        for name, ref, seat in sources:
+            row = self.db.lookup(name, fuzzy=False)
+            card = CardInstance(object_id=ref + "-physical", ref=ref, oracle_id=row.oracle_id,
+                printed_name=row.name, owner=seat, controller=seat, zone="battlefield",
+                acquired_control_turn_count=-1, zone_timestamp=engine._next_zone_timestamp(), known_to=seats[:])
+            state.cards[card.object_id] = card
+            state.players[seat].zones["battlefield"].append(card.object_id)
+        engine._grant_priority("A")
+        engine.pump()
+        return CommanderSession(self.db, engine, StateProjector(self.db, state),
+                                initial_checkpoint=checkpoint_envelope(state))
+
+    def _act(self, game, seat, **fields):
+        result = game.act(f"pilot:{seat}", fields)
+        self.assertTrue(result.ok, result.summary)
+
+    def _pass_until(self, game, predicate):
+        for _ in range(20):
+            pending = game.state.pending_decision
+            self.assertEqual("priority", pending.kind)
+            if predicate(pending):
+                return
+            self._act(game, pending.actors[0], action_id="pass")
+        self.fail("The native damage matrix did not reach its expected boundary")
+
+    def _value(self, game, target):
+        if target in game.state.players:
+            return 40 - game.state.players[target].life
+        return game.state.cards[target + "-physical"].marked_damage
+
+    def test_native_red_or_artifact_source_bonus_applies_once_and_replays(self):
+        game = self._game()
+        for seat, source, target, expected in (
+            ("A", "red", "B", 2),
+            ("A", "artifact", "B", 2),
+            ("A", "both", "other-recipient", 2),
+            ("A", "neither", "B", 1),
+            ("A", "red", "own-recipient", 1),
+            ("B", "foreign-red", "A", 1),
+        ):
+            with self.subTest(source=source, target=target):
+                self._pass_until(game, lambda pending: pending.actors == [seat])
+                choices = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
+                ability, = (item["id"] for item in choices if item["id"].startswith(f"activate:{source}:"))
+                prior = self._value(game, target)
+                self._act(game, seat, action_id=ability, targets=[target], pay="auto")
+                self._pass_until(game, lambda _pending: not game.state.stack)
+                self.assertEqual(expected, self._value(game, target) - prior)
+        location = Path(self.temporary.name) / "damage-origin-matrix"
+        game.save(location)
+        replay = replay_record(location, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+
+
 class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
     """Focused CR 120/614/615/616 damage transaction witnesses."""
 

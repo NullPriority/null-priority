@@ -50,55 +50,7 @@
       "toughness": "2",
       "type_line": "Creature — Minotaur Warrior"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "W"
-      ],
-      "colors": [
-        "W"
-      ],
-      "defense": null,
-      "keywords": [
-        "Rebound"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{W}",
-      "name": "Ephemerate",
-      "oracle_id": "0fd57894-b917-41c8-a394-360d1d31b236",
-      "oracle_text": "Exile target creature you control, then return it to the battlefield under its owner's control.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2019-06-14",
-      "toughness": null,
-      "type_line": "Instant"
-    },
+    {"fixture_card": "Ephemerate"},
     {
       "cmc": 5.0,
       "color_identity": [
@@ -320,53 +272,7 @@
       "toughness": "6",
       "type_line": "Creature — Human"
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Mountain",
-      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
-      "oracle_text": "({T}: Add {R}.)",
-      "power": null,
-      "produced_mana": [
-        "R"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Mountain"
-    },
+    {"fixture_card": "Mountain"},
     {
       "cmc": 2.0,
       "color_identity": [
@@ -416,100 +322,8 @@
       "toughness": "1",
       "type_line": "Creature — Human Warrior"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [
-        "R"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{R}",
-      "name": "Shock",
-      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
-      "oracle_text": "Shock deals 2 damage to any target.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Instant"
-    },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [
-        "G"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{G}",
-      "name": "Grizzly Bears",
-      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
-      "oracle_text": "",
-      "power": "2",
-      "produced_mana": [],
-      "released_at": "2007-07-13",
-      "toughness": "2",
-      "type_line": "Creature — Bear"
-    }
+    {"fixture_card": "Shock"},
+    {"fixture_card": "Grizzly Bears"}
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [

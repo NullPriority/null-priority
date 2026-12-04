@@ -152,3 +152,142 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(session.state.cards[source.object_id].tapped)
                 self.assertFalse(session.state.extra_turns)
                 self.replay(session, load=True)
+
+
+
+class SelectedCreatureUntapNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "halo-fountain.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "halo-fountain-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Halo Fountain costs", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def prepare_payment(self, seed, *, count, white, mana_creature=True):
+        game = self.session(seed)
+        fountain = self.add(game.engine, "Halo Fountain", ref="native-halo-fountain")
+        body = [self.add(game.engine, "Generic Bound Body", ref=f"untap-payer-{index}") for index in range(count)]
+        for card in body:
+            card.tapped = True
+        foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="foreign-untap")
+        foreign.tapped = True
+        pilgrim = None
+        if mana_creature:
+            pilgrim = self.add(game.engine, "Avacyn's Pilgrim", ref="native-mana-payer")
+            pilgrim.acquired_control_turn_count = -1
+        self.prepare(game, mana={"W": white})
+        self.assert_closed(game, fountain)
+        if pilgrim is not None:
+            self.assert_closed(game, pilgrim)
+        return game, fountain, body, foreign, pilgrim
+
+    def fountain_offer(self, game, fountain, count):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((row for row in actions if row["id"].startswith(f"activate:{fountain.ref}:")
+                     and row.get("cost_summary", {}).get("choose_cost", [{}])[0].get("n") == count), None)
+
+    def reject_payment(self, game, command, actor="A"):
+        original = authoritative_state_hash(game.state)
+        response = game.act(f"pilot:{actor}", command)
+        self.assertFalse(response.ok, response.summary)
+        self.assertEqual(original, authoritative_state_hash(game.state))
+
+    def test_fountain_one_untap_pays_through_stun_then_creates_the_stock_citizen(self):
+        game, fountain, bodies, foreign, _pilgrim = self.prepare_payment(887640, count=1, white=1)
+        body = bodies[0]
+        body.counters["stun"] = 2
+        self.checkpoint(game)
+        offer = self.fountain_offer(game, fountain, 1)
+        self.assertIsNotNone(offer)
+        cmd = {"action_id": offer["id"], "cost_cards": [body.ref], "pay": "auto"}
+        self.reject_payment(game, cmd, actor="B")
+        self.reject_payment(game, {**cmd, "cost_cards": [foreign.ref]})
+        outcome = game.act("pilot:A", cmd)
+        self.assertTrue(outcome.ok, outcome.summary)
+        self.assertTrue(game.state.cards[fountain.object_id].tapped)
+        self.assertTrue(game.state.cards[body.object_id].tapped)
+        self.assertEqual(1, game.state.cards[body.object_id].counters["stun"])
+        self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        token, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
+        self.assertEqual("A", token.controller)
+        data = game.engine._effective_card_data(token)
+        self.assertEqual({"creature"}, game.engine._type_parts(data["type_line"])[0])
+        self.assertEqual({"citizen"}, game.engine._type_parts(data["type_line"])[1])
+        self.assertEqual({"W", "G"}, set(data["colors"]))
+        self.assertEqual((1, 1), tuple(game.engine._numeric_stat(token.object_id, stat) for stat in ("power", "toughness")))
+        self.replay(game, load=True)
+
+    def test_fountain_mana_payment_can_tap_an_announced_payer_before_two_untaps(self):
+        game, fountain, bodies, _foreign, pilgrim = self.prepare_payment(887641, count=1, white=1)
+        body = bodies[0]
+        self.checkpoint(game)
+        offer = self.fountain_offer(game, fountain, 2)
+        self.assertIsNotNone(offer)
+        self.assertIn(pilgrim.ref, offer["cost_summary"]["choose_cost"][0]["legal_refs"])
+        cmd = {"action_id": offer["id"], "cost_objects": [body.ref, pilgrim.ref], "pay": "manual",
+               "payment": {"W": 2}, "mana": [{"source": pilgrim.ref, "bundle": {"W": 1}}]}
+        self.reject_payment(game, {**cmd, "cost_objects": [body.ref, body.ref]})
+        self.reject_payment(game, {**cmd, "mana": []})
+        outcome = game.act("pilot:A", cmd)
+        self.assertTrue(outcome.ok, outcome.summary)
+        self.assertFalse(game.state.cards[body.object_id].tapped)
+        self.assertFalse(game.state.cards[pilgrim.object_id].tapped)
+        self.assertEqual(0, game.state.players["A"].mana_pool["W"])
+        game = self.replay(game, load=True)
+        before = set(game.state.players["A"].zones["hand"])
+        self.resolve_top(game)
+        drawn, = set(game.state.players["A"].zones["hand"]) - before
+        private = game.state.cards[drawn].logical_object_id
+        for seat in "BCD":
+            self.assertNotIn(private, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_fountain_requires_fifteen_distinct_payers_and_wins_only_when_the_ability_resolves(self):
+        short, denied, _, _, _ = self.prepare_payment(887642, count=14, white=5, mana_creature=False)
+        self.checkpoint(short)
+        self.assertIsNone(self.fountain_offer(short, denied, 15))
+
+        game, fountain, bodies, _foreign, _pilgrim = self.prepare_payment(887643, count=15, white=5)
+        self.checkpoint(game)
+        offer = self.fountain_offer(game, fountain, 15)
+        self.assertIsNotNone(offer)
+        refs = [card.ref for card in bodies]
+        cmd = {"action_id": offer["id"], "cost_objects": refs, "pay": "auto"}
+        self.reject_payment(game, {**cmd, "cost_objects": refs[:-1]})
+        self.reject_payment(game, {**cmd, "cost_objects": [refs[0]] * 15})
+        accepted = game.act("pilot:A", cmd)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertFalse(game.state.game_over)
+        self.assertTrue(all(not game.state.cards[card.object_id].tapped for card in bodies))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertTrue(game.state.game_over)
+        self.assertEqual("A", game.state.winner)
+        self.replay(game, load=True)
+
+    def test_selected_creature_untap_price_and_winning_result_demote_when_removed(self):
+        from unittest.mock import patch
+        from quorune.rules.selected_untap_price import CAPABILITY, WIN_CAPABILITY
+
+        card = self.db.lookup("Halo Fountain", fuzzy=False)
+        settings = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        baseline = compile_oracle_card(card, **settings)
+        self.assertEqual("exact", baseline.status, baseline.material_residuals)
+        activations = [node for node in baseline.faces[0].nodes if node.kind == "activated_ability"]
+        self.assertEqual(3, len(activations))
+        self.assertTrue(all(CAPABILITY in node.capability_dependencies for node in activations))
+        self.assertIn(WIN_CAPABILITY, activations[-1].capability_dependencies)
+        with patch("quorune.compiler.activated_costs.fixed_untap_creature_cost", side_effect=lambda ability: ability):
+            changed = compile_oracle_card(card, **settings)
+        self.assertNotEqual("exact", changed.status)
+        self.assertEqual(3, sum(residual.kind == "cost" for residual in changed.material_residuals))

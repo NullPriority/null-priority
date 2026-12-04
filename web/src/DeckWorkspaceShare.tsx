@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { savedDeckPath } from "./lobbyRoutes";
 
-export function DeckWorkspaceShare({ deckId, dirty }: { deckId: string; dirty: boolean }) {
+function revisionAddress(fragment: string) {
+  const url = new URL(window.location.pathname, window.location.origin);
+  url.hash = fragment;
+  return url.href;
+}
+
+export function DeckWorkspaceShare({ deckId, archived, listed, artworkHref }: { deckId: string; archived: boolean; listed: boolean; artworkHref?: string }) {
+  const [opened, setOpened] = useState(false);
   const [active, setActive] = useState<boolean>();
   const [path, setPath] = useState("");
+  const [copyFallback, setCopyFallback] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const pending = useRef(false);
   const address = path ? new URL(path, window.location.origin).href : "";
+
   useEffect(() => {
+    if (!opened || archived || active !== undefined) return;
     const controller = new AbortController();
     void api.deckShare(deckId, controller.signal).then((result) => {
       if (!controller.signal.aborted) setActive(result.active);
@@ -17,10 +28,21 @@ export function DeckWorkspaceShare({ deckId, dirty }: { deckId: string; dirty: b
       if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "Could not read sharing status.");
     });
     return () => controller.abort();
-  }, [deckId]);
+  }, [deckId, archived, opened, active]);
+
+  async function copy(value: string, success: string) {
+    setCopyFallback("");
+    setStatus("");
+    try {
+      await navigator.clipboard.writeText(value);
+      setStatus(success);
+    } catch {
+      setCopyFallback(value);
+    }
+  }
 
   async function update(enabled: boolean) {
-    if (pending.current || (enabled && dirty)) return;
+    if (pending.current) return;
     pending.current = true;
     setWorking(true);
     setStatus("");
@@ -38,21 +60,36 @@ export function DeckWorkspaceShare({ deckId, dirty }: { deckId: string; dirty: b
     }
   }
 
-  return <details className="deck-workspace-sharing">
-    <summary>Share saved revision{active !== undefined && <span>{active ? "Link active" : "Private"}</span>}</summary>
-    <p>The link grants read-only access to this saved revision. Archiving the revision disables its link.</p>
-    {dirty && <p>Save your changes before creating a link for a new revision.</p>}
+  return <section className="deck-workspace-sharing" aria-label="Saved deck URL">
     <div className="deck-workspace-tools">
-      <button type="button" className="secondary-button" disabled={dirty || working || active === undefined}
-        onClick={() => void update(true)}>{active ? "Rotate share link" : "Create share link"}</button>
-      {active && <button type="button" className="secondary-button" disabled={working}
-        onClick={() => void update(false)}>Revoke link</button>}
+      <button type="button" className="secondary-button"
+        onClick={() => void copy(revisionAddress(savedDeckPath(deckId)), "Saved deck URL copied.")}>Copy deck URL</button>
+      {listed && <button type="button" className="secondary-button"
+        onClick={() => void copy(revisionAddress("#/decks/" + deckId), "Public deck URL copied.")}>Copy public URL</button>}
+      {artworkHref && <a className="deck-workspace-artwork-link" href={artworkHref}>Alternate artwork</a>}
+      {!archived && <button type="button" className="link-button" aria-expanded={opened}
+        onClick={() => setOpened(!opened)}>Share saved revision</button>}
     </div>
-    {address && <div className="deck-share-address">
-      <label>Read-only URL<input value={address} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
-      <a href={path} target="_blank" rel="noreferrer">Open read-only deck</a>
+    {opened && !archived && <div className="deck-share-settings">
+      <p>Anyone with a read-only link can view this saved card list while the revision is active.</p>
+      <div className="deck-workspace-tools">
+        <button type="button" className="secondary-button" disabled={working || active === undefined}
+          onClick={() => void update(true)}>{active ? "Rotate share link" : "Create share link"}</button>
+        {active && <button type="button" className="secondary-button" disabled={working}
+          onClick={() => void update(false)}>Revoke link</button>}
+      </div>
+      {address && <div className="deck-share-address">
+        <label>Read-only URL<input value={address} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
+        <div className="deck-workspace-tools">
+          <button type="button" className="secondary-button" onClick={() => void copy(address, "Read-only URL copied.")}>Copy share URL</button>
+          <a href={path} target="_blank" rel="noreferrer">Open read-only deck</a>
+        </div>
+      </div>}
     </div>}
+    {copyFallback && <label className="deck-share-address">Copy this URL manually
+      <input value={copyFallback} readOnly onFocus={(event) => event.currentTarget.select()} />
+    </label>}
     {error && <p role="alert">{error}</p>}
     {status && <p role="status">{status}</p>}
-  </details>;
+  </section>;
 }

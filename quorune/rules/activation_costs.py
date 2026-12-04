@@ -497,7 +497,14 @@ def activation_choice_candidates(
     ability: Any = None,
 ) -> tuple[str, ...]:
     """Return the canonical legal objects for one activation cost choice."""
+    from .linked_vehicle_token import COST_KIND as VEHICLE_COMPONENT_COST, component_candidates
 
+    if choice.kind == VEHICLE_COMPONENT_COST:
+        return component_candidates(host, actor, source)
+    from .selected_untap_price import COST_KIND
+    if choice.kind == COST_KIND:
+        from .activation.selected_untap_payment import selected_untap_candidates
+        return selected_untap_candidates(host, actor, source)
     from .selected_counter_costs import (
         BLIGHT_ACTIVATION_COST_KIND, SELECTED_COUNTER_COST_CAPABILITIES, SELECTED_MINUS_COUNTER_COST_KIND,
         blight_activation_cost_candidates, counter_cost_candidates_with_mana, selected_counter_cost_candidates,

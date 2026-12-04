@@ -103,6 +103,103 @@ class TokenCreationReflexiveCompilerTests(unittest.TestCase):
                 self.assertTrue(farmer['strict_capability_ready'], farmer['blockers'])
 
 
+class SyntheticTokenContinuationTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        data = directory / "workshop.json"
+        cards = [
+            {"oracle_id": "fixture:workshop-lead", "name": "Test Workshop Lead",
+             "type_line": "Legendary Creature", "power": "2", "toughness": "3"},
+            {"oracle_id": "fixture:workshop-supply", "name": "Test Workshop Supply",
+             "type_line": "Basic Land", "color_identity": []},
+            {"oracle_id": "fixture:kiln-work-order", "name": "Test Kiln Work Order",
+             "type_line": "Sorcery", "mana_cost": "{2}", "cmc": 2,
+             "oracle_text": "Create three 2/1 red Goblin creature tokens. "
+                            "When you do, untap target creature an opponent controls."},
+            {"oracle_id": "fixture:idle-inspector", "name": "Test Idle Inspector",
+             "type_line": "Creature", "power": "3", "toughness": "4"},
+        ]
+        for card in cards:
+            card.update(layout="normal", legalities={"commander": "legal"})
+        data.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+        path = directory / "workshop.sqlite3"
+        build_fixture_database([data], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic workshop", [
+            DeckEntry("Test Workshop Lead", 1, "commander"), DeckEntry("Test Workshop Supply", 30),
+        ], ["Test Workshop Lead"])
+
+    def _cast_order(self, game):
+        spell = self.add(game.engine, "Test Kiln Work Order", zone="hand")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        return game.state.stack[-1].ref
+
+    def _tokens(self, game):
+        return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+
+    def test_synthetic_token_continuation_rolls_back_then_retries_exactly_once(self):
+        from quorune.rules import reflexive_triggers
+
+        game = self.session(3040271)
+        eligible = self.add(game.engine, "Test Idle Inspector", seat="B")
+        eligible.tapped = True
+        parent = self._cast_order(game)
+        self.until(game, lambda g: len(g.state.priority_passes) == len(g.engine.active_seats) - 1)
+        principal, = game.pending_principals()
+        before = authoritative_state_hash(game.state)
+        command = {"action_id": "pass"}
+        enqueue = reflexive_triggers.enqueue_token_creation_reflexive
+        observed = []
+
+        def inject(host, source, consequence, color=None):
+            child_ref = enqueue(host, source, consequence, color)
+            observed.append((source.ref, child_ref, color, len(self._tokens(game))))
+            raise GameRuleError("Synthetic interruption after token and continuation creation")
+
+        with patch.object(reflexive_triggers, "enqueue_token_creation_reflexive", inject):
+            rejected = game.act(principal, command)
+        self.assertFalse(rejected.ok)
+        self.assertIn("Synthetic interruption after token and continuation creation", rejected.summary)
+        (source_ref, child_ref, color, token_count), = observed
+        self.assertEqual((parent, None, 3), (source_ref, color, token_count))
+        self.assertIsInstance(child_ref, str)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual([], self._tokens(game))
+        self.assertFalse(game.state.pending_trigger_batches)
+        self.assertEqual([principal], game.pending_principals())
+
+        retried = game.act(principal, command)
+        self.assertTrue(retried.ok, retried.summary)
+        self.assertEqual(3, len(self._tokens(game)))
+        children = [item for item in game.state.stack if item.context.get("reflexive_parent") == parent]
+        self.assertEqual([child_ref], [item.ref for item in children])
+        self.assertTrue(game.state.cards[eligible.object_id].tapped)
+        offer = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual("semantic.target", offer["kind"])
+        self.assertEqual([eligible.ref], offer["ctx"]["target_schema"]["legal_refs"])
+        game = self.replay(game, load=True)
+        choice = game.act("pilot:A", {"action_id": "choose", "targets": [eligible.ref]})
+        self.assertTrue(choice.ok, choice.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[eligible.object_id].tapped)
+        self.replay(game, load=True)
+
+    def test_synthetic_tokens_remain_when_the_continuation_lacks_an_eligible_target(self):
+        game = self.session(3040272)
+        parent = self._cast_order(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, len(self._tokens(game)))
+        self.assertFalse(any(item.context.get("reflexive_parent") == parent for item in game.state.stack))
+        self.assertFalse(game.state.pending_trigger_batches)
+        self.replay(game, load=True)
+
+
 class TokenCreationReflexiveNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -186,8 +283,8 @@ class TokenCreationReflexiveNativeTests(InheritedNativeFixture, unittest.TestCas
         original = reflexive_triggers.enqueue_token_creation_reflexive
         inserted = []
 
-        def inject(host, source, consequence):
-            child_ref = original(host, source, consequence)
+        def inject(host, source, consequence, color=None):
+            child_ref = original(host, source, consequence, color)
             inserted.append((child_ref, len(host.state.players['A'].zones['battlefield'])))
             raise GameRuleError('Injected failure after reflexive creation')
 

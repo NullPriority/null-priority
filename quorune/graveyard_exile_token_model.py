@@ -1,4 +1,4 @@
-"""Typed fixed token creation after an announced graveyard exile."""
+"""Typed token results after an announced graveyard exile."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -9,6 +9,8 @@ from .rules.committed_quantity_followups import fixed_quantity_effect
 
 
 GRAVEYARD_EXILE_TOKEN_OPERATION = 'exile_public_graveyard_card_for_token'
+GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY = "card.exile.public_graveyard_token_copy"
+GRAVEYARD_EXILE_COPY_TOKEN_FIELD = "graveyard_exile_token_copy_version"
 GRAVEYARD_EXILE_TOKEN_CAPABILITY = 'card.exile.public_graveyard_fixed_creature_token'
 GRAVEYARD_EXILE_TOKEN_BASE_DEPENDENCIES = (
     GRAVEYARD_EXILE_TOKEN_CAPABILITY,
@@ -75,3 +77,46 @@ class GraveyardExileTokenSpec:
 
     def effect(self) -> dict:
         return {'op': GRAVEYARD_EXILE_TOKEN_OPERATION, 'card': '$target.0', 'result': self.to_dict()}
+
+
+@dataclass(frozen=True, slots=True)
+class GraveyardExileCopyTokenSpec:
+    """One fixed copy exception over a revalidated creature card."""
+
+    schema_version: int = 2
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != 2:
+            raise ValueError("Graveyard exile copy token requires version two")
+
+    @staticmethod
+    def recipe():
+        from .token_copy_recipes import TokenCopyExceptionSpec, TokenCopyRecipeSpec
+
+        return TokenCopyRecipeSpec("event_object", exception=TokenCopyExceptionSpec(
+            creature_subtypes=("zombie",), colors=("B",), power=4, toughness=4,
+        ))
+
+    def to_dict(self) -> dict:
+        return {"schema_version": self.schema_version, "copy_spec": self.recipe().to_dict()}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, object]) -> "GraveyardExileCopyTokenSpec":
+        spec = cls()
+        if (not isinstance(value, Mapping) or type(value.get("schema_version")) is not int
+                or thaw_value(value) != spec.to_dict()):
+            raise ValueError("Graveyard exile copy requires its closed black Zombie copy exception")
+        return spec
+
+    def effect(self) -> dict:
+        return {"op": GRAVEYARD_EXILE_TOKEN_OPERATION, "card": "$target.0", "result": self.to_dict()}
+
+    def followup_effect(self) -> dict:
+        return {"op": "create_token", "controller": "$controller", "quantity": 1,
+                "copy_spec": self.recipe().to_dict(), GRAVEYARD_EXILE_COPY_TOKEN_FIELD: 2}
+
+
+def graveyard_exile_token_result(value):
+    if isinstance(value, Mapping) and value.get("schema_version") == 2:
+        return GraveyardExileCopyTokenSpec.from_dict(value)
+    return GraveyardExileTokenSpec.from_dict(value)

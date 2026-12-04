@@ -1,6 +1,5 @@
 """Characteristic memoization is a pure read frame, never a state revision cache."""
 
-from copy import deepcopy
 import unittest
 import gc
 import weakref
@@ -11,6 +10,43 @@ from quorune.characteristic_read_frames import characteristic_read_frame, memoiz
 
 
 class CharacteristicReadFrameTests(unittest.TestCase):
+    def test_fixed_mana_provider_scan_shares_board_reads_until_the_scan_returns(self):
+        from quorune.triggered_mana import fixed_mana_providers
+
+        cards = [
+            SimpleNamespace(object_id=name, zone_timestamp=index, phased_out=False)
+            for index, name in enumerate(("first", "second"))
+        ]
+        program = SimpleNamespace(key="fixture-provider")
+        host = SimpleNamespace(
+            state=SimpleNamespace(continuous_effects=[]),
+            semantics=SimpleNamespace(programs_for_event=lambda event: (program,)),
+            semantic_program_is_current_trusted=lambda entry: True,
+            _semantic_event_sources=lambda **kwargs: cards,
+        )
+        board = ["initial"]
+        builds = []
+        seen = []
+
+        def read_board():
+            builds.append(board[0])
+            return board[0]
+
+        def read_card(card):
+            seen.append((card.object_id, memoized_characteristic_read(host, ("board",), read_board)))
+            return {"ability_fragments": ()}
+
+        host._effective_card_data = read_card
+        with patch("quorune.triggered_mana.fixed_triggered_mana_spec", return_value=object()):
+            self.assertEqual((), fixed_mana_providers(host))
+            board[0] = "changed"
+            self.assertEqual((), fixed_mana_providers(host))
+        self.assertEqual(["initial", "changed"], builds)
+        self.assertEqual(
+            [("first", "initial"), ("second", "initial"), ("first", "changed"), ("second", "changed")],
+            seen,
+        )
+
     def test_zone_replacement_subject_reads_current_data_only_without_a_supplied_snapshot(self):
         from quorune.characteristic_evaluation import type_parts
         from quorune.semantic_runtime.zone_replacement_inputs import zone_change_subject_characteristics
@@ -42,7 +78,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         from quorune.mana import ManaMode
         from quorune.mana_activation import complete_mana_plan_activations
 
-        host = SimpleNamespace()
+        host = SimpleNamespace(state=SimpleNamespace())
         card = SimpleNamespace(zone="battlefield", ref="source", object_id="source", tapped=False)
         host._resolve_object = lambda *args, **kwargs: card
         host._type_parts = type_parts
@@ -95,6 +131,136 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             calls.clear();self.assertEqual(expected,catalog.build_priority_action_catalog(host,'A'));self.assertEqual([1],calls)
             value['power']=4;catalog.build_priority_action_catalog(host,'A');self.assertEqual([1,4],calls)
 
+    def test_battlefield_mana_reuses_current_read_without_crossing_spend_or_hand_windows(self):
+        from quorune.mana import ManaMode, ManaSource
+        from quorune import mana_source_discovery as owner
+
+        hidden = SimpleNamespace(object_id="hand", logical_object_id="hand-incarnation")
+        state = SimpleNamespace(
+            revision=1, players={"A": SimpleNamespace(zones={"hand": ["hand"]})},
+            cards={"hand": hidden, "land": SimpleNamespace()},
+        )
+        host = SimpleNamespace(
+            state=state, _mana_restriction_allows=lambda restriction, context: restriction == f"{context}_spell_only",
+        )
+        land = ManaSource("land", "land", "Land", (ManaMode({"G": 1}, restriction="creature_spell_only"),))
+        hand = ManaSource("hand", "hand", "Hand", (ManaMode({"U": 1}),))
+
+        def hand_candidates(*_args):
+            window = owner._hand_mana_window.get()
+            return [] if window is not None and not window[1] else [hand]
+
+        with (
+            patch.object(owner, "_discover_battlefield_mana_sources", side_effect=lambda *_: ([land], set())) as discover,
+            patch.object(owner, "_discover_hand_mana_sources", side_effect=hand_candidates),
+            patch.object(owner, "fixed_mana_providers", return_value=()) as providers,
+            patch.object(
+                owner, "modes_with_triggered_mana",
+                side_effect=lambda host, seat, source, modes, providers, **kwargs: modes,
+            ),
+        ):
+            with characteristic_read_frame(host):
+                allowed = owner.available_mana_sources(host, "A", spend_context="creature")
+                denied = owner.available_mana_sources(host, "A", spend_context="artifact")
+                unspendable = owner.available_mana_sources(
+                    host, "A", spend_context="artifact", include_unspendable=True,
+                )
+                self.assertEqual(["land", "hand"], [source.ref for source in allowed])
+                self.assertEqual(["hand"], [source.ref for source in denied])
+                self.assertFalse(unspendable[0].modes[0].base_fundable)
+                allowed[0].modes[0].bundle["G"] = 9
+                fresh = owner.available_mana_sources(host, "A", spend_context="creature")
+                self.assertEqual({"G": 1}, fresh[0].modes[0].bundle)
+
+                with owner.capture_hand_mana_window(host, "A", reserved_source=hidden):
+                    restricted = owner.available_mana_sources(host, "A", spend_context="creature")
+                self.assertEqual(["land"], [source.ref for source in restricted])
+                self.assertEqual(1, discover.call_count)
+                self.assertEqual(1, providers.call_count)
+
+                state.revision += 1
+                owner.available_mana_sources(host, "A", spend_context="creature")
+                self.assertEqual(2, discover.call_count)
+
+            owner.available_mana_sources(host, "A", spend_context="creature")
+            self.assertEqual(3, discover.call_count)
+
+    def test_target_candidate_protection_reuses_board_reads_only_within_one_scan(self):
+        from quorune.selection.targeting import TargetSelectionOwnerMixin
+        from quorune import target_restrictions
+
+        reads = []
+        protected = False
+
+        def calculate_protection():
+            reads.append(protected)
+            return protected
+
+        class Host(TargetSelectionOwnerMixin):
+            def _target_candidate_rows(self, controller, group):
+                return [{"ref": "first"}, {"ref": "second"}]
+
+            def _target_row_matches(self, controller, group, row, **kwargs):
+                return not memoized_characteristic_read(self, "fixture-target-protection", calculate_protection)
+
+        host = Host()
+        with patch.object(target_restrictions, "current_target_prohibitions", return_value=()):
+            self.assertEqual(["first", "second"], host._target_candidates("A", None, record_optimization=False))
+            protected = True
+            self.assertEqual([], host._target_candidates("A", None, record_optimization=False))
+        self.assertEqual([False, True], reads)
+
+    def test_object_name_fallback_shares_a_current_battlefield_read(self):
+        from quorune.selection.target_query import resolve_object
+        from quorune.errors import GameRuleError
+
+        cards = {
+            ref: SimpleNamespace(object_id=ref, ref=ref, printed_name="Printed card", face_down=False,
+                                 zone="battlefield", controller="A", owner="A")
+            for ref in ("O1", "O2")
+        }
+        host = SimpleNamespace(state=SimpleNamespace(cards=cards), _require_seat=lambda seat: None)
+        names = {"O1": "First", "O2": "Second"}
+        reads = []
+
+        def current_names():
+            reads.append(dict(names))
+            return names
+
+        host.display_name = lambda ref: memoized_characteristic_read(host, "fixture-names", current_names)[ref]
+        self.assertIs(cards["O2"], resolve_object(host, "A", "Second", zones={"battlefield"}))
+        self.assertEqual(1, len(reads))
+        names["O2"] = "Changed"
+        with self.assertRaises(GameRuleError):
+            resolve_object(host, "A", "Second", zones={"battlefield"})
+        self.assertEqual(2, len(reads))
+        self.assertIs(cards["O2"], resolve_object(host, "A", "O2", zones={"battlefield"}))
+        self.assertEqual(2, len(reads))
+
+    def test_counter_removal_source_discovery_shares_one_post_commit_read(self):
+        from quorune.counter_removal_events import capture_counter_removal_events
+        from quorune import trigger_discovery
+
+        sources = (object(), object())
+        host = SimpleNamespace(_semantic_event_sources=lambda **kwargs: sources)
+        transition = SimpleNamespace(subject_kind="permanent", applied_delta=-1, expected_zone="battlefield")
+        counters = [1]
+        reads = []
+
+        def current_board():
+            reads.append(counters[0])
+            return counters[0]
+
+        def programs(*args, **kwargs):
+            memoized_characteristic_read(host, "fixture-counter-board", current_board)
+            return "battlefield", {}, []
+
+        with patch.object(trigger_discovery, "_event_programs_for_source", side_effect=programs):
+            self.assertIsNone(capture_counter_removal_events(host, (transition,)))
+            counters[0] = 0
+            self.assertIsNone(capture_counter_removal_events(host, (transition,)))
+        self.assertEqual([1, 0], reads)
+
     def test_oracle_program_reads_keep_order_and_observe_registry_changes(self):
         import json
         import tempfile
@@ -139,11 +305,50 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                 path.write_text(json.dumps({"include_builtin_packs": False, "programs": {"z": first.to_dict()}}), encoding="utf-8")
                 registry.load()
                 self.assertEqual([first], registry.programs_for_oracle(oracle))
+        from quorune.characteristic_read_frames import pinned_oracle_program_reads
+
+        before_scans = programs.scans
+        with pinned_oracle_program_reads(registry):
+            for frame_host in (host, SimpleNamespace(semantics=registry)):
+                with characteristic_read_frame(frame_host):
+                    self.assertEqual([first], registry.programs_for_oracle(oracle))
+            self.assertEqual(before_scans + 1, programs.scans)
         loaded = registry.get("z")
         self.assertIsNotNone(loaded)
         loaded.oracle_id = "other-oracle"
         self.assertEqual([], registry.programs_for_oracle(oracle))
         self.assertEqual([loaded], registry.programs_for_oracle("other-oracle"))
+
+    def test_chosen_mana_scan_reads_one_board_and_rechecks_the_next_scan(self):
+        from quorune.mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION
+        from quorune.rules.casting.source_placement import _CastAffordabilityHost
+        from quorune.rules.casting.spell_mana_payments import _chosen_monocolored_mana_relevant
+
+        cards = {name: SimpleNamespace(object_id=name, phased_out=False, controller="A") for name in ("a", "b")}
+        player = SimpleNamespace(stats={}, mana_pool={}, zones={"battlefield": list(cards)})
+        host = SimpleNamespace(state=SimpleNamespace(players={"A": player}, cards=cards))
+        builds = []
+        restriction = None
+
+        def board():
+            builds.append(restriction)
+            return restriction
+
+        def abilities(card):
+            current = memoized_characteristic_read(host, ("fixture-mana-restriction",), board)
+            return (SimpleNamespace(mana_spend_restriction=current if card.object_id == "b" else None),)
+
+        host._activated_abilities = abilities
+        for reader in (host, _CastAffordabilityHost(host, cards["a"])):
+            builds.clear()
+            restriction = None
+            self.assertFalse(_chosen_monocolored_mana_relevant(reader, "A"))
+            restriction = CHOSEN_MONOCOLORED_RESTRICTION
+            self.assertTrue(_chosen_monocolored_mana_relevant(reader, "A"))
+            cards["b"].phased_out = True
+            self.assertFalse(_chosen_monocolored_mana_relevant(reader, "A"))
+            cards["b"].phased_out = False
+            self.assertEqual([None, restriction, restriction], builds)
 
     def test_card_rows_do_not_share_metadata_or_survive_connection_changes(self):
         import tempfile
@@ -247,7 +452,9 @@ class CharacteristicReadFrameTests(unittest.TestCase):
     def test_only_reads_in_a_shared_frame_store_a_detached_result(self):
         host = object()
         value = {"keywords": ["flying"]}
-        with patch("quorune.characteristic_read_frames.deepcopy", wraps=deepcopy) as clone:
+        from quorune.characteristic_read_frames import _copy_read_value
+
+        with patch("quorune.characteristic_read_frames._copy_read_value", wraps=_copy_read_value) as clone:
             self.assertIs(value, memoized_characteristic_read(host, "root", lambda: value))
             clone.assert_not_called()
 
@@ -256,7 +463,20 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                 value["keywords"].append("haste")
                 result = memoized_characteristic_read(host, "nested", lambda: self.fail("cache lost"))
                 self.assertEqual({"keywords": ["flying"]}, result)
-            self.assertEqual(2, clone.call_count)
+            self.assertEqual(2, sum(isinstance(entry.args[0], dict)
+                                   for entry in clone.call_args_list))
+
+    def test_characteristic_snapshots_preserve_aliases_and_cycles(self):
+        from quorune.characteristic_read_frames import _copy_read_value
+
+        shared = []
+        value = (shared, shared)
+        shared.append(value)
+        copied = _copy_read_value(value, {})
+        self.assertIsNot(copied, value)
+        self.assertIsNot(copied[0], shared)
+        self.assertIs(copied[0], copied[1])
+        self.assertIs(copied[0][0], copied)
 
     def test_top_level_reads_recompute_after_mutation_and_hosts_never_share_frames(self):
         first=object();second=object();state={'power':1};calls=[]

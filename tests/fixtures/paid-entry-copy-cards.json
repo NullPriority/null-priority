@@ -409,57 +409,7 @@
       "faces": [],
       "cmc": 2.0
     },
-    {
-      "oracle_id": "67d2a021-a042-4e5f-b6e4-39cb35514794",
-      "name": "Darkstar Augur",
-      "mana_cost": "{2}{B}",
-      "type_line": "Creature — Bat Warlock",
-      "oracle_text": "Offspring {B} (You may pay an additional {B} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nFlying\nAt the beginning of your upkeep, reveal the top card of your library and put that card into your hand. You lose life equal to its mana value.",
-      "power": "2",
-      "toughness": "3",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [
-        "Flying",
-        "Offspring"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2024-08-02",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "faces": [],
-      "cmc": 3.0
-    },
+    {"fixture_card": "Darkstar Augur"},
     {
       "oracle_id": "74868bc0-6081-4f46-a2c6-9521cd5465aa",
       "name": "Tender Wildguide",

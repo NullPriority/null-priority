@@ -9,14 +9,13 @@ import unittest
 import uuid
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.library_search_templates import (
     FIXED_LIBRARY_SEARCH_CAPABILITY_ID,
     FIXED_LIBRARY_SEARCH_TO_HAND_MECHANIC_ID,
     fixed_library_search_effect_template,
 )
-from quorune.deck import DeckLoader
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import (
     compile_oracle_card,
@@ -591,17 +590,7 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.changeling = cls.db.lookup("Universal Automaton")
         cls.moggcatcher = cls.db.lookup("Moggcatcher")
         cls.blighted = cls.db.lookup("Blighted Woodland")

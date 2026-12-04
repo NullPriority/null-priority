@@ -36,6 +36,11 @@ LINKED_RETURN_SUBTYPE_COUNTER_VERSION = 17
 LINKED_RETURN_SUBTYPE_COUNTER_PHASE = "post_return_counter"
 CONDITIONAL_EXILE_CAST_VERSION = 20
 LINKED_FRONT_FACE_UP_RETURN_VERSION = 21
+OWNER_NEXT_END_STEP_VERSION = 22
+OWNER_FRONT_FACE_UP_RETURN_VERSION = 23
+OWNER_NEXT_END_STEP_TIMING = "owner_next_end_step"
+OWNER_NEXT_END_STEP_CAPABILITY = "zone.linked_exile_return.owner_next_end_step"
+OWNER_NEXT_END_STEP_TEMPLATE = "linked-owner-next-end-step-return-v1"
 LINKED_FRONT_FACE_UP_RETURN_BINDING = "blink:saga-opponent-land-tap-front-return"
 CONDITIONAL_EXILE_CAST_BINDING = "blink:conditional-exile-cast-incarnation"
 
@@ -134,10 +139,9 @@ def validate_linked_instruction(effect: Mapping[str, Any]) -> None:
     phases = {"exile", "return"}
     if spec.returns_with_subtype_counter:
         phases.add(LINKED_RETURN_SUBTYPE_COUNTER_PHASE)
-    if phase == "return" and (
-        (linked_ability and not spec.linked_ability_returns_to_hand)
-        or is_exiled_target_search_return(effect)
-    ):
+    if phase == "return" and (spec.timing == "immediate"
+            or (linked_ability and not spec.linked_ability_returns_to_hand)
+            or is_exiled_target_search_return(effect)):
         allowed.add("_aura_target_refs")
     if effect.get("op") != LINKED_EXILE_RETURN_OPERATION or phase not in phases or set(effect) - allowed or not {"op", "phase", "binding_id", "spec"}.issubset(effect):
         raise ValueError("Linked exile/return instruction has a closed schema")
@@ -262,14 +266,14 @@ class LinkedExileReturnSpec:
             CONTROLLER_LIBRARY_TOP_HAND_VERSION,
             LINKED_TRANSFORMED_OWNER_RETURN_VERSION,
             LINKED_RETURN_SUBTYPE_COUNTER_VERSION,
-            CONDITIONAL_EXILE_CAST_VERSION, LINKED_FRONT_FACE_UP_RETURN_VERSION,
-            LINKED_BEHOLD_HAND_RETURN_VERSION,
+            CONDITIONAL_EXILE_CAST_VERSION, LINKED_FRONT_FACE_UP_RETURN_VERSION, OWNER_NEXT_END_STEP_VERSION,
+            LINKED_BEHOLD_HAND_RETURN_VERSION, OWNER_FRONT_FACE_UP_RETURN_VERSION,
         }:
             raise ValueError("Unsupported linked exile/return schema")
         if type(self.transformed) is not bool:
             raise ValueError("Linked transformed entry must be a boolean")
         if self.timing not in {"immediate", "next_end_step", "controller_next_end_step", "next_combat",
-                               "source_departure", LINKED_ABILITY_TIMING}:
+                               "source_departure", LINKED_ABILITY_TIMING, OWNER_NEXT_END_STEP_TIMING}:
             raise ValueError("Unsupported linked return timing")
         if type(self.announced_opponents) is not bool:
             raise ValueError("Announced opponent exile requires its typed marker")
@@ -284,10 +288,21 @@ class LinkedExileReturnSpec:
             ):
                 raise ValueError("Private library exile requires the controller's next end step and own hand")
             version = CONTROLLER_LIBRARY_TOP_HAND_VERSION
+        elif self.timing == OWNER_NEXT_END_STEP_TIMING:
+            if self.controller != "owner" or self._has_return_riders_or_other_scopes():
+                raise ValueError("The owner's next end step requires its exact ordinary owner return")
+            version = OWNER_NEXT_END_STEP_VERSION
         elif self.schema_version == CONDITIONAL_EXILE_CAST_VERSION:
             if (self.timing != "source_departure" or self.controller != "owner" or self._has_return_riders_or_other_scopes()):
                 raise ValueError("Conditional exile cast requires the exact source-departure owner return")
             version = CONDITIONAL_EXILE_CAST_VERSION
+        elif self.schema_version == OWNER_FRONT_FACE_UP_RETURN_VERSION:
+            if (self.timing != "immediate" or self.controller != "owner"
+                    or self.entry_counters or self.keywords or self.transformed or self.announced_opponents
+                    or any(scope is not None for scope in (self.same_name_scope, self.batch_departure_scope,
+                        self.fading_scope, self.public_end_step_scope, self.selected_departure_scope))):
+                raise ValueError("Front-face owner return requires its exact immediate movement")
+            version = OWNER_FRONT_FACE_UP_RETURN_VERSION
         elif self.front_face_up:
             if (self.timing != "immediate" or self.controller != "actor" or self._has_return_riders_or_other_scopes()):
                 raise ValueError("Front-face return requires immediate entry under the resolving controller")

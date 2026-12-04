@@ -6,15 +6,17 @@ import json
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from .carddb import CardDatabase
 from .engine import CommanderEngine
 from .model import Event, GameState
 from . import record_state_provenance
 from .record_checkpoint import (
+    VerifiedJournalWriter,
     RECORD_SCHEMA_VERSION,
     _atomic_checkpoint,
+    _atomic_jsonl,
     _encode_record_checkpoint,
     authoritative_state_hash,
     capability_id,
@@ -23,6 +25,7 @@ from .record_checkpoint import (
 )
 from .record_decks import deck_fingerprints, deck_list_fingerprints
 from .record_privacy import hidden_information_audit
+from .record_telemetry import RecordTelemetry
 from .record_trust import (
     _canonical_hash,
     record_semantics_provenance,
@@ -148,15 +151,6 @@ def _atomic_json(path: Path, payload: Any) -> None:
     temporary.replace(path)
 
 
-def _atomic_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    encode = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode
-    text = "".join(encode(row) + "\n" for row in rows)
-    temporary.write_text(text, encoding="utf-8")
-    temporary.replace(path)
-
-
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
@@ -171,63 +165,9 @@ def provider_telemetry(
     decisions: Sequence[Mapping[str, Any]],
     commands: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
-    provider_rows = [
-        row for row in decisions if row.get("provider_invoked") is True
-    ]
-    attempt_indexes: dict[tuple[str, str, str], int] = {}
-    retry_calls = 0
-    for row in provider_rows:
-        key = (
-            str(row.get("role") or ""),
-            str(row.get("principal") or ""),
-            str(row.get("decision_id") or ""),
-        )
-        index = attempt_indexes.get(key, 0)
-        if index > 0 or int(row.get("retry_count") or 0) > 0:
-            retry_calls += 1
-        attempt_indexes[key] = index + 1
-    decision_ids = {
-        str(row.get("decision_id"))
-        for row in decisions
-        if row.get("decision_id")
-    }
-    pilot_handles = {
-        str(row.get("thread_handle") or row.get("thread_id"))
-        for row in provider_rows
-        if row.get("role") == "pilot"
-        and (row.get("thread_handle") or row.get("thread_id"))
-    }
-    return {
-        "game_decisions_created": len(decision_ids),
-        "provider_calls_attempted": len(provider_rows),
-        "provider_calls_accepted": sum(
-            bool(row.get("accepted")) for row in provider_rows
-        ),
-        "provider_calls_rejected": sum(
-            row.get("accepted") is False for row in provider_rows
-        ),
-        "retry_provider_calls": retry_calls,
-        "accepted_commands": len(commands),
-        "automatic_decisions": sum(
-            row.get("execution") == "planned_automatic"
-            for row in commands
-        ),
-        "arbiter_calls_attempted": sum(
-            row.get("role") == "arbiter" for row in provider_rows
-        ),
-        "unique_pilot_threads": len(pilot_handles),
-        "persistent_threads_reused": None,
-        "ordered_plans_submitted": sum(
-            bool(row.get("accepted"))
-            and isinstance(row.get("plan"), list)
-            and len(row.get("plan") or []) > 1
-            for row in decisions
-        ),
-        "ordered_plan_actions_executed": sum(
-            row.get("execution") == "planned_automatic"
-            for row in commands
-        ),
-    }
+    telemetry = RecordTelemetry()
+    telemetry.update(decisions, commands)
+    return telemetry.provider_metrics()
 
 
 def derive_codex_arena_metadata(
@@ -236,149 +176,16 @@ def derive_codex_arena_metadata(
     seats: Sequence[str],
     *,
     existing: Mapping[str, Any] | None = None,
+    _telemetry: RecordTelemetry | None = None,
 ) -> dict[str, Any]:
+    if _telemetry is None:
+        _telemetry = RecordTelemetry()
+        _telemetry.update(decisions, commands)
     prior = dict(existing or {})
-    threads: list[dict[str, Any]] = []
-    for seat in seats:
-        rows = [
-            row
-            for row in decisions
-            if row.get("principal") == f"pilot:{seat}"
-            and row.get("provider_invoked") is True
-        ]
-        handles = {
-            str(row.get("thread_handle") or row.get("thread_id"))
-            for row in rows
-            if row.get("thread_handle") or row.get("thread_id")
-        }
-        labels = {
-            str(row.get("thread_label"))
-            for row in rows
-            if row.get("thread_label")
-        }
-        providers = {
-            str(row.get("provider"))
-            for row in rows
-            if row.get("provider")
-        }
-        models = {
-            str(row.get("model"))
-            for row in rows
-            if row.get("model")
-        }
-        configured_models = {
-            str(row.get("model_configured"))
-            for row in rows
-            if row.get("model_configured")
-        }
-        reasoning_reported = {
-            str(row.get("reasoning_effort"))
-            for row in rows
-            if row.get("reasoning_effort")
-        }
-        reasoning_configured = {
-            str(row.get("reasoning_effort_configured"))
-            for row in rows
-            if row.get("reasoning_effort_configured")
-        }
-        decision_ids = {
-            str(row.get("decision_id"))
-            for row in rows
-            if row.get("decision_id")
-        }
-        retry_calls = 0
-        per_decision: Counter[str] = Counter()
-        for row in rows:
-            key = str(row.get("decision_id") or "")
-            if per_decision[key] or int(row.get("retry_count") or 0) > 0:
-                retry_calls += 1
-            per_decision[key] += 1
-        timestamps = sorted(
-            str(row.get("invoked_at"))
-            for row in rows
-            if row.get("invoked_at")
-        )
-        prior_thread = next(
-            (
-                item
-                for item in prior.get("threads", [])
-                if str(item.get("seat")) == seat
-            ),
-            {},
-        )
-        reused = len(decision_ids) > 1 or (
-            not decision_ids and len(rows) > 1
-        )
-        threads.append(
-            {
-                "seat": seat,
-                "thread_label": (
-                    next(iter(labels))
-                    if len(labels) == 1
-                    else prior_thread.get("thread_label")
-                    or f"quorune-pilot-{seat.lower()}"
-                ),
-                "thread_handle": (
-                    next(iter(handles)) if len(handles) == 1 else None
-                ),
-                "provider": (
-                    next(iter(providers))
-                    if len(providers) == 1
-                    else "unavailable"
-                ),
-                "provider_recorded": bool(rows and len(providers) == 1),
-                "model_configured": (
-                    next(iter(configured_models))
-                    if len(configured_models) == 1
-                    else None
-                ),
-                "model_reported": (
-                    next(iter(models)) if len(models) == 1 else None
-                ),
-                "reasoning_effort_configured": (
-                    next(iter(reasoning_configured))
-                    if len(reasoning_configured) == 1
-                    else None
-                ),
-                "reasoning_effort_reported": (
-                    next(iter(reasoning_reported))
-                    if len(reasoning_reported) == 1
-                    else None
-                ),
-                "first_provider_call_at": (
-                    timestamps[0] if timestamps else None
-                ),
-                "last_provider_call_at": (
-                    timestamps[-1] if timestamps else None
-                ),
-                "total_calls": len(rows),
-                "accepted_calls": sum(
-                    bool(row.get("accepted")) for row in rows
-                ),
-                "rejected_calls": sum(
-                    row.get("accepted") is False for row in rows
-                ),
-                "retry_calls": retry_calls,
-                "decisions_served": len(decision_ids),
-                "reused": reused,
-                "interruption_events": int(
-                    prior_thread.get("interruption_events", 0)
-                ),
-                "restart_events": int(
-                    prior_thread.get("restart_events", 0)
-                ),
-                "provider_identity_verified": bool(rows)
-                and all(
-                    bool(row.get("provider_identity_verified"))
-                    for row in rows
-                ),
-                "model_identity_verified": bool(rows)
-                and all(
-                    bool(row.get("model_identity_verified"))
-                    for row in rows
-                ),
-            }
-        )
+    prior_threads = {}
+    for row in prior.get("threads", []):
+        prior_threads.setdefault(str(row.get("seat")), row)
+    threads = [_telemetry.thread(seat, prior_threads.get(seat, {})) for seat in seats]
     active = [row for row in threads if row["total_calls"] > 0]
     all_independent = (
         len(active) == len(seats)
@@ -397,7 +204,7 @@ def derive_codex_arena_metadata(
     persistent_reuse = bool(active) and all(
         row["reused"] for row in active
     )
-    telemetry = provider_telemetry(decisions, commands)
+    telemetry = _telemetry.provider_metrics()
     telemetry["persistent_threads_reused"] = persistent_reuse
     return {
         "parent_session_id": prior.get("parent_session_id"),
@@ -696,6 +503,11 @@ def write_record(
     saved_semantics_provenance: tuple[str, dict[str, dict[str, Any]]] | None = None,
     runtime_trust_snapshot: Mapping[str, Any] | None = None,
     include_privacy_audit: bool = True,
+    decision_writer: VerifiedJournalWriter | None = None,
+    command_writer: VerifiedJournalWriter | None = None,
+    event_writer: VerifiedJournalWriter | None = None,
+    opportunity_writer: VerifiedJournalWriter | None = None,
+    telemetry_cache: RecordTelemetry | None = None,
 ) -> dict[str, Any]:
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -709,20 +521,26 @@ def write_record(
                 f"Record directory belongs to game {prior_game_id}, not {state.game_id}"
             )
     updated_at = utc_now()
+    telemetry = telemetry_cache if telemetry_cache is not None else RecordTelemetry()
+    telemetry.update(decisions, commands)
     derived_arena = derive_codex_arena_metadata(
         decisions,
         commands,
         state.turn_order,
         existing=codex_arena,
+        _telemetry=telemetry,
     )
     if status == "paused" and pause_reason is not None:
         derived_arena["stop_reason"] = copy.deepcopy(pause_reason)
-    metrics = provider_telemetry(decisions, commands)
-    metrics["persistent_threads_reused"] = derived_arena[
-        "persistent_threads_reused"
-    ]
+    metrics = dict(derived_arena["telemetry"])
     # The serialized writer owns the game until every component is committed.
-    state_hash, checkpoint_parts = _encode_record_checkpoint(state)
+    state_hash, checkpoint_parts = _encode_record_checkpoint(
+        state,
+        externalize_opportunities=(
+            opportunity_writer is not None and status in {"created", "in_progress"}
+            and not state.game_over and len(state.action_opportunities) >= 128
+        ),
+    )
     manifest = build_manifest(
         state=state,
         card_db=card_db,
@@ -767,21 +585,37 @@ def write_record(
                     )
     _atomic_checkpoint(directory / "checkpoint.json", checkpoint_parts)
     del checkpoint_parts
-    _atomic_jsonl(directory / "commands.jsonl", commands)
-    # Encode each trace row before advancing the iterator while the writer owns the state.
-    _atomic_jsonl(
-        directory / "events.jsonl",
-        (
-            row
-            for event in state.events
-            if (row := event_for_trace(event, state.config.trace_level, copy_values=False)) is not None
-        ),
+    command_path = directory / "commands.jsonl"
+    if command_writer is None:
+        _atomic_jsonl(command_path, commands)
+    else:
+        command_writer.write(command_path, commands)
+    # The writer owns the state while projecting and serializing trace rows.
+    event_rows = (
+        row
+        for event in state.events
+        if (row := event_for_trace(event, state.config.trace_level, copy_values=False)) is not None
     )
-    _atomic_jsonl(directory / "decisions.jsonl", decisions)
-    _atomic_jsonl(
-        directory / "opportunities.jsonl",
-        state.action_opportunities,
-    )
+    event_path = directory / "events.jsonl"
+    if manifest["status"] == "complete" and manifest["trace_level"] == "debug":
+        manifest["events_sha256"] = _atomic_jsonl(event_path, event_rows, seal=True)
+    elif event_writer is not None:
+        event_writer.write_events(
+            event_path, state.events, state.config.trace_level,
+            lambda event: event_for_trace(event, state.config.trace_level, copy_values=False),
+        )
+    else:
+        _atomic_jsonl(event_path, event_rows)
+    decision_path = directory / "decisions.jsonl"
+    if decision_writer is None:
+        _atomic_jsonl(decision_path, decisions)
+    else:
+        decision_writer.write(decision_path, decisions)
+    opportunity_path = directory / "opportunities.jsonl"
+    if opportunity_writer is None:
+        _atomic_jsonl(opportunity_path, state.action_opportunities)
+    else:
+        opportunity_writer.write(opportunity_path, state.action_opportunities)
     optimization_keys = (
         "priority_windows_considered",
         "pass_only_windows_skipped",
@@ -823,9 +657,27 @@ def write_record(
     return manifest
 
 
+def _read_record_checkpoint(directory: Path) -> dict[str, Any]:
+    checkpoint = json.loads((directory / "checkpoint.json").read_text(encoding="utf-8"))
+    if "opportunity_journal_rows" in checkpoint:
+        count = checkpoint["opportunity_journal_rows"]
+        payload = checkpoint["state"]
+        if (type(count) is not int or count < 0 or not isinstance(payload, dict)
+                or "action_opportunities" in payload):
+            raise ValueError("Invalid checkpoint opportunity journal reference")
+        rows = _read_jsonl(directory / "opportunities.jsonl")
+        if len(rows) != count or any(not isinstance(row, dict) for row in rows):
+            raise ValueError("Checkpoint opportunity journal is incomplete or malformed")
+        restored = {**payload, "action_opportunities": rows}
+        if authoritative_state_hash(restored) != checkpoint.get("state_hash"):
+            raise ValueError("Checkpoint state hash does not match its opportunity journal")
+        return {**checkpoint, "state": restored}
+    return checkpoint
+
+
 def load_record_state(directory: str | Path) -> GameState:
     directory = Path(directory)
-    checkpoint = json.loads((directory / "checkpoint.json").read_text(encoding="utf-8"))
+    checkpoint = _read_record_checkpoint(directory)
     state = GameState.from_dict(checkpoint["state"])
     state.events = [
         event_from_record(row)
@@ -919,7 +771,14 @@ def _apply_replay_commands(
     verify: bool,
     capability_profile: str,
     require_runtime_provenance: bool,
+    after_verified_command: Callable[[int], None] | None = None,
 ) -> tuple[int, str]:
+    """Replay commands, optionally observing each verified state without mutating it."""
+    if after_verified_command is not None and not verify:
+        raise ValueError("Command observers require rules verification")
+    # The verifier owns this engine and appends native events. Use the same
+    # immutable journal prefixes as the live command path.
+    engine.state.seal_journals()
     applied = 0
     state_hash = None
     current_registry = semantics_fingerprint(semantics)
@@ -961,12 +820,13 @@ def _apply_replay_commands(
         if capability is None:
             raise ValueError(f"No replay capability for {principal} at command {command.get('sequence')}")
         before_events = engine.state.event_sequence
+        before_event_count = len(engine.state.events)
         result, resolution_inputs = submit_recorded_command(engine, command, principal, capability.token)
         if not result.ok:
             raise ValueError(f"Replay command {command.get('sequence')} rejected: {result.summary}")
         if verify and require_runtime_provenance:
             validate_resolution_provenance(command_semantics.get('programs_used', []), semantics,
-                engine=engine, events=engine.state.events, before_event_sequence=before_events,
+                engine=engine, events=engine.state.events[before_event_count:], before_event_sequence=before_events,
                 captured=resolution_inputs, profile=capability_profile,
                 sequence=command.get('sequence'))
         if verify:
@@ -977,11 +837,14 @@ def _apply_replay_commands(
                     f"expected {command.get('after_state_hash')}, got {state_hash}"
                 )
         applied += 1
+        if after_verified_command is not None:
+            after_verified_command(applied)
     if state_hash is None:
         state_hash = authoritative_state_hash(engine.state)
     return applied, state_hash
 
 
+@_capability_validation_snapshot()
 def verify_record_suffix(
     directory: str | Path,
     card_db: CardDatabase,
@@ -1256,9 +1119,7 @@ def finalize_record(
     card_db: CardDatabase,
 ) -> dict[str, Any]:
     directory = Path(directory)
-    checkpoint = json.loads(
-        (directory / "checkpoint.json").read_text(encoding="utf-8")
-    )
+    checkpoint = _read_record_checkpoint(directory)
     state = GameState.from_dict(checkpoint["state"])
     status = "complete" if state.game_over else "paused"
     return refresh_record(
@@ -1279,9 +1140,7 @@ def verify_record_integrity(
     manifest = json.loads(
         (directory / "manifest.json").read_text(encoding="utf-8")
     )
-    checkpoint = json.loads(
-        (directory / "checkpoint.json").read_text(encoding="utf-8")
-    )
+    checkpoint = _read_record_checkpoint(directory)
     decisions = _read_jsonl(directory / "decisions.jsonl")
     commands = _read_jsonl(directory / "commands.jsonl")
     state = GameState.from_dict(checkpoint["state"])

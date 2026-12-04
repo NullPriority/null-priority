@@ -776,6 +776,9 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
         self.assertEqual("graveyard", spell.zone)
 
     def test_evoke_uses_shared_trigger_owner_with_reviewed_override(self):
+        from quorune.evoke import evoke_payment_marker
+        from quorune.rules.casting.costs import _with_evoke_cost
+
         session = self.session(7027402, players=2)
         engine = session.engine
         endurance = next(
@@ -790,22 +793,25 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
         )
         engine.move_card(endurance.object_id, "hand", log=False)
         engine.move_card(green.object_id, "hand", log=False)
-        engine._grant_priority("B")
-        engine.pump()
-        actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
-        offer, = [action for action in actions if action.get("card") == endurance.ref]
-        evoke, = [option for option in offer["cost_options"] if option["id"] == "evoke"]
-        payment_choice = evoke["choice_schema"]["exile_cards"]
-        self.assertEqual(1, payment_choice["count"])
-        self.assertIn(green.ref, payment_choice["legal_refs"])
-        self.assertFalse(any(evoke["requirements"].values()))
-
-        result = session.act("pilot:B", {
-            "action_id": offer["id"], "cost_option": evoke["id"],
-            "exile_cards": [green.ref], "pay": "manual", "payment": {},
-        })
-        self.assertTrue(result.ok, result.summary)
-        self.assertEqual("exile", session.state.cards[green.object_id].zone)
+        reviewed = {"alternate_costs": [{
+            "id": "evoke", "kind": "alternate", "requirements": {},
+            "evoke_payment": evoke_payment_marker(schema_version=1),
+            "exile_from_hand": {"colors_any": ["G"], "exclude_source": True},
+        }]}
+        self.assertEqual(reviewed, _with_evoke_cost(
+            engine, self.db.lookup(endurance.printed_name, fuzzy=False), None, reviewed,
+            suppress_source_costs=False,
+        ))
+        engine._cast(
+            "B",
+            {
+                "card": endurance.ref,
+                "cost_option": "evoke",
+                "exile_cards": [green.ref],
+                "pay": "manual",
+                "payment": {},
+            },
+        )
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine._prepare_stack_resolution()

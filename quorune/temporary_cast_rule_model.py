@@ -12,6 +12,7 @@ OPERATION='prohibit_casting_until_end_of_turn'
 MECHANIC='temporary-cast-prohibition'
 CAPABILITY='casting.prohibition.resolution_until_end_of_turn'
 NEXT_TURN_NONHAND_CAPABILITY = "casting.prohibition.opponents_nonhand_until_next_turn"
+NEXT_CLEANUP_CREATURE_OR_PLANESWALKER_CAPABILITY = "casting.prohibition.creature_or_planeswalker_until_next_cleanup"
 
 
 @dataclass(frozen=True,slots=True)
@@ -21,17 +22,30 @@ class TemporaryCastRestrictionSpec:
     schema_version: int=1
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version not in {1, 2}
-                or self.player_scope not in {'opponents','all','target'} or self.spell_kind not in {'any','creature','noncreature'}
-                or self.nonhand_until_next_turn and (self.player_scope, self.spell_kind) != ("opponents", "any")):
-            raise ContinuousEffectError('Temporary cast restriction scope, subject or version is unsupported')
+        if type(self.schema_version) is int:
+            scope = self.player_scope, self.spell_kind
+            if self.schema_version == 1 and self.player_scope in ("opponents", "all", "target") and self.spell_kind in (
+                "any", "creature", "noncreature",
+            ):
+                return
+            if self.nonhand_until_next_turn and scope == ("opponents", "any"):
+                return
+            if self.ends_at_next_cleanup and scope == ("all", "creature_or_planeswalker"):
+                return
+        raise ContinuousEffectError("Temporary cast restriction scope, subject or version is unsupported")
 
     @property
     def nonhand_until_next_turn(self) -> bool:
         return self.schema_version == 2
 
     @property
+    def ends_at_next_cleanup(self) -> bool:
+        return self.schema_version == 3
+
+    @property
     def duration(self) -> ContinuousEffectDuration:
+        if self.ends_at_next_cleanup:
+            return ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN
         return (ContinuousEffectDuration.UNTIL_NEXT_TURN if self.nonhand_until_next_turn
                 else ContinuousEffectDuration.UNTIL_END_OF_TURN)
 
@@ -46,6 +60,11 @@ class TemporaryCastRestrictionSpec:
 
 def opponents_nonhand_until_next_turn_effect():
     restriction = TemporaryCastRestrictionSpec("opponents", schema_version=2)
+    return {"op": OPERATION, "actor": "$controller", "player": None, "restriction": restriction.to_dict()}
+
+
+def creature_or_planeswalker_until_next_cleanup_effect():
+    restriction = TemporaryCastRestrictionSpec("all", "creature_or_planeswalker", schema_version=3)
     return {"op": OPERATION, "actor": "$controller", "player": None, "restriction": restriction.to_dict()}
 
 
@@ -74,6 +93,7 @@ class ResolvedCastRestriction:
     restriction: TemporaryCastRestrictionSpec
     target_player: str | None=None
     duration: ContinuousEffectDuration=ContinuousEffectDuration.UNTIL_END_OF_TURN
+    controller_cleanup_turn: int | None = None
 
     def __post_init__(self):
         if (any(type(v) is not str or not v for v in (self.effect_id,self.source_id,self.controller))
@@ -82,24 +102,46 @@ class ResolvedCastRestriction:
             raise ContinuousEffectError('Resolved casting rule requires identity, controller, timestamp and its typed duration')
         if (self.restriction.player_scope=='target') != (type(self.target_player) is str and bool(self.target_player)):
             raise ContinuousEffectError('Target-player casting rule requires exactly its chosen seat')
+        if self.restriction.ends_at_next_cleanup:
+            if type(self.controller_cleanup_turn) is not int or self.controller_cleanup_turn < 1:
+                raise ContinuousEffectError("A next-turn cleanup prohibition requires the controller's turn ordinal")
+        elif self.controller_cleanup_turn is not None:
+            raise ContinuousEffectError("This casting restriction has no next-turn cleanup ordinal")
         if self.restriction.player_scope!='target' and self.target_player is not None:
             raise ContinuousEffectError('Nontarget casting rule cannot store a target seat')
 
     @property
     def expires_on_next_turn_of(self) -> str | None:
-        return self.controller if self.restriction.nonhand_until_next_turn else None
+        if self.restriction.nonhand_until_next_turn or self.restriction.ends_at_next_cleanup:
+            return self.controller
+        return None
+
+    def expires_at_cleanup(self, state) -> bool:
+        if self.restriction.ends_at_next_cleanup:
+            return (state.active_player == self.controller
+                    and state.players[self.controller].turns_begun >= self.controller_cleanup_turn)
+        return self.duration is ContinuousEffectDuration.UNTIL_END_OF_TURN
 
     def to_dict(self):
-        return {'effect_kind':EFFECT_KIND,'effect_id':self.effect_id,'source_id':self.source_id,'timestamp':self.timestamp,
-            'controller':self.controller,'restriction':self.restriction.to_dict(),'target_player':self.target_player,'duration':self.duration.value}
+        return {
+            'effect_kind': EFFECT_KIND, 'effect_id': self.effect_id, 'source_id': self.source_id,
+            'timestamp': self.timestamp, 'controller': self.controller, 'restriction': self.restriction.to_dict(),
+            'target_player': self.target_player, 'duration': self.duration.value,
+            **({'controller_cleanup_turn': self.controller_cleanup_turn} if self.restriction.ends_at_next_cleanup else {}),
+        }
 
     @classmethod
     def from_dict(cls,value):
         fields={'effect_kind','effect_id','source_id','timestamp','controller','restriction','target_player','duration'}
-        if not isinstance(value,Mapping) or set(value)!=fields or value['effect_kind']!=EFFECT_KIND:
+        if not isinstance(value, Mapping) or not fields <= set(value) or value['effect_kind'] != EFFECT_KIND:
+            raise ContinuousEffectError('Resolved casting-rule fields are incomplete or unknown')
+        restriction = TemporaryCastRestrictionSpec.from_dict(value['restriction'])
+        if restriction.ends_at_next_cleanup:
+            fields.add('controller_cleanup_turn')
+        if set(value) != fields:
             raise ContinuousEffectError('Resolved casting-rule fields are incomplete or unknown')
         return cls(value['effect_id'],value['source_id'],value['timestamp'],value['controller'],
-            TemporaryCastRestrictionSpec.from_dict(value['restriction']),value['target_player'],ContinuousEffectDuration(value['duration']))
+            restriction, value['target_player'], ContinuousEffectDuration(value['duration']), value.get('controller_cleanup_turn'))
 
     @property
     def fingerprint(self):return immutable_fingerprint(self.to_dict())

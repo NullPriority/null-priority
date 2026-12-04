@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from ...characteristic_read_frames import characteristic_read_frame
 from ...expend_model import EXPEND_CAPABILITY, SPELL_MANA_PAYMENT_EVENT, SpellManaPaymentEvent
 from ...mana_restrictions import bind_exiled_spell_mana_spending, granted_spell_mana_spend_context
 from ...turn_history import current_turn_history_events
@@ -70,10 +71,18 @@ def _chosen_monocolored_mana_relevant(host, seat):
     if any(lot.restriction and lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|")
            for lot in mana_provenance_lots(player)):
         return True
-    return any(ability.mana_spend_restriction == CHOSEN_MONOCOLORED_RESTRICTION
-        for oid in player.zones["battlefield"] for card in (host.state.cards[oid],)
-        if not card.phased_out and card.controller == seat
-        for ability in host._activated_abilities(card))
+    # The affordability adapter delegates activation reads to its underlying host.
+    from .source_placement import _CastAffordabilityHost
+
+    read_host = host.original if isinstance(host, _CastAffordabilityHost) else host
+    with characteristic_read_frame(read_host):
+        return any(
+            ability.mana_spend_restriction == CHOSEN_MONOCOLORED_RESTRICTION
+            for oid in player.zones["battlefield"]
+            for card in (host.state.cards[oid],)
+            if not card.phased_out and card.controller == seat
+            for ability in host._activated_abilities(card)
+        )
 
 
 def spell_payment_colors(host, seat, card, spend_context, *, face_down=False):

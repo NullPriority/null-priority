@@ -368,6 +368,15 @@ def _resolve_token_copy_creation(host, value, item):
             for key, child in value.items()}
 
 
+def _resolve_landfall_plains_return(host, value, item):
+    from ..rules.entry_type_return import bind_landfall_return
+
+    try:
+        return bind_landfall_return(host, value, item)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+
+
 def _resolve_shared_entry_return(host, value, item):
     from ..rules.entry_type_return import bind_shared_entry_return
 
@@ -500,6 +509,27 @@ def _resolve_counted_source_result(host, value, item):
 def _resolve_effect_mapping(host, value, item):
     from ..rules.cycling_activation_x import TOKEN_FIELD, bind_cycling_x_token
 
+    from ..rules.depleted_pilot_tokens import FIELD as DEPLETED_PILOT_FIELD, bind_depleted_pilot_tokens
+
+    if DEPLETED_PILOT_FIELD in value:
+        try:
+            return bind_depleted_pilot_tokens(host, item, value)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.replacing_linked_exile import FIELD as REPLACING_EXILE_FIELD, bind_prior_exiles
+
+    from ..rules.linked_power_toughness_exile import FIELD as LINKED_CHARACTERISTIC_EXILE, bind_effect as bind_linked_characteristic_exile
+
+    if LINKED_CHARACTERISTIC_EXILE in value:
+        return bind_linked_characteristic_exile(host, item, value,
+            resolve_target=lambda target: resolve_semantic_value(host, target, item))
+    if value.get(REPLACING_EXILE_FIELD) == "return_prior":
+        return bind_prior_exiles(host, item, value)
+    if value.get(REPLACING_EXILE_FIELD) == "retain":
+        target = resolve_semantic_value(host, value["card"], item)
+        if target is None:
+            return None
+        return {**value, "card": target}
     if TOKEN_FIELD in value:
         try:
             return bind_cycling_x_token(host, item, value)
@@ -508,6 +538,10 @@ def _resolve_effect_mapping(host, value, item):
     if (bound := _resolve_event_fact_mapping(host, value, item)) is not None:
         return bound
     from ..rules.controlled_return import uses_shared_entry_return
+    from ..rules.landfall_plains_return import uses_landfall_return
+
+    if uses_landfall_return(value):
+        return _resolve_landfall_plains_return(host, value, item)
     if uses_shared_entry_return(value):
         return _resolve_shared_entry_return(host, value, item)
     if (bound := _resolve_counted_source_result(host, value, item)) is not None:

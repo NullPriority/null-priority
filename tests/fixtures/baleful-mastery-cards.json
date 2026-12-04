@@ -27,27 +27,7 @@
         "commander": "legal"
       }
     },
-    {
-      "oracle_id": "00000000-0000-4000-8000-000000000651",
-      "name": "Generic Bound Plains",
-      "mana_cost": "",
-      "cmc": 0,
-      "type_line": "Basic Land — Plains",
-      "oracle_text": "({T}: Add {W}.)",
-      "colors": [],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [
-        "W"
-      ],
-      "layout": "normal",
-      "released_at": "2026-01-01",
-      "legalities": {
-        "commander": "legal"
-      }
-    },
+    {"fixture_card": "Generic Bound Plains"},
     {
       "oracle_id": "adfcdadd-ddda-477b-8e72-0cae2430fb63",
       "name": "Baleful Mastery",

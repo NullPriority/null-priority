@@ -16,6 +16,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.compiler.fixed_damage_life_sequences import fixed_damage_life_clauses
 from quorune.compiler.fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
 
 CAPABILITY='resolution.effect_sequence.fixed_clauses'
@@ -59,7 +60,7 @@ class DamageLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
         names={*NAMES,'Sliver Hivelord','Generic Bound Plains','Counterspell','Fervor','Murder','Healing Salve',
             'Giant Cindermaw','Grizzly Bears','Darksteel Myr','Unsummon','Island','Metallic Sliver','Wrong Turn',
             'Magnetic Theft','Basilisk Collar','Furnace of Rath','Dictate of the Twin Gods'}
-        docs=[json.loads(p.read_text(encoding='utf-8')) for p in (*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json')]
+        docs=[read_card_fixture(p) for p in (*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json')]
         cards={r['name']:r for d in docs for r in d['cards'] if r['name'] in names};assert set(cards)==names,names-set(cards)
         ids={r['oracle_id'] for r in cards.values()};rulings={tuple(sorted(r.items())):r for d in docs for r in d.get('rulings',[]) if r['oracle_id'] in ids}
         cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)

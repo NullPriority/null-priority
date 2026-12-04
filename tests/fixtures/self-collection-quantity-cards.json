@@ -135,48 +135,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "a2529491-7389-4cfa-92d2-145eda779603",
-      "name": "Darksteel Ingot",
-      "mana_cost": "{3}",
-      "cmc": 3.0,
-      "type_line": "Artifact",
-      "oracle_text": "Indestructible (Effects that say \"destroy\" don't destroy this artifact.)\n{T}: Add one mana of any color.",
-      "power": null,
-      "toughness": null,
-      "colors": [],
-      "color_identity": [],
-      "keywords": [
-        "Indestructible"
-      ],
-      "layout": "normal",
-      "released_at": "2024-04-19",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Darksteel Ingot"},
     {
       "oracle_id": "46779609-4fa7-4fd2-b5b4-7d4d749339e6",
       "name": "Courser of Kruphix",

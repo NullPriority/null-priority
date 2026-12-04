@@ -343,6 +343,16 @@ def _paid_death_equipment_return(binding, body):
 
 
 def event_card_return_template(binding, body: str, *, card_name: str, effect_template):
+    if (
+        binding.event.value == "step.begin" and binding.variant in {"the end step", "each end step"}
+        and binding.active_zone == "battlefield" and body == binding.body
+        and re.fullmatch(r"this creature['’]s owner shuffles it into their library[.]",
+                         " ".join(body.split()), re.I) is not None
+    ):
+        from ..rules.owner_library_position_shapes import END_STEP_SOURCE_OWNER_SHUFFLE_MECHANIC, end_step_source_owner_shuffle_effect
+
+        return ("end-step-source-owner-shuffle-v1", (end_step_source_owner_shuffle_effect(),), None,
+                (FIXED_OWNER_ZONE_MOVE_MECHANIC, END_STEP_SOURCE_OWNER_SHUFFLE_MECHANIC))
     if paid_return := _paid_death_equipment_return(binding, body):
         return paid_return
     from .discarded_card_exile_templates import discarded_card_exile_template
@@ -399,6 +409,10 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
         ):
             return ("attachment-death-return-and-transform-v1", attachment_death_transform_effects(), None,
                     (EVENT_BATTLEFIELD_RETURN_MECHANIC, MECHANIC, ATTACHMENT_DEATH_TRANSFORM_MECHANIC))
+        from .enchanted_departure_return_templates import attached_death_reattachment_template
+
+        if reattach := attached_death_reattachment_template(body, card_name=card_name):
+            return reattach
         spec = compile_attachment_source_return_body(body)
         if spec is not None:
             return ('attachment-source-return-v1', (spec.effect(),), None, (MECHANIC,))

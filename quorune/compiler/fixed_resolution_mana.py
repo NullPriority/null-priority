@@ -56,13 +56,22 @@ def fixed_resolution_mana_effect_template(text: str):
 
 def source_attack_turn_retained_mana_result(binding, body):
     from ..replacement.immutable import thaw_value
-    from ..rules.turn_retained_resolution_mana import ATTACK_EVENT_CONDITION, ATTACK_PRINTED_EFFECT, attack_effects
+    from ..rules.turn_retained_resolution_mana import (
+        ATTACK_EVENT_CONDITION, ATTACK_LIFE_MECHANIC, ATTACK_LIFE_PRINTED_EFFECT,
+        ATTACK_PRINTED_EFFECT, attack_effects, attack_life_effects,
+    )
 
-    if ((binding.event.value, binding.variant, binding.active_zone) != ("creature.attacks", "source_attacks", "battlefield")
-            or thaw_value(binding.event_condition) != ATTACK_EVENT_CONDITION or body != binding.body
-            or " ".join(body.replace("’", "'").split()).casefold() != ATTACK_PRINTED_EFFECT):
+    if ((binding.event.value, binding.active_zone) != ("creature.attacks", "battlefield")
+            or binding.variant not in {"source_attacks", "public_attack_this_vehicle"}
+            or thaw_value(binding.event_condition) != ATTACK_EVENT_CONDITION or body != binding.body):
         return None
-    return ("fixed-source-attack-turn-retained-mana-v1", attack_effects(), None, (FIXED_RESOLUTION_MANA_MECHANIC,))
+    printed = " ".join(body.replace("’", "'").split()).casefold()
+    if printed == ATTACK_LIFE_PRINTED_EFFECT:
+        return ("fixed-source-attack-retained-mana-and-life-v1", attack_life_effects(), None,
+                (FIXED_RESOLUTION_MANA_MECHANIC, ATTACK_LIFE_MECHANIC, "cr-119-life"))
+    if printed == ATTACK_PRINTED_EFFECT:
+        return ("fixed-source-attack-turn-retained-mana-v1", attack_effects(), None, (FIXED_RESOLUTION_MANA_MECHANIC,))
+    return None
 
 
 def _player_attack_mana_amount(text):

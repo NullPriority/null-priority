@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { clickMove, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest";
+import { clickMove, projectedPacket, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest";
 import { completeCastGesture, openGameMenu, startRoomGame } from "./support/startup";
 import {
   annotateJourneyMetrics,
@@ -22,6 +22,7 @@ async function enter(page: Page, name: string) {
 }
 
 async function submitNamedDeck(page: Page, name: string, commander: string, text: string) {
+  await page.getByTestId("deck-paste-toggle").click();
   await page.getByTestId("deck-name").fill(name);
   await page.getByTestId("commander-name").fill(commander);
   await page.getByTestId("deck-list").fill(text);
@@ -447,9 +448,33 @@ test("@browser-lifecycle four shared-cookie browser tabs retain isolated lobby s
 });
 
 test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser tabs retain isolated seats through mulligans and reconnect", async ({ browser }, testInfo) => {
-  // This journey cold-validates four full decks, persists stop/resume and four
-  // mulligan declarations, reloads shared-cookie tabs, and records metrics.
-  // Hosted filesystems can complete every assertion near the suite default.
+  // One basic land identity per tab gives each opening hand a deterministic
+  // marker and keeps unrelated cold card compilation out of the journey.
+  const decks = [
+    { commander: "Yargle and Multani", land: "Swamp" },
+    { commander: "Adeline, Resplendent Cathar", land: "Plains" },
+    { commander: "Talrand, Sky Summoner", land: "Island" },
+    { commander: "Krenko, Tin Street Kingpin", land: "Mountain" },
+  ];
+  async function submitLifecycleDeck(page: Page, index: number) {
+    const { commander, land } = decks[index];
+    await submitNamedDeck(page, `Deck ${"ABCD"[index]}`, commander, `Commander:\n1 ${commander}\n\nMainboard:\n99 ${land}\n`);
+  }
+  async function isolatedHand(page: Page, index: number) {
+    const seat = "ABCD"[index];
+    const packet = await projectedPacket(page);
+    expect(packet.principal).toBe(`pilot:${seat}`);
+    for (const other of "ABCD") {
+      if (other !== seat) expect(packet.state.players[other]).not.toHaveProperty("hand");
+    }
+    const hand = packet.state.players[seat].hand as { n: string }[];
+    const names = hand.map((card) => card.n);
+    expect(new Set(names)).toEqual(new Set([decks[index].land]));
+    const renderedHand = page.getByTestId("own-hand").locator(".hand-card .card-copy strong");
+    await expect(renderedHand).toHaveText(names);
+    return hand;
+  }
+
   test.setTimeout(COLD_FOUR_PLAYER_JOURNEY_TIMEOUT_MS);
   const contexts: BrowserContext[] = [];
   const pages: Page[] = [];
@@ -478,11 +503,8 @@ test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser
     await expect(pages[1].getByTestId("seat-B")).toHaveClass(/mine/);
     await expect(pages[2].getByTestId("seat-C")).toHaveClass(/mine/);
 
-    const zimone = await readFile(path.resolve("..", "examples", "zimone-and-dina.txt"), "utf8");
-    const mishra = await readFile(path.resolve("..", "examples", "mishra-eminent-one.txt"), "utf8");
     for (let index = 0; index < 4; index += 1) {
-      const seat = "ABCD"[index];
-      await submitDeck(pages[index], seat, seat === "A" || seat === "C" ? zimone : mishra);
+      await submitLifecycleDeck(pages[index], index);
     }
 
     await expect(pages[0].getByTestId("room-invite")).toHaveText(invite!);
@@ -498,7 +520,9 @@ test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser
     await expect(pages[0].getByTestId("submit-deck")).toBeVisible();
     await expect(pages[0].getByTestId("seat-A")).toContainText("Choosing a deck");
     await expect(pages[0].getByTestId("start-game")).toBeDisabled();
-    await submitDeck(pages[0], "A", zimone);
+    await expect(pages[0].getByRole("button", { name: "Edit as text", exact: true })).toBeVisible();
+    await pages[0].getByTestId("submit-deck").click();
+    await expect(pages[0].getByTestId("deck-ready-summary")).toContainText("Deck A");
 
     await expect(pages[0].getByTestId("start-game")).toBeEnabled();
     // Hold the accepted response without sleeping. A click-only startup helper
@@ -532,10 +556,8 @@ test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser
       await expect(page.getByTestId("decision-panel")).toBeVisible();
       await expectCardSurface(page, "ABCD"[index]);
       await ensureFullControl(page);
+      expect(await isolatedHand(page, index)).toHaveLength(7);
     }
-    const handA = await pages[0].getByTestId("own-hand").textContent();
-    const handB = await pages[1].getByTestId("own-hand").textContent();
-    expect(handA).not.toEqual(handB);
 
     for (const page of pages) {
       await expect(page.getByTestId("game-status")).toHaveText("In progress");
@@ -605,12 +627,13 @@ test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser
     // seat's meaningful upkeep response or skip pass-only windows. The
     // revision barriers above synchronize on the final declaration without
     // assuming a particular phase or priority holder.
-    const projectedHandCount = await pages[0].getByTestId("own-hand").locator(".hand-card").count();
+    const projectedHand = await isolatedHand(pages[0], 0);
     const projectedDecision = await pages[0].getByTestId("decision-panel").textContent();
     await pages[0].reload();
     await expect(pages[0].getByTestId("connection-label").filter({ hasText: "Connected" })).toBeVisible();
-    await expect(pages[0].getByTestId("own-hand").locator(".hand-card")).toHaveCount(projectedHandCount);
+    await expect(pages[0].getByTestId("own-hand").locator(".hand-card")).toHaveCount(projectedHand.length);
     await expect(pages[0].getByTestId("decision-panel")).toHaveText(projectedDecision!);
+    expect(await isolatedHand(pages[0], 0)).toEqual(projectedHand);
     await pages[0].setViewportSize({ width: 390, height: 844 });
     await expect(pages[0].getByTestId("decision-panel")).toBeVisible();
     await expect(pages[0].getByTestId("own-hand")).toBeVisible();
@@ -650,7 +673,7 @@ test("@browser-lifecycle an invited spectator receives a read-only projection an
     );
 
     await openGameMenu(spectator);
-    await spectator.getByTestId("open-public-log").click();
+    await spectator.getByTestId("open-recent-activity").click();
     await expect(spectator.getByTestId("public-game-log")).toBeVisible();
     await expect(spectator.getByTestId("public-log-entry").first()).toBeVisible();
     const beforeLogCount = await spectator.getByTestId("public-log-entry").count();
@@ -667,7 +690,7 @@ test("@browser-lifecycle an invited spectator receives a read-only projection an
     await expect(spectator.getByTestId("watch-mode")).toBeVisible();
     await expect(spectator.getByTestId("own-hand")).toHaveCount(0);
     await openGameMenu(spectator);
-    await spectator.getByTestId("open-public-log").click();
+    await spectator.getByTestId("open-recent-activity").click();
     await expect(spectator.getByTestId("public-log-entry").first()).toBeVisible();
   } finally {
     await annotateJourneyMetrics(
@@ -1025,6 +1048,7 @@ test("@browser-rules @turn-draw an isolated-context duel presents exact turn sta
     expect(stackBounds!.y + stackBounds!.height).toBeLessThan(1080);
 
     await openGameMenu(host);
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     await host.getByTestId("table-settings").locator(":scope > summary").click();
     await host.getByLabel("Hand panel height").fill("360");
     await host.getByLabel("Right rail width").fill("420");
@@ -1384,7 +1408,7 @@ test("@browser-rules @combat a duel declares an attacker in the browser and appl
     await expect(host.getByTestId("player-B").getByLabel("37 life")).toBeVisible();
     await expect(opponent.getByTestId("player-B").getByLabel("37 life")).toBeVisible();
     await openGameMenu(host);
-    await host.getByTestId("open-public-log").click();
+    await host.getByTestId("open-recent-activity").click();
     const log = host.getByTestId("public-game-log");
     await expect(log).toContainText("Attacked with Zimone and Dina toward Seat B.");
     await expect(log).toContainText("Zimone and Dina dealt 3 combat damage to Seat B.");
@@ -1620,6 +1644,21 @@ test("@browser-soak @natural-winner @persistence a trusted browser duel reaches 
       await expect(tooltip).toBeVisible();
       await expect(tooltip).toHaveText("Yargle and Multani");
     }
+    await openGameMenu(host);
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
+    const tableSettings = host.getByTestId("table-settings");
+    await tableSettings.locator("summary").first().click();
+    await tableSettings.getByRole("checkbox", { name: "High-contrast seat patterns" }).check();
+    const markedDamage = host.getByTestId("commander-damage-B").locator(".commander-damage-chip");
+    const sourceBadge = host.getByTestId("player-A").locator(".seat-letter");
+    const sourcePattern = await sourceBadge.evaluate((element) => getComputedStyle(element, "::after").backgroundImage);
+    expect(sourcePattern).not.toBe("none");
+    await expect.poll(() => markedDamage.evaluate((element) => ({
+      visible: getComputedStyle(element, "::after").display !== "none",
+      pattern: getComputedStyle(element, "::after").backgroundImage,
+    }))).toEqual({ visible: true, pattern: sourcePattern });
+    await expect(markedDamage).toHaveAccessibleName("18 commander damage from Yargle and Multani, Seat A");
+    await host.getByTestId("open-game-menu").click();
     await ensureFullControl(opponent);
     // Arm the defender before this pass can end the host's turn; toggling
     // afterward races the automatic transition through the next precombat
@@ -1671,7 +1710,7 @@ test("@browser-soak @natural-winner @persistence a trusted browser duel reaches 
       });
     }
     await openGameMenu(host);
-    await host.getByTestId("open-public-log").click();
+    await host.getByTestId("open-recent-activity").click();
     await expect(host.getByTestId("public-game-log")).toContainText(
       "Lost the game after taking 36 commander damage from Yargle and Multani.",
       { timeout: durableTransitionTimeout },
@@ -1700,9 +1739,17 @@ test("@browser-lifecycle generic private choice form executes a penalized multip
 
     const mulliganTrigger = pages[0].getByTestId("action-mulligan");
     await mulliganTrigger.click();
-    await expect(pages[0].getByTestId("choice-dialog")).toBeVisible();
+    const draft = pages[0].getByTestId("choice-dialog");
+    await expect(draft).toBeVisible();
+    const dock = pages[0].getByTestId("adaptive-decision");
+    const expanded = await dock.getAttribute("data-decision-presentation") === "fullscreen";
     await pages[0].keyboard.press("Escape");
-    await expect(pages[0].getByTestId("choice-dialog")).toHaveCount(0);
+    if (expanded) {
+      await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
+      await expect(draft).toBeVisible();
+      await pages[0].keyboard.press("Escape");
+    }
+    await expect(draft).toHaveCount(0);
     await expect(mulliganTrigger).toBeFocused();
     await mulliganTrigger.click();
     await expect(pages[0].getByTestId("choice-dialog")).toBeVisible();

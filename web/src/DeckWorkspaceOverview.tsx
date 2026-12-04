@@ -3,6 +3,7 @@ import { printingLabel } from "./CardSurface";
 import { deckBoardLabels } from "./DeckEditor";
 import { DeckOpeningHand } from "./DeckOpeningHand";
 import { ManaText, spokenMana } from "./ManaText";
+import { cardRulesPassedMessage } from "./deckSubmissionNotice";
 
 const colorNames = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
 const colors = Object.keys(colorNames) as (keyof typeof colorNames)[];
@@ -26,11 +27,13 @@ function ManaHistogram({ label, rows, unit }: {
   </ul>;
 }
 
-export function DeckWorkspaceOverview({ entries, details, check, onReviewRow }: {
+export function DeckWorkspaceOverview({ entries, details, check, checking = false, checkProblem, onReviewRow }: {
   entries: EditableDeckEntry[];
   details: Record<string, DeckCardSummary>;
-  check: WorkspaceDeckCheck | null;
-  onReviewRow: (index: number) => void;
+  check?: WorkspaceDeckCheck | null;
+  checking?: boolean;
+  checkProblem?: string;
+  onReviewRow?: (index: number) => void;
 }) {
   const starting = entries.filter(({ board }) => board === "commander" || board === "mainboard");
   const count = starting.reduce((total, entry) => total + entry.quantity, 0);
@@ -101,14 +104,19 @@ export function DeckWorkspaceOverview({ entries, details, check, onReviewRow }: 
     {missingSources > 0 && <small>{missingSources} {missingSources === 1 ? "copy needs" : "copies need"} mana source details.</small>}
     {unclassified > 0 && <small>{unclassified} {unclassified === 1 ? "card needs" : "cards need"} catalog details.</small>}
     <DeckOpeningHand entries={entries} details={details} />
+    {onReviewRow && <>
     <h4>Current checks</h4>
     {check ? <>
       {check.issues.length === 0 && check.legality_issues.length === 0 && <p>Commander legality passed.</p>}
       {check.issues.length > 0 && <ul>{check.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
       {check.legality_issues.length > 0 && <ul>{check.legality_issues.map(({ message, confirmable }) =>
         <li key={message}>{message}{confirmable ? " Confirm the preview card at the table." : ""}</li>)}</ul>}
-      {preflight && <strong className="deck-rules-status">{preflight.data_integrity_issue ? "Card data review needed"
-        : affected.length > 0 || !behaviorReady ? "Rules review needed" : "Card behavior checks passed."}</strong>}
+      {preflight && (
+        !preflight.data_integrity_issue && affected.length === 0 && (preflight.card_rules_ready || preflight.trusted_only_ready)
+          ? <p className="success-banner deck-rules-status" role="status">{cardRulesPassedMessage}</p>
+          : <strong className="deck-rules-status">{preflight.data_integrity_issue ? "Card data review needed"
+            : affected.length > 0 || !behaviorReady ? "Rules review needed" : "Card behavior checks passed."}</strong>
+      )}
       {preflight?.data_integrity_issue && <p>Review the card data in the table’s deck checks.</p>}
       {affected.length > 0 && <details>
         <summary>{affected.length} {affected.length === 1 ? "entry needs" : "entries need"} rules review</summary>
@@ -126,7 +134,9 @@ export function DeckWorkspaceOverview({ entries, details, check, onReviewRow }: 
           })}
         </ul>
       </details>}
-      {preflight?.format_verification_pending && <p>Commander-wide rules verification is still pending.</p>}
-    </> : <p>Run Check deck to see Commander legality and Null Priority readiness.</p>}
+    </> : checking ? <p role="status">Checking Commander legality and rules coverage…</p>
+      : checkProblem ? <p role="alert">{checkProblem} Use Check deck to retry.</p>
+      : <p>Run Check deck to see Commander legality and Null Priority readiness.</p>}
+    </>}
   </aside>;
 }

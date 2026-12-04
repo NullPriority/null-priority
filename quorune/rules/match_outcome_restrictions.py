@@ -6,6 +6,7 @@ from enum import StrEnum
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE, StaticComponentSpec
 from ..all_player_turn_rule_model import AllPlayerTurnRule, has_all_player_turn_rule
+from ..characteristic_read_frames import characteristic_read_method
 from ..turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 
 
@@ -113,6 +114,7 @@ def match_outcome_restriction_runtime_dependencies(program) -> tuple[str, ...]:
     return MatchOutcomeRestrictionSpec.from_descriptor(descriptors[0]).dependencies
 
 
+@characteristic_read_method
 def current_match_outcome_restrictions(host) -> MatchOutcomeRestrictions:
     """Combine live battlefield abilities and already resolved turn effects."""
     active = frozenset(host.active_seats)

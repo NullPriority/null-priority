@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachment_references import AttachmentReferenceKind
 from quorune.carddb import CardDatabase, CardRecord
@@ -28,7 +28,7 @@ from quorune.compiler.fixed_owner_zone_move_templates import (
     fixed_owner_zone_move_effect_template,
     FixedOwnerZoneMoveReference,
 )
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, StackItem
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult
@@ -976,17 +976,7 @@ class _RuntimeBase(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
@@ -4099,3 +4089,324 @@ class RepeatPrivateLandEntryTests(InheritedNativeFixture, unittest.TestCase):
         ):
             self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
                                                          profile="commander_review")["strict"])
+
+
+WAKE_THE_PAST = "Wake the Past"
+
+
+class ArtifactBatchHasteTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "wake-the-past.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/wake-the-past-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Artifact batch haste", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
+                                  [commander])
+
+    def send(self, game, seat, command, *, valid=True):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertEqual(valid, result.ok, result.summary)
+        if not valid:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def start(self, game, spell, *, extra_white=False):
+        self.assert_closed(game, spell)
+        self.prepare(game, actor="A", active="A", mana={"C": 5, "R": 1, "W": 2 if extra_white else 1})
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool["B"] = 1
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell, reserve={"W": 1} if extra_white else None)
+        self.assertEqual([], list(game.state.stack[-1].targets))
+
+    def zone(self, game, card):
+        return game.state.cards[card.object_id].zone
+
+    def haste(self, game, card):
+        return "haste" in game.engine._combat_keywords(game.state.cards[card.object_id])
+
+    def test_actual_returned_incarnations_crew_attack_and_expire_without_hasting_other_cards(self):
+        game = self.session(1555001)
+        spell = self.add(game.engine, WAKE_THE_PAST, zone="hand")
+        crew_card = self.add(game.engine, "Consulate Dreadnought", zone="graveyard")
+        first = self.add(game.engine, "Memnite", zone="graveyard")
+        second = self.add(game.engine, "Ornithopter", zone="graveyard")
+        land = self.add(game.engine, "Darksteel Citadel", zone="graveyard")
+        remove_card = self.add(game.engine, "Sol Ring", zone="graveyard")
+        opponent = self.add(game.engine, "Ornithopter", seat="C", zone="graveyard", ref="wake-opponent-graveyard")
+        nonartifact = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        old_artifact = self.add(game.engine, "Memnite", ref="wake-preexisting-memnite")
+        body = self.add(game.engine, "Colossal Dreadmaw")
+        hidden = self.add(game.engine, "Memnite", seat="D", zone="hand", ref="wake-hidden-fourth")
+        cremate = self.add(game.engine, "Cremate", seat="B", zone="hand")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        for card in (crew_card, cremate, blink):
+            self.assert_closed(game, card)
+        self.start(game, spell, extra_white=True)
+        self.cast_for(game, "B", cremate, [remove_card.ref])
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        returned = (crew_card, first, second, land)
+        self.assertEqual(["battlefield"] * 4, [self.zone(game, card) for card in returned])
+        self.assertTrue(all(self.haste(game, card) for card in returned))
+        self.assertEqual(("exile", "graveyard", "graveyard"), tuple(
+            self.zone(game, card) for card in (remove_card, opponent, nonartifact)))
+        self.assertFalse(self.haste(game, old_artifact))
+        (result,) = [event for event in game.state.events if event.code == "effect.public_zone_move_set"]
+        self.assertEqual((4, set(card.object_id for card in returned)),
+                         (result.details["affected_count"], set(result.changed_objects)))
+        (effect,) = [effect for effect in game.state.continuous_effects if effect.source_id == spell.object_id]
+        self.assertEqual({(card.object_id, game.state.cards[card.object_id].logical_object_id) for card in returned},
+                         {(identity.object_id, identity.logical_object_id) for identity in effect.locked_objects})
+
+        self.cast_for(game, "A", blink, [first.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", self.zone(game, first))
+        self.assertFalse(self.haste(game, first))
+        self.priority(game, "A")
+        opts = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        crew_offer, = [row for row in opts if row["id"].startswith(f"activate:{crew_card.ref}:")]
+        crew_command = {"action_id": crew_offer["id"], "cost_cards": [body.ref]}
+        self.send(game, "D", crew_command, valid=False)
+        self.send(game, "A", crew_command)
+        self.assertIsNone(self.resolve(game))
+        data = game.engine._effective_card_data(game.state.cards[crew_card.object_id])
+        self.assertIn("creature", game.engine._type_parts(data["type_line"])[0])
+        self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
+        self.send(game, "A", {"action_id": "attack", "attackers": {first.ref: "B"}}, valid=False)
+        self.send(game, "A", {"action_id": "attack", "attackers": {crew_card.ref: "B", second.ref: "C"}})
+        self.assertEqual({crew_card.object_id: "B", second.object_id: "C"}, game.state.combat.attackers)
+        for viewer in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{viewer}", full=True)))
+        game = self.replay(game, load=True)
+        self.until(game, lambda current: current.state.active_player == "B"
+                   and current.state.pending_decision.kind == "priority")
+        self.assertTrue(all(not self.haste(game, card) for card in returned))
+        self.replay(game, load=True)
+
+    def test_actual_artifact_aura_uses_existing_legal_attachment_and_other_arrivals_remain_atomic(self):
+        for has_existing_creature in (True, False):
+            with self.subTest(existing_creature=has_existing_creature):
+                game = self.session(1555002 + int(has_existing_creature))
+                spell = self.add(game.engine, WAKE_THE_PAST, zone="hand")
+                mycosynth = self.add(game.engine, "Encroaching Mycosynth")
+                aura = self.add(game.engine, "Rancor", zone="graveyard")
+                arrival = self.add(game.engine, "Memnite", zone="graveyard")
+                noncreature = self.add(game.engine, "Sol Ring", zone="graveyard")
+                opponent = self.add(game.engine, "Grizzly Bears", seat="B") if has_existing_creature else None
+                for card in (mycosynth, aura):
+                    self.assert_closed(game, card)
+                data = game.engine._effective_card_data(aura)
+                self.assertEqual({"artifact", "enchantment"}, game.engine._type_parts(data["type_line"])[0])
+                self.start(game, spell)
+                if has_existing_creature:
+                    choice = self.resolve(game)
+                    self.assertEqual(("aura.entry", ["A"]), (choice.kind, choice.actors))
+                    view = game.packet("pilot:A", full=True)["decision"]
+                    self.assertEqual({opponent.ref}, set(view["ctx"]["target_schema"]["legal_refs"]))
+                    self.assertEqual(["graveyard"] * 3, [self.zone(game, card) for card in (aura, arrival, noncreature)])
+                    self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+                    game = self.replay(game, load=True)
+                    self.send(game, "B", {"action_id": "choose", "aura_target": opponent.ref}, valid=False)
+                    self.send(game, "A", {"action_id": "choose", "aura_target": arrival.ref}, valid=False)
+                    self.send(game, "A", {"action_id": "choose", "aura_target": opponent.ref})
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(("battlefield", "battlefield"), (self.zone(game, arrival), self.zone(game, noncreature)))
+                self.assertTrue(self.haste(game, arrival) and self.haste(game, noncreature))
+                if has_existing_creature:
+                    self.assertEqual(("battlefield", opponent.object_id), (self.zone(game, aura),
+                                     game.state.cards[aura.object_id].attached_to))
+                    self.assertTrue(self.haste(game, aura))
+                    self.assertFalse(self.haste(game, opponent))
+                else:
+                    self.assertEqual("graveyard", self.zone(game, aura))
+                    (effect,) = [effect for effect in game.state.continuous_effects if effect.source_id == spell.object_id]
+                    self.assertEqual({arrival.object_id, noncreature.object_id},
+                                     {subject.object_id for subject in effect.locked_objects})
+                self.replay(game, load=True)
+
+    def test_actual_empty_set_finishes_without_a_continuous_effect(self):
+        game = self.session(1555004)
+        spell = self.add(game.engine, WAKE_THE_PAST, zone="hand")
+        other = self.add(game.engine, "Memnite", seat="C", zone="graveyard")
+        self.start(game, spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", self.zone(game, other))
+        self.assertFalse(any(effect.source_id == spell.object_id for effect in game.state.continuous_effects))
+        self.replay(game, load=True)
+
+    def test_whole_spell_and_return_haste_authority_reject_malformed_scope(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.public_zone_moves import ARTIFACT_HASTE_RETURN_CAPABILITY, artifact_haste_return_spec
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup(WAKE_THE_PAST, fuzzy=False)
+        settings = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        compiled = compile_oracle_card(card, **settings)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertIsNone(node.target_schema)
+        expected = {"op": "move_public_zone_set", "source": "$source", "set": artifact_haste_return_spec().to_dict()}
+        self.assertEqual((expected,), node.effects)
+        self.assertIn(ARTIFACT_HASTE_RETURN_CAPABILITY, node.capability_dependencies)
+        report, semantics = register_card(self.db, self.registry, WAKE_THE_PAST)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = semantics.programs_for_oracle(card.oracle_id, event="resolve")
+        reduced = tuple(capability for capability in program.capability_dependencies
+                        if capability != ARTIFACT_HASTE_RETURN_CAPABILITY)
+        missing = replace(program, capability_dependencies=reduced,
+                          capability_closure=self.registry.closure(reduced, profile="commander_review").to_dict())
+        malformed = replace(program, effects=({**expected, "set": {**expected["set"], "seat_relation": "any"}},))
+        for mutant in (missing, malformed):
+            readiness = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(readiness["strict"], readiness)
+        for before, after in (("all artifact cards", "up to one artifact card"), ("your graveyard", "all graveyards"),
+                              ("gain haste", "gain vigilance"), ("end of turn", "your next turn")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **settings).status)
+        with patch("quorune.compiler.public_zone_move_templates._artifact_haste_return_template", return_value=None):
+            self.assertEqual(1, len(compile_oracle_card(card, **settings).material_residuals))
+
+
+
+class EndStepSourceOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Synthetic Marsh Courier"
+    bounce_name = "Synthetic Redirected Stream"
+    trigger_text = "At the beginning of each end step, this creature's owner shuffles it into their library."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        cards = []
+        for number, (name, type_line, text, mana, stats) in enumerate((
+            ("Synthetic Marsh Captain", "Legendary Creature — Human", "", "{W}", {"power": "2", "toughness": "3"}),
+            ("Synthetic Marsh Country", "Basic Land — Plains", "", "", {"produced_mana": ["W"]}),
+            (cls.source_name, "Creature — Crane", "Flash\n" + cls.trigger_text,
+             "{0}", {"power": "2", "toughness": "3"}),
+            (cls.bounce_name, "Instant", "Return target creature to its owner's hand.", "{0}", {}),
+        ), 1):
+            cards.append({
+                "oracle_id": f"80a0431c-d9f2-4ab5-841e-d2b1ae75{number:04d}",
+                "name": name, "layout": "normal", "type_line": type_line, "oracle_text": text,
+                "mana_cost": mana, "cmc": 1 if mana == "{W}" else 0,
+                "legalities": {"commander": "legal"}, **stats,
+            })
+        fixture = directory / "end-step-owner-shuffle.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = directory / "end-step-owner-shuffle.sqlite3"
+        build_fixture_database(fixture, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Original marsh owner shuffle",
+            [DeckEntry("Synthetic Marsh Captain", 1, "commander"), DeckEntry("Synthetic Marsh Country", 30)],
+            ["Synthetic Marsh Captain"],
+        )
+
+    def _off_turn_source(self, game):
+        source = self.add(game.engine, self.source_name, seat="B")
+        game.engine.change_control(source.object_id, "C")
+        self.assert_closed(game, source)
+        return source
+
+    def _find_end_step_trigger(self, game, source):
+        from quorune.rules.owner_library_position_shapes import END_STEP_SOURCE_OWNER_SHUFFLE_FIELD as field
+
+        self.until(game, lambda current: any(field in item.context for item in current.state.stack)
+                   or current.state.pending_decision.kind == "trigger.order")
+        if game.state.pending_decision.kind == "trigger.order":
+            items = [entry for batch in game.state.pending_trigger_batches for entry in batch.items]
+            wanted, = [entry for entry in items if field in entry.get("context", {})]
+            refs = [entry.ref for entry in items if entry.ref != wanted.ref] + [wanted.ref]
+            ordered = game.act(game.pending_principals()[0], {"action_id": "order", "triggers": refs})
+            self.assertTrue(ordered.ok, ordered.summary)
+        item, = [entry for entry in game.state.stack if field in entry.context]
+        self.assertEqual(source.object_id, item.source_object_id)
+        self.assertEqual(source.owner, item.context[field]["owner"])
+        return item
+
+    def _shuffle_count(self, game, owner):
+        return sum(event.code == "library.shuffle" and event.actor == owner for event in game.state.events)
+
+    def test_end_step_source_shuffle_is_closed_and_other_schedules_are_refused(self):
+        from quorune.rules.owner_library_position_shapes import END_STEP_SOURCE_OWNER_SHUFFLE_CAPABILITY
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = [candidate for face in ir.faces for candidate in face.nodes if candidate.event == "step.begin"]
+        self.assertIn(END_STEP_SOURCE_OWNER_SHUFFLE_CAPABILITY, node.capability_dependencies)
+        for text in (
+            self.trigger_text.replace("each end step", "your end step"),
+            self.trigger_text.replace("into their library", "into your library"),
+            self.trigger_text.replace("this creature's owner", "an opponent"),
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=text), **options).status)
+
+    def test_end_step_source_moves_and_shuffles_its_owner_library_on_another_turn(self):
+        game = self.session(870820601)
+        source = self._off_turn_source(game)
+        self.prepare(game)
+        self.checkpoint(game)
+        item = self._find_end_step_trigger(game, source)
+        self.assertEqual(("A", "C", "B"), (game.state.active_player, item.controller, source.owner))
+        owners = list(game.state.players["B"].zones["library"])
+        controllers = list(game.state.players["C"].zones["library"])
+        count = self._shuffle_count(game, "B")
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertCountEqual([*owners, source.object_id], game.state.players["B"].zones["library"])
+        self.assertEqual(controllers, game.state.players["C"].zones["library"])
+        self.assertEqual(count + 1, self._shuffle_count(game, "B"),
+                         "the original owner must perform the shuffle")
+        self.replay(game, load=True)
+
+    def test_end_step_replaced_move_still_shuffles_the_original_owner(self):
+        game = self.session(870820603)
+        source = self._off_turn_source(game)
+        source.unearthed = True
+        self.prepare(game)
+        self.checkpoint(game)
+        self._find_end_step_trigger(game, source)
+        before = list(game.state.players["B"].zones["library"])
+        count = self._shuffle_count(game, "B")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertCountEqual(before, game.state.players["B"].zones["library"])
+        self.assertEqual(count + 1, self._shuffle_count(game, "B"))
+        self.replay(game, load=True)
+
+    def test_end_step_stale_incarnation_only_shuffles_original_owner_and_replays(self):
+        game = self.session(870820602)
+        source = self._off_turn_source(game)
+        original = source.logical_object_id
+        bounce = self.add(game.engine, self.bounce_name, seat="A", zone="hand")
+        self.assert_closed(game, bounce)
+        self.prepare(game)
+        self.checkpoint(game)
+        self._find_end_step_trigger(game, source)
+        self.cast_for(game, "A", bounce, (source.ref,))
+        self.resolve_top(game)
+        new = game.state.cards[source.object_id]
+        self.assertEqual(("hand", "B"), (new.zone, new.owner))
+        self.cast_for(game, "B", new)
+        self.resolve_top(game)
+        new = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", new.zone)
+        self.assertNotEqual(original, new.logical_object_id)
+        before = list(game.state.players["B"].zones["library"])
+        count = self._shuffle_count(game, "B")
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertCountEqual(before, game.state.players["B"].zones["library"])
+        self.assertEqual(count + 1, self._shuffle_count(game, "B"),
+                         "the original owner must perform the shuffle")
+        self.replay(game, load=True)

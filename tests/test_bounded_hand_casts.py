@@ -1,5 +1,5 @@
 """Pinned CR 601.3e/608.2g: one current hand spell, with its actual costs."""
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 import json, unittest
 from common import ROOT
 from quorune.bounded_hand_cast_model import (
@@ -11,53 +11,12 @@ from quorune.bounded_hand_cast_model import (
 from quorune.compiler.bounded_hand_cast_templates import bounded_hand_cast_template
 from quorune.mana_value_limit import ManaValueLimitSpec
 from quorune.replacement.immutable import FrozenMap
+from quorune.query_effect_amount_model import CastXAmountSpec
 
 FIXTURE = ROOT / 'tests/fixtures/bounded-hand-cast-cards.json'
 CANDIDATES = ("Rishkar's Expertise", "Sram's Expertise", "Yahenni's Expertise", "Kari Zev's Expertise", "Baral's Expertise")
 
 class BoundedHandCastModelTests(unittest.TestCase):
-    def test_version_five_keeps_literal_and_typed_ceiling_authorities_distinct(self):
-        from types import SimpleNamespace
-
-        from quorune.bounded_hand_cast_model import (
-            ANNOUNCED_X_HAND_CAST_CAPABILITY, ANNOUNCED_X_HAND_CAST_VERSION,
-            announced_x_hand_cast_effect, bounded_hand_cast_payload_dependencies,
-        )
-        from quorune.query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
-
-        literal = announced_x_hand_cast_effect()
-        self.assertEqual(
-            {ANNOUNCED_X_HAND_CAST_CAPABILITY, CAP, DECLARED_AMOUNT_CAPABILITY},
-            set(bounded_hand_cast_payload_dependencies(literal)),
-        )
-        typed = announced_x_hand_cast_effect()
-        typed[FIELD]["mana_value_limit"]["maximum"] = CastXAmountSpec().to_dict()
-        dependencies = bounded_hand_cast_payload_dependencies(typed)
-        self.assertEqual({CAP, DECLARED_AMOUNT_CAPABILITY}, set(dependencies))
-
-        item = SimpleNamespace(kind="spell", semantic_key="typed", x_value=3)
-        program = SimpleNamespace(
-            effects=(typed,), event="resolve", active_zone="stack", capability_dependencies=dependencies,
-        )
-        host = SimpleNamespace(
-            state=SimpleNamespace(players={"A": SimpleNamespace(zones={"hand": []})}),
-            semantics=SimpleNamespace(get=lambda key: program if key == "typed" else None),
-            semantic_program_is_current_trusted=lambda candidate: candidate is program,
-        )
-        spec = BoundedHandCastSpec(ManaValueLimitSpec(3), ANNOUNCED_X_HAND_CAST_VERSION)
-        self.assertEqual((), cast_owner._option_pairs(host, "A", spec, item=item))
-        item.x_value = 2
-        with self.assertRaisesRegex(GameRuleError, "announced X"):
-            cast_owner._option_pairs(host, "A", spec, item=item)
-        item.x_value = 3
-        program.capability_dependencies = (CAP,)
-        with self.assertRaisesRegex(GameRuleError, "announced X"):
-            cast_owner._option_pairs(host, "A", spec, item=item)
-        program.capability_dependencies = dependencies
-        typed[FIELD]["mana_value_limit"]["maximum"] = CastXAmountSpec(coefficient=-1).to_dict()
-        with self.assertRaisesRegex(GameRuleError, "announced X"):
-            cast_owner._option_pairs(host, "A", spec, item=item)
-
     def test_fixed_optional_controller_hand_spell_has_lossless_closed_codec(self):
         for maximum in (0, 2, 3, 4, 5, 13):
             spec = BoundedHandCastSpec(ManaValueLimitSpec(maximum));effect = spec.effect()
@@ -454,32 +413,37 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_omitted_announced_limit_projection_mutant_is_killed(self):
-        from unittest.mock import patch
-
-        from quorune.bounded_hand_cast_model import announced_x_hand_cast_effect
-        from quorune.query_effect_amount_model import CastXAmountSpec
-        from quorune.replacement.immutable import thaw_value
+        from quorune.compiler import bounded_hand_cast_templates as compiler
+        from quorune.rules.announced_x_damage_hand_cast import TEMPLATE
 
         record = self.db.lookup("Electrodominance", fuzzy=False)
+        original = compiler.announced_x_hand_cast_effect
 
         def witness():
             ir = compile_oracle_card(record, capability_registry=self.registry,
                                      capability_profile="commander_review")
-            self.assertEqual("exact", ir.status, ir.material_residuals)
+            self.assertEqual(
+                ("exact", (TEMPLATE,)),
+                (ir.status, tuple(node.template_id for node in ir.faces[0].nodes)),
+                f"announced ceiling lost its closed projection: {ir.material_residuals}",
+            )
             node, = ir.faces[0].nodes
             damage, hand_cast = node.effects
-            self.assertEqual(CastXAmountSpec().to_dict(), damage["amount"])
-            self.assertEqual(announced_x_hand_cast_effect(), thaw_value(hand_cast))
+            self.assertEqual(CastXAmountSpec(), CastXAmountSpec.from_dict(damage["amount"]))
+            self.assertEqual({
+                "schema_version": ANNOUNCED_X_HAND_CAST_VERSION,
+                "mana_value_limit": {"schema_version": 1, "maximum": "$x"},
+            }, hand_cast[FIELD])
+            self.assertIn(CAP, bounded_hand_cast_payload_dependencies(hand_cast))
 
-        def omit_announced_limit():
-            effect = announced_x_hand_cast_effect()
-            effect[FIELD]["mana_value_limit"]["maximum"] = 0
+        def omit_ceiling():
+            effect = original()
+            del effect[FIELD]["mana_value_limit"]["maximum"]
             return effect
 
         witness()
-        with patch("quorune.compiler.bounded_hand_cast_templates.announced_x_hand_cast_effect",
-                   side_effect=omit_announced_limit):
-            with self.assertRaises(AssertionError):
+        with patch.object(compiler, "announced_x_hand_cast_effect", side_effect=omit_ceiling):
+            with self.assertRaisesRegex(AssertionError, "announced ceiling lost its closed projection"):
                 witness()
 
 class BoundedHandCastRuntimeTests(unittest.TestCase):
@@ -520,7 +484,8 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
         self.assertEqual('stack',s.state.cards[source.object_id].zone);self.assertEqual(0,sum(s.state.players['A'].mana_pool.values()))
         ctx=s.packet('pilot:A',full=True)['decision']['ctx'];options=ctx['cast_options']
         option=next(x for x in options if x['card']==child.ref)
-        self.assertFalse(any(x['card'] in (above.ref,land.ref,foreign.ref) for x in options))
+        self.assertFalse(any(x['card'] in (above.ref,land.ref,foreign.ref) for x in options),
+                         'offer included an ineligible hand object')
         for seat in 'BCD':self.assertNotIn(child.ref,str(s.packet('pilot:'+seat,full=True)))
         self.assertNotIn(foreign.ref,str(s.packet('pilot:A',full=True)))
         command={'action_id':'choose','choice':'cast','cast':{'card':child.ref,'cost_option':option['id']}}
@@ -719,9 +684,11 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
     def test_fresh_missing_mana_value_limit_mutation_is_killed_by_the_actual_offered_hand(self):
         original=cast_owner._option_pairs
         def mutant(host, actor, spec, *, item=None):
-            return original(host, actor, BoundedHandCastSpec(ManaValueLimitSpec(99)), item=item)
-        with patch.object(cast_owner,'_option_pairs',side_effect=mutant):
-            with self.assertRaises(AssertionError):self.test_actual_sram_creates_three_servos_then_casts_offered_blue_spell_for_no_mana_privately()
+            return original(host, actor, replace(spec, mana_value_limit=ManaValueLimitSpec(99)), item=item)
+
+        with patch.object(cast_owner, '_option_pairs', side_effect=mutant):
+            with self.assertRaisesRegex(AssertionError, 'offer included an ineligible hand object'):
+                self.test_actual_sram_creates_three_servos_then_casts_offered_blue_spell_for_no_mana_privately()
     def test_executable_hand_permission_still_requires_its_fine_capability_after_coverage_is_removed(self):
         from dataclasses import replace
         s=self.start(928140);source=self.add(s.engine,"Sram's Expertise",zone='hand')

@@ -4,18 +4,18 @@
     "available": true,
     "database_schema_version": "2",
     "oracle_bulk": {
-      "download_uri": "https://data.scryfall.io/oracle-cards/oracle-cards-20260806090254.jsonl.gz",
-      "oracle_id_count": 38623,
-      "sha256": "9d44ab29ff15a239d48f190ec59adb8046049d9a18e8010b793a96361749295d",
-      "source_filename": "oracle-cards-20260806090254.jsonl.gz",
-      "updated_at": "2026-08-06T09:02:54.394+00:00"
+      "download_uri": "https://data.scryfall.io/oracle-cards/oracle-cards-20261127220159.jsonl.gz",
+      "oracle_id_count": 39412,
+      "sha256": "f641b253b3cdfd294af4fbeb9b2bc1218cf70b32521127d61f5cf56a7c254139",
+      "source_filename": "oracle-cards-20261127220159.jsonl.gz",
+      "updated_at": "2026-11-27T22:01:59.609+00:00"
     },
     "rulings_bulk": {
-      "download_uri": "https://data.scryfall.io/rulings/rulings-20260806090037.jsonl.gz",
-      "ruling_count": 77998,
-      "sha256": "8e4f6b41785ce7ca1fd881372598e48410e2643e95aa893668a784827deeb3ea",
-      "source_filename": "rulings-20260806090037.jsonl.gz",
-      "updated_at": "2026-08-06T09:00:37.813+00:00"
+      "download_uri": "https://data.scryfall.io/rulings/rulings-20261127220032.jsonl.gz",
+      "ruling_count": 80928,
+      "sha256": "72ff5bb5e01bbabb28d9aeab750de99b7476a93a546fee6a81901d2730e23721",
+      "source_filename": "rulings-20261127220032.jsonl.gz",
+      "updated_at": "2026-11-27T22:00:32.181+00:00"
     }
   },
   "derived_hashes": {
@@ -23,7 +23,7 @@
     "dependency-graph.json": "08ea3e62913cc3bb3b360c105cb16fa1025f748af58fcf6aa82e1925204a9125",
     "glossary-index.json": "b87b5c802a2dacbeb13905694a97b0a92510f85fdb31cd81dabb5c814adfded5",
     "mechanic-index.json": "3dd6bf575e133dae74b0cc31ec67662e3ae844040937a3a081a978ee88f4836d",
-    "mechanics/registry.json": "dcfa92b506de5a286032999bd9d3e648b9a972992b220c3de342db23d15a6fc0",
+    "mechanics/registry.json": "0816ef19d258c7cb2ae1c885ed5a34987782636f0209120003d5bf681a652630",
     "rule-index.json": "6fa1bae159223d5f2c6cf2340e6780a73c0323de35e99875460ecaa96467a40f"
   },
   "effective_date": "2026-08-07",

@@ -242,6 +242,16 @@ def _fixed_entry_condition(
             "zone-entry-state-self-controlled-mount-or-vehicle-v1",
             FixedEntryMetric.CONTROLLER_MOUNTS_OR_VEHICLES,
         ),
+        (
+            rf"^{subject} enters tapped unless you control a planeswalker\.?$",
+            "zone-entry-state-self-controlled-planeswalker-v1",
+            FixedEntryMetric.CONTROLLER_PLANESWALKERS,
+        ),
+        (
+            rf"^{subject} enters tapped unless you control an Equipment\.?$",
+            "zone-entry-state-self-controlled-equipment-v1",
+            FixedEntryMetric.CONTROLLER_EQUIPMENT,
+        ),
     )
     for pattern, template_id, metric in closed_queries:
         if re.fullmatch(pattern, text, re.IGNORECASE) is not None:

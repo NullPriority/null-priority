@@ -98,6 +98,8 @@ class GraveyardReturnChoiceHandler:
                 raise SemanticChoiceError("The assigned defending chooser is unavailable")
         elif (selection.required or selection.returns_to_battlefield) and context.actor != context.stack_controller:
             raise SemanticChoiceError('Graveyard return requires the resolving controller')
+        if selection.returns_after_group_sacrifice and not selection.excluded_object_ids:
+            raise SemanticChoiceError("The permanent return requires a committed creature exclusion")
         rows = _eligible_return_rows(context.query, owner, selection)
         if not rows:
             return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
@@ -124,6 +126,8 @@ class GraveyardReturnChoiceHandler:
             prompt = 'You may return a land card from your graveyard to the battlefield tapped.'
         elif selection.defending_nonland:
             prompt = "Choose a nonland card in the attacker's graveyard to return."
+        elif selection.returns_after_group_sacrifice:
+            prompt = 'You may return another permanent card from your graveyard to the battlefield.'
         elif selection.returns_to_battlefield:
             prompt = 'You may return a creature card from your graveyard to the battlefield.'
         elif selection.greatest_power:
@@ -189,7 +193,10 @@ class GraveyardReturnChoiceHandler:
             raise SemanticChoiceError('The selected graveyard incarnation is no longer eligible')
         if selection.returns_to_battlefield:
             card = PublicZoneMoveObject.from_row(row)
-            effect = chosen_tapped_land_move(card) if selection.returns_tapped_land else paired_graveyard_return_move((card,))
+            if selection.returns_after_group_sacrifice:
+                effect = chosen_different_name_permanent_move((card,))
+            else:
+                effect = chosen_tapped_land_move(card) if selection.returns_tapped_land else paired_graveyard_return_move((card,))
             return SemanticChoiceCompletion(prepend_effects=(FrozenMap(effect),))
         if selection.defending_nonland:
             mana_value = row.mana_value

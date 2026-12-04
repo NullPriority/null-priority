@@ -47,6 +47,7 @@ from .control_intents import (
 from ..whole_hand_discard_model import DiscardWholeHandsIntent
 from ..discard_result_model import DiscardWholeHandsResultIntent
 from ..hand_library_redraw_model import HandLibraryRedrawIntent
+from ..rules.hand_or_top_reveal import RevealSelectedHandCardIntent
 from .colored_hand_reveal import RevealColoredHandCardsIntent
 from ..rules.discard_results import execute_discard_result
 from .whole_hand_discard import execute_whole_hand_discard
@@ -289,6 +290,8 @@ class SemanticIntentSink(
     ) -> tuple[str, ...]: ...
 
     def reveal_colored_hand_cards_intent(self, intent: RevealColoredHandCardsIntent) -> tuple[str, ...]: ...
+
+    def reveal_selected_hand_card_intent(self, intent: RevealSelectedHandCardIntent) -> str: ...
 
     def move_library_cards_to_bottom_intent(
         self,
@@ -640,6 +643,12 @@ def _execute_permanent_object_intent(
             ),
         )
     if isinstance(intent, ExilePermanentIntent):
+        from .linked_exile_activations import SelfLinkedPermanentExileIntent
+
+        if isinstance(intent, SelfLinkedPermanentExileIntent):
+            from ..linked_ability_exile_state import exile_permanent_for_linked_activation
+
+            return intent.object_ref, exile_permanent_for_linked_activation(sink, intent)
         return (
             intent.object_ref,
             permanent_exile.exile_permanent(
@@ -709,13 +718,17 @@ def _execute_permanent_object_intent(
     )
 
 
-RecordingIntent = RecordChoiceIntent | ExploreCompletedIntent | ConniveCompletedIntent | InspectHandIntent | RevealColoredHandCardsIntent
+RecordingIntent = (
+    RecordChoiceIntent | ExploreCompletedIntent | ConniveCompletedIntent | InspectHandIntent
+    | RevealColoredHandCardsIntent | RevealSelectedHandCardIntent
+)
 RECORDING_INTENT_TYPES = (
     RecordChoiceIntent,
     ExploreCompletedIntent,
     ConniveCompletedIntent,
     InspectHandIntent,
     RevealColoredHandCardsIntent,
+    RevealSelectedHandCardIntent,
 )
 
 
@@ -728,6 +741,8 @@ def _execute_recording_intent(
         return intent.actor, None
     if isinstance(intent, InspectHandIntent):
         return intent.player, sink.inspect_hand_intent(intent)
+    if isinstance(intent, RevealSelectedHandCardIntent):
+        return intent.actor, sink.reveal_selected_hand_card_intent(intent)
     if isinstance(intent,RevealColoredHandCardsIntent):
         return intent.actor,sink.reveal_colored_hand_cards_intent(intent)
     if isinstance(intent, ConniveCompletedIntent):
@@ -1243,7 +1258,10 @@ def prepare_stack_resolution_effect(
         return None
     from ..stack_counter import bind_conditional_stack_counter
 
-    effect = normalize_game_record_v3_effect(host._semantic_value(raw_effect, scoped_item))
+    bound_effect = host._semantic_value(raw_effect, scoped_item)
+    if bound_effect is None:
+        return None
+    effect = normalize_game_record_v3_effect(bound_effect)
     if raw_effect.get("op") == "choose_option":
         from .tap_state_handlers import bind_optional_equipped_tap_state
 

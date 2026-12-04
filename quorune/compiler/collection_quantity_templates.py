@@ -58,6 +58,11 @@ def fixed_devotion_condition(text: str):
 
 
 def collection_quantity(value: str, *, compile_count) -> CharacteristicQuantitySpec | None:
+    if re.fullmatch(
+        r"Aura(?: you control that['’]s attached to a creature|s you control that are attached to creatures)",
+        value, re.I,
+    ):
+        return CharacteristicQuantitySpec(CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS, schema_version=4)
     if value.startswith("+1/+1 "):
         named_counter = re.fullmatch(
             r"\+1/\+1 counters? on (?P<objects>(?:other )?(?:creatures|lands) you control)",

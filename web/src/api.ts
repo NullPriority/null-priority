@@ -1,5 +1,6 @@
 import type { CommandEnvelope, CommandReceipt, JsonValue } from "./generated/protocol";
 import type { TableColors, TablePreferences } from "./tablePreferences";
+import type { TurnClockSnapshot } from "./TurnClock";
 
 export type TablePreferenceChanges = {
   preferences?: Partial<TablePreferences>;
@@ -52,6 +53,11 @@ export class ApiError extends Error {
   }
 }
 
+export function roomJoinRequestPending(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 409 && error.detail !== null
+    && typeof error.detail === "object" && "code" in error.detail && error.detail.code === "room_join_approval_requested";
+}
+
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? "GET").toUpperCase();
   const response = await fetch(path, {
@@ -85,7 +91,19 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return payload as T;
 }
 
+function requestJson<T>(
+  path: string, method: "POST" | "PUT" | "PATCH", payload: unknown,
+  init: Omit<RequestInit, "method" | "body"> = {},
+): Promise<T> {
+  return request<T>(path, { method, body: JSON.stringify(payload), ...init });
+}
+
 export type ClipAudience = "self" | "table" | "public_preview";
+export type ReplayChapter = {
+  id: string; label: string; kind: "turn" | "stack" | "bookmark";
+  first_command: number; last_command: number;
+};
+export type ReplayChapterIndex = { chapters: ReplayChapter[]; spectator: boolean; public_table: boolean };
 export type ReplayClipFrame = {
   command: number;
   turn: { seq?: number; active?: string; phase?: string; step?: string };
@@ -106,27 +124,42 @@ export type ReplayClipPreview = {
 };
 
 export type TableVisibility = "invite" | "public";
+export type GameOpenBlock = "game_rules_build_required" | "saved_game_unavailable";
+export function gameOpenBlockLabel(block: GameOpenBlock): string {
+  return block === "game_rules_build_required" ? "Original rules build required" : "Saved game unavailable";
+}
 export type PublicGame = {
   game_id: string;
-  status: "active" | "paused" | "complete";
+  status: "active" | "paused" | "complete" | "waiting";
   created_at: string;
   seat_count: number;
   format_profile: string;
   host: string;
+  visibility: TableVisibility;
+  can_rejoin: boolean;
+  spectator_delay_seconds?: number;
+  delayed_watch?: boolean;
+  open_block?: GameOpenBlock;
 };
-export type ProfileActivity = {
+export type DeckPerformance = {
   totals: Record<string, number>;
   analyzed_games: number;
   pending_games: number;
   unavailable_games: number;
+};
+export type ProfileActivity = DeckPerformance & {
   progression: { level: number; xp: number; level_start_xp: number; next_level_xp: number };
 };
+
+export type Friendship = { id: string; status: "sent" | "received" | "accepted" };
+export type ProfileFriend = Friendship & { display_name: string; profile_id: string | null };
 
 export type ProfileSummary = {
   id: string;
   display_name: string;
   following: boolean;
   mine?: boolean;
+  friendship?: Friendship | null;
 };
 
 export type ProfileVisibility = { id: string | null; display_name: string; public: boolean };
@@ -134,6 +167,7 @@ export type ProfileVisibility = { id: string | null; display_name: string; publi
 export type ProfileCommunity = {
   profile: ProfileVisibility;
   following: ProfileSummary[];
+  friends?: ProfileFriend[];
 };
 
 export type PlayerProfile = {
@@ -149,6 +183,7 @@ export type PlayerProfile = {
     deck: { id: string; name: string; commanders: string[] } | null;
     seat: string;
     can_open: boolean;
+    open_block?: GameOpenBlock;
     outcome: "win" | "loss" | "draw" | null;
   }[];
   stats: { games: number; wins: number; losses: number; draws: number };
@@ -171,11 +206,19 @@ export interface Guest {
   discord_linked?: boolean;
 }
 
-export interface SavedDeck {
-  id: string;
-  name: string;
-  commanders: string[];
+export type DeckPublication = { kind: "curated" | "challenge"; note: string };
+
+export type DeckBracket = 1 | 2 | 3 | 4 | 5;
+export type DeckTileData = {
+  id: string; name: string; commanders: string[]; bracket?: DeckBracket | null;
+  commander_art?: { name: string; cid: string }[]; creator?: string;
+};
+
+export interface SavedDeck extends DeckTileData {
+  publication?: DeckPublication;
+  archived?: boolean;
   draft?: { revision: number; previous_id: string | null };
+  public?: boolean;
 }
 
 export type DeckPrinting = {
@@ -183,32 +226,106 @@ export type DeckPrinting = {
   language?: string; finish?: string; provider_id?: string; faces?: string[];
 };
 
-export type DeckBoard = "commander" | "mainboard" | "sideboard" | "companion" | "maybeboard";
+export type DeckBoard = "commander" | "mainboard" | "sideboard" | "companion" | "maybeboard" | "tokens";
 export type EditableDeckEntry = {
-  name: string; quantity: number; board: DeckBoard; tags: string[]; printing?: DeckPrinting;
+  name: string; quantity: number; board: DeckBoard; tags: string[]; printing?: DeckPrinting; token_oracle_id?: string;
 };
+
+export type PublicDeckSummary = DeckTileData & { publication_kind?: DeckPublication["kind"] };
+export type DeckDirectoryFilters = { brackets: DeckBracket[]; creators: string[] };
+export type PublicDeckEntry = Omit<EditableDeckEntry, "tags" | "printing"> & {
+  printing?: Pick<DeckPrinting, "scryfall_id" | "set_code" | "collector_number" | "language" | "finish">;
+};
+export type PublicDeck = PublicDeckSummary & {
+  entries: PublicDeckEntry[]; saved_at: string; publication?: DeckPublication; primer?: string;
+};
+
+export type FollowedDeck = { id: string; deck: PublicDeckSummary | null };
+export type PublicDeckSnapshot = { deck: PublicDeck; card_details?: Record<string, DeckCardSummary> };
+export type PublicDeckDetailResponse = PublicDeckSnapshot & {
+  followed_id?: string;
+  revisions?: { id: string; revision: number; name: string; saved_at: string }[];
+  is_owner: boolean;
+  can_follow: boolean;
+  following: boolean;
+  follower_count: number;
+  viewer_count?: number;
+} | { deck: null; following: true };
 
 export type DeckCardSummary = {
   cid: string; mana_cost: string; mana_value: number; type_line: string;
   color_identity?: string[];
+  colors?: string[];
   produced_mana?: string[];
 };
 
 export type CatalogDeckCard = DeckCardSummary & { name: string };
+export type DeckToken = { oracle_id: string; name: string; card: DeckCardSummary; sources: string[] };
+export type DeckTokenResult = { tokens: DeckToken[]; unresolved: string[] };
 export type WorkspaceDeck = {
   name: string; commanders: string[]; entries: EditableDeckEntry[];
   source?: string | null; metadata?: { format?: string; import_provider?: string };
+};
+type SavedRevision = { revision: number; deck: WorkspaceDeck };
+type SavedRevisionPair = { previous: null } | {
+  previous: SavedRevision; current: SavedRevision; primer_changed: boolean | null;
+};
+export type SavedRevisionLegality = {
+  revision: number;
+  available: boolean;
+  issues: string[];
+  problem?: string;
+};
+export type SavedDeckLegalityComparison = {
+  catalog: string;
+  checked_on: string;
+  previous: SavedRevisionLegality;
+  current: SavedRevisionLegality;
 };
 export type WorkspaceDeckOrigin = { source_url: string | null; format: string | null };
 export type WorkspaceDeckInput = { name: string; entries: EditableDeckEntry[]; previous_id?: string; origin?: WorkspaceDeckOrigin };
 export type ArtworkCarrySelection = { deck_revision: string; artwork_revision: string };
 export type ArtworkCarryOutcome = { revision: string | null; carried: number; off_deck: number; unverified: number };
-export type WorkspaceDeckSave = WorkspaceDeckInput & { carry_artwork?: ArtworkCarrySelection };
+export type WorkspaceDeckSave = WorkspaceDeckInput & {
+  carry_artwork?: ArtworkCarrySelection; public?: boolean; bracket?: DeckBracket | null; primer?: SavedDeckPrimer;
+  publication?: { kind: DeckPublication["kind"] | null; note: string };
+};
+export type DeckPrimerVisibility = "public" | "private" | "followers";
+export type SavedDeckPrimer = { markdown: string; visibility: DeckPrimerVisibility };
+export type SavedDeckWorkspace = {
+  deck: WorkspaceDeck; summary: SavedDeck; primer: SavedDeckPrimer | null;
+  card_details?: Record<string, DeckCardSummary>;
+};
+export type OpposingDeckPrimer = { seat: string; deck_name: string; markdown: string };
+export type ReviewConfidence = "demonstrated" | "strongly_supported" | "conditional" | "unknown";
+export type ReviewEngine = {
+  commander: string; supply: string; conversion: string; replenishment: string; support: string; finish: string;
+};
+export type ReviewFinding = {
+  topic: "bottleneck" | "stress_state" | "mana_and_access" | "rules";
+  title: string; analysis: string; confidence: ReviewConfidence; cards: string[];
+};
+type ReviewOracle = {
+  name: string; faces: { name: string; type_line: string; mana_cost: string; oracle_text: string }[];
+};
+export type ReviewPackage = {
+  title: string; cuts: EditableDeckEntry[]; adds: EditableDeckEntry[];
+  job: string; required_state: string; first_return: string; alternative: string; tradeoff: string;
+  confidence: ReviewConfidence; oracle: Record<string, ReviewOracle>;
+};
+export type CodexDeckReview = {
+  brief: string; thesis: string; engine: ReviewEngine; findings: ReviewFinding[];
+  packages: ReviewPackage[]; skipped_packages: { title: string; reason: string }[];
+  proposed_entries: EditableDeckEntry[] | null;
+  validation: { oracle_updated_at: string | null; starting_count: number; issues: string[] };
+};
+type CodexDeckInput = WorkspaceDeckInput & { brief?: string };
 export type WorkspaceDeckCheck = {
   issues: string[];
   legality_issues: { message: string; confirmable: boolean }[];
   preflight: DeckPreflight | null;
 };
+export type DeckPrintingSet = { code: string; name: string };
 export type DeckPrintingPage = DeckCardSummary & {
   name: string; has_more: boolean;
   printings: { printing: DeckPrinting; set_name: string; finishes: string[] }[];
@@ -217,9 +334,10 @@ export type DeckPrintingPage = DeckCardSummary & {
 export interface RecentGame {
   game_id: string;
   room_id: string;
-  status: GameLifecycle["status"];
+  status: GameLifecycle["status"] | "waiting";
   created_at: string;
   format_profile: string;
+  open_block?: GameOpenBlock;
 }
 
 export interface DeckPreflight {
@@ -255,6 +373,7 @@ export interface CardDataMismatch {
 
 export interface Seat {
   seat: string;
+  removal_token?: string;
   codex?: boolean;
   codex_speed?: Omit<CodexSeatSpeed, "seat">;
   guest_id: string | null;
@@ -264,7 +383,8 @@ export interface Seat {
   deck: {
     deck_id: string;
     name: string;
-    deck_list_fingerprint: string;
+    deck_list_fingerprint?: string;
+    followed?: boolean;
     preflight?: DeckPreflight;
     format_legality: {
       status: string;
@@ -292,6 +412,13 @@ export interface LegalityConfirmationRequired {
   issues: LegalityIssue[];
 }
 
+export type RoomRuleZero = {
+  bracket: number | null;
+  proxy_policy: "allowed" | "ask_first" | "disallowed" | null;
+  house_rules: string;
+  expected_minutes: number | null;
+};
+
 export interface Room {
   room_id: string;
   visibility?: TableVisibility;
@@ -302,6 +429,9 @@ export interface Room {
   seat_count: 2 | 4;
   spectator: boolean;
   seats: Seat[];
+  rule_zero?: RoomRuleZero;
+  spectator_delay_seconds?: number;
+  join_requests?: { id: string; display_name: string }[];
 }
 
 export interface CodexSeatConfiguration {
@@ -316,12 +446,14 @@ export interface CodexSeatInput {
   model: string;
   reasoning_effort: string;
   ultrafast: boolean;
-  call_limit: number;
-  name: string;
+  call_limit?: number;
+  name?: string;
   commander?: string;
+  saved_deck_id?: string;
   decklist?: string;
   source_url?: string;
   instructions?: string;
+  replace_own_seat?: true;
 }
 
 export type PublicRoom = {
@@ -331,6 +463,7 @@ export type PublicRoom = {
   occupied: number;
   status: string;
   format_profile: string;
+  visibility: TableVisibility;
 };
 
 export type PlayerInvitation = {
@@ -341,7 +474,12 @@ export type PlayerInvitation = {
   expires_at: string;
 };
 
-export type OnlinePlayer = { id: string; display_name: string };
+export type PodReadiness = {
+  format_profile: "commander_duel" | "commander_multiplayer";
+  expected_minutes: number;
+};
+
+export type OnlinePlayer = { id: string; display_name: string; friend?: boolean; pod_ready?: PodReadiness };
 
 export type StartingPlayer = "random" | "A" | "B" | "C" | "D";
 
@@ -357,13 +495,48 @@ export interface CodexSeatSpeed {
   ultrafast_available: boolean;
 }
 
+export interface LoopResult {
+  id: string;
+  selected: number;
+  completed: number;
+  reason: string | null;
+  playback?: readonly { seat: string; starting_life: number; repeats: number }[];
+  turn_playback?: { seat: string; per_repeat: number; advances?: boolean };
+  life_playback?: readonly { seat: string; starting_life: number; delta: number }[];
+  mana_playback?: { seat: string; gain: Record<string, number> };
+  token_playback?: { per_repeat: number; refs: readonly string[] };
+  counter_playback?: { target: string; counter: string };
+  mill_playback?: { seat: string; per_repeat: number; starting_library: number; starting_graveyard: number; refs: readonly string[] };
+}
+
+export type RewindTarget = {
+  command: number; revision: number; turn: number; active_seat: string | null;
+  phase: string; step: string; seat?: string; decision?: string; action?: string;
+  turn_start: boolean; resolved: string[];
+};
+export type RewindProposalState = {
+  id: string; timeline_id?: string | null; status: "freezing" | "pending" | "applying" | "complete" | "declined" | "failed";
+  from_revision: number; from_turn: number; proposer: string; target: RewindTarget;
+  voters: { seat: string; name: string }[]; votes: Record<string, boolean>;
+};
+export type RewindOptions = { enabled: boolean; revision?: number; turn?: number; targets: RewindTarget[] };
+
 export interface GameLifecycle {
+  rewind?: RewindProposalState;
+  practice?: { setup_id: string; name: string; blocked: boolean };
   codex_seats?: CodexSeatSpeed[];
+  reconnecting_seats?: string[];
+  turn_clock?: TurnClockSnapshot;
+  spectator_delay_seconds?: number;
   game_id: string;
   room_id: string;
   visibility?: TableVisibility;
   status: "active" | "paused" | "complete" | "aborted";
   state_revision: number;
+  loop_version?: number;
+  loop_pending?: boolean;
+  loop_holds?: string[];
+  loop_result?: LoopResult | null;
   format_profile: string;
   seat: string | null;
   spectator: boolean;
@@ -394,6 +567,44 @@ export interface GameLifecycle {
   };
 }
 
+export interface DetectedLoop {
+  id: string;
+  revision: number;
+  proposer: string;
+  target: string | null;
+  kind?: "damage" | "mana" | "tokens" | "recast" | "life" | "counter_tokens" | "combat" | "mill" | "sacrifice_tokens" | "draw" | "extra_turns";
+  deferred_abilities?: number;
+  queued_damage?: number;
+  mill_count?: number;
+  recast_card?: string;
+  life_loss?: number;
+  life_gain?: number;
+  draw_count?: number;
+  turns_per_repeat?: number;
+  advances_turns?: boolean;
+  mana_gain?: Record<string, number>;
+  entry_damage?: { source: string; amount: number; opponents: string[] };
+  casts_per_repeat?: number;
+  tokens?: string[];
+  max_repeats: number;
+  repeat_count: number | null;
+  eligible_targets?: string[];
+  segments?: { target: string; repeats: number }[];
+  steps?: { source: string; description: string; window?: string }[];
+  hold_steps?: Record<string, string>;
+  responses: Record<string, number>;
+  stage: "offer" | "consent" | "executing" | "finished";
+  held: string[];
+}
+
+export type LoopResponse =
+  | { id: string; repeat_count: number }
+  | { id: string; targets: string[] }
+  | { id: string; pass_repeats: number; hold_after?: true }
+  | { id: string; pass_repeats: number; hold_step: string }
+  | { id: string; cancel: true }
+  | { release_hold: true };
+
 export interface PublicGameEvent {
   id: number;
   code: string;
@@ -406,6 +617,12 @@ export interface PublicGameEvent {
 export interface PublicEventPage {
   events: PublicGameEvent[];
   next_after: number;
+  has_more: boolean;
+}
+
+export interface PublicEventHistoryPage {
+  events: PublicGameEvent[];
+  next_before: number | null;
   has_more: boolean;
 }
 
@@ -448,9 +665,21 @@ export type DeckSubmission = {
 };
 
 export const api = {
+  rewindOptions: (game: string, offset: number, signal: AbortSignal) => request<RewindOptions>(
+    "/api/v1/games/" + encodeURIComponent(game) + "/rewind?offset=" + offset, { signal, cache: "no-store" }),
+  proposeRewind: (game: string, revision: number, command: number) => request<{ proposal: RewindProposalState }>(
+    "/api/v1/games/" + encodeURIComponent(game) + "/rewind", {
+      method: "POST", body: JSON.stringify({ revision, command }),
+    }),
+  voteRewind: (game: string, proposal_id: string, approve: boolean) => request<{ proposal: RewindProposalState }>(
+    "/api/v1/games/" + encodeURIComponent(game) + "/rewind/vote", {
+      method: "POST", body: JSON.stringify({ proposal_id, approve }),
+    }),
   system: () => request<SystemStatus>("/api/v1/system"),
   me: () => request<{ guest: Guest }>("/api/v1/me"),
   signOut: () => request<{ signed_out: boolean }>("/api/v1/auth/logout", { method: "POST" }),
+  replayChapters: (gameId: string, signal?: AbortSignal) =>
+    request<ReplayChapterIndex>("/api/v1/games/" + encodeURIComponent(gameId) + "/replay-chapters", { cache: "no-store", signal }),
   makeReplayClip: (gameId: string, draft: {
     first_command: number; last_command: number; audience: ClipAudience; expires_minutes: number; consent: boolean;
   }) => request<ReplayClipPreview>("/api/v1/games/" + encodeURIComponent(gameId) + "/replay-clips", {
@@ -459,11 +688,11 @@ export const api = {
   replayClip: (clipId: string) => request<ReplayClipPreview>(
     "/api/v1/replay-clips/" + encodeURIComponent(clipId), { cache: "no-store" },
   ),
-  consentReplayClip: (clipId: string, consent: boolean) => request<ReplayClipPreview>(
-    "/api/v1/replay-clips/" + encodeURIComponent(clipId) + "/consent", { method: "POST", body: JSON.stringify({ consent }) },
+  consentReplayClip: (clipId: string, consent: boolean) => requestJson<ReplayClipPreview>(
+    "/api/v1/replay-clips/" + encodeURIComponent(clipId) + "/consent", "POST", { consent }
   ),
-  dryReplayDelivery: (clipId: string) => request<{ mode: "dry_run"; frames: ReplayClipFrame[] }>(
-    "/api/v1/replay-clips/" + encodeURIComponent(clipId) + "/dry-delivery", { method: "POST", body: JSON.stringify({}) },
+  dryReplayDelivery: (clipId: string) => requestJson<{ mode: "dry_run"; frames: ReplayClipFrame[] }>(
+    "/api/v1/replay-clips/" + encodeURIComponent(clipId) + "/dry-delivery", "POST", {}
   ),
   authenticationProviders: () => request<{ discord: boolean }>("/api/v1/auth/providers"),
   beginDiscordSignIn: (linkCurrent: boolean) => request<{ authorization_url: string }>("/api/v1/auth/discord/start", {
@@ -471,21 +700,45 @@ export const api = {
   }),
   tableSettings: () => request<PlayerTableSettings>("/api/v1/me/table-preferences", { cache: "no-store" }),
   updateTableSettings: (guestId: string, changes: TablePreferenceChanges) =>
-    request<PlayerTableSettings>("/api/v1/me/table-preferences", {
-      method: "PATCH",
-      body: JSON.stringify({ guest_id: guestId, ...changes }),
-      keepalive: true,
+    requestJson<PlayerTableSettings>("/api/v1/me/table-preferences", "PATCH",
+  { guest_id: guestId, ...changes }, { keepalive: true }),
+  savedDecks: (signal?: AbortSignal) => request<{ decks: SavedDeck[] }>("/api/v1/me/decks", { signal }),
+  publicDecks: (filters: URLSearchParams, signal: AbortSignal) =>
+    request<{ decks: PublicDeckSummary[]; has_more: boolean; filters?: DeckDirectoryFilters }>(
+      "/api/v1/public/decks?" + filters, { cache: "no-store", signal },
+    ),
+  publicDeck: (deckId: string, signal?: AbortSignal) =>
+    request<PublicDeckDetailResponse>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "?workspace=true", { cache: "no-store", signal }),
+  setPublicDeckFollow: (deckId: string, following: boolean) =>
+    request<{ following: boolean }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/follow", {
+      method: following ? "PUT" : "DELETE",
     }),
-  savedDecks: () => request<{ decks: SavedDeck[] }>("/api/v1/me/decks"),
-  savedDeck: (deckId: string) => request<{
+  followedDecks: (signal?: AbortSignal) => request<{ decks: FollowedDeck[] }>("/api/v1/me/deck-follows", { cache: "no-store", signal }),
+  copyPublicDeck: (deckId: string) =>
+    request<{ deck: SavedDeck }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/copy", { method: "POST" }),
+  deckPerformance: (deckId: string, signal: AbortSignal) => request<DeckPerformance>(
+    "/api/v1/me/decks/" + encodeURIComponent(deckId) + "/performance", { signal, cache: "no-store" },
+  ),
+  previousDeckRevision: (deckId: string, signal: AbortSignal) =>
+    request<SavedRevisionPair>(
+      "/api/v1/me/decks/" + encodeURIComponent(deckId) + "/previous-revision?workspace=true", { cache: "no-store", signal },
+    ),
+  previousDeckLegality: (deckId: string, signal: AbortSignal) =>
+    request<{ comparison: SavedDeckLegalityComparison | null }>(
+      "/api/v1/me/decks/" + encodeURIComponent(deckId) + "/previous-revision/legality", { cache: "no-store", signal },
+    ),
+  savedDeck: (deckId: string, signal?: AbortSignal) => request<{
     deck: WorkspaceDeck;
     card_refs: Record<string, string>;
     card_details?: Record<string, DeckCardSummary>;
-  }>(`/api/v1/me/decks/${encodeURIComponent(deckId)}`),
+  }>(`/api/v1/me/decks/${encodeURIComponent(deckId)}`, { signal }),
+  savedDeckWorkspace: (deckId: string, signal?: AbortSignal) => request<SavedDeckWorkspace>(
+    `/api/v1/me/decks/${encodeURIComponent(deckId)}?workspace=true`, { cache: "no-store", signal },
+  ),
   searchDeckCards: (query: string, signal: AbortSignal) => request<{ cards: CatalogDeckCard[] }>(
     `/api/v1/me/deck-editor/search?${new URLSearchParams({ query })}`, { signal },
   ),
-  saveDeckDraft: (draft: WorkspaceDeckSave) => request<{ deck: SavedDeck; artwork_carry?: ArtworkCarryOutcome }>("/api/v1/me/decks/draft", {
+  saveDeckDraft: (draft: WorkspaceDeckSave) => request<{ deck: SavedDeck; definition: WorkspaceDeck; artwork_carry?: ArtworkCarryOutcome }>("/api/v1/me/decks/draft", {
     method: "POST", body: JSON.stringify(draft),
   }),
   deckShare: (deckId: string, signal: AbortSignal) => request<{ active: boolean }>(
@@ -494,31 +747,55 @@ export const api = {
   updateDeckShare: (deckId: string, active: boolean) => request<{ active: boolean; path?: string }>(
     `/api/v1/me/deck-editor/share/${encodeURIComponent(deckId)}`, { method: active ? "POST" : "DELETE" },
   ),
+  deckPrimer: (deckId: string, signal?: AbortSignal) =>
+    request<SavedDeckPrimer>(`/api/v1/me/decks/${encodeURIComponent(deckId)}/primer`, { signal, cache: "no-store" }),
+  saveDeckPrimer: (deckId: string, primer: SavedDeckPrimer) =>
+    requestJson<SavedDeckPrimer>(`/api/v1/me/decks/${encodeURIComponent(deckId)}/primer`, "PUT", primer),
+  opposingDeckPrimers: (gameId: string, signal?: AbortSignal) =>
+    request<{ primers: OpposingDeckPrimer[] }>(`/api/v1/games/${encodeURIComponent(gameId)}/deck-primers`, { signal, cache: "no-store" }),
+  deckCodexAccess: (signal?: AbortSignal) =>
+    request<{ review: boolean; primer: boolean }>("/api/v1/me/deck-editor/codex", { signal, cache: "no-store" }),
+  requestDeckReview: (draft: CodexDeckInput, signal?: AbortSignal) =>
+    requestJson<CodexDeckReview>("/api/v1/me/deck-editor/codex/review", "POST", draft, { signal }),
+  generateDeckPrimer: (draft: CodexDeckInput, signal?: AbortSignal) =>
+    requestJson<{ markdown: string }>("/api/v1/me/deck-editor/codex/primer", "POST", draft, { signal }),
   previewDeckImport: (body: { name: string; text?: string; source_url?: string;
-    entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => request<{
+    entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => requestJson<{
     deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary>;
-  }>("/api/v1/me/deck-editor/import", { method: "POST", body: JSON.stringify(body) }),
-  checkWorkspaceDeck: (draft: WorkspaceDeckInput) => request<WorkspaceDeckCheck>("/api/v1/me/deck-editor/check", {
-    method: "POST", body: JSON.stringify(draft),
-  }),
+  }>("/api/v1/me/deck-editor/import", "POST", body),
+  checkWorkspaceDeck: (draft: WorkspaceDeckInput, signal?: AbortSignal, coverage = false) =>
+    request<WorkspaceDeckCheck>("/api/v1/me/deck-editor/check" + (coverage ? "?coverage=true" : ""), {
+      method: "POST", body: JSON.stringify(draft), signal,
+    }),
   deleteSavedDeck: (deckId: string) => request<{ deleted: boolean }>(
     `/api/v1/me/decks/${encodeURIComponent(deckId)}`, { method: "DELETE" },
   ),
-  deckPrintings: (name: string, page: number, includeOtherLanguages: boolean, signal: AbortSignal) =>
+  deckTokens: (names: readonly string[], signal: AbortSignal) =>
+    requestJson<DeckTokenResult>("/api/v1/me/deck-editor/tokens", "POST", { names }, { signal }),
+  deckPrintings: (name: string, page: number, includeOtherLanguages: boolean, signal: AbortSignal, setCode = "", tokenOracleId?: string) =>
     request<DeckPrintingPage>(
-      `/api/v1/me/deck-editor/printings?${new URLSearchParams({
+      "/api/v1/me/deck-editor/printings?" + new URLSearchParams({
         name, page: String(page), include_other_languages: String(includeOtherLanguages),
-      })}`,
-      { signal },
+        ...(setCode ? { set_code: setCode } : {}),
+        ...(tokenOracleId ? { token_oracle_id: tokenOracleId } : {}),
+      }), { signal },
     ),
-  recentGames: () => request<{ games: RecentGame[] }>("/api/v1/me/games"),
-  profile: () => request<PlayerProfile>("/api/v1/me/profile", { cache: "no-store" }),
+  deckPrintingSets: (name: string, includeOtherLanguages: boolean, signal: AbortSignal, tokenOracleId?: string) =>
+    request<{ sets: DeckPrintingSet[] }>(
+      "/api/v1/me/deck-editor/printings?" + new URLSearchParams({
+        name, sets_only: "true", include_other_languages: String(includeOtherLanguages),
+        ...(tokenOracleId ? { token_oracle_id: tokenOracleId } : {}),
+      }), { signal },
+    ),
+  recentGames: (signal?: AbortSignal, availability: "summary" | "verified" = "verified") =>
+    request<{ games: RecentGame[] }>("/api/v1/me/games" + (availability === "summary" ? "?availability=summary" : ""), { signal }),
+  profile: (signal?: AbortSignal, availability: "summary" | "verified" = "verified") => request<PlayerProfile>(
+    "/api/v1/me/profile" + (availability === "summary" ? "?availability=summary" : ""), { cache: "no-store", signal },
+  ),
   profileCommunity: (signal?: AbortSignal) =>
     request<ProfileCommunity>("/api/v1/me/profile/community", { cache: "no-store", signal }),
   setProfileVisibility: (visible: boolean) =>
-    request<{ profile: ProfileVisibility }>("/api/v1/me/profile/visibility", {
-      method: "PATCH", body: JSON.stringify({ public: visible }),
-    }),
+    requestJson<{ profile: ProfileVisibility }>("/api/v1/me/profile/visibility", "PATCH", { public: visible }),
   discoverProfiles: (query: string, signal?: AbortSignal) =>
     request<{ profiles: ProfileSummary[] }>("/api/v1/profiles?" + new URLSearchParams({ q: query }), {
       cache: "no-store", signal,
@@ -531,89 +808,76 @@ export const api = {
     request<{ following: boolean }>("/api/v1/profiles/" + encodeURIComponent(id) + "/follow", {
       method: follow ? "PUT" : "DELETE",
     }),
-  publicGames: (gameId?: string) => request<{ games: PublicGame[] }>(
-    "/api/v1/public/games" + (gameId ? "/" + encodeURIComponent(gameId) : ""), { cache: "no-store" },
+  requestFriend: (id: string) => request<{ friendship: Friendship }>(
+    "/api/v1/profiles/" + encodeURIComponent(id) + "/friend", { method: "PUT" },
   ),
-  watchPublicGame: (gameId: string) => request<{ game_id: string; room_id: string }>(
-    "/api/v1/public/games/" + encodeURIComponent(gameId) + "/watch", {
-      method: "POST", body: JSON.stringify({}),
-    },
+  acceptFriend: (id: string) => request<{ friendship: Friendship }>(
+    "/api/v1/me/profile/friends/" + encodeURIComponent(id) + "/accept", { method: "PUT" },
+  ),
+  removeFriend: (id: string) => request<{ friendship: null }>(
+    "/api/v1/me/profile/friends/" + encodeURIComponent(id), { method: "DELETE" },
+  ),
+  publicGames: (gameId?: string, signal?: AbortSignal, availability: "summary" | "verified" = "verified") => request<{ games: PublicGame[] }>(
+    "/api/v1/public/games" + (gameId ? "/" + encodeURIComponent(gameId) : "")
+      + (availability === "summary" ? "?availability=summary" : ""), { cache: "no-store", signal },
+  ),
+  watchPublicGame: (gameId: string) => requestJson<{ game_id: string; room_id: string }>(
+    "/api/v1/public/games/" + encodeURIComponent(gameId) + "/watch", "POST", {}
   ),
   guest: (display_name: string) =>
-    request<{ guest: Guest }>("/api/v1/guests", {
-      method: "POST",
-      body: JSON.stringify({ display_name }),
-    }),
-  createRoom: (player_count: 2 | 4 = 4, visibility: TableVisibility = "invite") =>
-    request<{ room: Room; invite_code: string }>("/api/v1/rooms", {
-      method: "POST",
-      body: JSON.stringify({ player_count, visibility }),
-    }),
+    requestJson<{ guest: Guest }>("/api/v1/guests", "POST", { display_name }),
+  createRoom: (player_count: 2 | 4 = 4, visibility: TableVisibility = "public") =>
+    requestJson<{ room: Room; invite_code: string }>("/api/v1/rooms", "POST", { player_count, visibility }),
   joinRoom: (invite_code: string, seat: string) =>
-    request<{ room: Room }>("/api/v1/rooms/join", {
-      method: "POST",
-      body: JSON.stringify({ invite_code, seat }),
-    }),
+    requestJson<{ room: Room }>("/api/v1/rooms/join", "POST", { invite_code, seat }),
   watchRoom: (invite_code: string) =>
-    request<{ room: Room }>("/api/v1/rooms/watch", {
-      method: "POST",
-      body: JSON.stringify({ invite_code }),
-    }),
+    requestJson<{ room: Room }>("/api/v1/rooms/watch", "POST", { invite_code }),
   publicRooms: (signal?: AbortSignal) =>
     request<{ rooms: PublicRoom[] }>("/api/v1/public/rooms", { cache: "no-store", signal }),
   joinPublicRoom: (roomId: string) =>
-    request<{ room: Room }>("/api/v1/public/rooms/" + encodeURIComponent(roomId) + "/join", {
-      method: "POST", body: JSON.stringify({}),
+    requestJson<{ room: Room }>("/api/v1/public/rooms/" + encodeURIComponent(roomId) + "/join", "POST", {}),
+  playerPresence: (available: boolean, allowPrivateProfile: boolean, signal?: AbortSignal, podReady?: PodReadiness | null) =>
+    request<{ invites: PlayerInvitation[]; available: boolean; pod_ready?: PodReadiness | null }>("/api/v1/me/presence", {
+      method: "POST",
+      body: JSON.stringify({ available, allow_private_profile: allowPrivateProfile, pod_ready: podReady }),
+      signal,
     }),
-  playerPresence: (available: boolean, signal?: AbortSignal) =>
-    request<{ invites: PlayerInvitation[] }>("/api/v1/me/presence", {
-      method: "POST", body: JSON.stringify({ available }), signal,
-    }),
-  onlinePlayers: (roomId: string, signal?: AbortSignal) =>
-    request<{ players: OnlinePlayer[] }>("/api/v1/rooms/" + encodeURIComponent(roomId) + "/online-players", {
-      cache: "no-store", signal,
-    }),
+  onlinePlayers: (roomId: string, signal?: AbortSignal, kind?: PlayerInvitation["kind"]) =>
+    request<{ players: OnlinePlayer[] }>(
+      "/api/v1/rooms/" + encodeURIComponent(roomId) + "/online-players" + (kind ? "?kind=" + kind : ""),
+      { cache: "no-store", signal },
+    ),
   invitePlayer: (roomId: string, playerId: string, kind: PlayerInvitation["kind"]) =>
     request<{ invited: boolean }>("/api/v1/rooms/" + encodeURIComponent(roomId) + "/player-invites", {
       method: "POST", body: JSON.stringify({ player_id: playerId, kind }),
     }),
   acceptPlayerInvitation: (id: string) =>
-    request<{ room: Room }>("/api/v1/me/invites/" + encodeURIComponent(id) + "/accept", {
-      method: "POST", body: JSON.stringify({}),
-    }),
+    requestJson<{ room: Room }>("/api/v1/me/invites/" + encodeURIComponent(id) + "/accept", "POST", {}),
   dismissPlayerInvitation: (id: string) =>
     request<{ dismissed: boolean }>("/api/v1/me/invites/" + encodeURIComponent(id), { method: "DELETE" }),
   room: (roomId: string) => request<{ room: Room }>(`/api/v1/rooms/${roomId}`),
+  updateRoomRuleZero: (roomId: string, checklist: RoomRuleZero) => requestJson<{ room: Room }>(
+    `/api/v1/rooms/${encodeURIComponent(roomId)}/rule-zero`, "PUT", checklist
+  ),
   codexSeats: (roomId: string, signal?: AbortSignal) =>
     request<CodexSeatConfiguration>(`/api/v1/rooms/${roomId}/codex-seats`, { cache: "no-store", signal }),
-  authorizeCodexSeats: (roomId: string, code: string) =>
-    request<{ connected: boolean }>(`/api/v1/rooms/${roomId}/codex-seats/authorize`, {
-      method: "POST",
-      body: JSON.stringify({ code }),
-    }),
   addCodexSeat: (roomId: string, seat: string, settings: CodexSeatInput) =>
-    request<{ room: Room }>(`/api/v1/rooms/${roomId}/codex-seats/${seat}`, {
-      method: "PUT",
-      body: JSON.stringify(settings),
-    }),
+    requestJson<{ room: Room }>(`/api/v1/rooms/${roomId}/codex-seats/${seat}`, "PUT", settings),
   changeCodexSeatSpeed: (scope: "rooms" | "games", id: string, seat: string, ultrafast: boolean) =>
-    request<{ seat: string; ultrafast: boolean }>("/api/v1/" + scope + "/" + encodeURIComponent(id)
-      + "/codex-seats/" + encodeURIComponent(seat) + "/speed", {
-      method: "PATCH", body: JSON.stringify({ ultrafast }),
-    }),
+    requestJson<{ seat: string; ultrafast: boolean }>("/api/v1/" + scope + "/" + encodeURIComponent(id)
+      + "/codex-seats/" + encodeURIComponent(seat) + "/speed", "PATCH", { ultrafast }),
   rotateInvite: (roomId: string) =>
-    request<{ invite_code: string }>(`/api/v1/rooms/${roomId}/invite`, {
-      method: "POST",
-      body: JSON.stringify({}),
-    }),
+    requestJson<{ invite_code: string }>(`/api/v1/rooms/${roomId}/invite`, "POST", {}),
   replaceRoom: (roomId: string, player_count: 2 | 4) =>
-    request<{ room: Room; invite_code: string }>(`/api/v1/rooms/${roomId}/replace`, {
-      method: "POST",
-      body: JSON.stringify({ player_count }),
-    }),
-  removeSeat: (roomId: string, seat: string) =>
-    request<{ room: Room }>(`/api/v1/rooms/${roomId}/seats/${seat}`, {
+    requestJson<{ room: Room; invite_code: string }>(`/api/v1/rooms/${roomId}/replace`, "POST",
+  { player_count }),
+  removeSeat: (roomId: string, seat: string, expectedToken?: string) =>
+    request<{ room: Room }>(`/api/v1/rooms/${roomId}/seats/${seat}${expectedToken ? `?expected_token=${encodeURIComponent(expectedToken)}` : ""}`, {
       method: "DELETE",
+    }),
+  reviewRoomJoin: (roomId: string, requestId: string, decision: "permit_once" | "ban") =>
+    request<{ room: Room }>(`/api/v1/rooms/${roomId}/join-requests/${encodeURIComponent(requestId)}`, {
+      method: "PUT", body: JSON.stringify({ decision }),
     }),
   leaveRoom: (roomId: string) =>
     request<{ left: boolean }>(`/api/v1/rooms/${roomId}/membership`, {
@@ -628,60 +892,61 @@ export const api = {
     legality_confirmation?: string,
     saved_deck_id?: string,
     edited?: { entries: EditableDeckEntry[]; edited_deck_id?: string },
+    followed_deck_id?: string,
   ) =>
-    request<DeckSubmission>(
-      `/api/v1/rooms/${roomId}/deck`,
-      {
-        method: "PUT",
-        body: JSON.stringify({
+    requestJson<DeckSubmission>(
+      `/api/v1/rooms/${roomId}/deck`, "PUT", {
           name,
           commander,
           decklist,
           source_url: source_url || null,
           legality_confirmation: legality_confirmation || null,
           saved_deck_id: saved_deck_id || null,
+          ...(followed_deck_id ? { followed_deck_id } : {}),
           ...(edited ?? {}),
-        }),
-      },
+        }
     ),
   clearDeck: (roomId: string) =>
     request<{ room: Room }>(`/api/v1/rooms/${roomId}/deck`, {
       method: "DELETE",
     }),
   start: (roomId: string, options: RoomStartOptions = {}) =>
-    request<{ game_id: string }>(`/api/v1/rooms/${roomId}/start`, {
-      method: "POST",
-      body: JSON.stringify(options),
-    }),
+    requestJson<{ game_id: string }>(`/api/v1/rooms/${roomId}/start`, "POST", options),
   game: (gameId: string) =>
     request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}`),
+  leaveGameRoom: (gameId: string) =>
+    request<{ left: boolean }>(`/api/v1/games/${encodeURIComponent(gameId)}/room-membership`, {
+      method: "DELETE",
+    }),
+  rematchRoom: (gameId: string, signal?: AbortSignal) =>
+    request<{ room: Room | null }>(`/api/v1/games/${encodeURIComponent(gameId)}/rematch`, {
+      cache: "no-store", signal,
+    }),
   rematch: (gameId: string) =>
-    request<{ room: Room; invite_code: string }>(`/api/v1/games/${gameId}/rematch`, {
-      method: "POST", body: JSON.stringify({}),
-    }),
-  events: (gameId: string, after = 0, limit = 100) =>
+    requestJson<{ room: Room; invite_code: string }>(`/api/v1/games/${gameId}/rematch`, "POST", {}),
+  events: (gameId: string, after = 0, limit = 100, signal?: AbortSignal) =>
     request<PublicEventPage>(
-      `/api/v1/games/${gameId}/events?after=${after}&limit=${limit}`,
+      `/api/v1/games/${gameId}/events?after=${after}&limit=${limit}`, { signal },
     ),
+  eventHistory: (gameId: string, before: number | null = null, limit = 100, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (before !== null) query.set("before", String(before));
+    return request<PublicEventHistoryPage>(
+      "/api/v1/games/" + encodeURIComponent(gameId) + "/events/history?" + query, { cache: "no-store", signal },
+    );
+  },
   stop: (gameId: string, reason: string) =>
-    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/stop`, {
-      method: "POST",
-      body: JSON.stringify({ reason }),
-    }),
+    requestJson<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/stop`, "POST", { reason }),
   resume: (gameId: string) =>
-    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/resume`, {
-      method: "POST",
-      body: JSON.stringify({}),
-    }),
+    requestJson<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/resume`, "POST", {}),
   priorityHolds: (gameId: string, holds: { steps: string[]; preserve_empty: boolean }) =>
-    request<{ holds: typeof holds }>(`/api/v1/games/${gameId}/priority-holds`, {
-      method: "PUT", body: JSON.stringify(holds),
-    }),
+    requestJson<{ holds: typeof holds }>(`/api/v1/games/${gameId}/priority-holds`, "PUT", holds),
+  detectedLoop: (gameId: string, signal?: AbortSignal) =>
+    request<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, { cache: "no-store", signal }),
+  respondToLoop: (gameId: string, response: LoopResponse) =>
+    requestJson<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, "POST", response),
   command: (gameId: string, envelope: CommandEnvelope) =>
-    request<{ receipt: CommandReceipt }>(`/api/v1/games/${gameId}/commands`, {
-      method: "POST",
-      body: JSON.stringify(envelope),
-    }),
+    requestJson<{ receipt: CommandReceipt }>(`/api/v1/games/${gameId}/commands`, "POST", envelope),
 };
 
 export function streamUrl(gameId: string): string {

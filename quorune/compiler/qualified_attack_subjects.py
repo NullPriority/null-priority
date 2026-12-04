@@ -43,6 +43,8 @@ def _attack_subject_query(text):
     match = re.fullmatch(r'(?P<article>an?|another) (?P<subject>.+)', text, re.I)
     if match is None: return None
     subject = match['subject']; other = match['article'].casefold() == 'another'
+    if subject.casefold() == "vehicle you control":
+        return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), subtypes_all=("vehicle",)), other
     token_power = _CONTROLLED_TOKEN_MIN_POWER.fullmatch(subject)
     if token_power is not None:
         subtype = canonical_creature_subtype(token_power['subtype'])
@@ -104,6 +106,22 @@ def qualified_attack_binding_spec(text):
     match = re.fullmatch(r'(?:When|Whenever) (?P<subject>.+?) attacks(?P<alone> alone)?, (?P<body>.+)', text, re.I)
     if match is None: return None
     subject = match['subject']
+    any_subtype = re.fullmatch(r"an? ([a-z][a-z'-]*)", subject, re.I)
+    if any_subtype is not None and not match['alone'] and re.fullmatch(
+        r"You may have its controller create .+ tapped and attacking\.", match["body"], re.I,
+    ):
+        from ..creature_subtypes import canonical_creature_subtype
+        subtype = canonical_creature_subtype(any_subtype[1])
+        if subtype is not None:
+            condition = _all_conditions(
+                {"field": ATTACK_FACT_PREFIX + "version", "op": "eq", "value": 1},
+                {"field": ATTACK_FACT_PREFIX + "subtypes", "op": "contains_any", "value": [subtype]},
+            )
+            return _spec(
+                "creature.attacks", QUALIFIED_ATTACK_VARIANT, match["body"],
+                "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
+                condition=condition, capabilities=(QUALIFIED_ATTACK_CAPABILITY,),
+            )
     attachment = _ENCHANTED_OR_EQUIPPED.fullmatch(subject)
     equal_stats = _EQUAL_POWER_AND_TOUGHNESS.fullmatch(subject)
     closed_subject = attachment or equal_stats

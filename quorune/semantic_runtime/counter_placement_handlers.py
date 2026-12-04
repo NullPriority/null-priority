@@ -252,7 +252,7 @@ class FixedCounterPlacementBatchHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
-        from ..rules.death_counter_shuffle import DEATH_COUNTER_SHUFFLE_FIELD
+        from ..rules.death_counter_shuffle import DEATH_COUNTER_PLACEMENT_FIELD, DEATH_COUNTER_SHUFFLE_FIELD
         from ..counter_placement_sets import (
             SOURCE_TARGET_COUNTER_BATCH_CARD_FIELD, source_target_counter_batch_projection,
             uses_source_target_counter_batch,
@@ -270,12 +270,16 @@ class FixedCounterPlacementBatchHandler:
                 effect = source_target_counter_batch_projection(effect, bound=True)
             except (TypeError, ValueError, KeyError) as exc:
                 raise SemanticNodeError(str(exc)) from exc
-        departure = DEATH_COUNTER_SHUFFLE_FIELD in effect
+        departure_fields = {DEATH_COUNTER_SHUFFLE_FIELD, DEATH_COUNTER_PLACEMENT_FIELD}.intersection(effect)
+        departure = bool(departure_fields)
         if departure:
-            marker = effect[DEATH_COUNTER_SHUFFLE_FIELD]
+            if len(departure_fields) != 1:
+                raise SemanticNodeError("Departure counter placement requires one result marker")
+            field, = departure_fields
+            marker = effect[field]
             if type(marker) is not int or marker != 1:
                 raise SemanticNodeError("Unsupported departure counter-placement version")
-            effect = {key: value for key, value in effect.items() if key != DEATH_COUNTER_SHUFFLE_FIELD}
+            effect = {key: value for key, value in effect.items() if key != field}
         fields = validate_direct_target_effect(
             effect,
             context,
@@ -318,7 +322,7 @@ class FixedCounterPlacementBatchHandler:
         if departure and not placements:
             if fields.replacement_selections:
                 raise SemanticNodeError("An empty departure snapshot has no counter placement to replace")
-            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=())
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(), result_shape="by_player")
         try:
             intent = PlaceCounterBatchIntent(
                 actor=context.actor,

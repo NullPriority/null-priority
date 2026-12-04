@@ -36,6 +36,37 @@ from ..scheduled_player import (
 from .scheduled_player_shapes import SCHEDULED_PLAYER_CAPABILITY, is_upkeep_participant_schedule
 
 
+def prowess_fragment_count(fragments):
+    from ..ability_fragments import (
+        SpellCastKeywordTriggerKind, SpellCastKeywordTriggerSpec, canonical_ability_fragments,
+    )
+
+    return sum(
+        isinstance(fragment, SpellCastKeywordTriggerSpec) and fragment.kind is SpellCastKeywordTriggerKind.PROWESS
+        for fragment in canonical_ability_fragments(fragments)
+    )
+
+
+def cast_source_requires_full_discovery(source, programs, characteristics):
+    """Retain special, unverified, or granted-Prowess observers on a cast."""
+    if characteristics is None or getattr(source, "object_kind", None) == "emblem":
+        return True
+    fragments = characteristics.get("ability_fragments", ())
+    if type(fragments) not in (list, tuple) or type(programs) not in (list, tuple):
+        return True
+
+    from ..semantics import SemanticProgram
+    from ..state_trigger_model import STATE_TRIGGER_EVENT
+
+    if any(not isinstance(program, SemanticProgram) or program.trust_level != "trusted"
+           or program.event == STATE_TRIGGER_EVENT for program, _ in programs):
+        return True
+    try:
+        return bool(prowess_fragment_count(fragments))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return True
+
+
 LEGACY_GREATEST_ARTIFACT_MANA_VALUE_FIELD = "source_controller_controls_highest_artifact_mana_value"
 
 CONTROLLER_FOOD_SACRIFICE_GROUP_CAPABILITY = "trigger.event.controller_food_sacrifice_group"
@@ -987,6 +1018,14 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
 
     if GRAVEYARD_COPY_CAPABILITY in program.capability_dependencies:
         return bool(graveyard_copy_members(context, controller=controller, excluded_id=source_object_id))
+    from ..library_search_model import REPEAT_PLAINS_SEARCH_CAPABILITY
+    from .library_search_rules import recheck_repeat_plains_search_entry
+
+    if REPEAT_PLAINS_SEARCH_CAPABILITY in program.capability_dependencies:
+        try:
+            return recheck_repeat_plains_search_entry(host, program, context, controller)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     from ..other_spell_history_model import OTHER_SPELL_CAST_MECHANIC
     from .attached_greatest_power_condition import attached_greatest_power_event_condition, recheck_attached_greatest_power
     from .combat_damage_entry_history import COMBAT_DAMAGE_ENTRY_COVERAGE, recheck_combat_damage_entry
@@ -1003,10 +1042,23 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     from .cast_hand_refill import CAPABILITY as CAST_HAND_REFILL, recheck_refill
     from .death_battlefield_return import COUNTERLESS_DEATH_RETURN_CAPABILITY, counterless_death_return_holds
 
-    from .opposing_end_step_advantage import COVERAGE as END_STEP_ADVANTAGE, recheck_opposing_end_step_advantage
+    from .opposing_end_step_advantage import OCCURRENCE_COVERAGE, recheck_opposing_end_step_advantage
+    from .upkeep_other_subtype import COVERAGE as UPKEEP_SUBTYPE_COVERAGE, recheck as recheck_upkeep_subtype
     from .opposing_owner_entry_life import OPPOSING_GRAVEYARD_LIFE_CAPABILITY, recheck_graveyard_quest_condition
     from .upkeep_game_win import SOURCE_COUNTER_UPKEEP_WIN_COVERAGE, recheck_source_counter_upkeep_win
+    from .linked_exile_return_shapes import COUNTER_END_STEP_BLINK_CAPABILITY, recheck_counter_end_step_blink
+
+    from .spell_cast_events import SOURCE_KICKED_CAST_CAPABILITY, recheck_source_kicked_cast
     try:
+        from .treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY, recheck_treasure_paid_cast
+
+        if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies:
+            return recheck_treasure_paid_cast(program, context, controller)
+        if COUNTER_END_STEP_BLINK_CAPABILITY in program.capability_dependencies:
+            return recheck_counter_end_step_blink(host.state.cards, context,
+                                                  controller=controller, source_object_id=source_object_id)
+        if SOURCE_KICKED_CAST_CAPABILITY in program.capability_dependencies:
+            return recheck_source_kicked_cast(context, source_object_id)
         if SOURCE_COUNTER_UPKEEP_WIN_COVERAGE in program.coverage:
             return recheck_source_counter_upkeep_win(host, program, context, controller, source_object_id)
         if OPPOSING_GRAVEYARD_LIFE_CAPABILITY in program.capability_dependencies:
@@ -1019,7 +1071,13 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             if context.get("event") != "card.drawn":
                 raise ValueError("An off-turn draw recheck lost its committed occurrence")
             return off_turn_draw_holds(host.state, context)
-        if END_STEP_ADVANTAGE in program.coverage:
+        from .loyalty_permission_programs import LOYALTY_ABSENCE_MECHANIC, recheck_loyalty_absence
+
+        if LOYALTY_ABSENCE_MECHANIC in program.coverage:
+            return recheck_loyalty_absence(host, program, context, controller)
+        if UPKEEP_SUBTYPE_COVERAGE in program.coverage:
+            return recheck_upkeep_subtype(host, program, context, controller)
+        if OCCURRENCE_COVERAGE.intersection(program.coverage):
             return recheck_opposing_end_step_advantage(host, program, context, controller)
         if DEPARTURE_COUNTER_TRANSFER_COVERAGE in program.coverage:
             return departure_counter_condition_holds(context, controller)
@@ -1091,6 +1149,19 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
         from .attack_batches import declared_attack_power_recheck
         try:
             return declared_attack_power_recheck(program, context, controller=controller, source_object_id=source_object_id)
+        except (ValueError, TypeError) as exc:
+            raise GameRuleError(str(exc)) from exc
+    from .attacked_player_life import (
+        GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE, grouped_opponent_attack_life_holds,
+        grouped_opponent_attack_life_program_dependencies,
+    )
+
+    if GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE in program.coverage:
+        try:
+            grouped_opponent_attack_life_program_dependencies(program)
+            if context.get("event") != program.event:
+                raise ValueError("Grouped attack life lost its original event")
+            return grouped_opponent_attack_life_holds(host, context, controller)
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
     from .attacker_mana_payment import DEFENDED_ATTACK_COVERAGE, defended_attack_recheck

@@ -54,9 +54,13 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         self.assertEqual({}, payload['capabilities'])
 
     def test_checkpoint_retains_canonical_payload_hash_and_deep_isolation(self):
+        from quorune.model import CardInstance
         from quorune.record import authoritative_state_hash, checkpoint_state
 
         state = self.state()
+        plain_card = CardInstance('plain-card', 'P-plain', 'plain-oracle', 'Plain card', 'A', 'A', 'hand')
+        plain_card.counters['+1/+1'] = 1
+        state.cards[plain_card.object_id] = plain_card
         state.events = [SimpleNamespace(to_dict=lambda: {'log': {'values': [1]}})]
         state.capabilities = {'raw-credential': SimpleNamespace(to_dict=lambda: {'token': 'raw-credential'})}
         expected = copy.deepcopy(state.to_dict())
@@ -65,17 +69,168 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         actual = checkpoint_state(state)
         self.assertEqual(expected, actual)
         self.assertEqual(authoritative_state_hash(expected), authoritative_state_hash(state))
+        state.seal_journals()
+        self.assertEqual(authoritative_state_hash(expected), authoritative_state_hash(state))
         full = state.to_dict()
         self.assertEqual([{'log': {'values': [1]}}], full['events'])
         self.assertEqual({'raw-credential': {'token': 'raw-credential'}}, full['capabilities'])
         actual['cards']['checkpoint-card']['annotations']['nested']['values'].append(5)
+        actual['cards']['plain-card']['counters']['+1/+1'] = 2
         actual['annotations']['nested']['values'].append(6)
         actual['action_opportunities']['nested'].append(7)
         self.assertEqual([1, 2], state.cards['checkpoint-card'].annotations['nested']['values'])
+        self.assertEqual({'+1/+1': 1}, plain_card.counters)
         self.assertEqual([3], state.annotations['nested']['values'])
         self.assertEqual([4], state.action_opportunities['nested'])
         self.assertEqual(1, len(state.events))
         self.assertIn('raw-credential', state.capabilities)
+
+    def test_transaction_card_copies_preserve_cycles_aliases_and_custom_copiers(self):
+        from quorune.model import CardInstance
+
+        class ExtendedCard(CardInstance):
+            def __deepcopy__(self, memo):
+                result = object.__new__(type(self))
+                memo[id(self)] = result
+                result.object_id = "custom-copy"
+                return result
+
+        state = self.state()
+        first = CardInstance("one", "A01", "fixture-one", "First", "A", "A", "hand")
+        second = CardInstance("two", "A02", "fixture-two", "Second", "A", "A", "hand")
+        unusual = object.__new__(ExtendedCard)
+        unusual.object_id = "three"
+        state.cards.update(one=first, two=second, three=unusual)
+        shared = {"values": [], "root": state, "peer": second, "all_cards": state.cards}
+        shared["cycle"] = shared
+        first.annotations["shared"] = second.annotations["shared"] = state.annotations["shared"] = shared
+        del first.marked_damage
+
+        def verify(snapshot):
+            a, b = snapshot.cards["one"], snapshot.cards["two"]
+            copied = a.annotations["shared"]
+            self.assertIs(copied, snapshot.annotations["shared"])
+            self.assertIs(copied, b.annotations["shared"])
+            self.assertIs(copied["cycle"], copied)
+            self.assertIs(copied["root"], snapshot)
+            self.assertIs(copied["peer"], b)
+            self.assertIs(copied["all_cards"], snapshot.cards)
+            self.assertEqual("custom-copy", snapshot.cards["three"].object_id)
+            self.assertFalse(hasattr(a, "marked_damage"))
+            copied["values"].append(1)
+            self.assertEqual([], shared["values"])
+
+        verify(state.transaction_snapshot())
+        with state.rollback_snapshot() as rollback:
+            verify(rollback)
+
+    def test_transaction_snapshot_copies_mutable_history_and_shares_immutable_facts(self):
+        from quorune.model import TurnHistoryEvent
+
+        state = self.state()
+        immutable = TurnHistoryEvent("player_damaged", target="A", amount=1)
+        imported = TurnHistoryEvent("player_damaged", target="A", amount=1, types=["creature"])
+        state.turn_history.events.extend((immutable, imported))
+        snapshot = state.transaction_snapshot()
+
+        self.assertIsNot(state.turn_history.events, snapshot.turn_history.events)
+        self.assertIs(immutable, snapshot.turn_history.events[0])
+        self.assertIsNot(imported, snapshot.turn_history.events[1])
+        snapshot.turn_history.events[1].types.append("artifact")
+        snapshot.turn_history.events.pop(0)
+        self.assertEqual([immutable, imported], state.turn_history.events)
+        self.assertEqual(["creature"], imported.types)
+
+    def test_finalized_opportunity_shares_rollback_data_and_preserves_canonical_hash(self):
+        from quorune.record import authoritative_state_hash, checkpoint_state
+        from quorune.record_checkpoint import _encode_record_checkpoint
+        from quorune.sealed_journal import seal_journal_row
+
+        state = self.state()
+        row = {"sequence": 1, "diagnostic": {"ids": ["spell", "Épée"]}}
+        state.action_opportunities = [row]
+        expected_hash = authoritative_state_hash(state)
+        expected_wire = b"".join(_encode_record_checkpoint(state)[1])
+        sealed = seal_journal_row(row)
+        state.action_opportunities = [sealed]
+        snapshot = state.transaction_snapshot()
+        self.assertIs(sealed, snapshot.action_opportunities[0])
+        self.assertIsNot(state.action_opportunities, snapshot.action_opportunities)
+        with self.assertRaisesRegex(TypeError, "immutable"):
+            sealed["diagnostic"]["ids"].append("another")
+        detached = checkpoint_state(state)
+        detached["action_opportunities"][0]["diagnostic"]["ids"].append("another")
+        self.assertEqual(["spell", "Épée"], sealed["diagnostic"]["ids"])
+        self.assertEqual(expected_hash, authoritative_state_hash(state))
+        self.assertEqual(expected_wire, b"".join(_encode_record_checkpoint(state)[1]))
+
+    def test_opportunity_hash_prefix_survives_snapshot_and_branches(self):
+        from quorune.record import authoritative_state_hash, checkpoint_state
+        from quorune.sealed_journal import OpportunityJournal
+
+        state = self.state()
+        state.action_opportunities = OpportunityJournal()
+        for row in ({"sequence": 1}, {"sequence": 2, "nested": ["Épée"]}):
+            state.action_opportunities.append(row)
+            self.assertEqual(authoritative_state_hash(checkpoint_state(state)), authoritative_state_hash(state))
+        snapshot = state.transaction_snapshot()
+        state.action_opportunities.append({"sequence": 3, "branch": "original"})
+        snapshot.action_opportunities.append({"sequence": 3, "branch": "restored"})
+        for branch in (state, snapshot):
+            self.assertEqual(authoritative_state_hash(checkpoint_state(branch)), authoritative_state_hash(branch))
+        self.assertNotEqual(authoritative_state_hash(state), authoritative_state_hash(snapshot))
+
+    def test_compact_checkpoint_rehydrates_the_exact_opportunity_history(self):
+        from quorune.model import GameState
+        from quorune.record import authoritative_state_hash, load_record_state
+        from quorune.record_checkpoint import _atomic_jsonl, _encode_record_checkpoint
+        from quorune.sealed_journal import OpportunityJournal
+
+        state = GameState.from_dict(self.state().to_dict())
+        state.action_opportunities = OpportunityJournal(
+            {"sequence": index, "diagnostic": ["Épée"]} for index in range(128)
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            digest, parts = _encode_record_checkpoint(state, externalize_opportunities=True)
+            wire = b"".join(parts)
+            document = json.loads(wire)
+            schema = Path(__file__).resolve().parents[1] / "schemas" / "game-record-v3-checkpoint.schema.json"
+            jsonschema.validate(document, json.loads(schema.read_bytes()))
+            self.assertEqual(128, document["opportunity_journal_rows"])
+            self.assertNotIn("action_opportunities", document["state"])
+            self.assertEqual(authoritative_state_hash(state), digest)
+            (directory / "checkpoint.json").write_bytes(wire)
+            journal = directory / "opportunities.jsonl"
+            _atomic_jsonl(journal, state.action_opportunities)
+            restored = load_record_state(directory)
+            self.assertEqual(state.action_opportunities, restored.action_opportunities)
+            self.assertEqual(digest, authoritative_state_hash(restored))
+            changed = copy.deepcopy(state.action_opportunities)
+            changed[-1]["diagnostic"].append("changed")
+            _atomic_jsonl(journal, changed)
+            with self.assertRaisesRegex(ValueError, "hash does not match"):
+                load_record_state(directory)
+            _atomic_jsonl(journal, changed[:-1])
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                load_record_state(directory)
+
+    def test_transaction_snapshot_detaches_public_event_and_preserves_aliases(self):
+        from quorune.model import Event
+
+        state = self.state()
+        event = Event(1, 1, 1, "A", "beginning", "draw", "A", "draw", "Drew a card")
+        event.details["seats"] = event.visibility
+        event.visibility.append("A")
+        state.events = [event, event]
+
+        snapshot = state.transaction_snapshot()
+        first, second = snapshot.events
+        self.assertEqual(event, first)
+        self.assertIs(first, second)
+        self.assertIs(first.details["seats"], first.visibility)
+        first.visibility.append("B")
+        self.assertEqual(["A"], event.visibility)
 
     def test_checkpoint_envelope_hashes_the_single_isolated_export(self):
         from unittest.mock import patch
@@ -131,13 +286,66 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                 self.assertNotIn(b"raw-credential", encoded)
 
 
+    def test_checked_record_rule_cache_requires_exact_bytes_and_authority(self):
+        from quorune.record import ENGINE_VERSION, RECORD_SCHEMA_VERSION
+        from quorune.record_trust import (
+            RecordRulesMismatch, VerifiedRecordRulesCache, semantics_fingerprint, verified_replay_inputs,
+        )
+        from quorune.semantics import SemanticRegistry
+
+        cache = VerifiedRecordRulesCache()
+        authority = {"schema_version": 2, "fingerprint": "original"}
+        manifest = {"schema_version": RECORD_SCHEMA_VERSION, "engine_version": ENGINE_VERSION,
+                    "runtime_trust": authority,
+                    "semantics_fingerprint": semantics_fingerprint(SemanticRegistry(include_builtin_packs=False))}
+        document = {"include_builtin_packs": False, "runtime_handler_compatibility_enabled": False, "programs": {}}
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            manifest_path = directory / "manifest.json"
+            semantic_path = directory / "semantics.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            semantic_path.write_text(json.dumps(document), encoding="utf-8")
+
+            def load():
+                return verified_replay_inputs(
+                    directory, semantics_path=None, record_schema=RECORD_SCHEMA_VERSION,
+                    engine_version=ENGINE_VERSION, fingerprint_semantics=semantics_fingerprint, rules_cache=cache,
+                )[1]
+
+            with (
+                patch("quorune.record_trust.runtime_trust_provenance", return_value=authority) as runtime,
+                patch.object(SemanticRegistry, "from_record_snapshot", wraps=SemanticRegistry.from_record_snapshot) as decode,
+            ):
+                first = load()
+                first._programs["unverified mutation"] = object()
+                self.assertEqual([], load().keys())
+                self.assertEqual(1, decode.call_count)
+
+                document["different_bytes"] = True
+                semantic_path.write_text(json.dumps(document), encoding="utf-8")
+                self.assertEqual([], load().keys())
+                self.assertEqual(2, decode.call_count)
+
+                manifest["card_programs"] = {"fingerprints": {"unexpected": "invalid"}}
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "CardProgram fingerprint mismatch"):
+                    load()
+
+                runtime.return_value = {**authority, "fingerprint": "changed"}
+                with self.assertRaises(RecordRulesMismatch):
+                    load()
+
+
     def test_replay_hashes_adjacent_boundaries_once_and_checks_each_recorded_value(self):
         from quorune import record
+        from quorune.model import EventJournal
+        from quorune.sealed_journal import OpportunityJournal
         from quorune.semantics import SemanticRegistry
 
         states = [self.state() for _ in range(3)]
         for step, state in enumerate(states):
             state.annotations["replay_step"] = step
+            state.action_opportunities = [{"sequence": index} for index in range(1, step + 2)]
         hashes = [record.authoritative_state_hash(state) for state in states]
         commands = [
             {"sequence": step + 1, "principal": "A", "action": "advance",
@@ -149,11 +357,14 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
             permissions=SimpleNamespace(capability_for=lambda principal: SimpleNamespace(token="test")),
         )
 
-        def replay(rows, *, verify=True):
+        def replay(rows, *, verify=True, observer=None):
             engine.state = states[0]
             following = iter(states[1:])
 
             def apply(host, command, principal, token):
+                if host.state is states[0]:
+                    self.assertIsInstance(host.state.events, EventJournal)
+                    self.assertIsInstance(host.state.action_opportunities, OpportunityJournal)
                 host.state = next(following)
                 return SimpleNamespace(ok=True), None
 
@@ -165,10 +376,17 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                 result = record._apply_replay_commands(
                     engine, rows, SemanticRegistry(), verify=verify,
                     capability_profile="commander_review", require_runtime_provenance=True,
+                    after_verified_command=observer,
                 )
             return result, digest.call_count
 
-        self.assertEqual(((2, hashes[-1]), 3), replay(commands))
+        seen = []
+        self.assertEqual(((2, hashes[-1]), 3), replay(
+            commands, observer=lambda step: seen.append((step, engine.state.annotations["replay_step"])),
+        ))
+        self.assertEqual([(1, 1), (2, 2)], seen)
+        with self.assertRaisesRegex(ValueError, "observers require rules verification"):
+            replay(commands, verify=False, observer=lambda _: None)
         self.assertEqual(((2, hashes[-1]), 1), replay(commands, verify=False))
         self.assertEqual(((0, hashes[0]), 1), replay([]))
         for index, field, error in (
@@ -669,6 +887,8 @@ class GameRecordV3Tests(unittest.TestCase):
         self.assertIsNone(event_for_trace(pass_event, "minimal"))
 
     def test_rejected_attempt_is_a_decision_but_not_a_replay_command(self):
+        from quorune.sealed_journal import SealedJournal
+
         session = make_session(
             self.db,
             self.mishra,
@@ -678,6 +898,7 @@ class GameRecordV3Tests(unittest.TestCase):
             auto_pass_empty=False,
         )
         principal = session.pending_principals()[0]
+        session.decisions = SealedJournal(session.decisions)
         session.packet(principal, full=True)
         result = session.act(
             principal,
@@ -691,6 +912,8 @@ class GameRecordV3Tests(unittest.TestCase):
         self.assertEqual(len(session.decisions), 1)
         self.assertFalse(session.decisions[0]["accepted"])
         self.assertEqual(session.pending_principals()[0], principal)
+        self.assertTrue(session.act(principal, {"action_id": "keep"}).ok)
+        self.assertEqual(1, session.decisions[-1]["retry_count"])
 
     def test_inspect_and_migrate_synthetic_v2_fixture(self):
         with tempfile.TemporaryDirectory() as temporary:

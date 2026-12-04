@@ -8,5 +8,6 @@ import "./table-attachments.css";
 import "./table-art-layout.css";
 import "./table-card-details.css";
 import "./choice-surface.css";
+import "./table-hand-occupancy.css";
 
 createRoot(document.getElementById("root")!).render(<App />);

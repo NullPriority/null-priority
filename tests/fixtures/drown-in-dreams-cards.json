@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "d3cec4b5-bc93-44a2-a29d-3478f0a5dac6",
+      "name": "Drown in Dreams",
+      "mana_cost": "{X}{2}{U}",
+      "cmc": 3.0,
+      "type_line": "Instant",
+      "oracle_text": "Choose one. If you control a commander as you cast this spell, you may choose both instead.\n• Target player draws X cards.\n• Target player mills twice X cards.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Mill"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2021-09-24",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "d3cec4b5-bc93-44a2-a29d-3478f0a5dac6",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "You may target the same player with both modes or target different players. The effects happen in the order they're listed on the card."
+    },
+    {
+      "oracle_id": "d3cec4b5-bc93-44a2-a29d-3478f0a5dac6",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "Controlling a commander means that you control a permanent on the battlefield that is someone's commander. It can be yours or another player's. Controlling a commander spell on the stack will not allow you to choose both modes."
+    }
+  ]
+}

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .carddb import CardDatabase
+from .characteristic_read_frames import characteristic_read_frame
 from .record import (
     ENGINE_VERSION,
     RECORD_SCHEMA_VERSION,
@@ -17,6 +18,7 @@ from .record import (
     semantics_fingerprint,
     verified_replay_inputs,
 )
+from .record_trust import VerifiedRecordRulesCache
 from .rules.evidence import _capability_validation_snapshot
 from .session import _state_projector
 
@@ -60,6 +62,7 @@ def project_replay_clip(
     private_seat: str | None,
     first_command: int,
     last_command: int,
+    rules_cache: VerifiedRecordRulesCache | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Project each verified command boundary before advancing the replay."""
 
@@ -70,6 +73,7 @@ def project_replay_clip(
     manifest, semantics = verified_replay_inputs(
         directory, semantics_path=None, record_schema=RECORD_SCHEMA_VERSION,
         engine_version=ENGINE_VERSION, fingerprint_semantics=semantics_fingerprint,
+        rules_cache=rules_cache,
     )
     if manifest.get("status") != "complete" or manifest.get("replay", {}).get("mode") != "command_replay":
         raise ValueError("Replay clips require a completed command record")
@@ -87,20 +91,25 @@ def project_replay_clip(
         "capability_profile": str(manifest.get("format", {}).get("review_profile") or "commander_review"),
         "require_runtime_provenance": manifest.get("runtime_trust") is not None,
     }
-    _apply_replay_commands(engine, commands[:first_command], semantics, **proof)
     private_frames, share_frames = [], []
-    for command in range(first_command, last_command + 1):
-        if command > first_command:
-            _apply_replay_commands(engine, (commands[command - 1],), semantics, **proof)
+
+    def observe(command: int) -> None:
+        if command < first_command:
+            return
         projector = _state_projector(card_db, engine)
-        shared = _clip_frame(projector._snapshot("spectator"), command=command, private_seat=None)
-        share_frames.append(shared)
-        if private_seat is None:
-            private_frames.append(shared)
-        else:
-            authorized = _clip_frame(projector._snapshot("pilot:" + private_seat),
-                                     command=command, private_seat=private_seat)
-            private_frames.append({**shared, "players": {
-                **shared["players"], private_seat: authorized["players"][private_seat],
-            }})
+        with characteristic_read_frame(engine):
+            shared = _clip_frame(projector._snapshot("spectator"), command=command, private_seat=None)
+            share_frames.append(shared)
+            if private_seat is None:
+                private_frames.append(shared)
+            else:
+                authorized = _clip_frame(projector._snapshot("pilot:" + private_seat),
+                                         command=command, private_seat=private_seat)
+                private_frames.append({**shared, "players": {
+                    **shared["players"], private_seat: authorized["players"][private_seat],
+                }})
+
+    if first_command == 0:
+        observe(0)
+    _apply_replay_commands(engine, commands[:last_command], semantics, after_verified_command=observe, **proof)
     return {"requester_frames": private_frames, "share_frames": share_frames}

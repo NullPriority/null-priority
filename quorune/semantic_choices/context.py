@@ -153,6 +153,8 @@ class SemanticChoiceQuery(
     def library_refs(self, seat: str, *, top_first: bool) -> tuple[str, ...]: ...
     @property
     def manifest_dread_entry_prohibited(self) -> bool: ...
+    @property
+    def prohibited_library_entry_refs(self) -> frozenset[str]: ...
     def library_search_allowed(self,seat:str)->bool: ...
     def library_search_refs(self, seat: str) -> tuple[str, ...]: ...
 
@@ -265,6 +267,7 @@ class SnapshotSemanticChoiceQuery:
     land_entry_life_budget: int = 0
     library_search_refs_by_seat: FrozenMap = field(default_factory=FrozenMap)
     manifest_dread_entry_prohibited: bool = False
+    prohibited_library_entry_refs: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if type(self.manifest_dread_entry_prohibited) is not bool:

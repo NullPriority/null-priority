@@ -83,6 +83,12 @@ completed characteristic views on return, so later commands recompute after
 reattachment, removal, control, visibility or characteristic changes. Compare the
 same real-action witness from identical initial identities and retain its full
 authoritative hashes, projection, rejected-command rollback and replay assertions.
+Shard partition validation reads one current test inventory for fixture-ID
+and imported-TestCase checks. Its bounded syntax cache retains a complete scan
+across repeated checks in the same process. Each invocation rereads the bytes
+and rechecks both rules, so added, edited, removed and unreadable files still
+take effect.
+
 Local witness timings establish a local opportunity; complete protected runs
 establish the pipeline result.
 
@@ -271,10 +277,10 @@ normal ownership rules and, after the protected squash merge, carry only the
 preserved post-cut work onto verified main. Count distinct gained Oracle IDs
 once across the combined batch; there is no per-developer delivery quota.
 
-Publish according to readiness and risk. Card-support pull requests add at
-least 500 net distinct capability-closed cards and retain every certification
-requirement. Correct family defects before publishing that family; consolidate
-independent defects when warranted without holding unrelated card production.
+Publish according to readiness and risk. Use 500 net distinct
+capability-closed cards as a planning target for combined card-support work.
+CI certifies the exact head for deliveries of any size. Correct family defects
+before publishing that family and consolidate independent defects when useful.
 
 Aim for approximately 80% of active effort on reusable card/effect implementation
 and focused behavioral evidence, and 20% on independent defects, publication,
@@ -743,16 +749,19 @@ Implementation-eligible work always outranks a measurement in the same
 correctness class. Bundle selection reports shared owner, source-context,
 grammar, card, ability, residual, blocker-closure, and cycle-hour fields before
 ranking within the machine-readable correctness-first class order.
-The policy separately declares a 500-card pull-request delivery floor to
-amortize corpus generation and complete certification across a larger delivery.
-Family probe thresholds remain diagnostic selection boundaries, while multiple
-mechanics can accumulate on one delivery branch. `PR / Plan` uses immutable
-base/head Commander receipts to require at least 500 net capability-closed
-cards for a declared support harvest or a positive support delta without
-verified admission recovery. Overlapping
-families count once through the final corpus; support losses reduce the net
-gain. Ability counts, residual reductions and forecasts cannot substitute for
-this check.
+The rules scheduler uses a 500-card planning target to amortize corpus
+generation across combined support work. Family probe thresholds guide which
+mechanics to combine. `PR / Plan` publishes the measured net capability-closed
+gain from immutable base and head Commander receipts, then proceeds to the
+required checks regardless of the number of cards gained. Overlapping families
+count once in the final corpus and support losses reduce the net gain. Ability
+counts, residual reductions and forecasts are reported separately.
+
+A catalog refresh declares the exact old and new Oracle and rulings hashes in
+the scheduler's semantic transition. The generated history records both
+receipts and leaves support deltas unscored across different catalog populations.
+PR evidence also leaves cross-catalog deltas unscored. Later harvests compare
+against the new pinned baseline.
 
 A defect batch can declare `admission_recovery_oracle_ids` on its non-harvest
 transition. The scheduler and `PR / Plan` verify the exact IDs against the
@@ -883,6 +892,12 @@ browser, main-smoke, nightly, quick-gate, and local-gate build invokes:
 ```text
 python scripts/build_test_database.py build-ci --output <job-specific-path>
 ```
+
+A public card fixture can reference an exact card record in
+`tests/fixtures/shared-card-records.json` with a single `fixture_card` field.
+The database builder and dependency report expand references in their
+original positions before comparing records. Use `read_card_fixture` when
+a test needs the expanded document.
 
 `python scripts/build_test_database.py validate-ci` fails when the manifest is
 malformed, contains duplicate, missing, escaping, or noncanonical paths, or a

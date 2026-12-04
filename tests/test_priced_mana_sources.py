@@ -137,6 +137,40 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
             self.private_replay(game, private)
 
+    def test_natural_order_leaves_green_for_safekeeping_and_replays(self):
+        session = self.session(820016)
+        pathway = self.add(session.engine, "Darkbore Pathway", ref="auto-1")
+        pathway.active_face = "Slitherbore Pathway"
+        self.add(session.engine, "Bojuka Bog", ref="auto-2")
+        filter_land = self.add(session.engine, "Twilight Mire", ref="auto-3")
+        peatland = self.add(session.engine, "Nurturing Peatland", ref="auto-4")
+        self.add(session.engine, "Takenuma, Abandoned Mire", ref="auto-5")
+        creature = self.add(session.engine, "Elvish Warrior")
+        order = self.add(session.engine, "Natural Order", zone="hand")
+        response = self.add(session.engine, "Tamiyo's Safekeeping", zone="hand")
+        self.prepare(session)
+        self.checkpoint(session)
+        action = {"action_id": "cast:" + order.ref, "pay": "auto", "cost_cards": [creature.ref]}
+
+        historical = self.replay(session, load=True)
+        historical.state.mana_auto_payment_preference_version = 1
+        self.checkpoint(historical)
+        result = historical.act("pilot:A", action)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(historical.state.cards[pathway.object_id].tapped)
+        self.replay(historical)
+
+        result = session.act("pilot:A", action)
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(session.state.cards[pathway.object_id].tapped)
+        self.assertTrue(session.state.cards[filter_land.object_id].tapped)
+        self.assertTrue(session.state.cards[peatland.object_id].tapped)
+        result = session.act("pilot:A", {
+            "action_id": "cast:" + response.ref, "pay": "auto", "targets": [pathway.ref],
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.replay(session)
+
     def test_unseeded_filters_cannot_fund_each_other_or_their_own_tap(self):
         session = self.session(820012)
         first = self.add(session.engine, "Fetid Heath", ref="unseeded-first")
@@ -404,6 +438,44 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
 
 
 class OrderedHybridManaPlannerTests(unittest.TestCase):
+    def test_single_unit_sources_keep_native_minimum_and_tie_breaks(self):
+        from itertools import product
+
+        from quorune.mana import ManaMode, ManaPlanError, ManaSource, auto_plan_payment
+
+        def plan(requirements, sources, reserve, pool):
+            try:
+                return auto_plan_payment(requirements, sources, reserve=reserve, starting_pool=pool)
+            except ManaPlanError as error:
+                return str(error)
+
+        for colors in product("WU", repeat=4):
+            sources = [ManaSource(str(i), f"S{i}", f"Source {i}", (ManaMode({color: 1}),))
+                       for i, color in enumerate(colors)]
+            for white, blue, generic, have_white, keep_blue in product(range(3), range(3), range(4), range(2), range(2)):
+                cost = {"W": white, "U": blue, "GENERIC": generic}
+                reserve, pool = {"U": keep_blue}, {"W": have_white}
+                actual = plan(cost, sources, reserve, pool)
+                with patch("quorune.mana._unit_mana_colors", return_value=None):
+                    native = plan(cost, sources, reserve, pool)
+                self.assertEqual(native, actual, (colors, cost, reserve, pool))
+
+    def test_equivalent_search_states_preserve_first_tie_and_allow_lower_life_plan(self):
+        from quorune.mana import ManaMode, ManaSource, auto_plan_payment
+
+        sources = (
+            ManaSource("pain", "A", "Pain", (ManaMode({"U": 2}, side_effects=({"op": "damage_self", "amount": 1},)),)),
+            ManaSource("free", "B", "Free", (ManaMode({"U": 2}),)),
+            ManaSource("white", "C", "White", (ManaMode({"W": 1}),)),
+        )
+        cost = {"W": 1, "U": 2}
+        earlier = auto_plan_payment(cost, sources)
+        cheaper = auto_plan_payment(cost, sources, prefer_lower_life_cost=True)
+
+        self.assertEqual(["pain", "white"], [step["source"] for step in earlier.activations])
+        self.assertEqual(["free", "white"], [step["source"] for step in cheaper.activations])
+        self.assertEqual(earlier.payment, cheaper.payment)
+
     def test_filter_input_uses_its_own_spending_context_and_consumes_snow_provenance(self):
         from quorune.activation_mana_cost import ActivationManaCostOption
         from quorune.mana import ManaMode, ManaModePrice, ManaPlanError, ManaSource, auto_plan_payment

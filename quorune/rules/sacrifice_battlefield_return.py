@@ -12,6 +12,12 @@ EVENT = "permanent.sacrificed"
 CAPABILITY = "zone.return.committed_opponent_sacrifice"
 MECHANIC = "committed-opponent-nontoken-sacrifice-return"
 ARRIVALS = "sacrificed_public_arrivals"
+GRAVEYARD_ARRIVALS = "opponent_committed_graveyard_arrivals"
+GRAVEYARD_VERSION = 2
+GRAVEYARD_CAPABILITY = "zone.return.optional_opponent_sacrifice_or_discard"
+GRAVEYARD_VARIANT = "opponent_sacrifice_or_permanent_discard"
+GRAVEYARD_MECHANIC = "optional-opponent-committed-graveyard-return"
+DISCARD_PERMANENT = "known_discarded_permanent"
 VERSION = "sacrifice_return_version"
 PUBLIC_DESTINATIONS = frozenset({"graveyard", "exile", "command"})
 DEPENDENCIES = (
@@ -58,8 +64,32 @@ def condition():
     ]}
 
 
-def instruction():
-    return {"op": "reanimate", VERSION: 1, ARRIVALS: "$context." + ARRIVALS, "source": "$stack"}
+def instruction(version=1):
+    field = GRAVEYARD_ARRIVALS if version == GRAVEYARD_VERSION else ARRIVALS
+    return {"op": "reanimate", VERSION: version, field: "$context." + field, "source": "$stack"}
+
+
+def graveyard_option():
+    return {"op": "offer_optional_effect", "player": "$controller", "effects": [instruction(GRAVEYARD_VERSION)]}
+
+
+def graveyard_conditions():
+    from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+
+    return fixed_event_subscription_condition((
+        FixedEventSubscription(EVENT, condition()),
+        FixedEventSubscription("card.discarded", {"all": [
+            {"field": "previous_controller", "op": "ne", "value": "$source.controller"},
+            {"field": DISCARD_PERMANENT, "op": "eq", "value": True},
+        ]}),
+    ))
+
+
+def uses_graveyard_option(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == "offer_optional_effect"
+            and isinstance(effect.get("effects"), (list, tuple))
+            and len(effect["effects"]) == 1 and isinstance(effect["effects"][0], Mapping)
+            and effect["effects"][0].get(VERSION) == GRAVEYARD_VERSION)
 
 
 def uses_sacrifice_return(effect):
@@ -70,15 +100,52 @@ def capture_sacrifice_arrivals(host, context, occurrence, parts):
     from ..event_card_return import committed_departure_arrivals
     from .event_subscriptions import event_has_capability_subscriber
 
-    if occurrence.token or not event_has_capability_subscriber(host, EVENT, CAPABILITY):
+    unrestricted = event_has_capability_subscriber(host, EVENT, CAPABILITY)
+    graveyard_only = event_has_capability_subscriber(host, EVENT, GRAVEYARD_CAPABILITY)
+    if occurrence.token or not (unrestricted or graveyard_only):
         return context
-    arrivals = committed_departure_arrivals(occurrence, parts, label="Sacrifice return")
-    return {**context, ARRIVALS: [
+    arrivals = [
         SacrificedCardArrival(
             part.object_id, part.card_ref, part.current_logical_object_id, part.destination,
         ).to_dict()
-        for part in arrivals if part.card_object and not part.token and part.destination in PUBLIC_DESTINATIONS
-    ]}
+        for part in committed_departure_arrivals(occurrence, parts, label="Sacrifice return")
+        if part.card_object and not part.token and part.destination in PUBLIC_DESTINATIONS
+    ]
+    return {**context, **({ARRIVALS: arrivals} if unrestricted else {}),
+            **({GRAVEYARD_ARRIVALS: [row for row in arrivals if row["zone"] == "graveyard"]}
+               if graveyard_only else {})}
+
+
+def capture_discard_graveyard_arrival(host, card, context, occurrence):
+    from ..external_entry_state_model import PERMANENT_CARD_TYPES
+    from ..zone_transition_model import PUBLIC_ZONES
+    from .event_subscriptions import event_has_capability_subscriber
+
+    # The closed two-event program is indexed under its primary sacrifice event.
+    if not event_has_capability_subscriber(host, EVENT, GRAVEYARD_CAPABILITY):
+        return context
+    known_permanent = (
+        occurrence.card_object and not occurrence.token
+        and (occurrence.discard_was_revealed or (occurrence.destination in PUBLIC_ZONES and not card.face_down))
+        and bool(set(context.get("types", ())) & PERMANENT_CARD_TYPES)
+    )
+    arrivals = []
+    if known_permanent and occurrence.destination == "graveyard":
+        arrivals.append(SacrificedCardArrival(
+            occurrence.object_id, occurrence.card_ref, occurrence.current_logical_object_id, "graveyard",
+        ).to_dict())
+    return {**context, DISCARD_PERMANENT: known_permanent, GRAVEYARD_ARRIVALS: arrivals}
+
+
+def graveyard_effect_available(effect, query):
+    from ..external_entry_state_model import PERMANENT_CARD_TYPES
+
+    for row in validate_resolved(effect):
+        current = query.object(row.reference, zones=("graveyard",))
+        if (current is not None and current.logical_object_id == row.logical_object_id
+                and current.owner in query.active_seats and bool(set(current.types) & PERMANENT_CARD_TYPES)):
+            return True
+    return False
 
 
 def decode_sacrifice_arrivals(value):
@@ -91,14 +158,18 @@ def decode_sacrifice_arrivals(value):
 
 
 def validate_resolved(effect):
-    expected = set(instruction())
+    version = effect.get(VERSION) if isinstance(effect, Mapping) else None
+    expected = set(instruction(version))
     if (not isinstance(effect, Mapping) or not expected <= set(effect) <=
             expected | {"_replacement_selections", "_runtime_source", "_aura_target_refs"}
-            or effect["op"] != "reanimate" or type(effect[VERSION]) is not int or effect[VERSION] != 1
+            or effect["op"] != "reanimate" or type(version) is not int or version not in (1, GRAVEYARD_VERSION)
             or type(effect["source"]) is not str or not effect["source"] or effect["source"].startswith("$")
             or not isinstance(effect.get("_replacement_selections", ()), (list, tuple))):
         raise ValueError("Sacrifice return requires its closed resolving instruction")
-    arrivals = decode_sacrifice_arrivals(effect[ARRIVALS])
+    field = GRAVEYARD_ARRIVALS if version == GRAVEYARD_VERSION else ARRIVALS
+    arrivals = decode_sacrifice_arrivals(effect[field])
+    if version == GRAVEYARD_VERSION and any(row.zone != "graveyard" for row in arrivals):
+        raise ValueError("The optional return requires committed graveyard arrivals")
     selections = effect.get("_aura_target_refs", {})
     if (not isinstance(selections, Mapping) or not set(selections) <= {row.object_id for row in arrivals}
             or any(type(ref) is not str or not ref for ref in selections.values())):
@@ -113,9 +184,34 @@ def node_capabilities(effects, target_schema):
     return ()
 
 
+def graveyard_node_capabilities(effects, target_schema):
+    if (target_schema is None and len(effects) == 1 and effects[0] == graveyard_option()
+            and uses_graveyard_option(effects[0])
+            and type(effects[0]["effects"][0][VERSION]) is int):
+        return (GRAVEYARD_CAPABILITY, "trigger.subscription.fixed_multi_event", "effect.choice.optional_fixed",
+                *tuple(value for value in DEPENDENCIES if value != CAPABILITY))
+    return ()
+
+
+def _graveyard_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    required = graveyard_node_capabilities(program.effects, program.target_schema)
+    if (not required or (program.event, program.active_zone) != (EVENT, "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(graveyard_conditions())
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or not {"fixed_multi_event_subscription", CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)
+            or "one_or_more_event_batch" in program.coverage):
+        raise ValueError("Optional graveyard return must retain its two exact committed opponent events")
+    return required
+
+
 def program_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
+    if (GRAVEYARD_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or any(effect.get(VERSION) == GRAVEYARD_VERSION for effect in nested_effects((program.effects, program.handlers)))):
+        return _graveyard_program_dependencies(program)
     if (CAPABILITY not in program.capability_dependencies
             and not any(uses_sacrifice_return(effect) for effect in nested_effects((program.effects, program.handlers)))):
         return ()
@@ -145,10 +241,15 @@ def apply_sacrifice_return(host, effect, *, actor, reason):
         arrivals = validate_resolved(effect)
         source = ResolutionEffectSource.from_effect(effect)
         item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
-        if (item is None or item.controller != actor or item.context.get("event") != EVENT
+        graveyard = effect[VERSION] == GRAVEYARD_VERSION
+        field = GRAVEYARD_ARRIVALS if graveyard else ARRIVALS
+        event = item.context.get("event") if item is not None else None
+        qualifies = (event == EVENT and item.context.get("token") is False) or (
+            graveyard and event == "card.discarded" and item.context.get(DISCARD_PERMANENT) is True
+        )
+        if (item is None or item.controller != actor or not qualifies
                 or item.context.get("currently_resolving") is not True or effect["source"] != item.ref
-                or item.context.get("token") is not False
-                or decode_sacrifice_arrivals(item.context.get(ARRIVALS)) != arrivals):
+                or decode_sacrifice_arrivals(item.context.get(field)) != arrivals):
             raise ValueError("Sacrifice return lost the resolving trigger and its original public arrivals")
     except (KeyError, TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc

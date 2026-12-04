@@ -41,8 +41,10 @@ def transform_opponent_win_runtime_dependencies(program):
 def victory_runtime_dependencies(program):
     """Dispatch the scoped win programs while retaining upkeep-specific recognition."""
     from .upkeep_game_win import upkeep_game_win_runtime_dependencies
+    from .selected_untap_price import selected_untap_win_runtime_dependencies
 
-    return transform_opponent_win_runtime_dependencies(program) or upkeep_game_win_runtime_dependencies(program)
+    return (transform_opponent_win_runtime_dependencies(program) or selected_untap_win_runtime_dependencies(program)
+            or upkeep_game_win_runtime_dependencies(program))
 
 
 def chosen_transform_opponent_lost(state, source, condition, occurrence):

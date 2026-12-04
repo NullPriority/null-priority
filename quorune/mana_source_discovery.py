@@ -9,7 +9,7 @@ from typing import Any, Mapping, Protocol, Sequence
 
 from .abilities import ActivatedAbility
 from .fixed_mana_abilities import supports_hybrid_filter_price
-from .characteristic_read_frames import characteristic_read_method
+from .characteristic_read_frames import characteristic_read_method, memoized_characteristic_read
 from .haste import summoning_sickness_prohibits_tap_or_untap_cost
 from .mana import ManaMode, ManaSource
 from .mana_ability_runtime import (
@@ -173,27 +173,22 @@ def mana_plan_abilities(host: Any, seat: str, card: Any, *, card_types=None) -> 
     return tuple(result)
 
 
-@characteristic_read_method
-def available_mana_sources(
-    host: ManaSourceDiscoveryHost,
-    seat: str,
-    *,
-    spend_context: str | None = None,
-    include_unspendable: bool = False,
-) -> list[ManaSource]:
-    """Discover legal mana modes, optionally including typed outputs that cannot fund this payment."""
+def _discover_battlefield_mana_sources(
+    host: ManaSourceDiscoveryHost, seat: str,
+) -> tuple[list[ManaSource], set[str]]:
+    from .spell_mana_counts import is_treasure_mana_source
 
     sources: list[ManaSource] = []
     recordless_sources: set[str] = set()
-    providers = fixed_mana_providers(host)
     for object_id in host.state.players[seat].zones["battlefield"]:
         card = host.state.cards[object_id]
         if card.controller != seat or card.phased_out:
             continue
         data = host._effective_card_data(card)
-        card_types, _, supertypes = host._type_parts(
+        card_types, subtypes, supertypes = host._type_parts(
             str(data.get("type_line") or "")
         )
+        treasure = is_treasure_mana_source(host.state, card_types, subtypes)
         record = host.card_record(card)
         if not record:
             if card.tapped or ('creature' in card_types and summoning_sickness_prohibits_tap_or_untap_cost(
@@ -211,6 +206,7 @@ def available_mana_sources(
                         host.display_name(object_id),
                         compiled_modes,
                         snow="snow" in supertypes,
+                        treasure=treasure,
                     )
                 )
             continue
@@ -236,8 +232,14 @@ def available_mana_sources(
                     host.display_name(object_id),
                     modes,
                     snow="snow" in supertypes,
+                    treasure=treasure,
                 )
             )
+    return sources, recordless_sources
+
+
+def _discover_hand_mana_sources(host: ManaSourceDiscoveryHost, seat: str) -> list[ManaSource]:
+    sources = []
     for object_id in host.state.players[seat].zones["hand"]:
         card = host.state.cards[object_id]
         abilities = _hand_mana_plan_abilities(host, seat, card)
@@ -245,17 +247,41 @@ def available_mana_sources(
             modes = payable_mana_modes(typed_mana_modes_for_abilities(host, seat, card, abilities))
             _, _, supertypes = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
             sources.append(ManaSource(object_id, card.ref, host.display_name(object_id), modes, snow="snow" in supertypes))
+    return sources
+
+
+@characteristic_read_method
+def available_mana_sources(
+    host: ManaSourceDiscoveryHost,
+    seat: str,
+    *,
+    spend_context: str | None = None,
+    include_unspendable: bool = False,
+) -> list[ManaSource]:
+    """Discover legal mana modes, optionally including typed outputs that cannot fund this payment."""
+    state = host.state
+    boundary = (id(state), getattr(state, "revision", None))
+    providers = memoized_characteristic_read(
+        host, ("fixed-mana-providers", boundary), lambda: fixed_mana_providers(host),
+    )
+    sources, recordless_sources = memoized_characteristic_read(
+        host, ("battlefield-mana-sources", boundary, seat), lambda: _discover_battlefield_mana_sources(host, seat),
+    )
+    # Only hand candidates depend on the current announcement's reserved card.
+    # Apply triggered departures and restrictions to the combined current set.
+    sources.extend(_discover_hand_mana_sources(host, seat))
     intermediate = frozenset(mode.price.spend_context for source in sources for mode in source.modes if mode.price)
     departures = frozenset(source.object_id for source in sources if any(mode.consumes_source for mode in source.modes))
     result = []
     for source in sources:
-        with_triggers = modes_with_triggered_mana(host, seat, host.state.cards[source.object_id], source.modes,
-                                                providers, departures=departures)
+        with_triggers = modes_with_triggered_mana(
+            host, seat, state.cards[source.object_id], source.modes, providers, departures=departures,
+        )
         legacy_recordless = source.object_id in recordless_sources and not any(mode.triggered_mana for mode in with_triggers)
-        modes = (with_triggers if legacy_recordless else _unrestricted_when_payable(
+        modes = with_triggers if legacy_recordless else _unrestricted_when_payable(
             host, with_triggers, spend_context=spend_context, intermediate_contexts=intermediate,
             include_unspendable=include_unspendable,
-        ))
+        )
         if modes:
             result.append(replace(source, modes=modes))
     return result

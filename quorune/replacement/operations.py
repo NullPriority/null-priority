@@ -174,6 +174,18 @@ class MultiplyAmount:
         }
 
 
+def amount_modifier_operations(
+    multiplier: int, additional: int,
+) -> tuple[MultiplyAmount | AddAmount, ...]:
+    """Build amount replacement operations in their execution order."""
+    operations: list[MultiplyAmount | AddAmount] = []
+    if multiplier != 1:
+        operations.append(MultiplyAmount("amount", multiplier))
+    if additional:
+        operations.append(AddAmount("amount", additional))
+    return tuple(operations)
+
+
 @dataclass(frozen=True, slots=True)
 class HalveCounterPlacementAmount:
     schema_version: int = OPERATION_SCHEMA_VERSION

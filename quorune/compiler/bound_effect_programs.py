@@ -51,6 +51,25 @@ _TARGET_CONTROLLER_FIXED_RESULT = re.compile(
     r"(?: and (?P<gain>you gain (?:[1-9][0-9]*|[a-z]+) life))?\.",
     re.IGNORECASE,
 )
+_TARGET_CONTROLLER_SACRIFICE = re.compile(
+    r"Target artifact creature['’]s controller sacrifices it\.", re.IGNORECASE,
+)
+ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_MECHANIC = "target-artifact-creature-controller-sacrifice"
+ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_CAPABILITY = "resolution.target_controller.sacrifice_artifact_creature_search"
+
+
+def target_artifact_creature_controller_sacrifice():
+    from .direct_target import direct_permanent_target_spec
+
+    role = direct_permanent_target_spec("target artifact creature")
+    return (
+        "fixed-target-artifact-creature-controller-sacrifice-v1",
+        ({"op": "sacrifice", "card": "$target.0"},),
+        role.to_target_schema(),
+        (ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_MECHANIC, "cr-115-targets", "cr-701-sacrifice"),
+    )
+
+
 _CONTROLLER_PREFIX_OPS = frozenset({
     "destroy", "exile_permanent", "tap", "place_counters", "modify_stats_until_end_of_turn",
 })
@@ -141,7 +160,10 @@ def target_controller_prefix_matches(effect: Mapping[str, Any]) -> bool:
 
 
 def target_controller_search_prefix_matches(effect: Mapping[str, Any]) -> bool:
-    return target_controller_prefix_matches(effect) and effect["op"] in {"destroy", "exile_permanent"}
+    return (
+        target_controller_prefix_matches(effect) and effect["op"] in {"destroy", "exile_permanent"}
+        or effect == {"op": "sacrifice", "card": "$target.0"}
+    )
 
 
 def target_controller_zone_result_prefix_matches(effect: Mapping[str, Any]) -> bool:
@@ -201,7 +223,9 @@ def _target_controller_search_program(
 ) -> BoundEffectProgramTemplate | None:
     if clauses is None or (match := _TARGET_CONTROLLER_SEARCH.fullmatch(clauses[1])) is None:
         return None
-    first = compile_component(clauses[0])
+    is_controller_sacrifice = _TARGET_CONTROLLER_SACRIFICE.fullmatch(clauses[0]) is not None
+    first = (target_artifact_creature_controller_sacrifice() if is_controller_sacrifice
+             else compile_component(clauses[0]))
     schema = first[2]
     if (
         first[0] is None or schema is None or not _public_single_target(schema)
@@ -209,7 +233,8 @@ def _target_controller_search_program(
         or len(first[1]) != 1 or not target_controller_search_prefix_matches(first[1][0])
     ):
         return None
-    if match["opponent"] is not None and schema.get("controller_relation") != "opponent":
+    if (match["opponent"] is not None and not is_controller_sacrifice
+            and schema.get("controller_relation") != "opponent"):
         return None
     if match["kind"] is not None and not _target_type_is_guaranteed(schema, match["kind"].casefold()):
         return None
@@ -218,8 +243,20 @@ def _target_controller_search_program(
         search.destination != "battlefield" or search.count != 1 or search.optional_count
     ):
         return None
+    if is_controller_sacrifice and (
+        match["opponent"] is None or len(clauses) != 2 or search.enters_tapped
+        or search.query.types_all != ("artifact",) or search.query.excluded_types != ("creature",)
+    ):
+        return None
     _, (search_effect,), _, mechanics = search.compiled()
     chooser = target_controller_reference()
+    if is_controller_sacrifice:
+        direct_search = {
+            **search_effect, "searching_player": chooser,
+            "count": {"minimum": 0, "maximum": 1}, "optional": True,
+        }
+        return _program((first, ("fixed-sacrifice-controller-artifact-search-v1", (direct_search,), None,
+                                  (*mechanics, TARGET_CONTROLLER_INFORMATION_MECHANIC))), schema=schema)
     optional_search = (
         "fixed-target-controller-optional-library-search-v1",
         ({"op": OPTIONAL_EFFECT_OPERATION, "player": chooser,

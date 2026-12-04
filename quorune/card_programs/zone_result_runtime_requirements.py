@@ -51,6 +51,40 @@ def target_death_return_runtime_dependencies(program):
 
 
 
+def _fixed_modal_stack_spell_target_counter_dependencies(program) -> tuple[str, ...]:
+    from collections.abc import Mapping
+
+    from ..compiler.modal_templates import FIXED_CHOOSE_ONE_MODAL_CAPABILITY
+    from ..replacement.immutable import thaw_value
+    from ..rules.modal_node_capabilities import modal_schema_runtime_dependencies
+    from ..stack_spell_targeting import (
+        CURRENT_TARGET_COUNTER, CURRENT_TARGET_COUNTER_CAPABILITIES, StackSpellTargetPredicate,
+        contains_stack_spell_target_predicate, stack_spell_target_predicate,
+    )
+
+    schema = program.target_schema
+    if ((program.event, program.active_zone) != ("resolve", "stack")
+            or program.effects or program.handlers or program.cost_schema is not None
+            or program.event_condition is not None or not isinstance(schema, Mapping)
+            or set(schema) != {"mode_count", "modes"}
+            or FIXED_CHOOSE_ONE_MODAL_CAPABILITY not in modal_schema_runtime_dependencies(schema)):
+        raise ValueError("A nested spell-target subject requires a closed Choose one spell")
+
+    found_counter = False
+    for mode in schema["modes"].values():
+        if not contains_stack_spell_target_predicate(mode):
+            continue
+        target = {key: value for key, value in mode.items() if key not in {"effects", "mechanics"}}
+        predicate = stack_spell_target_predicate(target)
+        if (predicate in {None, StackSpellTargetPredicate.SOURCE}
+                or thaw_value(mode["effects"]) != [CURRENT_TARGET_COUNTER]):
+            raise ValueError("A modal spell-target subject requires one ordinary counter in its own mode")
+        found_counter = True
+    if not found_counter:
+        raise ValueError("A modal spell-target subject requires its own counter mode")
+    return CURRENT_TARGET_COUNTER_CAPABILITIES
+
+
 def stack_spell_target_counter_runtime_dependencies(program) -> tuple[str, ...]:
     from ..replacement.immutable import thaw_value
     from ..stack_spell_targeting import (
@@ -62,8 +96,10 @@ def stack_spell_target_counter_runtime_dependencies(program) -> tuple[str, ...]:
     if not contains_stack_spell_target_predicate(schema):
         return ()
     predicate = stack_spell_target_predicate(schema)
+    if predicate is None:
+        return _fixed_modal_stack_spell_target_counter_dependencies(program)
     event_zone = (program.event, program.active_zone)
-    if predicate is None or event_zone not in {("resolve", "stack"), ("activate", "battlefield")}:
+    if event_zone not in {("resolve", "stack"), ("activate", "battlefield")}:
         raise ValueError("A spell-target subject requires a closed counter resolution or activation")
     if predicate is StackSpellTargetPredicate.SOURCE and program.event != "activate":
         raise ValueError("A current-source subject requires a battlefield activation")
@@ -101,6 +137,12 @@ def _announced_zone_activation_checks():
 def _library_search_runtime_requirements(program, required, blockers):
     from ..rules.affected_library_search_batch import exile_land_search_runtime_dependencies
     from ..rules.search_random_discard import private_search_random_discard_runtime_dependencies
+    from ..rules.targeted_search_round import target_player_search_runtime_dependencies
+
+    try:
+        required.update(target_player_search_runtime_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_target_player_private_top_search:invalid:{exc}")
 
     try:
         required.update(exile_land_search_runtime_dependencies(program))
@@ -138,11 +180,13 @@ def _linked_zone_move_requirements(program, required, blockers):
     try:
         from ..rules.linked_hand_copy_cast import linked_hand_copy_requirements
         from ..rules.linked_hand_mana import linked_hand_mana_program_dependencies
+        from ..rules.nonland_imprint_cost import nonland_imprint_cost_program_dependencies
         from ..rules.linked_graveyard_mana import linked_graveyard_mana_program_dependencies
 
         required.update(library_imprint_program_dependencies(program))
         required.update(linked_hand_copy_requirements(program))
         required.update(linked_hand_mana_program_dependencies(program))
+        required.update(nonland_imprint_cost_program_dependencies(program))
         required.update(linked_graveyard_mana_program_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_linked_library_imprint:invalid:{exc}")
@@ -166,8 +210,26 @@ def _linked_zone_move_requirements(program, required, blockers):
         blockers.add(f"runtime_owner_library_position:invalid:{exc}")
 
 
-def _zone_move_runtime_requirements(program, required, blockers):
+def _source_bound_zone_move_resolvers():
     from ..rules.private_opponent_library_cast_shapes import private_opponent_library_cast_program_dependencies
+    from ..rules.source_bound_delayed_return import source_bound_return_runtime_dependencies
+    from ..rules.death_battlefield_return import death_battlefield_return_runtime_dependencies
+    from ..rules.reanimation_toughness_life import returned_toughness_life_program_dependencies
+    from ..rules.discarded_card_exile import discarded_card_exile_runtime_dependencies
+    from ..rules.hand_or_top_reveal import reveal_program_dependencies
+
+    return (
+        (discarded_card_exile_runtime_dependencies, "discarded_card_exile"),
+        (reveal_program_dependencies, "hand_or_library_top_creature_reveal"),
+        (private_opponent_library_cast_program_dependencies, 'private_opponent_library_cast'),
+        (source_bound_return_runtime_dependencies, 'source_bound_delayed_return'),
+        (target_death_return_runtime_dependencies, 'target_death_return_to_hand'),
+        (death_battlefield_return_runtime_dependencies, 'death_battlefield_return'),
+        (returned_toughness_life_program_dependencies, 'returned_toughness_life'),
+    )
+
+
+def _zone_move_runtime_requirements(program, required, blockers):
 
     _linked_zone_move_requirements(program, required, blockers)
 
@@ -216,13 +278,15 @@ def _zone_move_runtime_requirements(program, required, blockers):
         targeted_graveyard_cast_runtime_dependencies,
     )
     from ..rules.controlled_return import controlled_return_runtime_dependencies
+    from ..rules.landfall_plains_return import landfall_return_runtime_dependencies
     from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
     from ..rules.commander_return_choice import commander_return_runtime_dependencies
     from ..rules.void_counter_play import runtime_dependencies as void_play_dependencies
     from ..rules.silver_exile_loyalty import silver_loyalty_runtime_dependencies
     from ..rules.entry_return_capability_shapes import checked_entry_return_runtime_dependencies
     from ..rules.public_zone_move_capability_shapes import (
-        chosen_color_permanent_return_runtime_dependencies, chosen_type_tap_state_runtime_dependencies,
+        artifact_haste_return_program_dependencies, chosen_color_permanent_return_runtime_dependencies,
+        chosen_type_tap_state_runtime_dependencies,
         targeted_same_turn_graveyard_return_runtime_dependencies,
         triggered_source_exile_runtime_dependencies,
     )
@@ -231,19 +295,12 @@ def _zone_move_runtime_requirements(program, required, blockers):
         source_power_reanimation_runtime_dependencies,
     )
 
-    from ..rules.source_bound_delayed_return import source_bound_return_runtime_dependencies
     from ..rules.enchanted_departure_events import enchanted_departure_return_runtime_dependencies
-    from ..rules.death_battlefield_return import death_battlefield_return_runtime_dependencies
-    from ..rules.reanimation_toughness_life import returned_toughness_life_program_dependencies
-    from ..rules.discarded_card_exile import discarded_card_exile_runtime_dependencies
+    from ..rules.attached_death_reattachment import attached_death_runtime_dependencies
+
 
     for resolver, label in (
-        (discarded_card_exile_runtime_dependencies, "discarded_card_exile"),
-        (private_opponent_library_cast_program_dependencies, 'private_opponent_library_cast'),
-        (source_bound_return_runtime_dependencies, 'source_bound_delayed_return'),
-        (target_death_return_runtime_dependencies, 'target_death_return_to_hand'),
-        (death_battlefield_return_runtime_dependencies, 'death_battlefield_return'),
-        (returned_toughness_life_program_dependencies, 'returned_toughness_life'),
+        *_source_bound_zone_move_resolvers(),
         (source_and_controlled_subtype_program_dependencies, 'source_and_controlled_subtype_counter'),
         (scalar_counter_set_program_dependencies, 'source_power_combat_counter_set'),
         (controlled_counter_monstrosity_runtime_dependencies, 'controlled_counter_monstrosity'),
@@ -264,6 +321,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (selected_hand_reveal_discard_runtime_dependencies, 'selected_hand_reveal_discard'),
         (triggered_source_exile_runtime_dependencies, 'triggered_source_exile'),
         (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
+        (artifact_haste_return_program_dependencies, 'artifact_haste_return'),
         (chosen_type_tap_state_runtime_dependencies, 'chosen_type_tap_state'),
         (targeted_same_turn_graveyard_return_runtime_dependencies, 'targeted_same_turn_graveyard_return'),
         (public_graveyard_return_runtime_dependencies, 'public_graveyard_return'),
@@ -273,6 +331,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (source_power_reanimation_runtime_dependencies, 'source_power_reanimation'),
         (checked_entry_return_runtime_dependencies, 'checked_entry_return'),
         (controlled_return_runtime_dependencies, 'controlled_return'),
+        (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
         (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
         (commander_return_runtime_dependencies, 'commander_return'),
         (void_play_dependencies, 'void_counter_play'),
@@ -309,6 +368,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (owner_control_runtime_dependencies,'owner_control'),
         (event_battlefield_return_runtime_dependencies, 'attached_event_battlefield_return'),
         (enchanted_departure_return_runtime_dependencies, 'enchanted_departure_return'),
+        (attached_death_runtime_dependencies, 'attached_death_reattachment'),
     ):
         try:
             required.update(resolver(program))

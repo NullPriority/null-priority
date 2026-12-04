@@ -102,6 +102,7 @@ class FixedPublicStateFact(StrEnum):
     CONTROLS_A_GREATEST_MANA_VALUE_ARTIFACT = "controls_a_greatest_mana_value_artifact"
     CONTROLS_A_GREATEST_POWER_CREATURE = "controls_a_greatest_power_creature"
     CONTROLS_EACH_GREATEST_POWER_CREATURE = "controls_each_greatest_power_creature"
+    CURRENT_COMBAT = "current_combat"
     CURRENT_COMBAT_BEFORE_BLOCKERS = "current_combat_before_blockers"
     CURRENT_COMBAT_AFTER_BLOCKERS = "current_combat_after_blockers"
     CURRENT_DECLARE_BLOCKERS_STEP = "current_declare_blockers_step"
@@ -117,6 +118,7 @@ class FixedPublicStateFact(StrEnum):
     CONTROLLER_LIBRARY_EMPTY = "controller_library_empty"
     ANY_LIBRARY_COUNT_AT_MOST = 'any_library_count_at_most'
     ANY_GRAVEYARD_COUNT_AT_LEAST = "any_graveyard_count_at_least"
+    OPPONENT_GRAVEYARD_COUNT_AT_LEAST = "opponent_graveyard_count_at_least"
     CONTROLLER_CONTROLS_OWN_COMMANDER = 'controller_controls_own_commander'
     PERMANENT_COLOR_IS_MOST_COMMON = 'permanent_color_is_most_common'
     CONTROLLER_GRAVEYARD_DISTINCT_CARD_TYPES = (
@@ -167,6 +169,7 @@ class FixedPublicStateFact(StrEnum):
 
 
 BLOCK_DECLARATION_TIMING_FACTS = frozenset({
+    FixedPublicStateFact.CURRENT_COMBAT,
     FixedPublicStateFact.CURRENT_COMBAT_BEFORE_BLOCKERS,
     FixedPublicStateFact.CURRENT_COMBAT_AFTER_BLOCKERS,
     FixedPublicStateFact.CURRENT_DECLARE_BLOCKERS_STEP,

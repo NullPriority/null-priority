@@ -4,11 +4,10 @@ from ...activation_cost_choice import CostChoice
 from ...replacement.immutable import FrozenMap
 
 
-def source_tap_sacrifice_price_is_closed(cost, *, with_mana):
-    """Require one ordinary tap and self-sacrifice with the specified mana profile."""
+def _source_tap_zone_price_is_closed(cost, *, with_mana, exile):
     flags = {
-        "tap_source": True, "sacrifice_source": True,
-        "untap_source": False, "discard_source": False, "exile_source": False,
+        "tap_source": True, "sacrifice_source": not exile,
+        "untap_source": False, "discard_source": False, "exile_source": exile,
     }
     empty = {"complex_symbols", "choices", "uncompiled_costs"}
     zero = {"life_payment", "energy_payment"}
@@ -25,6 +24,16 @@ def source_tap_sacrifice_price_is_closed(cost, *, with_mana):
         and all(cost[name] is None for name in absent)
         and type(cost["text"]) is str and bool(cost["text"])
     )
+
+
+def source_tap_sacrifice_price_is_closed(cost, *, with_mana):
+    """Require one ordinary tap and self-sacrifice with the specified mana profile."""
+    return _source_tap_zone_price_is_closed(cost, with_mana=with_mana, exile=False)
+
+
+def source_tap_exile_price_is_closed(cost):
+    """Require an ordinary mana payment, tap, and exile of the source."""
+    return _source_tap_zone_price_is_closed(cost, with_mana=True, exile=True)
 
 
 def source_sacrifice_power_price_is_closed(cost):

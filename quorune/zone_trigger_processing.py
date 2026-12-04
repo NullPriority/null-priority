@@ -92,6 +92,7 @@ def build_zone_change_occurrence(
     transition_kind: ZoneTransitionKind,
     read_ahead_chapter: int | None,
     discard_effect_origin: DiscardEffectOrigin | None = None,
+    discard_was_revealed: bool = False,
 ) -> ZoneChangeOccurrence:
     from .rules.permanent_event_state import current_zone_event_characteristics
     from .token_creation import token_copy_snapshot
@@ -136,6 +137,7 @@ def build_zone_change_occurrence(
         paid_alternative_entry_information=information_for_paid_entry(owner.host, card, departure),
         discard_effect_origin=discard_effect_origin,
         putting_player=departure.putting_player if card.zone == "battlefield" else None,
+        discard_was_revealed=discard_was_revealed,
     )
 
 
@@ -170,6 +172,20 @@ def order_observing_trigger_sources(host, sources, source_zones):
     return sorted(candidates, key=lambda source: (source.zone_timestamp, source.object_id, source.logical_object_id))
 
 
+def plain_hand_card_has_no_trigger_program(host, source) -> bool:
+    """An unmodified hand card cannot supply a triggered ability without a program."""
+    return (
+        source.zone == "hand" and source.object_kind == "card" and not source.face_down
+        and not source.annotations and source.active_face is None and source.permanent_composition is None
+        and not getattr(host.semantics, "runtime_handler_compatibility_enabled", True)
+        and all(
+            program.event == "intrinsic_ability" and not program.handlers
+            and set(program.event_condition or {}) <= {"card_form_rule"}
+            for program in host.semantics.programs_for_oracle(source.oracle_id)
+        )
+    )
+
+
 @characteristic_read_method
 def capture_departure_trigger_sources(
     host: ZoneTriggerProcessingHost,
@@ -193,7 +209,11 @@ def capture_departure_trigger_sources(
             "hand",
             "stack",
         }
-    return capture_zone_trigger_snapshot(host, host._semantic_event_sources(zones=source_zones))
+    sources = (
+        source for source in host._semantic_event_sources(zones=source_zones)
+        if not plain_hand_card_has_no_trigger_program(host, source)
+    )
+    return capture_zone_trigger_snapshot(host, sources)
 
 
 @characteristic_read_method
@@ -267,7 +287,7 @@ def dispatch_committed_batch_zone_events(host, snapshots, occurrences, *, trigge
 
 
 def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch):
-    from .rules.linked_death_token_copy import linked_death_copy_dispatch_facts
+    from .rules.linked_death_token_copy import death_copy_dispatch_facts
 
     for (card, departure), occurrence in zip(snapshots, occurrences, strict=True):
         sources = departure.trigger_sources
@@ -294,7 +314,8 @@ def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch)
             trigger_batch=trigger_batch,
             history_pre_recorded=True,
             discard_batch_member=True,
-            **linked_death_copy_dispatch_facts(host, departure, card.zone),
+            **({"discard_was_revealed": True} if occurrence.discard_was_revealed else {}),
+            **death_copy_dispatch_facts(host, departure, card.zone),
             **({"putting_player": occurrence.putting_player} if occurrence.putting_player is not None else {}),
             **({"discard_effect_origin": occurrence.discard_effect_origin} if occurrence.discard_effect_origin is not None else {}),
         )
@@ -374,9 +395,15 @@ def dispatch_zone_change_occurrence(
         if event.kind == "card.leave_graveyard":
             _dispatch_graveyard_departure_lookback(host, occurrence, context, departure, pending)
         if event.kind == "card.discarded":
+            from .rules.sacrifice_battlefield_return import capture_discard_graveyard_arrival
+
+            context = capture_discard_graveyard_arrival(host, card, context, occurrence)
             _dispatch_opponent_source_discard(host, card, occurrence, context, pending)
         if event.kind == "permanent.enter":
+            from .rules.voyage_exile import collect_voyage_land_entry
+
             context = _committed_entry_context(host, context, card, occurrence)
+            collect_voyage_land_entry(host, occurrence, context, pending)
         if event.kind == "permanent.sacrificed":
             from .rules.sacrifice_battlefield_return import capture_sacrifice_arrivals
 
@@ -388,6 +415,9 @@ def dispatch_zone_change_occurrence(
 
             context = death_source_exile_context(host, context, occurrence, composition_departures)
             context = death_battlefield_return_context(host, context, occurrence, composition_departures)
+            from .rules.entry_death_shrink import collect_entry_death_shrinks
+
+            collect_entry_death_shrinks(host, context, pending)
             if composition_departures:
                 context = event_library_departure_context(
                     host, context, occurrence, composition_departures, event=event.kind,
@@ -413,6 +443,9 @@ def dispatch_zone_change_occurrence(
                 DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_CAPABILITY,
             )
 
+            from .rules.linked_vehicle_token import collect_linked_vehicle_token_leave
+
+            collect_linked_vehicle_token_leave(host, occurrence, pending)
             collect_reanimating_aura_departure(host, occurrence, pending)
             context = departure_counter_copy_context(host, event.kind, context, occurrence)
             if event_has_capability_subscriber(host, event.kind, DEPARTURE_COUNTER_TRANSFER_CAPABILITY):

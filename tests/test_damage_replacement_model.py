@@ -215,6 +215,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "replacement.damage.quantity.chosen-player.v3",
                 "replacement.damage.quantity.v1",
                 "replacement.damage.quantity.v2",
+                "replacement.damage.red-or-artifact-bonus.v1",
                 "replacement.damage.redirect-to-source.v1",
             ],
             sorted(item["handler_id"] for item in inventory),

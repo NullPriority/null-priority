@@ -19,3 +19,34 @@
 .table-settings-owner strong {
   color: var(--ink);
 }
+
+.saved-table-layouts {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  margin: .72rem 0 0;
+  padding: .35rem .7rem .55rem;
+}
+
+.saved-table-layouts ul {
+  display: grid;
+  gap: .44rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.saved-table-layouts li,
+.saved-table-layout-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem .6rem;
+}
+
+.saved-table-layouts li {
+  justify-content: space-between;
+}
+
+.saved-table-layout-actions button {
+  min-height: 2rem;
+}

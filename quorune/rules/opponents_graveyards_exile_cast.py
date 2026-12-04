@@ -64,6 +64,8 @@ def exile_pool_runtime_dependencies(program):
 def is_closed_exile_pool_program(program):
     from dataclasses import replace
 
+    if EXILE_OPERATION not in nested_effect_operations(program.effects):
+        return False
     try:
         if (program.destination == "graveyard" and program.provenance.get("template_id") == TEMPLATE):
             # The terminal spell owner validates and projects the ordinary resolving body.

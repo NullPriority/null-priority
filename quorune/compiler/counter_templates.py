@@ -17,7 +17,7 @@ from ..util import mana_cost_to_vector
 from ..zone_trigger_events import COUNTER_DESTINATION_FIELD, COUNTER_SUSPEND_DESTINATION, counter_destination_fields
 
 from .direct_target import (
-    compiled_direct_target,
+    DirectTargetEffectTemplate, compiled_direct_target,
     direct_target_effect,
     direct_target_slug,
     stack_target_schema,
@@ -98,7 +98,7 @@ _MIXED_STACK_PREDICATES = {
 
 
 @dataclass(frozen=True, slots=True)
-class TargetedCounterEffectTemplate:
+class TargetedCounterEffectTemplate(DirectTargetEffectTemplate):
     """Closed lowering for one mandatory direct stack counter instruction."""
 
     target: CounterTarget
@@ -228,21 +228,6 @@ class TargetedCounterEffectTemplate:
     @property
     def mechanics(self) -> tuple[str, ...]:
         return ("counter", "cr-115-targets")
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return compiled_direct_target(
-            template_id=self.template_id,
-            effects=self.effects,
-            target_schema=self.target_schema,
-            mechanics=self.mechanics,
-        )
 
 
 _COUNTER_DESTINATION_SENTENCES = {

@@ -2,9 +2,35 @@ from __future__ import annotations
 
 """Read-only combat prohibition owner shared by offers and block validation."""
 
+from collections.abc import Iterable
+from dataclasses import replace
+
 from ..errors import GameRuleError
-from .temporary_declaration_restrictions import current_declaration_restrictions
+from .temporary_declaration_restrictions import (
+    current_declaration_restrictions,
+    temporary_declaration_restriction,
+)
 from .source_block_pairs import source_block_pair_prohibits
+
+
+def projected_unblockable_attackers(host, attacker_refs: Iterable[str]) -> tuple[str, ...]:
+    """Expose only unconditional active rules for the attackers in the offer."""
+    incoming = set(attacker_refs)
+    intrinsic = temporary_declaration_restriction("unblockable")
+    attached = replace(intrinsic, template_id="attached-unblockable-v1", scope="attached_option")
+    result: set[str] = set()
+    for participant in current_declaration_restrictions(host):
+        if participant.block_opponents_of is not None:
+            continue
+        if participant.template == intrinsic:
+            target = participant.source
+        elif participant.template == attached:
+            target = host.state.cards.get(participant.source.attached_to)
+        else:
+            continue
+        if target is not None and target.ref in incoming:
+            result.add(target.ref)
+    return tuple(sorted(result))
 
 
 def block_prohibition_verdict(host, attacker, blocker):

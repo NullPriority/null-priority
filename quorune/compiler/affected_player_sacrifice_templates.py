@@ -23,6 +23,7 @@ from ..basic_land_types import BASIC_LAND_MANA
 from .creature_subtypes import canonical_creature_subtype_surface
 from ..util import stable_json
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .effect_template_result import EffectTemplate
 
 
 FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC = (
@@ -168,6 +169,8 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
             types_all=(normalized.removeprefix("nontoken "),),
             token=False,
         )
+    if normalized == "nontoken creature or planeswalker":
+        return ObjectQuerySpec(zones=("battlefield",), types_any=("creature", "planeswalker"), token=False)
     if normalized == "nonartifact creature":
         return ObjectQuerySpec(
             zones=("battlefield",),
@@ -203,6 +206,7 @@ _CLOSED_PREDICATES = frozenset(
         "creature token",
         "nontoken artifact",
         "nontoken creature",
+        "nontoken creature or planeswalker",
         "nonartifact creature",
         "nonland permanent",
         "creature with flying",
@@ -236,7 +240,7 @@ def fixed_affected_player_sacrifice_predicate_is_closed(
 
 
 @dataclass(frozen=True, slots=True)
-class FixedAffectedPlayerSacrificeTemplate:
+class FixedAffectedPlayerSacrificeTemplate(EffectTemplate[Mapping[str, Any] | None]):
     subject: AffectedPlayerSacrificeSubject
     count: int
     predicate: ObjectQuerySpec
@@ -351,21 +355,6 @@ class FixedAffectedPlayerSacrificeTemplate:
             *((_TARGETS_MECHANIC,) if self.subject.targeted else ()),
         )
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 MOST_LANDS_ATTACK_SACRIFICE = FixedAffectedPlayerSacrificeTemplate(
     AffectedPlayerSacrificeSubject.MOST_LANDS, 2, LAND_COUNT_METRIC.predicate(),
@@ -399,10 +388,20 @@ def _targeted_greatest_power_sacrifice_life_template(normalized: str) -> FixedAf
 
 def keep_by_type_template(text, *, opponent_loyalty=False):
     from ..rules.keep_permanents_by_type import (
-        KEEP_PERMANENTS_BY_TYPE_TEMPLATE, OPPONENT_KEEP_TYPES_MODE, KeepPermanentsByType,
+        CONTROLLER_CREATURE_KEEP_MODE, KEEP_CREATURE_OR_PLANESWALKER_TEMPLATE,
+        KEEP_PERMANENTS_BY_TYPE_TEMPLATE, OPPONENT_KEEP_TYPES_MODE, OPPONENT_NONLAND_KEEP_MODE,
+        KeepPermanentsByType, keep_creature_or_planeswalker_effects,
     )
 
     material = " ".join(text.split()).casefold()
+    if not opponent_loyalty and material == (
+        "each player chooses a creature or planeswalker they control, then sacrifices the rest. "
+        "players can't cast creature or planeswalker spells until the end of your next turn."
+    ):
+        from ..temporary_cast_rule_model import MECHANIC as CAST_RESTRICTION
+
+        return (KEEP_CREATURE_OR_PLANESWALKER_TEMPLATE, keep_creature_or_planeswalker_effects(), None,
+                (FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, "sacrifice", CAST_RESTRICTION))
     variants = {
         ("each player chooses an artifact, a creature, an enchantment, and a planeswalker from among the "
          "nonland permanents they control, then sacrifices the rest."): "nonland_self_choice",
@@ -413,9 +412,13 @@ def keep_by_type_template(text, *, opponent_loyalty=False):
          "and a land, then sacrifices the rest."): "land_self_choice",
         "each opponent chooses a permanent they control of each permanent type and sacrifices the rest.":
             OPPONENT_KEEP_TYPES_MODE,
+        ("each opponent chooses an artifact, a creature, an enchantment, and a planeswalker from among the "
+         "nonland permanents they control, then sacrifices the rest."): OPPONENT_NONLAND_KEEP_MODE,
+        ("for each player, choose a creature that player controls. "
+         "each player sacrifices all creatures they control not chosen this way."): CONTROLLER_CREATURE_KEEP_MODE,
     }
     mode = variants.get(material)
-    if mode is None or (mode == OPPONENT_KEEP_TYPES_MODE) != opponent_loyalty:
+    if mode is None or (mode in {OPPONENT_KEEP_TYPES_MODE, OPPONENT_NONLAND_KEEP_MODE, CONTROLLER_CREATURE_KEEP_MODE}) != opponent_loyalty:
         return None
     return (
         KEEP_PERMANENTS_BY_TYPE_TEMPLATE, (KeepPermanentsByType(mode).effect(),), None,
@@ -450,6 +453,13 @@ def counted_sacrifice_damage_template(text, *, card_name):
 
 
 def any_number_sacrifice_template(text):
+    printed = " ".join(text.strip().casefold().split())
+    if printed == ("each player sacrifices a creature of their choice. if you sacrificed a creature this way, "
+                   "you may return another permanent card from your graveyard to the battlefield."):
+        from ..rules.committed_sacrifice_permanent_return import TEMPLATE, sacrifice_then_permanent_return_effect
+
+        return TEMPLATE, (sacrifice_then_permanent_return_effect(),), None, (FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC,
+                                                                         _SACRIFICE_MECHANIC)
     from ..rules.any_number_sacrifice import ANY_NUMBER_SACRIFICE_TEMPLATE, any_number_sacrifice_effect
 
     from ..replacement.immutable import thaw_value
@@ -617,11 +627,15 @@ class AllColoredPermanentSacrificeTemplate:
 
 
 def ordered_opponent_creature_sacrifice_template(text):
-    if " ".join(text.split()).casefold() != "each opponent sacrifices three creatures of their choice.":
+    version = {
+        "each opponent sacrifices three creatures of their choice.": 1,
+        "each opponent sacrifices a nontoken creature or planeswalker of their choice.": 2,
+    }.get(" ".join(text.split()).casefold())
+    if version is None:
         return None
     from ..rules.ordered_opponent_creature_sacrifice import ordered_opponent_sacrifice_effect
 
-    return ("ordered-opponent-creature-sacrifice-v1", (ordered_opponent_sacrifice_effect(),), None,
+    return (f"ordered-opponent-creature-sacrifice-v{version}", (ordered_opponent_sacrifice_effect(version=version),), None,
             (FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, _SACRIFICE_MECHANIC))
 
 

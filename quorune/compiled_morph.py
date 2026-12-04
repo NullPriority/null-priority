@@ -20,6 +20,13 @@ class CompiledMorphHost(Protocol):
     def semantic_program_is_current_trusted(self, program: Any) -> bool: ...
 
 
+def printed_face_down_cast_methods(record: Any) -> tuple[str, ...]:
+    if record is None or record.layout != "normal" or record.faces:
+        return ()
+    keywords = {str(value).casefold() for value in record.keywords}
+    return tuple(method for method in FACE_DOWN_CAST_METHODS if method in keywords)
+
+
 def compiled_fixed_mana_face_down_method_spec(
     host: CompiledMorphHost,
     card: Any,
@@ -38,10 +45,7 @@ def compiled_fixed_mana_face_down_method_spec(
         if record is None or identity != record.oracle_id:
             record = host.card_db.by_oracle_id(identity)
     if (
-        record is None
-        or record.layout != "normal"
-        or record.faces
-        or method not in {str(value).casefold() for value in record.keywords}
+        method not in printed_face_down_cast_methods(record)
         or not use_copiable_source and card.annotations.get("copy_overrides") is not None
     ):
         return None

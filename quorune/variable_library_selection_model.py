@@ -17,6 +17,7 @@ DOMAIN_TOP_SELECTION_VERSION = 2
 VARIABLE_UP_TO_TWO_HAND_SELECTION_VERSION = 3
 ACTUAL_MANA_SPENT_LIBRARY_SELECTION_VERSION = 4
 DEVOTION_LIBRARY_WIN_VERSION = 5
+COMBAT_DAMAGE_CREATURE_LAND_VERSION = 6
 DEVOTION_LIBRARY_WIN_CAPABILITY = "library.select.devotion_top_then_win"
 DEVOTION_LIBRARY_WIN_TEMPLATE = "devotion-library-top-then-win-v1"
 _FIELDS = {'op','schema_version','player','look_count','public_reveal','selected_reveal',
@@ -187,6 +188,9 @@ def _validate_devotion_library_win(effect, *, resolved):
 
 
 def validate_variable_library_selection(effect,*,resolved=False):
+    if uses_combat_damage_creature_land_selection(effect):
+        _validate_combat_damage_creature_land_selection(effect, resolved=resolved)
+        return
     if uses_devotion_library_win(effect):
         _validate_devotion_library_win(effect, resolved=resolved)
         return
@@ -235,6 +239,10 @@ def fixed_selection_for_resolved_count(effect):
     validate_variable_library_selection(effect,resolved=True)
     count=effect['look_count']
     if count==0:return None
+    if uses_combat_damage_creature_land_selection(effect):
+        from .library_battlefield_model import revealed_creature_and_land_entry_effect
+
+        return revealed_creature_and_land_entry_effect(count, player=effect["player"])
     if uses_devotion_library_win(effect):
         from .rules.library_selection_capability_shapes import (
             RESOLVED_TOP_RANDOM_BOTTOM_VERSION, fixed_top_random_bottom_selection,
@@ -268,7 +276,45 @@ def variable_library_selection_payload_dependencies(value):
     if not isinstance(value,Mapping) or value.get('op')!=VARIABLE_LIBRARY_SELECTION_OPERATION:return ()
     validate_variable_library_selection(value)
     exact = (VARIABLE_LIBRARY_SELECTION_CAPABILITY, 'library.select.fixed_controller')
+    if uses_combat_damage_creature_land_selection(value):
+        from .library_battlefield_model import revealed_creature_and_land_entry_effect, library_battlefield_payload_dependencies
+        from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
+
+        fixed = library_battlefield_payload_dependencies(revealed_creature_and_land_entry_effect(2))
+        return tuple(dict.fromkeys((*exact, *fixed, SCALAR_AMOUNT_CAPABILITY)))
     if uses_devotion_library_win(value):
         return (*exact, DEVOTION_LIBRARY_WIN_CAPABILITY, "state_query.devotion.current",
                 "quantity_expression.public_query_effect_amount", "effect.player.game_win")
     return (*exact, MANA_SPENT_COUNTS_CAPABILITY) if uses_actual_mana_spent_library_selection(value) else exact
+
+
+def uses_combat_damage_creature_land_selection(effect):
+    return isinstance(effect, Mapping) and (
+        effect.get("op"), effect.get("schema_version")
+    ) == (VARIABLE_LIBRARY_SELECTION_OPERATION, COMBAT_DAMAGE_CREATURE_LAND_VERSION)
+
+
+def combat_damage_creature_land_selection_effect(count=None, *, player="$controller"):
+    from .library_battlefield_model import revealed_creature_and_land_entry_effect
+    from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    return {
+        **revealed_creature_and_land_entry_effect(2, player=player),
+        "op": VARIABLE_LIBRARY_SELECTION_OPERATION, "schema_version": COMBAT_DAMAGE_CREATURE_LAND_VERSION,
+        "look_count": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict() if count is None else count,
+    }
+
+
+def _validate_combat_damage_creature_land_selection(effect, *, resolved):
+    from .replacement.immutable import thaw_value
+
+    value = thaw_value(effect)
+    player, count = value.get("player"), value.get("look_count")
+    measured = type(count) is int
+    expected = combat_damage_creature_land_selection_effect(count if measured else None, player=player)
+    if (type(player) is not str or not player or player.strip() != player
+            or resolved and not measured or measured and count < 0
+            or any(type(value.get(field)) is not int for field in ("schema_version", "minimum", "maximum"))
+            or value.get("public_reveal") is not True or value.get("selected_reveal") is not False
+            or value.get("entry_tapped") is not False or value != expected):
+        raise ValueError("Combat damage selection requires its exact committed amount and public entry partition")

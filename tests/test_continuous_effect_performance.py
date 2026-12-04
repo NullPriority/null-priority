@@ -86,6 +86,69 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 
 
 class ContinuousEffectPerformanceTests(unittest.TestCase):
+    def test_activation_catalog_reuses_validated_content_without_freezing_source_edits(self):
+        from quorune.abilities import ActivatedAbility
+        from quorune.semantic_runtime.activated_abilities import (
+            _decode_catalog_activation, activated_abilities_from_descriptors, activated_ability_catalog_descriptor,
+        )
+
+        ability = ActivatedAbility("tap", 0, "{T}: Activate", "{T}", "Activate", ("battlefield",), {}, tap_source=True)
+        descriptor = activated_ability_catalog_descriptor(ability)
+        _decode_catalog_activation.cache_clear()
+        self.addCleanup(_decode_catalog_activation.cache_clear)
+        first, = activated_abilities_from_descriptors([descriptor])
+        cached, = activated_abilities_from_descriptors([deepcopy(descriptor)])
+        self.assertIs(first, cached)
+        descriptor["ability"]["effect_text"] = "Revised"
+        updated, = activated_abilities_from_descriptors([descriptor])
+        self.assertEqual(("Activate", "Revised"), (first.effect_text, updated.effect_text))
+
+    def test_copy_layer_reuses_only_the_same_flat_payload_and_object(self):
+        from quorune.characteristic_evaluation import _cached_copy_effect, _copy_effect
+
+        state, _ = _fixture(players=1, permanents_per_player=2)
+        first, second = state.cards.values()
+        overrides = {"type_line": "Artifact Creature — Thopter", "keywords": ["Flying"], "power": 2}
+        _cached_copy_effect.cache_clear()
+        self.addCleanup(_cached_copy_effect.cache_clear)
+
+        before = _copy_effect(first, overrides)
+        self.assertIsNotNone(before)
+        self.assertIs(before, _copy_effect(first, deepcopy(overrides)))
+        self.assertEqual(second.object_id, _copy_effect(second, overrides).source_id)
+
+        overrides["keywords"].append("Haste")
+        after = _copy_effect(first, overrides)
+        self.assertEqual(("Flying",), before.operations[0].value["abilities"])
+        self.assertEqual(("Flying", "Haste"), after.operations[0].value["abilities"])
+        self.assertEqual(2, after.operations[0].value["power"])
+
+        overrides["power"] = 2.0
+        self.assertNotIn("power", _copy_effect(first, overrides).operations[0].value)
+        counts = _cached_copy_effect.cache_info()
+        nested = {**overrides, "unprojected_source_data": {"marker": "value"}}
+        self.assertEqual(_copy_effect(first, nested), _copy_effect(first, deepcopy(nested)))
+        tuple_values = {**overrides, "keywords": tuple(overrides["keywords"])}
+        self.assertEqual(_copy_effect(first, tuple_values).operations[0].value["abilities"], ("Flying", "Haste"))
+        self.assertEqual(counts, _cached_copy_effect.cache_info())
+
+    def test_copy_layer_reuses_exact_nested_ability_descriptors(self):
+        from quorune.ability_fragments import StaticComponentSpec, ability_fragment_to_dict
+        from quorune.characteristic_evaluation import _cached_copy_effect, _copy_effect
+
+        state, _ = _fixture(players=1, permanents_per_player=1)
+        card = state.cards["A-0"]
+        source = {"ability_fragments": [ability_fragment_to_dict(StaticComponentSpec("first"))]}
+        _cached_copy_effect.cache_clear()
+        self.addCleanup(_cached_copy_effect.cache_clear)
+        effect = _copy_effect(card, source)
+        self.assertIs(effect, _copy_effect(card, deepcopy(source)))
+        source["ability_fragments"][0]["value"]["semantic_key"] = "second"
+        revised = _copy_effect(card, source)
+        self.assertIsNot(effect, revised)
+        self.assertEqual("first", effect.operations[0].value["ability_fragments"][0]["value"]["semantic_key"])
+        self.assertEqual("second", revised.operations[0].value["ability_fragments"][0]["value"]["semantic_key"])
+
     def test_ability_layer_preview_runs_only_for_potential_quantity_fragments(self):
         from quorune.ability_fragments import ability_fragment_to_dict
         from quorune.characteristic_evaluation import evaluate_card_characteristics
@@ -421,9 +484,15 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
 
         full = evaluate_card_characteristics(source, base, runtime_effects=(grant,), maximum_layer=Layer.ABILITY)
         self.assertEqual((trigger,), granted_triggered_specs(canonical_ability_fragments(full["ability_fragments"])))
-        host = Host((grant,))
-        self.assertEqual({source.object_id: (printed,)}, host._effective_static_component_fragment_map())
-        host._apply_layered_characteristic_annotations.assert_not_called()
+        type_bonus = ContinuousEffect(
+            "fixture:type", source.object_id, Layer.TYPE, "4", 1,
+            (ContinuousOperation("add_types", ("Artifact",), field="card_types"),),
+        )
+        for effects in ((grant,), (type_bonus, grant)):
+            with self.subTest(effects=tuple(effect.effect_id for effect in effects)):
+                host = Host(effects)
+                self.assertEqual({source.object_id: (printed,)}, host._effective_static_component_fragment_map())
+                host._apply_layered_characteristic_annotations.assert_not_called()
 
         cases = (
             ("disabling", (grant, remove), (), (), False),

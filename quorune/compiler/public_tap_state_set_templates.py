@@ -21,6 +21,7 @@ from ..affected_permanents import (
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from .destruction_templates import fixed_affected_permanent_query
+from .effect_template_result import EffectTemplate
 
 
 FIXED_PUBLIC_TAP_STATE_SET_CAPABILITY = "permanent.tap_state.fixed_set"
@@ -37,7 +38,7 @@ def _player_target_schema(*, opponent: bool) -> dict[str, Any]:
 
 
 @dataclass(frozen=True, slots=True)
-class FixedPublicTapStateSetTemplate:
+class FixedPublicTapStateSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
     spec: AffectedPermanentSetSpec
     tapped: bool
     target_schema: Mapping[str, Any] | None = None
@@ -102,14 +103,6 @@ class FixedPublicTapStateSetTemplate:
             "tap-and-untap",
             FIXED_PUBLIC_TAP_STATE_SET_MECHANIC,
             *(("cr-115-targets",) if self.target_schema is not None else ()),
-        )
-
-    def compiled(self):
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 

@@ -1161,6 +1161,7 @@ def _is_closed_graveyard_copy_cast_program(program: SemanticProgram) -> bool:
 
 
 def _closed_effect_recognizers():
+    from ..rules.hand_or_top_reveal import is_closed_hand_or_top_reveal_program
     from ..rules.apnap_counter_attack_truce import is_closed_counter_attack_truce_program
     from ..rules.stack_counter_followup import is_closed_stack_counter_followup_program
     from ..rules.library_order_shapes import is_closed_fixed_library_order_program
@@ -1170,13 +1171,29 @@ def _closed_effect_recognizers():
     from ..rules.next_cast_counter_protection import is_closed_next_cast_protection_program
     from ..rules.land_play_permissions import is_closed_turn_land_plays_program
     from ..rules.chosen_attack_turn import is_closed_chosen_attack_turn_program
+    from ..rules.selected_untap_price import is_closed_selected_untap_win_program
     from .nonleaf_effect_closure import (
         _is_closed_fixed_library_selection_program,
         _is_closed_variable_library_selection_program,
         source_and_selection_recognizers,
     )
+    from ..rules.crew_capability_shapes import first_crew_draw_runtime_dependencies, is_closed_vehicle_animation_program
+    from ..rules.reanimation_counter_allocation import program_dependencies as counter_allocation_dependencies
+    from ..rules.linked_vehicle_token import program_dependencies as linked_vehicle_token_dependencies
+    from ..rules.voyage_exile import program_dependencies as voyage_exile_dependencies
+    from ..rules.vehicle_damage_land_play import program_dependencies as vehicle_damage_access_dependencies
+    from ..rules.token_creation_capability_shapes import is_closed_fixed_vehicle_token_program
+
     return (
+        is_closed_vehicle_animation_program,
+        first_crew_draw_runtime_dependencies,
+        counter_allocation_dependencies,
+        linked_vehicle_token_dependencies,
+        voyage_exile_dependencies,
+        vehicle_damage_access_dependencies,
+        is_closed_fixed_vehicle_token_program,
         *source_and_selection_recognizers(),
+        is_closed_hand_or_top_reveal_program,
         _is_closed_targeted_graveyard_cast_program,
         _is_closed_graveyard_copy_cast_program,
         closed_fused_program,
@@ -1190,6 +1207,7 @@ def _closed_effect_recognizers():
         is_closed_transmute_program,
         _is_closed_fixed_owner_zone_move_program,
         is_closed_fixed_instruction_program,
+        is_closed_selected_untap_win_program,
         is_closed_fixed_bound_discard_program,is_closed_fixed_affected_player_discard_program,
         is_closed_fixed_affected_player_hand_exile_program,
         is_closed_alternative_discard_program,
@@ -1396,6 +1414,24 @@ def _generated_programs_from_ir(
     )
 
 
+def _serialized_effect_proof(program: SemanticProgram) -> str | None:
+    if type(program) is not SemanticProgram:
+        return None
+    try:
+        return stable_json(program.to_dict())
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
+def _reported_effect_is_closed(
+    program: SemanticProgram, checked_effects: Mapping[str, str],
+) -> bool:
+    earlier = checked_effects.get(program.key)
+    return (
+        earlier is not None and _serialized_effect_proof(program) == earlier
+    ) or _is_closed_effect_program(program)
+
+
 def _trusted_program_is_requested(
     program: SemanticProgram,
     *,
@@ -1403,16 +1439,22 @@ def _trusted_program_is_requested(
     promote_exact_trigger_programs: bool,
     promote_exact_effect_programs: bool,
     promote_exact_capability_declarations: bool,
+    checked_effects: dict[str, str],
 ) -> bool:
+    if _has_executable_runtime_handler(program):
+        return True
+    if (
+        promote_exact_effect_programs
+        and program.key in promotable_effect_keys
+        and _is_closed_effect_program(program)
+        and program.ability_id.startswith(("spell:", "ability:"))
+    ):
+        payload = _serialized_effect_proof(program)
+        if payload is not None:
+            checked_effects[program.key] = payload
+        return True
     return bool(
-        _has_executable_runtime_handler(program)
-        or (
-            promote_exact_effect_programs
-            and program.key in promotable_effect_keys
-            and _is_closed_effect_program(program)
-            and program.ability_id.startswith(("spell:", "ability:"))
-        )
-        or (
+        (
             promote_exact_trigger_programs
             and program.ability_id.startswith("trigger:")
         )
@@ -1435,6 +1477,7 @@ def _trusted_generated_programs(
     promote_exact_trigger_programs: bool,
     promote_exact_effect_programs: bool,
     promote_exact_capability_declarations: bool,
+    checked_effects: dict[str, str],
 ) -> dict[str, SemanticProgram]:
     promotion_requested = any(
         (
@@ -1493,6 +1536,7 @@ def _trusted_generated_programs(
             promote_exact_capability_declarations=(
                 promote_exact_capability_declarations
             ),
+            checked_effects=checked_effects,
         )
     }
 
@@ -1585,6 +1629,7 @@ def register_generated_programs(
             and program.ability_id.startswith(("spell:", "ability:"))
             and _is_closed_effect_program(program)
         }
+        checked_effects: dict[str, str] = {}
         trusted_programs = _trusted_generated_programs(
             lower_programs,
             provisional_programs=provisional_programs,
@@ -1593,12 +1638,9 @@ def register_generated_programs(
             capability_registry=capability_registry,
             promote_exact_runtime_handlers=promote_exact_runtime_handlers,
             promote_exact_trigger_programs=promote_exact_trigger_programs,
-            promote_exact_effect_programs=(
-                promote_exact_effect_programs
-            ),
-            promote_exact_capability_declarations=(
-                promote_exact_capability_declarations
-            ),
+            promote_exact_effect_programs=promote_exact_effect_programs,
+            promote_exact_capability_declarations=promote_exact_capability_declarations,
+            checked_effects=checked_effects,
         )
         runtime_programs = tuple(
             trusted_programs.get(provisional.key, provisional)
@@ -1636,7 +1678,7 @@ def register_generated_programs(
                     promoted_runtime_handlers += 1
                 if (
                     program.key in promotable_effect_keys
-                    and _is_closed_effect_program(program)
+                    and _reported_effect_is_closed(program, checked_effects)
                     and program.ability_id.startswith(
                         ("spell:", "ability:")
                     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 
 FIXED_ENTRY_CONDITION_HANDLER_ID = (
@@ -25,9 +25,39 @@ class FixedEntryMetric(StrEnum):
         "controller_legendary_green_creatures"
     )
     CONTROLLER_MOUNTS_OR_VEHICLES = "controller_mounts_or_vehicles"
+    CONTROLLER_PLANESWALKERS = "controller_planeswalkers"
+    CONTROLLER_EQUIPMENT = "controller_equipment"
     OPPONENT_LANDS = "opponent_lands"
     MINIMUM_PLAYER_LIFE = "minimum_player_life"
     CONTROLLER_ACTIVE_TURN_NUMBER = "controller_active_turn_number"
+
+
+OPTIONAL_CONTROLLER_ENTRY_METRICS = frozenset((
+    FixedEntryMetric.CONTROLLER_PLANESWALKERS,
+    FixedEntryMetric.CONTROLLER_EQUIPMENT,
+))
+
+
+def fixed_entry_descriptor_reads_metric(
+    descriptor: Mapping[str, Any],
+    metric: FixedEntryMetric,
+) -> bool:
+    condition = descriptor.get("condition")
+    return (
+        descriptor.get("handler_id") == FIXED_ENTRY_CONDITION_HANDLER_ID
+        and isinstance(condition, Mapping)
+        and condition.get("metric") == metric.value
+    )
+
+
+def requested_optional_entry_metrics(
+    descriptors: Sequence[Mapping[str, Any]],
+) -> frozenset[FixedEntryMetric]:
+    return frozenset(
+        metric
+        for metric in OPTIONAL_CONTROLLER_ENTRY_METRICS
+        if any(fixed_entry_descriptor_reads_metric(descriptor, metric) for descriptor in descriptors)
+    )
 
 
 class FixedEntryConditionError(ValueError):
@@ -69,6 +99,12 @@ class FixedEntryCondition:
         ) != (1, 3, False):
             raise FixedEntryConditionError(
                 "The controller turn condition requires exactly the first three active turns"
+            )
+        if self.metric in OPTIONAL_CONTROLLER_ENTRY_METRICS and (
+            self.minimum, self.maximum, self.tapped_when_met
+        ) != (1, None, False):
+            raise FixedEntryConditionError(
+                "The controller-type entry condition requires at least one matching permanent to enter untapped"
             )
         if type(self.tapped_when_met) is not bool:
             raise FixedEntryConditionError(
@@ -130,4 +166,7 @@ __all__ = [
     "FixedEntryCondition",
     "FixedEntryConditionError",
     "FixedEntryMetric",
+    "fixed_entry_descriptor_reads_metric",
+    "OPTIONAL_CONTROLLER_ENTRY_METRICS",
+    "requested_optional_entry_metrics",
 ]

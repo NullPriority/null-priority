@@ -279,6 +279,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "fixed-untap-and-counted-creature-phasing-hold": ("permanent.phasing.untap_creature_set_until_battlefield_departure",),
     "fixed-spell-target-occurrence-phase-out": ("trigger.effect.spell_target_occurrence_phase_out",),
     "target-graveyard-flashback-until-cleanup": ("casting.flashback.target_graveyard_until_cleanup",),
+    "optional-whole-hand-fixed-redraw": ("choice.hand.optional_apnap_whole_hand_redraw",),
     'fixed-target-color-scope': ('zone.object.fixed_resolution_color_scope',),
     'fixed-compound-target-set': ('resolution.effect.fixed_compound_target_set',),
     'fixed-target-role-damage': ('damage.batch.fixed_target_roles',),
@@ -304,11 +305,27 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     **TERMINAL_SPELL_MOVE_CAPABILITIES,
     'mana-announced-target-set': ('target.cardinality.mana_announced_x',),
     'announced-x-destroy-or-life-modal': ('choice.modal.announced_x_destroy_or_life',),
+    'announced-x-ordered-player-and-exile-modes': ('choice.modal.announced_x_ordered_player_and_exile',),
     'any-number-target-set': ('target.cardinality.any_number',),
     'selected-player-result-set': ('resolution.target_set.selected_player_results',),
     'emblem-then-tapped-land-type-search': ('activation.loyalty.emblem_then_land_search',),
     'quantified-counter-target-set': ('counter.producer.quantified_target_set',),
     'announced-three-counter-target-allocation': ('counter.producer.announced_three_target_allocation',),
+    'reanimate-player-counter-allocation': ('resolution.effect.reanimate_player_counter_allocation',),
+    'creature-control-draw-then-destroy': ('resolution.effect.creature_control_draw_then_destroy',),
+    'fixed-source-attack-retained-mana-and-life': ('mana.production.source_attack_turn_retained_and_life',),
+    'attack-token-creation-subtype-damage': ('resolution.effect.attack_token_creation_subtype_damage',),
+    'upkeep-source-other-subtype-absence': ('trigger.condition.upkeep_source_other_subtype_absence',),
+    'fixed-target-artifact-animation': ('continuous.resolution.target_artifact_animation',),
+    'vehicle-animation-dwarf-equipment': ('resolution.effect.vehicle_animation_dwarf_equipment',),
+    'source-depleted-pilot-token-batch': ('resolution.effect.source_depleted_pilot_token_batch',),
+    'paid-equipment-vehicle-search-and-scry': ('library.search.paid_artifact_or_creature_equipment_vehicle',),
+    'replace-prior-linked-creature-exile': ('zone.exile_until_source_departure.replace_prior_linked_creatures',),
+    'exile-power-draw-upkeep-return-toughness-discard': ('zone.linked_exile_return.power_draw_upkeep_toughness_discard',),
+    'paid-linked-entry-vehicle-copy': ('continuous.resolution.linked_entry_vehicle_copy',),
+    'paid-vehicle-components-linked-token': ('activation.exile_vehicle_components.linked_token',),
+    'voyage-exile-land-entry': ('zone.exile.voyage_counter_return',),
+    'vehicle-combat-damage-land-play': ('zone.exile.vehicle_damage_land_play',),
     'next-eligible-spell-alternative-cost': ('casting.cost.next_eligible_spell_alternative',),
     'all-kind-counter-doubling': ('counter.producer.all_kind_doubling',),
     'player-all-kind-counter-doubling': ('counter.producer.player_all_kind_doubling',),
@@ -339,6 +356,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'named-library-graveyard-search': ('library.search.named_library_graveyard',),
     'qualified-library-card-search': ('library.search.qualified_card',),
     'fixed-target-library-inspection': ('library.inspect.fixed_target_player',),
+    'fixed-target-library-order-optional-shuffle': ('library.order.fixed_target_then_optional_shuffle',),
     'ordered-search-destination-allocation': ('library.search.ordered_destination_allocation',),
     'overload': ('casting.alternative_cost.overload_fixed_mana',),
     'cleave': ('casting.alternative_cost.cleave_fixed_mana',),
@@ -349,6 +367,8 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'second-cast-copy-and-suspend': ('stack.copy.second_cast_suspend_original',),
     'controlled-subtype-opponents-damage-batch': ('trigger.event.controlled_subtype_damaged_opponents',),
     'controlled-subtype-combat-player-damage-batch': ('trigger.event.controlled_subtype_combat_damage_player',),
+    'controlled-trample-combat-player-damage-total': ('trigger.event.controlled_trample_combat_damage_player_total',),
+    'controlled-flying-combat-player-damage-draw': ('trigger.event.controlled_flying_combat_damage_player_draw',),
     'fixed-public-event-set-counter':('counter.producer.fixed_public_set_event',),
     ENTRY_PERMANENT_RESULT_MECHANIC: (ENTRY_PERMANENT_RESULT_CAPABILITY,),
     **RESOLUTION_STAT_MECHANIC_CAPABILITIES,
@@ -398,8 +418,10 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'artifact-graveyard-departure-return': ('target.mana_value.artifact_graveyard_departure',),
     'trigger-event-first-own-turn-life-loss': ('trigger.event.first_own_turn_life_loss',),
     'source-entry-x-result-amount':('quantity_expression.source_entry_x',),
+    'fixed-end-step-source-owner-shuffle': ('zone.move.end_step_source_owner_shuffle',),
     'fixed-attacking-token-result':('token.creation.fixed_attacking_definition',),
     'fixed-per-opponent-attacking-token-result':('token.creation.fixed_per_opponent_attacking_definition',),
+    'fixed-declared-defender-attacking-token-result': ('token.creation.attacking_declared_defender',),
     'ordinary-created-token-cleanup':('token.creation.fixed_definition_cleanup',),
     'created-token-counter-followup':('token.creation.post_creation_counter',),
     'announced-x-created-token-destruction': ('token.creation.announced_x_other_creature_destruction',),
@@ -656,13 +678,15 @@ def _strings(
     field: str,
     required: bool = False,
 ) -> tuple[str, ...]:
-    if not isinstance(value, list) or any(
-        not isinstance(item, str) or not item.strip() for item in value
-    ):
+    try:
+        valid = isinstance(value, list) and all(map(str.strip, value))
+    except TypeError:
+        valid = False
+    if not valid:
         raise CapabilityRegistryError(
             f"{field} must be a list of nonempty strings"
         )
-    result = tuple(str(item) for item in value)
+    result = tuple(map(str, value))
     if required and not result:
         raise CapabilityRegistryError(f"{field} must not be empty")
     if len(result) != len(set(result)):
@@ -714,6 +738,7 @@ class CapabilityRegistry:
         raw = dict(value)
         if not _owns_document:
             raw = json.loads(json.dumps(raw))
+        # Both paths own their decoded document, including nested applicability.
         _require_exact_fields(raw, _REGISTRY_FIELDS, field="registry")
         schema_version = raw.get("schema_version")
         if type(schema_version) is not int or schema_version != CAPABILITY_REGISTRY_SCHEMA_VERSION:
@@ -786,7 +811,6 @@ class CapabilityRegistry:
             )
 
         validate_capability_graph(self._capabilities, self._aggregates, CapabilityRegistryError)
-        self._raw = raw
         self._fingerprint = _hash(raw)
         self._evidence_fingerprint: str | None = None
 
@@ -915,7 +939,6 @@ class CapabilityRegistry:
                     applicability.get(field),
                     field=f"{prefix}.applicability.{field}",
                 )
-        row["applicability"] = json.loads(json.dumps(applicability))
         if status == "trusted":
             _validate_trusted_capability(
                 capability_id,
@@ -1218,6 +1241,7 @@ def capability_dependencies_for_node(
 
 def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
     from .special_node_shapes import special_node_covered_mechanics
+    from .recruit import CAPABILITY as recruit_capability, MECHANIC as recruit_mechanic
     from .target_library_shuffle import shuffle_covered_mechanics
     from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_CAPABILITY, DAMAGE_DEATH_EXILE_MECHANIC
     from ..resolution_conditions import CAST_FACT_CONDITION_MECHANICS
@@ -1229,6 +1253,7 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
 
     mapping = {
         DAMAGE_DEATH_EXILE_CAPABILITY: DAMAGE_DEATH_EXILE_MECHANIC,
+        recruit_capability: recruit_mechanic,
         DEATH_LAND_EXILE_CAPABILITY: DEATH_LAND_EXILE_MECHANIC,
         DESTRUCTION_RESULT_CAPABILITY: DESTRUCTION_RESULT_MECHANIC,
         PUBLIC_EXILE_RESULT_CAPABILITY: PUBLIC_EXILE_RESULT_MECHANIC,
@@ -1276,6 +1301,7 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         EVENT_PLAYER_CHOICE_CAPABILITY: EVENT_PLAYER_CHOICE_MECHANIC,
         "permanent.return.owner_hand": FIXED_SELF_RETURN_MECHANIC,
         "continuous.resolution.temporary_target_interactions": "temporary-target-interaction",
+        "continuous.resolution.chosen_land_count_target_modifier": "chosen-land-count-target-modifier",
         "continuous.resolution.chosen_color_target_grants": "chosen-color-temporary-target-grants",
         "continuous.resolution.source_keyword_choice": "temporary-source-keyword-choice",
         'damage.batch.fixed_target_and_controller': 'fixed-target-controller-damage',
@@ -1288,7 +1314,14 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         "hand.reveal.colored_count_result": "colored-hand-reveal-results",
         "casting.fact.fixed_alternative_paid": "paid-alternative-cast-results",
     }
-    return {
+    covered: set[str] = set()
+    if "continuous.resolution.target_vehicle_animation" in supplied:
+        covered.update({"fixed-targeted-vehicle-animation", "cr-115-targets", "cr-611-continuous-effects"})
+    if "token.creation.fixed_vehicle_crew" in supplied:
+        covered.update({"fixed-vehicle-token", "cr-111-tokens"})
+    if "resolution.target_controller.sacrifice_artifact_creature_search" in supplied:
+        covered.update({"target-artifact-creature-controller-sacrifice", "cr-701-sacrifice"})
+    return covered | {
         mechanic
         for capability, mechanic in mapping.items()
         if capability in supplied

@@ -15,6 +15,7 @@ from .mana_spending_model import ManaSpendingMode
 _CONTEXT_PREFIX = "mana-spend-v1"
 _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX = "mana-spend-battlefield-creature-ability-v1"
 _EXILED_SPELL_ANY_TYPE_PREFIX = "mana-spend-exiled-spell-any-type-v1:"
+_ACQUIRED_ABILITY_ANY_COLOR_PREFIX = "mana-spend-acquired-ability-any-color-v1:"
 _EXILE_PLAY_CASTER_FIELD = ";exile-play-caster="
 _EXILE_PLAY_COLOR_CASTER_FIELD = ";exile-play-color-caster="
 _SPELL_ORIGIN_FIELD = "cast-origin"
@@ -161,11 +162,44 @@ def exile_play_mana_mode(spend_context: str | None, caster: str) -> ManaSpending
     return mode if grantee == caster and _context_facts(context)[0] == "spell" else None
 
 
+def _bind_acquired_ability_any_color(context, payer):
+    if type(payer) is not str or not payer:
+        raise ValueError("Acquired ability mana permission needs its activating player")
+    return _ACQUIRED_ABILITY_ANY_COLOR_PREFIX + json.dumps([payer, context], separators=(",", ":"))
+
+
+def _read_acquired_ability_any_color(context):
+    if not isinstance(context, str) or not context.startswith(_ACQUIRED_ABILITY_ANY_COLOR_PREFIX):
+        return None, context
+    try:
+        values = json.loads(context[len(_ACQUIRED_ABILITY_ANY_COLOR_PREFIX):])
+    except ValueError:
+        return None, ""
+    if (not isinstance(values, list) or len(values) != 2 or type(values[0]) is not str or not values[0]
+            or type(values[1]) is not str or not values[1].startswith((
+                _CONTEXT_PREFIX + ";kind=ability;", _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";kind=ability;",
+            ))):
+        return None, ""
+    return values[0], values[1]
+
+
+def acquired_ability_any_color_payer(context):
+    payer, original = _read_acquired_ability_any_color(context)
+    return payer if payer is not None and _context_facts(original)[0] == "ability" else None
+
+
 def ability_mana_spend_context(
     type_line: str, *, source_zone: str | None = None, source_type_line: str | None = None,
+    activation_id: str | None = None, payer: str | None = None,
 ) -> str:
-    """Encode the ability's source when activation begins and the existing payment facts."""
-    return _typed_context("ability", type_line, source_zone=source_zone, source_type_line=source_type_line)
+    """Encode the ability's source and any payment permission of its current occurrence."""
+    context = _typed_context("ability", type_line, source_zone=source_zone, source_type_line=source_type_line)
+    if activation_id is not None:
+        from .rules.activation.battlefield_grants import is_opponent_acquired_activation
+
+        if is_opponent_acquired_activation(activation_id):
+            return _bind_acquired_ability_any_color(context, payer)
+    return context
 
 
 def legacy_mana_spend_restriction_for_tail(
@@ -233,6 +267,9 @@ def _split_actual_ability_color(context):
 
 
 def actual_color_ability_spend_context(context, color):
+    payer, original = _read_acquired_ability_any_color(context)
+    if payer is not None:
+        return _bind_acquired_ability_any_color(actual_color_ability_spend_context(original, color), payer)
     enriched = context + _ACTUAL_MANA_COLOR_FIELD + color
     if _split_actual_ability_color(enriched) != (context, color):
         raise ValueError("Actual color payment requires its exact ability context")
@@ -240,12 +277,14 @@ def actual_color_ability_spend_context(context, color):
 
 
 def actual_ability_payment_color(context):
-    return _split_actual_ability_color(context)[1]
+    _payer, original = _read_acquired_ability_any_color(context)
+    return _split_actual_ability_color(original)[1]
 
 
 def _context_facts(
     spend_context: str | None,
 ) -> tuple[str | None, frozenset[str], frozenset[str], frozenset[str], bool, bool]:
+    _payer, spend_context = _read_acquired_ability_any_color(spend_context)
     if spend_context and spend_context.startswith(_EXILED_SPELL_ANY_TYPE_PREFIX):
         parts = _read_exiled_spell_spending(spend_context)
         spend_context = parts[1] if parts else None
@@ -300,6 +339,10 @@ def _context_facts(
             False,
         )
     return None, frozenset(), frozenset(), frozenset(), False, False
+
+
+def is_spell_mana_spend_context(spend_context: str | None) -> bool:
+    return _context_facts(spend_context)[0] == "spell"
 
 
 def mana_restriction_allows(

@@ -95,3 +95,95 @@ def source_attacks_player_with_most_life(host, context, *, source_object_id):
     # Retained player facts are available even if a seat has left the game.
     life = state.players[attacked].life
     return all(state.players[seat].life <= life for seat in host.active_seats)
+
+
+
+GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY = "trigger.condition.grouped_attacked_opponent_more_life"
+GROUPED_OPPONENT_ATTACK_LIFE_FIELD = "grouped_attacked_opponent_has_more_life"
+GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE = "grouped-attacked-opponent-life-intervening"
+GROUPED_OPPONENT_ATTACK_LIFE_VARIANT = "grouped_opponent_player_attack_life"
+GROUPED_OPPONENT_ATTACK_LIFE_TEMPLATE = "fixed-grouped-opponent-attack-draw-and-counter-v1"
+
+
+def grouped_opponent_attack_life_condition():
+    return {"field": GROUPED_OPPONENT_ATTACK_LIFE_FIELD, "op": "truthy", "value": True}
+
+
+def _grouped_attacker_draw():
+    return {"op": "draw", "player": "$context.player", "count": 1, "private": True}
+
+
+def grouped_opponent_attack_life_effects():
+    from ..counter_placement_targets import controlled_creature_two_counters_choice_effect
+
+    return _grouped_attacker_draw(), controlled_creature_two_counters_choice_effect()
+
+
+def grouped_opponent_attack_life_node_dependencies(effects, target_schema):
+    from ..counter_placement_targets import controlled_creature_counter_choice_dependencies
+    from .fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY
+
+    if (target_schema is not None or thaw_value(effects) != list(grouped_opponent_attack_life_effects())
+            or type(effects[0]["count"]) is not int or effects[0]["private"] is not True):
+        return ()
+    counter = controlled_creature_counter_choice_dependencies(effects[1])
+    return (
+        GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY, FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
+        "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap",
+        "zone.draw.library_to_hand", *counter,
+    )
+
+
+def grouped_opponent_attack_life_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..counter_placement_targets import (
+        CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD, CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION,
+    )
+    from .attacking_opponent_library_exile import ATTACKED_PLAYER_OR_WALKER_EVENT
+    from .effect_shape_walkers import nested_effects
+
+    condition = thaw_value(program.event_condition)
+    marked = (
+        GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE in program.coverage
+        or GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY in program.capability_dependencies
+        or (isinstance(condition, Mapping) and condition.get("field") == GROUPED_OPPONENT_ATTACK_LIFE_FIELD)
+        or any(effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION
+               for effect in nested_effects((program.effects, program.handlers, program.target_schema)))
+    )
+    if not marked:
+        return ()
+    needed = grouped_opponent_attack_life_node_dependencies(program.effects, program.target_schema)
+    if (not needed or (program.event, program.active_zone) != (ATTACKED_PLAYER_OR_WALKER_EVENT, "battlefield")
+            or condition != grouped_opponent_attack_life_condition() or condition["value"] is not True
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition",
+                    GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE} <= set(program.coverage)
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None):
+        raise ValueError("Grouped attack life requires its original untargeted intervening trigger")
+    return needed
+
+
+def grouped_opponent_attack_life_holds(host, context, controller, *, at_declaration=False):
+    """Compare the original attacked seat against the resolving controller's other opponents."""
+    from .attack_recipient_continuity import declaration_for_recipient_tracking
+    from .attacking_opponent_library_exile import player_or_walker_defenders
+
+    attack = declaration_for_recipient_tracking(context)
+    defender = context.get("defender")
+    players = host.state.players
+    if defender not in player_or_walker_defenders(attack) or defender not in players:
+        raise ValueError("Grouped attack life lost its original attacked seat")
+    if not any(assignment.recipient.kind is AttackRecipientKind.PLAYER and assignment.recipient.reference == defender
+               for assignment in attack.assignments):
+        return False
+    active = host.active_seats
+    if controller not in active or at_declaration and (defender == controller or defender not in active):
+        return False
+    defended_life = players[defender].life
+    return any(players[other].life < defended_life for other in active if other not in {controller, defender})
+
+
+def grouped_attack_draw_recipient_has_left(host, item, raw_effect, effect):
+    if thaw_value(raw_effect) != _grouped_attacker_draw() or effect.get("player") in host.active_seats:
+        return False
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    return program is not None and GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE in program.coverage

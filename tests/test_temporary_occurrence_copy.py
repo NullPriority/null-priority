@@ -398,3 +398,226 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SarkhanDragonOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Sarkhan, Soul Aflame"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "sarkhan-occurrence-copy.sqlite3"
+        build_fixture_database([
+            FIXTURES / "bound-effect-program-cards.json", FIXTURES / "sarkhan-entered-dragon-copy-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Named temporary Dragon copy", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def command(self, game, seat, response):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:D", response).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:" + seat, response)
+        self.assertTrue(result.ok, result.summary)
+
+    def copy_offer(self, game, seat):
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", [seat]), (decision.kind, decision.actors))
+        choice, = (row for row in decision.payload_by_actor[seat]["legal_actions"] if row["id"] == "choose")
+        self.assertEqual(["apply", "decline"], list(choice["choice_schema"]["legal_values"]))
+
+    def current_values(self, game, card):
+        return game.engine._effective_card_data(game.state.cards[card.object_id])
+
+    def assert_named_legend(self, game, card, subtype):
+        values = self.current_values(game, card)
+        types, subtypes, supertypes = game.engine._type_parts(values["type_line"])
+        self.assertEqual(self.source_name, values["name"])
+        self.assertIn("creature", types)
+        self.assertIn(subtype, subtypes)
+        self.assertIn("legendary", supertypes)
+
+    def generic_price(self, game, card):
+        offer = self.action(game, "A", game.state.cards[card.object_id])
+        choice, = (row for row in offer["cost_options"] if row["id"] == "normal")
+        return (choice["requirements"]["GENERIC"], choice["requirements"]["R"])
+
+    def test_actual_dragon_price_named_legend_noncopy_changes_and_cleanup(self):
+        from quorune.public_quantity_reductions import public_mana_value
+
+        game = self.session(707_957_01)
+        source = self.add(game.engine, self.source_name)
+        dragon = self.add(game.engine, "Rorix Bladewing", zone="hand")
+        later = self.add(game.engine, "Shivan Dragon", zone="hand")
+        pump = self.add(game.engine, "Giant Growth", zone="hand")
+        non_dragon = self.add(game.engine, "Grizzly Bears", zone="hand")
+        private = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="dragon-copy-hidden")
+        source.tapped = True
+        source.counters["+1/+1"] = 1
+        original = source.logical_object_id
+        for card in (source, dragon, later):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 10, "G": 2, "R": 5})
+        self.checkpoint(game)
+        self.assertEqual((2, 3), self.generic_price(game, dragon))
+        self.assertEqual((3, 2), self.generic_price(game, later))
+        self.assertEqual((1, 0), self.generic_price(game, non_dragon))
+        self.cast(game, "A", non_dragon)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.cast(game, "A", dragon)
+        self.assertEqual(6, public_mana_value(self.current_values(game, dragon)))
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast(game, "A", pump, [dragon.ref])
+        self.resolve_top(game)
+        self.assertEqual(9, game.engine._numeric_stat(dragon.object_id, "power"))
+        self.copy_offer(game, "A")
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
+        game = self.replay(game, load=True)
+        self.command(game, "A", {"action_id": "choose", "choice": "apply"})
+        self.assert_named_legend(game, source, "dragon")
+        self.assertEqual("Rorix Bladewing", self.current_values(game, dragon)["name"])
+        self.assertEqual(7, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(6, public_mana_value(self.current_values(game, source)))
+        self.assertEqual((original,True,1),(game.state.cards[source.object_id].logical_object_id,
+                         game.state.cards[source.object_id].tapped, game.state.cards[source.object_id].counters["+1/+1"]))
+        self.assertEqual((4, 2), self.generic_price(game, later))
+        turn = game.state.turn_sequence
+        self.until(game, lambda current: current.state.turn_sequence > turn or (
+            current.state.pending_decision is not None and current.state.pending_decision.kind == "cleanup.discard"
+        ))
+        if game.state.turn_sequence == turn:
+            cleanup = game.packet("pilot:A", full=True)["decision"]["ctx"]
+            selected = [row["id"] for row in cleanup["hand"][:cleanup["count"]]]
+            self.command(game, "A", {"action_id": "discard", "cards": selected})
+            self.until(game, lambda current: current.state.turn_sequence > turn)
+        self.assert_named_legend(game, source, "human")
+        self.assertEqual(3, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(3, public_mana_value(self.current_values(game, source)))
+        self.replay(game, load=True)
+
+    def test_actual_old_entrant_uses_departure_values_after_copy_change_and_reentry(self):
+        game = self.session(707_957_02)
+        source = self.add(game.engine, self.source_name)
+        dragon = self.add(game.engine, "Shivan Dragon", zone="hand")
+        shape = self.add(game.engine, "Cytoshape", zone="hand")
+        model = self.add(game.engine, "Grizzly Bears", seat="C")
+        flicker = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand")
+        for card in (source, shape, flicker):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 4, "R": 2, "G": 1, "U": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", dragon)
+        self.resolve_top(game)
+        old, = game.state.stack
+        old_entrant = game.state.cards[dragon.object_id].logical_object_id
+        self.cast(game, "A", shape, [dragon.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.command(game, "A", {"action_id":"choose","card":model.ref})
+        self.assertEqual("Grizzly Bears", self.current_values(game, dragon)["name"])
+        self.cast(game, "B", flicker, [dragon.ref])
+        self.resolve_top(game)
+        current = game.state.cards[dragon.object_id]
+        self.assertNotEqual(old_entrant, current.logical_object_id)
+        self.assertEqual("Shivan Dragon", self.current_values(game, current)["name"])
+        old_item, new_item = game.state.stack
+        self.assertEqual(old.ref, old_item.ref)
+        for item, identity, printed in ((old_item,old_entrant,model.printed_name),(new_item,current.logical_object_id,dragon.printed_name)):
+            retained = item.context[COPY_REFERENCE_CONTEXT]["event_object"]
+            self.assertEqual(identity, retained["logical_object_id"])
+            self.assertEqual(printed, retained["snapshot"]["characteristics"]["name"])
+        self.copy_offer(game, "A")
+        self.command(game, "A", {"action_id":"choose","choice":"decline"})
+        self.copy_offer(game, "A")
+        game = self.replay(game, load=True)
+        self.command(game, "A", {"action_id":"choose","choice":"apply"})
+        self.assert_named_legend(game, source, "bear")
+        self.assertEqual(2, game.engine._numeric_stat(source.object_id, "power"))
+        self.replay(game, load=True)
+
+    def test_actual_copied_trigger_uses_its_controller_and_old_receiver(self):
+        game = self.session(707_957_03)
+        source = self.add(game.engine, self.source_name)
+        dragon = self.add(game.engine, "Shivan Dragon", zone="hand")
+        favor = self.add(game.engine, "Return the Favor", seat="B", zone="hand")
+        flicker = self.add(game.engine, "Flicker of Fate", zone="hand")
+        for card in (source, favor, flicker):
+            self.assert_closed(game, card)
+        before_source = source.logical_object_id
+        self.prepare(game, mana={"C": 4, "R": 2, "W": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "R": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", dragon)
+        self.resolve_top(game)
+        original, = game.state.stack
+        self.priority(game, "B")
+        self.command(game, "B", {"action_id":"cast:" + favor.ref, "modes":["mode_1"],
+                                 "targets":[original.ref], "pay":"auto"})
+        self.copy_offer(game, "B")
+        game = self.replay(game, load=True)
+        self.command(game, "B", {"action_id":"choose","choice":"apply"})
+        self.assert_named_legend(game, source, "dragon")
+        self.assertEqual("A", game.state.cards[source.object_id].controller)
+        self.cast(game, "A", flicker, [source.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(before_source, game.state.cards[source.object_id].logical_object_id)
+        self.assertIsNone(self.resolve(game))
+        self.assert_named_legend(game, source, "human")
+        self.replay(game, load=True)
+
+    def test_actual_created_dragon_token_supplies_its_copiable_body(self):
+        game = self.session(707_957_04)
+        source = self.add(game.engine, self.source_name)
+        roost = self.add(game.engine, "Dragon Roost")
+        for card in (source, roost):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 5, "R": 2})
+        self.checkpoint(game)
+        self.priority(game, "A")
+        action, = [row for row in game.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
+                   if row["id"].startswith("activate:" + roost.ref + ":")]
+        self.command(game, "A", {"action_id":action["id"], "pay":"auto"})
+        self.copy_offer(game, "A")
+        token, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
+        game = self.replay(game, load=True)
+        self.command(game, "A", {"action_id":"choose","choice":"apply"})
+        current = game.state.cards[source.object_id]
+        self.assertFalse(current.is_token)
+        self.assert_named_legend(game, current, "dragon")
+        self.assertIn("flying", game.engine._combat_keywords(current))
+        for creature in (current, token):
+            self.assertEqual(5, game.engine._numeric_stat(creature.object_id, "power"))
+        self.replay(game, load=True)
+
+    def test_strict_named_copy_shape_and_mutation(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.rules.qualified_entry_effects import controlled_subtype_entry_condition
+        from quorune.rules.temporary_occurrence_copy import NAMED_LEGENDARY_OCCURRENCE_COPY_CAPABILITY
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+
+        def witness():
+            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            trigger, = (node for node in ir.faces[0].nodes if node.event == "permanent.enter")
+            self.assertEqual(controlled_subtype_entry_condition("dragon"), trigger.event_condition)
+            self.assertIsNone(trigger.target_schema)
+            self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, trigger.runtime_coverage)
+            self.assertIn(NAMED_LEGENDARY_OCCURRENCE_COPY_CAPABILITY, trigger.capability_dependencies)
+
+        witness()
+        with patch("quorune.compiler.qualified_entry_effects._named_legendary_occurrence_copy", return_value=None):
+            with self.assertRaises(AssertionError):
+                witness()
+        for before, after in (("a Dragon you control", "a creature you control"),
+                              ("end of turn", "your next turn"),
+                              ("its name is Sarkhan, Soul Aflame", "its name is Another Creature")):
+            altered = replace(card, oracle_text=card.oracle_text.replace(before, after))
+            self.assertNotEqual("exact", compile_oracle_card(
+                altered,capability_registry=self.registry,capability_profile=PROFILE,
+            ).status)

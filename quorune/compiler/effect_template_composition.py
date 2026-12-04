@@ -29,14 +29,9 @@ from .token_copy_templates import token_copy_recipe_template
 from .resolution_condition_templates import resolution_condition_template
 from .query_counter_sequences import ordered_quantity_sequence_template
 from .oracle_source_text import without_parenthetical_reminder
+from .effect_template_result import CompiledEffectTemplate
 
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 EffectCompiler = Callable[[str], CompiledEffectTemplate]
 
 
@@ -445,7 +440,18 @@ def reviewed_effect_template_composition(
     if optional_target is not None:return optional_target.compiled()
     named = named_zone_search_sequence_template(text,
         compile_prefix=partial(reviewed_effect_template_composition, **context))
-    return named if named is not None else _reviewed_effect_template_composition(text, **context)
+    from .reanimation_allocation_templates import reanimation_allocation_template
+
+    from .creature_control_draw_wipe import creature_control_draw_wipe_template
+    from .target_artifact_animation import reviewed_target_artifact_animation
+    from ..rules.vehicle_dwarf_equipment import compiled_result as vehicle_dwarf_equipment_result
+    from ..rules.paid_vehicle_equipment_search import compiled_search as paid_equipment_search_result
+    from ..rules.linked_power_toughness_exile import compiled_result as linked_characteristic_exile_result
+
+    return (named or reanimation_allocation_template(text) or creature_control_draw_wipe_template(text)
+            or reviewed_target_artifact_animation(text) or vehicle_dwarf_equipment_result(text)
+            or paid_equipment_search_result(text) or linked_characteristic_exile_result(text)
+              or _reviewed_effect_template_composition(text, **context))
 
 
 def _has_committed_followup(text):

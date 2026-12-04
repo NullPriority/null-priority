@@ -18,6 +18,7 @@ from quorune.compiler.resolution_effect_templates import typed_resolution_effect
 from quorune.resolution_color_model import decode_resolution_color,TARGET_COLOR_SCOPE_CAPABILITY as CAPABILITY
 from quorune.resolution_characteristic_model import decode_fixed_target_color
 from quorune.target_cardinality import AnnouncedTargetCardinality,bind_any_number_target_schema
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
 
 NAMES=('Dwarven Song',"Sea Kings' Blessing",'Touch of Darkness','Sylvan Paradise',"Heaven's Gate",'Aurora Griffin',
@@ -72,7 +73,7 @@ class ScopedColorNativeTests(InheritedNativeFixture,unittest.TestCase):
             'Dragonfire Blade','Thoughtlace','Unsummon','Island','Forest','Fervor','Ornithopter','Boreal Elemental','Incite'}
         paths=(*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/temporary-target-interaction-cards.json')
-        docs=[json.loads(p.read_text(encoding='utf-8')) for p in paths]
+        docs=[read_card_fixture(p) for p in paths]
         cards={r['name']:r for d in docs for r in d['cards'] if r['name'] in names};assert set(cards)==names,names-set(cards)
         ids={r['oracle_id'] for r in cards.values()}
         rulings={tuple(sorted(r.items())):r for d in docs for r in d.get('rulings',[]) if r['oracle_id'] in ids}

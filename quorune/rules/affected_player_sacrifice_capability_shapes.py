@@ -323,7 +323,14 @@ def fixed_affected_player_sacrifice_node_capabilities(
     if not {
         FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC,
         "sacrifice",
-    }.issubset(mechanics) or len(effects) != 1:
+    }.issubset(mechanics):
+        return ()
+    if len(effects) == 2 and effects[0].get("op") == KEEP_PERMANENTS_BY_TYPE_OPERATION:
+        from ..temporary_cast_rule_model import MECHANIC as CAST_RESTRICTION
+        from .keep_permanents_by_type import keeper_and_cast_prohibition_dependencies
+
+        return keeper_and_cast_prohibition_dependencies(effects, target_schema) if CAST_RESTRICTION in mechanics else ()
+    if len(effects) != 1:
         return ()
     effect = effects[0]
     if ORDER_GRAVEYARD_ARRIVALS in effect:
@@ -331,10 +338,10 @@ def fixed_affected_player_sacrifice_node_capabilities(
             return ()
         return (FIXED_AFFECTED_PLAYER_SACRIFICE_CAPABILITY, "zone.change.destination_replacement",
                 GRAVEYARD_ARRIVAL_ORDER_CAPABILITY)
-    from .ordered_opponent_creature_sacrifice import DEPENDENCIES, ordered_opponent_sacrifice_is_closed, uses_ordered_opponent_sacrifice
+    from .ordered_opponent_creature_sacrifice import ordered_opponent_sacrifice_capabilities, uses_ordered_opponent_sacrifice
 
     if uses_ordered_opponent_sacrifice(effect):
-        return DEPENDENCIES if target_schema is None and ordered_opponent_sacrifice_is_closed(effect) else ()
+        return ordered_opponent_sacrifice_capabilities(effect) if target_schema is None else ()
     from .ordered_type_sacrifice import ORDERED_TYPE_SACRIFICE_OPERATION, ordered_type_sacrifice_node_capabilities
     from .sacrifice_discard_fallback import sacrifice_discard_fallback_node_capabilities, uses_sacrifice_discard_fallback
 

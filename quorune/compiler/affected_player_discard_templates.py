@@ -12,6 +12,7 @@ from ..library_order_model import AFFECTED_HAND_TOP_MECHANIC, HAND_TOP_APNAP_RES
 from ..object_predicate import ObjectQuerySpec
 from ..util import stable_json
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .effect_template_result import EffectTemplate
 
 
 FIXED_AFFECTED_PLAYER_DISCARD_MECHANIC = "fixed-affected-player-discard"
@@ -122,7 +123,7 @@ def _affected_player_hand_target(subject: AffectedPlayerDiscardSubject) -> Mappi
 
 
 @dataclass(frozen=True, slots=True)
-class FixedAffectedPlayerDiscardTemplate:
+class FixedAffectedPlayerDiscardTemplate(EffectTemplate[Mapping[str, Any] | None]):
     subject: AffectedPlayerDiscardSubject
     count: int
 
@@ -161,21 +162,6 @@ class FixedAffectedPlayerDiscardTemplate:
             FIXED_AFFECTED_PLAYER_DISCARD_MECHANIC,
             _HAND_MECHANIC,
             *((_TARGETS_MECHANIC,) if self.subject.targeted else ()),
-        )
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 

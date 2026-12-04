@@ -108,6 +108,28 @@ def exile_graveyard_card_for_linked_ability(
     return result.object_ref
 
 
+def exile_permanent_for_linked_activation(host, intent):
+    from .permanent_exile import exile_permanent
+
+    result = exile_permanent(
+        host, intent.object_ref, actor=intent.actor, reason=intent.reason,
+        replacement_selections=intent.replacement_selections,
+    )
+    card = host.state.cards.get(result.object_id)
+    if result.exiled and card is not None and not card.is_token and not card.is_spell_copy:
+        record_linked_ability_exile(
+            host, source=intent.linked_source, ability_pair=intent.linked_pair,
+            objects=(ExiledObjectIdentity(result.object_id, result.object_ref, result.logical_object_id),),
+        )
+        current = host.state.cards.get(intent.linked_source.object_id)
+        if (current is not None and current.zone == "battlefield"
+                and current.logical_object_id == intent.linked_source.logical_object_id):
+            from .entry_results import retain_linked_copy_forms
+
+            retain_linked_copy_forms(current)
+    return result
+
+
 def exile_batch_for_linked_ability(host, *, cards, source, ability_pair, reason, replacement_selections=()):
     """Move the selected batch once before retaining its actual exiled members."""
     _require_linked_pair(source, ability_pair)
@@ -221,15 +243,19 @@ def expire_linked_graveyard_entry_source(card, expiry=None):
 
 def commit_linked_graveyard_entry(host, prepared, card):
     from .rules.linked_exile_copy import LINKED_EXILE_COPY_PAIR
-    from .rules.linked_graveyard_entry import linked_graveyard_entry_actual_exiles
+    from .rules.linked_graveyard_entry import (
+        LINKED_VEHICLE_IMPRINT_PAIR, LINKED_VEHICLE_IMPRINT_VERSION, linked_graveyard_entry_actual_exiles,
+    )
 
-    identities = linked_graveyard_entry_actual_exiles(prepared.event, prepared.graveyard_copy_exiles)
-    if identities and card.zone == "battlefield":
-        record_linked_ability_exile(
-            host, source=ContinuousObjectIdentity(card.object_id, card.logical_object_id),
-            ability_pair=LINKED_EXILE_COPY_PAIR, objects=identities,
-        )
-        retain_linked_graveyard_entry_source(card)
+    if card.zone != "battlefield":
+        return
+    source = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+    for version, pair in ((1, LINKED_EXILE_COPY_PAIR), (LINKED_VEHICLE_IMPRINT_VERSION, LINKED_VEHICLE_IMPRINT_PAIR)):
+        identities = linked_graveyard_entry_actual_exiles(prepared.event, prepared.graveyard_copy_exiles, version=version)
+        if identities:
+            record_linked_ability_exile(host, source=source, ability_pair=pair, objects=identities)
+            if version == 1:
+                retain_linked_graveyard_entry_source(card)
 
 
 def retain_linked_artifact_search_result(host, item, effect, card, *, actor):

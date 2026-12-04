@@ -8,6 +8,7 @@
     "schema_version": {"const": 3},
     "kind": {"const": "authoritative-checkpoint"},
     "state_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "opportunity_journal_rows": {"type": "integer", "minimum": 0},
     "active_capabilities": {
       "type": "array",
       "items": {
@@ -50,11 +51,18 @@
           }
         },
         "discard_effect_origin_version": {"type": "integer", "const": 1},
+        "discard_event_journal_version": {"type": "integer", "const": 1},
         "events": {"type": "array", "maxItems": 0},
         "capabilities": {"type": "object", "maxProperties": 0}
       },
       "additionalProperties": true
     }
   },
+  "allOf": [
+    {
+      "if": {"required": ["opportunity_journal_rows"]},
+      "then": {"properties": {"state": {"not": {"required": ["action_opportunities"]}}}}
+    }
+  ],
   "additionalProperties": false
 }

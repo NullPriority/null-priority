@@ -14,6 +14,8 @@ LEGENDARY_WIZARD_HAND_CAST_VERSION = 3
 DAMAGED_PLAYER_HAND_CAST_VERSION = 4
 ANNOUNCED_X_HAND_CAST_VERSION = 5
 EQUIPPED_DAMAGE_HAND_CAST_VERSION = 6
+COUNTER_ARTIFACT_HAND_CAST_VERSION = 7
+COUNTER_ARTIFACT_HAND_CAST_CAPABILITY = "casting.resolution.counter_bounded_artifact_hand"
 EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY = "casting.resolution.equipped_combat_damage_hand_cast"
 ANNOUNCED_X_HAND_CAST_CAPABILITY = "casting.resolution.announced_x_hand_cast_after_damage"
 DAMAGED_PLAYER_HAND_CAST_CAPABILITY = "casting.resolution.inspected_damage_recipient_hand"
@@ -63,7 +65,7 @@ class BoundedHandCastSpec:
         if self.hand_owner is not None:
             raise ValueError("Controller-hand casts cannot select a different hand owner")
         if self.schema_version in (1, LEGENDARY_WIZARD_HAND_CAST_VERSION, ANNOUNCED_X_HAND_CAST_VERSION,
-                                   EQUIPPED_DAMAGE_HAND_CAST_VERSION):
+                                   EQUIPPED_DAMAGE_HAND_CAST_VERSION, COUNTER_ARTIFACT_HAND_CAST_VERSION):
             if not isinstance(self.mana_value_limit, ManaValueLimitSpec) or self.shared_card_types != ():
                 raise ValueError('Hand free cast requires its closed fixed mana-value limit')
             return
@@ -92,7 +94,7 @@ class BoundedHandCastSpec:
             return cls(None, value["schema_version"], hand_owner=value["hand_owner"])
         if (set(value) == {'schema_version', 'mana_value_limit'}
                 and value['schema_version'] in (1, LEGENDARY_WIZARD_HAND_CAST_VERSION, ANNOUNCED_X_HAND_CAST_VERSION,
-                                                EQUIPPED_DAMAGE_HAND_CAST_VERSION)):
+                                                EQUIPPED_DAMAGE_HAND_CAST_VERSION, COUNTER_ARTIFACT_HAND_CAST_VERSION)):
             return cls(ManaValueLimitSpec.from_dict(value['mana_value_limit']), value['schema_version'])
         if (set(value) == {'schema_version', 'shared_card_types'} and value['schema_version'] == 2
                 and isinstance(value['shared_card_types'], (list, tuple))):
@@ -176,6 +178,22 @@ def is_equipped_damage_hand_cast_effect(effect):
     return isinstance(permission, Mapping) and permission.get("schema_version") == EQUIPPED_DAMAGE_HAND_CAST_VERSION
 
 
+def counter_artifact_hand_cast_effect(counter_name):
+    from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    amount = ScalarEffectAmountSpec(ScalarAmountOrigin.SOURCE, schema_version=2, counter_name=counter_name)
+    return {
+        "op": "choose_objects", "player": "$controller",
+        BOUNDED_HAND_CAST_FIELD: {"schema_version": COUNTER_ARTIFACT_HAND_CAST_VERSION,
+                                 "mana_value_limit": {"schema_version": 1, "maximum": amount.to_dict()}},
+    }
+
+
+def is_counter_artifact_hand_cast_effect(effect):
+    permission = effect.get(BOUNDED_HAND_CAST_FIELD) if isinstance(effect, Mapping) else None
+    return isinstance(permission, Mapping) and permission.get("schema_version") == COUNTER_ARTIFACT_HAND_CAST_VERSION
+
+
 def bounded_hand_cast_amount_slot(operation, path):
     return operation == "choose_objects" and path == (BOUNDED_HAND_CAST_FIELD, "mana_value_limit", "maximum")
 
@@ -218,6 +236,19 @@ def _announced_x_hand_cast_dependencies(effect):
 def bounded_hand_cast_payload_dependencies(effect):
     if not isinstance(effect, Mapping) or BOUNDED_HAND_CAST_FIELD not in effect:
         return ()
+    if is_counter_artifact_hand_cast_effect(effect):
+        from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarEffectAmountSpec
+
+        permission = effect[BOUNDED_HAND_CAST_FIELD]
+        limit = permission.get("mana_value_limit")
+        if not isinstance(limit, Mapping) or type(limit.get("schema_version")) is not int:
+            raise ValueError("Counter-bounded artifact casting requires the exact live counter limit")
+        maximum = ScalarEffectAmountSpec.from_dict(limit.get("maximum"))
+        if (maximum.schema_version != 2 or maximum.counter_name is None
+                or type(permission["schema_version"]) is not int
+                or FrozenMap(effect) != FrozenMap(counter_artifact_hand_cast_effect(maximum.counter_name))):
+            raise ValueError("Counter-bounded artifact casting requires the original source count")
+        return (COUNTER_ARTIFACT_HAND_CAST_CAPABILITY, BOUNDED_HAND_CAST_CAPABILITY, SCALAR_AMOUNT_CAPABILITY)
     if is_equipped_damage_hand_cast_effect(effect):
         permission = effect[BOUNDED_HAND_CAST_FIELD]
         limit = permission.get("mana_value_limit")

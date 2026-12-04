@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session, find_fixture_card
 from quorune.damage import damage_proposal, resolve_damage_batch
 from quorune.damage_modifier_state import (
     DamageModifierDuration,
@@ -541,13 +541,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner
-            and card.is_card_object
-            and card.printed_name == name
-        )
+        return find_fixture_card(engine, owner, name)
 
     def put_spell_on_stack(
         self,
