@@ -64,6 +64,92 @@ from quorune.record import (
 )
 
 
+class DeclarationRestrictionWireEmitTests(unittest.TestCase):
+    def test_native_current_and_python_legacy_emit_equal_detached_ordered_wire(self):
+        from quorune import declaration_fragments as owner
+
+        shared = owner.DeclarationObjectPredicate(
+            types_any=("Creature", "Épée", "Creature"), colors_none=("U", "R"),
+            stat=owner.StatComparison("power", "ge", "fixed", 2**72),
+            additional_stats=(owner.StatComparison("toughness", "le", "source"),),
+            token=False, has_any_counter=True, mana_value_even=True,
+        )
+        restriction = DeclarationRestrictionTemplate(
+            "synthetic-wire", ("block", "attack"), "global", subject=shared, opposing=shared,
+            condition=owner.DeclarationCombatCondition("attacking_alone"),
+        )
+        with patch.multiple(owner, _DECLARATION_PREDICATE_WIRE=None, _DECLARATION_RESTRICTION_WIRE=None):
+            fallback = restriction.to_dict()
+        current = restriction.to_dict()
+        self.assertEqual(json.dumps(fallback, ensure_ascii=False), json.dumps(current, ensure_ascii=False))
+        self.assertIsNot(current["subject"], current["opposing"])
+        current["subject"]["types_any"].append("Artifact")
+        current["subject"]["stat"]["value"] = 0
+        self.assertEqual(fallback["subject"], current["opposing"])
+        self.assertEqual(fallback, restriction.to_dict())
+
+    def test_canonical_restrictions_reuse_only_stock_wire(self):
+        import sys
+        from quorune import declaration_fragments as owner
+        from quorune.ability_fragments import canonical_ability_fragment_dicts
+
+        if owner._DECLARATION_WIRE_REUSE is None:
+            self.skipTest("Build the additive declaration wire exports")
+        restriction = DeclarationRestrictionTemplate("synthetic-wire", ("block",), "global")
+        calls = []
+
+        def observe(_frame, event, function):
+            if event == "c_call" and function is owner._DECLARATION_RESTRICTION_WIRE:
+                calls.append(function)
+
+        prior = sys.getprofile()
+        sys.setprofile(observe)
+        try:
+            first, second = canonical_ability_fragment_dicts([restriction, restriction])
+        finally:
+            sys.setprofile(prior)
+        self.assertEqual(2, len(calls))
+        self.assertEqual(first, second)
+        self.assertIsNot(first["value"]["subject"]["types_any"], second["value"]["subject"]["types_any"])
+
+        custom = []
+        original = owner.DeclarationObjectPredicate.to_dict
+
+        def predicate_writer(predicate):
+            custom.append(predicate)
+            return original(predicate)
+
+        with patch.object(owner.DeclarationObjectPredicate, "to_dict", predicate_writer):
+            self.assertEqual([first], canonical_ability_fragment_dicts([restriction]))
+        self.assertEqual([restriction.subject, restriction.opposing, restriction.matching] * 2, custom)
+
+    def test_custom_predicate_and_condition_are_called_in_wire_order(self):
+        from quorune import declaration_fragments as owner
+        from quorune.ability_fragments import canonical_ability_fragment_dicts
+
+        calls = []
+
+        class Predicate(owner.DeclarationObjectPredicate):
+            def to_dict(self):
+                calls.append(self.types_any[0])
+                return super().to_dict()
+
+        class Condition(owner.DeclarationCombatCondition):
+            def to_dict(self):
+                calls.append("condition")
+                return super().to_dict()
+
+        restriction = DeclarationRestrictionTemplate(
+            "synthetic-hooks", ("block",), "global",
+            subject=Predicate(types_any=("subject",)), opposing=Predicate(types_any=("opposing",)),
+            matching=Predicate(types_any=("matching",)), condition=Condition("attacking_alone"),
+        )
+        expected = restriction.to_dict()
+        calls.clear()
+        self.assertEqual(expected, canonical_ability_fragment_dicts([restriction])[0]["value"])
+        self.assertEqual(["subject", "opposing", "matching", "condition"] * 2, calls)
+
+
 class DeclarationRestrictionReadScopeTests(unittest.TestCase):
     @staticmethod
     def wire():

@@ -1,4 +1,5 @@
 use crate::python_canonical_wire::canonical_ability_fragment_key;
+use crate::python_declaration_wire::declaration_wire_can_be_reused;
 use crate::python_static_presence::partition_static_component_fragments;
 use pyo3::intern;
 use pyo3::prelude::*;
@@ -59,6 +60,14 @@ struct OrderedFragment<'py> {
     wire: Option<FragmentWire<'py>>,
 }
 
+type DeclarationWireReuse<'py> = (
+    Bound<'py, PyType>,
+    Bound<'py, PyType>,
+    Bound<'py, PyAny>,
+    Bound<'py, PyDict>,
+    Bound<'py, PyDict>,
+);
+
 struct FragmentCodec<'py> {
     by_type: Bound<'py, PyDict>,
     by_tag: Bound<'py, PyDict>,
@@ -68,6 +77,7 @@ struct FragmentCodec<'py> {
     thaw: Bound<'py, PyAny>,
     python_encoder: Bound<'py, PyAny>,
     encoder_codes: Option<Bound<'py, PyDict>>,
+    declaration_reuse: Option<Bound<'py, PyAny>>,
 }
 
 impl<'py> FragmentCodec<'py> {
@@ -84,6 +94,7 @@ impl<'py> FragmentCodec<'py> {
                 .get_item(7)
                 .ok()
                 .and_then(|value| value.cast_into_exact().ok()),
+            declaration_reuse: layout.get_item(8).ok().filter(|value| !value.is_none()),
         })
     }
 
@@ -228,7 +239,16 @@ impl<'py> FragmentCodec<'py> {
         stable_models: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Vec<OrderedFragment<'py>>> {
         let mut reusable = stable_models.is_some_and(|models| {
-            stable_fragment_encoders(&fragments, models, self.encoder_codes.as_ref())
+            let declaration = self
+                .declaration_reuse
+                .as_ref()
+                .and_then(|value| value.extract().ok());
+            stable_fragment_encoders(
+                &fragments,
+                models,
+                self.encoder_codes.as_ref(),
+                declaration.as_ref(),
+            )
         });
         let retained_sort_wires = reusable;
         let mut ordered = Vec::with_capacity(fragments.len());
@@ -280,52 +300,110 @@ fn stable_fragment_encoders<'py>(
     fragments: &[Bound<'py, PyAny>],
     models: &Bound<'py, PyDict>,
     encoder_codes: Option<&Bound<'py, PyDict>>,
+    declaration_reuse: Option<&DeclarationWireReuse<'py>>,
 ) -> bool {
     let mut previous: Option<Bound<'py, PyType>> = None;
+    let mut declaration_codecs_checked = false;
     for fragment in fragments {
         let kind = fragment.get_type();
-        if previous.as_ref().is_some_and(|last| kind.is(last)) {
-            continue;
-        }
-        // Ordinary model types have an identity hash. Custom metaclasses
-        // must not run extra lookup hooks just to decide whether to reuse.
-        if !kind.is_exact_instance_of::<PyType>() {
-            return false;
-        }
-        let Some(signature) = models.get_item(&kind).ok().flatten() else {
-            return false;
-        };
-        let Ok(signature) = signature.cast_into_exact::<PyTuple>() else {
-            return false;
-        };
-        if let Some(codes) = encoder_codes {
-            let Some(expected) = codes.get_item(&kind).ok().flatten() else {
-                return false;
-            };
-            let py = fragment.py();
-            if !kind
-                .getattr(intern!(py, "to_dict"))
-                .and_then(|encoder| encoder.getattr(intern!(py, "__code__")))
-                .is_ok_and(|code| code.is(&expected))
+        let declaration = declaration_reuse.filter(|(restriction, ..)| kind.is(restriction));
+        if !previous.as_ref().is_some_and(|last| kind.is(last)) {
+            let stable = if let Some((_, _, _, declaration_models, declaration_codes)) = declaration
             {
+                stable_fragment_encoder(&kind, declaration_models, Some(declaration_codes), true)
+            } else {
+                stable_fragment_encoder(&kind, models, encoder_codes, false)
+            };
+            if !stable {
+                return false;
+            }
+            previous = Some(kind.clone());
+        }
+        if let Some((_, predicate, stock, declaration_models, declaration_codes)) = declaration {
+            if !declaration_codecs_checked {
+                if !stable_fragment_encoder(
+                    predicate,
+                    declaration_models,
+                    Some(declaration_codes),
+                    true,
+                ) || !stock
+                    .call0()
+                    .and_then(|value| value.is_truthy())
+                    .unwrap_or(false)
+                {
+                    return false;
+                }
+                declaration_codecs_checked = true;
+            }
+            if !declaration_wire_can_be_reused(fragment, predicate) {
                 return false;
             }
         }
-        for pair in signature.iter() {
-            let Ok((name, expected)) = pair.extract::<(Bound<'_, PyString>, Bound<'_, PyAny>)>()
-            else {
-                return false;
-            };
-            if !kind
-                .getattr(name)
-                .is_ok_and(|attribute| attribute.is(&expected))
-            {
-                return false;
-            }
-        }
-        previous = Some(kind);
     }
     true
+}
+
+fn stable_fragment_encoder<'py>(
+    kind: &Bound<'py, PyType>,
+    models: &Bound<'py, PyDict>,
+    encoder_codes: Option<&Bound<'py, PyDict>>,
+    use_raw_members: bool,
+) -> bool {
+    // Ordinary model types have an identity hash. Custom metaclasses
+    // must not run extra lookup hooks just to decide whether to reuse.
+    if !kind.is_exact_instance_of::<PyType>() {
+        return false;
+    }
+    let Some(signature) = models.get_item(kind).ok().flatten() else {
+        return false;
+    };
+    let Ok(signature) = signature.cast_into_exact::<PyTuple>() else {
+        return false;
+    };
+    let py = kind.py();
+    let raw_members = if use_raw_members {
+        // A replacement slot descriptor must not run during speculative proof.
+        let Ok(members) = kind.getattr(intern!(py, "__dict__")) else {
+            return false;
+        };
+        if members
+            .contains(intern!(py, "__getattribute__"))
+            .unwrap_or(true)
+            || !kind
+                .getattr(intern!(py, "__base__"))
+                .is_ok_and(|base| base.is(&py.get_type::<PyAny>()))
+        {
+            return false;
+        }
+        Some(members)
+    } else {
+        None
+    };
+    let member = |name: &Bound<'py, PyString>| match &raw_members {
+        Some(members) => members.call_method1(intern!(py, "get"), (name,)),
+        None => kind.getattr(name),
+    };
+    let stock_encoder = || {
+        encoder_codes.is_none_or(|codes| {
+            codes.get_item(kind).ok().flatten().is_some_and(|expected| {
+                member(intern!(py, "to_dict"))
+                    .and_then(|encoder| encoder.getattr(intern!(py, "__code__")))
+                    .is_ok_and(|code| code.is(&expected))
+            })
+        })
+    };
+    if !use_raw_members && !stock_encoder() {
+        return false;
+    }
+    for pair in signature.iter() {
+        let Ok((name, expected)) = pair.extract::<(Bound<'_, PyString>, Bound<'_, PyAny>)>() else {
+            return false;
+        };
+        if !member(&name).is_ok_and(|attribute| attribute.is(&expected)) {
+            return false;
+        }
+    }
+    !use_raw_members || stock_encoder()
 }
 
 fn can_skip_sort(
@@ -368,7 +446,7 @@ fn flat_static_batch<'py>(
         .iter()
         .all(|fragment| fragment.get_type().is(static_component))
         || encoder_codes.is_none()
-        || !stable_fragment_encoders(fragments, stable_models, encoder_codes)
+        || !stable_fragment_encoders(fragments, stable_models, encoder_codes, None)
     {
         return Ok(false);
     }

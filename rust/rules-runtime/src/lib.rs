@@ -37,6 +37,8 @@ mod python_recursion;
 #[cfg(feature = "python")]
 mod python_ability_fragments;
 #[cfg(feature = "python")]
+mod python_declaration_wire;
+#[cfg(feature = "python")]
 mod python_compiled_fragment_selection;
 #[cfg(feature = "python")]
 mod python_effect_shape;
@@ -230,6 +232,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("ABILITY_FRAGMENT_ORDER_ABI", 3)?;
     module.add_function(wrap_pyfunction!(
         python_ability_fragments::canonical_ability_fragment_dicts,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_declaration_wire::wire_declaration_predicate,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_declaration_wire::wire_declaration_restriction,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

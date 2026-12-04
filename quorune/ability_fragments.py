@@ -56,8 +56,10 @@ from .characteristic_fragments import (
     QueryPowerToughnessDefinitionSpec,
 )
 from .declaration_fragments import (
+    _DECLARATION_WIRE_REUSE,
     AttachedGoadSpec,
     DeclarationCostTemplate,
+    DeclarationObjectPredicate,
     DeclarationRequirementTemplate,
     DeclarationRestrictionTemplate,
 )
@@ -1074,7 +1076,18 @@ _STABLE_WIRE_MODELS = {
     for model in (StaticComponentSpec, CopiableProgramSourceSpec, CopiableStaticInstanceSpec)
 }
 _STABLE_WIRE_ENCODER_CODES = {model: model.to_dict.__code__ for model in _STABLE_WIRE_MODELS}
-_FRAGMENT_WIRE_CONFIG = (*_fragment_wire_config(), _STABLE_WIRE_ENCODER_CODES)
+_DECLARATION_REUSE_CONFIG = None
+if _DECLARATION_WIRE_REUSE:
+    _DECLARATION_WIRE_MODELS = {
+        model: tuple((field, vars(model).get(field)) for field in ("to_dict", *model.__slots__))
+        for model in (DeclarationRestrictionTemplate, DeclarationObjectPredicate)
+    }
+    _DECLARATION_REUSE_CONFIG = (
+        *_DECLARATION_WIRE_REUSE,
+        _DECLARATION_WIRE_MODELS,
+        {model: model.to_dict.__code__ for model in _DECLARATION_WIRE_MODELS},
+    )
+_FRAGMENT_WIRE_CONFIG = (*_fragment_wire_config(), _STABLE_WIRE_ENCODER_CODES, _DECLARATION_REUSE_CONFIG)
 
 
 def ability_fragment_to_dict(fragment: StaticAbilityFragment) -> dict[str, Any]:
