@@ -1495,6 +1495,10 @@ def _event_player_damage_result(binding, body, *, card_name, effect_template):
 def _binding_result_template(binding, body: str, *, card_name: str, effect_template, _allow_payment: bool = True, source_counter_variants=(), _allow_optional: bool = True):
     from .target_artifact_animation import reviewed_target_artifact_animation
     from .replacing_linked_exile import replacing_linked_exile_result
+    from .discard_result_templates import attack_discard_shortfall_result
+
+    if discard_shortfall := attack_discard_shortfall_result(binding, body):
+        return discard_shortfall, False
 
     if (binding.event.value, binding.active_zone, binding.body) == ("step.begin", "battlefield", body):
         if artifact := reviewed_target_artifact_animation(body):
