@@ -1,4 +1,5 @@
 use crate::python_canonical_wire::canonical_ability_fragment_key;
+use crate::python_declaration_wire::declaration_wire_can_be_reused;
 use crate::python_static_presence::partition_static_component_fragments;
 use pyo3::intern;
 use pyo3::prelude::*;
@@ -17,6 +18,40 @@ impl<'py> FragmentWire<'py> {
         wire.set_item(intern!(py, "value"), &self.value)?;
         Ok(wire)
     }
+
+    fn is_printed_static(&self) -> bool {
+        let Ok(value) = self.value.cast_exact::<PyDict>() else {
+            return false;
+        };
+        value.len() == 2
+            && self
+                .tag
+                .cast_exact::<PyString>()
+                .is_ok_and(|tag| tag.to_str().is_ok_and(|tag| tag == "static_component"))
+            && value.iter().all(|(key, value)| {
+                match key
+                    .cast_exact::<PyString>()
+                    .ok()
+                    .and_then(|key| key.to_str().ok())
+                {
+                    Some("schema_version") => value.cast_exact::<PyInt>().is_ok_and(|number| {
+                        number.extract::<u8>().is_ok_and(|version| version == 1)
+                    }),
+                    Some("semantic_key") => value.cast_exact::<PyString>().is_ok_and(|text| {
+                        text.to_str().is_ok_and(|text| {
+                            text.is_ascii()
+                                && !text.is_empty()
+                                && text
+                                    == text.trim_matches(|c: char| {
+                                        c.is_ascii_whitespace()
+                                            || matches!(c, '\x0b' | '\x1c'..='\x1f')
+                                    })
+                        })
+                    }),
+                    _ => false,
+                }
+            })
+    }
 }
 
 struct OrderedFragment<'py> {
@@ -24,6 +59,14 @@ struct OrderedFragment<'py> {
     fragment: Bound<'py, PyAny>,
     wire: Option<FragmentWire<'py>>,
 }
+
+type DeclarationWireReuse<'py> = (
+    Bound<'py, PyType>,
+    Bound<'py, PyType>,
+    Bound<'py, PyAny>,
+    Bound<'py, PyDict>,
+    Bound<'py, PyDict>,
+);
 
 struct FragmentCodec<'py> {
     by_type: Bound<'py, PyDict>,
@@ -34,6 +77,7 @@ struct FragmentCodec<'py> {
     thaw: Bound<'py, PyAny>,
     python_encoder: Bound<'py, PyAny>,
     encoder_codes: Option<Bound<'py, PyDict>>,
+    declaration_reuse: Option<Bound<'py, PyAny>>,
 }
 
 impl<'py> FragmentCodec<'py> {
@@ -50,6 +94,7 @@ impl<'py> FragmentCodec<'py> {
                 .get_item(7)
                 .ok()
                 .and_then(|value| value.cast_into_exact().ok()),
+            declaration_reuse: layout.get_item(8).ok().filter(|value| !value.is_none()),
         })
     }
 
@@ -194,7 +239,16 @@ impl<'py> FragmentCodec<'py> {
         stable_models: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Vec<OrderedFragment<'py>>> {
         let mut reusable = stable_models.is_some_and(|models| {
-            stable_fragment_encoders(&fragments, models, self.encoder_codes.as_ref())
+            let declaration = self
+                .declaration_reuse
+                .as_ref()
+                .and_then(|value| value.extract().ok());
+            stable_fragment_encoders(
+                &fragments,
+                models,
+                self.encoder_codes.as_ref(),
+                declaration.as_ref(),
+            )
         });
         let retained_sort_wires = reusable;
         let mut ordered = Vec::with_capacity(fragments.len());
@@ -246,52 +300,110 @@ fn stable_fragment_encoders<'py>(
     fragments: &[Bound<'py, PyAny>],
     models: &Bound<'py, PyDict>,
     encoder_codes: Option<&Bound<'py, PyDict>>,
+    declaration_reuse: Option<&DeclarationWireReuse<'py>>,
 ) -> bool {
     let mut previous: Option<Bound<'py, PyType>> = None;
+    let mut declaration_codecs_checked = false;
     for fragment in fragments {
         let kind = fragment.get_type();
-        if previous.as_ref().is_some_and(|last| kind.is(last)) {
-            continue;
-        }
-        // Ordinary model types have an identity hash. Custom metaclasses
-        // must not run extra lookup hooks just to decide whether to reuse.
-        if !kind.is_exact_instance_of::<PyType>() {
-            return false;
-        }
-        let Some(signature) = models.get_item(&kind).ok().flatten() else {
-            return false;
-        };
-        let Ok(signature) = signature.cast_into_exact::<PyTuple>() else {
-            return false;
-        };
-        if let Some(codes) = encoder_codes {
-            let Some(expected) = codes.get_item(&kind).ok().flatten() else {
-                return false;
-            };
-            let py = fragment.py();
-            if !kind
-                .getattr(intern!(py, "to_dict"))
-                .and_then(|encoder| encoder.getattr(intern!(py, "__code__")))
-                .is_ok_and(|code| code.is(&expected))
+        let declaration = declaration_reuse.filter(|(restriction, ..)| kind.is(restriction));
+        if !previous.as_ref().is_some_and(|last| kind.is(last)) {
+            let stable = if let Some((_, _, _, declaration_models, declaration_codes)) = declaration
             {
+                stable_fragment_encoder(&kind, declaration_models, Some(declaration_codes), true)
+            } else {
+                stable_fragment_encoder(&kind, models, encoder_codes, false)
+            };
+            if !stable {
+                return false;
+            }
+            previous = Some(kind.clone());
+        }
+        if let Some((_, predicate, stock, declaration_models, declaration_codes)) = declaration {
+            if !declaration_codecs_checked {
+                if !stable_fragment_encoder(
+                    predicate,
+                    declaration_models,
+                    Some(declaration_codes),
+                    true,
+                ) || !stock
+                    .call0()
+                    .and_then(|value| value.is_truthy())
+                    .unwrap_or(false)
+                {
+                    return false;
+                }
+                declaration_codecs_checked = true;
+            }
+            if !declaration_wire_can_be_reused(fragment, predicate) {
                 return false;
             }
         }
-        for pair in signature.iter() {
-            let Ok((name, expected)) = pair.extract::<(Bound<'_, PyString>, Bound<'_, PyAny>)>()
-            else {
-                return false;
-            };
-            if !kind
-                .getattr(name)
-                .is_ok_and(|attribute| attribute.is(&expected))
-            {
-                return false;
-            }
-        }
-        previous = Some(kind);
     }
     true
+}
+
+fn stable_fragment_encoder<'py>(
+    kind: &Bound<'py, PyType>,
+    models: &Bound<'py, PyDict>,
+    encoder_codes: Option<&Bound<'py, PyDict>>,
+    use_raw_members: bool,
+) -> bool {
+    // Ordinary model types have an identity hash. Custom metaclasses
+    // must not run extra lookup hooks just to decide whether to reuse.
+    if !kind.is_exact_instance_of::<PyType>() {
+        return false;
+    }
+    let Some(signature) = models.get_item(kind).ok().flatten() else {
+        return false;
+    };
+    let Ok(signature) = signature.cast_into_exact::<PyTuple>() else {
+        return false;
+    };
+    let py = kind.py();
+    let raw_members = if use_raw_members {
+        // A replacement slot descriptor must not run during speculative proof.
+        let Ok(members) = kind.getattr(intern!(py, "__dict__")) else {
+            return false;
+        };
+        if members
+            .contains(intern!(py, "__getattribute__"))
+            .unwrap_or(true)
+            || !kind
+                .getattr(intern!(py, "__base__"))
+                .is_ok_and(|base| base.is(&py.get_type::<PyAny>()))
+        {
+            return false;
+        }
+        Some(members)
+    } else {
+        None
+    };
+    let member = |name: &Bound<'py, PyString>| match &raw_members {
+        Some(members) => members.call_method1(intern!(py, "get"), (name,)),
+        None => kind.getattr(name),
+    };
+    let stock_encoder = || {
+        encoder_codes.is_none_or(|codes| {
+            codes.get_item(kind).ok().flatten().is_some_and(|expected| {
+                member(intern!(py, "to_dict"))
+                    .and_then(|encoder| encoder.getattr(intern!(py, "__code__")))
+                    .is_ok_and(|code| code.is(&expected))
+            })
+        })
+    };
+    if !use_raw_members && !stock_encoder() {
+        return false;
+    }
+    for pair in signature.iter() {
+        let Ok((name, expected)) = pair.extract::<(Bound<'_, PyString>, Bound<'_, PyAny>)>() else {
+            return false;
+        };
+        if !member(&name).is_ok_and(|attribute| attribute.is(&expected)) {
+            return false;
+        }
+    }
+    !use_raw_members || stock_encoder()
 }
 
 fn can_skip_sort(
@@ -334,7 +446,7 @@ fn flat_static_batch<'py>(
         .iter()
         .all(|fragment| fragment.get_type().is(static_component))
         || encoder_codes.is_none()
-        || !stable_fragment_encoders(fragments, stable_models, encoder_codes)
+        || !stable_fragment_encoders(fragments, stable_models, encoder_codes, None)
     {
         return Ok(false);
     }
@@ -415,23 +527,99 @@ pub fn canonical_ability_fragment_dicts<'py>(
     stable_models: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyList>> {
     let codec = FragmentCodec::from_layout(layout)?;
+    fragment_dicts(
+        values,
+        static_component,
+        fragment_types,
+        stable_models,
+        &codec,
+        None,
+    )
+}
+
+fn fragment_dicts<'py>(
+    values: &Bound<'py, PyAny>,
+    static_component: &Bound<'py, PyType>,
+    fragment_types: &Bound<'py, PyTuple>,
+    stable_models: &Bound<'py, PyDict>,
+    codec: &FragmentCodec<'py>,
+    mut no_scope: Option<&mut bool>,
+) -> PyResult<Bound<'py, PyList>> {
     let fragments = codec.decode_fragments(values, fragment_types)?;
     let output = PyList::empty(values.py());
+    let mut append = |fragment: &Bound<'py, PyAny>, wire: FragmentWire<'py>| -> PyResult<()> {
+        if let Some(proven) = no_scope.as_deref_mut() {
+            *proven =
+                *proven && fragment.get_type().is(static_component) && wire.is_printed_static();
+        }
+        output.append(wire.envelope()?)
+    };
     if can_skip_sort(&fragments, static_component)? {
         for fragment in fragments {
-            output.append(codec.encode(&fragment)?)?;
+            append(&fragment, codec.encode_parts(&fragment)?)?;
         }
         return Ok(output);
     }
     let ordered = codec.ordered(fragments, Some(stable_models))?;
     for row in ordered {
         let wire = match row.wire {
-            Some(wire) => wire.envelope()?,
-            None => codec.encode(&row.fragment)?,
+            Some(wire) => wire,
+            None => codec.encode_parts(&row.fragment)?,
         };
-        output.append(wire)?;
+        append(&row.fragment, wire)?;
     }
     Ok(output)
+}
+
+#[pyfunction]
+pub fn compiled_fragment_dicts_without_scope<'py>(
+    values: &Bound<'py, PyAny>,
+    static_component: &Bound<'py, PyType>,
+    fragment_types: &Bound<'py, PyTuple>,
+    layout: &Bound<'py, PyTuple>,
+    stable_models: &Bound<'py, PyDict>,
+    expected_reader: &Bound<'py, PyAny>,
+    members: &Bound<'py, PyTuple>,
+) -> PyResult<(Bound<'py, PyList>, bool)> {
+    let codec = FragmentCodec::from_layout(layout)?;
+    let mut no_scope = true;
+    let output = fragment_dicts(
+        values,
+        static_component,
+        fragment_types,
+        stable_models,
+        &codec,
+        Some(&mut no_scope),
+    )?;
+    if !no_scope || output.is_empty() {
+        return Ok((output, no_scope));
+    }
+    let py = values.py();
+    if !codec
+        .by_tag
+        .get_item(intern!(py, "static_component"))?
+        .is_some_and(|reader| reader.is(expected_reader))
+    {
+        return Ok((output, false));
+    }
+    // Inspect the class table directly, without invoking replacement descriptors.
+    let class_members = static_component.getattr(intern!(py, "__dict__"))?;
+    for member in members.iter() {
+        let (name, original, callable, code) = member.extract::<(
+            Bound<'_, PyString>,
+            Bound<'_, PyAny>,
+            Bound<'_, PyAny>,
+            Bound<'_, PyAny>,
+        )>()?;
+        if !class_members
+            .call_method1(intern!(py, "get"), (name,))?
+            .is(&original)
+            || (!code.is_none() && !callable.getattr(intern!(py, "__code__"))?.is(&code))
+        {
+            return Ok((output, false));
+        }
+    }
+    Ok((output, true))
 }
 
 fn unicode_sort_key(key: &Bound<'_, PyString>) -> PyResult<Vec<u8>> {

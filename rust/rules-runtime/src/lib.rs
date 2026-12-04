@@ -42,6 +42,8 @@ mod python_recursion;
 #[cfg(feature = "python")]
 mod python_ability_fragments;
 #[cfg(feature = "python")]
+mod python_declaration_wire;
+#[cfg(feature = "python")]
 mod python_compiled_fragment_selection;
 #[cfg(feature = "python")]
 mod python_effect_shape;
@@ -240,6 +242,18 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_declaration_wire::wire_declaration_predicate,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_declaration_wire::wire_declaration_restriction,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_ability_fragments::compiled_fragment_dicts_without_scope,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_ability_fragments::encode_ability_fragment,
         module
     )?)?;
@@ -295,11 +309,19 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_static_presence::read_battlefield_static_fragments,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_static_presence::static_component_program_present,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
         python_compiled_fragment_selection::merge_compiled_fragment_programs,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_compiled_fragment_selection::merge_current_static_oracle_programs,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

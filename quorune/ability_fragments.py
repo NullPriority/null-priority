@@ -56,8 +56,10 @@ from .characteristic_fragments import (
     QueryPowerToughnessDefinitionSpec,
 )
 from .declaration_fragments import (
+    _DECLARATION_WIRE_REUSE,
     AttachedGoadSpec,
     DeclarationCostTemplate,
+    DeclarationObjectPredicate,
     DeclarationRequirementTemplate,
     DeclarationRestrictionTemplate,
 )
@@ -981,9 +983,9 @@ _COMPILED_FRAGMENT_READER = ContextVar('quorune_compiled_fragment_reader', defau
 
 
 @contextmanager
-def compiled_fragment_read_scope(read):
-    """Use the caller's scoped descriptor reader for compiled fragments."""
-    token = _COMPILED_FRAGMENT_READER.set(read)
+def compiled_fragment_read_scope(read, *, memo_unobserved=None):
+    """Use the caller's descriptor reader and its optional memo reuse proof."""
+    token = _COMPILED_FRAGMENT_READER.set((read, memo_unobserved))
     try:
         yield
     finally:
@@ -992,8 +994,8 @@ def compiled_fragment_read_scope(read):
 
 def _read_compiled_fragment(model, value):
     decode = model.from_dict
-    read = _COMPILED_FRAGMENT_READER.get()
-    return read(value, decode) if read is not None else decode(value)
+    reader = _COMPILED_FRAGMENT_READER.get()
+    return reader[0](value, decode) if reader is not None else decode(value)
 
 
 _FRAGMENT_WIRE_LAYOUT = (
@@ -1074,7 +1076,18 @@ _STABLE_WIRE_MODELS = {
     for model in (StaticComponentSpec, CopiableProgramSourceSpec, CopiableStaticInstanceSpec)
 }
 _STABLE_WIRE_ENCODER_CODES = {model: model.to_dict.__code__ for model in _STABLE_WIRE_MODELS}
-_FRAGMENT_WIRE_CONFIG = (*_fragment_wire_config(), _STABLE_WIRE_ENCODER_CODES)
+_DECLARATION_REUSE_CONFIG = None
+if _DECLARATION_WIRE_REUSE:
+    _DECLARATION_WIRE_MODELS = {
+        model: tuple((field, vars(model).get(field)) for field in ("to_dict", *model.__slots__))
+        for model in (DeclarationRestrictionTemplate, DeclarationObjectPredicate)
+    }
+    _DECLARATION_REUSE_CONFIG = (
+        *_DECLARATION_WIRE_REUSE,
+        _DECLARATION_WIRE_MODELS,
+        {model: model.to_dict.__code__ for model in _DECLARATION_WIRE_MODELS},
+    )
+_FRAGMENT_WIRE_CONFIG = (*_fragment_wire_config(), _STABLE_WIRE_ENCODER_CODES, _DECLARATION_REUSE_CONFIG)
 
 
 def ability_fragment_to_dict(fragment: StaticAbilityFragment) -> dict[str, Any]:
@@ -1113,6 +1126,54 @@ def canonical_ability_fragment_dicts(
     return _native.canonical_ability_fragment_dicts(
         values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG, _STABLE_WIRE_MODELS,
     )
+
+
+_STOCK_COMPILED_CANONICAL = canonical_ability_fragments
+_STOCK_COMPILED_CANONICAL_CODE = canonical_ability_fragments.__code__
+_STOCK_NATIVE_CANONICAL = getattr(_native, "canonical_ability_fragments", None)
+_STOCK_NATIVE_FRAGMENT_DICTS = getattr(_native, "canonical_ability_fragment_dicts", None)
+_COMPILED_FRAGMENT_DICTS_WITH_HINT = getattr(_native, "compiled_fragment_dicts_without_scope", None)
+_STOCK_PRINTED_READER = _FRAGMENT_WIRE_CONFIG[1]["static_component"]
+_STOCK_PRINTED_FROM_DICT = StaticComponentSpec.from_dict
+_STOCK_FRAGMENT_MAPPING = Mapping
+_STOCK_KEYWORD_SCOPE_MODEL = StaticComponentScopeSpec
+_STOCK_PRINTED_MEMBERS = tuple(
+    (name, member, function, getattr(function, "__code__", None))
+    for name in ("__getattribute__", "__new__", "__init__", "__post_init__", "to_dict", "from_dict", *StaticComponentSpec.__slots__)
+    for member in (vars(StaticComponentSpec).get(name),)
+    for function in (getattr(member, "__func__", member),)
+)
+_STOCK_FRAGMENT_ADAPTER = _read_compiled_fragment
+_STOCK_FRAGMENT_ADAPTER_CODE = _STOCK_FRAGMENT_ADAPTER.__code__
+
+
+def _printed_fragment_memo_is_unobserved() -> bool:
+    reader = _COMPILED_FRAGMENT_READER.get()
+    if reader is None:
+        return True
+    read, memo_unobserved = reader
+    return memo_unobserved is not None and memo_unobserved(read, _STOCK_PRINTED_FROM_DICT)
+
+
+def _compiled_fragment_wire_hint(values) -> tuple[list[dict[str, Any]], bool]:
+    canonical_is_stock = (canonical_ability_fragments is _STOCK_COMPILED_CANONICAL
+                          and canonical_ability_fragments.__code__ is _STOCK_COMPILED_CANONICAL_CODE)
+    if type(values) in (tuple, list) and not values:
+        return [], canonical_is_stock
+    if (_COMPILED_FRAGMENT_DICTS_WITH_HINT is None or not canonical_is_stock
+            or _native.canonical_ability_fragments is not _STOCK_NATIVE_CANONICAL
+            or _native.canonical_ability_fragment_dicts is not _STOCK_NATIVE_FRAGMENT_DICTS):
+        return canonical_ability_fragment_dicts(values), False
+    wire, no_scope = _COMPILED_FRAGMENT_DICTS_WITH_HINT(
+        values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG,
+        _STABLE_WIRE_MODELS, _STOCK_PRINTED_READER, _STOCK_PRINTED_MEMBERS,
+    )
+    if (no_scope and Mapping is _STOCK_FRAGMENT_MAPPING
+            and StaticComponentScopeSpec is _STOCK_KEYWORD_SCOPE_MODEL
+            and _read_compiled_fragment is _STOCK_FRAGMENT_ADAPTER
+            and _read_compiled_fragment.__code__ is _STOCK_FRAGMENT_ADAPTER_CODE):
+        return wire, _printed_fragment_memo_is_unobserved()
+    return wire, False
 
 
 def static_component_parts_from_canonical(

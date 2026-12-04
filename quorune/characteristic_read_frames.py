@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Mapping
 from functools import wraps
+from inspect import getattr_static
 
 from .native_rules import native as _quorune_rules_native
 
@@ -213,6 +214,38 @@ def read_compiled_descriptor(value, decode, *, can_reuse=None):
     return decode(value)
 
 
+_STOCK_FRAGMENT_DESCRIPTOR_READER = read_compiled_descriptor
+_STOCK_FRAGMENT_DESCRIPTOR_CODE = read_compiled_descriptor.__code__
+_STOCK_NATIVE_DESCRIPTOR_READER = _native_read_compiled_descriptor
+_STOCK_DESCRIPTOR_CACHE_SELECTOR = _compiled_descriptor_cache
+_STOCK_DESCRIPTOR_CACHE_SELECTOR_CODE = _compiled_descriptor_cache.__code__
+
+
+def _fragment_descriptor_memo_unobserved(read, decode) -> bool:
+    if (read is not _STOCK_FRAGMENT_DESCRIPTOR_READER
+            or read.__code__ is not _STOCK_FRAGMENT_DESCRIPTOR_CODE
+            or _native_read_compiled_descriptor is not _STOCK_NATIVE_DESCRIPTOR_READER):
+        return False
+    frame = _FRAME.get()
+    if frame is None or _native_read_compiled_descriptor is None:
+        return True
+    select_cache = _compiled_descriptor_cache
+    if (select_cache is not _STOCK_DESCRIPTOR_CACHE_SELECTOR
+            or select_cache.__code__ is not _STOCK_DESCRIPTOR_CACHE_SELECTOR_CODE):
+        return False
+    batch = _ORACLE_BATCH.get()
+    if batch is None:
+        cache = frame.compiled_descriptors
+    elif (type(frame.host).__getattribute__ is object.__getattribute__
+          and getattr_static(frame.host, "semantics", None) is batch.registry
+          and getattr_static(type(batch.registry), "__get__", None) is None):
+        cache = batch.compiled_descriptors
+    else:
+        # Choosing the live memo can invoke a semantics descriptor.
+        return False
+    return cache is None or decode not in cache
+
+
 def read_native_object_table(rows, include_keywords, include_state, include_counters, prepare):
     """Reuse an exact detached row sequence within the current read frame."""
     frame = _FRAME.get()
@@ -255,7 +288,7 @@ def characteristic_read_frame(host):
 
     token = _FRAME.set(_CharacteristicReadFrame(host))
     try:
-        with compiled_fragment_read_scope(read_compiled_descriptor):
+        with compiled_fragment_read_scope(read_compiled_descriptor, memo_unobserved=_fragment_descriptor_memo_unobserved):
             yield _FRAME.get()
     finally:
         _FRAME.reset(token)

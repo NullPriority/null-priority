@@ -3,7 +3,7 @@
 use crate::python_oracle_selection::{select_oracle_programs, visit_oracle_matches};
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PySet, PyString, PyTuple};
+use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 
 #[pyfunction]
 #[pyo3(signature = (
@@ -19,10 +19,113 @@ pub fn merge_compiled_fragment_programs<'py>(
     arrival_event: &Bound<'py, PyString>,
     oracle_id: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<()> {
+    merge_candidates(
+        programs,
+        Some(programs_by_key.clone()),
+        card,
+        handler_zones,
+        ability_zones,
+        coverage_marker,
+        arrival_event,
+        oracle_id,
+    )?;
+    Ok(())
+}
+
+#[pyfunction]
+#[pyo3(signature = (
+    semantics, oracle_id, card, handler_zones, ability_zones, coverage_marker, arrival_event,
+    stock, programs_by_key=None
+))]
+pub fn merge_current_static_oracle_programs<'py>(
+    semantics: &Bound<'py, PyAny>,
+    oracle_id: &Bound<'py, PyAny>,
+    card: &Bound<'py, PyAny>,
+    handler_zones: &Bound<'py, PySet>,
+    ability_zones: &Bound<'py, PySet>,
+    coverage_marker: &Bound<'py, PyString>,
+    arrival_event: &Bound<'py, PyString>,
+    stock: &Bound<'py, PyTuple>,
+    programs_by_key: Option<Bound<'py, PyDict>>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let py = semantics.py();
+    let reader = semantics.getattr(intern!(py, "programs_for_oracle"))?;
+    let borrowed = is_stock_reader(&reader, semantics, stock)?;
+    let candidates = if borrowed {
+        semantics.call_method1(intern!(py, "_oracle_candidates"), (oracle_id,))?
+    } else {
+        reader.call1((oracle_id,))?
+    };
+    if candidates
+        .cast_exact::<PyTuple>()
+        .is_ok_and(|rows| rows.is_empty())
+        || candidates
+            .cast_exact::<PyList>()
+            .is_ok_and(|rows| rows.is_empty())
+    {
+        return Ok(programs_by_key);
+    }
+    merge_candidates(
+        &candidates,
+        programs_by_key,
+        card,
+        handler_zones,
+        ability_zones,
+        coverage_marker,
+        arrival_event,
+        borrowed.then_some(oracle_id),
+    )
+}
+
+fn is_stock_reader<'py>(
+    reader: &Bound<'py, PyAny>,
+    semantics: &Bound<'py, PyAny>,
+    stock: &Bound<'py, PyTuple>,
+) -> PyResult<bool> {
+    let py = reader.py();
+    if !semantics.get_type().is(&stock.get_item(0)?)
+        || !reader.get_type().is(&stock.get_item(1)?)
+        || !reader.getattr(intern!(py, "__self__"))?.is(semantics)
+    {
+        return Ok(false);
+    }
+    let function = reader.getattr(intern!(py, "__func__"))?;
+    if !function.is(&stock.get_item(2)?)
+        || !function
+            .getattr(intern!(py, "__code__"))?
+            .is(&stock.get_item(3)?)
+    {
+        return Ok(false);
+    }
+    let globals = function
+        .getattr(intern!(py, "__globals__"))?
+        .cast_into_exact::<PyDict>()?;
+    let native = stock.get_item(4)?;
+    if !globals
+        .get_item(intern!(py, "_native"))?
+        .is_some_and(|active| active.is(&native))
+    {
+        return Ok(false);
+    }
+    Ok(native
+        .getattr(intern!(py, "select_oracle_programs"))?
+        .is(&stock.get_item(5)?))
+}
+
+fn merge_candidates<'py>(
+    programs: &Bound<'py, PyAny>,
+    mut programs_by_key: Option<Bound<'py, PyDict>>,
+    card: &Bound<'py, PyAny>,
+    handler_zones: &Bound<'py, PySet>,
+    ability_zones: &Bound<'py, PySet>,
+    coverage_marker: &Bound<'py, PyString>,
+    arrival_event: &Bound<'py, PyString>,
+    oracle_id: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
     let merge = |program| {
         merge_program(
             program,
-            programs_by_key,
+            &mut programs_by_key,
             card,
             handler_zones,
             ability_zones,
@@ -46,7 +149,8 @@ pub fn merge_compiled_fragment_programs<'py>(
                     Ok(())
                 },
             )?;
-            return matches.iter().cloned().try_for_each(merge);
+            matches.iter().cloned().try_for_each(merge)?;
+            return Ok(programs_by_key);
         }
         selected = select_oracle_programs(programs, oracle_id, None, None, None)?;
         selected.as_any()
@@ -55,12 +159,16 @@ pub fn merge_compiled_fragment_programs<'py>(
         // iteration interleaved with key and eligibility reads.
         programs
     };
-    programs.try_iter()?.try_for_each(|program| merge(program?))
+    let mut merge = merge;
+    programs
+        .try_iter()?
+        .try_for_each(|program| merge(program?))?;
+    Ok(programs_by_key)
 }
 
 fn merge_program<'py>(
     program: Bound<'py, PyAny>,
-    programs_by_key: &Bound<'py, PyDict>,
+    programs_by_key: &mut Option<Bound<'py, PyDict>>,
     card: &Bound<'py, PyAny>,
     handler_zones: &Bound<'py, PySet>,
     ability_zones: &Bound<'py, PySet>,
@@ -94,7 +202,10 @@ fn merge_program<'py>(
     {
         // Current candidates shadow legacy entries before the typed
         // emitter checks trust, the selected face and granted-only flags.
-        programs_by_key.set_item(program.getattr(intern!(py, "key"))?, program)?;
+        let key = program.getattr(intern!(py, "key"))?;
+        programs_by_key
+            .get_or_insert_with(|| PyDict::new(py))
+            .set_item(key, program)?;
     }
     Ok(())
 }

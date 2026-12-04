@@ -1071,6 +1071,87 @@ class CardProgramV2Tests(unittest.TestCase):
         fragments = compiled_static_ability_fragments(host, card, record=record)
         self.assertEqual(["fixture:other-reader"], [item.semantic_key for item in fragments])
 
+    def test_static_oracle_native_merge_allocates_only_for_eligible_programs(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune import compiled_ability_fragments as owner
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        merge = owner._NATIVE_STATIC_ORACLE_MERGE
+        if merge is None:
+            self.skipTest("The loaded native extension predates guarded static Oracle merging")
+        registry = SemanticRegistry(include_builtin_packs=False)
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+        eligible = SimpleNamespace(
+            key="fixture:eligible", oracle_id=record.oracle_id, active_zone="all",
+            event="continuous", ability_id="ability:fixture", handlers=(), provenance={},
+            coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
+        nonmatching = SimpleNamespace(oracle_id="other-oracle")
+        trusted = []
+        host = SimpleNamespace(
+            semantics=registry, semantic_program_is_current_trusted=lambda program: trusted.append(program) or True,
+        )
+        native_results = []
+
+        def inspect_merge(*args):
+            selected = merge(*args)
+            native_results.append(selected)
+            return selected
+
+        with (
+            patch.object(registry, "_oracle_candidates", side_effect=((), (nonmatching,), (eligible,))),
+            patch.object(owner, "_NATIVE_STATIC_ORACLE_MERGE", side_effect=inspect_merge),
+            patch.object(owner, "_merge_current_static_programs", side_effect=AssertionError("legacy merge wrapper")),
+        ):
+            self.assertEqual((), owner.compiled_static_ability_fragments(host, card, record=record))
+            self.assertEqual((), owner.compiled_static_ability_fragments(host, card, record=record))
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+
+        self.assertEqual([None, None, {eligible.key: eligible}], native_results)
+        self.assertEqual([eligible.key], [fragment.semantic_key for fragment in fragments])
+        self.assertEqual([eligible], trusted)
+
+    def test_static_oracle_selection_honors_live_reader_code_and_selector(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune import compiled_ability_fragments as owner
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        registry = SemanticRegistry(include_builtin_packs=False)
+        host = SimpleNamespace(semantics=registry, semantic_program_is_current_trusted=lambda _: True)
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+        override = SimpleNamespace(
+            key="fixture:override", active_zone="all", event="continuous",
+            ability_id="ability:fixture", handlers=(), provenance={},
+            coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
+        registry.fixture_oracle_override = (override,)
+
+        def replaced_reader(self, oracle_id, *, active_zone=None, event=None):
+            return self.fixture_oracle_override
+
+        reader = SemanticRegistry.programs_for_oracle
+        original_code = reader.__code__
+        reader.__code__ = replaced_reader.__code__
+        try:
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual([override.key], [fragment.semantic_key for fragment in fragments])
+        finally:
+            reader.__code__ = original_code
+
+        with (
+            patch.object(registry, "_oracle_candidates", return_value=()),
+            patch.object(owner.native, "select_oracle_programs", return_value=(override,)) as selector,
+        ):
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+            selector.assert_called_once_with((), record.oracle_id, None, None)
+            self.assertEqual([override.key], [fragment.semantic_key for fragment in fragments])
+
     def test_legacy_registry_without_compatibility_flag_retains_v3_adapter(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "semantics.json"

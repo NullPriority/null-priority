@@ -7,7 +7,13 @@ from typing import Any, Literal, Mapping
 
 from .characteristic_read_frames import read_compiled_descriptor
 from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
-from quorune.native_rules import translated_wire as _generated_decode
+from quorune.native_rules import native as _native, translated_wire as _generated_decode
+
+
+_STOCK_WIRE_LIST = list
+_DECLARATION_PREDICATE_WIRE = getattr(_native, "wire_declaration_predicate", None)
+_DECLARATION_RESTRICTION_WIRE = getattr(_native, "wire_declaration_restriction", None)
+_STOCK_DECLARATION_WIRE = (_DECLARATION_PREDICATE_WIRE, _DECLARATION_RESTRICTION_WIRE)
 
 
 
@@ -487,6 +493,9 @@ class DeclarationObjectPredicate:
         )
 
     def to_dict(self) -> dict[str, object]:
+        if (type(self) is DeclarationObjectPredicate and _DECLARATION_PREDICATE_WIRE is not None
+                and list is _STOCK_WIRE_LIST):
+            return _DECLARATION_PREDICATE_WIRE(self)
         return {
             "types_any": list(self.types_any),
             "types_none": list(self.types_none),
@@ -868,6 +877,9 @@ class DeclarationRestrictionTemplate:
         return _mechanics(self.declarations)
 
     def to_dict(self) -> dict[str, object]:
+        if (type(self) is DeclarationRestrictionTemplate and _DECLARATION_RESTRICTION_WIRE is not None
+                and list is _STOCK_WIRE_LIST):
+            return _DECLARATION_RESTRICTION_WIRE(self)
         return {
             "template_id": self.template_id,
             "declarations": list(self.declarations),
@@ -963,6 +975,19 @@ def _stock_unconditioned_restriction_codec(value: dict) -> bool:
             and _validate_declarations.__code__ is _STOCK_DECLARATIONS_VALIDATOR_CODE
             and all(vars(model).get(name, _MISSING_CODEC_MEMBER) is member and getattr(function, "__code__", None) is code
                     for model, name, member, function, code in _RESTRICTION_WIRE_MEMBERS))
+
+
+def _declaration_wire_reuse_is_stock() -> bool:
+    return (list is _STOCK_WIRE_LIST
+            and _DECLARATION_PREDICATE_WIRE is not None
+            and _DECLARATION_PREDICATE_WIRE is _STOCK_DECLARATION_WIRE[0]
+            and _DECLARATION_RESTRICTION_WIRE is not None
+            and _DECLARATION_RESTRICTION_WIRE is _STOCK_DECLARATION_WIRE[1])
+
+
+_DECLARATION_WIRE_REUSE = (
+    DeclarationRestrictionTemplate, DeclarationObjectPredicate, _declaration_wire_reuse_is_stock,
+) if _declaration_wire_reuse_is_stock() else None
 
 
 __all__ = [
