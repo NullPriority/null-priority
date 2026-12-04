@@ -9,6 +9,7 @@ from ..granted_activation_model import GrantedActivatedAbilitySpec
 from ..rules.linked_exile_copy import (
     capture_linked_exile_copy_target, linked_exile_copy_runtime_dependencies,
     prepare_linked_exile_copy_values, validate_linked_exile_copy_effect,
+    current_announced_linked_copy_model, uses_announced_linked_exile_copy,
 )
 from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
 from .persistent_copy import resolving_persistent_copy_source
@@ -37,6 +38,8 @@ def _retained_activation(host, item):
 
 def apply_linked_exile_copy(host, effect, *, actor, reason):
     """Use the stack source and targets captured by ordinary activation."""
+    if uses_announced_linked_exile_copy(effect):
+        return _apply_announced_linked_copy(host, effect, actor=actor, reason=reason)
     try:
         validate_linked_exile_copy_effect(effect, resolved=True)
     except ValueError as exc:
@@ -56,5 +59,26 @@ def apply_linked_exile_copy(host, effect, *, actor, reason):
     record_persistent_copy(source, values, host=host)
     host._log(actor, "permanent.copy", f"{source.ref} became a copy of {captured.exiled.ref}.",
               {"source": source.ref, "target": captured.exiled.ref, "reason": reason},
+              importance=2, changed_objects=[source.object_id])
+    return source.ref
+
+
+def _apply_announced_linked_copy(host, effect, *, actor, reason):
+    from ..rules.persistent_public_copy import persistent_public_copy_values
+
+    activation = resolving_persistent_copy_source(host, effect, actor=actor, kind="activated_ability")
+    if activation is None:
+        return None
+    item, source = activation
+    try:
+        model = current_announced_linked_copy_model(host, item, effect)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if model is None:
+        return None
+    values = persistent_public_copy_values(host, model, recipient=source)
+    record_persistent_copy(source, values, host=host)
+    host._log(actor, "permanent.copy", f"{source.ref} became a copy of {model.ref}.",
+              {"source": source.ref, "target": model.ref, "reason": reason},
               importance=2, changed_objects=[source.object_id])
     return source.ref

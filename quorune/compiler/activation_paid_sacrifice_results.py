@@ -474,6 +474,18 @@ def activation_result_dependency_gate(**scope):
             return DependencyGate(blockers=(f"capability:{LINKED_VEHICLE_COPY}",))
         return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
                                           capability_profile=scope["capability_profile"])
+    from ..rules.linked_exile_copy import (
+        LINKED_EXILE_COPY_CAPABILITY, is_announced_linked_copy_price, linked_exile_copy_node_capabilities,
+        uses_announced_linked_exile_copy,
+    )
+
+    if any(uses_announced_linked_exile_copy(effect) for effect in scope["effects"]):
+        required = linked_exile_copy_node_capabilities(effects=scope["effects"], target_schema=scope["target_schema"],
+                                                      mechanic_ids=scope["mechanics"])
+        if not required or scope["active_zone"] != "battlefield" or not is_announced_linked_copy_price(scope["cost_schema"]):
+            return DependencyGate(blockers=(f"capability:{LINKED_EXILE_COPY_CAPABILITY}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
     from ..rules.linked_vehicle_token import CAPABILITY, MECHANIC, node_capabilities
 
     if MECHANIC in scope["mechanics"]:

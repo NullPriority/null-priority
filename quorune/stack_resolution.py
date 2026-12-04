@@ -220,6 +220,7 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     from .resolution_characteristic_model import ALL_CREATURE_ABILITY_LOSS_VERSION, CHARACTERISTIC_OPERATION
     from .rules.permanent_resolution_choices import CONTROLLED_CREATURE_PROTECTION_FIELD, SPARE_PERMANENT_FIELD
     from .rules.qualified_library_cast import is_spent_colors_library_cast
+    from .rules.linked_exile_copy import uses_announced_linked_exile_copy
     from .chosen_attack_turn_model import (
         CHOOSE as CHOSEN_ATTACK_CHOICE, COMMIT as CHOSEN_ATTACK_COMMIT, DESTROY as CHOSEN_ATTACK_DESTROY,
     )
@@ -237,6 +238,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
 
     effects = [dict(effect) for effect in raw or ()]
     for effect in nested_effects(effects):
+        if uses_announced_linked_exile_copy(effect):
+            raise GameRuleError("The linked paid-X copy requires its registered activation")
         if is_spent_colors_library_cast(effect):
             raise GameRuleError("The paid-color library search requires its registered spell")
         if effect["op"].casefold() in (CHOSEN_ATTACK_CHOICE, CHOSEN_ATTACK_COMMIT, CHOSEN_ATTACK_DESTROY):

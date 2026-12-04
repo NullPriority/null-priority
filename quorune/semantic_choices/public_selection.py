@@ -11,6 +11,10 @@ from ..counter_placement_targets import (
     controlled_creature_counter_choice_dependencies,
 )
 from ..linked_exile_return_model import is_selected_conditional_exile
+from ..rules.linked_exile_copy import (
+    ANNOUNCED_LINKED_COPY_AMOUNT, ANNOUNCED_LINKED_COPY_CANDIDATES, LINKED_EXILE_COPY_VERSION,
+    announced_linked_copy_choice_snapshot, announced_linked_copy_commit, uses_announced_linked_exile_copy,
+)
 from ..rules.chosen_creature_departure import CHOSEN_CREATURE_CANDIDATES, LINKED_CREATURE_FIELD
 from ..rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
 from .linked_loyalty_exile import (
@@ -180,6 +184,7 @@ class PublicObjectChoiceHandler:
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD,
         CONTROLLED_CREATURE_PROTECTION_FIELD,
         SPARE_PERMANENT_FIELD, "_spare_offered_incarnations",
+        LINKED_EXILE_COPY_VERSION, "ability_pair", ANNOUNCED_LINKED_COPY_AMOUNT, ANNOUNCED_LINKED_COPY_CANDIDATES,
         CONTROLLED_CREATURE_COUNTER_SNAPSHOTS,
         GREATEST_POWER_DESTRUCTION_FIELD,
         GREATEST_POWER_DESTRUCTION_OFFER,
@@ -302,6 +307,8 @@ class PublicObjectChoiceHandler:
             return prepare_controlled_return(effect, context)
         if SPARE_PERMANENT_FIELD in effect:
             return _prepare_spared_permanent(effect, context)
+        if uses_announced_linked_exile_copy(effect):
+            return _prepare_announced_linked_copy(effect, context)
         refs = _public_choice_candidates(effect, context.query)
         redirection_incarnations = _damage_redirection_incarnations(effect, refs, context)
         if redirection_incarnations is not None:
@@ -459,7 +466,57 @@ class PublicObjectChoiceHandler:
             return complete_controlled_return(continuation, response, query)
         if SPARE_PERMANENT_FIELD in effect:
             return _complete_spared_permanent(continuation, response, query)
+        if uses_announced_linked_exile_copy(effect):
+            return _complete_announced_linked_copy(continuation, response, query)
         return _complete_selected_public_objects(query, continuation, response, effect)
+
+
+def _announced_linked_copy_rows(effect, query):
+    try:
+        amount, eligible = announced_linked_copy_choice_snapshot(effect)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    matches = []
+    for identity in eligible:
+        row = query.object(identity.ref, zones=("exile",))
+        if (row is not None and row.object_id == identity.object_id and row.logical_object_id == identity.logical_object_id
+                and "creature" in row.types and row.mana_value == amount):
+            matches.append((identity, row))
+    return amount, tuple(matches)
+
+
+def _prepare_announced_linked_copy(effect, context):
+    if context.actor != context.stack_controller or context.actor not in context.query.active_seats:
+        raise SemanticChoiceError("Only the resolving controller chooses the linked copy")
+    _amount, candidates = _announced_linked_copy_rows(effect, context.query)
+    if not candidates:
+        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+            auto_continue=AutoContinue(reason="No linked creature card has the paid mana value"))
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(prompt="Choose a linked creature card to copy.",
+            choice=ObjectChoice(field_name="objects", zones=("exile",), minimum=1, maximum=1,
+                                legal_refs=tuple(row.ref for _, row in candidates)),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
+                "objects": [{"id": row.ref, "name": row.printed_name} for _, row in candidates]})),
+        continuation_effect=FrozenMap(effect),
+    )
+
+
+def _complete_announced_linked_copy(continuation, response, query):
+    stack = query.stack_object(continuation.stack_ref)
+    if (stack is None or stack.kind != "activated_ability" or stack.controller != continuation.semantic_frame.controller
+            or stack.controller not in query.active_seats):
+        raise SemanticChoiceError("The original linked copy activation is no longer resolving")
+    amount, candidates = _announced_linked_copy_rows(continuation.effect, query)
+    selection = response.get("objects", ())
+    if not isinstance(selection, (list, tuple)) or len(selection) != 1 or type(selection[0]) is not str:
+        raise SemanticChoiceError("Choose one current linked creature card at the paid mana value")
+    identity = next((identity for identity, row in candidates if row.ref == selection[0]), None)
+    if identity is None:
+        raise SemanticChoiceError("The chosen card is not a current linked copy candidate")
+    return SemanticChoiceCompletion(prepend_effects=(FrozenMap(
+        announced_linked_copy_commit(continuation.effect, identity, amount),
+    ),))
 
 
 def _spare_choice_rows(query):
