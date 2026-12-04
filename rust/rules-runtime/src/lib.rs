@@ -2,6 +2,7 @@ pub mod battlefield;
 pub mod canonical_wire;
 pub mod capability_closure;
 pub mod command;
+pub mod commander_entry_counter_riders;
 pub mod continuous_layers;
 pub mod convoke;
 pub mod generated_decoders;
@@ -12,6 +13,7 @@ pub mod generated_wire;
 pub mod layer_order;
 pub mod locked_effects;
 pub mod mana_search;
+pub mod named_counter_activation_x;
 pub mod object_query;
 pub mod observer_interest;
 pub mod ordered_mana;
@@ -91,6 +93,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add("MANA_FUNDING_BUNDLES_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        commander_entry_counter_riders::python::commander_entry_counter_riders,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        named_counter_activation_x::python::named_counter_activation_x,
+        module
+    )?)?;
     module.add_class::<python_unit_mana::ExactManaPayments>()?;
     module.add_function(wrap_pyfunction!(
         python_unit_mana::exact_mana_payments,
