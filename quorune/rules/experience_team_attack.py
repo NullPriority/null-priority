@@ -23,7 +23,7 @@ DEPENDENCIES = (
 def experience_team_stat_effect():
     xp = experience_amount(EXPERIENCE_AMOUNT)
     return {
-        "op": "modify_all_matching_permanents_until_end_of_turn", "power": xp, "toughness": xp, "keywords": [],
+        "op": "modify_all_matching_permanents_until_end_of_turn", "power": xp, "toughness": xp,
         "predicate": ObjectQuerySpec(zones=("battlefield",), controller="$controller", types_all=("creature",)).to_dict(),
     }
 
