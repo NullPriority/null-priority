@@ -249,8 +249,11 @@ def verify_portrait(png: bytes, face: PrintedCardFace, reader: PortraitReader, d
                     overart_rules_top: float | None = None) -> None:
     """Read title, subtitle, type, rules and stats in order from the exact portrait."""
     width, height = struct.unpack_from(">II", png, 16)
-    if width * 7 != height * 5:
-        raise ValueError("Choose a complete portrait PNG with a 5:7 aspect ratio.")
+    legacy_trim = width * 7 == height * 5
+    # Allow rounding to the nearest pixel when scaling the 63:88 print size.
+    print_trim = 2 * abs(width * 88 - height * 63) <= 88
+    if not (legacy_trim or print_trim):
+        raise ValueError("Choose a complete portrait PNG sized to 63:88 print trim or 5:7.")
     observed = reader(png)
     if observed.png_sha256 != sha256(png).hexdigest() or observed.dimensions != (width, height):
         raise PortraitVerificationUnavailable("The text check did not match these image bytes.")
@@ -302,7 +305,7 @@ def portrait_prompt(
             "above any stats, and a compact right-aligned stat line. "
         )
     return (
-        "Draw one complete 5:7 portrait fantasy card with a distinct frame, illustration, readable title and rules box "
+        "Draw one complete portrait fantasy card at 63:88 print trim or 5:7, with a distinct frame, illustration, readable title and rules box "
         "and unobstructed room for stats. Keep the full card visible, including the outer trim. Use the fields below exactly and in reading "
         "order. " + cost_layout + title_rule + type_format + "Preserve every word and punctuation mark. Use the inline mana and action glyphs indicated "
         "in braces. Omit any optional line with an empty value. Do not add branding, a footer, or other text.\n"

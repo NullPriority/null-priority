@@ -154,7 +154,7 @@ def _overart_blank_prompt(source: str, feedback: str, extend_beyond_trim: bool, 
             "area must be illustrated extension, with no duplicate border, paper, black matte, or mockup. "
         )
     return (
-        "Create one straight-on, edge-to-edge, portrait 5:7 card blank. The attached source is the edit target. "
+        "Create one straight-on, edge-to-edge portrait card blank at 63:88 print trim or 5:7. The attached source is the edit target. "
         + instructions[source] + " The selected picture is the authority for the character. Keep its visible pose, "
         "anatomy, proportions, silhouette landmarks, ink, materials and palette. It should remain recognizable side by "
         "side with the original. Extend a clipped form only from its actual edge, following the existing centerline, "
@@ -487,7 +487,7 @@ def _register_generation_routes(
                 assert generate_portrait is not None and read_portrait is not None
                 prompt = (
                     "Use the native image generation tool to return exactly one finished card PNG. "
-                    "The canvas should have a 5:7 ratio, for example 1000 by 1400 pixels. "
+                    "Use 63:88 print trim (for example 1512 by 2112 pixels) or a 5:7 portrait canvas. "
                     "Use a flat, straight-on view, high text contrast, and no background outside the frame. "
                     "Keep all the text inside the frame, with the type, punctuation, numbers, and mana symbols readable. "
                     "Style direction can guide the art, frame, and type treatment. The printed fields below are fixed.\n\n"
@@ -730,7 +730,7 @@ def _register_feedback_routes(
                         "The attached PNG is the sole edit target. Preserve the supplied illustration and all "
                         "visual choices outside the requested changes. If the input is an illustration, build "
                         "a distinct complete card around it. Keep the visual subject central and use intentional "
-                        "foreground overlap without obscuring the lettering. Make the output a straight-on 5:7 "
+                        "foreground overlap without obscuring the lettering. Use 63:88 print trim or a straight-on 5:7 "
                         "finished card with clean edges and high title and rules contrast. Use artwork the owner "
                         "has permission to adapt.\n\nRequested visual edit: " + feedback + "\n\n"
                         + portrait_prompt(

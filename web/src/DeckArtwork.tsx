@@ -1081,7 +1081,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           </>}
         </>}
         {kind === "full_card" && <>
-          <p>{data.full_card_generation_available ? "Generate or import a complete 5:7 card." : "Import a complete 5:7 PNG."} The server checks its text locally before review.</p>
+          <p>{data.full_card_generation_available ? "Generate or import a complete card at 63:88 print trim or 5:7." : "Import a complete PNG at 63:88 print trim or 5:7."} The server checks its text locally before review.</p>
           <div className="deck-artwork-actions">
             <button type="button" className="secondary-button" disabled={busy || !card} onClick={preparePrompt}>
               Prepare image prompt
