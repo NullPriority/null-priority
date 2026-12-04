@@ -1650,7 +1650,7 @@ class ControlledLandTypeChoiceNativeTests(InheritedNativeFixture, unittest.TestC
         return game, first, borrowed, foreign, late
 
     def test_controlled_land_choice_locks_membership_and_replays_after_payment(self):
-        from quorune.basic_land_types import BASIC_LAND_MANA
+        from quorune.fixed_mana_abilities import FixedManaMode
         from quorune.record import authoritative_state_hash
 
         game, first, borrowed, foreign, late = self._choice_scene()
@@ -1674,8 +1674,8 @@ class ControlledLandTypeChoiceNativeTests(InheritedNativeFixture, unittest.TestC
             self.assertEqual(expected, current['type_line'])
             self.assertEqual(subject.printed_name, current['name'])
         first_abilities = game.engine._activated_abilities(game.state.cards[first.object_id])
-        produced = {color for ability in first_abilities for color in ability.fixed_mana_outputs}
-        self.assertEqual({BASIC_LAND_MANA['forest']}, produced)
+        produced = tuple(mode for ability in first_abilities for mode in ability.fixed_mana_outputs)
+        self.assertEqual((FixedManaMode(green=1),), produced)
 
         game.engine.change_control(first.object_id, 'B', reason='Control changes after roster committed')
         game.engine.move_card(borrowed.object_id, 'exile', reason='A recipient leaves its original incarnation')
