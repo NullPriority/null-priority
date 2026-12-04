@@ -25,6 +25,8 @@ pub mod triggered_mana_variants;
 #[cfg(feature = "python")]
 mod python_oracle_selection;
 #[cfg(feature = "python")]
+mod python_compiled_activation;
+#[cfg(feature = "python")]
 mod python_read_copy;
 #[cfg(feature = "python")]
 mod python_recursion;
@@ -233,6 +235,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add("CANONICAL_SEALED_ABI", 1)?;
     module.add("ACTIVATION_DESCRIPTOR_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        python_compiled_activation::collect_compiled_activated_abilities,
+        module
+    )?)?;
     module.add("RULES_DESCRIPTOR_CACHE_ABI", 1)?;
     module.add_class::<python_effect_shape::DecodedEffectShape>()?;
     module.add_function(wrap_pyfunction!(

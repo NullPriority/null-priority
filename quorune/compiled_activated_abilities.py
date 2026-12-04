@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Runtime access to compiler-pinned activated-ability descriptors."""
 
+from operator import attrgetter
 from typing import Any, Mapping, Protocol
 
 from .abilities import ActivatedAbility
@@ -11,6 +12,7 @@ from .card_programs.admission import (
     program_has_complete_card_program_admission,
 )
 from .card_programs.validation import program_source_is_current
+from .native_rules import native
 from .replacement.immutable import thaw_value
 from .rules.scoped_activated_abilities import scoped_program_is_applicable
 from .semantic_runtime.activated_abilities import (
@@ -18,7 +20,7 @@ from .semantic_runtime.activated_abilities import (
 )
 
 
-_EXILE_ZONE = "exile"
+_SORT_KEYS = (attrgetter("key"), attrgetter("line_index", "ability_id"))
 
 
 class CompiledActivatedAbilityHost(Protocol):
@@ -58,6 +60,17 @@ def _custom_activated_abilities(
     )
 
 
+def _lower_current_activation(host, card, program) -> tuple[ActivatedAbility, ...]:
+    if not program_source_is_current(host.card_db, program):
+        return ()
+    if not scoped_program_is_applicable(host, card, program):
+        return ()
+    if any(descriptor_requires_complete_card_program(descriptor) for descriptor in program.handlers):
+        if not program_has_complete_card_program_admission(program):
+            return ()
+    return activated_abilities_from_descriptors(program.handlers)
+
+
 def compiled_activated_abilities(
     host: CompiledActivatedAbilityHost,
     card: Any,
@@ -79,65 +92,15 @@ def compiled_activated_abilities(
     face_ids = tuple(
         str(face.get("name") or "front") for face in getattr(record, "faces", ())
     )
-    abilities: dict[str, tuple[ActivatedAbility, bool]] = {}
-    for program in sorted(
-        host.semantics.programs_for_oracle(
-            record.oracle_id,
-            event="activate",
-        ),
-        key=lambda value: value.key,
-    ):
-        if program.provenance.get("granted_only"):
-            continue
-        if program.active_zone not in {
-            "battlefield",
-            "hand",
-            "graveyard",
-            _EXILE_ZONE,
-            "command",
-        }:
-            continue
-        face = str(program.provenance.get("face_id") or "").strip()
-        normalized_face = (
-            face_ids[0]
-            if face == "front" and face_ids
-            else face_ids[1]
-            if face == "back" and len(face_ids) == 2
-            else face
-        )
-        if doors is not None:
-            if not room_program_face_is_active(card, program):
-                continue
-        elif normalized_face and normalized_face != expected_face:
-            continue
-        if not program_source_is_current(host.card_db, program):
-            continue
-        if not scoped_program_is_applicable(host,card,program):continue
-        if any(
-            descriptor_requires_complete_card_program(descriptor)
-            for descriptor in program.handlers
-        ) and not program_has_complete_card_program_admission(program):
-            continue
-        for ability in activated_abilities_from_descriptors(
-            program.handlers
-        ):
-            carrier = program.ability_id.startswith("ability:catalog:")
-            prior = abilities.get(ability.ability_id)
-            if prior is not None and prior[0] != ability:
-                if prior[1] and not carrier:
-                    abilities[ability.ability_id] = (ability, False)
-                    continue
-                if carrier and not prior[1]:
-                    continue
-                raise ValueError(
-                    f"Conflicting compiled ability {ability.ability_id}"
-                )
-            abilities[ability.ability_id] = (ability, carrier)
-    return tuple(
-        sorted(
-            (ability for ability, _carrier in abilities.values()),
-            key=lambda ability: (ability.line_index, ability.ability_id),
-        )
+    programs = host.semantics.programs_for_oracle(record.oracle_id, event="activate")
+    if (type(programs) is list or type(programs) is tuple) and not programs:
+        return ()
+    collect = getattr(native, "collect_compiled_activated_abilities", None)
+    if collect is None:
+        raise RuntimeError("Build the native rules extension to read compiled activated abilities")
+    return collect(
+        programs, expected_face, face_ids, host, card, _lower_current_activation, _SORT_KEYS,
+        room_program_face_is_active if doors is not None else None,
     )
 
 
