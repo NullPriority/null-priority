@@ -17,16 +17,19 @@ if TYPE_CHECKING:
 
 def project_closed_combats(
     session: "CommanderSession", before: "GameState", outcome: CombatCycleOutcome,
-    extra: int, holds: "Mapping[str, PriorityWindowHolds]",
+    remaining: int, holds: "Mapping[str, PriorityWindowHolds]",
 ) -> bool:
-    """Advance a closed, nonlethal cycle. The caller owns rollback on failure."""
-    if extra <= 0:
-        return extra == 0
+    """Project closed repeats while reserving the last one for native replay."""
+    if remaining < 1 or remaining > outcome.safe_repeats(session.state):
+        return False
+    extra = remaining - 1
+    if not extra:
+        return True
     engine, state = session.engine, session.state
     seat = state.active_player
     target = outcome.target
     if (seat is None or state.priority_player != seat or state.pending_decision is None
-            or state.pending_decision.kind != "priority" or extra > outcome.safe_repeats(state)
+            or state.pending_decision.kind != "priority"
             or state.turn_history is None or before.turn_history is None or not state.continuous_effects):
         return False
     counters = state.ref_counters

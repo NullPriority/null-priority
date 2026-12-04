@@ -979,6 +979,11 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         return game, najeela
 
     def test_extra_combat_witness_matches_two_complete_public_transcripts(self):
+        from quorune import loop_observed_record
+        from quorune.loop_combat_outcome import CombatCycleOutcome
+        from quorune.loop_observed_record import apply_observed_projection
+        from quorune.loop_shortcut import _RollbackBoundary
+
         game, najeela = self.extra_combat_witness()
         witness = _observed_combat_witness(game)
         attack, = (row for row in witness if row.kind == "combat.attackers")
@@ -989,9 +994,22 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((), _observed_combat_witness(broken))
         before = authoritative_state_hash(game.state), len(game.commands), len(game.decisions)
         invalid = tuple(replace(row, choices={"attackers": {"missing": "B"}}) if row is attack else row for row in witness)
-        self.assertIsNone(_replay_observed_priority_cycle(
-            game, invalid, {}, consented=frozenset(game.state.active_seats()), verify=lambda *_: True,
-        ))
+
+        def rejected_first(boundary):
+            result = _replay_observed_priority_cycle(
+                game, invalid, {}, consented=frozenset(game.state.active_seats()), verify=lambda *_: True,
+                _outer_boundary=boundary,
+            )
+            self.assertIsNone(result)
+            self.assertIsNot(game.state, boundary.state)
+            return result
+
+        with patch.object(_RollbackBoundary, "capture", wraps=_RollbackBoundary.capture) as capture:
+            self.assertFalse(apply_observed_projection(
+                game, lambda: self.fail("ran a final witness"), lambda _: self.fail("projected a rejected witness"),
+                first_repeat=rejected_first,
+            ))
+        capture.assert_called_once_with(game)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands), len(game.decisions)))
 
         def same_outcome(before, after):
@@ -1025,7 +1043,19 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         shortcut.respond(game, "pilot:C", {**ballot, "pass_repeats": 101})
         proposal = shortcut.respond(game, "pilot:D", {**ballot, "pass_repeats": 101})
         command_start = len(game.commands)
-        with patch.object(shortcut, "execute", side_effect=AssertionError("Expected the compact combat path")):
+        apply = loop_observed_record.apply_observed_projection
+        safe_repeats = CombatCycleOutcome.safe_repeats
+
+        def observe_boundaries(*args, **kwargs):
+            with (patch.object(_RollbackBoundary, "capture", wraps=_RollbackBoundary.capture) as capture,
+                  patch.object(CombatCycleOutcome, "safe_repeats", autospec=True, side_effect=safe_repeats) as bound):
+                accepted = apply(*args, **kwargs)
+            self.assertEqual(2, capture.call_count)
+            self.assertEqual(1, bound.call_count)
+            return accepted
+
+        with (patch.object(shortcut, "execute", side_effect=AssertionError("Expected the compact combat path")),
+              patch.object(loop_observed_record, "apply_observed_projection", side_effect=observe_boundaries)):
             shortcut.execute_approved(game, proposal, {})
         self.assertEqual((100, "before-damage", ("B",)), (proposal.completed_repeats, proposal.reached_step, proposal.held))
         self.assertEqual(("declare_blockers", "B", 688, 349), (
@@ -1036,6 +1066,49 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         schema = json.loads((ROOT / "schemas/game-record-v3-command.schema.json").read_bytes())
         Draft202012Validator(schema).validate(compact)
         self.replay(game, load=True)
+
+    def test_observed_projection_restores_its_untouched_checkpoint_at_each_failed_boundary(self):
+        from quorune.loop_observed_record import apply_observed_projection
+        from quorune.loop_shortcut import _ObservedReplay
+
+        game = self.session(392048)
+        original = authoritative_state_hash(game.state)
+        original_life = game.state.players["A"].life
+        for mode, expected in (("interrupted", ["first"]), ("middle_error", ["first", "middle"]),
+                               ("final_decline", ["first", "middle", "last"])):
+            with self.subTest(mode=mode):
+                seen = []
+                boundaries = []
+
+                def first(boundary):
+                    seen.append("first")
+                    boundaries.append(boundary)
+                    self.assertIsNot(game.state, boundary.state)
+                    game.state.players["A"].life += 1
+                    return _ObservedReplay(boundary, False, interrupted=mode == "interrupted")
+
+                def project(before):
+                    seen.append("middle")
+                    self.assertIs(before, boundaries[0].state)
+                    self.assertEqual(original_life, before.players["A"].life)
+                    game.state.players["A"].life += 2
+                    if mode == "middle_error":
+                        raise RuntimeError("fixture projector failed")
+                    return True
+
+                def last():
+                    seen.append("last")
+                    game.state.players["A"].life += 3
+                    return None
+
+                if mode == "middle_error":
+                    with self.assertRaisesRegex(RuntimeError, "fixture projector failed"):
+                        apply_observed_projection(game, last, project, first_repeat=first)
+                else:
+                    self.assertFalse(apply_observed_projection(game, last, project, first_repeat=first))
+                self.assertEqual(expected, seen)
+                self.assertIs(game.state, boundaries[0].state)
+                self.assertEqual(original, authoritative_state_hash(game.state))
 
     def test_extra_combat_shortcut_stops_at_commander_damage_limit(self):
         game, najeela = self.extra_combat_witness(commander=True)

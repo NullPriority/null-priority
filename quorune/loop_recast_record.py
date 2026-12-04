@@ -2,11 +2,11 @@
 
 from dataclasses import replace
 
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval
 from .loop_recast_outcome import public_recast_cycle_outcome
 from .loop_rule_closure import fixed_loop_activation
-from .loop_shortcut import _RecastCycle, _replay_observed_priority_cycle
+from .loop_shortcut import _RecastCycle
 from .permissions import current_turn_controller
 from .rules.evidence import _capability_validation_snapshot
 
@@ -143,12 +143,6 @@ def _apply_recast_record(session, record, holds, *, expected=None):
         observed = receipt
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(seats), verify=verify,
-            accelerate_passes=True, batch_pass_rounds=True, allow_candidate_growth=True,
-        )
-
     def project_middle(before):
         current = session.state
         return _closed_recast(session.engine, seat, current.cards[record.object_id],
@@ -156,7 +150,11 @@ def _apply_recast_record(session, record, holds, *, expected=None):
             session, before, seat, record.object_id, record.repeats - 2, holds,
         )
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=seats, verify=verify,
+        accelerate_passes=True, batch_pass_rounds=True, allow_candidate_growth=True,
+        pin_deck_bindings=True,
+    )
 
 
 def execute_with_compact_recast_record(session, proposal, holds):

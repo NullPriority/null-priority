@@ -920,6 +920,9 @@ def _event_programs_for_source(
     return active_zone, characteristics, discovered
 
 
+_STANDARD_TRIGGER_SOURCE_READ = _event_programs_for_source
+
+
 def _semantic_trigger_context(
     host: TriggerDiscoveryHost,
     *,
@@ -1462,23 +1465,10 @@ def _no_registered_observers(host, event, sources) -> bool:
     # The shared Evoke, Blitz, Prowess, and synthetic Cipher events are
     # outside this set. Outside a pinned batch, use normal discovery.
     from .characteristic_read_frames import read_pinned_trigger_events
+    from .native_observer_interest import registered_trigger_events
 
-    events = read_pinned_trigger_events(host.semantics, _registered_trigger_events)
+    events = read_pinned_trigger_events(host.semantics, registered_trigger_events)
     return events is not None and event not in events
-
-
-def _registered_trigger_events(registry):
-    events = set()
-    try:
-        for program in registry.programs():
-            subscriptions = FixedEventSubscriptionSet.from_condition(program.event_condition)
-            if subscriptions is None:
-                events.add(program.event.removesuffix(".self"))
-            else:
-                events.update(sub.event.removesuffix(".self") for sub in subscriptions.subscriptions)
-    except (AttributeError, TypeError, ValueError, KeyError):
-        return None
-    return frozenset(events)
 
 
 def dispatch_semantic_event(

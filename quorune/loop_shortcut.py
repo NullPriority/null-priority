@@ -1356,13 +1356,18 @@ def _replay_observed_priority_cycle(
     batch_pass_rounds: bool = False,
     batch_announcements: bool = True,
     turn_advance: int = 0,
+    _outer_boundary: _RollbackBoundary | None = None,
 ) -> _ObservedReplay | None:
-    """Apply one demonstrated cycle through fresh native offers or restore its boundary."""
+    """Apply one demonstrated cycle through fresh native offers.
+
+    An outer projection owner may lend its untouched starting boundary for the
+    first witness. Only that owner can restore the borrowed checkpoint.
+    """
     if not steps or not consented.issuperset(session.state.active_seats()) or any(
         step.seat not in consented for step in steps
     ):
         return None
-    rollback = _RollbackBoundary.capture(session)
+    rollback = _RollbackBoundary.capture(session) if _outer_boundary is None else _outer_boundary
     before = rollback.state
     dynamic_specimen = None
     if token_spell_copy is not None and token_spell_copy.specimen is None:
@@ -1586,7 +1591,7 @@ def _replay_observed_priority_cycle(
         )
         return _ObservedReplay(rollback, narrowed_boundary) if accepted else changed()
     finally:
-        if not accepted:
+        if not accepted and _outer_boundary is None:
             rollback.restore(session)
 
 

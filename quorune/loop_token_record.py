@@ -13,7 +13,7 @@ from .loop_shortcut import (
 )
 from .loop_token_closure import certify_token_copy_cycle
 from .loop_entry_ping import EntryPing, observed_entry_ping
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_token_outcome import TokenCycleOutcome, token_cycle_outcome
 from .loop_token_projection import project_token_outputs
 from .loop_priority_interval import (
@@ -208,12 +208,6 @@ def _apply_token_ping_record(session, record, holds, *, expected=None) -> bool:
         observed = receipt
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=consented, verify=verify,
-            accelerate_passes=True, batch_pass_rounds=True, allow_candidate_growth=True,
-        )
-
     def project_middle(before):
         ping = observed.ping if observed is not None else None
         return (
@@ -222,7 +216,11 @@ def _apply_token_ping_record(session, record, holds, *, expected=None) -> bool:
             and _append_projected_tokens(session, before, session.state, record, holds, ping=ping)
         )
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=consented, verify=verify,
+        accelerate_passes=True, batch_pass_rounds=True, allow_candidate_growth=True,
+        pin_deck_bindings=True,
+    )
 
 
 def execute_with_compact_token_record(

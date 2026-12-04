@@ -465,6 +465,63 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             registry.remove(first.key)
             self.assertEqual([second], registry.programs_for_oracle("source"))
 
+    def test_warm_oracle_scope_keeps_live_fields_and_reader_overrides(self):
+        import sys
+
+        from quorune import semantics
+        from quorune.characteristic_read_frames import pinned_oracle_program_reads
+
+        registry = semantics.SemanticRegistry(include_builtin_packs=False)
+        first = registry.put(semantics.SemanticProgram(key="z", label="First", oracle_id="source"))
+        second = registry.put(semantics.SemanticProgram(key="a", label="Second", oracle_id="source"))
+        for program in (first, second):
+            program.handlers.append({"fixture": True})
+        observed = []
+        reader_code = semantics.read_oracle_program_candidates.__code__
+
+        def profile(frame, event, _):
+            if event == "call" and frame.f_code is reader_code:
+                observed.append(frame.f_code.co_name)
+
+        with pinned_oracle_program_reads(registry):
+            for position in range(8):
+                registry.programs_for_oracle(f"fixture:absent:{position}")
+            previous = sys.getprofile()
+            sys.setprofile(profile)
+            try:
+                self.assertEqual([first, second], registry.programs_for_oracle("source"))
+                self.assertEqual([second, first], registry.runtime_handler_programs_for_oracle(
+                    "source", active_zone="stack", event="resolve",
+                ))
+                second.active_zone = "battlefield"
+                first.handlers.clear()
+                self.assertEqual([], registry.runtime_handler_programs_for_oracle(
+                    "source", active_zone="stack", event="resolve",
+                ))
+                self.assertEqual([second], registry.runtime_handler_programs_for_oracle(
+                    "source", active_zone="battlefield", event="resolve",
+                ))
+            finally:
+                sys.setprofile(previous)
+            self.assertIs(semantics.read_oracle_program_candidates, semantics.SemanticRegistry._oracle_candidates)
+            self.assertEqual(["read_oracle_program_candidates"] * 4, observed)
+            with patch.object(registry, "_oracle_candidates", return_value=(first,)) as custom:
+                self.assertEqual([first], registry.programs_for_oracle("source"))
+                custom.assert_called_once_with("source")
+
+            with patch.object(semantics._native, "select_oracle_programs", return_value=[second]) as custom:
+                self.assertEqual([second], registry.programs_for_oracle("source"))
+                custom.assert_called_once_with((first, second), "source", None, None)
+
+            first.oracle_id = "moved"
+            self.assertEqual([second], registry.programs_for_oracle("source"))
+            registry.put(first)
+            for position in range(8):
+                registry.programs_for_oracle(f"fixture:revised:{position}")
+            self.assertEqual([first], registry.programs_for_oracle("moved"))
+            registry.remove(first.key)
+            self.assertEqual([], registry.programs_for_oracle("moved"))
+
     def test_chosen_mana_scan_reads_one_board_and_rechecks_the_next_scan(self):
         from quorune.characteristic_read_frames import release_characteristic_reads
         from quorune.mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION

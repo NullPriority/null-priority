@@ -32,7 +32,6 @@ from ..damage_source import REPRESENTED_DAMAGE_SOURCE_ZONES
 from ..effect_contracts import effect_family_contract
 from ..errors import GameRuleError
 from ..object_query import ObjectQueryError, ObjectQuerySpec
-from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("damage-modifiers.v1").operations
@@ -620,16 +619,6 @@ HANDLERS = {
     "create_damage_redirection": _apply_create_damage_redirection,
 }
 
-
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)
 
 
 __all__ = ["HANDLERS", "OPERATIONS", "apply_effect"]

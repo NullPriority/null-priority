@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
@@ -10,7 +10,9 @@ from typing import Any, TYPE_CHECKING
 
 from .card_programs.binding import deck_component_binding_snapshot
 from .characteristic_read_frames import pinned_engine_program_reads
-from .loop_shortcut import _MAX_PLAN_REPEATS, _ObservedReplay, _ObservedStep, _Proposal, _RollbackBoundary
+from .loop_shortcut import (
+    _MAX_PLAN_REPEATS, _ObservedReplay, _ObservedStep, _Proposal, _RollbackBoundary, _replay_observed_priority_cycle,
+)
 from .loop_trigger_order import PublicTriggerBatchOrder
 from .record_checkpoint import authoritative_state_hash
 
@@ -18,6 +20,7 @@ from .record_checkpoint import authoritative_state_hash
 if TYPE_CHECKING:
     from .model import GameState
     from .session import CommanderSession
+    from .turn_priority_model import PriorityWindowHolds
 
 
 def apply_observed_projection(
@@ -26,6 +29,7 @@ def apply_observed_projection(
     project_middle: Callable[[GameState], bool],
     *,
     pin_deck_bindings: bool = False,
+    first_repeat: Callable[[_RollbackBoundary], _ObservedReplay | None] | None = None,
 ) -> bool:
     """Commit the projected span only if both native boundary repeats succeed."""
     initial = _RollbackBoundary.capture(session)
@@ -33,7 +37,7 @@ def apply_observed_projection(
     binding_scope = deck_component_binding_snapshot() if pin_deck_bindings else nullcontext()
     try:
         with pinned_engine_program_reads(session.engine), binding_scope:
-            first = native_repeat()
+            first = native_repeat() if first_repeat is None else first_repeat(initial)
             if first is None or first.interrupted or not project_middle(initial.state):
                 return False
             last = native_repeat()
@@ -45,6 +49,28 @@ def apply_observed_projection(
         if not accepted:
             initial.restore(session)
 
+
+def apply_observed_priority_projection(
+    session: CommanderSession, steps: tuple[_ObservedStep, ...], holds: Mapping[str, PriorityWindowHolds],
+    project_middle: Callable[[GameState], bool], *, consented: Collection[str] | Callable[[], Collection[str]],
+    verify: Callable[[GameState, GameState], bool], pin_deck_bindings: bool = False, **replay_options: Any,
+) -> bool:
+    """Run both native witnesses, lending the first checkpoint for closed repeats."""
+    def replay(boundary=None):
+        seats = consented() if callable(consented) else consented
+        return _replay_observed_priority_cycle(
+            session, steps, holds, consented=frozenset(seats), verify=verify,
+            _outer_boundary=boundary, **replay_options,
+        )
+
+    # Knowledge-changing or intervention replays have their own interruption
+    # lifecycle. Keep that boundary independent of an outer projection.
+    first_repeat = None if any(replay_options.get(name) is not None for name in (
+        "known_top_turn", "draw_outcome", "mill_outcome", "at_window",
+    )) else replay
+    return apply_observed_projection(
+        session, replay, project_middle, pin_deck_bindings=pin_deck_bindings, first_repeat=first_repeat,
+    )
 
 
 

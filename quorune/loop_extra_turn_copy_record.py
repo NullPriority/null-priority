@@ -4,10 +4,10 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from .loop_extra_turn_copy import public_extra_turn_copy, verify_extra_turn_copy
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval
 from .loop_rule_closure import fixed_loop_activation
-from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _ExtraTurnCopyCycle, _replay_observed_priority_cycle
+from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _ExtraTurnCopyCycle
 from .mana import ManaPlanError, auto_plan_payment
 from .permissions import current_turn_controller
 from .rules.evidence import _capability_validation_snapshot
@@ -136,12 +136,6 @@ def _apply_extra_turn_copy_record(session, record, holds, *, expected=None) -> b
         observed = outcome
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(seats), verify=verify, allow_candidate_growth=True,
-            allow_automatic_passes=True,
-        )
-
     def project_middle(before):
         return (
             observed is not None and observed.safe_repeats(before, seat) >= record.repeats
@@ -150,7 +144,10 @@ def _apply_extra_turn_copy_record(session, record, holds, *, expected=None) -> b
         )
 
     try:
-        return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+        return apply_observed_priority_projection(
+            session, record.steps, holds, project_middle, consented=seats, verify=verify,
+            allow_candidate_growth=True, allow_automatic_passes=True, pin_deck_bindings=True,
+        )
     except ManaPlanError:
         return False
 

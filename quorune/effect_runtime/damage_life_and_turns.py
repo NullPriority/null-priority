@@ -30,7 +30,6 @@ from ..effect_contracts import effect_family_contract
 from ..semantic_runtime.intents import PlaceCountersIntent
 from ..trigger_processing import schedule_delayed_trigger
 from ..zone_trigger_events import ZoneTransitionKind
-from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("damage-life-and-turns.v1").operations
@@ -1136,14 +1135,3 @@ HANDLERS = {
     'return_transformed': _apply_return_transformed,
     'sacrifice_if_present': _apply_sacrifice_if_present,
 }
-
-
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)

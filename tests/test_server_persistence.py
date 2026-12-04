@@ -176,7 +176,8 @@ class VerifiedJournalWriterTests(unittest.TestCase):
 
     def test_finalized_events_reuse_the_filtered_projection_until_trace_changes(self):
         from quorune.model import Event, EventJournal
-        from quorune.record import event_for_trace
+        from quorune.record import _event_for_record, event_for_trace
+        from quorune.sealed_journal import SealedJournal, SealedJournalRow
 
         def event(number, code="effect.damage"):
             return Event(number, 1, 1, "A", "main", "main", "A", code, "Event")
@@ -185,7 +186,7 @@ class VerifiedJournalWriterTests(unittest.TestCase):
         writer = VerifiedJournalWriter()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "events.jsonl"
-            standard = mock.Mock(side_effect=lambda row: event_for_trace(row, "standard"))
+            standard = mock.Mock(side_effect=lambda row: _event_for_record(row, "standard"))
             writer.write_events(path, events, "standard", standard)
             standard.reset_mock()
             events.append(event(129, "decision.response"))
@@ -193,10 +194,17 @@ class VerifiedJournalWriterTests(unittest.TestCase):
             latest.details["order"] = ("first", "second")
             events.append(latest)
             self.assertTrue(events.shareable)
-            writer.write_events(path, events, "standard", standard)
+            projected = _event_for_record(events[-1], "standard")
+            self.assertIs(type(projected), SealedJournalRow)
+            self.assertIs(projected["details"], events[-1].details)
+            self.assertEqual(event_for_trace(latest, "standard"), projected)
+            self.assertIs(type(_event_for_record(latest, "standard")), dict)
+            with mock.patch.object(SealedJournal, "_seal_entry", wraps=SealedJournal._seal_entry) as seal:
+                writer.write_events(path, events, "standard", standard)
+            seal.assert_not_called()
             self.assertEqual([129, 130], [call.args[0].event_id for call in standard.call_args_list])
             self.assertEqual(129, len(path.read_bytes().splitlines()))
-            debug = mock.Mock(side_effect=lambda row: event_for_trace(row, "debug"))
+            debug = mock.Mock(side_effect=lambda row: _event_for_record(row, "debug"))
             writer.write_events(path, events, "debug", debug)
             self.assertEqual(130, debug.call_count)
             self.assertEqual(130, len(path.read_bytes().splitlines()))
