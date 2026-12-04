@@ -920,6 +920,9 @@ def _event_programs_for_source(
     return active_zone, characteristics, discovered
 
 
+_STANDARD_TRIGGER_SOURCE_READ = _event_programs_for_source
+
+
 def _semantic_trigger_context(
     host: TriggerDiscoveryHost,
     *,

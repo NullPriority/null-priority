@@ -1,6 +1,7 @@
 """Prepared observer interest for the ordinary public state-trigger event."""
 from dataclasses import dataclass
 from functools import lru_cache
+from types import MethodType
 
 from .ability_fragments import (
     CopiableProgramSourceSpec, CopiableStaticInstanceSpec, GrantedTriggeredAbilitySpec,
@@ -19,6 +20,46 @@ from .model import CardInstance
 from .native_rules import native
 from .semantics import SemanticRegistry
 from .state_trigger_model import STATE_TRIGGER_EVENT
+
+
+_STANDARD_ORACLE_CANDIDATES = SemanticRegistry._oracle_candidates
+
+
+def counter_observer_registry(host):
+    """Return the registry only for the standard current-source read path."""
+    registry = getattr(host, "semantics", None)
+    if type(registry) is not SemanticRegistry or registry.runtime_handler_compatibility_enabled:
+        return None
+    from .characteristic_evaluation_host import _STANDARD_EFFECTIVE_CARD_DATA, _STANDARD_EFFECTIVE_CARD_EVALUATION
+    from .semantics import _STANDARD_ORACLE_READ
+
+    owners = (
+        (getattr(host, "_effective_card_data", None), _STANDARD_EFFECTIVE_CARD_DATA),
+        (getattr(host, "_effective_card_evaluation", None), _STANDARD_EFFECTIVE_CARD_EVALUATION),
+        (registry.programs_for_oracle, _STANDARD_ORACLE_READ),
+        (registry._oracle_candidates, _STANDARD_ORACLE_CANDIDATES),
+    )
+    if all(type(method) is MethodType and method.__func__ is standard for method, standard in owners):
+        return registry
+    return None
+
+
+def quiet_counter_observer_key(registry, source, characteristics):
+    """Identify an unchanged plain source with no copiable or granted ability data."""
+    if (type(source) is not CardInstance or type(source.zone) is not str or source.zone != "battlefield"
+            or type(source.object_kind) is not str or source.object_kind != "card"
+            or type(source.object_id) is not str or type(source.oracle_id) is not str
+            or type(source.zone_change_counter) is not int or source.face_down is not False
+            or source.phased_out is not False
+            or source.active_face is not None or source.shared_type_doors is not None
+            or source.permanent_composition is not None or type(source.annotations) is not dict
+            or source.annotations or type(characteristics) is not dict
+            or COPIABLE_ORACLE_FIELD in characteristics):
+        return None
+    fragments = characteristics.get("ability_fragments", ())
+    if (type(fragments) is list or type(fragments) is tuple) and not fragments:
+        return source.logical_object_id, id(characteristics), registry._oracle_lookup_identity
+    return None
 
 
 @dataclass(frozen=True, slots=True)
