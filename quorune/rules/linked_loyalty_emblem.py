@@ -65,7 +65,7 @@ def linked_loyalty_emblem_program_dependencies(program):
 
     if any(handler.get("handler_id") == ENTRY_HANDLER for handler in program.handlers):
         if (program.provenance.get("template_id") != ENTRY_TEMPLATE
-                or (program.event, program.active_zone) != ("zone.change", "battlefield")
+                or (program.event, program.active_zone) != ("zone.change", "all")
                 or len(program.handlers) != 1 or FrozenMap(program.handlers[0]) != FrozenMap(entry_descriptor())
                 or type(program.handlers[0]["schema_version"]) is not int
                 or program.target_schema is not None or program.cost_schema is not None

@@ -26,7 +26,8 @@ class LinkedLoyaltyEmblemEntryHandler:
 
     def subject_replacement_effects(self, descriptor, *, subject, component_id):
         self.validate(descriptor)
-        if subject.destination != "battlefield" or subject.destination_controller is None:
+        if (subject.origin == "battlefield" or subject.destination != "battlefield"
+                or subject.destination_controller is None):
             return ()
         program_key, separator, index = component_id.rpartition(":")
         if not separator or not program_key or not index.isascii() or not index.isdecimal():
@@ -34,7 +35,8 @@ class LinkedLoyaltyEmblemEntryHandler:
         return (ReplacementEffect(
             effect_id=f"{ENTRY_HANDLER}:{subject.object_ref}:{component_id}", source_id=subject.object_ref,
             event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
-            conditions={"destination": {"eq": "battlefield"}, "object_ref": {"eq": subject.object_ref},
+            conditions={"destination": {"eq": "battlefield"}, "origin": {"not_in": ("battlefield",)},
+                        "object_ref": {"eq": subject.object_ref},
                         ENTRY_FIELD: {"eq": None}},
             operations=(SetField(ENTRY_FIELD, {"schema_version": 1, "program": program_key}),),
             label="Create the original linked exile emblem as this planeswalker enters",

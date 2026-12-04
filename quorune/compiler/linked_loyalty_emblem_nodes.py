@@ -62,7 +62,7 @@ def _compile_face(face, *, capability_registry, capability_profile):
         return face
     marker, *loyalties = face.nodes
     compiled_entry = replace(
-        marker, event="zone.change", active_zone="battlefield", handlers=(entry_descriptor(),),
+        marker, event="zone.change", active_zone="all", handlers=(entry_descriptor(),),
         template_id=ENTRY_TEMPLATE, effects=(), target_schema=None, event_condition=None,
         mechanics=("cr-614-replacement-effects",), **_authority(gates[0]),
     )

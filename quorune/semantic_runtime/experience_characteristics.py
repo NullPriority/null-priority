@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from ..characteristic_fragments import DEFINING_EXPERIENCE_COUNT_CAPABILITY
 from ..continuous_effect_model import (
-    ContinuousEffect, ContinuousEffectOrigin, ContinuousEffectRelation, ContinuousOperation, Layer,
+    ContinuousEffect, ContinuousEffectOrigin, ContinuousEffectRelation, ContinuousObjectIdentity, ContinuousOperation, Layer,
 )
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
@@ -75,4 +75,5 @@ class ExperienceCharacteristicsHandler:
             operations=(ContinuousOperation("modify_power_toughness", stats),),
             origin=ContinuousEffectOrigin.STATIC_ABILITY, applies=predicate,
             relation=ContinuousEffectRelation.SOURCE_OBJECT if self_only else ContinuousEffectRelation.NONE,
+            related_object=ContinuousObjectIdentity(context.source_object_id, context.source_logical_object_id) if self_only else None,
         ),)

@@ -177,6 +177,7 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
     def test_experience_token_retains_live_definition_after_source_departure_and_controller_change(self):
         game = self.session(919120)
         weaver = self.add(game.engine, self.WEAVER)
+        self.add(game.engine, "Generic Bound Plains", ref="removal-mana")
         removal = self.add(game.engine, self.REMOVE, zone="hand")
         borrow = self.add(game.engine, self.BORROW, seat="B", zone="hand")
         game.state.players["A"].counters["experience"] = 2
