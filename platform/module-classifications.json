@@ -22726,11 +22726,9 @@
     },
     {
       "file": "quorune/paired_kicker.py",
-      "layer": "application",
-      "owning_subsystem": "legacy_application",
+      "layer": "rules",
+      "owning_subsystem": "casting_kicker",
       "allowed_dependency_layers": [
-        "adapter",
-        "application",
         "domain",
         "rules",
         "semantics"
@@ -52662,5 +52660,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "d102948161804355c776ddae02bc40f9cd9bf6980d7095c84000418b2e41a5a6"
+  "fingerprint": "0e847153d2ed2238ada4daf2a54d9d9a1f3c5fdc2511e1b1820a9c65f8645879"
 }
