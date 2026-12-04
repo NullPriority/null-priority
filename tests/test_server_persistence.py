@@ -21,6 +21,29 @@ from quorune.review_artifacts import write_review_artifacts
 
 
 class VerifiedJournalWriterTests(unittest.TestCase):
+    def test_small_sealed_journal_rewrites_reuse_canonical_row_bytes(self):
+        from hashlib import sha256
+        import os
+        from quorune.native_rules import native
+        from quorune.sealed_journal import SealedJournal
+
+        writer = VerifiedJournalWriter()
+        rows = SealedJournal([{"sequence": 1, "name": "café\n☂"}])
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "commands.jsonl"
+            with mock.patch.object(native, "canonical_sealed_bytes", wraps=native.canonical_sealed_bytes) as encode:
+                writer.write(journal, rows)
+                rows.append({"sequence": 2, "values": [False, 1, -0.0]})
+                writer.write(journal, rows)
+                digest = _atomic_jsonl(journal, rows, seal=True)
+            self.assertEqual(2, encode.call_count)
+            expected = "".join(
+                json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + os.linesep
+                for row in rows
+            ).encode("utf-8")
+            self.assertEqual(expected, journal.read_bytes())
+            self.assertEqual(sha256(expected).hexdigest(), digest)
+
     def test_unchanged_verified_journal_skips_writes_and_repairs_missing_file(self):
         from quorune.sealed_journal import SealedJournal
 

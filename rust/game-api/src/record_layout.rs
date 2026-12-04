@@ -1,8 +1,8 @@
 // Generated from the Game Record save and checkpoint owners.
 pub const PERSISTENCE_SHA256: &str =
-    "b15fa9f3032a286a66b9c100e5d548c4ae2c67ba0cca89b6ead55026ef9fa470";
+    "b64af83fdee86b36c81170d4b05b235325f7c82a41ff7d6ffbe263f53e87649d";
 pub const CHECKPOINT_SHA256: &str =
-    "0a47060c65f952fd47908b41b71db4ee71c99b38670284a5609284a6bf9e76b2";
+    "3094b2b8d5d181a05871143adb1fb3737e592f9d6027e134f6202388a8936e1b";
 pub const RECORD_SCHEMA_VERSION: u32 = 3;
 pub const GAME_ID_LENGTH: (usize, usize) = (8, 128);
 pub const RECOVERY_DIRECTORY: &str = ".record-save-pending";

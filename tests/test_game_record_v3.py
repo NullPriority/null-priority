@@ -425,6 +425,41 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                 self.assertEqual(stable_json(expected).encode("utf-8"), encoded)
                 self.assertNotIn(b"raw-credential", encoded)
 
+    def test_checkpoint_batches_common_members_around_the_opportunity_prefix(self):
+        from hashlib import sha256
+        from quorune import record_checkpoint as owner
+        from quorune.sealed_journal import OpportunityJournal
+
+        state = self.state()
+        state.action_opportunities = OpportunityJournal([{"id": 1, "label": "Épée\n☂"}])
+        state.annotations["large"] = 2**80
+        normalized = state.to_dict(include_ephemeral=False, copy_journal_context=False)
+        normalized.pop("monarch")
+        expected = sha256(json.dumps(normalized, sort_keys=True, ensure_ascii=False,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
+        encoded_fields = []
+        original_encode = owner.stable_json_bytes
+
+        def encode(block):
+            encoded_fields.append(tuple(block))
+            return original_encode(block)
+
+        with patch.object(owner, "stable_json_bytes", side_effect=encode):
+            self.assertEqual(expected, owner.authoritative_state_hash(state))
+        before, after = encoded_fields
+        self.assertTrue(all(type(key) is str and key < "action_opportunities" for key in before))
+        self.assertTrue(all(type(key) is str and key > "action_opportunities" for key in after))
+        self.assertIn("ability_source_information_version", before)
+        self.assertIn("annotations", after)
+
+        digest, parts = owner._encode_record_checkpoint(state, externalize_opportunities=True)
+        wire = json.loads(b"".join(parts))
+        self.assertEqual(expected, digest)
+        self.assertEqual(1, wire["opportunity_journal_rows"])
+        self.assertIn("monarch", wire["state"])
+        self.assertNotIn("action_opportunities", wire["state"])
+
 
     def test_checked_record_rule_cache_requires_exact_bytes_and_authority(self):
         from quorune.record import ENGINE_VERSION, RECORD_SCHEMA_VERSION

@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 import hashlib
+from itertools import repeat
 import json
 import marshal
 import os
@@ -48,8 +49,12 @@ def checkpoint_state(state: GameState) -> dict[str, Any]:
 
 def _normalize_checkpoint_payload(payload: dict[str, Any]) -> None:
     """Normalize a caller-owned top level for replay hashing."""
-    payload["events"] = []
-    payload["capabilities"] = {}
+    events = payload.get("events")
+    if type(events) is not list or events:
+        payload["events"] = []
+    capabilities = payload.get("capabilities")
+    if type(capabilities) is not dict or capabilities:
+        payload["capabilities"] = {}
     # Preserve command-hash compatibility with pre-monarch additive v3
     # checkpoints. Absence and the rules-defined initial ``None`` state are
     # equivalent; an actual designation remains authoritative and hashed.
@@ -61,32 +66,9 @@ def _hash_checkpoint_payload(payload: dict[str, Any]) -> str:
     _normalize_checkpoint_payload(payload)
     opportunities = payload.get("action_opportunities")
     if type(opportunities) is OpportunityJournal and opportunities.shareable:
-        prefix = [b"{"]
-        subsequent = []
-        for key in sorted(payload):
-            member = stable_json_bytes(key) + b":"
-            if key < "action_opportunities":
-                prefix.extend((member, _checkpoint_member_bytes(key, payload[key]), b","))
-            elif key > "action_opportunities":
-                subsequent.extend((b",", member, _checkpoint_member_bytes(key, payload[key])))
-            else:
-                prefix.extend((member, b"["))
-        digest = opportunities.hash_through_rows(b"".join(prefix))
-        digest.update(b"]")
-        for part in subsequent:
-            digest.update(part)
-        digest.update(b"}")
-        return digest.hexdigest()
-    if _contains_encoded_opportunities(payload.get("action_opportunities")):
-        digest = hashlib.sha256(b"{")
-        separator = b""
-        for key in sorted(payload):
-            digest.update(separator)
-            digest.update(stable_json_bytes(key) + b":")
-            digest.update(_checkpoint_member_bytes(key, payload[key]))
-            separator = b","
-        digest.update(b"}")
-        return digest.hexdigest()
+        return _hash_checkpoint_members(payload, payload, opportunities=opportunities)
+    if _contains_encoded_opportunities(opportunities):
+        return _hash_checkpoint_members(payload, payload)
     return _canonical_hash(payload)
 
 
@@ -101,6 +83,65 @@ def _checkpoint_member_bytes(key: str, value: Any) -> bytes:
             for row in value
         ) + b"]"
     return stable_json_bytes(value)
+
+
+def _checkpoint_members(payload, normalized, *, separate_opportunities):
+    """Encode consecutive common fields together in the canonical JSON owner."""
+    shared = {}
+    for key in sorted(payload.keys() | normalized.keys()):
+        if (type(key) is str and key != "action_opportunities" and key in payload
+                and key in normalized and payload[key] is normalized[key]):
+            shared[key] = payload[key]
+            continue
+        if shared:
+            encoded = stable_json_bytes(shared)[1:-1]
+            yield encoded, encoded
+            shared.clear()
+        if separate_opportunities and key == "action_opportunities":
+            yield None, None
+            continue
+        member = stable_json_bytes(key) + b":"
+        wire = member + _checkpoint_member_bytes(key, payload[key]) if key in payload else None
+        if key in normalized:
+            hashed = (wire if key in payload and payload[key] is normalized[key]
+                      else member + _checkpoint_member_bytes(key, normalized[key]))
+        else:
+            hashed = None
+        yield wire, hashed
+    if shared:
+        encoded = stable_json_bytes(shared)[1:-1]
+        yield encoded, encoded
+
+
+def _hash_checkpoint_members(
+    payload: dict[str, Any], normalized: dict[str, Any], *,
+    opportunities: OpportunityJournal | None = None, wire_parts: list[bytes] | None = None,
+) -> str:
+    opening = [b"{"] if opportunities is not None else None
+    digest = hashlib.sha256(b"{")
+    wire_separator = hash_separator = b""
+    for wire, hashed in _checkpoint_members(
+        payload, normalized, separate_opportunities=opportunities is not None,
+    ):
+        if wire_parts is not None and wire is not None:
+            wire_parts.extend((wire_separator, wire))
+            wire_separator = b","
+        if wire is None and hashed is None:
+            assert opening is not None and opportunities is not None
+            opening.extend((hash_separator, b'"action_opportunities":['))
+            digest = opportunities.hash_through_rows(b"".join(opening))
+            digest.update(b"]")
+            opening = None
+        elif hashed is None:
+            continue
+        elif opening is not None:
+            opening.extend((hash_separator, hashed))
+        else:
+            digest.update(hash_separator)
+            digest.update(hashed)
+        hash_separator = b","
+    digest.update(b"}")
+    return digest.hexdigest()
 
 
 def authoritative_state_hash(state: GameState | Mapping[str, Any]) -> str:
@@ -155,39 +196,13 @@ def _encode_record_checkpoint(state: GameState, *, externalize_opportunities: bo
     metadata = _checkpoint_metadata(state)
     opportunities = payload["action_opportunities"]
     external = externalize_opportunities and type(opportunities) is OpportunityJournal and opportunities.shareable
-    opening = [b"{"] if external else None
     if external:
         metadata["opportunity_journal_rows"] = len(opportunities)
     # All metadata keys sort before state, and state_hash sorts after state.
     parts = [stable_json_bytes(metadata)[:-1], b',"state":{']
-    digest = hashlib.sha256(b"{")
-    wire_separator = hash_separator = b""
-    for key in sorted(payload.keys() | normalized.keys()):
-        member = stable_json_bytes(key) + b":"
-        if external and key == "action_opportunities":
-            assert opening is not None
-            opening.extend((hash_separator, member, b"["))
-            digest = opportunities.hash_through_rows(b"".join(opening))
-            digest.update(b"]")
-            opening = None
-            hash_separator = b","
-            continue
-        if key in payload:
-            value = _checkpoint_member_bytes(key, payload[key])
-            parts.extend((wire_separator, member, value))
-            wire_separator = b","
-        if key in normalized:
-            if key not in payload or normalized[key] is not payload[key]:
-                value = _checkpoint_member_bytes(key, normalized[key])
-            if opening is not None:
-                opening.extend((hash_separator, member, value))
-            else:
-                digest.update(hash_separator)
-                digest.update(member)
-                digest.update(value)
-            hash_separator = b","
-    digest.update(b"}")
-    state_hash = digest.hexdigest()
+    state_hash = _hash_checkpoint_members(
+        payload, normalized, opportunities=opportunities if external else None, wire_parts=parts,
+    )
     parts.append(f'}},"state_hash":"{state_hash}"}}'.encode("ascii"))
     return state_hash, parts
 
@@ -203,25 +218,31 @@ def _journal_encoder():
     return json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode
 
 
+def _journal_packets(rows: Iterable[Mapping[str, Any]], encoded: Iterable[bytes | None] | None = None):
+    encode = _journal_encoder()
+    newline = os.linesep.encode("ascii")
+    for row, packet in zip(rows, repeat(None) if encoded is None else encoded):
+        if packet is None:
+            packet = row.canonical_bytes() if type(row) is SealedJournalRow else encode(row).encode("utf-8")
+        yield packet + newline
+
+
 def _atomic_jsonl(
     path: Path, rows: Iterable[Mapping[str, Any]], *, seal: bool = False,
 ) -> str | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    encode = _journal_encoder()
+    packets = _journal_packets(rows)
     digest = None
     if seal:
         hasher = hashlib.sha256()
-        newline = os.linesep.encode("ascii")
         with temporary.open("wb") as stream:
-            for row in rows:
-                packet = encode(row).encode("utf-8") + newline
+            for packet in packets:
                 stream.write(packet)
                 hasher.update(packet)
         digest = hasher.hexdigest()
     else:
-        text = "".join(encode(row) + "\n" for row in rows)
-        temporary.write_text(text, encoding="utf-8")
+        temporary.write_bytes(b"".join(packets))
     temporary.replace(path)
     return digest
 
@@ -275,6 +296,7 @@ class VerifiedJournalWriter:
         # Marshal supplies a fast, type-sensitive, process-local fingerprint.
         # The on-disk representation is still canonical JSON Lines.
         identity = rows.prefix_identity if type(rows) in (OpportunityJournal, SealedJournal) and rows.shareable else None
+        encoded_suffix = []
         try:
             if prefix is not None and identity is not None and identity is prefix.immutable_identity:
                 digest = prefix.hash_state.copy()
@@ -285,7 +307,9 @@ class VerifiedJournalWriter:
                     digest.update(row.canonical_bytes() if type(row) is SealedJournalRow else marshal.dumps(row))
                 prefix_matches = prefix is not None and digest.digest() == prefix.hash_state.digest()
             for row in suffix:
-                digest.update(row.canonical_bytes() if type(row) is SealedJournalRow else marshal.dumps(row))
+                packet = row.canonical_bytes() if type(row) is SealedJournalRow else None
+                encoded_suffix.append(packet)
+                digest.update(marshal.dumps(row) if packet is None else packet)
         except ValueError:
             _atomic_jsonl(path, rows)
             return
@@ -296,7 +320,7 @@ class VerifiedJournalWriter:
             file_version = prefix.file_version
         else:
             if not (prefix_matches and prefix is not None and suffix
-                    and self._write_suffix(path, prefix.file_version, suffix)):
+                    and self._write_suffix(path, prefix.file_version, _journal_packets(suffix, encoded_suffix))):
                 _atomic_jsonl(path, rows)
             file_version = self._file_version(path.stat())
         if identity is not None:
@@ -309,10 +333,10 @@ class VerifiedJournalWriter:
         except FileNotFoundError:
             return False
 
-    def _write_suffix(self, path: Path, version: tuple[int, int, int, int], suffix: Sequence[Mapping[str, Any]]) -> bool:
+    def _write_suffix(self, path: Path, version: tuple[int, int, int, int], packets: Iterable[bytes]) -> bool:
         directory = _RECOVERABLE_JOURNAL_DIRECTORY.get()
         if directory is None or path.name not in RECORD_JOURNALS or path.parent.resolve() != directory:
-            return self._copy_prefix(path, version, suffix)
+            return self._copy_prefix(path, version, packets)
         try:
             handle = path.open("r+b")
         except FileNotFoundError:
@@ -320,17 +344,14 @@ class VerifiedJournalWriter:
         with handle:
             if self._file_version(os.fstat(handle.fileno())) != version:
                 return False
-            if suffix:
-                handle.seek(0, os.SEEK_END)
-                encode = _journal_encoder()
-                newline = os.linesep.encode("ascii")
-                handle.write(b"".join(encode(row).encode("utf-8") + newline for row in suffix))
-                handle.flush()
-                os.fsync(handle.fileno())
+            handle.seek(0, os.SEEK_END)
+            handle.write(b"".join(packets))
+            handle.flush()
+            os.fsync(handle.fileno())
         return True
 
     def _copy_prefix(
-        self, path: Path, version: tuple[int, int, int, int], suffix: Sequence[Mapping[str, Any]],
+        self, path: Path, version: tuple[int, int, int, int], packets: Iterable[bytes],
     ) -> bool:
         try:
             source = path.open("rb")
@@ -340,11 +361,8 @@ class VerifiedJournalWriter:
         with source:
             if self._file_version(os.fstat(source.fileno())) != version:
                 return False
-            encode = _journal_encoder()
             with temporary.open("wb") as dest:
                 copyfileobj(source, dest, 1024 * 1024)
-                newline = os.linesep.encode("ascii")
-                for row in suffix:
-                    dest.write(encode(row).encode("utf-8") + newline)
+                dest.writelines(packets)
         temporary.replace(path)
         return True
