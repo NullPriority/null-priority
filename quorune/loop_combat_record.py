@@ -16,11 +16,12 @@ from .rules.evidence import _capability_validation_snapshot
 def _apply_combat_record(session, record, holds, *, expected=None) -> bool:
     state = session.state
     seat = record.proposer
-    consented = frozenset(state.active_seats())
+    active_seats = state.active_seats()
+    consented = frozenset(active_seats)
     if (seat != state.active_player or seat != state.priority_player or seat not in consented
             or (state.phase, state.step) != ("combat", "combat_damage")
             or state.pending_decision is None or state.pending_decision.kind != "priority"
-            or tuple(actor for actor, _ in record.ballots) != tuple(actor for actor in state.active_seats() if actor != seat)
+            or tuple(actor for actor, _ in record.ballots) != tuple(actor for actor in active_seats if actor != seat)
             or not all(step.combat_step is not None for step in record.steps)):
         return False
     attacker = state.cards.get(record.object_id)
@@ -36,18 +37,20 @@ def _apply_combat_record(session, record, holds, *, expected=None) -> bool:
         observed = outcome
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(session, record.steps, holds, consented=consented, verify=verify)
+    def native_repeat(boundary=None):
+        return _replay_observed_priority_cycle(
+            session, record.steps, holds, consented=consented, verify=verify, _outer_boundary=boundary,
+        )
 
     def project_middle(before):
         if not certify_combat_cycle(session.engine, before, record.steps):
             return False
         assert observed is not None
-        if observed.safe_repeats(session.state) < record.repeats - 1:
-            return False
-        return project_closed_combats(session, before, observed, record.repeats - 2, holds)
+        return project_closed_combats(session, before, observed, record.repeats - 1, holds)
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_projection(
+        session, native_repeat, project_middle, pin_deck_bindings=True, first_repeat=native_repeat,
+    )
 
 
 def execute_with_compact_combat_record(session, proposal, holds) -> bool:

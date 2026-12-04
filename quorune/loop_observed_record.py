@@ -26,6 +26,7 @@ def apply_observed_projection(
     project_middle: Callable[[GameState], bool],
     *,
     pin_deck_bindings: bool = False,
+    first_repeat: Callable[[_RollbackBoundary], _ObservedReplay | None] | None = None,
 ) -> bool:
     """Commit the projected span only if both native boundary repeats succeed."""
     initial = _RollbackBoundary.capture(session)
@@ -33,7 +34,7 @@ def apply_observed_projection(
     binding_scope = deck_component_binding_snapshot() if pin_deck_bindings else nullcontext()
     try:
         with pinned_engine_program_reads(session.engine), binding_scope:
-            first = native_repeat()
+            first = native_repeat() if first_repeat is None else first_repeat(initial)
             if first is None or first.interrupted or not project_middle(initial.state):
                 return False
             last = native_repeat()
