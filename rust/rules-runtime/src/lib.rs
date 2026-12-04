@@ -1,6 +1,7 @@
 pub mod battlefield;
 pub mod canonical_wire;
 pub mod capability_closure;
+pub mod chosen_name_land_grant;
 pub mod command;
 pub mod commander_entry_counter_riders;
 pub mod continuous_layers;
@@ -99,6 +100,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         named_counter_activation_x::python::named_counter_activation_x,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        chosen_name_land_grant::python::chosen_name_lands,
         module
     )?)?;
     module.add_class::<python_unit_mana::ExactManaPayments>()?;
