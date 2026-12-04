@@ -1122,6 +1122,9 @@ def _continuous_component_source_context(
     }
     if land_names:
         source_designations["resolved_land_names"] = land_names
+    from ..semantic_runtime.experience_characteristics import experience_static_quantity
+
+    resolved_quantity = experience_static_quantity(state, source, descriptor, resolved_quantity)
     return ContinuousEffectSourceContext(
         cipher_encoded_object=_cipher_encoded_object(state, source, descriptor),
         enchanted_player=current_attached_player_seat(source,state.players),

@@ -79,9 +79,11 @@ def collect_target_graveyard_triggers(host, occurrence, composition_departures, 
     if not getattr(getattr(host, "state", None), "delayed_triggers", ()):
         return
     from .rules.watched_death_counter_draw import collect_watched_death_counter_draw
+    from .rules.experience_target_death import collect_experience_death
 
     collect_target_death_return(host, occurrence, composition_departures, pending)
     collect_watched_death_counter_draw(host, occurrence, pending)
+    collect_experience_death(host, occurrence, pending)
 
 
 def collect_target_death_return(host, occurrence, composition_departures, pending) -> None:
@@ -151,6 +153,10 @@ def _resolve_target_death_return(host, effect, instruction, actor, reason):
 
 def bind_delayed_object_instruction(host,effect,item):
     validate_delayed_object_instruction(effect,compiled=True)
+    from .rules.experience_target_death import bind_experience_schedule, uses_experience_death_schedule
+
+    if uses_experience_death_schedule(effect):
+        return bind_experience_schedule(host, item)
     if uses_sealed_death_delayed_return(effect):
         from .rules.source_death_delayed_hand_return import bind_source_death_hand_return
 
@@ -214,6 +220,10 @@ def apply_delayed_object_action(host,effect,*,actor,operation,reason):
     try:validate_delayed_object_instruction(instruction)
     except (ValueError,TypeError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
     if instruction['op']!=operation:raise GameRuleError('Delayed action operation changed')
+    from .rules.experience_target_death import schedule_experience_death, uses_experience_death_schedule
+
+    if uses_experience_death_schedule(instruction):
+        return schedule_experience_death(host, effect, instruction, actor)
     if uses_sealed_death_delayed_return(instruction):
         from .rules.source_death_delayed_hand_return import apply_source_death_hand_return
 

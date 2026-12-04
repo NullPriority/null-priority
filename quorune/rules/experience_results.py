@@ -88,6 +88,34 @@ def experience_amount(kind):
     return {"kind": kind, "schema_version": 1}
 
 
+def current_experience_counters(state, seat):
+    player = state.players.get(seat)
+    amount = player.counters.get("experience", 0) if player is not None else None
+    if type(amount) is not int or amount < 0:
+        raise ValueError("The controller has invalid experience counters")
+    return amount
+
+
+def experience_defined_token(subtype):
+    from ..ability_fragments import ability_fragment_to_dict
+    from ..characteristic_fragments import (
+        CharacteristicQuantityScope, CharacteristicQuantitySpec, DEFINING_EXPERIENCE_COUNT_VERSION,
+        QueryPowerToughnessDefinitionSpec,
+    )
+    from ..fixed_token_production import predefined_token_identity
+
+    quantity = CharacteristicQuantitySpec(
+        CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT, schema_version=DEFINING_EXPERIENCE_COUNT_VERSION,
+    )
+    definition = ability_fragment_to_dict(QueryPowerToughnessDefinitionSpec(quantity, True, True))
+    name, characteristics = predefined_token_identity(subtype, {
+        "type_line": f"Token Creature Enchantment — {subtype}", "colors": ["W", "B"], "power": "*", "toughness": "*",
+        "keywords": [], "ability_fragments": [definition],
+    })
+    return {"op": "create_token", "controller": "$controller", "name": name,
+            "quantity": 1, "characteristics": characteristics}
+
+
 def experience_attack_condition():
     return {"field": "card", "op": "eq", "value": "$source.ref"}
 
@@ -139,6 +167,16 @@ def _contains_experience_value(value):
 
 def experience_program_dependencies(program):
     from .effect_shape_walkers import contains_nested_key
+    from .experience_target_death import program_dependencies as watched_death_dependencies, uses_experience_death_schedule
+    from .experience_casts import experience_cast_program_dependencies
+    from .experience_team_attack import experience_team_attack_program_dependencies
+
+    if any(uses_experience_death_schedule(effect) for effect in program.effects):
+        return watched_death_dependencies(program)
+    if cast := experience_cast_program_dependencies(program):
+        return cast
+    if team := experience_team_attack_program_dependencies(program):
+        return team
 
     if EXPERIENCE_GRAVEYARD_CAPABILITY in program.capability_dependencies or contains_nested_key(
         (program.effects, program.handlers, program.target_schema), EXPERIENCE_GRAVEYARD_FIELD,

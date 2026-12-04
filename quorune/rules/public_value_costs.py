@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 PUBLIC_SOURCE_POWER_COST_CAPABILITY = 'cost.modification.public_source_power'
+EXPERIENCE_CAST_COST_CAPABILITY = "casting.cost.modifier.controller_experience"
 
 
 def public_value_cost_dependencies(value):
@@ -30,6 +31,12 @@ def public_value_cost_dependencies(value):
             from ..self_cast_reductions import CastReductionMetric
             CastReductionMetric.from_dict(value)
             own.add(PUBLIC_SOURCE_POWER_COST_CAPABILITY)
+        if value.get("kind") == "controller_experience_count":
+            from ..characteristic_fragments import DEFINING_EXPERIENCE_COUNT_CAPABILITY
+            from ..self_cast_reductions import CastReductionMetric
+
+            CastReductionMetric.from_dict(value)
+            own.update((EXPERIENCE_CAST_COST_CAPABILITY, DEFINING_EXPERIENCE_COUNT_CAPABILITY))
         aggregate = value.get("aggregate")
         if (value.get("kind") == "public_characteristic_aggregate" and isinstance(aggregate, Mapping)
                 and aggregate.get("schema_version") == 4):

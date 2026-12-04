@@ -251,6 +251,14 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     return result
 
 
+def trigger_public_predicate_value(host, field, *, source, context):
+    from .experience_casts import FIELD as EXPERIENCE_CAST_THRESHOLD, cast_exceeds_experience
+
+    if field == EXPERIENCE_CAST_THRESHOLD:
+        return cast_exceeds_experience(host, source, context)
+    return damage_history_condition_value(host, field, source=source, context=context)
+
+
 def damage_history_condition_value(host, field, *, source, context):
     """Resolve the closed damage-history qualifiers for normalized triggers."""
     from ..errors import GameRuleError

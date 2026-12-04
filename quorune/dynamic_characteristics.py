@@ -135,6 +135,10 @@ def query_characteristic_count(
     if quantity.schema_version == 8:
         from .commander_cast_counts import controller_commander_cast_count
         return controller_commander_cast_count(host.state, source.controller)
+    if quantity.scope is CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT:
+        from .rules.live_modifier_quantities import defining_experience_quantity
+
+        return defining_experience_quantity(host, source)
     if quantity.schema_version==5:
         from .public_zone_quantities import current_public_zone_quantity
         return current_public_zone_quantity(host,source,quantity,enforce_applicability=_enforce_static_component_applicability)

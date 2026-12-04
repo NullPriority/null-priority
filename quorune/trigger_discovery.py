@@ -279,9 +279,9 @@ def _semantic_condition_actual(
                 or list(names) != sorted(set(names))):
             raise GameRuleError("Counter-qualified zone event requires sealed counter facts")
         return names
-    from .rules.trigger_source_information import damage_history_condition_value
-    if (damage_history := damage_history_condition_value(host, field, source=source, context=context)) is not None:
-        return damage_history
+    from .rules.trigger_source_information import trigger_public_predicate_value
+    if (public_predicate := trigger_public_predicate_value(host, field, source=source, context=context)) is not None:
+        return public_predicate
     if field == FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD:
         return public_state_intervening_actual(
             host,

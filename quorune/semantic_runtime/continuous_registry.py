@@ -12,6 +12,7 @@ def _recipient_anthem_components():
     from .recipient_anthems import RecipientAnthemHandler
     from .shared_type_anthems import SharedNameAnthemHandler, SharedTypeAnthemHandler
     from .chosen_name_land_mana import ChosenNameLandManaHandler
+    from .experience_characteristics import ExperienceCharacteristicsHandler
 
     return (
         QuantifiedAnthemHandler(),
@@ -19,6 +20,7 @@ def _recipient_anthem_components():
         SharedTypeAnthemHandler(),
         SharedNameAnthemHandler(),
         ChosenNameLandManaHandler(),
+        ExperienceCharacteristicsHandler(),
     )
 
 
