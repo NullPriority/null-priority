@@ -55,7 +55,7 @@ def scope_entry_designation_faces(
     result = []
     for original in faces:
         face = _scope_entry_player_pair(_scope_entry_opponent_pair(_compose_self_chosen_subtype_entry(original)))
-        face = scope_basic_land_entry_pair(_scope_entry_card_name(face))
+        face = scope_basic_land_entry_pair(_scope_resolving_land_name(_scope_entry_card_name(face)))
         face = _scope_chosen_entry_token_copy(_scope_entry_number_cast_pair(face))
         declarations = Counter(
             descriptor["designation"]
@@ -209,6 +209,30 @@ def _scope_entry_card_name(face: OracleFaceIR) -> OracleFaceIR:
         reason="The entry card name requires its exact same-face restriction",
         blocker="linked entry card name ownership",
     )
+
+
+def _scope_resolving_land_name(face: OracleFaceIR) -> OracleFaceIR:
+    from ..rules.resolved_land_name import GRANT_TEMPLATE, MECHANIC, TEMPLATE
+
+    choices = [node for node in face.nodes if node.template_id == TEMPLATE]
+    grants = [node for node in face.nodes if node.template_id == GRANT_TEMPLATE]
+    if not choices and not grants:
+        return face
+    restrictions = [
+        node for node in face.nodes if node.template_id == "chosen-name-nonmana-activation-prohibition-v1"
+    ]
+    complete = len(choices) == len(grants) == len(restrictions) == 1
+    scoped = _scope_linked_entry_pair(
+        face, choices, grants + restrictions, complete=complete,
+        reason="The resolving land name requires its exact same-face mana grant and nonmana prohibition",
+        blocker="resolving land name ownership",
+    )
+    if not complete:
+        return scoped
+    return replace(scoped, nodes=tuple(
+        replace(node, runtime_coverage=(*node.runtime_coverage, MECHANIC))
+        if node in restrictions and node.exact else node for node in scoped.nodes
+    ))
 
 
 def _scope_chosen_entry_token_copy(face):

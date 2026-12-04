@@ -481,11 +481,16 @@ def current_activation_prohibitions(
                     and candidate_row is None
                 ):
                     candidate_row = host._public_object_query_result(source)
+                chosen_name = restriction_source.annotations.get("chosen_name") or ""
+                from ..rules.resolved_land_name import MECHANIC as LAND_NAME_SCOPE, current_linked_land_names
+
+                if handler_id == CHOSEN_NAME_NONMANA_PROHIBITION_HANDLER_ID and LAND_NAME_SCOPE in program.coverage:
+                    candidate = _normalized_name(candidate_name, field="Candidate source name")
+                    chosen_name = next((name for name in current_linked_land_names(restriction_source, program)
+                                        if _normalized_name(name, field="Chosen name") == candidate), "")
                 context = ActivationRestrictionContext(
                     restriction_source_ref=restriction_source.ref,
-                    chosen_name=(
-                        restriction_source.annotations.get("chosen_name") or ""
-                    ),
+                    chosen_name=chosen_name,
                     candidate_source_name=candidate_name,
                     candidate_is_mana_ability=ability.mana_ability,
                     restriction_source_controller=restriction_source.controller,

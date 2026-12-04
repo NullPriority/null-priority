@@ -11,12 +11,14 @@ def _recipient_anthem_components():
     from .quantified_anthems import QuantifiedAnthemHandler
     from .recipient_anthems import RecipientAnthemHandler
     from .shared_type_anthems import SharedNameAnthemHandler, SharedTypeAnthemHandler
+    from .chosen_name_land_mana import ChosenNameLandManaHandler
 
     return (
         QuantifiedAnthemHandler(),
         RecipientAnthemHandler(),
         SharedTypeAnthemHandler(),
         SharedNameAnthemHandler(),
+        ChosenNameLandManaHandler(),
     )
 
 

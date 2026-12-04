@@ -198,6 +198,12 @@ def _unconditional_entry_mill_or_discard(body):
 
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+    if event_phrase == "enters" and " ".join(body.casefold().split()) in {
+        "choose a land card name.", "choose the name of a land card.",
+    }:
+        from ..rules.resolved_land_name import CHOICE, MECHANIC, TEMPLATE
+
+        return TEMPLATE, (CHOICE,), None, (MECHANIC,), None
     if event_phrase == "enters" and body.strip().casefold() == "recruit.":
         from ..rules.recruit import COMPILED_EFFECT, MECHANIC, TEMPLATE
 

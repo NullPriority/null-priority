@@ -594,6 +594,19 @@ def _continuous_static_runtime_template(
     source_name: str | None,
     source_is_class: bool,
 ) -> StaticRuntimeTemplate | None:
+    if not source_is_class and re.fullmatch(
+        r'(?:lands with the chosen name have|each land with the chosen name has) "\{t\}: add \{c\}\."[.]?',
+        text.strip(), re.I,
+    ):
+        from ..replacement.immutable import thaw_value
+        from ..rules.resolved_land_name import GRANT_CAPABILITY, GRANT_TEMPLATE
+        from ..semantic_runtime.chosen_name_land_mana import DESCRIPTOR
+
+        return StaticRuntimeTemplate(
+            compiled=(GRANT_TEMPLATE, thaw_value(DESCRIPTOR), GRANT_CAPABILITY), kind="static_ability",
+            event="characteristics.evaluate", dependency_reason="Chosen-name mana requires its exact land ownership",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
     if source_name is not None and not source_is_class:
         definition = (_self_characteristic_runtime_template(text, source_name=source_name)
                       or _attacking_count_bushido_runtime_template(text, source_name=source_name))

@@ -1470,8 +1470,10 @@ def _collect_dynamic_runtime_requirements(program):
     from ..rules.matching_discard_counter import program_dependencies as matching_discard_counter_dependencies
 
     from ..rules.controller_end_step_hand_refill import program_dependencies as end_step_refill_dependencies
+    from ..rules.resolved_land_name import program_dependencies as resolving_land_name_dependencies
 
-    for check in (cast_hand_refill_dependencies, matching_discard_counter_dependencies, end_step_refill_dependencies):
+    for check in (cast_hand_refill_dependencies, matching_discard_counter_dependencies, end_step_refill_dependencies,
+                  resolving_land_name_dependencies):
         try:
             required.update(check(program))
         except (TypeError, ValueError, KeyError) as exc:

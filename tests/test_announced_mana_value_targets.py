@@ -40,6 +40,9 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
     DUAL = "Clockwork Navigator"
     EMPTY = "Cinder Pebble"
     ARCANE = "Aether Lesson"
+    HAMLET = "Warden's Waypost"
+    CROSSING = "Slate Crossing"
+    BOG = "Quiet Waterway"
 
     @classmethod
     def setUpClass(cls):
@@ -66,6 +69,12 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
             row(78123, cls.EMPTY, "", "Artifact Creature — Construct", ""),
             row(78124, cls.ARCANE, "{W}", "Kindred Instant — Arcane Spirit", "Draw a card.", cmc=1,
                 power=None, toughness=None),
+            row(78125, cls.HAMLET, "", "Land", 'When this land enters, choose the name of a land card.\n'
+                "Activated abilities of sources with the chosen name can't be activated unless they're mana abilities.\n"
+                'Each land with the chosen name has "{T}: Add {C}."\n{T}: Add {C}.',
+                power=None, toughness=None, produced_mana=["C"]),
+            row(78126, cls.CROSSING, "", "Land", "{T}: Draw a card.", power=None, toughness=None),
+            row(78127, cls.BOG, "", "Land", "{T}: Draw a card.", power=None, toughness=None),
         ]
         fixture = directory / "authentic-counter-activations.json"
         fixture.write_text(json.dumps({**data, "cards": [*data["cards"][:2], *cards], "rulings": []}), encoding="utf-8")
@@ -201,6 +210,66 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
             self.assertIsNone(self.resolve(game))
             self.assertEqual(count, game.state.cards[courier.object_id].counters.get("ember", 0))
         self.replay(game, load=True)
+
+    def test_resolving_land_name_grants_only_current_matching_lands_and_replays(self):
+        from quorune.rules.resolved_land_name import DESIGNATION_FIELD
+        from quorune.semantic_runtime.activation_restrictions import current_activation_prohibitions
+
+        game = self.session(851250)
+        source = self.add(game.engine, self.HAMLET, zone="hand")
+        matching = self.add(game.engine, self.CROSSING, seat="B")
+        other = self.add(game.engine, self.BOG, seat="C")
+        self.prepare(game, mana={})
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        command = game.act("pilot:A", {"action_id": f"play-land:{source.ref}"})
+        self.assertTrue(command.ok, command.summary)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertNotIn(DESIGNATION_FIELD, game.state.cards[source.object_id].annotations)
+        game = self.replay(game, load=True)
+        self.reject_unchanged(game, "B", {"action_id": "choose", "card_name": self.CROSSING})
+        self.reject_unchanged(game, "A", {"action_id": "choose", "card_name": self.EMPTY})
+        command = game.act("pilot:A", {"action_id": "choose", "card_name": self.CROSSING.lower()})
+        self.assertTrue(command.ok, command.summary)
+        self.assertIsNone(self.resolve(game))
+        current, comparison = (game.state.cards[card.object_id] for card in (matching, other))
+        nonmana, = (ability for ability in game.engine._activated_abilities(current) if not ability.mana_ability)
+        grant, = (ability for ability in game.engine._activated_abilities(current) if ability.mana_ability)
+        self.assertTrue(current_activation_prohibitions(game.engine, current, nonmana))
+        self.assertFalse(current_activation_prohibitions(game.engine, current, grant))
+        self.assertFalse(any(ability.mana_ability for ability in game.engine._activated_abilities(comparison)))
+        self.priority(game, "B")
+        action = game.act("pilot:B", {"action_id": f"activate:{current.ref}:{grant.ability_id}", "pay": "auto"})
+        self.assertTrue(action.ok, action.summary)
+        self.assertEqual(1, game.state.players["B"].mana_pool["C"])
+        self.assertTrue(any(event.code == "card.name.chosen" and event.details["card_name"] == self.CROSSING
+                            for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_land_name_link_rejects_old_or_unrelated_designations_and_nonlands(self):
+        from types import SimpleNamespace
+        from _quorune_rules_native import chosen_name_lands
+        from quorune.entry_designations import resolve_entry_card_name
+        from quorune.rules.resolved_land_name import DESIGNATION_FIELD, current_linked_land_names, land_name_designation_fact
+
+        self.assertEqual(self.CROSSING, resolve_entry_card_name(self.db, self.CROSSING, nonland=False, land_only=True))
+        with self.assertRaises(ValueError):
+            resolve_entry_card_name(self.db, self.EMPTY, nonland=False, land_only=True)
+        scope = SimpleNamespace(oracle_id="setter-rule", provenance={"face_id": "front"})
+        other = SimpleNamespace(oracle_id="unrelated-rule", provenance={"face_id": "front"})
+        source = SimpleNamespace(logical_object_id="source:4", annotations={"chosen_name": self.CROSSING})
+        self.assertEqual((), current_linked_land_names(source, scope))
+        source.annotations[DESIGNATION_FIELD] = land_name_designation_fact(source, scope, self.CROSSING)
+        self.assertEqual((self.CROSSING,), current_linked_land_names(source, scope))
+        self.assertEqual((), current_linked_land_names(source, other))
+        source.logical_object_id = "source:5"
+        self.assertEqual((), current_linked_land_names(source, scope))
+        canonical = self.CROSSING.casefold()
+        self.assertEqual([("correct", "correct:1")], chosen_name_lands(canonical, [
+            ("correct", "correct:1", True, [canonical]),
+            ("nonland", "nonland:1", False, [canonical]),
+            ("other", "other:1", True, ["another name"]),
+        ]))
 
 
 class CastXEqualityCompilerTests(unittest.TestCase):

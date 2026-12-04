@@ -199,9 +199,10 @@ def validate_bound_entry_card_name(name: object) -> str:
     return name
 
 
-def resolve_entry_card_name(database, submitted: object, *, nonland: bool) -> str:
+def resolve_entry_card_name(database, submitted: object, *, nonland: bool, land_only: bool = False) -> str:
     """Validate one public Oracle card or face name, including its own types."""
-    if type(submitted) is not str or not submitted.strip() or type(nonland) is not bool:
+    if (type(submitted) is not str or not submitted.strip() or type(nonland) is not bool
+            or type(land_only) is not bool or (nonland and land_only)):
         raise ValueError("An entry choice requires one card name")
     normalized = normalize_card_name(submitted)
     try:
@@ -222,6 +223,8 @@ def resolve_entry_card_name(database, submitted: object, *, nonland: bool) -> st
     types = type_line.split("—", 1)[0].casefold().split()
     if nonland and (not types or "land" in types):
         raise ValueError("This entry choice requires a nonland card name")
+    if land_only and "land" not in types:
+        raise ValueError("This resolving choice requires a land card name")
     return name
 
 

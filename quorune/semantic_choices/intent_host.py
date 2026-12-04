@@ -317,6 +317,15 @@ class SemanticChoiceIntentHostMixin:
             )
         card = self._resolve_object(intent.actor, intent.object_ref)
         annotation_key = intent.designation
+        if intent.land_name_scope is not None:
+            from ..rules.resolved_land_name import DESIGNATION_FIELD, land_name_designation_fact, program_dependencies
+
+            original, semantic_key = intent.land_name_scope
+            program = self.semantics.get(semantic_key)
+            if (card.zone != "battlefield" or card.logical_object_id != original or program is None
+                    or not self.semantic_program_is_current_trusted(program) or not program_dependencies(program)):
+                raise GameRuleError("The linked land-name choice lost its original entry scope")
+            card.annotations[DESIGNATION_FIELD] = land_name_designation_fact(card, program, intent.value)
         note = annotation_key == "last_noted_mana_type"
         value = {"logical_object_id": card.logical_object_id, "mana_type": intent.value} if note else intent.value
         card.annotations[annotation_key] = value

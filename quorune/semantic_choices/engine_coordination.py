@@ -585,8 +585,13 @@ class SemanticChoiceCoordinationMixin:
         effect: Mapping[str, Any] | None = None,
     ) -> dict[str, str]:
         from ..reveal_until_library_selection_model import CHOSEN_NAME_REVEAL_VERSION, REVEAL_UNTIL_OPERATION
+        from ..rules.resolved_land_name import FIELD as RESOLVING_LAND_NAME
 
-        exact_name = (effect or {}).get('op') == REVEAL_UNTIL_OPERATION and (effect or {}).get('schema_version') == CHOSEN_NAME_REVEAL_VERSION
+        land_only = (effect or {}).get("op") == "choose_card_name" and RESOLVING_LAND_NAME in (effect or {})
+        exact_name = land_only or (
+            (effect or {}).get('op') == REVEAL_UNTIL_OPERATION
+            and (effect or {}).get('schema_version') == CHOSEN_NAME_REVEAL_VERSION
+        )
         canonical: dict[str, str] = {}
         submitted = {
             str(value).strip()
@@ -598,7 +603,7 @@ class SemanticChoiceCoordinationMixin:
                 from ..entry_designations import resolve_entry_card_name
 
                 try:
-                    canonical[value.casefold()] = resolve_entry_card_name(self.card_db, value, nonland=False)
+                    canonical[value.casefold()] = resolve_entry_card_name(self.card_db, value, nonland=False, land_only=land_only)
                 except ValueError:
                     pass
                 continue

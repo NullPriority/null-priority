@@ -528,6 +528,7 @@ class SetCardDesignationIntent:
     actor: str
     reason: str
     apply_as_subtype: bool = False
+    land_name_scope: tuple[str, str] | None = None
 
     def __post_init__(self) -> None:
         if self.designation not in {
@@ -555,6 +556,11 @@ class SetCardDesignationIntent:
             )
         if type(self.apply_as_subtype) is not bool:
             raise ValueError("Designation subtype application must be boolean")
+        if self.land_name_scope is not None and (
+            self.designation != "chosen_name" or type(self.land_name_scope) is not tuple
+            or len(self.land_name_scope) != 2 or any(type(value) is not str or not value for value in self.land_name_scope)
+        ):
+            raise ValueError("A linked land name requires the original source and entry ability")
         if self.apply_as_subtype and self.designation != "chosen_creature_type":
             raise ValueError(
                 "Only a chosen creature type may become a subtype"

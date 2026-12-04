@@ -916,6 +916,7 @@ def _descriptor_characteristic_quantity(source,descriptor,*,quantity_resolver,ma
 def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
     from ..semantic_runtime.fixed_characteristic_settings import CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID
     from ..semantic_runtime.shared_type_anthems import SHARED_NAME_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER
+    from ..semantic_runtime.chosen_name_land_mana import HANDLER as CHOSEN_LAND_MANA_HANDLER
 
     from ..semantic_runtime.attached_combat_strike import EQUIPPED_COMBAT_STRIKE_HANDLER, equipped_block_counterpart_facts
     from ..rules.equipped_planeswalker import EQUIPPED_PLANESWALKER_HANDLER, current_equipped_creature
@@ -934,7 +935,12 @@ def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
             if identity is not None:
                 participants.update((card.object_id, identity.object_id))
         return tuple(resolver._public_object(state.cards[object_id]) for object_id in sorted(participants))
-    if descriptor.get('handler_id') not in {SHARED_TYPE_ANTHEM_HANDLER, SHARED_NAME_ANTHEM_HANDLER}:
+    if descriptor.get('handler_id') == CHOSEN_LAND_MANA_HANDLER:
+        from ..rules.resolved_land_name import DESIGNATION_FIELD
+
+        if DESIGNATION_FIELD not in source.annotations:
+            return ()
+    if descriptor.get('handler_id') not in {SHARED_TYPE_ANTHEM_HANDLER, SHARED_NAME_ANTHEM_HANDLER, CHOSEN_LAND_MANA_HANDLER}:
         return None
     if descriptor.get('relation')=='source_attached_to_object' and not getattr(source,'attached_to',None):
         return None
@@ -1102,6 +1108,17 @@ def _continuous_component_source_context(
         descriptor.get("handler_id") == ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID
         and isinstance(modifier, Mapping) and modifier.get("base_stats_from_quantity") is True
     )
+    from ..semantic_runtime.chosen_name_land_mana import HANDLER as CHOSEN_LAND_MANA_HANDLER
+    from ..rules.resolved_land_name import current_linked_land_names
+
+    land_names = (current_linked_land_names(source, program)
+                  if descriptor.get("handler_id") == CHOSEN_LAND_MANA_HANDLER else ())
+    source_designations = {
+        key: value for key, value in (getattr(source, "annotations", {}) or {}).items()
+        if key in {"chosen_color", "chosen_creature_type", "chosen_basic_land_type"}
+    }
+    if land_names:
+        source_designations["resolved_land_names"] = land_names
     return ContinuousEffectSourceContext(
         cipher_encoded_object=_cipher_encoded_object(state, source, descriptor),
         enchanted_player=current_attached_player_seat(source,state.players),
@@ -1118,11 +1135,7 @@ def _continuous_component_source_context(
         source_counters=FrozenMap(
             getattr(source, "counters", {}) or {}
         ),
-        source_designations=FrozenMap({
-            key: value
-            for key, value in (getattr(source, "annotations", {}) or {}).items()
-            if key in {"chosen_color", "chosen_creature_type", "chosen_basic_land_type"}
-        }),
+        source_designations=FrozenMap(source_designations),
         public_state=public_state,
         resolved_quantity=None if uses_signed_base_quantity else resolved_quantity,
         resolved_base_stat_quantity=resolved_quantity if uses_signed_base_quantity else None,
