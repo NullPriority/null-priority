@@ -10,7 +10,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from .carddb import CardDatabase
 from .engine import CommanderEngine
-from .model import Event, GameState
+from .model import Event, FinalizedEvent, GameState
 from . import record_state_provenance
 from .record_checkpoint import (
     VerifiedJournalWriter,
@@ -40,6 +40,7 @@ from .record_trust import (
     validate_command_card_programs_used,
     submit_recorded_command,
 )
+from .sealed_journal import SealedJournalRow
 from .semantics import SemanticRegistry
 from .rules.evidence import _capability_validation_snapshot
 from .util import stable_json
@@ -123,6 +124,14 @@ def event_for_trace(
     if trace_level == "debug" or not event.details:
         payload["summary"] = event.summary
     return payload
+
+
+def _event_for_record(event: Event, trace_level: str) -> dict[str, Any] | None:
+    """Borrow payloads already sealed by the event journal."""
+    row = event_for_trace(event, trace_level, copy_values=False)
+    if row is not None and type(event) is FinalizedEvent:
+        return SealedJournalRow(row)
+    return row
 
 
 def event_from_record(data: Mapping[str, Any]) -> Event:
@@ -590,19 +599,17 @@ def write_record(
         _atomic_jsonl(command_path, commands)
     else:
         command_writer.write(command_path, commands)
-    # The writer owns the state while projecting and serializing trace rows.
-    event_rows = (
-        row
-        for event in state.events
-        if (row := event_for_trace(event, state.config.trace_level, copy_values=False)) is not None
-    )
+    def project_event(event: Event) -> dict[str, Any] | None:
+        return _event_for_record(event, state.config.trace_level)
+
+    event_rows = (row for event in state.events if (row := project_event(event)) is not None)
     event_path = directory / "events.jsonl"
     if manifest["status"] == "complete" and manifest["trace_level"] == "debug":
         manifest["events_sha256"] = _atomic_jsonl(event_path, event_rows, seal=True)
     elif event_writer is not None:
         event_writer.write_events(
             event_path, state.events, state.config.trace_level,
-            lambda event: event_for_trace(event, state.config.trace_level, copy_values=False),
+            project_event,
         )
     else:
         _atomic_jsonl(event_path, event_rows)
