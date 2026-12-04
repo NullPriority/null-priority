@@ -940,6 +940,13 @@ def public_graveyard_return_runtime_dependencies(program):
     return required
 
 
+def same_turn_own_permanent_return_schema():
+    from ..target_history import GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD
+
+    return {**OwnGraveyardCardTargetSpec(GraveyardCardTargetKind.PERMANENT_CARD).to_target_schema(),
+            "token": False, GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD: True}
+
+
 def targeted_own_graveyard_return_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -959,11 +966,19 @@ def targeted_own_graveyard_return_node_capabilities(
         or not isinstance(target_schema, Mapping)
     ):
         return ()
+    effect = effects[0]
+    if (target_schema == same_turn_own_permanent_return_schema()
+            and target_schema["graveyard_from_battlefield_this_turn"] is True
+            and target_schema["token"] is False and type(target_schema["count"]) is int
+            and effect == {"op": GRAVEYARD_RETURN_OPERATION, "card": "$target.0"}):
+        from ..public_zone_moves import PublicZoneSeatRelation, same_turn_graveyard_return_history_query
+
+        return ("card.return.own_graveyard_to_owner_hand", "target.revalidate_resolution",
+                *same_turn_graveyard_return_history_query(PublicZoneSeatRelation.ACTOR).capability_dependencies)
     try:
         OwnGraveyardCardTargetSpec.from_target_schema(target_schema)
     except (GraveyardCardTargetError, TypeError):
         return ()
-    effect = effects[0]
     if (
         set(effect) != {"op", "card"}
         or effect.get("op") != "return_graveyard_card_to_owner_hand"

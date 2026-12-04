@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
@@ -12,6 +13,10 @@ from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune import return_to_hand as return_module
 from quorune.carddb import CardDatabase
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.oracle_ir import compile_oracle_card
+from quorune.rules.capabilities import load_default_capability_registry
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.replacement.immutable import thaw_value
@@ -535,3 +540,83 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CurrentArrivalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        names = {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"}
+        cards = [r for r in base["cards"] if r["name"] in names]
+        cards.append({
+            "name": "Canal Reclaimer", "oracle_id": "00000000-0000-4000-8000-000000063330",
+            "mana_cost": "{1}{W}", "cmc": 2, "type_line": "Creature — Human", "power": "2", "toughness": "3",
+            "oracle_text": "Sacrifice Canal Reclaimer: Choose target permanent card in your graveyard that was put there from the battlefield this turn. Return it to your hand.",
+            "colors": ["W"], "color_identity": ["W"], "keywords": [], "layout": "normal",
+            "legalities": {"commander": "legal"}, "released_at": "2024-01-01",
+        })
+        fixture = root / "arrival-return.json"
+        fixture.write_text(json.dumps({**base, "cards": cards}), encoding="utf-8")
+        path = root / "arrival-return.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Synthetic recovery", [DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _scene(self, seed):
+        game = self.session(seed)
+        old = self.add(game.engine, "Generic Bound Body", ref="old")
+        game.engine.move_card(old.object_id, "graveyard", reason="Fixture previous-turn departure")
+        game.state.turn_sequence += 1
+        wanted = self.add(game.engine, "Generic Bound Body", ref="wanted")
+        wrong = self.add(game.engine, "Generic Bound Body", zone="hand", ref="wrong-origin")
+        foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="foreign")
+        for card in (wanted, wrong, foreign):
+            game.engine.move_card(card.object_id, "graveyard", reason="Fixture current-turn destination")
+        source = self.add(game.engine, "Canal Reclaimer", ref="after-arrival-source")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        offer, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                  if row["id"].startswith(f"activate:{source.ref}:"))
+        return game, source, wanted, (old, wrong, foreign), offer["id"]
+
+    def test_current_battlefield_arrival_is_selected_before_self_sacrifice_and_replays(self):
+        game, source, wanted, invalid, offer = self._scene(633301)
+        before = authoritative_state_hash(game.state)
+        for card in (*invalid, source):
+            result = game.act("pilot:A", {"action_id": offer, "targets": [card.ref], "pay": "auto"})
+            self.assertFalse(result.ok, result.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", {"action_id": offer, "targets": [wanted.ref], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[wanted.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[wanted.object_id].zone)
+        self.replay(game)
+
+    def test_current_battlefield_arrival_denies_a_new_graveyard_incarnation(self):
+        game, source, wanted, _, offer = self._scene(633302)
+        accepted = game.act("pilot:A", {"action_id": offer, "targets": [wanted.ref], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        game.engine.move_card(wanted.object_id, "hand", reason="Fixture departure")
+        game.engine.move_card(wanted.object_id, "graveyard", reason="Fixture reentry from hand")
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[wanted.object_id].zone)
+        self.replay(game)
+
+    def test_current_arrival_return_lowers_the_exact_history_predicate(self):
+        original = self.db.lookup("Canal Reclaimer")
+        ir = compile_oracle_card(original, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, [(r.kind, r.blockers) for r in ir.material_residuals])
+        (node,) = ir.faces[0].nodes
+        self.assertTrue(node.target_schema["graveyard_from_battlefield_this_turn"])
+        changed = replace(original, oracle_text=original.oracle_text.replace("the battlefield this turn", "exile this turn"))
+        ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertNotEqual("exact", ir.status)
