@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -1653,11 +1654,20 @@ class AttachedStaticEngineTests(unittest.TestCase):
         )
 
     def test_projection_hides_relation_identity_and_replay_is_exact(self):
+        from quorune.card_programs import runtime
+
         session = self.session(6131005)
         engine = session.engine
         greaves = self.find(engine, "A", "Lightning Greaves")
         target = self.find(engine, "A", "Mishra, Eminent One")
         self.put_on_battlefield(engine, greaves, target)
+        component = next(
+            value for value in engine.semantics.runtime_handler_programs_for_oracle(
+                greaves.oracle_id, active_zone="battlefield", event="characteristics.evaluate",
+            ) if value.ability_id.startswith("static:")
+        )
+        grant = ability_fragment_to_dict(StaticComponentSpec(component.key))
+        greaves.annotations["granted_ability_fragments"] = [grant]
         program = SemanticProgram(
             key="test:attached-replay",
             label="Attach replay witness",
@@ -1702,14 +1712,29 @@ class AttachedStaticEngineTests(unittest.TestCase):
         projected = session.projector._snapshot("pilot:B")
         rendered = json.dumps(projected, sort_keys=True)
         self.assertNotIn("continuous_effects", rendered)
+        self.assertNotIn("granted_ability_fragments", rendered)
         self.assertNotIn(target.object_id, rendered)
+
+        native = runtime._NATIVE_ANNOTATED_STATIC_FRAGMENTS
+        observed = []
+
+        def record_fragments(annotations):
+            fragments = native(annotations)
+            if fragments and grant in fragments:
+                observed.append(True)
+            return fragments
 
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "attached-static-replay"
             session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
+            read = (mock.patch.object(runtime, "_NATIVE_ANNOTATED_STATIC_FRAGMENTS", record_fragments)
+                if native is not None else nullcontext())
+            with read:
+                replay = replay_record(record_dir, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(2, replay["commands"])
+        if native is not None:
+            self.assertTrue(observed, "Replay must read the live annotated grant through the native reader")
 
 
 class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):

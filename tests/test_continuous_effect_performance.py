@@ -148,6 +148,104 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
             with self.assertRaises(PermanentDesignationError):
                 runtime._continuous_programs_for_source(registry, source, lambda _source: ())
 
+    def test_battlefield_annotation_fragments_keep_live_precedence_and_grants(self):
+        from quorune.card_programs import runtime
+
+        native = runtime._NATIVE_ANNOTATED_STATIC_FRAGMENTS
+        if native is None:
+            self.skipTest("native battlefield annotation reader is unavailable")
+        copied, printed, token, grant = map(StaticComponentSpec, ("copied", "object", "token", "granted"))
+        annotations = {
+            "copy_overrides": {"ability_fragments": [copied]},
+            "object_characteristics": {"ability_fragments": (printed,)},
+            "token_characteristics": {"ability_fragments": [token]},
+            "granted_ability_fragments": [grant],
+        }
+        source = SimpleNamespace(annotations=annotations)
+        self.assertEqual((copied, grant), native(annotations))
+        self.assertEqual(("copied", "granted"), runtime._annotated_static_component_keys(source))
+        annotations["copy_overrides"]["ability_fragments"].clear()
+        self.assertEqual(("granted",), runtime._annotated_static_component_keys(source))
+        del annotations["copy_overrides"]["ability_fragments"]
+        self.assertEqual(("granted", "object"), runtime._annotated_static_component_keys(source))
+        annotations["object_characteristics"].clear()
+        self.assertEqual(("granted", "token"), runtime._annotated_static_component_keys(source))
+        with mock.patch.object(runtime, "_NATIVE_ANNOTATED_STATIC_FRAGMENTS", None):
+            self.assertEqual(("granted", "token"), runtime._annotated_static_component_keys(source))
+
+    def test_battlefield_annotation_reader_declines_before_custom_key_and_iterable_hooks(self):
+        from quorune.card_programs import runtime
+
+        native = runtime._NATIVE_ANNOTATED_STATIC_FRAGMENTS
+        if native is None:
+            self.skipTest("native battlefield annotation reader is unavailable")
+        callbacks = []
+
+        class ObservedKey(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                callbacks.append(other)
+                return super().__eq__(other)
+
+        source = SimpleNamespace(annotations={ObservedKey("object_characteristics"): {}})
+        self.assertIsNone(native(source.annotations))
+        self.assertEqual([], callbacks)
+        self.assertEqual((), runtime._annotated_static_component_keys(source))
+        self.assertEqual(["object_characteristics"], callbacks)
+
+        class LiveFragments:
+            def __iter__(self):
+                callbacks.append("iterate")
+                source.annotations["granted_ability_fragments"] = [StaticComponentSpec("late")]
+                return iter((StaticComponentSpec("early"),))
+
+        source.annotations = {"object_characteristics": {"ability_fragments": LiveFragments()}}
+        self.assertIsNone(native(source.annotations))
+        self.assertEqual(["object_characteristics"], callbacks)
+        self.assertEqual(("early", "late"), runtime._annotated_static_component_keys(source))
+        self.assertEqual(["object_characteristics", "iterate"], callbacks)
+
+    def test_battlefield_candidate_reads_keep_printed_callbacks_and_annotated_shadowing(self):
+        from quorune.card_programs import runtime
+
+        calls = []
+        source = SimpleNamespace(zone="battlefield", oracle_id="fixture", annotations={})
+
+        class PrintedProvenance(dict):
+            def get(self, key, default=None):
+                calls.append(f"printed:{key}")
+                source.annotations["granted_ability_fragments"] = [
+                    StaticComponentSpec("z"), StaticComponentSpec("a"),
+                ]
+                return super().get(key, default)
+
+        def program(key, provenance=None):
+            return SimpleNamespace(key=key, handlers=[{}], active_zone="battlefield",
+                event="characteristics.evaluate", ability_id="static:fixture", provenance=provenance)
+
+        printed = program("a", PrintedProvenance())
+        annotated = {"a": program("a"), "z": program("z")}
+
+        def handlers(oracle_id, *, active_zone, event):
+            calls.append(("oracle", oracle_id, active_zone, event))
+            return (printed,)
+
+        def get(key):
+            calls.append(f"key:{key}")
+            return annotated[key]
+
+        registry = SimpleNamespace(runtime_handler_compatibility_enabled=False,
+            runtime_handler_programs_for_oracle=handlers, get=get)
+        self.assertEqual((annotated["a"], annotated["z"]),
+            runtime._base_battlefield_static_programs(registry, source, None))
+        self.assertEqual([("oracle", "fixture", "battlefield", "characteristics.evaluate"),
+            "printed:granted_only", "key:a", "key:z"], calls)
+        source.annotations = {"copy_overrides": {"ability_fragments": [StaticComponentSpec("z")]}}
+        calls.clear()
+        self.assertEqual((annotated["z"],), runtime._base_battlefield_static_programs(registry, source, None))
+        self.assertEqual(["key:z"], calls)
+
     def test_native_descriptor_keys_preserve_shape_limits_and_python_json_edges(self):
         from json import dumps
         from quorune.util import rules_descriptor_cache_key

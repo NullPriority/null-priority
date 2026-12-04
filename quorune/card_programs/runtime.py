@@ -702,8 +702,23 @@ def _applicable_static_programs(
     )
 
 
+_NATIVE_ANNOTATED_STATIC_FRAGMENTS = getattr(_native, "read_battlefield_static_fragments", None)
+_STOCK_ANNOTATION_MAPPING = Mapping
+_STOCK_STATIC_SELECTION = _applicable_static_programs
+_STOCK_STATIC_SELECTION_CODE = _STOCK_STATIC_SELECTION.__code__
+
+
 def _annotated_static_component_keys(source: Any) -> tuple[str, ...]:
     annotations = getattr(source, "annotations", {}) or {}
+    if _NATIVE_ANNOTATED_STATIC_FRAGMENTS is not None and Mapping is _STOCK_ANNOTATION_MAPPING:
+        fragments = _NATIVE_ANNOTATED_STATIC_FRAGMENTS(annotations)
+        if fragments is not None:
+            select = _source_static_component_keys
+            if not fragments and select is _STOCK_SOURCE_STATIC_KEYS and select.__code__ is _STOCK_SOURCE_STATIC_KEYS_CODE:
+                current_class_level(source)
+                return ()
+            return select(source, fragments)
+
     copy_overrides = annotations.get("copy_overrides")
     characteristics = (
         copy_overrides
@@ -729,6 +744,10 @@ def _source_static_component_keys(source: Any, fragments: Sequence[Any]) -> tupl
     return static_component_keys(fragments, source_designations=permanent_numeric_designations(source))
 
 
+_STOCK_SOURCE_STATIC_KEYS = _source_static_component_keys
+_STOCK_SOURCE_STATIC_KEYS_CODE = _STOCK_SOURCE_STATIC_KEYS.__code__
+
+
 def _base_battlefield_static_programs(
     semantics: "SemanticRegistry", source: Any, copied_source_fragments: Sequence[Any] | None,
 ) -> tuple["SemanticProgram", ...]:
@@ -750,7 +769,12 @@ def _base_battlefield_static_programs(
             program.key: program for program in printed
             if not program.provenance.get("granted_only") and room_program_face_is_active(source, program)
         }
-    annotated = _applicable_static_programs(semantics, source, _annotated_static_component_keys(source))
+    select = _applicable_static_programs
+    annotated_keys = _annotated_static_component_keys(source)
+    if (not programs and type(annotated_keys) is tuple and not annotated_keys
+            and select is _STOCK_STATIC_SELECTION and select.__code__ is _STOCK_STATIC_SELECTION_CODE):
+        return ()
+    annotated = select(semantics, source, annotated_keys)
     if not programs and (not annotated or len(annotated) == 1 and type(annotated[0].key) is str):
         return annotated
     programs = programs or {}

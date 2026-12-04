@@ -1,6 +1,6 @@
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PySet, PyString, PyTuple, PyType};
+use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple, PyType};
 
 pub(crate) fn is_static_program(program: &Bound<'_, PyAny>) -> PyResult<bool> {
     let py = program.py();
@@ -15,6 +15,85 @@ pub(crate) fn is_static_program(program: &Bound<'_, PyAny>) -> PyResult<bool> {
             .call_method1(intern!(py, "startswith"), ("static:",))?
             .is_truthy(),
     }
+}
+
+fn plain_annotations<'a, 'py>(value: &'a Bound<'py, PyAny>) -> Option<&'a Bound<'py, PyDict>> {
+    let value = value.cast_exact::<PyDict>().ok()?;
+    // Even an exact dict may invoke an overloaded equality check on lookup.
+    value
+        .iter()
+        .all(|(key, _)| key.is_exact_instance_of::<PyString>())
+        .then_some(value)
+}
+
+fn annotated_characteristics<'py>(
+    annotations: &Bound<'py, PyDict>,
+    key: &Bound<'py, PyString>,
+) -> Option<Option<Bound<'py, PyDict>>> {
+    let value = annotations.get_item(key).ok()?;
+    match value {
+        Some(value) if !value.is_none() => Some(Some(plain_annotations(&value)?.clone())),
+        _ => Some(None),
+    }
+}
+
+fn fragment_tuple<'py>(
+    py: Python<'py>,
+    value: Option<Bound<'py, PyAny>>,
+) -> Option<Bound<'py, PyTuple>> {
+    let Some(value) = value else {
+        return Some(PyTuple::empty(py));
+    };
+    if let Ok(list) = value.cast_exact::<PyList>() {
+        return Some(list.to_tuple());
+    }
+    value.cast_into_exact::<PyTuple>().ok()
+}
+
+fn annotation_fragment_parts<'py>(
+    annotations: &Bound<'py, PyAny>,
+) -> Option<(Bound<'py, PyTuple>, Bound<'py, PyTuple>)> {
+    let annotations = plain_annotations(annotations)?;
+    let py = annotations.py();
+    let fragments_key = intern!(py, "ability_fragments");
+    let mut fragments = None;
+    if let Some(copy) = annotated_characteristics(annotations, intern!(py, "copy_overrides"))? {
+        fragments = copy.get_item(fragments_key).ok()?;
+    }
+    if fragments.is_none() {
+        let characteristics =
+            annotated_characteristics(annotations, intern!(py, "object_characteristics"))?;
+        let characteristics = match characteristics {
+            Some(object) if !object.is_empty() => Some(object),
+            _ => annotated_characteristics(annotations, intern!(py, "token_characteristics"))?,
+        };
+        if let Some(characteristics) = characteristics {
+            fragments = characteristics.get_item(fragments_key).ok()?;
+        }
+    }
+    let fragments = fragment_tuple(py, fragments)?;
+    let grants = annotations
+        .get_item(intern!(py, "granted_ability_fragments"))
+        .ok()?
+        .filter(|value| !value.is_none());
+    Some((fragments, fragment_tuple(py, grants)?))
+}
+
+#[pyfunction]
+pub fn read_battlefield_static_fragments<'py>(
+    annotations: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyTuple>>> {
+    let Some((fragments, grants)) = annotation_fragment_parts(annotations) else {
+        return Ok(None);
+    };
+    if grants.is_empty() {
+        return Ok(Some(fragments));
+    }
+    if fragments.is_empty() {
+        return Ok(Some(grants));
+    }
+    let combined: Vec<_> = fragments.iter().chain(grants.iter()).collect();
+    PyTuple::new(annotations.py(), combined).map(Some)
 }
 
 #[pyfunction]

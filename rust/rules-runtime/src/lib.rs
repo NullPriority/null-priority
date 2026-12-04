@@ -302,6 +302,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_static_presence::read_battlefield_static_fragments,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_static_presence::static_component_program_present,
         module
     )?)?;
