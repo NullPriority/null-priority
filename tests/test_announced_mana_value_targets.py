@@ -126,7 +126,8 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         self.assertIsNone(self.resolve(game))
         final = game.state.cards[target.object_id]
         self.assertEqual(("+1/+1", "loyalty"), tuple(sorted(final.counters)))
-        self.assertEqual((1, 3), (final.counters["+1/+1"], final.counters["loyalty"]))
+        self.assertEqual(1, final.counters["+1/+1"], "the creature rider must place one +1/+1 counter")
+        self.assertEqual(3, final.counters["loyalty"], "the planeswalker rider must place one loyalty counter")
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertTrue(any(event.code == "counter.add" for event in game.state.events))
         self.replay(game, load=True)
@@ -286,7 +287,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
             return [value for value in (original_riders(*args) or []) if value != "loyalty"]
 
         with patch.object(native_rules, "commander_entry_counter_riders", only_creature):
-            with self.assertRaisesRegex(AssertionError, "loyalty"):
+            with self.assertRaisesRegex(AssertionError, "the planeswalker rider must place one loyalty counter"):
                 self.test_commander_entry_counter_riders_share_the_original_foreign_target_and_replay()
         original_counter = native_rules.named_counter_activation_x
         def do_not_debit(available, requested=None):
