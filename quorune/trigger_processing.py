@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, TYPE_CHECKING
 
 from .ability_fragments import canonical_ability_fragments
 from .delayed_triggers import (
@@ -27,6 +27,10 @@ from .trigger_batches import (
     equivalent_untargeted_trigger_refs,
     merge_pending_trigger_batch,
 )
+
+
+if TYPE_CHECKING:
+    from .trigger_discovery import TriggerDiscoveryHost
 
 
 class TriggerProcessingHost(Protocol):
@@ -477,6 +481,103 @@ class TriggerProcessingHostMixin:
         complete_trigger_order_decision(
             self, decision  # type: ignore[arg-type]
         )
+
+
+def _shared_evoke_trigger_item(
+    host: TriggerDiscoveryHost,
+    source: CardInstance,
+    event: str,
+    context: Mapping[str, Any],
+    *, characteristics: Mapping[str, Any],
+) -> StackItem | None:
+    """Materialize Evoke's universal sacrifice trigger from its cast marker."""
+
+    from .evoke import is_evoked_annotation
+    from .keyword_abilities import normalized_characteristic_keywords
+
+    if (
+        event != "permanent.enter"
+        or str(context.get("card") or "") != source.ref
+        or source.zone != "battlefield"
+        or not is_evoked_annotation(source.annotations.get("evoked"))
+    ):
+        return None
+    evoked = source.annotations.pop("evoked", None)
+    if isinstance(evoked, Mapping) and "evoke" not in normalized_characteristic_keywords(characteristics):
+        return None
+    ref = host._next_ref("S")
+    return StackItem(
+        stack_id=host._stable_runtime_id("stack", ref),
+        ref=ref,
+        kind="triggered_ability",
+        controller=source.controller,
+        label=f"{source.printed_name} evoke sacrifice",
+        source_object_id=source.object_id,
+        semantic_key="builtin:sacrifice-source",
+        visibility=list(host.seats),
+        context={
+            "event": event,
+            "event_context": copy.deepcopy(dict(context)),
+            "source_logical_object_id": source.logical_object_id,
+            "evoke": True,
+            **({"evoke_source_identity_version": 2} if isinstance(evoked, Mapping) else {}),
+        },
+    )
+
+
+def _shared_blitz_trigger_item(
+    host: TriggerDiscoveryHost,
+    source: CardInstance,
+    event: str,
+    context: Mapping[str, Any],
+    *,
+    characteristics: Mapping[str, Any],
+) -> StackItem | None:
+    """Materialize Blitz's incarnation-pinned graveyard trigger from LKI."""
+
+    marker = source.annotations.get("fixed_blitz_designation")
+    schema_version = (
+        marker.get("schema_version", 1)
+        if isinstance(marker, Mapping)
+        else None
+    )
+    legacy = schema_version == 1
+    if (
+        event != ("creature.dies" if legacy else "permanent.graveyard")
+        or str(context.get("card") or "") != source.ref
+        or not isinstance(marker, Mapping)
+        or marker.get("logical_object_id") != source.logical_object_id
+        or type(marker.get("controller")) is not str
+    ):
+        return None
+    if not legacy:
+        from .rules.casting.blitz import blitz_draw_ability_is_current
+
+        ability_key = marker.get("ability_semantic_key")
+        if not blitz_draw_ability_is_current(host, source, schema_version, ability_key, characteristics):
+            return None
+    controller = str(context.get("previous_controller") or source.controller)
+    if controller not in host.active_seats:
+        return None
+    ref = host._next_ref("S")
+    return StackItem(
+        stack_id=host._stable_runtime_id("stack", ref),
+        ref=ref,
+        kind="triggered_ability",
+        controller=controller,
+        label=f"{source.printed_name} Blitz draw",
+        source_object_id=source.object_id,
+        visibility=list(host.seats),
+        context={
+            "event": event,
+            "event_context": copy.deepcopy(dict(context)),
+            "source_logical_object_id": source.logical_object_id,
+            "dynamic_effects": [
+                {"op": "draw", "player": controller, "count": 1}
+            ],
+            "blitz": True,
+        },
+    )
 
 
 def _intrinsic_trigger_items(
