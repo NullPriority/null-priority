@@ -61,7 +61,7 @@ def _result(effects, target_schema):
             return None
         from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
 
-        required = ("counter.producer.fixed_effect", "target.revalidate_resolution",
+        required = ("counter.producer.fixed_effect", "counter.producer.fixed_event_trigger", "target.revalidate_resolution",
                     *direct_target_predicate_capabilities(target_schema))
         return "end_step", COUNTER_FIELD, "amount", (COUNTER_CAPABILITY, *required)
     return None

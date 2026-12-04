@@ -304,7 +304,7 @@ def _public_spell_action_spec(
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
     from .spell_cast_predicates import source_power_cast_binding_spec
-    from ..rules.experience_results import COMBAT_CAST_EXPERIENCE_CAPABILITY, combat_cast_experience_condition
+    from ..rules.experience_results import COMBAT_CAST_EXPERIENCE_DEPENDENCIES, combat_cast_experience_condition
 
     during_combat = re.fullmatch(
         r"Whenever you cast a spell during combat, (?P<body>you get an experience counter\.)",
@@ -315,7 +315,7 @@ def _public_spell_action_spec(
             "spell.cast", "controller_spell_cast_during_combat", during_combat["body"],
             "fixed-counter-controller-combat-cast-v1", "trigger-event-normalized-spell-cast",
             condition=combat_cast_experience_condition(),
-            capabilities=(COMBAT_CAST_EXPERIENCE_CAPABILITY,),
+            capabilities=COMBAT_CAST_EXPERIENCE_DEPENDENCIES,
         )
     if source_power := source_power_cast_binding_spec(material_line, card_name=card_name):
         return source_power

@@ -53,10 +53,11 @@ def aggregated_public_zone_event_binding_spec(text: str, *, card_name: str | Non
             (NONDEATH_EXPERIENCE_TEMPLATE, NONDEATH_EXPERIENCE_CAPABILITY) if nondeath_experience
             else (NONDEATH_DEPARTURE_TEMPLATE, NONDEATH_DEPARTURE_CAPABILITY)
         )
+        result_capabilities = ("trigger.effect.fixed_event",) if nondeath_experience else ()
         compiled = replace(
             compiled, template_id=template_id,
             condition=grouped_nondeath_departure_condition(excludes_source=not nondeath_experience),
-            capabilities=(*compiled.capabilities, capability),
+            capabilities=(*compiled.capabilities, capability, *result_capabilities),
         )
     return replace(compiled,variant=AGGREGATED_ZONE_VARIANT) if compiled else None
 

@@ -190,6 +190,13 @@ def experience_draw_damage_dependencies(effects, target_schema):
     )
 
 
+def experience_draw_damage_activation_dependencies(effects, target_schema, active_zone, cost_schema):
+    if (active_zone != "battlefield" or not isinstance(cost_schema, Mapping)
+            or cost_schema.get("tap_source") is not True):
+        return ()
+    return experience_draw_damage_dependencies(effects, target_schema)
+
+
 def experience_pump_effect():
     amount = experience_amount(EXPERIENCE_AMOUNT)
     return {
@@ -253,6 +260,14 @@ def experience_program_dependencies(program):
         (program.effects, program.handlers, program.target_schema), EXPERIENCE_GRAVEYARD_FIELD,
     ):
         return _experience_graveyard_program_dependencies(program)
+    draw_damage = experience_draw_damage_activation_dependencies(
+        program.effects, program.target_schema, program.active_zone, program.cost_schema,
+    )
+    if draw_damage or EXPERIENCE_DRAW_DAMAGE_CAPABILITY in program.capability_dependencies:
+        if (not draw_damage or program.event != "activate" or program.event_condition is not None
+                or program.handlers or program.trigger_limit is not None):
+            raise ValueError("Experience draw and damage require the original untargeted tap activation")
+        return draw_damage
     if not _contains_experience_value(program.effects):
         return ()
     from .source_power_firebending import is_experience_firebending_effect, source_power_firebending_dependencies
@@ -260,13 +275,6 @@ def experience_program_dependencies(program):
     if len(program.effects) == 1 and is_experience_firebending_effect(program.effects[0]):
         return source_power_firebending_dependencies(program)
     carrier = (program.event, program.active_zone)
-    draw_damage = experience_draw_damage_dependencies(program.effects, program.target_schema)
-    if draw_damage or EXPERIENCE_DRAW_DAMAGE_MECHANIC in program.coverage:
-        if (not draw_damage or carrier != ("activate", "battlefield") or program.event_condition is not None
-                or not isinstance(program.cost_schema, Mapping) or program.cost_schema.get("tap_source") is not True
-                or program.trigger_limit is not None):
-            raise ValueError("Experience draw and damage require the original untargeted tap activation")
-        return draw_damage
     if program.target_schema is not None:
         raise ValueError("Experience quantities have no target binding")
     if (carrier == ("creature.attacks", "battlefield") and not program.handlers

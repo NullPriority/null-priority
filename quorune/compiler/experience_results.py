@@ -154,6 +154,22 @@ def experience_draw_damage_template(body, source_name):
             None, (EXPERIENCE_DRAW_DAMAGE_MECHANIC,))
 
 
+def experience_draw_damage_activation_gate(**scope):
+    from ..rules.experience_results import experience_draw_damage_activation_dependencies
+    from .dependency_gate import DependencyGate
+
+    if EXPERIENCE_DRAW_DAMAGE_MECHANIC not in scope["mechanics"]:
+        return None
+    required = experience_draw_damage_activation_dependencies(
+        scope["effects"], scope["target_schema"], scope["active_zone"], scope["cost_schema"],
+    )
+    if not required:
+        return DependencyGate(blockers=(f"mechanic:{EXPERIENCE_DRAW_DAMAGE_MECHANIC}",))
+    return explicit_capabilities_gate(
+        required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+    )
+
+
 def experience_pump_template(body, source_name):
     names = SourceReferenceSpec(source_name).regex_pattern
     if not re.fullmatch(
