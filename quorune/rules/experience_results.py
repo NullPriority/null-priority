@@ -264,8 +264,11 @@ def experience_program_dependencies(program):
         program.effects, program.target_schema, program.active_zone, program.cost_schema,
     )
     if draw_damage or EXPERIENCE_DRAW_DAMAGE_CAPABILITY in program.capability_dependencies:
+        from ..semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+
         if (not draw_damage or program.event != "activate" or program.event_condition is not None
-                or program.handlers or program.trigger_limit is not None):
+                or tuple(handler.get("handler_id") for handler in program.handlers) != (ACTIVATED_ABILITY_CATALOG_HANDLER_ID,)
+                or program.trigger_limit is not None):
             raise ValueError("Experience draw and damage require the original untargeted tap activation")
         return draw_damage
     if not _contains_experience_value(program.effects):
