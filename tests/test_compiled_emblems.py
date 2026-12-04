@@ -26,6 +26,148 @@ import test_source_self_optional_results as source_fixture
 import test_emblem_creation as creation_fixture
 
 
+class ModalFaceActivationRegistrationTests(InheritedNativeFixture, unittest.TestCase):
+    FRONT = "Canal Mask"
+    BACK = "Vey, Flood Archivist"
+    SOURCE = f"{FRONT} // {BACK}"
+    SCOUT = "Foamway Scout"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        front = {
+            "name": cls.FRONT, "mana_cost": "{W}", "type_line": "Creature — Wizard",
+            "power": "1", "toughness": "3", "colors": ["W"],
+            "oracle_text": (
+                "When this creature enters, each opponent reveals their hand. For each opponent, "
+                "exile a creature card they revealed this way until this creature leaves the battlefield.\n"
+                "{X}: Choose a creature card exiled with this creature with mana value X. "
+                "This creature becomes a copy of that card."
+            ),
+        }
+        back = {
+            "name": cls.BACK, "mana_cost": "{2}{W}", "type_line": "Legendary Planeswalker — Vey",
+            "loyalty": "6", "colors": ["W"],
+            "oracle_text": (
+                f'As this planeswalker enters, you get an emblem with "You may play cards exiled with {cls.BACK}, '
+                'and you may spend mana as though it were mana of any color to cast those spells."\n'
+                "+2: Exile the top card of each player's library.\n"
+                "-3: Exile target artifact or creature.\n-8: Exile all graveyards. Add {R}{R}{R}."
+            ),
+        }
+        source = {
+            "oracle_id": "00000000-0000-4000-8000-000000099410", "name": cls.SOURCE,
+            "mana_cost": "", "cmc": 1, "type_line": f'{front["type_line"]} // {back["type_line"]}',
+            "oracle_text": "", "layout": "modal_dfc", "card_faces": [front, back],
+        }
+        scout = {
+            "oracle_id": "00000000-0000-4000-8000-000000099411", "name": cls.SCOUT,
+            "mana_cost": "{W}", "cmc": 1, "type_line": "Creature — Scout", "oracle_text": "",
+            "power": "2", "toughness": "2", "layout": "normal",
+        }
+        fixture = folder / "modal-face-activation-collision.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [
+            {**row, "colors": ["W"], "color_identity": ["W"], "keywords": [],
+             "released_at": "2026-01-01", "legalities": {"commander": "legal"}}
+            for row in (source, scout)
+        ]}), encoding="utf-8")
+        database = folder / "modal-face-activation-collision.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Modal activation registration", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(cls.SOURCE, 1),
+            DeckEntry("Generic Bound Plains", 98),
+        ], [commander])
+
+    def test_normal_deck_check_registers_both_exact_face_local_catalog_keys(self):
+        from quorune.compiler.activated_ability_catalog import activated_abilities_from_program
+        from quorune.preflight import card_semantic_status
+        from quorune.semantics import SemanticRegistry
+        from server.deck_readiness import assess_deck
+
+        registry = SemanticRegistry()
+        report = assess_deck(self.db, self.deck, registry=registry)
+        (checked,) = (row for row in report["cards"] if row["name"] == self.SOURCE)
+        self.assertEqual("fully_playable", checked["status"], checked["unresolved"])
+        self.assertEqual([], checked["unresolved"])
+        self.assertTrue(checked["card_program_runtime_binding"]["strict_capability_ready"])
+        record = self.db.lookup(self.SOURCE, fuzzy=False)
+        slots = {
+            program.provenance["face_id"]: program
+            for program in registry.programs_for_oracle(record.oracle_id, event="activate")
+            if any(ability.ability_id == "ab2" for ability in activated_abilities_from_program(program))
+        }
+        self.assertEqual({self.FRONT, self.BACK}, set(slots))
+        self.assertEqual(f"{record.oracle_id}:ability:ab2", slots[self.FRONT].key)
+        self.assertEqual(f"{record.oracle_id}:ability:ab2:face:{self.BACK}", slots[self.BACK].key)
+        for face, unresolved in ((self.FRONT, "ab2"), (self.BACK, "ab5")):
+            program = slots[face]
+            (catalog,) = activated_abilities_from_program(program)
+            self.assertEqual(program.key, catalog.builtin_semantic_key)
+            self.assertEqual("trusted", program.trust_level)
+            registry.remove(program.key)
+            status = card_semantic_status(record, registry, db=self.db, capability_registry=self.registry)
+            self.assertIn(f"activated_ability:{unresolved}", status["unresolved"])
+            registry.put(program)
+
+    def _slot_action(self, game, source):
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next(row for row in rows if row.get("source") == source.ref and row.get("ability") == "ab2")
+
+    def test_same_printed_activation_slot_resolves_the_active_faces_distinct_effect(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_model import OPPOSING_HAND_CREATURE_EXILE_PAIR
+        from quorune.linked_ability_exile_state import record_linked_ability_exile
+        from quorune.linked_exile_return_model import ExiledObjectIdentity
+        from quorune.rules.linked_loyalty_emblem_play import EXILE_FIELD
+
+        front = self.session(9941001)
+        source = self.add(front.engine, self.SOURCE)
+        scout = self.add(front.engine, self.SCOUT, seat="B", zone="exile")
+        original = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+        record_linked_ability_exile(front.engine, source=original, ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR,
+                                    objects=(ExiledObjectIdentity(scout.object_id, scout.ref, scout.logical_object_id),))
+        self.prepare(front, mana={"C": 1})
+        self.checkpoint(front)
+        action = self._slot_action(front, source)
+        self.assertFalse(action.get("target_schema"))
+        result = front.act("pilot:A", {"action_id": action["id"], "x": 1, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(f"{source.oracle_id}:ability:ab2", front.state.stack[-1].semantic_key)
+        self.assertEqual("semantic.choice", self.resolve(front).kind)
+        selected = front.act("pilot:A", {"action_id": "choose", "objects": [scout.ref]})
+        self.assertTrue(selected.ok, selected.summary)
+        self.assertIsNone(self.resolve(front))
+        self.assertEqual(self.SCOUT, front.engine.display_name(source.object_id))
+        self.replay(front, load=True)
+
+        back = self.session(9941002)
+        source = self.add(back.engine, self.SOURCE, zone="hand")
+        tops = tuple(self.add(back.engine, self.SCOUT, seat=seat, zone="library", ref=f"modal-top-{seat}")
+                     for seat in "ABCD")
+        self.prepare(back, mana={"C": 2, "W": 1})
+        self.checkpoint(back)
+        rows = back.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast = next(row for row in rows if row.get("card") == source.ref and row.get("face") == self.BACK)
+        result = back.act("pilot:A", {"action_id": cast["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(back))
+        self.assertEqual(self.BACK, back.state.cards[source.object_id].active_face)
+        self.priority(back, "A")
+        action = self._slot_action(back, source)
+        result = back.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(f"{source.oracle_id}:ability:ab2:face:{self.BACK}", back.state.stack[-1].semantic_key)
+        self.assertIsNone(self.resolve(back))
+        self.assertEqual(8, back.state.cards[source.object_id].counters["loyalty"])
+        self.assertTrue(all(back.state.cards[card.object_id].zone == "exile"
+                            and EXILE_FIELD in back.state.cards[card.object_id].annotations for card in tops))
+        self.replay(back, load=True)
+
+
 class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
     SOURCE = "Vale, Rift Chronicler"
     SCOUT = "Ashway Scout"
