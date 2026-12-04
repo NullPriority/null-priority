@@ -18,11 +18,11 @@ def python_reader(repo, revision):
         "quorune/record.py": {"_read_jsonl", "_read_record_checkpoint"},
         "quorune/record_checkpoint.py": {"_normalize_checkpoint_payload"},
         "quorune/record_trust.py": {"_canonical_hash"},
-        "quorune/util.py": {"_python_stable_json"},
     }
     namespace = dict(Any=Any, Path=Path, json=json, hashlib=hashlib)
     checksums = {}
-    for path, names in sources.items():
+
+    def load(path, names):
         source = source_at(repo, revision, path)
         functions = [node for node in ast.parse(source).body
                      if isinstance(node, ast.FunctionDef) and node.name in names]
@@ -34,12 +34,17 @@ def python_reader(repo, revision):
     def stable_json_bytes(value):
         return namespace["_python_stable_json"](value).encode("utf-8")
 
+    for path, names in sources.items():
+        load(path, names)
+    if "stable_json_bytes" in namespace["_canonical_hash"].__code__.co_names:
+        load("quorune/util.py", {"_python_stable_json"})
+        namespace["stable_json_bytes"] = stable_json_bytes
+
     def state_hash(state):
         payload = dict(state)
         namespace["_normalize_checkpoint_payload"](payload)
         return namespace["_canonical_hash"](payload)
 
-    namespace["stable_json_bytes"] = stable_json_bytes
     namespace["authoritative_state_hash"] = state_hash
     return namespace["_read_record_checkpoint"], state_hash, checksums
 
