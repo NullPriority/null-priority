@@ -169,6 +169,11 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_read_copy::materialize_catalog_record,
         module
     )?)?;
+    module.add_class::<python_read_copy::PreparedCatalogRecord>()?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::prepare_catalog_record,
+        module
+    )?)?;
     module.add("THAW_FROZEN_VALUE_ABI", 2)?;
     module.add("FREEZE_RULES_VALUE_ABI", 1)?;
     module.add_function(wrap_pyfunction!(

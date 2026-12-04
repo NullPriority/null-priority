@@ -298,6 +298,66 @@ pub fn materialize_catalog_record<'py>(
     constructor.call((), Some(copied.cast::<PyDict>()?))
 }
 
+/// Immutable argument layout for a row already decoded by the catalog owner.
+#[pyclass(frozen)]
+pub struct PreparedCatalogRecord {
+    fields: Py<PyDict>,
+    mutable_keys: Vec<Py<PyString>>,
+}
+
+#[pyfunction]
+pub fn prepare_catalog_record(
+    fields: &Bound<'_, PyDict>,
+) -> PyResult<Option<PreparedCatalogRecord>> {
+    if !fields.is_exact_instance_of::<PyDict>() {
+        return Ok(None);
+    }
+    let mut mutable_keys = Vec::new();
+    for (key, value) in fields.iter() {
+        let Ok(key) = key.cast_into_exact::<PyString>() else {
+            return Ok(None);
+        };
+        let immutable = is_atom::<false>(&value)
+            || value
+                .cast_exact::<PyTuple>()
+                .is_ok_and(|tuple| tuple.iter().all(|item| is_atom::<false>(&item)));
+        if !immutable {
+            mutable_keys.push(key.unbind());
+        }
+    }
+    Ok(Some(PreparedCatalogRecord {
+        fields: fields.copy()?.unbind(),
+        mutable_keys,
+    }))
+}
+
+#[pymethods]
+impl PreparedCatalogRecord {
+    fn materialize<'py>(
+        &self,
+        constructor: &Bound<'py, PyAny>,
+        deepcopy: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = constructor.py();
+        let fields = self.fields.bind(py);
+        let copied = fields.copy()?;
+        let mut copier = ReadCopy::<false>::new(true, None);
+        for key in &self.mutable_keys {
+            let key = key.bind(py);
+            let Some(value) = fields.get_item(key)? else {
+                return materialize_catalog_record(fields, constructor, deepcopy);
+            };
+            let Some(detached) = copier.copy(&value, 1)? else {
+                return materialize_catalog_record(fields, constructor, deepcopy);
+            };
+            if !detached.is(&value) {
+                copied.set_item(key, detached)?;
+            }
+        }
+        constructor.call((), Some(&copied))
+    }
+}
+
 fn cached_snapshot_fields<'py>(
     snapshot: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyDict>>> {

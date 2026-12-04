@@ -990,11 +990,12 @@ class CommanderEngine(
 
     def card_record(self, value: str | CardInstance) -> CardRecord | None:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
-        if copiable_oracle_id(card).startswith(
+        oracle_id = copiable_oracle_id(card)
+        if oracle_id.startswith(
             ("custom-token:", "custom-copy:", "custom-emblem:")
         ):
             return None
-        return self.card_db.by_oracle_id(copiable_oracle_id(card))
+        return self.card_db.by_oracle_id(oracle_id)
 
     def display_name(self, object_id: str) -> str:
         return str(read_characteristic_field(self, object_id, "name") or self.state.cards[object_id].printed_name)

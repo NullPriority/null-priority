@@ -713,8 +713,8 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             with CardDatabase(path) as database:
                 oracle_id = "00000000-0000-4000-8000-000000005414"
                 database.connection.execute(
-                    "UPDATE cards SET faces_json = ? WHERE oracle_id = ?",
-                    ('[{"name":"Fixture face","keywords":["Flying"]}]', oracle_id),
+                    "UPDATE cards SET faces_json = ?, colors_json = ? WHERE oracle_id = ?",
+                    ('[{"name":"Fixture face","keywords":["Flying"]}]', '[{"nested":["U"]}]', oracle_id),
                 )
                 database.connection.commit()
 
@@ -738,6 +738,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                         first.raw["fixture_field"] = ["edited"]
                         first.legalities["fixture_format"] = "edited"
                         first.faces[0]["keywords"].append("Haste")
+                        first.colors[0]["nested"].append("G")
                         second = database.by_oracle_id(oracle_id)
                         third = database.by_oracle_id(oracle_id)
                         self.assertIsNot(second, third)
@@ -747,6 +748,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                         self.assertIs(first, database.by_oracle_id(oracle_id))
                         override.assert_called_once()
                     self.assertEqual(["Flying"], second.faces[0]["keywords"])
+                    self.assertEqual(["U"], second.colors[0]["nested"])
                     self.assertEqual(1, len(queries))
                     self.assertIsNot(first, second)
                     self.assertNotIn("fixture_field", second.raw)
@@ -780,6 +782,102 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                 database.by_oracle_id(oracle_id)
                 database.by_oracle_id(oracle_id)
                 self.assertEqual(reads_before + 2, len(queries))
+
+    def test_observed_catalog_lease_end_cannot_reuse_the_row_in_a_replacement_transaction(self):
+        import sqlite3
+        from contextlib import closing
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase, catalog_read_epoch, pinned_catalog_reads
+        from quorune.native_rules import native
+        from scripts.build_test_database import build_fixture_database
+
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "catalog.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/per-player-trigger-composition-cards.json"], path)
+            with CardDatabase(path) as database:
+                connection = database.connection
+                connection.execute("PRAGMA journal_mode=WAL")
+                oracle_id = connection.execute("SELECT oracle_id FROM cards LIMIT 1").fetchone()[0]
+                with pinned_catalog_reads(database):
+                    original = database.by_oracle_id(oracle_id)
+                    connection.rollback()
+                    self.assertIsNone(catalog_read_epoch(database))
+                    with closing(sqlite3.connect(path)) as writer, writer:
+                        writer.execute("UPDATE cards SET name = ? WHERE oracle_id = ?", ("Revised", oracle_id))
+                    connection.execute("BEGIN")
+                    self.assertIsNone(catalog_read_epoch(database))
+                    self.assertNotEqual(original.name, database.by_oracle_id(oracle_id).name)
+                    self.assertEqual("Revised", database.by_oracle_id(oracle_id).name)
+                self.assertTrue(connection.in_transaction)
+                connection.rollback()
+                with pinned_catalog_reads(database):
+                    self.assertIsNotNone(catalog_read_epoch(database))
+                    connection.row_factory = None
+                    self.assertIsNone(catalog_read_epoch(database))
+                    connection.row_factory = sqlite3.Row
+                    self.assertIsNone(catalog_read_epoch(database))
+
+    def test_stock_catalog_source_skips_record_copy_but_checks_complete_row_and_overrides(self):
+        from hashlib import sha256
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from quorune.card_programs.validation import _source_rulings_hash, program_source_is_current
+        from quorune.carddb import CardDatabase, CardRecord, pinned_catalog_reads
+        from quorune.native_rules import native
+        from scripts.build_test_database import build_fixture_database
+
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "catalog.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/per-player-trigger-composition-cards.json"], path)
+            with CardDatabase(path) as database:
+                connection = database.connection
+                oracle_id = connection.execute("SELECT oracle_id FROM cards LIMIT 1").fetchone()[0]
+                record = database.by_oracle_id(oracle_id)
+                program = SimpleNamespace(oracle_id=oracle_id, provenance={
+                    "source_oracle_hash": sha256(record.oracle_text.encode("utf-8")).hexdigest(),
+                    "source_rulings_hash": _source_rulings_hash(database, record),
+                })
+                with pinned_catalog_reads(database):
+                    with (patch.object(native, "materialize_catalog_record", side_effect=AssertionError("full record")),
+                          patch.object(native, "prepare_catalog_record", side_effect=AssertionError("full record"), create=True)):
+                        self.assertTrue(program_source_is_current(database, program))
+                    with patch.object(database, "rulings", wraps=database.rulings) as custom_rulings:
+                        self.assertTrue(program_source_is_current(database, program))
+                        self.assertIsInstance(custom_rulings.call_args.args[0], CardRecord)
+                connection.execute("UPDATE cards SET raw_json = ? WHERE oracle_id = ?", ("malformed", oracle_id))
+                connection.commit()
+                with pinned_catalog_reads(database), self.assertRaises(json.JSONDecodeError):
+                    program_source_is_current(database, program)
+
+    def test_card_record_observes_copied_identity_once_and_keeps_the_database_override(self):
+        from unittest.mock import Mock
+
+        from quorune.engine import CommanderEngine, copiable_oracle_id
+        from quorune.model import CardInstance
+
+        card = CardInstance(object_id="fixture", ref="F", oracle_id="physical", printed_name="Fixture",
+                            controller="A", owner="A", zone="battlefield")
+        card.annotations["copy_overrides"] = {"_copiable_oracle_id": "visible-copy"}
+        database = SimpleNamespace(by_oracle_id=Mock(return_value=object()))
+        engine = SimpleNamespace(state=SimpleNamespace(cards={card.object_id: card}), card_db=database)
+        with patch("quorune.engine.copiable_oracle_id", wraps=copiable_oracle_id) as resolve:
+            self.assertIs(database.by_oracle_id.return_value, CommanderEngine.card_record(engine, card.object_id))
+            resolve.assert_called_once_with(card)
+        database.by_oracle_id.assert_called_once_with("visible-copy")
+        self.assertEqual("physical", card.oracle_id)
+        card.annotations["copy_overrides"]["_copiable_oracle_id"] = "custom-token:fixture"
+        self.assertIsNone(CommanderEngine.card_record(engine, card))
+        database.by_oracle_id.assert_called_once()
 
     def test_prospective_identity_cannot_be_reused_inside_a_frame_and_is_released_afterward(self):
         class Prospective:

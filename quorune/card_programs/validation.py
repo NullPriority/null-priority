@@ -9,7 +9,7 @@ from ..characteristic_read_frames import characteristic_source_rulings_cache
 from ..util import stable_json
 
 if TYPE_CHECKING:
-    from ..carddb import CardDatabase, CardRecord
+    from ..carddb import CardDatabase, CardRecord, _CatalogProgramSource
     from ..semantics import SemanticProgram, SemanticRegistry
 
 
@@ -38,7 +38,7 @@ def canonical_program_fingerprint(
 
 
 def reviewed_dungeon_room_oracle_matches(
-    record: "CardRecord", program: "SemanticProgram", current_oracle_hash: str,
+    record: "CardRecord | _CatalogProgramSource", program: "SemanticProgram", current_oracle_hash: str,
 ) -> bool:
     """Recognize an exact reviewed source for the same sealed dungeon room."""
     from ..dungeon_catalog import DUNGEON_CATALOG
@@ -67,6 +67,7 @@ def program_source_is_current(
     card_db: "CardDatabase",
     program: "SemanticProgram",
 ) -> bool:
+    from ..carddb import CardDatabase
     from .admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD, program_has_declared_complete_source_admission
     if (program.provenance.get(REQUIRES_COMPLETE_CARD_PROGRAM_FIELD) is True
             and not program_has_declared_complete_source_admission(program)):
@@ -74,7 +75,9 @@ def program_source_is_current(
     if not program.oracle_id:
         return False
     try:
-        record = card_db.by_oracle_id(program.oracle_id)
+        record = card_db._catalog_program_source(program.oracle_id) if type(card_db) is CardDatabase else None
+        if record is None:
+            record = card_db.by_oracle_id(program.oracle_id)
     except KeyError:
         return False
     oracle_hash = hashlib.sha256(
@@ -90,8 +93,8 @@ def program_source_is_current(
     )
 
 
-def _source_rulings_hash(card_db: "CardDatabase", record: "CardRecord") -> str:
-    from ..carddb import CardDatabase, catalog_read_epoch
+def _source_rulings_hash(card_db: "CardDatabase", record: "CardRecord | _CatalogProgramSource") -> str:
+    from ..carddb import CardDatabase, _CatalogProgramSource, catalog_read_epoch
 
     read = card_db.rulings
     cache = None
@@ -110,10 +113,11 @@ def _source_rulings_hash(card_db: "CardDatabase", record: "CardRecord") -> str:
                 key = (connection, connection.total_changes, version, read, record.oracle_id)
     if key is not None and (cached := cache.get(key)) is not None:
         return cached
+    subject = record.oracle_id if type(record) is _CatalogProgramSource else record
     digest = hashlib.sha256(
         stable_json(
             sorted(
-                (asdict(ruling) for ruling in read(record)),
+                (asdict(ruling) for ruling in read(subject)),
                 key=lambda row: (
                     str(row["published_at"]),
                     str(row["source"]),
