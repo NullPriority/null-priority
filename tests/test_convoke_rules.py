@@ -50,6 +50,37 @@ class _NoRulingsDatabase:
 
 
 class ConvokeModelTests(unittest.TestCase):
+    def test_native_search_preserves_affordability_callback_order(self):
+        from quorune import convoke
+
+        native = convoke._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        candidates = tuple(
+            ConvokeCandidate(ref, object_id, logical_id, colors)
+            for ref, object_id, logical_id, colors in (
+                ("C", "obj-c", "id-c", ("W", "U")), ("A", "obj-a", "id-a", ("W",)),
+                ("B", "obj-b", "id-b", ("U", "R")), ("D", "obj-d", "id-d", ()),
+            )
+        )
+        base = {"W": 1, "U": 2, "GENERIC": 1, "C": 1}
+
+        def run():
+            calls = []
+
+            def affordable(plan):
+                calls.append((plan.selected_refs, plan.remaining, plan.fingerprint))
+                return len(calls) == 14
+
+            return find_convoke_plan(base, candidates, affordable=affordable), calls
+
+        with mock.patch.object(convoke, "_quorune_rules_native", None):
+            expected = run()
+        with mock.patch.object(native, "convoke_search", wraps=native.convoke_search) as search:
+            self.assertEqual(expected, run())
+            search.assert_called_once()
+        self.assertIsNotNone(expected[0])
+
     def test_convoke_descriptor_and_plan_reject_malformed_values(self):
         registry = default_cast_cost_component_registry()
         valid = {

@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from contextlib import closing
+from io import BytesIO
 import json
 from pathlib import Path
 import shutil
@@ -40,6 +41,9 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         runtime = ServerRuntime.__new__(ServerRuntime)
         runtime._game_loads = {}
         runtime._invalid_recovery = set()
+        runtime._recovering_games = {}
+        runtime.resident_commands = ()
+        runtime._acquire_game_writer = lambda _: BytesIO()
         runtime.rewinds = SimpleNamespace(public_state=lambda _: None)
         runtime._prepared_loop_source = None
         runtime.persistence = None
@@ -5632,6 +5636,13 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, accepted_a.status_code, accepted_a.text)
         self.assertTrue(accepted_a.json()["receipt"]["ok"])
         revision_after_a = accepted_a.json()["receipt"]["state_revision"]
+
+        # A second runtime must refuse the game until the live actor drains.
+        with TestClient(create_app(self.settings)) as competing:
+            unavailable = competing.get(
+                f"/api/v1/games/{game_id}/state?full=true", headers=self.auth(tokens[1]),
+            )
+            self.assertEqual(503, unavailable.status_code, unavailable.text)
 
         before_restart = self.client.get(
             f"/api/v1/games/{game_id}/state?full=true",

@@ -7,6 +7,7 @@ from itertools import combinations
 import json
 from typing import Any
 
+from .native_rules import native as _quorune_rules_native
 
 MANA_VECTOR_KEYS = ("GENERIC", "W", "U", "B", "R", "G", "C")
 CONVOKE_COLOR_SYMBOLS = ("W", "U", "B", "R", "G")
@@ -332,6 +333,30 @@ def _canonical_candidates(
     return result
 
 
+def _candidate_color_masks(candidates):
+    return [sum(1 << rank for rank, symbol in enumerate(CONVOKE_COLOR_SYMBOLS)
+                if symbol in candidate.colors) for candidate in candidates]
+
+
+def _native_convoke_inputs_match(candidates):
+    return (_quorune_rules_native is not None and bool(candidates)
+            and _quorune_rules_native.CONVOKE_MANA_KEYS == MANA_VECTOR_KEYS
+            and _quorune_rules_native.CONVOKE_PAYMENT_SYMBOLS == CONVOKE_PAYMENT_SYMBOLS
+            and all(type(candidate) is ConvokeCandidate for candidate in candidates))
+
+
+def _convoke_plans_from_assignments(base, candidates, assignments):
+    for remaining, ranks in assignments:
+        yield ConvokePaymentPlan(
+            requirements=base,
+            remaining=tuple(remaining),
+            contributions=tuple(
+                ConvokeContribution(candidate, CONVOKE_PAYMENT_SYMBOLS[rank])
+                for candidate, rank in zip(candidates, ranks, strict=True)
+            ),
+        )
+
+
 def convoke_plans_for_selected(
     requirements: Mapping[str, Any],
     candidates: Sequence[ConvokeCandidate],
@@ -343,6 +368,13 @@ def convoke_plans_for_selected(
     payable_positions = tuple(MANA_VECTOR_KEYS.index(symbol) for symbol in CONVOKE_PAYMENT_SYMBOLS)
     if len(selected) > sum(base[index] for index in payable_positions):
         return ()
+    if _native_convoke_inputs_match(selected):
+        try:
+            prepared = _quorune_rules_native.convoke_remainders(base, _candidate_color_masks(selected))
+        except (TypeError, OverflowError):
+            prepared = None
+        if prepared is not None:
+            return tuple(_convoke_plans_from_assignments(base, selected, prepared))
     states: dict[tuple[int, ...], tuple[ConvokeContribution, ...]] = {base: ()}
     for candidate in selected:
         next_states: dict[tuple[int, ...], tuple[ConvokeContribution, ...]] = {}
@@ -397,6 +429,10 @@ def select_convoke_plan(
     return None
 
 
+_STANDARD_CONVOKE_PLANS = convoke_plans_for_selected
+_STANDARD_CONVOKE_SELECTION = select_convoke_plan
+
+
 def find_convoke_plan(
     requirements: Mapping[str, Any],
     candidates: Sequence[ConvokeCandidate],
@@ -407,6 +443,27 @@ def find_convoke_plan(
 
     base = canonical_mana_requirements(requirements)
     ordered = _canonical_candidates(candidates)
+    if (_native_convoke_inputs_match(ordered)
+            and convoke_plans_for_selected is _STANDARD_CONVOKE_PLANS
+            and select_convoke_plan is _STANDARD_CONVOKE_SELECTION):
+        requirements_vector = tuple(base[symbol] for symbol in MANA_VECTOR_KEYS)
+        try:
+            search = _quorune_rules_native.convoke_search(requirements_vector, _candidate_color_masks(ordered))
+        except (TypeError, OverflowError):
+            search = None
+        if search is not None:
+            while (group := search.next_group()) is not None:
+                positions, assignments = group
+                selected = tuple(ordered[index] for index in positions)
+                if assignments is None:
+                    plan = select_convoke_plan(base, selected, affordable=affordable)
+                else:
+                    plan = next((plan for plan in _convoke_plans_from_assignments(
+                        requirements_vector, selected, assignments,
+                    ) if affordable(plan)), None)
+                if plan is not None:
+                    return plan
+            return None
     maximum = min(
         len(ordered),
         sum(base[symbol] for symbol in CONVOKE_PAYMENT_SYMBOLS),

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 import hashlib
-import math
 from typing import Any
 
+from ..native_rules import native as _native
 from ..util import stable_json
 
 
@@ -15,69 +15,53 @@ class ImmutableValueError(ValueError):
 class FrozenMap(Mapping[str, Any]):
     """Small hashable mapping whose complete value tree is immutable."""
 
-    __slots__ = ("_items", "_lookup", "_hash")
+    __slots__ = ("_lookup", "_hash")
 
     def __init__(self, values: Mapping[str, Any] | None = None):
-        source = values or {}
-        if any(not isinstance(key, str) for key in source):
-            raise ImmutableValueError("Immutable mappings require string keys")
-        items = tuple(
-            (key, freeze_value(source[key], field=f"mapping.{key}"))
-            for key in sorted(source)
-        )
-        self._items = items
-        self._lookup = dict(items)
-        self._hash = hash(items)
+        if _native is None:
+            raise RuntimeError("Build the native rules extension to freeze immutable values")
+        _native.initialize_frozen_map(self, values, _FREEZE_TYPES)
 
     def __getitem__(self, key: str) -> Any:
         return self._lookup[key]
 
     def __iter__(self) -> Iterator[str]:
-        return (key for key, _value in self._items)
+        return iter(self._lookup)
 
     def __len__(self) -> int:
-        return len(self._items)
+        return len(self._lookup)
 
     def __hash__(self) -> int:
         return self._hash
 
     def __repr__(self) -> str:
-        return f"FrozenMap({dict(self._items)!r})"
+        return f"FrozenMap({self._lookup!r})"
 
     def __eq__(self, other: object) -> bool:
+        if type(self) is FrozenMap and type(other) is FrozenMap:
+            return self._lookup == other._lookup
         if isinstance(other, Mapping):
             return dict(self.items()) == dict(other.items())
         return False
 
 
+_FREEZE_TYPES = (FrozenMap, Mapping, ImmutableValueError)
+
+
 def freeze_value(value: Any, *, field: str = "value") -> Any:
     """Deep-freeze one canonical JSON-compatible value."""
-
-    if isinstance(value, FrozenMap):
-        return value
-    if isinstance(value, Mapping):
-        return FrozenMap(value)
-    if isinstance(value, (list, tuple)):
-        return tuple(
-            freeze_value(item, field=f"{field}[{index}]")
-            for index, item in enumerate(value)
-        )
-    if value is None or isinstance(value, (str, bool, int)):
-        return value
-    if isinstance(value, float) and math.isfinite(value):
-        return value
-    raise ImmutableValueError(
-        f"{field} must contain only canonical JSON values"
-    )
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to freeze immutable values")
+    return _native.freeze_rules_value(value, field, _FREEZE_TYPES)
 
 
 def thaw_value(value: Any) -> Any:
     """Return a fresh JSON-compatible representation of a frozen value."""
 
-    if isinstance(value, FrozenMap):
-        return {key: thaw_value(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [thaw_value(item) for item in value]
+    if isinstance(value, (FrozenMap, tuple)):
+        if _native is None:
+            raise RuntimeError("Build the native rules extension to thaw immutable values")
+        return _native.thaw_frozen_value(value, FrozenMap)
     return value
 
 

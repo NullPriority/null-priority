@@ -8,7 +8,7 @@ from .ability_fragments import (
     StaticComponentScopeSpec,
     StaticComponentSpec,
     StaticAbilityFragment,
-    ability_fragment_to_dict,
+    canonical_ability_fragment_dicts,
     canonical_ability_fragments,
 )
 from .enchant_spec import (
@@ -30,7 +30,7 @@ class CompiledAbilityFragmentHost(Protocol):
     def semantic_program_is_current_trusted(self, program: Any) -> bool: ...
 
 
-def _custom_fragments(card: Any) -> tuple[StaticAbilityFragment, ...]:
+def _custom_fragments(card: Any) -> list[Any] | tuple[Any, ...]:
     characteristics = dict(
         card.annotations.get("object_characteristics")
         or card.annotations.get("token_characteristics")
@@ -42,7 +42,7 @@ def _custom_fragments(card: Any) -> tuple[StaticAbilityFragment, ...]:
         raise AbilityFragmentError(
             "Custom ability_fragments must be an array"
         )
-    return canonical_ability_fragments(raw)
+    return raw
 
 
 def _face_id(record: Any, card: Any, face_name: str | None) -> str:
@@ -62,7 +62,18 @@ def compiled_static_ability_fragments(
     face_name: str | None = None,
     record: Any = None,
 ) -> tuple[StaticAbilityFragment, ...]:
-    """Return trusted, face-pinned executable static ability fragments.
+    """Return canonically ordered, trusted static fragments for the selected face."""
+    return canonical_ability_fragments(_collect_static_fragments(host, card, face_name=face_name, record=record))
+
+
+def _collect_static_fragments(
+    host: CompiledAbilityFragmentHost,
+    card: Any,
+    *,
+    face_name: str | None,
+    record: Any,
+) -> list[Any] | tuple[Any, ...]:
+    """Collect trusted, face-pinned executable static ability fragments.
 
     Oracle grammar is compiled before game execution. Runtime consumers only
     lower exact handler descriptors already pinned into SemanticPrograms.
@@ -156,7 +167,7 @@ def compiled_static_ability_fragments(
                 "Static component scope parent disagrees with its program"
             )
         fragments.extend(descriptor_fragments)
-    return canonical_ability_fragments(fragments)
+    return fragments
 
 
 def compiled_enchant_spec(
@@ -224,15 +235,9 @@ def compiled_ability_fragment_dicts(
     """Serialize the exact trusted fragments for characteristic evaluation."""
 
     try:
-        return [
-            ability_fragment_to_dict(fragment)
-            for fragment in compiled_static_ability_fragments(
-                host,
-                card,
-                face_name=face_name,
-                record=record,
-            )
-        ]
+        return canonical_ability_fragment_dicts(
+            _collect_static_fragments(host, card, face_name=face_name, record=record)
+        )
     except AbilityFragmentError as exc:
         if error_type is None:
             raise

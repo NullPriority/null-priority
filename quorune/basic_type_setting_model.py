@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Mapping
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .basic_land_types import BASIC_LAND_MANA
 
 BASIC_TYPE_SETTING_HANDLER='continuous.basic_land_type.fixed-setting.v1'
@@ -24,7 +26,12 @@ class BasicTypeSettingSpec:
         if self.scope=='attached_colorless_forest_permanent' and self.basic_types!=('forest',):
             raise ValueError('The bounded colorless permanent conversion requires Forest')
 
-    def to_dict(self):return {'scope':self.scope,'basic_types':list(self.basic_types)}
+    def to_dict(self):
+        if type(self) is BasicTypeSettingSpec:
+            native = _generated_wire("wire_basic_type_setting_spec", self)
+            if native is not None:
+                return native
+        return {'scope':self.scope,'basic_types':list(self.basic_types)}
 
     @classmethod
     def from_dict(cls,value:Mapping):

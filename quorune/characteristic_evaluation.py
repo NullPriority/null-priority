@@ -22,13 +22,15 @@ from .model import CardInstance
 from .morph import MORPH_FACE_DOWN_ANNOTATION
 from .keyword_counters import keyword_counter_abilities
 from .declaration_fragments import DeclarationRestrictionTemplate
-from .util import is_exact_json_value, stable_json, unique_preserving_order
+from .util import rules_descriptor_cache_key, unique_preserving_order
 from .ability_fragments import (
     ability_fragment_from_dict,
     ability_fragment_to_dict,
+    canonical_ability_fragment_dicts,
     canonical_ability_fragments,
 )
-from .abilities import ActivatedAbility
+from .abilities import read_compiled_activated_ability
+from .characteristic_read_frames import _copy_root_read
 from .defined_token_faces import DEFINED_TOKEN_FACES_FIELD, defined_token_current_characteristics
 from .characteristic_fragments import (
     AllCreatureTypesCharacteristicDefinitionSpec,
@@ -185,7 +187,7 @@ def _base_characteristic_state(
             )
         ),
         activated_abilities=[
-            ActivatedAbility.from_dict(value)
+            read_compiled_activated_ability(value)
             for value in result.get("activated_abilities", ())
         ],
         power=(_printed_stat if resolve_undefined_stats else _numeric)(result.get("power")),
@@ -195,24 +197,14 @@ def _base_characteristic_state(
     )
 
 
-_FLAT_COPY_SCALARS = (str, int, float, bool, type(None))
-_NESTED_COPY_FIELDS = frozenset({"ability_fragments", "activated_abilities"})
-
-
 def _copy_effect(card: CardInstance, overrides: Mapping[str, Any]) -> ContinuousEffect | None:
     if type(overrides) is not dict or type(card.object_id) is not str:
         return _build_copy_effect(card.object_id, overrides)
     if not overrides:
         return None
-    if all(
-        type(key) is str and (
-            type(value) in _FLAT_COPY_SCALARS
-            or (type(value) is list and all(type(item) in _FLAT_COPY_SCALARS for item in value))
-            or (key in _NESTED_COPY_FIELDS and type(value) is list and is_exact_json_value(value))
-        )
-        for key, value in overrides.items()
-    ):
-        return _cached_copy_effect(card.object_id, stable_json(overrides))
+    key = rules_descriptor_cache_key(overrides, characteristic_copy=True)
+    if key is not None:
+        return _cached_copy_effect(card.object_id, key)
     return _build_copy_effect(card.object_id, overrides)
 
 
@@ -693,6 +685,7 @@ def _render_characteristics(
     *,
     render_type_line: bool,
 ) -> dict[str, Any]:
+    colors = set(values["colors"])
     result.update(
         {
             "name": values["name"],
@@ -701,15 +694,10 @@ def _render_characteristics(
             "oracle_text": values["text"],
             "executable_oracle_text": values["executable_text"],
             "colors": [
-                color for color in "WUBRGC" if color in set(values["colors"])
+                color for color in "WUBRGC" if color in colors
             ],
             "keywords": unique_preserving_order(values["abilities"]),
-            "ability_fragments": [
-                ability_fragment_to_dict(value)
-                for value in canonical_ability_fragments(
-                    values["ability_fragments"]
-                )
-            ],
+            "ability_fragments": canonical_ability_fragment_dicts(values["ability_fragments"]),
             # The layer evaluator supplies a fresh, already validated snapshot.
             "activated_abilities": values["activated_abilities"],
         }
@@ -736,9 +724,8 @@ def _normalized_unlayered_characteristics(result):
         result.get("executable_oracle_text",result.get("oracle_text") or "") or ""
     )
     result["keywords"] = unique_preserving_order(list(result.get("keywords") or []))
-    result["ability_fragments"] = [ability_fragment_to_dict(value)
-        for value in canonical_ability_fragments(result.get("ability_fragments",()))]
-    result["activated_abilities"] = [ActivatedAbility.from_dict(value).to_dict()
+    result["ability_fragments"] = canonical_ability_fragment_dicts(result.get("ability_fragments", ()))
+    result["activated_abilities"] = [read_compiled_activated_ability(value).to_dict()
         for value in result.get("activated_abilities",())]
     return result
 
@@ -888,7 +875,7 @@ def evaluate_card_characteristics(
     the immutable continuous-effect journal.
     """
 
-    result = copy.deepcopy(dict(base))
+    result = _copy_root_read(dict(base), deepcopy_compatible=True)
     overrides, added_types, added_subtypes = _annotation_terms(card)
     fragments = canonical_ability_fragments(overrides.get("ability_fragments", result.get("ability_fragments", ())))
     has_colorless_definition = any(isinstance(fragment, ColorlessCharacteristicDefinitionSpec) for fragment in fragments)

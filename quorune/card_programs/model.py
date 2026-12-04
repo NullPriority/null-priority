@@ -6,6 +6,8 @@ import json
 import re
 from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING, cast
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from ..rules.event_subscriptions import FixedEventSubscriptionSet
 from ..rules.mana_contribution_draw import MANA_CONTRIBUTION_DRAW_OPERATION
 from ..replacement.immutable import thaw_value
@@ -472,6 +474,10 @@ class CardProgramFace:
                 raise CardProgramError(f"face {field} must be nonempty or null")
 
     def to_dict(self) -> dict[str, Any]:
+        if type(self) is CardProgramFace:
+            native = _generated_wire("wire_card_program_face", self)
+            if native is not None:
+                return native
         return {
             "face_id": self.face_id,
             "name": self.name,

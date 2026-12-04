@@ -26,6 +26,9 @@ import json
 from pathlib import Path
 import re
 from typing import Any, Iterable, Mapping, Sequence
+from weakref import WeakKeyDictionary
+
+from ..native_rules import native as _quorune_rules_native
 
 from ..fixed_token_production import AFTERLIFE_CAPABILITY_ID, AFTERLIFE_MECHANIC_ID, INVESTIGATE_CAPABILITY_ID, INVESTIGATE_MECHANIC_ID
 from ..class_levels import CLASS_LIFECYCLE_CAPABILITY_ID, CLASS_MECHANIC_ID
@@ -722,6 +725,9 @@ class CapabilityClosure:
         }
 
 
+_NATIVE_CAPABILITY_GRAPHS = WeakKeyDictionary()
+
+
 class CapabilityRegistry:
     """Validated immutable view of fine-grained rules capabilities.
 
@@ -1001,37 +1007,28 @@ class CapabilityRegistry:
                 f"Unknown capability profile: {profile}"
             )
         requested_ids = tuple(sorted(set(str(value) for value in requested)))
-        evidence_fingerprint = self._evidence_fingerprint or _hash(
+        verified_evidence = self._evidence_fingerprint
+        evidence_fingerprint = verified_evidence or _hash(
             {"capability_evidence": "unverified"}
         )
-        reachable: set[str] = set()
-        blockers: set[str] = set()
-        if self._evidence_fingerprint is None:
-            blockers.add("evidence_index:unverified")
-
-        def visit(capability_id: str) -> None:
-            if capability_id in reachable:
-                return
-            row = self._capabilities.get(capability_id)
-            if row is None:
-                blockers.add(f"missing:{capability_id}")
-                return
-            reachable.add(capability_id)
-            if profile not in row["supported_profiles"]:
-                blockers.add(f"profile:{capability_id}:{profile}")
-            if row["status"] != "trusted":
-                blockers.add(f"status:{capability_id}:{row['status']}")
-            blockers.update(
-                f"blocker:{capability_id}:{blocker}"
-                for blocker in row["blockers"]
-            )
-            for dependency in row["dependencies"]:
-                visit(str(dependency))
-
-        for capability_id in requested_ids:
-            visit(capability_id)
-        reachable_ids = tuple(sorted(reachable))
-        blocker_ids = tuple(sorted(blockers))
+        members = None
+        if _quorune_rules_native is not None and type(self) is CapabilityRegistry and type(profile) is str:
+            try:
+                graph = _NATIVE_CAPABILITY_GRAPHS.get(self)
+                if graph is None:
+                    rows = [
+                        (identity, row["status"], row["supported_profiles"], row["blockers"], row["dependencies"])
+                        for identity, row in self._capabilities.items()
+                    ]
+                    graph = _quorune_rules_native.CapabilityGraph(rows)
+                    _NATIVE_CAPABILITY_GRAPHS[self] = graph
+                ids, reasons = graph.resolve(requested_ids, profile)
+                members = tuple(ids), tuple(reasons)
+            except UnicodeError:
+                pass
+        reachable_ids, blocker_ids = members if members is not None else self._reference_members(requested_ids, profile)
+        if verified_evidence is None:
+            blocker_ids = tuple(sorted((*blocker_ids, "evidence_index:unverified")))
         closure_payload = {
             "requested": requested_ids,
             "reachable": [
@@ -1061,6 +1058,35 @@ class CapabilityRegistry:
             evidence_fingerprint=evidence_fingerprint,
             fingerprint=_hash(closure_payload),
         )
+
+    def _reference_members(
+        self, requested_ids: tuple[str, ...], profile: str
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        reachable: set[str] = set()
+        blockers: set[str] = set()
+
+        def visit(capability_id: str) -> None:
+            if capability_id in reachable:
+                return
+            row = self._capabilities.get(capability_id)
+            if row is None:
+                blockers.add(f"missing:{capability_id}")
+                return
+            reachable.add(capability_id)
+            if profile not in row["supported_profiles"]:
+                blockers.add(f"profile:{capability_id}:{profile}")
+            if row["status"] != "trusted":
+                blockers.add(f"status:{capability_id}:{row['status']}")
+            blockers.update(
+                f"blocker:{capability_id}:{blocker}"
+                for blocker in row["blockers"]
+            )
+            for dependency in row["dependencies"]:
+                visit(str(dependency))
+
+        for capability_id in requested_ids:
+            visit(capability_id)
+        return tuple(sorted(reachable)), tuple(sorted(blockers))
 
     def aggregate_closure(
         self,

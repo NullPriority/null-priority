@@ -17,7 +17,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 from .model import Event, EventJournal, GameState
 from .record_trust import _canonical_hash
 from .sealed_journal import OpportunityJournal, SealedJournal, SealedJournalRow
-from .util import stable_json
+from .util import stable_json_bytes
 
 
 RECORD_SCHEMA_VERSION = 3
@@ -64,7 +64,7 @@ def _hash_checkpoint_payload(payload: dict[str, Any]) -> str:
         prefix = [b"{"]
         subsequent = []
         for key in sorted(payload):
-            member = stable_json(key).encode("utf-8") + b":"
+            member = stable_json_bytes(key) + b":"
             if key < "action_opportunities":
                 prefix.extend((member, _checkpoint_member_bytes(key, payload[key]), b","))
             elif key > "action_opportunities":
@@ -82,7 +82,7 @@ def _hash_checkpoint_payload(payload: dict[str, Any]) -> str:
         separator = b""
         for key in sorted(payload):
             digest.update(separator)
-            digest.update(stable_json(key).encode("utf-8") + b":")
+            digest.update(stable_json_bytes(key) + b":")
             digest.update(_checkpoint_member_bytes(key, payload[key]))
             separator = b","
         digest.update(b"}")
@@ -97,10 +97,10 @@ def _contains_encoded_opportunities(value: Any) -> bool:
 def _checkpoint_member_bytes(key: str, value: Any) -> bytes:
     if key == "action_opportunities" and _contains_encoded_opportunities(value):
         return b"[" + b",".join(
-            row.canonical_bytes() if type(row) is SealedJournalRow else stable_json(row).encode("utf-8")
+            row.canonical_bytes() if type(row) is SealedJournalRow else stable_json_bytes(row)
             for row in value
         ) + b"]"
-    return stable_json(value).encode("utf-8")
+    return stable_json_bytes(value)
 
 
 def authoritative_state_hash(state: GameState | Mapping[str, Any]) -> str:
@@ -159,11 +159,11 @@ def _encode_record_checkpoint(state: GameState, *, externalize_opportunities: bo
     if external:
         metadata["opportunity_journal_rows"] = len(opportunities)
     # All metadata keys sort before state, and state_hash sorts after state.
-    parts = [stable_json(metadata).encode("utf-8")[:-1], b',"state":{']
+    parts = [stable_json_bytes(metadata)[:-1], b',"state":{']
     digest = hashlib.sha256(b"{")
     wire_separator = hash_separator = b""
     for key in sorted(payload.keys() | normalized.keys()):
-        member = stable_json(key).encode("utf-8") + b":"
+        member = stable_json_bytes(key) + b":"
         if external and key == "action_opportunities":
             assert opening is not None
             opening.extend((hash_separator, member, b"["))

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from ..entry_copy import copiable_oracle_id
 
 """Typed controller-wide permissions discovered from active CardPrograms."""
 
@@ -11,7 +10,6 @@ from math import ceil
 from typing import Any, Mapping, Protocol, Sequence
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..card_program_faces import program_matches_face
 from ..carddb import CardDatabase
 from ..characteristic_read_frames import characteristic_read_method
 from ..continuous_conditions import (
@@ -30,7 +28,7 @@ from .component_registry import (
     exact_fields,
 )
 from .context import SemanticNodeError
-from .current_ability_components import program_has_current_ability_fragments
+from .current_ability_components import battlefield_program_sources, program_is_current_on_source
 from ..opening_reveal_model import OpeningRevealSpec,OPENING_REVEAL_CAPABILITY,OPENING_REVEAL_HANDLER
 
 
@@ -753,38 +751,9 @@ def controller_action_permissions(
         return ()
     registry = default_action_permission_registry()
     permissions: list[StaticActionPermission] = []
-    for source in host._semantic_event_sources(zones={"battlefield"}):
-        if (
-            source.zone != "battlefield"
-            or source.phased_out
-        ):
-            continue
-        oracle_id = copiable_oracle_id(source)
-        if oracle_id.startswith(("custom-token:", "custom-copy:", "custom-emblem:")):
-            continue
-        programs = host.semantics.runtime_handler_programs_for_oracle(
-            oracle_id,
-            active_zone="battlefield",
-            event=ACTION_PERMISSION_EVENT,
-        )
-        if not programs:
-            host.card_db.require_oracle_id(oracle_id)
-            continue
-        record = host.card_record(source)
-        if record is None:
-            continue
+    for source, record, programs, _ in battlefield_program_sources(host, ACTION_PERMISSION_EVENT):
         for program in programs:
-            if (
-                not host.semantic_program_is_current_trusted(program)
-                or not program_matches_face(record, program, source)
-                or (
-                    CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
-                    and not program_has_current_ability_fragments(
-                        program,
-                        host._effective_card_data(source),
-                    )
-                )
-            ):
+            if not program_is_current_on_source(host, source, record, program):
                 continue
             context = ActionPermissionSourceContext(
                 source_ref=source.ref,

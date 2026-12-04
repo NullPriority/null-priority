@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
-from .characteristic_read_frames import pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads
 from .loop_shortcut import (
     _MAX_PLAN_REPEATS, _ObservedStep, _Proposal, _RollbackBoundary, _TokenCycle,
     _replay_observed_priority_cycle,
@@ -164,7 +164,7 @@ def _apply_token_record(
         return gain is not None and (expected is None or gain == expected)
 
     try:
-        with pinned_oracle_program_reads(session.engine.semantics):
+        with pinned_engine_program_reads(session.engine):
             if not _replay_observed_priority_cycle(
                 session, record.steps, holds, consented=frozenset(state.active_seats()), verify=verify,
                 accelerate_passes=True, allow_candidate_growth=True,

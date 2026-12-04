@@ -1,0 +1,737 @@
+use _quorune_rules_native::priority::{PriorityFollowup, PriorityRound};
+use serde::Deserialize;
+use serde_json::{Value, value::RawValue};
+use std::{fs, path::PathBuf};
+
+#[derive(Deserialize)]
+struct RecordedPass {
+    actor: String,
+    current: Option<String>,
+    passes: Vec<String>,
+    order: Vec<String>,
+    active: Vec<String>,
+    stack_waiting: bool,
+    automatic: bool,
+    next_seat: Option<String>,
+    remaining_passes: Option<Vec<String>>,
+    followup: Option<String>,
+    event_summary: Option<String>,
+    error: Option<String>,
+}
+
+#[test]
+fn rust_priority_transitions_match_the_pinned_and_retained_reference() {
+    let Some(path) = std::env::var_os("NULL_PRIORITY_PASS_FIXTURES") else {
+        return;
+    };
+    let cases: Vec<RecordedPass> =
+        serde_json::from_slice(&fs::read(PathBuf::from(path)).unwrap()).unwrap();
+    assert!(!cases.is_empty());
+    for (index, case) in cases.into_iter().enumerate() {
+        let mut round = PriorityRound::new(case.current.clone(), case.passes.clone());
+        match round.pass(
+            &case.actor,
+            &case.order,
+            &case.active,
+            case.stack_waiting,
+            case.automatic,
+        ) {
+            Ok(transition) => {
+                assert!(case.error.is_none(), "case {index}");
+                let followup = match transition.followup {
+                    PriorityFollowup::GivePriority(seat) => {
+                        assert_eq!(Some(seat), case.next_seat, "case {index}");
+                        "GivePriority"
+                    }
+                    PriorityFollowup::ResolveStack => "ResolveStack",
+                    PriorityFollowup::AdvanceStep => "AdvanceStep",
+                };
+                assert_eq!(Some(followup), case.followup.as_deref(), "case {index}");
+                assert_eq!(round.seat(), case.next_seat.as_deref(), "case {index}");
+                assert_eq!(
+                    round.passes(),
+                    case.remaining_passes.unwrap(),
+                    "case {index}"
+                );
+                assert_eq!(
+                    transition.event.map(|event| event.summary()),
+                    case.event_summary,
+                    "case {index}"
+                );
+            }
+            Err(error) => {
+                assert_eq!(Some(format!("{error:?}")), case.error, "case {index}");
+                assert_eq!(round.seat(), case.current.as_deref(), "case {index}");
+                assert_eq!(round.passes(), case.passes, "case {index}");
+            }
+        }
+    }
+}
+
+#[test]
+fn native_priority_decisions_match_pinned_scopes_and_responses() {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use null_priority_game_api::{PriorityControl, PriorityDecisions, PriorityIssue};
+    use std::collections::BTreeMap;
+
+    #[derive(Deserialize)]
+    struct Case {
+        controller: Option<String>,
+        counter: u64,
+        revision: u64,
+        allowed_actions: Vec<String>,
+        payload: Box<RawValue>,
+        decision: Value,
+        grants: BTreeMap<String, Vec<String>>,
+        responder: String,
+        response_id: String,
+        response: Box<RawValue>,
+        completed: Value,
+    }
+    let Some(path) = std::env::var_os("NULL_PRIORITY_DECISION_FIXTURES") else {
+        return;
+    };
+    let cases: Vec<Case> = serde_json::from_slice(&fs::read(PathBuf::from(path)).unwrap()).unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let live = PriorityControl {
+            actor_in_game: true,
+            controller: case.controller.as_deref(),
+        };
+        let mut owner = PriorityDecisions::new(case.counter);
+        owner
+            .issue(PriorityIssue {
+                actor: "A",
+                revision: case.revision,
+                allowed_actions: case.allowed_actions,
+                payload: case.payload,
+                control: live,
+            })
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(owner.pending().unwrap()).unwrap(),
+            case.decision
+        );
+        assert_eq!(owner.counter(), case.counter + 1);
+        assert!(owner.grant_for("spectator", live).is_none());
+        for (principal, actions) in case.grants {
+            let grant = owner.grant_for(&principal, live).unwrap();
+            assert_eq!(grant.legal_action_ids, actions);
+            assert_eq!(
+                URL_SAFE_NO_PAD
+                    .decode(grant.token.strip_prefix("c_").unwrap())
+                    .unwrap()
+                    .len(),
+                32
+            );
+        }
+        let disappeared = PriorityControl {
+            actor_in_game: false,
+            controller: live.controller,
+        };
+        assert!(owner.grant_for(&case.responder, disappeared).is_none());
+        let token = owner
+            .grant_for(&case.responder, live)
+            .unwrap()
+            .token
+            .to_owned();
+        if case.controller.is_some() {
+            assert!(
+                owner
+                    .grant_for(
+                        &case.responder,
+                        PriorityControl {
+                            actor_in_game: true,
+                            controller: None
+                        }
+                    )
+                    .is_none()
+            );
+        }
+        assert!(
+            owner
+                .respond_and_close("spectator", &token, &case.response_id, &case.response, live)
+                .is_err()
+        );
+        let completed = owner
+            .respond_and_close(
+                &case.responder,
+                &token,
+                &case.response_id,
+                &case.response,
+                live,
+            )
+            .unwrap();
+        assert_eq!(serde_json::to_value(completed).unwrap(), case.completed);
+        assert!(owner.pending().is_none());
+        assert!(owner.grant_for(&case.responder, live).is_none());
+    }
+}
+
+#[test]
+fn rust_http_priority_hands_off_two_native_commands_and_reopens() {
+    exercise_http_priority(false);
+}
+
+#[test]
+fn rust_http_commits_final_pass_and_begins_combat() {
+    exercise_http_priority(true);
+}
+
+fn exercise_http_priority(advance: bool) {
+    use null_priority_game_api::{
+        BrowserCommandAuth, BrowserCommandIdentity, CheckpointDraft, CommandEnvelope,
+        CommandReceipt, GAME_COMMAND_PATH, GameCommandAuthority, GameEvent, GameRecordDirectory,
+        HttpFailure, NativePriorityGame, NativePriorityRules, NativeStepRules,
+        PreparedPriorityPass, PriorityControl, PriorityDecisions, PriorityIssue,
+        PriorityReadCursor, PriorityWindowRead, StepRuleContext, StepSkipSource,
+        VerifiedCheckpoint, serve_browser_command_request,
+    };
+    use serde_json::json;
+    use std::{
+        collections::BTreeMap,
+        io::{self, Read, Write},
+        net::TcpStream,
+        sync::mpsc,
+        time::Duration,
+    };
+
+    const GAME: &str = "test-priority-1";
+    const FINGERPRINT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const LIVE: PriorityControl<'static> = PriorityControl {
+        actor_in_game: true,
+        controller: None,
+    };
+
+    type Headers = Vec<(String, String)>;
+    #[derive(Deserialize)]
+    struct BrowserFixture {
+        database: String,
+        namespace: u16,
+        passed: std::collections::BTreeMap<String, Headers>,
+        rejected: Vec<(Headers, u16, String)>,
+        seat_move_guest: String,
+    }
+    let Some(path) = std::env::var_os("NULL_PRIORITY_BROWSER_AUTH_FIXTURE") else {
+        return;
+    };
+    let path = PathBuf::from(path);
+    let fixture: BrowserFixture = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let fixture_store = path.parent().unwrap().join(&fixture.database);
+
+    fn issue(decisions: &mut PriorityDecisions, actor: &str, revision: u64) {
+        let hints = json!({"stack": [],"legal": {"actions":[{"id":"pass","action":"pass"}]},
+                           "yield_modes":["none"]});
+        decisions
+            .issue(PriorityIssue {
+                actor,
+                revision,
+                allowed_actions: vec!["pass".into(), "concede".into()],
+                payload: serde_json::value::to_raw_value(&hints).unwrap(),
+                control: LIVE,
+            })
+            .unwrap();
+    }
+
+    fn documents(
+        revision: u64,
+        event_sequence: u64,
+        priority: &str,
+        passes: &[String],
+        players: &Value,
+        decisions: &PriorityDecisions,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let state = json!({
+            "game_id": GAME, "revision": revision, "priority_player": priority, "priority_passes": passes,
+            "turn_order": ["A", "B", "C", "D"], "players": players,
+            "event_sequence":event_sequence, "turn_sequence":1, "active_player":"A",
+            "phase":"precombat_main", "step":"main", "phase_index":3,"priority_epoch":1,"combat":{},
+            "config":{"trace_level":"debug"},
+            "stack": [], "events": [], "capabilities": {}, "pending_decision":decisions.pending(),
+            "ref_counters":{"decision":decisions.counter(), "retained_counter":42},
+            "opportunity_sequence":0, "action_opportunities":[],
+            "unrelated_compatibility_field":{"preserve":[null,42]},
+        });
+        let digest =
+            ring::digest::digest(&ring::digest::SHA256, &serde_json::to_vec(&state).unwrap());
+        let hash: String = digest
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let manifest = json!({"schema_version":3, "game_id":GAME, "final_state_hash":hash,
+            "status":"created","semantics_fingerprint":FINGERPRINT,
+            "replay":{"verification":"verified","scope":"before"},"custom_metadata":{"keep":true}});
+        let checkpoint = json!({"schema_version":3, "kind":"authoritative-checkpoint", "state_hash":hash, "state":state});
+        (
+            serde_json::to_vec(&manifest).unwrap(),
+            serde_json::to_vec(&checkpoint).unwrap(),
+        )
+    }
+
+    struct FixtureRules(bool);
+
+    impl NativePriorityRules for FixtureRules {
+        fn semantics_fingerprint(&self) -> &str {
+            FINGERPRINT
+        }
+
+        fn step_owner(&mut self) -> Option<&mut dyn NativeStepRules> {
+            if self.0 { Some(self) } else { None }
+        }
+
+        fn read_window(
+            &mut self,
+            checkpoint: &VerifiedCheckpoint,
+            _submitted: &PreparedPriorityPass,
+            cursor: PriorityReadCursor<'_>,
+        ) -> io::Result<PriorityWindowRead> {
+            self.ordinary_window(checkpoint, cursor)
+        }
+    }
+
+    impl NativeStepRules for FixtureRules {
+        fn retained_mana(
+            &mut self,
+            _prior: &VerifiedCheckpoint,
+        ) -> io::Result<BTreeMap<String, Vec<String>>> {
+            Ok(BTreeMap::new())
+        }
+
+        fn static_skips(
+            &mut self,
+            _state: &CheckpointDraft<'_>,
+            _step: &str,
+        ) -> io::Result<Vec<StepSkipSource>> {
+            Ok(Vec::new())
+        }
+
+        fn before_entry(
+            &mut self,
+            _state: &mut CheckpointDraft<'_>,
+            step: &StepRuleContext,
+        ) -> io::Result<Vec<GameEvent>> {
+            assert_eq!((step.phase, step.step), ("combat", "beginning_combat"));
+            assert_eq!(step.active_player, "A");
+            Ok(Vec::new())
+        }
+
+        fn after_entry(
+            &mut self,
+            state: &mut CheckpointDraft<'_>,
+            _: &StepRuleContext,
+        ) -> io::Result<Vec<GameEvent>> {
+            let combat: Value =
+                serde_json::from_str(state.state_member("combat").unwrap().get()).unwrap();
+            assert_eq!(combat["damage_sequence_id"], "CD1");
+            Ok(Vec::new())
+        }
+
+        fn read_priority(
+            &mut self,
+            draft: &CheckpointDraft<'_>,
+            cursor: PriorityReadCursor<'_>,
+        ) -> io::Result<PriorityWindowRead> {
+            assert_eq!(cursor.seat, "A");
+            let players: Value =
+                serde_json::from_str(draft.state_member("players").unwrap().get()).unwrap();
+            let frame = serde_json::from_value(json!({
+                "seat":"A","revision":cursor.revision,"event_sequence":cursor.event_sequence,
+                "opportunity_sequence":cursor.opportunity_sequence,"turn_sequence":1,"priority_epoch":2,
+                "active_player":"A","phase":"combat","step":"beginning_combat","held":true,
+                "auto_pass_empty":true,"manual_main":false,"special_actions":false,"shared_rooms":false,
+                "land_plays_remaining":0,"epochs":{"stack":0,"draw":0,"action":0,"public":0},"stack":[],
+                "yield_policy":players["A"]["yield_policy"],
+                "optimization":players["A"]["stats"].get("decision_optimization").cloned().unwrap_or(json!({})),
+            })).unwrap();
+            let offers = serde_json::value::to_raw_value(&json!({
+                "actions":[{"id":"pass","action":"pass","label":"Pass priority"}]
+            }))
+            .unwrap();
+            Ok(PriorityWindowRead {
+                frame,
+                offers,
+                controller: None,
+            })
+        }
+    }
+
+    impl FixtureRules {
+        fn ordinary_window(
+            &mut self,
+            checkpoint: &VerifiedCheckpoint,
+            cursor: PriorityReadCursor<'_>,
+        ) -> std::io::Result<PriorityWindowRead> {
+            let players: Value =
+                serde_json::from_str(checkpoint.state_member("players").unwrap().get()).unwrap();
+            let player = &players[cursor.seat];
+            let frame = serde_json::from_value(json!({
+                "seat":cursor.seat,"revision":cursor.revision,"event_sequence":cursor.event_sequence,
+                "opportunity_sequence":cursor.opportunity_sequence,"turn_sequence":1,"priority_epoch":1,
+                "active_player":"A","phase":"precombat_main","step":"main",
+                "held":cursor.seat != "C","auto_pass_empty":true,"manual_main":false,
+                "special_actions":false,"shared_rooms":false,"land_plays_remaining":0,
+                "epochs":{"stack":0,"draw":0,"action":0,"public":0},
+                "stack":[],"yield_policy":player.get("yield_policy").cloned().unwrap_or(json!({"mode":"none"})),
+                "optimization":player["stats"].get("decision_optimization").cloned().unwrap_or(json!({})),
+            })).unwrap();
+            Ok(PriorityWindowRead {
+                frame,
+                offers: serde_json::value::to_raw_value(
+                    &json!({"actions":[{"id":"pass","action":"pass","label":"Pass priority"}]}),
+                )
+                .unwrap(),
+                controller: None,
+            })
+        }
+    }
+
+    struct Authority {
+        game: NativePriorityGame<FixtureRules>,
+        reassign_seat: Option<PathBuf>,
+    }
+
+    impl Authority {
+        fn reopen(root: &std::path::Path, advance: bool) -> Self {
+            Self {
+                game: NativePriorityGame::open(root, GAME, FixtureRules(advance)).unwrap(),
+                reassign_seat: None,
+            }
+        }
+    }
+
+    impl GameCommandAuthority for Authority {
+        type AuthenticatedRequest = BrowserCommandIdentity;
+        type Admission = <NativePriorityGame<FixtureRules> as GameCommandAuthority>::Admission;
+
+        fn admit(
+            &mut self,
+            game_id: &str,
+            identity: &BrowserCommandIdentity,
+        ) -> Result<Self::Admission, HttpFailure> {
+            if let Some(path) = self.reassign_seat.take() {
+                let store = rusqlite::Connection::open(path).unwrap();
+                assert_eq!(
+                    store
+                        .execute(
+                            "UPDATE room_seats SET seat='changed' WHERE guest_id=?",
+                            [identity.guest_id()],
+                        )
+                        .unwrap(),
+                    1
+                );
+            }
+            self.game.admit(game_id, identity)
+        }
+
+        fn submit_durable(
+            &mut self,
+            admission: Self::Admission,
+            envelope: CommandEnvelope,
+        ) -> Result<CommandReceipt, HttpFailure> {
+            self.game.submit_durable(admission, envelope)
+        }
+    }
+
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let address = server.server_addr().to_ip().unwrap();
+    let (send_view, receive_view) = mpsc::channel();
+    let rejected_count = fixture.rejected.len();
+    let namespace = fixture.namespace;
+    let test_final_pass = fixture.passed.contains_key("D");
+    let moved_guest = fixture.seat_move_guest;
+    let receiver = std::thread::spawn(move || {
+        let temp = tempfile::tempdir().unwrap();
+        let auth_path = temp.path().join("control-plane.sqlite3");
+        fs::copy(fixture_store, &auth_path).unwrap();
+        let auth = BrowserCommandAuth::open(&auth_path, Some(namespace)).unwrap();
+        let dir = temp.path().join(GAME);
+        fs::create_dir(&dir).unwrap();
+        let mut decisions = PriorityDecisions::new(0);
+        issue(&mut decisions, "A", 0);
+        let players = json!({"A":{"in_game":true}, "B":{"in_game":true}, "C":{"in_game":true}, "D":{"in_game":true}});
+        let (manifest, checkpoint) = documents(0, 0, "A", &[], &players, &decisions);
+        fs::write(dir.join("manifest.json"), manifest).unwrap();
+        fs::write(dir.join("checkpoint.json"), checkpoint).unwrap();
+        fs::write(dir.join("commands.jsonl"), b"").unwrap();
+        fs::write(dir.join("events.jsonl"), b"").unwrap();
+        fs::write(dir.join("opportunities.jsonl"), b"").unwrap();
+        let mut owner = Authority::reopen(temp.path(), advance);
+        let receive = || {
+            server
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+                .unwrap()
+        };
+        for _ in 0..rejected_count {
+            serve_browser_command_request(receive(), &mut owner, &auth).unwrap();
+        }
+        for principal in ["pilot:A", "pilot:B"] {
+            assert!(owner.game.priority_grant("spectator").is_none());
+            let grant = owner.game.priority_grant(principal).unwrap();
+            send_view
+                .send((grant.decision_id.to_owned(), grant.token.to_owned()))
+                .unwrap();
+            if principal == "pilot:A" {
+                serve_browser_command_request(receive(), &mut owner, &auth).unwrap();
+            }
+            serve_browser_command_request(receive(), &mut owner, &auth).unwrap();
+        }
+        let prior_token = owner
+            .game
+            .priority_grant("pilot:D")
+            .unwrap()
+            .token
+            .to_owned();
+        drop(owner);
+        let mut reopened = Authority::reopen(temp.path(), advance);
+        let fresh = reopened.game.priority_grant("pilot:D").unwrap();
+        assert_eq!(fresh.decision_id, "D3");
+        assert_ne!(fresh.token, prior_token);
+        assert!(reopened.game.priority_grant("pilot:A").is_none());
+        assert!(reopened.game.priority_grant("pilot:B").is_none());
+        assert!(reopened.game.priority_grant("pilot:C").is_none());
+        if test_final_pass {
+            let files = [
+                "manifest.json",
+                "checkpoint.json",
+                "commands.jsonl",
+                "events.jsonl",
+                "decisions.jsonl",
+                "opportunities.jsonl",
+            ];
+            let originals = files.map(|name| fs::read(dir.join(name)).unwrap());
+            send_view
+                .send((fresh.decision_id.into(), fresh.token.into()))
+                .unwrap();
+            serve_browser_command_request(receive(), &mut reopened, &auth).unwrap();
+            if advance {
+                assert_eq!(
+                    reopened.game.priority_grant("pilot:A").unwrap().decision_id,
+                    "D4"
+                );
+                drop(reopened);
+                reopened = Authority::reopen(temp.path(), advance);
+                assert_eq!(
+                    reopened.game.priority_grant("pilot:A").unwrap().decision_id,
+                    "D4"
+                );
+                serve_browser_command_request(receive(), &mut reopened, &auth).unwrap();
+            } else {
+                assert_eq!(
+                    files.map(|name| fs::read(dir.join(name)).unwrap()),
+                    originals
+                );
+                assert!(reopened.game.priority_grant("pilot:D").is_some());
+            }
+        }
+        serve_browser_command_request(receive(), &mut reopened, &auth).unwrap();
+        reopened.reassign_seat = Some(auth_path.clone());
+        serve_browser_command_request(receive(), &mut reopened, &auth).unwrap();
+        let new_seat: String = rusqlite::Connection::open(auth_path)
+            .unwrap()
+            .query_row(
+                "SELECT seat FROM room_seats WHERE guest_id=?",
+                [moved_guest],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(new_seat, "changed");
+        let checkpoint = GameRecordDirectory::open(temp.path(), GAME)
+            .unwrap()
+            .read_verified_checkpoint()
+            .unwrap();
+        let committed_final = test_final_pass && advance;
+        assert_eq!(checkpoint.revision(), if committed_final { 3 } else { 2 });
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["status"], "in_progress");
+        assert_eq!(manifest["final_state_hash"], checkpoint.state_hash());
+        assert_eq!(manifest["custom_metadata"], json!({"keep":true}));
+        assert_eq!(manifest["replay"]["verification"], "not_run");
+        assert!(manifest["replay"].get("scope").is_none());
+        assert_eq!(
+            checkpoint.state_member("priority_player").unwrap().get(),
+            if committed_final { "\"A\"" } else { "\"D\"" }
+        );
+        assert_eq!(
+            checkpoint.state_member("priority_passes").unwrap().get(),
+            if committed_final {
+                "[]"
+            } else {
+                "[\"A\",\"B\",\"C\"]"
+            }
+        );
+        assert_eq!(checkpoint.state_member("capabilities").unwrap().get(), "{}");
+        assert_eq!(
+            checkpoint
+                .state_member("opportunity_sequence")
+                .unwrap()
+                .get(),
+            if committed_final { "4" } else { "3" }
+        );
+        assert_eq!(
+            checkpoint
+                .state_member("unrelated_compatibility_field")
+                .unwrap()
+                .get(),
+            r#"{"preserve":[null,42]}"#
+        );
+        let opportunities: Vec<Value> = fs::read_to_string(dir.join("opportunities.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(
+            opportunities
+                .iter()
+                .map(|row| row["seat"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            if committed_final {
+                &["B", "C", "D", "A"][..]
+            } else {
+                &["B", "C", "D"][..]
+            }
+        );
+        assert_eq!(opportunities[1]["outcome"], "pass_only_auto_pass");
+        assert_eq!(opportunities[1]["event_sequence"], 4);
+        assert!(opportunities[1].get("decision_id").is_none());
+        assert_eq!(opportunities[2]["decision_id"], "D3");
+        assert_eq!(
+            serde_json::from_str::<Vec<Value>>(
+                checkpoint
+                    .state_member("action_opportunities")
+                    .unwrap()
+                    .get()
+            )
+            .unwrap(),
+            opportunities
+        );
+        assert!(
+            !fs::read_to_string(dir.join("checkpoint.json"))
+                .unwrap()
+                .contains(&prior_token)
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("commands.jsonl"))
+                .unwrap()
+                .lines()
+                .count(),
+            if committed_final { 3 } else { 2 }
+        );
+        let decisions: Vec<Value> = fs::read_to_string(dir.join("decisions.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(decisions.len(), if committed_final { 3 } else { 2 });
+        for (index, row) in decisions.iter().enumerate() {
+            assert_eq!(row["sequence"], index + 1);
+            assert_eq!(row["decision_id"], format!("D{}", index + 1));
+            assert_eq!(row["kind"], "priority");
+            assert_eq!(row["action"], "pass");
+            assert_eq!(row["capability_id"].as_str().unwrap().len(), 64);
+        }
+        let journal = fs::read_to_string(dir.join("events.jsonl")).unwrap();
+        let entries: Vec<Value> = journal
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(entries.len(), if committed_final { 7 } else { 4 });
+        if committed_final {
+            assert_eq!(entries[6]["code"], "step.begin");
+            assert_eq!(entries[6]["step"], "beginning_combat");
+            assert_eq!(opportunities[3]["decision_id"], "D4");
+        }
+        for (pair, actor) in entries.chunks_exact(2).zip(["A", "B"]) {
+            assert_eq!(pair[0]["code"], "decision.response");
+            assert_eq!(pair[0]["visibility"], json!([actor, "analyst"]));
+            let row = &pair[1];
+            assert_eq!(row["code"], "priority.pass");
+            assert_eq!(row["summary"], format!("{actor} passed priority."));
+            assert_eq!(
+                row["visibility"],
+                json!(["A", "B", "C", "D", "arbiter", "analyst", "spectator"])
+            );
+        }
+    });
+    let path = GAME_COMMAND_PATH.replace("{game_id}", GAME);
+    let post = |request_headers: &Headers, body: &str, status: u16| -> Value {
+        let mut client = TcpStream::connect(address).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        write!(client, "POST {path} HTTP/1.1\r\nHost: {address}\r\n").unwrap();
+        for (key, value) in request_headers {
+            write!(client, "{key}: {value}\r\n").unwrap();
+        }
+        write!(
+            client,
+            "Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        let (headers, payload) = response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with(&format!("HTTP/1.1 {status} ")));
+        assert!(
+            headers
+                .to_ascii_lowercase()
+                .lines()
+                .any(|line| line == "cache-control: no-store")
+        );
+        serde_json::from_str(payload).unwrap()
+    };
+    for (headers, status, detail) in fixture.rejected {
+        let wire = post(&headers, "invalid JSON", status);
+        assert_eq!(wire, json!({"detail":detail}));
+    }
+    let mut first_body = String::new();
+    for (revision, seat) in [(0, "A"), (1, "B")] {
+        let (decision, token) = receive_view.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(decision, format!("D{}", revision + 1));
+        let body = json!({"protocol_version":"3.0","game_id":GAME,"command_id":format!("fixture-pass-{seat}"),
+            "decision_id":decision,"action_id":"pass","capability":token,"expected_view_revision":revision,"choices":{}}).to_string();
+        if seat == "A" {
+            first_body.clone_from(&body);
+            let other_seat = post(&fixture.passed["B"], &body, 200);
+            assert_eq!(other_seat["receipt"]["code"], "unauthorized_capability");
+            assert_eq!(other_seat["receipt"]["state_changed"], false);
+        }
+        let wire = post(&fixture.passed[seat], &body, 200);
+        assert_eq!(wire["receipt"]["summary"], "Accepted pass");
+        assert_eq!(wire["receipt"]["state_revision"], revision + 1);
+        assert_eq!(
+            wire["receipt"]["event_ids"],
+            json!([revision * 2 + 1, revision * 2 + 2])
+        );
+        assert_eq!(wire["receipt"]["replayed"], false);
+    }
+    if let Some(headers) = fixture.passed.get("D") {
+        let (decision, token) = receive_view.recv_timeout(Duration::from_secs(10)).unwrap();
+        let final_pass = json!({"protocol_version":"3.0","game_id":GAME,"command_id":"fixture-final-pass",
+            "decision_id":decision,"action_id":"pass","capability":token,"expected_view_revision":2,"choices":{}}).to_string();
+        if advance {
+            let accepted = post(headers, &final_pass, 200);
+            assert_eq!(accepted["receipt"]["state_revision"], 3);
+            assert_eq!(accepted["receipt"]["event_ids"], json!([5, 6, 7]));
+            let retry = post(headers, &final_pass, 200);
+            assert_eq!(retry["receipt"]["replayed"], true);
+            assert_eq!(retry["receipt"]["event_ids"], json!([5, 6, 7]));
+        } else {
+            assert_eq!(
+                post(headers, &final_pass, 501),
+                json!({"detail":"This command requires a rules continuation outside the native priority handoff"})
+            );
+        }
+    }
+    let replay = post(&fixture.passed["legacy"], &first_body, 200);
+    assert_eq!(replay["receipt"]["state_revision"], 1);
+    assert_eq!(replay["receipt"]["replayed"], true);
+    assert_eq!(
+        post(&fixture.passed["A"], &first_body, 403),
+        json!({"detail":"The game seat changed"})
+    );
+    receiver.join().unwrap();
+}

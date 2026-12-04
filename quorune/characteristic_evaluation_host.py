@@ -1,9 +1,14 @@
 from __future__ import annotations
 from .characteristic_query_boundary_model import BATTLEFIELD_FRONT_FACE_VERSION, public_zone_front_faces_enabled
 from .entry_copy import copiable_oracle_id
+from .native_rules import native as _native
 from .ring_effects import ring_legendary_effects
 from .ring_state import current_ring_rule_views
-from .characteristic_read_frames import memoized_characteristic_read
+from .characteristic_read_frames import (
+    CHARACTERISTIC_SELECTION_MISS, cached_characteristic_selection,
+    memoized_characteristic_read, read_characteristic_field,
+    read_compiled_characteristics, read_object_query_characteristics,
+)
 from .continuous_stat_operations import has_expiring_stat_effect
 
 import copy
@@ -29,8 +34,9 @@ from .ability_fragments import (
     ability_fragment_from_dict,
     ability_fragment_to_dict,
     canonical_ability_fragments,
-    declared_static_component_keys,
+    static_component_parts_from_canonical,
     static_component_keys,
+    static_component_keys_from_canonical,
 )
 from .characteristic_evaluation import evaluate_card_characteristics
 from .continuous_effects import (
@@ -53,6 +59,26 @@ from .rules.source_speed_designations import current_source_designations
 from .object_query import ObjectQueryResult, object_query_result
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
 
+
+def _registered_static_component(semantics, oracle_id, presence):
+    generation = getattr(semantics, "_oracle_lookup_identity", None)
+    key = (generation, oracle_id) if generation is not None and type(oracle_id) is str else None
+    cached = presence.get(key)
+    if cached is not None:
+        return cached
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to discover static components")
+    found = _native.static_component_program_present(
+        semantics.programs_for_oracle(oracle_id), CURRENT_ABILITY_FRAGMENT_COVERAGE,
+    ) or _native.static_component_program_present(
+        semantics.runtime_handler_programs_for_oracle(
+            oracle_id, active_zone="battlefield", event="characteristics.evaluate",
+        ),
+        CURRENT_ABILITY_FRAGMENT_COVERAGE,
+    )
+    if key is not None:
+        presence[key] = found
+    return found
 
 @dataclass(frozen=True, slots=True)
 class _StaticComponentKeySnapshot:
@@ -203,7 +229,7 @@ class CharacteristicEvaluationHostMixin:
                 and condition.predicate is not None and condition.predicate.numeric_characteristic is not None):
             from .object_query import object_query_result
             def current_numeric_object(card):
-                effective = self._effective_card_data(card)
+                effective = read_object_query_characteristics(self, card)
                 return object_query_result(card, effective,
                     type_parts=self._type_parts(str(effective.get('type_line') or '')), known_to_actor=True,
                     attached_to_ref=None)
@@ -376,8 +402,8 @@ class CharacteristicEvaluationHostMixin:
 
     def _effective_type_parts(self, card):
         """Use the shared layer-5 edge for completed layer-4 types."""
-        data = self._effective_card_data(card, maximum_layer=Layer.COLOR)
-        return self._type_parts(str(data.get('type_line') or ''))
+        type_line = read_characteristic_field(self, card, 'type_line', maximum_layer=Layer.COLOR)
+        return self._type_parts(str(type_line or ''))
 
     def _public_object_query_result(
         self,
@@ -389,8 +415,8 @@ class CharacteristicEvaluationHostMixin:
         """Project public facts; default to the cycle-safe layer-5 boundary."""
         from .carddb_characteristics import public_object_rules_names
 
-        effective = self._effective_card_data(
-            card,
+        effective = read_object_query_characteristics(
+            self, card,
             maximum_layer=_maximum_layer,
             _enforce_static_component_applicability=(
                 _enforce_static_component_applicability
@@ -457,7 +483,7 @@ class CharacteristicEvaluationHostMixin:
             _plain_copied_token_components(source) is not None
             and not active_resolution_effects(self.state, source)
             and not self._static_component_candidate_effects()
-            and not tracks_copied_static_instances(self._read_compiled_base(source).get("ability_fragments", ()))
+            and not tracks_copied_static_instances(read_compiled_characteristics(self, source, "ability_fragments", ()))
         )
 
     def _read_static_component_fragments(self) -> dict[str, tuple]:
@@ -472,6 +498,7 @@ class CharacteristicEvaluationHostMixin:
             and _only_trigger_grants(component_effects)
         )
         result = {}
+        program_presence = {}
         for seat in self.state.turn_order:
             for object_id in tuple(
                 self.state.players[seat].zones["battlefield"]
@@ -484,10 +511,11 @@ class CharacteristicEvaluationHostMixin:
                     continue
                 active_effects = active_resolution_effects(self.state, source)
                 resolution_effects = _static_component_presence_effects(active_effects)
-                if not component_effects and not resolution_effects:
+                no_presence_effects = not component_effects and not resolution_effects
+                if no_presence_effects:
                     copied_components = _plain_copied_token_components(source)
                     if copied_components is not None and not tracks_copied_static_instances(
-                        self._read_compiled_base(source).get("ability_fragments", ()),
+                        read_compiled_characteristics(self, source, "ability_fragments", ()),
                     ):
                         result[object_id] = copied_components
                         continue
@@ -501,44 +529,16 @@ class CharacteristicEvaluationHostMixin:
                         and "ability_fragments" in copy_overrides
                     )
                 )
-                ability_presence_programs = (
-                    *self.semantics.programs_for_oracle(copiable_oracle_id(source)),
-                    *self.semantics.runtime_handler_programs_for_oracle(
-                        copiable_oracle_id(source),
-                        active_zone="battlefield",
-                        event="characteristics.evaluate",
-                    ),
-                )
-                has_registered_static_component = any(
-                    program.active_zone in {"all", "battlefield"}
-                    and (
-                        (
-                            program.ability_id.startswith("static:")
-                            and program.event == "characteristics.evaluate"
-                            and bool(program.handlers)
-                        )
-                        or CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
-                    )
-                    for program in ability_presence_programs
-                )
-                if (
-                    not component_effects
-                    and not resolution_effects
-                    and not has_local_component_changes
-                    and not has_registered_static_component
-                ):
-                    result[object_id] = ()
+                if no_presence_effects and not has_local_component_changes:
+                    if _registered_static_component(
+                        self.semantics, copiable_oracle_id(source), program_presence,
+                    ):
+                        fragments = read_compiled_characteristics(self, source, "ability_fragments", ())
+                        result[object_id] = canonical_ability_fragments(fragments)
+                    else:
+                        result[object_id] = ()
                     continue
                 base = self._read_compiled_base(source)
-                if (
-                    not component_effects
-                    and not resolution_effects
-                    and not has_local_component_changes
-                ):
-                    result[object_id] = canonical_ability_fragments(
-                        base.get("ability_fragments", ()),
-                    )
-                    continue
                 if (
                     trigger_only
                     and not active_effects
@@ -582,7 +582,7 @@ class CharacteristicEvaluationHostMixin:
         return result
 
     def _static_keys_from_fragment_map(self, fragments):
-        return {object_id: static_component_keys(values, source_designations=current_source_designations(
+        return {object_id: static_component_keys_from_canonical(values, source_designations=current_source_designations(
             self.state, self.state.cards[object_id])) for object_id, values in fragments.items()}
 
     def _effective_static_component_key_map(self) -> Mapping[str, tuple[str, ...]]:
@@ -597,13 +597,20 @@ class CharacteristicEvaluationHostMixin:
 
     def _granted_characteristic_occurrences(self, source, fragments, keys):
         from .rules.granted_characteristic_shapes import granted_characteristic_occurrences
-        return granted_characteristic_occurrences(fragments.get(source.object_id, ()), keys.get(source.object_id, ()))
+        return granted_characteristic_occurrences(
+            fragments.get(source.object_id, ()), keys.get(source.object_id, ()),
+        )
 
     def _copied_characteristic_occurrences(self,source,fragments,keys):
-        from .composition_characteristics import copied_static_component_instances
-        return copied_static_component_instances(fragments.get(source.object_id,()),keys.get(source.object_id,()))
+        from .composition_characteristics import copied_static_component_instances_from_canonical
+        return copied_static_component_instances_from_canonical(
+            fragments.get(source.object_id, ()), keys.get(source.object_id, ()),
+        )
 
     def _copied_static_source_fragments(self,source):
+        # Only a battlefield object participates in this layer-one read.
+        if source.zone != "battlefield":
+            return None
         from .composition_characteristics import copied_static_source_fragments
         return memoized_characteristic_read(self,('copied-static-source',source.object_id,source.logical_object_id),
             lambda:copied_static_source_fragments(self,source),identity=source)
@@ -630,22 +637,33 @@ class CharacteristicEvaluationHostMixin:
         return memoized_characteristic_read(self,('static-candidate-plan',),self._read_static_component_candidate_plan)
 
     def _read_static_component_candidate_plan(self):
-        def collect(presence_only,sources):
-            return collect_card_program_continuous_effects(self.state,self.semantics,self.semantic_program_is_current_trusted,
-                maximum_layer=Layer.ABILITY,static_component_presence_only=presence_only,
+        ring_effects = ring_legendary_effects(current_ring_rule_views(self))
+
+        def collect(presence_only):
+            sources = {}
+            effects = collect_card_program_continuous_effects(
+                self.state, self.semantics, self.semantic_program_is_current_trusted,
+                maximum_layer=Layer.ABILITY, static_component_presence_only=presence_only,
                 commander_identity_resolver=self._commander_identity,
-                public_object_resolver=partial(self._public_object_query_result,_enforce_static_component_applicability=False),
-                quantity_resolver=partial(query_characteristic_count,self,_enforce_static_component_applicability=False),
+                public_object_resolver=partial(self._public_object_query_result, _enforce_static_component_applicability=False),
+                quantity_resolver=partial(query_characteristic_count, self, _enforce_static_component_applicability=False),
                 copied_static_source_resolver=self._copied_static_source_fragments,
-                generated_effect_sources=sources)
-        sources={}
-        effects=(*ring_legendary_effects(current_ring_rule_views(self)),*collect(True,sources))
-        removals={'remove_all_abilities','remove_ability_fragment','remove_ability','prohibit_ability','set_basic_land_types'}
-        if any(operation.op in removals for effect in (*effects,*(e for e in self.state.continuous_effects or () if isinstance(e,ContinuousEffect)))
-                for operation in effect.operations):
-            sources={}
-            effects=(*ring_legendary_effects(current_ring_rule_views(self)),*collect(False,sources))
-        return effects,sources
+                generated_effect_sources=sources,
+            )
+            return (*ring_effects, *effects), sources
+
+        def needs_all(effects):
+            removals = {
+                "remove_all_abilities", "remove_ability_fragment", "remove_ability",
+                "prohibit_ability", "set_basic_land_types",
+            }
+            return any(operation.op in removals for effect in effects for operation in effect.operations)
+
+        current = (effect for effect in (self.state.continuous_effects or ()) if isinstance(effect, ContinuousEffect))
+        if needs_all(current):
+            return collect(False)
+        effects, sources = collect(True)
+        return collect(False) if needs_all(effects) else (effects, sources)
 
     def _static_component_presence_at_ability_start(self,source,program_key):
         return memoized_characteristic_read(self,('static-ability-start',source.object_id,source.logical_object_id,program_key),
@@ -753,10 +771,8 @@ class CharacteristicEvaluationHostMixin:
     ) -> tuple[ContinuousEffect, ...]:
         """Remove every payload owned only by an inapplicable component."""
 
-        declared = set(
-            declared_static_component_keys(
-                self._declared_component_fragments(card, base)
-            )
+        declared, parent_scopes = static_component_parts_from_canonical(
+            canonical_ability_fragments(self._declared_component_fragments(card, base)),
         )
         inactive = sorted(declared - set(applicable_keys))
         operations: list[ContinuousOperation] = []
@@ -782,11 +798,8 @@ class CharacteristicEvaluationHostMixin:
         applicable = set(applicable_keys)
         scopes = (
             fragment
-            for fragment in canonical_ability_fragments(
-                self._declared_component_fragments(card, base)
-            )
-            if isinstance(fragment, StaticComponentScopeSpec)
-            and fragment.applicability is not None
+            for fragment in parent_scopes
+            if fragment.applicability is not None
             and fragment.parent_semantic_key in applicable
         )
         for scope in scopes:
@@ -828,20 +841,49 @@ class CharacteristicEvaluationHostMixin:
             ),
         )
 
-    def _read_compiled_base(self, card: CardInstance, *, public_zone_front_faces: bool = False) -> dict[str, Any]:
+    def _read_compiled_base(
+        self, card: CardInstance, *, public_zone_front_faces: bool = False, _selection=None,
+    ) -> Any:
         """Share the compiled base across layer-specific reads of this exact object."""
-        return memoized_characteristic_read(
+        key = ("compiled-base", id(card), public_zone_front_faces)
+        if _selection is not None:
+            cached = cached_characteristic_selection(self, key, *_selection)
+            if cached is not CHARACTERISTIC_SELECTION_MISS:
+                return cached
+        result = memoized_characteristic_read(
             self,
-            ("compiled-base", id(card), public_zone_front_faces),
+            key,
             lambda: self._compiled_base_characteristics(
                 card, self.card_record(card), error_type=GameRuleError,
                 public_zone_front_faces=public_zone_front_faces,
             ),
             identity=card,
         )
+        if _selection is None:
+            return result
+        selection, default = _selection
+        return result if type(selection) is tuple else result.get(selection, default)
+
+    def _read_compiled_base_selection(self, card, selection, default):
+        read = self._read_compiled_base
+        if getattr(read, "__func__", None) is _STANDARD_READ_COMPILED_BASE:
+            return read(card, _selection=(selection, default))
+        result = read(card)
+        return result if type(selection) is tuple else result.get(selection, default)
 
     def _effective_card_data(self, value: str | CardInstance, **options: Any) -> dict[str, Any]:
         return self._effective_card_evaluation(value, **options)[0]
+
+    def _effective_card_selection(
+        self, value, selection: str | tuple[str, ...], default=None, **options: Any,
+    ) -> Any:
+        data = self._effective_card_data
+        evaluation = self._effective_card_evaluation
+        if (getattr(data, "__func__", None) is _STANDARD_EFFECTIVE_CARD_DATA
+                and getattr(evaluation, "__func__", None) is _STANDARD_EFFECTIVE_CARD_EVALUATION):
+            return evaluation(value, _selection=(selection, default), **options)
+        result = data(value, **options)
+        return result if type(selection) is tuple else result.get(selection, default)
 
     def _effective_card_evaluation(
         self,
@@ -852,14 +894,23 @@ class CharacteristicEvaluationHostMixin:
         maximum_layer: Layer | None = None,
         include_base_power: bool = False,
         _enforce_static_component_applicability: bool = True,
-    ) -> tuple[dict[str, Any], dict[str, int | None] | None]:
+        _selection: tuple[str | tuple[str, ...], Any] | None = None,
+    ) -> Any:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
         key = ('card', id(card), printed_entry_characteristics, ignore_face_down,
             maximum_layer, include_base_power, _enforce_static_component_applicability)
-        return memoized_characteristic_read(self, key, lambda: self._read_effective_card_data(
+        if _selection is not None:
+            cached = cached_characteristic_selection(self, key, *_selection)
+            if cached is not CHARACTERISTIC_SELECTION_MISS:
+                return cached
+        result = memoized_characteristic_read(self, key, lambda: self._read_effective_card_data(
             card, printed_entry_characteristics=printed_entry_characteristics,
             ignore_face_down=ignore_face_down, maximum_layer=maximum_layer, include_base_power=include_base_power,
             _enforce_static_component_applicability=_enforce_static_component_applicability), identity=card)
+        if _selection is None:
+            return result
+        selection, default = _selection
+        return result[0] if type(selection) is tuple else result[0].get(selection, default)
 
     def _battlefield_program_characteristic_effects(
         self, *, maximum_layer: Layer | None, enforce_static_components: bool,
@@ -1024,6 +1075,11 @@ class CharacteristicEvaluationHostMixin:
                 max(0, int(card.counters.get("defense", 0)))
             )
         return base, temporary_pt
+
+
+_STANDARD_READ_COMPILED_BASE = CharacteristicEvaluationHostMixin._read_compiled_base
+_STANDARD_EFFECTIVE_CARD_DATA = CharacteristicEvaluationHostMixin._effective_card_data
+_STANDARD_EFFECTIVE_CARD_EVALUATION = CharacteristicEvaluationHostMixin._effective_card_evaluation
 
 
 __all__ = ["CharacteristicEvaluationHostMixin"]

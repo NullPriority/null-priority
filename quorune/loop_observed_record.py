@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING
 
 from .card_programs.binding import deck_component_binding_snapshot
-from .characteristic_read_frames import pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads
 from .loop_shortcut import _MAX_PLAN_REPEATS, _ObservedReplay, _ObservedStep, _Proposal, _RollbackBoundary
 from .loop_trigger_order import PublicTriggerBatchOrder
 from .record_checkpoint import authoritative_state_hash
@@ -32,7 +32,7 @@ def apply_observed_projection(
     accepted = False
     binding_scope = deck_component_binding_snapshot() if pin_deck_bindings else nullcontext()
     try:
-        with pinned_oracle_program_reads(session.engine.semantics), binding_scope:
+        with pinned_engine_program_reads(session.engine), binding_scope:
             first = native_repeat()
             if first is None or first.interrupted or not project_middle(initial.state):
                 return False

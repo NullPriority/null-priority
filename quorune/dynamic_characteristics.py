@@ -14,6 +14,7 @@ from .characteristic_fragments import (
     CharacteristicQuantityReduction,
 )
 from .continuous_effects import Layer
+from .characteristic_read_frames import read_object_query_characteristics
 from .object_query import object_matches_query, object_query_result
 from .public_quantity_reductions import reduce_public_quantity
 from .counter_snapshot import permanent_counter_total
@@ -232,8 +233,8 @@ def query_characteristic_count(
             and candidate.object_id == getattr(source, "attached_to", None)
         ):
             continue
-        effective = host._effective_card_data(
-            candidate,
+        effective = read_object_query_characteristics(
+            host, candidate,
             maximum_layer=(Layer.TEXT if quantity.reduction is CharacteristicQuantityReduction.DEVOTION
                 else Layer.ABILITY if quantity.schema_version == 6
                 else Layer.COLOR if quantity.schema_version == 7 else _maximum_layer),

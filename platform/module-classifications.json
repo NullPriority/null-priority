@@ -15682,6 +15682,20 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/continuous_native.py",
+      "layer": "rules",
+      "owning_subsystem": "legacy_rules",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/continuous_stat_operations.py",
       "layer": "rules",
       "owning_subsystem": "continuous_effects",
@@ -21980,6 +21994,22 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/migration_bindings.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/milling.py",
       "layer": "rules",
       "owning_subsystem": "zones_and_object_identity",
@@ -22083,6 +22113,32 @@
     },
     {
       "file": "quorune/named_search_model.py",
+      "layer": "domain",
+      "owning_subsystem": "legacy_domain",
+      "allowed_dependency_layers": [
+        "domain"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
+      "file": "quorune/native_observer_interest.py",
+      "layer": "rules",
+      "owning_subsystem": "legacy_rules",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
+      "file": "quorune/native_rules.py",
       "layer": "domain",
       "owning_subsystem": "legacy_domain",
       "allowed_dependency_layers": [
@@ -51813,6 +51869,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/resident_commands.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/room_deck_routes.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -52136,5 +52209,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "c8f8d1689b1dc5bc3a7b649597a9f50ad8eccff8a2d79b5d0569492e8be3bb65"
+  "fingerprint": "c6ebd682fe4baa6839b54d7a7cd471f3965d402419b46c74b4948ef3c14fb7f9"
 }

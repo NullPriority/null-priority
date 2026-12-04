@@ -1,0 +1,374 @@
+use crate::python_recursion::RecursiveCall;
+use pyo3::exceptions::PyValueError;
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
+use pyo3::{intern, prelude::*};
+
+#[pyfunction]
+pub fn thaw_frozen_value<'py>(
+    value: &Bound<'py, PyAny>,
+    frozen_map: &Bound<'py, PyType>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
+    if value.is_none()
+        || value.is_exact_instance_of::<PyString>()
+        || value.is_exact_instance_of::<PyInt>()
+        || value.is_exact_instance_of::<PyBool>()
+        || value.is_exact_instance_of::<PyFloat>()
+    {
+        return Ok(value.clone());
+    }
+    if value.get_type().is(frozen_map) {
+        let _guard = RecursiveCall::enter(py, c" while thawing an immutable value")?;
+        let lookup = value
+            .getattr(intern!(py, "_lookup"))?
+            .cast_into::<PyDict>()?;
+        let result = PyDict::new(py);
+        for (key, item) in lookup.iter() {
+            result.set_item(key, thaw_frozen_value(&item, frozen_map)?)?;
+        }
+        return Ok(result.into_any());
+    }
+    if value.is_instance_of::<PyTuple>() {
+        let _guard = RecursiveCall::enter(py, c" while thawing an immutable value")?;
+        let result = PyList::empty(py);
+        for item in value.try_iter()? {
+            result.append(thaw_frozen_value(&item?, frozen_map)?)?;
+        }
+        return Ok(result.into_any());
+    }
+    if value.is_instance(frozen_map)? {
+        let _guard = RecursiveCall::enter(py, c" while thawing an immutable value")?;
+        let result = PyDict::new(py);
+        for pair in value.call_method0(intern!(py, "items"))?.try_iter()? {
+            let mut pair = pair?.try_iter()?;
+            let key = pair.next().transpose()?.ok_or_else(|| too_short(0))?;
+            let item = pair.next().transpose()?.ok_or_else(|| too_short(1))?;
+            if pair.next().transpose()?.is_some() {
+                return Err(PyValueError::new_err(
+                    "too many values to unpack (expected 2)",
+                ));
+            }
+            result.set_item(key, thaw_frozen_value(&item, frozen_map)?)?;
+        }
+        return Ok(result.into_any());
+    }
+    Ok(value.clone())
+}
+
+fn too_short(count: u8) -> PyErr {
+    PyValueError::new_err(format!(
+        "not enough values to unpack (expected 2, got {count})"
+    ))
+}
+
+#[pyfunction]
+pub fn freeze_rules_value<'py>(
+    value: &Bound<'py, PyAny>,
+    field: &Bound<'py, PyAny>,
+    types: &Bound<'py, PyTuple>,
+) -> PyResult<Bound<'py, PyAny>> {
+    Freezer::from_types(types)?.freeze(value, &FieldPath::Field(field))
+}
+
+#[pyfunction]
+pub fn initialize_frozen_map<'py>(
+    instance: &Bound<'py, PyAny>,
+    values: &Bound<'py, PyAny>,
+    types: &Bound<'py, PyTuple>,
+) -> PyResult<()> {
+    Freezer::from_types(types)?.initialize(instance, values)
+}
+
+enum FieldPath<'a, 'py> {
+    Field(&'a Bound<'py, PyAny>),
+    MappingKey(&'a Bound<'py, PyAny>),
+    Index(&'a FieldPath<'a, 'py>, usize),
+}
+
+impl<'py> FieldPath<'_, 'py> {
+    fn format(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        match self {
+            Self::Field(field) => format_component(field),
+            Self::MappingKey(key) => concatenate(
+                PyString::new(py, "mapping.").as_any(),
+                &format_component(key)?,
+            ),
+            Self::Index(parent, index) => concatenate(
+                &parent.format(py)?,
+                PyString::new(py, &format!("[{index}]")).as_any(),
+            ),
+        }
+    }
+}
+
+fn format_component<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    if value.is_exact_instance_of::<PyString>() {
+        return Ok(value.clone());
+    }
+    value
+        .py()
+        .import("builtins")?
+        .getattr("format")?
+        .call1((value,))
+}
+
+fn concatenate<'py>(
+    left: &Bound<'py, PyAny>,
+    right: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = left.py();
+    PyString::new(py, "").call_method1(intern!(py, "join"), ((left, right),))
+}
+
+struct Freezer<'py> {
+    frozen_map: Bound<'py, PyType>,
+    mapping: Bound<'py, PyAny>,
+    invalid_value: Bound<'py, PyType>,
+}
+
+impl<'py> Freezer<'py> {
+    fn from_types(types: &Bound<'py, PyTuple>) -> PyResult<Self> {
+        Ok(Self {
+            frozen_map: types.get_item(0)?.cast_into::<PyType>()?,
+            mapping: types.get_item(1)?,
+            invalid_value: types.get_item(2)?.cast_into::<PyType>()?,
+        })
+    }
+
+    fn freeze(
+        &self,
+        value: &Bound<'py, PyAny>,
+        field: &FieldPath<'_, 'py>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if exact_json_atom(value) {
+            if let Ok(number) = value.cast_exact::<PyFloat>() {
+                return self.finite_float(value, number, field);
+            }
+            return Ok(value.clone());
+        }
+        if value.get_type().is(&self.frozen_map) {
+            return Ok(value.clone());
+        }
+        if value.is_exact_instance_of::<PyDict>() {
+            return self.freeze_mapping(value);
+        }
+        if value.is_exact_instance_of::<PyList>() || value.is_exact_instance_of::<PyTuple>() {
+            return self.freeze_sequence(value, field);
+        }
+        if value.is_instance(&self.frozen_map)? {
+            return Ok(value.clone());
+        }
+        if value.is_instance(&self.mapping)? {
+            return self.freeze_mapping(value);
+        }
+        if value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>() {
+            return self.freeze_sequence(value, field);
+        }
+        if value.is_instance_of::<PyString>() || value.is_instance_of::<PyInt>() {
+            return Ok(value.clone());
+        }
+        if let Ok(number) = value.cast::<PyFloat>() {
+            return self.finite_float(value, number, field);
+        }
+        Err(self.invalid(field, value.py())?)
+    }
+
+    fn finite_float(
+        &self,
+        original: &Bound<'py, PyAny>,
+        number: &Bound<'py, PyFloat>,
+        field: &FieldPath<'_, 'py>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if number.value().is_finite() {
+            Ok(original.clone())
+        } else {
+            Err(self.invalid(field, original.py())?)
+        }
+    }
+
+    fn freeze_sequence(
+        &self,
+        value: &Bound<'py, PyAny>,
+        field: &FieldPath<'_, 'py>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = value.py();
+        let _guard = RecursiveCall::enter(py, c" while freezing a rules sequence")?;
+        let mut frozen = Vec::new();
+        for (index, item) in value.try_iter()?.enumerate() {
+            let item = item?;
+            let member = FieldPath::Index(field, index);
+            if matches!(field, FieldPath::Field(text) if !text.is_exact_instance_of::<PyString>()) {
+                frozen.push(self.freeze(&item, &FieldPath::Field(&member.format(py)?))?);
+            } else {
+                frozen.push(self.freeze(&item, &member)?);
+            }
+        }
+        Ok(PyTuple::new(py, frozen)?.into_any())
+    }
+
+    fn freeze_mapping(&self, values: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        let py = values.py();
+        let instance = self
+            .frozen_map
+            .getattr(intern!(py, "__new__"))?
+            .call1((&self.frozen_map,))?;
+        self.initialize(&instance, values)?;
+        Ok(instance)
+    }
+
+    fn initialize(&self, instance: &Bound<'py, PyAny>, values: &Bound<'py, PyAny>) -> PyResult<()> {
+        let py = values.py();
+        let _guard = RecursiveCall::enter(py, c" while freezing a rules mapping")?;
+        let lookup = PyDict::new(py);
+        if values.is_truthy()? {
+            for key in self.sorted_keys(values)?.iter() {
+                let field = FieldPath::MappingKey(&key);
+                let item = values.get_item(&key)?;
+                let frozen = if key.is_exact_instance_of::<PyString>() {
+                    self.freeze(&item, &field)?
+                } else {
+                    self.freeze(&item, &FieldPath::Field(&field.format(py)?))?
+                };
+                lookup.set_item(key, frozen)?;
+            }
+        }
+        instance.setattr(intern!(py, "_lookup"), &lookup)?;
+        let hash = if instance.get_type().is(&self.frozen_map) {
+            lookup.items().to_tuple().hash()?
+        } else {
+            let items = instance
+                .getattr(intern!(py, "_lookup"))?
+                .call_method0(intern!(py, "items"))?;
+            py.get_type::<PyTuple>().call1((items,))?.hash()?
+        };
+        instance.setattr(intern!(py, "_hash"), hash)
+    }
+
+    fn sorted_keys(&self, values: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
+        if let Ok(dict) = values.cast_exact::<PyDict>() {
+            let keys = dict.keys();
+            if keys
+                .iter()
+                .all(|key| key.is_exact_instance_of::<PyString>())
+            {
+                keys.sort()?;
+                return Ok(keys);
+            }
+        }
+        let py = values.py();
+        let string = py.get_type::<PyString>();
+        for key in values.try_iter()? {
+            if !key?.is_instance(string.as_any())? {
+                return Err(PyErr::from_type(
+                    self.invalid_value.clone(),
+                    ("Immutable mappings require string keys",),
+                ));
+            }
+        }
+        let keys = py
+            .get_type::<PyList>()
+            .call1((values,))?
+            .cast_into::<PyList>()?;
+        keys.sort()?;
+        Ok(keys)
+    }
+
+    fn invalid(&self, field: &FieldPath<'_, 'py>, py: Python<'py>) -> PyResult<PyErr> {
+        let text = concatenate(
+            &field.format(py)?,
+            PyString::new(py, " must contain only canonical JSON values").as_any(),
+        )?;
+        Ok(PyErr::from_type(
+            self.invalid_value.clone(),
+            (text.unbind(),),
+        ))
+    }
+}
+
+fn exact_json_atom(value: &Bound<'_, PyAny>) -> bool {
+    value.is_none()
+        || value.is_exact_instance_of::<PyString>()
+        || value.is_exact_instance_of::<PyInt>()
+        || value.is_exact_instance_of::<PyBool>()
+        || value.is_exact_instance_of::<PyFloat>()
+}
+
+enum JsonDepth<'py> {
+    Integer(i64),
+    Python(Bound<'py, PyAny>),
+}
+
+impl<'py> JsonDepth<'py> {
+    fn from_python(depth: &Bound<'py, PyAny>) -> PyResult<Self> {
+        if !depth.is_exact_instance_of::<PyInt>() {
+            return Ok(Self::Python(depth.clone()));
+        }
+        // A Python integer outside this range exceeds the supported graph depth.
+        let limit = match depth.extract::<i64>() {
+            Ok(limit) => limit,
+            Err(_) if depth.lt(0)? => i64::MIN,
+            Err(_) => i64::MAX,
+        };
+        Ok(Self::Integer(limit))
+    }
+
+    fn exhausted(&self) -> PyResult<bool> {
+        match self {
+            Self::Integer(depth) => Ok(*depth == 0),
+            Self::Python(depth) => Ok(!depth.is_truthy()?),
+        }
+    }
+
+    fn child(&self) -> PyResult<Self> {
+        match self {
+            Self::Integer(depth) => Ok(Self::Integer(depth.saturating_sub(1))),
+            Self::Python(depth) => Ok(Self::Python(depth.sub(1)?)),
+        }
+    }
+}
+
+#[pyfunction]
+pub fn is_exact_rules_json(value: &Bound<'_, PyAny>, depth: &Bound<'_, PyAny>) -> PyResult<bool> {
+    exact_json_shape(value, &JsonDepth::from_python(depth)?)
+}
+
+fn exact_json_shape(value: &Bound<'_, PyAny>, depth: &JsonDepth<'_>) -> PyResult<bool> {
+    if exact_json_atom(value) {
+        return Ok(true);
+    }
+    if depth.exhausted()? {
+        return Ok(false);
+    }
+    let py = value.py();
+    let _guard = RecursiveCall::enter(py, c" while checking a rules JSON shape")?;
+    if let Ok(dict) = value.cast_exact::<PyDict>() {
+        if matches!(depth, JsonDepth::Integer(_)) {
+            for (key, item) in dict.iter() {
+                if !key.is_exact_instance_of::<PyString>()
+                    || !exact_json_shape(&item, &depth.child()?)?
+                {
+                    return Ok(false);
+                }
+            }
+        } else {
+            for row in dict.call_method0(intern!(py, "items"))?.try_iter()? {
+                let row = row?.cast_into_exact::<PyTuple>()?;
+                if !row.get_item(0)?.is_exact_instance_of::<PyString>()
+                    || !exact_json_shape(&row.get_item(1)?, &depth.child()?)?
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    } else if value.is_exact_instance_of::<PyList>() {
+        for item in value.try_iter()? {
+            if !exact_json_shape(&item?, &depth.child()?)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}

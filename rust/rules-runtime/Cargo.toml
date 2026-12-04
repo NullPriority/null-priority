@@ -1,0 +1,17 @@
+[package]
+name = "quorune-rules-native"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[lib]
+name = "_quorune_rules_native"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["python"]
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "=0.27.2", features = ["extension-module"], optional = true }

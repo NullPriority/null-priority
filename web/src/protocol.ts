@@ -4,6 +4,7 @@ import type {
   JsonValue,
   PatchOperation,
 } from "./generated/protocol";
+import { initializeNativeBrowserRules, nativeProjectionPatch } from "./nativeBrowserRules.ts";
 
 function pointerTokens(path: string): string[] {
   if (path === "") return [];
@@ -116,6 +117,7 @@ export async function ingestPacket(
   if (packet.pkt <= 0) throw new Error("Projection packet number must be positive");
   let state: Record<string, JsonValue>;
   if (packet.mode === "full") {
+    void initializeNativeBrowserRules();
     if (!packet.state) throw new Error("Full projection is missing state");
     state = structuredClone(packet.state);
   } else {
@@ -125,7 +127,9 @@ export async function ingestPacket(
     if (!current) throw new Error("Delta arrived before a full projection");
     if (packet.base !== current.viewHash) throw new Error("Delta base mismatch");
     const base = canonicalBranches.has(current.state) ? current.state : structuredClone(current.state);
-    state = applyPatch(base, packet.patch ?? []) as Record<string, JsonValue>;
+    const operations = packet.patch ?? [];
+    const patched = nativeProjectionPatch(base, operations);
+    state = (patched === undefined ? applyPatch(base, operations) : patched) as Record<string, JsonValue>;
   }
   const actualHash = (await sha256(canonical(state))).slice(0, 20);
   if (actualHash !== packet.view) throw new Error("Projected-state hash mismatch");

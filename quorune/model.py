@@ -15,7 +15,7 @@ from .mandatory_loop_model import MandatoryLinkedLoopWatch
 from .spell_resolution_name_model import SpellResolutionNameLedger
 from .spell_resolution_name_codec import read_resolution_name_ledger, resolution_name_state_fields
 from .sealed_journal import OpportunityJournal, SealedJournal, SealedJournalRow, seal_journal_row
-from .transaction_snapshot import SNAPSHOT_ATOMIC_TYPES, copy_transaction_state
+from .transaction_snapshot import borrow_checkpoint_card_fields, copy_transaction_state
 
 from .library_search_model import (
     COMMITTED_LIBRARY_SEARCH_VERSION,
@@ -409,7 +409,11 @@ class CardInstance:
         return self.object_kind == "card_copy"
 
     def to_dict(self, *, copy_payload: bool = True) -> dict[str, Any]:
-        payload = asdict(self) if copy_payload else _card_checkpoint_fields(self)
+        payload = None if copy_payload else borrow_checkpoint_card_fields(
+            self, _CARD_INSTANCE_FIELDS, _CARD_SERIALIZED_FIELDS,
+        )
+        if payload is None:
+            payload = asdict(self)
         if self.printing is None:
             payload.pop("printing")
         else:
@@ -481,23 +485,6 @@ class CardInstance:
 
 _CARD_INSTANCE_FIELDS = tuple(field.name for field in fields(CardInstance))
 _CARD_SERIALIZED_FIELDS = frozenset(("printing", "permanent_composition", "shared_type_doors", "phasing_record"))
-
-
-def _card_checkpoint_fields(card: CardInstance) -> dict[str, Any]:
-    """Borrow plain fields for a synchronous hash or checkpoint encode."""
-    payload = {name: getattr(card, name) for name in _CARD_INSTANCE_FIELDS}
-    for name, value in payload.items():
-        if name in _CARD_SERIALIZED_FIELDS or type(value) in SNAPSHOT_ATOMIC_TYPES:
-            continue
-        if type(value) is list and all(type(item) in SNAPSHOT_ATOMIC_TYPES for item in value):
-            continue
-        if type(value) is dict and all(
-            type(key) in SNAPSHOT_ATOMIC_TYPES and type(item) in SNAPSHOT_ATOMIC_TYPES
-            for key, item in value.items()
-        ):
-            continue
-        return asdict(card)
-    return payload
 
 
 @dataclass(slots=True)
@@ -1016,55 +1003,10 @@ class EventJournal(SealedJournal):
         return result
 
 
-def _immutable_turn_history_fact(event: TurnHistoryEvent) -> bool:
-    if type(event) is not TurnHistoryEvent:
-        return False
-    for name in _TURN_HISTORY_EVENT_FIELDS:
-        value = getattr(event, name)
-        if type(value) in SNAPSHOT_ATOMIC_TYPES:
-            continue
-        if type(value) is not tuple or any(type(item) is not str for item in value):
-            return False
-    return True
-
-
-def _copy_transaction_journal(value: Any, memo: dict[int, Any]) -> Any:
-    """Copy common record journal types without general object reconstruction."""
-    kind = type(value)
-    if kind in SNAPSHOT_ATOMIC_TYPES:
-        return value
-    identity = id(value)
-    if identity in memo:
-        return memo[identity]
-    if kind in (SealedJournalRow, FinalizedEvent):
-        memo[identity] = value
-        return value
-    if kind in (OpportunityJournal, EventJournal) and value.shareable:
-        journal = value.snapshot()
-        memo[identity] = journal
-        return journal
-    if kind is list:
-        items: list[Any] = []
-        memo[identity] = items
-        for item in value:
-            items.append(item if type(item) in SNAPSHOT_ATOMIC_TYPES else _copy_transaction_journal(item, memo))
-        return items
-    if kind is dict and all(type(key) is str for key in value):
-        row: dict[str, Any] = {}
-        memo[identity] = row
-        for key, item in value.items():
-            row[key] = item if type(item) in SNAPSHOT_ATOMIC_TYPES else _copy_transaction_journal(item, memo)
-        return row
-    if kind is Event:
-        event = object.__new__(Event)
-        memo[identity] = event
-        for name in _EVENT_FIELDS:
-            item = getattr(value, name)
-            if type(item) not in SNAPSHOT_ATOMIC_TYPES:
-                item = _copy_transaction_journal(item, memo)
-            setattr(event, name, item)
-        return event
-    return copy.deepcopy(value, memo)
+_TRANSACTION_JOURNAL_TYPES = (
+    SealedJournalRow, FinalizedEvent, OpportunityJournal, EventJournal, Event, TurnHistoryEvent,
+    _EVENT_FIELDS, _TURN_HISTORY_EVENT_FIELDS, object.__setattr__,
+)
 
 
 @dataclass(slots=True)
@@ -1485,17 +1427,7 @@ class GameState:
             yield self._copy_transaction_state(memo)
 
     def _copy_transaction_state(self, memo: dict[int, Any]) -> GameState:
-        if self.turn_history is not None:
-            # Fact payloads that are deeply immutable can be shared. The
-            # mutable history list and any noncanonical facts still detach.
-            memo.update(
-                (id(event), event)
-                for event in self.turn_history.events
-                if _immutable_turn_history_fact(event)
-            )
-        _copy_transaction_journal(self.events, memo)
-        _copy_transaction_journal(self.action_opportunities, memo)
-        return copy_transaction_state(self, memo, GameState, CardInstance)
+        return copy_transaction_state(self, memo, GameState, CardInstance, _TRANSACTION_JOURNAL_TYPES)
 
     def _serialized_journal_and_decision(self, include_ephemeral: bool, copy_journal_context: bool) -> dict[str, Any]:
         return {

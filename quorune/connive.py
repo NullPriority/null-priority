@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 CONNIVE_OPERATION = 'connive'
 CONNIVE_CAPABILITY = 'hand.connive.fixed_count'
@@ -26,6 +28,10 @@ class FixedConniveSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]):
+        if cls is FixedConniveSpec:
+            native = _generated_decode("decode_fixed_connive_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value)!={'schema_version','count'}:
             raise ValueError('Connive spec has a closed schema')
         return cls(value['count'],value['schema_version'])
@@ -53,6 +59,10 @@ class ConnivingObject:
 
     @classmethod
     def from_dict(cls,value):
+        if cls is ConnivingObject:
+            native = _generated_decode("decode_conniving_object", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value)!={'object_id','logical_object_id','ref','controller'}:
             raise ValueError('Conniving object identity has a closed schema')
         return cls(**dict(value))

@@ -4,7 +4,7 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from .card_programs.binding import deck_component_binding_snapshot
-from .characteristic_read_frames import pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads
 from .loop_mill_closure import closed_mill_prefix
 from .loop_mill_outcome import mill_choice_boundary, public_mill_cycle_outcome
 from .loop_mill_projection import project_closed_mills
@@ -46,7 +46,7 @@ def _apply_mill_record(session, record, holds, *, expected=None, allow_shorter=F
         return result is not None and not result.interrupted
 
     try:
-        with pinned_oracle_program_reads(session.engine.semantics), deck_component_binding_snapshot():
+        with pinned_engine_program_reads(session.engine), deck_component_binding_snapshot():
             if not native_repeat() or observed is None:
                 return 0
             verified = closed_mill_prefix(session.engine, initial.state, seat, observed, record.repeats)

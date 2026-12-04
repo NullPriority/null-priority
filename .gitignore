@@ -11,6 +11,7 @@ htmlcov/
 build/
 dist/
 node_modules/
+web/src/generated/native-browser/
 *.tsbuildinfo
 playwright-report/
 test-results/

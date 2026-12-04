@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .graveyard_cast_reanimation_copy import (
     GRAVEYARD_REANIMATION_COPY_VERSION, validate_graveyard_reanimation_copy_results,
 )
@@ -87,6 +89,10 @@ class MainPhaseCastFact:
         return cls(raw["caster"], raw["own_main_phase"])
 
     def to_dict(self):
+        if type(self) is MainPhaseCastFact:
+            native = _generated_wire("wire_main_phase_cast_fact", self)
+            if native is not None:
+                return native
         return {"schema_version": 1, "caster": self.caster, "own_main_phase": self.own_main_phase}
 
 

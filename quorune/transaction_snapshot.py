@@ -1,51 +1,38 @@
-"""Copy the native transaction state graph while preserving its shared references."""
+"""Detach transaction state with the shared native snapshot copier."""
 
 from __future__ import annotations
 
-import copy
+from copy import deepcopy
 from typing import Any, TypeVar
 
+from .native_rules import native as _native
 
-SNAPSHOT_ATOMIC_TYPES = frozenset((str, int, float, bool, type(None)))
+
 _TransactionState = TypeVar("_TransactionState")
+_STANDARD_DEEPCOPY = deepcopy
+_DISPATCH = deepcopy.__globals__.get("_deepcopy_dispatch", {})
+_EMPTY_CONTAINER_COPIERS = (
+    _DISPATCH.get(list), _DISPATCH.get(dict), deepcopy.__globals__.get("_keep_alive"),
+)
 
 
-def _copy_card_map(cards: dict[str, Any], memo: dict[int, Any], card_type: type) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    memo[id(cards)] = result
-    for key, card in cards.items():
-        if type(card) is card_type and id(card) not in memo:
-            detached = _copy_native_slots(card, memo)
-        else:
-            detached = copy.deepcopy(card, memo)
-        result[key if type(key) is str else copy.deepcopy(key, memo)] = detached
-    return result
-
-
-def _copy_native_slots(
-    record: _TransactionState, memo: dict[int, Any], *, card_type: type | None = None,
-) -> _TransactionState:
-    kind = type(record)
-    result = object.__new__(kind)
-    memo[id(record)] = result
-    for field_name in kind.__slots__:
-        try:
-            value = getattr(record, field_name)
-        except AttributeError:
-            # Standard deepcopy also omits an unset slot.
-            continue
-        if card_type is not None and field_name == "cards" and type(value) is dict and id(value) not in memo:
-            value = _copy_card_map(value, memo, card_type)
-        elif type(value) not in SNAPSHOT_ATOMIC_TYPES:
-            value = copy.deepcopy(value, memo)
-        setattr(result, field_name, value)
-    return result
+def borrow_checkpoint_card_fields(
+    card: Any, fields: tuple[str, ...], serialized: frozenset[str],
+) -> dict[str, Any] | None:
+    """Borrow plain values only for synchronous checkpoint serialization."""
+    borrow = getattr(_native, "borrow_checkpoint_card_fields", None)
+    return None if borrow is None else borrow(card, fields, serialized)
 
 
 def copy_transaction_state(
     state: _TransactionState, memo: dict[int, Any], state_type: type, card_type: type,
+    journal_types: tuple[Any, ...] | None = None,
 ) -> _TransactionState:
-    """Use the fast slot path only for the exact supplied native types."""
-    if type(state) is state_type and id(state) not in memo:
-        return _copy_native_slots(state, memo, card_type=card_type)
-    return copy.deepcopy(state, memo)
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to copy transaction snapshots")
+    options = {}
+    if deepcopy is _STANDARD_DEEPCOPY and getattr(_native, "EMPTY_TRANSACTION_CARD_FIELDS_ABI", None) == 1:
+        options["empty_card_fields"] = _EMPTY_CONTAINER_COPIERS
+    return _native.copy_transaction_snapshot(
+        state, memo, state_type, card_type, deepcopy, object.__new__, journal_types, **options,
+    )

@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 CHOSEN_TYPE_CAST_COST_HANDLER_ID = "modification.cast-cost.chosen-creature-type.v1"
@@ -33,10 +37,18 @@ class FixedSpellManaFloorSpec:
             raise CastCostModifierError("The untapped spell minimum requires its versioned three-mana floor")
 
     def to_dict(self) -> dict[str, int]:
+        if type(self) is FixedSpellManaFloorSpec:
+            native = _generated_wire("wire_fixed_spell_mana_floor_spec", self)
+            if native is not None:
+                return native
         return {"minimum_mana": self.minimum_mana, "schema_version": self.schema_version}
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> FixedSpellManaFloorSpec:
+        if cls is FixedSpellManaFloorSpec:
+            native = _generated_decode("decode_fixed_spell_mana_floor_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"minimum_mana", "schema_version"}:
             raise CastCostModifierError("The untapped spell minimum has a closed cost descriptor")
         return cls(value["minimum_mana"], value["schema_version"])

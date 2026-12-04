@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Callable
 
-from .mana import MANA_COLORS, ManaMode, ManaSource
+from .activation_mana_cost import ActivationManaCostOption
+from .mana import MANA_COLORS, ManaMode, ManaModePrice, ManaSource
+from .native_rules import native as _quorune_rules_native
 from .mana_provenance import (
     PlanningManaPool, add_mana, mana_provenance_lots, snow_mana_pool, spend_mana, spendable_mana_pool,
 )
@@ -58,6 +60,18 @@ def available_mode_payments(mode, pool, allows):
         return
     price = mode.price
     available = spendable_mana_pool(pool, restriction_allows=allows, spend_context=price.spend_context)
+    if (
+        _quorune_rules_native is not None and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS
+        and type(price) is ManaModePrice and price.spending_policy is None
+        and type(price.option) is ActivationManaCostOption and price.option.snow_payment == 0
+    ):
+        requirements = price.option.requirements
+        payments = _quorune_rules_native.exact_mana_payments(
+            available, tuple(requirements[color] for color in MANA_COLORS), requirements["GENERIC"],
+        )
+        if payments is not None:
+            yield from payments
+            return
     if not _can_fund(price, available):
         return
     for bundle in _exact_bundles(available, sum(price.option.requirements.values())):
@@ -90,12 +104,61 @@ def _ordered_mode_allowed(mode, contexts, allows, allow_conditional):
     return allow_conditional or not mode.conditional
 
 
+def _prepare_ordered_fixed_mana(groups, pool, demand):
+    native = _quorune_rules_native
+    if (native is None or native.MANA_SEARCH_COLORS != MANA_COLORS
+            or type(pool) is not PlanningManaPool or mana_provenance_lots(pool)):
+        return None
+    available = pool.mana_pool
+    if (
+        type(available) is not dict or set(available) != set(MANA_COLORS)
+        or any(type(color) is not str or type(amount) is not int or amount < 0
+               for color, amount in available.items())
+    ):
+        return None
+    packed = []
+    for source, modes in groups:
+        if type(source) is not ManaSource or source.snow is not False or source.treasure is not False:
+            return None
+        row = []
+        for mode in modes:
+            if (type(mode) is not ManaMode or type(mode.bundle) is not dict
+                    or any(type(key) is not str or key not in MANA_COLORS or type(value) is not int or value < 0
+                           for key, value in mode.bundle.items())
+                    or mode.side_effects != () or mode.triggered_mana != () or mode.tap_mana_multipliers != ()
+                    or mode.restriction or mode.conditional or mode.intermediate_only or not mode.base_fundable
+                    or mode.double_unspent or mode.devotion_color is not None or mode.artifact_hand_mana is not None):
+                return None
+            price = mode.price
+            if price is None:
+                payment = None
+            elif (type(price) is ManaModePrice and price.spending_policy is None
+                  and type(price.option) is ActivationManaCostOption
+                  and not (price.option.life_payment or price.option.snow_payment)):
+                required = price.option.requirements
+                payment = tuple(required[color] for color in MANA_COLORS), required["GENERIC"]
+            else:
+                return None
+            row.append({"gain": tuple(mode.bundle.get(color, 0) for color in MANA_COLORS), "price": payment})
+        packed.append(row)
+    fixed, generic, reserve = demand
+    try:
+        return native.ordered_fixed_mana(
+            packed, tuple(available[color] for color in MANA_COLORS),
+            tuple(fixed[color] for color in MANA_COLORS), generic,
+            tuple(reserve[color] for color in MANA_COLORS),
+        )
+    except OverflowError:
+        return None
+
+
 def ordered_mana_selection(
     sources: tuple[ManaSource, ...],
     funding: ManaPlanFunding,
     can_pay: Callable[[dict[str, int], dict[str, int]], bool],
     *,
     allow_conditional: bool,
+    unrestricted_demand=None,
 ) -> tuple[list[tuple[ManaSource, ManaMode, dict[str, int]]], dict[str, int], dict[str, int]] | None:
     """Find a legal funding order, with one committed mode per source."""
     contexts = {mode.price.spend_context for source in sources for mode in source.modes if mode.price}
@@ -121,6 +184,19 @@ def ordered_mana_selection(
     if not order_matters and not any(mode.price and _can_fund(mode.price, seeds[mode.price.spend_context])
                for _source, modes in groups for mode in modes):
         return None
+    if unrestricted_demand is not None:
+        prepared = _prepare_ordered_fixed_mana(groups, funding.pool, unrestricted_demand)
+        if prepared is not None:
+            payable, choices, final = prepared
+            if not payable:
+                return None
+            steps = [
+                (groups[index][0], groups[index][1][mode], {
+                    color: amount for color, amount in reversed(tuple(zip(MANA_COLORS, payment, strict=True))) if amount
+                })
+                for index, mode, payment in choices
+            ]
+            return steps, dict(zip(MANA_COLORS, final, strict=True)), normalize_mana_bundle(None)
     capacities = tuple(_output_capacity(modes) for _source, modes in groups)
     failed = set()
 

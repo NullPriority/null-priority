@@ -1,5 +1,7 @@
 from __future__ import annotations
+
 from .banding_model import LEGENDARY_BANDING
+from .native_rules import native as _quorune_rules_native
 from .qualified_hexproof import keyword_is_removed as ordinary_keyword_is_removed, keyword_type_terms
 from .landwalk_vocabulary import LANDWALK_KEYWORDS
 
@@ -26,7 +28,7 @@ from .ability_fragments import (
     StaticComponentSpec,
     StaticAbilityFragment,
     ability_fragment_from_dict,
-    ability_fragment_to_dict,
+    canonical_ability_fragment_dicts,
     canonical_ability_fragments,
     toxic_specs,
 )
@@ -92,12 +94,7 @@ class CharacteristicState:
             "subtypes": sorted(self.subtypes),
             "colors": sorted(self.colors),
             "abilities": list(self.abilities),
-            "ability_fragments": [
-                ability_fragment_to_dict(value)
-                for value in canonical_ability_fragments(
-                    self.ability_fragments
-                )
-            ],
+            "ability_fragments": canonical_ability_fragment_dicts(self.ability_fragments),
             "activated_abilities": [
                 ability.to_dict() for ability in self.activated_abilities
             ],
@@ -632,6 +629,11 @@ def _matches_effect_recipient(effect, state, context, memberships):
     return matched
 
 
+_STANDARD_LAYER_OWNERS = (
+    _matches, _matches_effect_recipient, _apply_operation, order_continuous_effects, object_matches_query,
+)
+
+
 def evaluate_continuous_effects(
     base: CharacteristicState,
     effects: Iterable[ContinuousEffect],
@@ -662,6 +664,18 @@ def evaluate_continuous_effects(
             inapplicable.append(effect.effect_id)
             continue
         present.append(effect)
+    if (_quorune_rules_native is not None and all(owner is standard for owner, standard in zip(
+                (_matches, _matches_effect_recipient, _apply_operation, order_continuous_effects, object_matches_query),
+                _STANDARD_LAYER_OWNERS,
+            ))):
+        from .continuous_native import evaluate_static_layers
+
+        native_result = evaluate_static_layers(
+            base, present, context, inapplicable, track_temporary_pt=track_temporary_pt,
+            type_order=type_order if type_order is not None else context.get("type_order"),
+        )
+        if native_result is not None:
+            return native_result
     from .continuous_type_dependencies import (
         bind_type_applicability_dependencies, effects_with_live_type_recipient_scopes,
         retain_active_type_recipient_scopes,

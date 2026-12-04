@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ..target_source import TargetingSource, stack_targeting_source
-from ..characteristic_read_frames import characteristic_read_method
+from ..characteristic_read_frames import characteristic_read_method, read_characteristic_field
 from ..continuous_effect_state import fixed_target_color_effects
 
 import copy
@@ -11,6 +11,7 @@ from ..announced_counter_allocation import announce_target_allocations
 from ..entry_control_exchange_model import ENTRY_EXCHANGE_TARGET_FIELD
 from ..errors import GameRuleError
 from ..model import CardInstance, StackItem
+from ..native_rules import native as _quorune_rules_native
 from ..object_query import exact_numeric_characteristic
 from ..object_predicate import (
     ObjectQueryError,
@@ -436,7 +437,7 @@ class TargetSelectionOwnerMixin:
                             "mana_value": 0,
                         }
                         if zone == "battlefield" and fixed_target_color_effects(self.state, card):
-                            data["colors"] = self._effective_card_data(card).get("colors", [])
+                            data["colors"] = read_characteristic_field(self, card, "colors", [])
                     else:
                         data = self._effective_card_data(card)
                     rows.append(
@@ -681,6 +682,47 @@ class TargetSelectionOwnerMixin:
             for group in plan.groups
         }
 
+    @staticmethod
+    def _simple_controller_pair_feasible(plan, candidates, snapshot):
+        if (
+            _quorune_rules_native is None or type(plan) is not TargetPlan or type(candidates) is not dict
+            or len(plan.groups) != 2 or plan.shared_permanent_type_pair is not None
+            or len(plan.same_player_groups) != 1
+            or not all(type(group) is TargetGroup and group.min_targets == 1 and not (
+                group.distinct_controllers or group.distinct_mana_values or group.same_owner
+            ) for group in plan.groups)
+        ):
+            return None
+        first, second = plan.groups
+        if first.group_id == second.group_id or set(plan.same_player_groups[0]) != {first.group_id, second.group_id}:
+            return None
+        left, right = candidates[first.group_id], candidates[second.group_id]
+        if type(left) not in (list, tuple) or type(right) not in (list, tuple):
+            return None
+        distinct = bool(plan.globally_distinct or first.group_id in second.different_from_groups)
+
+        def controller(reference):
+            if type(reference) is not str:
+                raise TypeError
+            value = snapshot(reference).get("controller")
+            if value is not None and type(value) is not str:
+                raise TypeError
+            return value
+
+        try:
+            initial_ref = left[0]
+            initial_controller = controller(initial_ref)
+            right_facts = []
+            for reference in right:
+                other = controller(reference)
+                if other == initial_controller and (not distinct or reference != initial_ref):
+                    return True
+                right_facts.append((reference, other))
+            left_facts = [(reference, controller(reference)) for reference in left[1:]]
+            return _quorune_rules_native.same_controller_target_pair(left_facts, right_facts, distinct)
+        except (GameRuleError, KeyError, TypeError, UnicodeError):
+            return None
+
     def _target_plan_feasible(
         self,
         plan: TargetPlan,
@@ -689,6 +731,19 @@ class TargetSelectionOwnerMixin:
         for group in plan.groups:
             if len(candidates.get(group.group_id, ())) < group.min_targets:
                 return False
+        if (
+            _quorune_rules_native is not None and type(plan) is TargetPlan and plan.globally_distinct is True
+            and type(candidates) is dict and not plan.same_player_groups and plan.shared_permanent_type_pair is None
+            and len(plan.groups) > 1
+            and all(type(group) is TargetGroup and not (
+                group.distinct_controllers or group.distinct_mana_values or group.different_from_groups or group.same_owner
+            ) for group in plan.groups)
+        ):
+            feasible = _quorune_rules_native.target_assignment_feasible(tuple(
+                (group.min_targets, candidates.get(group.group_id, ())) for group in plan.groups
+            ))
+            if feasible is not None:
+                return feasible
         slots = [
             group
             for group in plan.groups
@@ -696,6 +751,19 @@ class TargetSelectionOwnerMixin:
         ]
 
         optional_relations = optional_player_controlled_target_groups(plan)
+        snapshots = {}
+
+        def snapshot(reference):
+            if type(reference) is not str:
+                return self._target_snapshot(reference)
+            if reference not in snapshots:
+                snapshots[reference] = self._target_snapshot(reference)
+            return snapshots[reference]
+
+        if plan.same_player_groups:
+            linked = TargetSelectionOwnerMixin._simple_controller_pair_feasible(plan, candidates, snapshot)
+            if linked is not None:
+                return linked
 
         def choose(
             index: int,
@@ -711,8 +779,8 @@ class TargetSelectionOwnerMixin:
                     if not left or not right:
                         return False
                     if any(
-                        self._target_snapshot(left_ref).get("controller")
-                        != self._target_snapshot(right_ref).get(
+                        snapshot(left_ref).get("controller")
+                        != snapshot(right_ref).get(
                             "controller"
                         )
                         for left_ref in left
@@ -728,12 +796,14 @@ class TargetSelectionOwnerMixin:
                 own = selected.setdefault(group.group_id, [])
                 if group.distinct and not group.allow_reuse and ref in own:
                     continue
-                if group.distinct_controllers and any(self._target_snapshot(ref).get('controller')==self._target_snapshot(other).get('controller') for other in own):
+                if group.distinct_controllers and any(
+                    snapshot(ref).get("controller") == snapshot(other).get("controller") for other in own
+                ):
                     continue
                 if group.distinct_mana_values:
-                    value = graveyard_target_mana_value(self._target_snapshot(ref))
+                    value = graveyard_target_mana_value(snapshot(ref))
                     if value is None or any(
-                        value == graveyard_target_mana_value(self._target_snapshot(other)) for other in own
+                        value == graveyard_target_mana_value(snapshot(other)) for other in own
                     ):
                         continue
                 if plan.globally_distinct and ref in globally_used:
@@ -744,11 +814,11 @@ class TargetSelectionOwnerMixin:
                 ):
                     continue
                 if group.same_owner:
-                    owner = self._target_snapshot(ref).get("owner")
+                    owner = snapshot(ref).get("owner")
                     if type(owner) is not str or not owner:
                         continue
                     if own and any(
-                        self._target_snapshot(selected_ref).get("owner")
+                        snapshot(selected_ref).get("owner")
                         != owner
                         for selected_ref in own
                     ):

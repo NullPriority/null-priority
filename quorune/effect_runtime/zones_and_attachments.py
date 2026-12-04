@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ..characteristic_read_frames import read_characteristic_field
+
 from typing import Any, Mapping
 
 from ..attachments import attach_objects, detach_object
@@ -207,9 +209,7 @@ def _apply_prepare_graveyard_creature_aura(
     )
     types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(target).get(
-                "type_line"
-            )
+            read_characteristic_field(host, target, "type_line")
             or ""
         )
     )
@@ -243,9 +243,7 @@ def _apply_bestow_prepare(
     )
     types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(target).get(
-                "type_line"
-            )
+            read_characteristic_field(host, target, "type_line")
             or ""
         )
     )
@@ -303,9 +301,7 @@ def _apply_reanimate_attached_creature_aura(
         return None
     types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(creature).get(
-                "type_line"
-            )
+            read_characteristic_field(host, creature, "type_line")
             or ""
         )
     )
@@ -364,7 +360,7 @@ def _resolved_attachment_kind(
     requested: Any,
 ) -> str:
     types, subtypes, _ = host._type_parts(
-        str(host._effective_card_data(attachment).get("type_line") or "")
+        str(read_characteristic_field(host, attachment, "type_line") or "")
     )
     kind = str(
         requested
@@ -391,10 +387,10 @@ def _attachment_target_is_legal(
     if attachment_kind == "equipment":
         return equipment_attachment_is_legal(host, attachment, creature)
     attachment_types, attachment_subtypes, _ = host._type_parts(
-        str(host._effective_card_data(attachment).get("type_line") or "")
+        str(read_characteristic_field(host, attachment, "type_line") or "")
     )
     creature_types, _, _ = host._type_parts(
-        str(host._effective_card_data(creature).get("type_line") or "")
+        str(read_characteristic_field(host, creature, "type_line") or "")
     )
     if "creature" not in creature_types:
         return False
@@ -437,7 +433,7 @@ def _resolution_attachment_is_legal(host, effect, attachment, target, *, kind, a
     if uses_controlled_attachment_pair(effect):
         if attachment.controller != actor or target.controller != actor:
             return False
-        types, subtypes, _ = host._type_parts(str(host._effective_card_data(attachment).get("type_line") or ""))
+        types, subtypes, _ = host._type_parts(str(read_characteristic_field(host, attachment, "type_line") or ""))
         if "battle" in types or "aura" in subtypes and "creature" in types:
             return False
         if kind == "equipment" and "aura" in subtypes and not _attachment_target_is_legal(
@@ -721,17 +717,13 @@ def _apply_exchange_artifact_zones(
         return None
     battlefield_types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(battlefield_card).get(
-                "type_line"
-            )
+            read_characteristic_field(host, battlefield_card, "type_line")
             or ""
         )
     )
     graveyard_types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(graveyard_card).get(
-                "type_line"
-            )
+            read_characteristic_field(host, graveyard_card, "type_line")
             or ""
         )
     )
@@ -910,7 +902,7 @@ def _apply_reanimate(
     )
     types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(card).get("type_line")
+            read_characteristic_field(host, card, "type_line")
             or ""
         )
     )

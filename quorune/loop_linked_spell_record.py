@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Mapping
 
 from .card_programs.binding import deck_component_binding_snapshot
-from .characteristic_read_frames import pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads
 from .loop_linked_spell import LinkedSpellCycle, replay_linked_spell_cycle
 from .loop_linked_spell_closure import certify_linked_spell_projection
 from .loop_linked_spell_projection import project_linked_spell_repeats
@@ -88,7 +88,7 @@ def _apply_linked_spell_record(session, record: LinkedSpellRecord, holds) -> boo
     initial = _RollbackBoundary.capture(session)
     accepted = False
     try:
-        with pinned_oracle_program_reads(session.engine.semantics), deck_component_binding_snapshot():
+        with pinned_engine_program_reads(session.engine), deck_component_binding_snapshot():
             if not replay_linked_spell_cycle(session, plan, consented=consented):
                 return False
             if not certify_linked_spell_projection(session.engine, plan):

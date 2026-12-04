@@ -18,6 +18,7 @@ from .compiled_activated_abilities import (
     compiled_activated_ability_dicts,
 )
 from .enchant_spec import EnchantSpec
+from .characteristic_read_frames import read_characteristic_field
 
 
 class AbilityFragmentHostMixin:
@@ -71,9 +72,7 @@ class AbilityFragmentHostMixin:
 
         try:
             return canonical_ability_fragments(
-                self._effective_card_data(card).get(
-                    "ability_fragments", ()
-                )
+                read_characteristic_field(self, card, "ability_fragments", ())
             )
         except AbilityFragmentError as exc:
             if error_type is None:

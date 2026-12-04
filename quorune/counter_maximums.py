@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 from .counter_names import CounterStateError, normalized_counter_name
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 class CounterMaximumError(ValueError):
@@ -48,6 +50,10 @@ class CounterMaximumSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "CounterMaximumSpec":
+        if cls is CounterMaximumSpec:
+            native = _generated_decode("decode_counter_maximum_spec", value)
+            if native is not None:
+                return cls(**native)
         expected = {"schema_version", "counter_name", "maximum"}
         if not isinstance(value, Mapping) or set(value) != expected:
             raise CounterMaximumError(

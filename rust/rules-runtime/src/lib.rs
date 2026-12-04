@@ -1,0 +1,536 @@
+pub mod battlefield;
+pub mod canonical_wire;
+pub mod capability_closure;
+pub mod command;
+pub mod continuous_layers;
+pub mod convoke;
+pub mod generated_decoders;
+#[allow(unused_parens)]
+pub mod generated_rules;
+#[allow(unused_imports, dead_code)]
+pub mod generated_wire;
+pub mod layer_order;
+pub mod locked_effects;
+pub mod mana_search;
+pub mod object_query;
+pub mod observer_interest;
+pub mod ordered_mana;
+pub mod priority;
+pub mod projection_delta;
+pub mod stat_operations;
+pub mod state_based;
+pub mod target_matching;
+pub mod triggered_mana_variants;
+
+#[cfg(feature = "python")]
+mod python_oracle_selection;
+#[cfg(feature = "python")]
+mod python_read_copy;
+#[cfg(feature = "python")]
+mod python_recursion;
+
+#[cfg(feature = "python")]
+mod python_ability_fragments;
+#[cfg(feature = "python")]
+mod python_frozen_value;
+#[cfg(feature = "python")]
+mod python_static_presence;
+
+#[cfg(feature = "python")]
+mod python_canonical_wire;
+
+#[cfg(feature = "python")]
+mod python_projection_delta;
+
+#[cfg(feature = "python")]
+mod python_power_aggregate;
+
+#[cfg(feature = "python")]
+mod python_unit_mana;
+
+#[cfg(feature = "python")]
+mod generated_intent_dispatch;
+
+#[cfg(feature = "python")]
+use pyo3::prelude::*;
+#[cfg(feature = "python")]
+use pyo3::types::PyTuple;
+
+#[cfg(feature = "python")]
+#[pymodule]
+fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add("STATE_BASED_ABI", 1)?;
+    module.add("LOCKED_EFFECTS_ABI", 1)?;
+    module.add("SCOPED_LAYER_CACHE_ABI", 3)?;
+    module.add("CONVOKE_SEARCH_ABI", 3)?;
+    module.add(
+        "CONVOKE_MANA_KEYS",
+        PyTuple::new(module.py(), convoke::MANA_KEYS)?,
+    )?;
+    module.add(
+        "CONVOKE_PAYMENT_SYMBOLS",
+        PyTuple::new(module.py(), convoke::PAYMENT_SYMBOLS)?,
+    )?;
+    module.add_function(wrap_pyfunction!(python::convoke_remainders, module)?)?;
+    module.add_class::<convoke::ConvokeSearch>()?;
+    module.add_function(wrap_pyfunction!(python::convoke_search, module)?)?;
+    module.add("MANA_SEARCH_ABI", 3)?;
+    module.add(
+        "MANA_SEARCH_COLORS",
+        PyTuple::new(module.py(), mana_search::COLORS)?,
+    )?;
+    module.add_function(wrap_pyfunction!(
+        python_unit_mana::select_unit_mana_sources,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_unit_mana::unrestricted_snow_payment,
+        module
+    )?)?;
+    module.add("MANA_FUNDING_BUNDLES_ABI", 1)?;
+    module.add_class::<python_unit_mana::ExactManaPayments>()?;
+    module.add_function(wrap_pyfunction!(
+        python_unit_mana::exact_mana_payments,
+        module
+    )?)?;
+    module.add("ORDINARY_MANA_PAYMENT_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        python_unit_mana::pay_ordinary_mana,
+        module
+    )?)?;
+    module.add("UNIT_MANA_QUOTE_ABI", 1)?;
+    module.add_class::<python_unit_mana::PreparedUnitManaQuote>()?;
+    module.add_function(wrap_pyfunction!(
+        python_unit_mana::prepare_unit_mana_quote,
+        module
+    )?)?;
+    module.add("TRIGGERED_MANA_CHOICE_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        triggered_mana_variants::triggered_mana_choices,
+        module
+    )?)?;
+    module.add("TARGET_ASSIGNMENT_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        target_matching::python::target_assignment_feasible,
+        module
+    )?)?;
+    module.add("LINKED_TARGET_PAIR_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        target_matching::python::same_controller_target_pair,
+        module
+    )?)?;
+    module.add("COMMAND_WIRE_ABI", 1)?;
+    module.add("GENERATED_RULES_ABI", 2)?;
+    module.add("GENERATED_WIRE_ABI", 1)?;
+    module.add("GENERATED_DECODERS_ABI", 1)?;
+    module.add("CHARACTERISTIC_READ_COPY_ABI", 2)?;
+    module.add("SELECTIVE_CHARACTERISTIC_ABI", 2)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::lookup_cached_characteristic_scalar,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::project_cached_characteristic_fields,
+        module
+    )?)?;
+    module.add("ORACLE_PROGRAM_SELECTION_ABI", 2)?;
+    module.add_function(wrap_pyfunction!(
+        python_oracle_selection::select_applicable_static_programs,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_oracle_selection::prepare_oracle_program_groups,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_oracle_selection::select_oracle_programs,
+        module
+    )?)?;
+    module.add("TRANSACTION_SNAPSHOT_ABI", 1)?;
+    module.add("EMPTY_TRANSACTION_CARD_FIELDS_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::transaction::borrow_checkpoint_card_fields,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::transaction::copy_transaction_snapshot,
+        module
+    )?)?;
+    module.add("CATALOG_READ_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::materialize_catalog_record,
+        module
+    )?)?;
+    module.add("THAW_FROZEN_VALUE_ABI", 2)?;
+    module.add("FREEZE_RULES_VALUE_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        python_frozen_value::is_exact_rules_json,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_frozen_value::freeze_rules_value,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_frozen_value::initialize_frozen_map,
+        module
+    )?)?;
+    module.add("ABILITY_FRAGMENT_ORDER_ABI", 3)?;
+    module.add_function(wrap_pyfunction!(
+        python_ability_fragments::canonical_ability_fragment_dicts,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_ability_fragments::encode_ability_fragment,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_ability_fragments::decode_ability_fragment,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_ability_fragments::canonical_ability_fragments,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_frozen_value::thaw_frozen_value,
+        module
+    )?)?;
+    module.add("CANONICAL_WIRE_ABI", 1)?;
+    module.add("CANONICAL_BYTES_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::canonical_json_bytes,
+        module
+    )?)?;
+    module.add("CANONICAL_SEALED_ABI", 1)?;
+    module.add("ACTIVATION_DESCRIPTOR_ABI", 1)?;
+    module.add("RULES_DESCRIPTOR_CACHE_ABI", 1)?;
+    module.add("STATIC_COMPONENT_PRESENCE_ABI", 2)?;
+    module.add_function(wrap_pyfunction!(
+        python_static_presence::split_static_component_fragments,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_static_presence::static_component_program_present,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::rules_descriptor_cache_key,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::activation_descriptor_key,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::canonical_sealed_bytes,
+        module
+    )?)?;
+    module.add("OBJECT_QUERY_ABI", 7)?;
+    module.add("OBSERVER_INTEREST_ABI", 1)?;
+    module.add("PROJECTION_DELTA_ABI", 1)?;
+    module.add("CAPABILITY_CLOSURE_ABI", 1)?;
+    module.add_class::<capability_closure::CapabilityGraph>()?;
+    generated_intent_dispatch::install(module)?;
+    module.add("PUBLIC_POWER_TOTALS_ABI", 2)?;
+    module.add_function(wrap_pyfunction!(
+        python_power_aggregate::public_power_totals,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_power_aggregate::greatest_power_positions,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_power_aggregate::numeric_creature_positions,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python::count_characteristic_matches,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_projection_delta::diff_projection,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_projection_delta::patch_projection,
+        module
+    )?)?;
+    module.add_class::<python::ObjectTable>()?;
+    module.add_class::<python::ObjectQueryPlan>()?;
+    module.add_class::<python::ProgramInterest>()?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::canonical_json,
+        module
+    )?)?;
+    module.add("CONTINUOUS_LAYERS_SCHEMA", continuous_layers::LAYER_SCHEMA)?;
+    module.add(
+        "CONTINUOUS_LAYER_OPERATIONS",
+        continuous_layers::LAYER_OPERATIONS.to_vec(),
+    )?;
+    module.add_class::<python::LockedEffects>()?;
+    module.add_class::<continuous_layers::Vocabulary>()?;
+    module.add_class::<continuous_layers::LayerProgram>()?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::copy_characteristic_read,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::copy_characteristic_snapshot,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(python::evaluate_state_based, module)?)?;
+    module.add_function(wrap_pyfunction!(python::select_mana_sources, module)?)?;
+    module.add("ORDERED_FIXED_MANA_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(python::ordered_fixed_mana, module)?)?;
+    module.add_function(wrap_pyfunction!(python::validated_command_fields, module)?)?;
+    generated_rules::python::install(module)?;
+    generated_wire::python::install(module)?;
+    generated_decoders::python::install(module)?;
+    module.add_function(wrap_pyfunction!(
+        continuous_layers::evaluate_layers,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        continuous_layers::evaluate_cached_layers,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        continuous_layers::evaluate_scoped_layers,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        continuous_layers::evaluate_layer_fragments,
+        module
+    )?)?;
+    Ok(())
+}
+
+#[cfg(feature = "python")]
+mod python {
+    use crate::battlefield::{self, Plan, Row};
+    use crate::command;
+    use crate::convoke;
+    use crate::locked_effects::LockedEffectIndex;
+    use crate::mana_search::{self, Choice, Demand, Pool, Source};
+    use crate::object_query::{self, ObjectFacts, StaticQuery};
+    use crate::observer_interest::ObserverInterest;
+    use crate::ordered_mana::{self, FundingMode, OrderedStep};
+    use crate::state_based::{ObjectSnapshot, PermanentSnapshot, evaluate};
+    use pyo3::prelude::*;
+    use pyo3::types::{PyDict, PyInt, PyString};
+
+    #[pyclass(frozen)]
+    pub struct ProgramInterest(ObserverInterest);
+
+    #[pymethods]
+    impl ProgramInterest {
+        #[new]
+        fn new(oracles: Vec<String>) -> Self {
+            Self(ObserverInterest::prepare(oracles))
+        }
+
+        fn contains(&self, oracle: &str) -> bool {
+            self.0.contains(oracle)
+        }
+    }
+
+    #[pyclass(frozen)]
+    pub struct ObjectTable(Vec<ObjectFacts>);
+
+    #[pyclass(frozen)]
+    pub struct ObjectQueryPlan(StaticQuery);
+
+    #[pymethods]
+    impl ObjectQueryPlan {
+        #[new]
+        fn new(query: StaticQuery) -> Self {
+            Self(query)
+        }
+    }
+
+    #[pymethods]
+    impl ObjectTable {
+        #[new]
+        fn new(rows: Vec<ObjectFacts>) -> Self {
+            Self(rows)
+        }
+
+        fn select(&self, query: PyRef<'_, ObjectQueryPlan>) -> Vec<usize> {
+            object_query::select(&self.0, &query.0)
+        }
+    }
+
+    #[pyfunction]
+    pub fn count_characteristic_matches(
+        rows: Vec<(Row, bool)>,
+        plans: Vec<(Plan, Option<bool>)>,
+    ) -> usize {
+        rows.iter()
+            .filter(|(row, token)| {
+                plans.iter().any(|(plan, required_token)| {
+                    required_token.is_none_or(|expected| expected == *token)
+                        && battlefield::matches(row, plan)
+                })
+            })
+            .count()
+    }
+
+    #[pyfunction]
+    pub fn convoke_remainders(
+        base: convoke::Mana,
+        colors: Vec<u8>,
+    ) -> Option<convoke::Assignments> {
+        convoke::remainders(base, &colors)
+    }
+
+    #[pyfunction]
+    pub fn convoke_search(base: convoke::Mana, colors: Vec<u8>) -> Option<convoke::ConvokeSearch> {
+        convoke::ConvokeSearch::prepare(base, colors)
+    }
+
+    #[pyfunction]
+    pub fn validated_command_fields<'py>(
+        value: &Bound<'py, PyDict>,
+    ) -> Option<(
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        i64,
+        Bound<'py, PyDict>,
+    )> {
+        if value.len() != command::FIELD_COUNT {
+            return None;
+        }
+        let field = |name: &str| -> Option<String> {
+            let field = value.get_item(name).ok()??;
+            field
+                .cast_exact::<PyString>()
+                .ok()?
+                .to_str()
+                .ok()
+                .map(str::to_owned)
+        };
+        let version = field("protocol_version")?;
+        let id = field("command_id")?;
+        let game = field("game_id")?;
+        let decision = field("decision_id")?;
+        let action = field("action_id")?;
+        let capability = field("capability")?;
+        let revision = value.get_item("expected_view_revision").ok()??;
+        let revision = revision.cast_exact::<PyInt>().ok()?.extract::<i64>().ok()?;
+        let choices = value
+            .get_item("choices")
+            .ok()??
+            .cast_into_exact::<PyDict>()
+            .ok()?;
+        if version != command::VERSION
+            || revision < 0
+            || !command::command_id_is_valid(&id)
+            || !command::wire_string_is_valid(&game, command::GAME_ID)
+            || !command::wire_string_is_valid(&decision, command::DECISION_ID)
+            || !command::wire_string_is_valid(&action, command::ACTION_ID)
+            || !command::wire_string_is_valid(&capability, command::CAPABILITY)
+        {
+            return None;
+        }
+        Some((
+            version, game, id, decision, action, capability, revision, choices,
+        ))
+    }
+
+    #[pyclass(frozen)]
+    pub struct LockedEffects(LockedEffectIndex);
+
+    #[pymethods]
+    impl LockedEffects {
+        #[new]
+        fn new(effects: Vec<Vec<(String, String)>>) -> Self {
+            Self(LockedEffectIndex::prepare(effects))
+        }
+
+        fn lookup(&self, object_id: &str, incarnation: &str) -> Vec<usize> {
+            self.0.lookup(object_id, incarnation).to_vec()
+        }
+    }
+
+    type ObjectRow = (String, String, bool, bool, bool, bool);
+    type Batch = (
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+        Vec<(String, i64)>,
+        Vec<(String, String, i64)>,
+        Vec<String>,
+        Vec<String>,
+        Vec<usize>,
+        Vec<String>,
+    );
+
+    #[pyfunction]
+    pub fn select_mana_sources(
+        py: Python<'_>,
+        groups: Vec<Source>,
+        initial: Pool,
+        snow: Pool,
+        demand: Demand,
+        prefer_lower_life: bool,
+    ) -> Option<(bool, Vec<Choice>, usize)> {
+        let search =
+            || mana_search::select_mana_sources(&groups, initial, snow, &demand, prefer_lower_life);
+        // Large searches use only owned native facts. Other games can make
+        // progress while this actor waits for its ordered plan.
+        if groups.len() >= 12 {
+            py.detach(search)
+        } else {
+            search()
+        }
+    }
+
+    #[pyfunction]
+    pub fn ordered_fixed_mana(
+        py: Python<'_>,
+        groups: Vec<Vec<FundingMode>>,
+        initial: Pool,
+        fixed: Pool,
+        generic: i64,
+        reserve: Pool,
+    ) -> Option<(bool, Vec<OrderedStep>, Pool)> {
+        py.detach(|| ordered_mana::ordered_unrestricted(&groups, initial, fixed, generic, reserve))
+    }
+
+    #[pyfunction]
+    pub fn evaluate_state_based(
+        permanents: Vec<PermanentSnapshot>,
+        objects: Vec<ObjectRow>,
+    ) -> Option<Batch> {
+        let objects = objects.into_iter().map(
+            |(id, zone, is_token, is_spell_copy, is_card_copy, retained_prepare_spell)| {
+                ObjectSnapshot {
+                    id,
+                    zone,
+                    is_token,
+                    is_spell_copy,
+                    is_card_copy,
+                    retained_prepare_spell,
+                }
+            },
+        );
+        let batch = evaluate(&permanents, objects)?;
+        Some((
+            batch.put_in_graveyard,
+            batch.destroy,
+            batch.detach,
+            batch.counter_pairs,
+            batch.counter_maximums,
+            batch.cease,
+            batch.world_rule,
+            batch.saga_indexes,
+            batch.deathtouch_checks,
+        ))
+    }
+}

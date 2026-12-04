@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from operator import attrgetter
 import json
 import hashlib
 import marshal
@@ -8,7 +9,8 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Iterable, Mapping, TYPE_CHECKING
 
-from .characteristic_read_frames import characteristic_oracle_program_cache
+from .characteristic_read_frames import characteristic_oracle_program_cache, read_pinned_oracle_candidates
+from .native_rules import native as _native
 from .creature_power_damage_model import CREATURE_POWER_DAMAGE_OPERATION
 from .rules.event_subscriptions import FixedEventSubscriptionSet
 from .semantic_runtime import (
@@ -808,27 +810,28 @@ class SemanticRegistry:
         active_zone: str | None = None,
         event: str | None = None,
     ) -> list[SemanticProgram]:
+        if _native is None:
+            raise RuntimeError("Build the native rules extension to read Oracle programs")
+        return _native.select_oracle_programs(self._oracle_candidates(oracle_id), oracle_id, active_zone, event)
+
+    def _oracle_candidates(self, oracle_id: str):
         candidates = None
         if type(oracle_id) is str:
-            cache = characteristic_oracle_program_cache(self)
-            if cache is not None:
-                key = (self._oracle_lookup_identity, oracle_id)
-                candidates = cache.get(key)
-                if candidates is None:
-                    candidates = tuple(
-                        program for program in self._programs.values()
-                        if program.oracle_id == oracle_id
-                    )
-                    cache[key] = candidates
+            candidates = read_pinned_oracle_candidates(self, oracle_id)
+            if candidates is None:
+                cache = characteristic_oracle_program_cache(self)
+                if cache is not None:
+                    key = (self._oracle_lookup_identity, oracle_id)
+                    candidates = cache.get(key)
+                    if candidates is None:
+                        candidates = tuple(
+                            program for program in self._programs.values()
+                            if program.oracle_id == oracle_id
+                        )
+                        cache[key] = candidates
         if candidates is None:
             candidates = self._programs.values()
-        return [
-            program
-            for program in candidates
-            if program.oracle_id == oracle_id
-            and (active_zone is None or program.active_zone == active_zone)
-            and (event is None or program.event == event)
-        ]
+        return candidates
 
     def runtime_handler_programs_for_oracle(
         self,
@@ -837,25 +840,24 @@ class SemanticRegistry:
         active_zone: str,
         event: str,
     ) -> list[SemanticProgram]:
-        current = sorted(
-            (
-                program
-                for program in self.programs_for_oracle(
-                    oracle_id,
-                    active_zone=active_zone,
-                    event=event,
-                )
-                if program.handlers
-            ),
-            key=lambda value: value.key,
-        )
+        program_read = self.programs_for_oracle
+        if getattr(program_read, "__func__", None) is _STANDARD_ORACLE_READ:
+            if _native is None:
+                raise RuntimeError("Build the native rules extension to read runtime handlers")
+            candidates = self._oracle_candidates(oracle_id)
+            if type(candidates) is tuple and not candidates:
+                current = []
+            else:
+                current = _native.select_oracle_programs(candidates, oracle_id, active_zone, event, _PROGRAM_KEY)
+        else:
+            current = sorted(
+                (program for program in program_read(oracle_id, active_zone=active_zone, event=event)
+                 if program.handlers),
+                key=_PROGRAM_KEY,
+            )
         if current or not self._runtime_handler_compatibility_enabled:
             return current
-        return list(
-            self._runtime_handler_compatibility.get(
-                (oracle_id, active_zone, event), ()
-            )
-        )
+        return list(self._runtime_handler_compatibility.get((oracle_id, active_zone, event), ()))
 
     def is_runtime_handler_compatibility_program(
         self,
@@ -1012,3 +1014,7 @@ class SemanticRegistry:
                 ability.key in requested for ability in program.abilities
             )
         }
+
+
+_STANDARD_ORACLE_READ = SemanticRegistry.programs_for_oracle
+_PROGRAM_KEY = attrgetter("key")

@@ -133,8 +133,13 @@ PUBLIC_MOVEMENT_HISTORY_KINDS = frozenset({
 })
 
 
+class _TurnHistoryCopyState:
+    # An inherited slot stays outside the dataclass and the recorded facts.
+    __slots__ = ("_snapshot_shareable",)
+
+
 @dataclass(frozen=True, slots=True)
-class TurnHistoryEvent:
+class TurnHistoryEvent(_TurnHistoryCopyState):
     """One rules-relevant fact recorded during the current turn.
 
     This compact journal is authoritative game state, unlike the presentation
@@ -159,6 +164,7 @@ class TurnHistoryEvent:
     treasure_mana_spent: int | None = None
 
     def __post_init__(self):
+        object.__setattr__(self, "_snapshot_shareable", None)
         validate_event_rules_names(self.kind, self.rules_names)
         _validate_counter_placement_fact(self)
         _validate_crew_fact(self)

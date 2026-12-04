@@ -13,6 +13,7 @@ from typing import Any
 
 from .ability_fragments import canonical_ability_fragments, granted_triggered_specs
 from .discard_effect_origin import event_source_zone
+from .rules.event_subscriptions import FixedEventSubscriptionSet
 from .trigger_discovery import _event_programs_for_source, _selected_event_subscription
 
 
@@ -183,7 +184,15 @@ def observer_may_run(
 ) -> bool:
     """Prove an observer cannot match. Never skip an unknown observer shape."""
     try:
-        matches, self_event, condition = _selected_event_subscription(program, occurrence.event)
+        selected = _selected_event_subscription(program, occurrence.event)
+    except (AttributeError, TypeError, ValueError):
+        return True
+    return _observer_may_run_selected(program, source, source_zone, occurrence, selected)
+
+
+def _observer_may_run_selected(program, source, source_zone, occurrence, selected):
+    matches, self_event, condition = selected
+    try:
         if not matches or program.active_zone != event_source_zone(occurrence.event, source_zone):
             return False
     except (AttributeError, TypeError, ValueError):
@@ -199,8 +208,35 @@ def observer_may_run(
     return evaluate_condition(condition, occurrence, source) is not Certainty.NO
 
 
+def possible_observer_events(
+    program: Any, source: ImmutableSourceFacts, source_zone: str,
+    domains: tuple[LoopOccurrenceDomain, ...],
+) -> tuple[str, ...]:
+    """Decode one candidate's subscriptions once for a proposed loop segment."""
+    try:
+        decoded = FixedEventSubscriptionSet.from_condition(program.event_condition)
+        if decoded is None and type(program.event) is not str:
+            raise TypeError("Unrepresented observer event")
+        declared = ({program.event.removesuffix(".self")} if decoded is None else
+                    {entry.event.removesuffix(".self") for entry in decoded.subscriptions})
+    except (AttributeError, TypeError, ValueError):
+        return tuple(domain.event for domain in domains if observer_may_run(program, source, source_zone, domain))
+    conditions = {}
+    events = []
+    for domain in domains:
+        if domain.event not in declared:
+            continue
+        if domain.event not in conditions:
+            conditions[domain.event] = _selected_event_subscription(program, domain.event, decoded=decoded)
+        if _observer_may_run_selected(program, source, source_zone, domain, conditions[domain.event]):
+            events.append(domain.event)
+    return tuple(events)
+
+
 def compile_snapshot_observers(
-    host: Any, source: Any, events: tuple[str, ...],
+    host: Any, source: Any, events: tuple[str, ...], *,
+    characteristics: Mapping[str, Any] | None = None,
+    fragments: tuple[Any, ...] | None = None,
 ) -> tuple[tuple[str, Any], ...]:
     """Prepare only distinct printed/copied zone lookups and actual grant events.
 
@@ -209,21 +245,26 @@ def compile_snapshot_observers(
     """
     if not events:
         return ()
-    characteristics = host._effective_card_data(source)
+    if characteristics is None:
+        characteristics = host._effective_card_data(source)
+    if fragments is None:
+        fragments = canonical_ability_fragments(characteristics.get("ability_fragments", ()))
     zones: dict[str, str] = {}
     for event in events:
         zones.setdefault(event_source_zone(event, source.zone), event)
     needed = dict.fromkeys(zones.values())
-    for descriptor in granted_triggered_specs(canonical_ability_fragments(characteristics.get("ability_fragments", ()))):
+    for descriptor in granted_triggered_specs(fragments):
         event = descriptor.event.removesuffix(".self")
         if event in events:
             needed[event] = None
 
-    compiled = []
+    compiled = {}
+    source_views = {source.object_id: characteristics}
     for event in needed:
         zone, _, programs = _event_programs_for_source(
             host, source, event, source_zones=None,
-            source_characteristics={source.object_id: characteristics},
+            source_characteristics=source_views,
         )
-        compiled.extend((zone, program) for program, _ in programs)
-    return tuple(compiled)
+        for program, _ in programs:
+            compiled.setdefault((zone, id(program)), (zone, program))
+    return tuple(compiled.values())

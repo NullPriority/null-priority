@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from typing import Any, Literal, Mapping
 
 from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 def bound_block_requirement_condition_is_closed(condition: FixedPublicStateConditionSpec) -> bool:
@@ -117,6 +119,10 @@ class AttachedGoadSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AttachedGoadSpec":
+        if cls is AttachedGoadSpec:
+            native = _generated_decode("decode_attached_goad_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"source_subtype", "schema_version"}:
             raise ValueError("Attached goad has a closed schema")
         return cls(source_subtype=value["source_subtype"], schema_version=value["schema_version"])

@@ -5,15 +5,19 @@ import hashlib
 import json
 import re
 import threading
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any, Iterator, Mapping, Protocol
 
 from .choice_forms import delegated_choice_fields
+from .characteristic_read_frames import pinned_engine_program_reads
 from .fixed_top_exile import FIXED_TOP_EXILE_OFFER_OPERATION
 from .protocol import PROTOCOL_VERSION
 from .rules.mana_pool_payment import mana_pool_choice_context
 from .session import CommanderSession
 from .turn_priority_model import PriorityWindowHolds
+
+from .native_rules import native as _quorune_rules_native
 
 
 COMMAND_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -39,6 +43,10 @@ class CommandEnvelope:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "CommandEnvelope":
+        if _quorune_rules_native is not None and type(value) is dict:
+            fields = _quorune_rules_native.validated_command_fields(value)
+            if fields is not None:
+                return cls(*fields[:-1], choices=copy.deepcopy(fields[-1]))
         if not isinstance(value, Mapping):
             raise ValueError("Command envelope must be a JSON object")
         allowed = {
@@ -136,6 +144,10 @@ class CommandReceipt:
     replayed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
+        if _quorune_rules_native is not None and type(self) is CommandReceipt:
+            wire = _quorune_rules_native.wire_command_receipt(self)
+            if wire is not None:
+                return wire
         return {
             "ok": self.ok,
             "code": self.code,
@@ -557,15 +569,20 @@ class GameService:
             # The projected form delegates flat payment and target fields. The
             # fixed-top spell continuation takes those fields in a cast object.
             choices = {"choice": choices.pop("choice"), "cast": choices}
-        result = self.session.act(
-            principal,
-            {
-                "action_id": envelope.action_id,
-                "choices": choices,
-            },
-            client_command_id=envelope.command_id,
-            priority_window_holds=priority_window_holds,
+        program_reads = (
+            pinned_engine_program_reads(self.session.engine)
+            if _quorune_rules_native is not None else nullcontext()
         )
+        with program_reads:
+            result = self.session.act(
+                principal,
+                {
+                    "action_id": envelope.action_id,
+                    "choices": choices,
+                },
+                client_command_id=envelope.command_id,
+                priority_window_holds=priority_window_holds,
+            )
         receipt = self._receipt(
             envelope,
             ok=result.ok,

@@ -5,7 +5,7 @@ from hashlib import sha256
 from typing import Any, Protocol
 
 from ..activation_counter_cost import SourceCounterRemovalCost
-from ...abilities import ActivatedAbility, CostChoice
+from ...abilities import ActivatedAbility, CostChoice, read_compiled_activated_ability
 from ...activation_condition_model import (
     PUBLIC_ACTIVATION_CAPABILITY, PublicActivationTiming, public_activation_program_timing,
 )
@@ -18,6 +18,7 @@ from ...card_overrides.game_record_v3 import (
 )
 from ...fixed_mana_abilities import FixedManaMode
 from ...card_programs.admission import program_has_complete_card_program_admission
+from ...characteristic_read_frames import read_characteristic_fields
 from ...continuous_effect_model import Layer
 from ...granted_activation_model import (
     GRANTED_NINJUTSU_VERSION, GRANTED_UNEARTH_VERSION, GRANTOR_REDIRECTION_CAPABILITY, GRANTOR_REDIRECTION_VERSION,
@@ -40,7 +41,10 @@ def activated_abilities(
 
     from .battlefield_grants import battlefield_creature_activated_abilities
 
-    data = host._effective_card_data(card)
+    data = read_characteristic_fields(
+        host, card,
+        ("activated_abilities", "ability_fragments", "keywords", "name", "executable_oracle_text", "oracle_text"),
+    )
     base = current_activation_catalog(host, card, data, allow_historical=True)
     return (*base, *battlefield_creature_activated_abilities(host, card, data))
 
@@ -53,7 +57,7 @@ def current_activation_catalog(host, card, data, *, allow_historical=False):
     abilities = [
         value
         if isinstance(value, ActivatedAbility)
-        else ActivatedAbility.from_dict(value)
+        else read_compiled_activated_ability(value)
         for value in raw_abilities
     ]
     if (
@@ -95,7 +99,9 @@ def bind_creature_donor_activations(
     host, donor, *, binding_identity: str, ability_prefix: str, first_line_index: int,
 ) -> tuple[ActivatedAbility, ...]:
     """Rebind represented donor abilities without recursively asking for activation offers."""
-    values = host._effective_card_data(donor, maximum_layer=Layer.ABILITY)
+    values = read_characteristic_fields(
+        host, donor, ("type_line", "activated_abilities"), maximum_layer=Layer.ABILITY,
+    )
     types, subtypes, _supertypes = host._type_parts(str(values.get('type_line') or ''))
     if 'creature' not in types:
         return ()

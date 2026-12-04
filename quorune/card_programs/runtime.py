@@ -1,4 +1,6 @@
 from __future__ import annotations
+from quorune.native_rules import native as _native, translated_wire as _generated_wire
+
 from ..entry_copy import copiable_oracle_id
 
 from dataclasses import dataclass, field, replace
@@ -26,7 +28,7 @@ from ..as_unblocked import CONDITIONAL_AS_UNBLOCKED_HANDLER
 from ..continuous_effects import Layer
 from ..characteristic_fragments import CharacteristicQuantitySpec
 from ..drawing.restrictions import drawn_this_turn
-from ..object_query import ObjectQueryResult, object_matches_query
+from ..object_query import ObjectQueryResult, ObjectQuerySpec, object_matches_query
 from ..permanent_designations import permanent_numeric_designations
 from ..rules.player_speed_model import player_speed
 from ..replacement.immutable import FrozenMap
@@ -63,6 +65,10 @@ class ContinuousEffectCollectionMetrics:
     effects_produced: int = 0
 
     def to_dict(self) -> dict[str, int]:
+        if type(self) is ContinuousEffectCollectionMetrics:
+            native = _generated_wire("wire_continuous_effect_collection_metrics", self)
+            if native is not None:
+                return native
         return {
             "collection_calls": self.collection_calls,
             "battlefield_objects_inspected": self.battlefield_objects_inspected,
@@ -80,6 +86,7 @@ class _FixedPublicStateSnapshotResolver:
     public_object_cache: dict[str, ObjectQueryResult] = field(
         default_factory=dict
     )
+    controlled_power_cache: dict[tuple[str, ObjectQuerySpec], tuple[int, int] | None] = field(default_factory=dict)
     quantity_cache: dict[tuple[str, CharacteristicQuantitySpec], int] = field(
         default_factory=dict
     )
@@ -116,28 +123,37 @@ class _FixedPublicStateSnapshotResolver:
         return object_matches_query(row, condition.predicate)
 
     def _power_aggregate_result(self, source: Any, condition: FixedPublicStateConditionSpec) -> int | None:
-        from ..public_characteristic_aggregates import reduce_public_characteristic_values
+        from ..public_characteristic_aggregates import controlled_creature_power_totals
 
         if self.public_object_resolver is None:
             return None
         aggregate = condition.aggregate
-        values = []
-        for object_id in self.state.players[source.controller].zones["battlefield"]:
+        key = (source.controller, aggregate.query)
+        if key not in self.controlled_power_cache:
+            rows = self._controlled_battlefield(source.controller)
+            self.controlled_power_cache[key] = (
+                controlled_creature_power_totals(rows, aggregate.query) if rows is not None else None
+            )
+        totals = self.controlled_power_cache[key]
+        if totals is None:
+            return None
+        total, distinct = totals
+        value = total if aggregate.reduction == "sum" else distinct
+        return int(value >= condition.amount)
+
+    def _controlled_battlefield(self, controller: str) -> tuple[ObjectQueryResult, ...] | None:
+        rows = []
+        for object_id in self.state.players[controller].zones["battlefield"]:
             card = self.state.cards.get(object_id)
             if card is None:
                 return None
-            if card.zone != "battlefield" or card.phased_out or card.controller != source.controller:
+            if card.zone != "battlefield" or card.phased_out or card.controller != controller:
                 continue
             row = self._public_object(card)
             if row is None:
                 return None
-            if object_matches_query(row, aggregate.query):
-                values.append(row.effective_power)
-        try:
-            value = reduce_public_characteristic_values(values, aggregate.reduction)
-        except ValueError:
-            return None
-        return int(value >= condition.amount)
+            rows.append(row)
+        return tuple(rows)
 
     def _greatest_creature_power_result(
         self, source: Any, condition: FixedPublicStateConditionSpec,
@@ -155,7 +171,7 @@ class _FixedPublicStateSnapshotResolver:
                 return None
             rows.append(row)
         result = current_creature_power_control(
-            rows, source.controller,
+            tuple(rows), source.controller,
             require_all=condition.fact is FixedPublicStateFact.CONTROLS_EACH_GREATEST_POWER_CREATURE,
         )
         return int(result) if result is not None else None
@@ -676,30 +692,14 @@ def _applicable_static_programs(
     source: Any,
     semantic_keys: Sequence[str],
 ) -> tuple["SemanticProgram", ...]:
-    compatibility_programs = {
-        program.key: program
-        for program in semantics.runtime_handler_programs_for_oracle(
-            copiable_oracle_id(source),
-            active_zone="battlefield",
-            event="characteristics.evaluate",
-        )
-    }
-    programs = []
-    for semantic_key in sorted(
-        {value for value in semantic_keys if type(value) is str and value}
-    ):
-        candidate = semantics.get(semantic_key) or compatibility_programs.get(
-            semantic_key
-        )
-        if (
-            candidate is not None
-            and candidate.handlers
-            and candidate.active_zone == "battlefield"
-            and candidate.event == "characteristics.evaluate"
-            and candidate.ability_id.startswith("static:")
-        ):
-            programs.append(candidate)
-    return tuple(programs)
+    if type(semantic_keys) in (tuple, list) and not semantic_keys:
+        return ()
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to select static programs")
+    return _native.select_applicable_static_programs(
+        semantics, source, semantic_keys, copiable_oracle_id,
+        bool(getattr(semantics, "runtime_handler_compatibility_enabled", True)),
+    )
 
 
 def _annotated_static_component_keys(source: Any) -> tuple[str, ...]:
@@ -1167,11 +1167,9 @@ def collect_card_program_continuous_effects(
     from ..semantic_runtime.attached_commander_protection import COMMANDER_COMPLEMENT_PROTECTION_HANDLER
 
     registry = default_continuous_effect_component_registry()
-    registered_handler_ids = frozenset(
-        str(row["handler_id"]) for row in registry.inventory()
-    )
+    registered_handler_ids = registry.handler_ids
     if handler_ids is not None:
-        registered_handler_ids &= handler_ids
+        registered_handler_ids = registered_handler_ids & handler_ids
     if metrics is not None:
         metrics.collection_calls += 1
     effects: list[ContinuousEffect] = []

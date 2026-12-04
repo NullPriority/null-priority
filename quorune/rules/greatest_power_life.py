@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from ..object_predicate import ObjectQuerySpec, object_query_capabilities
-from ..object_query import exact_numeric_characteristic, query_objects
+from ..object_query import ObjectQueryResult, exact_numeric_characteristic, query_objects
 from ..replacement.immutable import FrozenMap
 
 
@@ -52,8 +52,10 @@ def resolve_greatest_power_life_value(host, value, *, resolve):
     )
     highest = 0
     for row in rows:
-        card = host.state.cards[row.object_id]
-        power = exact_numeric_characteristic(card, host._effective_card_data(card), "power")
+        power = row.effective_power if type(row) is ObjectQueryResult else None
+        if type(power) is not int:
+            card = host.state.cards[row.object_id]
+            power = exact_numeric_characteristic(card, host._effective_card_data(card), "power")
         if type(power) is not int:
             raise ValueError("Greatest power life gain requires a represented creature power")
         highest = max(highest, power)

@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from enum import Enum, IntEnum
 from typing import Any, Mapping
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .activated_ability_descriptor import validate_activated_ability_descriptor
 from .attachment_duration import AttachmentDuration
 from .object_predicate import ObjectQuerySpec
@@ -530,6 +532,10 @@ class ContinuousObjectIdentity:
             )
 
     def to_dict(self) -> dict[str, str]:
+        if type(self) is ContinuousObjectIdentity:
+            native = _generated_wire("wire_continuous_object_identity", self)
+            if native is not None:
+                return native
         return {
             "object_id": self.object_id,
             "logical_object_id": self.logical_object_id,

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from copy import copy
 from typing import Any, TYPE_CHECKING
 
-from .characteristic_read_frames import pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads
 
 from .loop_shortcut import (
     LoopShortcut, _MAX_PLAN_REPEATS, _Pattern, _Proposal, _RollbackBoundary, _Segment,
@@ -496,7 +496,7 @@ def execute_with_compiled_loop_record(
         return False
     start = len(session.commands)
     native_lethal_result = schedule.agreed_repeats >= session.state.players[schedule.segments[0].target].life
-    with pinned_oracle_program_reads(session.engine.semantics):
+    with pinned_engine_program_reads(session.engine):
         if native_lethal_result:
             witness = checked_prior_witness(session, replace(schedule.pattern, target=schedule.segments[0].target))
             template = _historical_command_template(session, schedule.pattern.proposer, holds) if witness else None
@@ -639,7 +639,7 @@ def submit_recorded_loop(engine: Any, command: Mapping[str, Any], principal: str
     owner = LoopShortcut()
     version = command["payload"]["version"]
     if version in {2, 3, 5, 6, 7}:
-        with pinned_oracle_program_reads(engine.semantics):
+        with pinned_engine_program_reads(engine):
             witness = None
             if version in {6, 7}:
                 from .loop_prior_witness import checked_prior_witness

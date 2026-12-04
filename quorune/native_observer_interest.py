@@ -1,0 +1,105 @@
+"""Prepared observer interest for the ordinary public state-trigger event."""
+from dataclasses import dataclass
+from functools import lru_cache
+
+from .ability_fragments import (
+    CopiableProgramSourceSpec, CopiableStaticInstanceSpec, GrantedTriggeredAbilitySpec,
+    ability_fragment_from_dict, canonical_ability_fragments,
+)
+from .characteristic_fragments import (
+    DynamicPowerToughnessSpec, QueryCharacteristicModifierSpec, QueryPowerToughnessDefinitionSpec,
+)
+from .characteristic_read_frames import (
+    memoized_characteristic_read, read_compiled_characteristics, read_pinned_state_interest,
+)
+from .copiable_program_source import COPIABLE_ORACLE_FIELD
+from .continuous_effect_state import active_resolution_effects
+from .entry_copy import copiable_oracle_id
+from .model import CardInstance
+from .native_rules import native
+from .semantics import SemanticRegistry
+from .state_trigger_model import STATE_TRIGGER_EVENT
+
+
+@dataclass(frozen=True, slots=True)
+class _StateObserverInterest:
+    interest: object
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+def _fragment_requires_read(fragment):
+    if isinstance(fragment, GrantedTriggeredAbilitySpec):
+        return fragment.event.removesuffix(".self") == STATE_TRIGGER_EVENT
+    return isinstance(fragment, (
+        CopiableStaticInstanceSpec, CopiableProgramSourceSpec, DynamicPowerToughnessSpec,
+        QueryCharacteristicModifierSpec, QueryPowerToughnessDefinitionSpec,
+    ))
+
+
+@lru_cache(maxsize=512)
+def _effect_requires_read(effect):
+    for operation in effect.operations:
+        if operation.op in {"copy_values", "face_down"}:
+            return True
+        if operation.op == "add_ability_fragment" and _fragment_requires_read(ability_fragment_from_dict(operation.value)):
+            return True
+    return False
+
+
+def _program_interest(registry):
+    from .trigger_discovery import _selected_event_subscription
+
+    interested = []
+    for program in registry.programs():
+        if program.active_zone != "battlefield" or program.provenance.get("granted_only"):
+            continue
+        try:
+            if (program.trust_level == "unresolved" or not isinstance(program.event, str)
+                    or _selected_event_subscription(program, STATE_TRIGGER_EVENT)[0]):
+                interested.append(program.oracle_id)
+        except (TypeError, ValueError, KeyError):
+            interested.append(program.oracle_id)
+    return native.ProgramInterest(interested)
+
+
+def _ambient_requires_read(host):
+    keys = host._effective_static_component_key_map()
+    ambient = host._battlefield_program_characteristic_effects(
+        maximum_layer=None, enforce_static_components=True, keys=keys,
+    )
+    return any(_effect_requires_read(effect) for effect in ambient)
+
+
+def can_skip_state_observer(host, source):
+    """Prove that a plain battlefield object cannot observe this state event."""
+    if (native is None or type(source) is not CardInstance or type(host.semantics) is not SemanticRegistry
+            or source.zone != "battlefield" or source.object_kind != "card" or source.annotations or source.temporary_keywords
+            or source.face_down or source.phased_out or source.active_face is not None
+            or source.shared_type_doors is not None or source.permanent_composition is not None
+            or not callable(getattr(host, "_battlefield_program_characteristic_effects", None))
+            or not callable(getattr(host, "_read_compiled_base", None))
+            or host.semantics.runtime_handler_compatibility_enabled):
+        return False
+    try:
+        identity = host.semantics._oracle_lookup_identity
+        prepared = memoized_characteristic_read(
+            host, ("state-observer-registered", identity),
+            lambda: _StateObserverInterest(read_pinned_state_interest(host.semantics, _program_interest)),
+        )
+        if type(source.oracle_id) is str and prepared.interest.contains(source.oracle_id):
+            return False
+        base = read_compiled_characteristics(host, source, ("ability_fragments", COPIABLE_ORACLE_FIELD))
+        fragments = canonical_ability_fragments(base.get("ability_fragments", ()))
+        if any(_fragment_requires_read(fragment) for fragment in fragments):
+            return False
+        if prepared.interest.contains(copiable_oracle_id(source, base)):
+            return False
+        if memoized_characteristic_read(
+            host, ("state-observer-ambient", identity), lambda: _ambient_requires_read(host),
+        ):
+            return False
+        return not any(_effect_requires_read(effect) for effect in active_resolution_effects(host.state, source))
+    except (TypeError, ValueError, KeyError, UnicodeError):
+        return False

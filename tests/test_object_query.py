@@ -13,6 +13,266 @@ from quorune.object_query import (
 
 
 class ObjectQueryTests(unittest.TestCase):
+    def test_native_affinity_counts_each_source_once_across_overlapping_qualities(self):
+        from unittest.mock import patch
+
+        from quorune import object_query as owner
+        from quorune.casting_payment_keywords import AffinitySpec
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        rows = tuple(ObjectQueryResult(
+            str(index), f"R{index}", "Synthetic", "A", "A", "battlefield",
+            types=("artifact", "creature") if index % 2 else ("creature",),
+            supertypes=("legendary",) if index % 3 else (), phased_out=index == 5,
+        ) for index in range(9))
+        queries = AffinitySpec.for_quality("historic permanents").queries_any
+        with patch.object(native, "count_characteristic_matches", wraps=native.count_characteristic_matches) as count:
+            actual = owner.count_characteristic_matches(iter(rows), queries)
+            count.assert_called_once()
+        self.assertEqual(6, actual)
+        self.assertEqual(sum(any(owner.object_matches_query(row, query) for query in queries) for row in rows), actual)
+
+    def test_native_receiver_union_keeps_branch_local_exclusion_and_order(self):
+        from unittest.mock import patch
+
+        from quorune import object_query as owner
+        from quorune.characteristic_read_frames import characteristic_read_frame
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        rows = tuple(ObjectQueryResult(
+            str(index), f"R{index}", "Synthetic", "A", "A", "battlefield",
+            types=("creature", "artifact") if index % 2 else ("creature",), colors=("R",) if index % 3 else (),
+        ) for index in range(8))
+        query = ObjectQuerySpec(zones=("battlefield",), controller="A", any_of=(
+            ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",), exclude_ref="R1"),
+            ObjectQuerySpec(zones=("battlefield",), colors_all=("R",), exclude_ref="R2"),
+        ))
+        expected = tuple(row for row in rows if owner.object_matches_query(row, query))
+        with patch.object(native, "ObjectTable", wraps=native.ObjectTable) as prepare:
+            with characteristic_read_frame(object()):
+                for _ in range(4):
+                    self.assertEqual(expected, query_objects(rows, query))
+            prepare.assert_called_once()
+        self.assertIn(rows[1], expected)
+        self.assertNotIn(rows[2], expected)
+
+    def test_prepared_table_keeps_keyword_state_and_counter_facts_together(self):
+        from unittest.mock import patch
+
+        from quorune import object_query as owner
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.object_predicate import CounterAbsenceSpec, PermanentStatePredicateSpec
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        rows = tuple(ObjectQueryResult(
+            str(index), f"R{index}", "Synthetic", "A", "A", "battlefield",
+            types=("creature",), keywords=("Flying",) if index % 2 else (),
+            tapped=index % 3 == 0, entered_this_turn=index % 2 == 1,
+            attacking=index == 7, monstrous_value=0 if index == 7 else None, face_down=index == 0,
+            counters={"charge": index, "shield": index % 2},
+        ) for index in range(8))
+        keyword = ObjectQuerySpec(zones=("battlefield",), keywords_all=("Flying",))
+        state = ObjectQuerySpec(zones=("battlefield",), state_predicate=PermanentStatePredicateSpec(
+            entered_this_turn=True, tapped=False, attacking=True, monstrous=True,
+        ))
+        face_down = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                    state_predicate=PermanentStatePredicateSpec(face_down=True))
+        counters = ObjectQuerySpec(zones=("battlefield",), state_predicate=PermanentStatePredicateSpec(
+            counter_absence=CounterAbsenceSpec(),
+        ))
+        named = ObjectQuerySpec(zones=("battlefield",), state_predicate=PermanentStatePredicateSpec(
+            counter_name="charge", minimum_counter_count=4,
+        ))
+        total = ObjectQuerySpec(zones=("battlefield",), state_predicate=PermanentStatePredicateSpec(
+            minimum_total_counter_count=5,
+        ))
+        with patch.object(native, "ObjectTable", wraps=native.ObjectTable) as prepare:
+            with characteristic_read_frame(object()):
+                for query in (keyword, keyword, keyword, state, face_down, keyword, counters, named, total, keyword):
+                    expected = tuple(row for row in rows if owner.object_matches_query(row, query))
+                    self.assertEqual(expected, query_objects(rows, query))
+            self.assertEqual(prepare.call_count, 3)
+
+    def test_numeric_native_queries_match_signed_and_missing_characteristics(self):
+        from unittest.mock import patch
+
+        from quorune import object_query as owner
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        powers = ((1, 3), (None, 7), (-2, 3), (-1, -2), (5, None), (None, None), (2**63 - 1, 5), (3, 0))
+        rows = tuple(ObjectQueryResult(
+            str(index), f"R{index}", "Synthetic", "A", "A", "battlefield",
+            types=("creature",), effective_power=power, effective_toughness=toughness,
+        ) for index, (power, toughness) in enumerate(powers))
+        queries = [ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), token=False,
+            numeric_characteristic=TargetNumericCharacteristicSpec(characteristic, comparison, 4),
+        ) for characteristic in TargetNumericCharacteristic for comparison in TargetNumericComparison]
+        with patch.object(native, "ObjectTable", wraps=native.ObjectTable) as prepare:
+            with characteristic_read_frame(object()):
+                for query in queries:
+                    expected = tuple(row for row in rows if owner.object_matches_query(row, query))
+                    self.assertEqual(expected, query_objects(rows, query))
+                for query in queries[:2]:
+                    expected = tuple(row for row in rows if owner.object_matches_query(row, query))
+                    self.assertEqual(expected, query_objects(rows, query))
+            prepare.assert_called_once()
+
+    def test_direct_numeric_creature_query_uses_public_controller_and_exact_first_pass(self):
+        from unittest.mock import patch
+
+        from quorune import object_query as owner
+        from quorune.target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        rows = tuple(ObjectQueryResult(
+            str(index), f"R{index}", "Synthetic", "B", "A" if index != 7 else "B", "battlefield",
+            types=("creature",), phased_out=index == 6, effective_power=index - 5,
+        ) for index in range(9))
+        query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller="A",
+            numeric_characteristic=TargetNumericCharacteristicSpec(
+                TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_LEAST, 0,
+            ),
+        )
+        with (
+            patch.object(native, "numeric_creature_positions", wraps=native.numeric_creature_positions) as select,
+            patch.object(native, "ObjectTable", wraps=native.ObjectTable) as prepare,
+        ):
+            self.assertEqual((rows[5], rows[8]), query_objects(rows, query))
+            select.assert_called_once()
+            prepare.assert_not_called()
+
+    def test_native_greatest_power_retains_ordered_ties_and_ignores_phased_out_creatures(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from quorune import public_characteristic_aggregates as aggregates
+
+        native = aggregates._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        first = ObjectQueryResult("z", "Z", "Synthetic", "A", "A", "battlefield",
+                                  types=("creature",), effective_power=-2)
+        second = replace(first, object_id="a", ref="A", owner="B", controller="B")
+        phased = replace(first, object_id="p", ref="P", effective_power=100, phased_out=True)
+        artifact = replace(first, object_id="t", ref="T", effective_power=100, types=("artifact",))
+        rows = (first, second, phased, artifact)
+        with patch.object(native, "greatest_power_positions", wraps=native.greatest_power_positions) as select:
+            self.assertEqual((first, second), aggregates.greatest_power_creatures(rows))
+            select.assert_called_once()
+        self.assertIsNone(aggregates.current_creature_power_control(
+            (*rows, replace(first, object_id="unknown", ref="U", effective_power=None)), "A", require_all=False,
+        ))
+
+    def test_power_threshold_reuses_native_snapshot_of_controlled_public_creatures(self):
+        from unittest.mock import patch
+
+        from quorune import object_query as owner
+        from quorune.card_programs.runtime import _FixedPublicStateSnapshotResolver
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+        from quorune.public_characteristic_aggregate_model import (
+            CONTROLLED_CREATURES_POWER_QUERY,
+            PublicCharacteristicAggregateSpec,
+        )
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        cards = {
+            str(index): SimpleNamespace(object_id=str(index), zone="battlefield", controller="A",
+                                       phased_out=index == 9)
+            for index in range(10)
+        }
+        cards["8"].controller = "B"
+        scope = SimpleNamespace(cards=cards, players={"A": SimpleNamespace(zones={"battlefield": tuple(cards)})})
+        source = SimpleNamespace(controller="A")
+        specs = {key: ObjectQueryResult(key, "ref-" + key, "Synthetic", "B", card.controller, card.zone,
+                                       types=("creature",), effective_power=int(key) - 2)
+                 for key, card in cards.items()}
+        aggregate = PublicCharacteristicAggregateSpec("power", "sum", "source_controller",
+                                                      CONTROLLED_CREATURES_POWER_QUERY)
+        distinct = PublicCharacteristicAggregateSpec("power", "distinct_count", "source_controller",
+                                                      CONTROLLED_CREATURES_POWER_QUERY, schema_version=2)
+        conditions = [
+            FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_POWER_AGGREGATE_AT_LEAST,
+                                          amount=amount, aggregate=operation, schema_version=9)
+            for operation, amount in ((aggregate, 12), (aggregate, 13), (distinct, 8), (distinct, 9))
+        ]
+        resolver = _FixedPublicStateSnapshotResolver(scope, lambda card: specs[card.object_id], None)
+        with patch.object(native, "public_power_totals", wraps=native.public_power_totals) as prepare:
+            with characteristic_read_frame(object()):
+                actual = [resolver._condition_quantity(source, condition) for condition in conditions]
+            prepare.assert_called_once()
+        self.assertEqual([1, 0, 1, 0], actual)
+
+    def test_optional_native_query_preserves_fractional_values_and_row_order(self):
+        from unittest.mock import patch
+        from quorune import object_query as owner
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        values = (1, 3.5, 2.5, 3, float("nan"), 0, 4, 1.5)
+        rows = tuple(owner.ObjectQueryResult(
+            str(index), f"A{index}", "Synthetic", "A", "A", "graveyard",
+            types=("creature",), mana_value=value,
+        ) for index, value in enumerate(values))
+        query = owner.ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False, mana_value_max=3)
+        from quorune.characteristic_read_frames import characteristic_read_frame
+
+        with patch.object(native, "ObjectTable", wraps=native.ObjectTable) as prepare:
+            with characteristic_read_frame(object()):
+                actual = owner.query_objects(rows, query)
+                prepare.assert_not_called()
+                for _ in range(3):
+                    self.assertEqual(actual, owner.query_objects(rows, query))
+        prepare.assert_called_once()
+        with patch.object(owner, "_quorune_rules_native", None):
+            self.assertEqual(actual, owner.query_objects(rows, query))
+        self.assertEqual(tuple(row.ref for row in actual), ("A0", "A2", "A3", "A5", "A7"))
+        mutable = list(rows)
+        with patch.object(native, "ObjectTable", wraps=native.ObjectTable) as prepare:
+            with characteristic_read_frame(object()):
+                for _ in range(3):
+                    self.assertEqual(owner.query_objects(mutable, query), actual)
+                mutable.reverse()
+                for _ in range(3):
+                    self.assertEqual(owner.query_objects(mutable, query), tuple(reversed(actual)))
+        self.assertEqual(prepare.call_count, 2)
+
+    def test_native_permanent_mana_value_uses_the_live_bound(self):
+        from unittest.mock import patch
+
+        from quorune import object_query as owner
+        from quorune.characteristic_read_frames import characteristic_read_frame
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        rows = tuple(ObjectQueryResult(
+            str(index), f"R{index}", "Synthetic", "A", "A", "battlefield",
+            types=("creature",), mana_value=value,
+        ) for index, value in enumerate((0, 1, 2.5, 3, 3.5, 4, float("nan"), 5)))
+        query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), permanent_mana_value_max=3)
+        with patch.object(native, "ObjectTable", wraps=native.ObjectTable) as prepare:
+            with characteristic_read_frame(object()):
+                for _ in range(4):
+                    self.assertEqual(rows[:4], query_objects(rows, query))
+            prepare.assert_called_once()
+
 
     def test_nonowner_control_matches_public_live_controller_without_changing_owner(self):
         from dataclasses import replace

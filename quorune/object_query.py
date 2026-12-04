@@ -2,17 +2,24 @@ from __future__ import annotations
 
 from .battlefield_mana_value_query import permanent_mana_value_matches
 from .qualified_hexproof import keyword_type_terms
+from . import object_predicate as _state_query_owner
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+from functools import lru_cache
 from typing import Any, Iterable, Mapping
 
 from .object_predicate import (
     ObjectQueryError,
     ObjectQuerySpec,
+    CounterAbsenceSpec,
+    PermanentStatePredicateSpec,
     permanent_state_predicate_matches,
     validate_chosen_damage_source_predicate,
 )
 from .replacement.immutable import FrozenMap
+from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+from .native_rules import OBJECT_QUERY_PLAN_FIELDS, native as _quorune_rules_native, packed_object_query
+from .characteristic_read_frames import read_native_object_table
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,13 +274,271 @@ def object_matches_query(
     )
 
 
+_STANDARD_QUERY_OWNERS = (object_matches_query, keyword_type_terms, permanent_mana_value_matches)
+_STANDARD_NUMERIC_OWNER = TargetNumericCharacteristicSpec.permits
+_STANDARD_STATE_OWNER = permanent_state_predicate_matches
+_STANDARD_TOTAL_COUNTER_OWNER = _state_query_owner.permanent_counter_total
+_STANDARD_NAMED_COUNTER_OWNER = _state_query_owner._counter_kind_amount
+_STATE_QUERY_FLAGS = (
+    "entered_this_turn", "tapped", "attacking", "blocking", "enchanted", "equipped", "modified", "monstrous", "face_down",
+)
+_NATIVE_NUMERIC_KINDS = {
+    TargetNumericCharacteristic.POWER: 0,
+    TargetNumericCharacteristic.TOUGHNESS: 1,
+    TargetNumericCharacteristic.POWER_OR_TOUGHNESS: 2,
+    TargetNumericCharacteristic.TOTAL_POWER_AND_TOUGHNESS: 3,
+}
+_PACKED_QUERY_OPTIONS = (
+    "owner", "controller", "excluded_controllers", "commander", "token", "tapped", "known_to_actor",
+    "exclude_ref", "mana_value_max", "minimum_color_count", "keywords_all", "keywords_none",
+)
+_BATTLEFIELD_PLAN_FIELDS = {name for group in OBJECT_QUERY_PLAN_FIELDS for name in (
+    (group,) if type(group) is str else group
+)}
+_PACKED_SPEC_FIELDS = set(_BATTLEFIELD_PLAN_FIELDS)
+_PACKED_SPEC_FIELDS.update((*_PACKED_QUERY_OPTIONS, "controlled_by_nonowner", "numeric_characteristic", "state_predicate",
+                            "any_of", "permanent_mana_value_max", "_serialization_version"))
+_OTHER_SPEC_FIELDS = tuple((field.name, field.default) for field in fields(ObjectQuerySpec) if field.name not in _PACKED_SPEC_FIELDS)
+_OTHER_CHARACTERISTIC_FIELDS = tuple(
+    (field.name, field.default) for field in fields(ObjectQuerySpec)
+    if field.name not in _BATTLEFIELD_PLAN_FIELDS | {"token", "_serialization_version"}
+)
+
+
+@lru_cache(maxsize=512)
+def _native_query_plan(spec):
+    packed = {field: getattr(spec, field) for field in _PACKED_QUERY_OPTIONS}
+    packed["plan"] = packed_object_query(spec)
+    packed["nonowner_control"] = spec.controlled_by_nonowner
+    if spec.permanent_mana_value_max is not None:
+        packed["mana_value_max"] = spec.permanent_mana_value_max
+    numeric = spec.numeric_characteristic
+    packed["numeric"] = _numeric_plan(numeric) if numeric is not None else None
+    state = spec.state_predicate
+    packed["state"] = _native_state_plan(state) if state is not None else None
+    packed["counters"] = _native_counter_plan(state) if state is not None else None
+    packed["receiver_union"] = [(packed_object_query(part), part.exclude_ref) for part in spec.any_of]
+    return _quorune_rules_native.ObjectQueryPlan(packed)
+
+
+def _native_state_plan(state):
+    required = 0
+    excluded = 0
+    for position, name in enumerate(_STATE_QUERY_FLAGS):
+        value = getattr(state, name)
+        if value is True:
+            required |= 1 << position
+        elif value is False and name != "entered_this_turn":
+            excluded |= 1 << position
+    return required, excluded
+
+
+def _native_state_facts(row):
+    if type(row.counters) is not FrozenMap:
+        return None
+    flags = 0
+    for position, name in enumerate(_STATE_QUERY_FLAGS):
+        value = row.monstrous_value is not None if name == "monstrous" else getattr(row, name)
+        if type(value) is not bool:
+            return None
+        flags |= int(value) << position
+    return flags
+
+
+def _native_counter_plan(state):
+    if state.counter_absence is not None:
+        return True, state.counter_absence.counter_name, 0
+    if state.counter_name is not None:
+        return False, state.counter_name, state.minimum_counter_count
+    if state.minimum_total_counter_count is not None:
+        return False, None, state.minimum_total_counter_count
+    return None
+
+
+def _native_counter_facts(row):
+    facts = []
+    total = 0
+    for name, count in row.counters.items():
+        if (type(name) is not str or not name or name != " ".join(name.casefold().split())
+                or type(count) is not int or not 0 <= count < 2**64):
+            return None
+        facts.append((name, count))
+        total += count
+    return facts, total
+
+
+def _native_object_table(rows, need_keywords, need_state, need_counters):
+    facts = []
+    for row in rows:
+        if (type(row) is not ObjectQueryResult
+                or not all(type(getattr(row, name)) is str for name in ("owner", "controller", "ref", "zone"))
+                or not all(type(term) is str for values in (
+                    row.types, row.subtypes, row.supertypes, row.colors,
+                ) for term in values)
+                or not all(type(getattr(row, name)) is bool for name in (
+                    "commander", "token", "tapped", "known_to_actor", "phased_out",
+                ))
+                or type(row.mana_value) not in (int, float)
+                or type(row.mana_value) is int and abs(row.mana_value) >= 2**53
+                or any(value is not None and type(value) is not int
+                       for value in (row.effective_power, row.effective_toughness))):
+            return None
+        state = _native_state_facts(row) if need_state else None
+        if need_state and state is None:
+            return None
+        counters = total = None
+        if need_counters:
+            numeric_counters = _native_counter_facts(row)
+            if numeric_counters is None:
+                return None
+            counters, total = numeric_counters
+        facts.append({
+            "row": (row.zone, row.types, row.subtypes, row.supertypes, row.colors, row.phased_out),
+            "owner": row.owner, "controller": row.controller, "reference": row.ref,
+            "commander": row.commander, "token": row.token, "tapped": row.tapped,
+            "known_to_actor": row.known_to_actor, "mana_value": row.mana_value,
+            "keyword_types": tuple(keyword_type_terms(row.keywords)) if need_keywords else (),
+            "power": row.effective_power, "toughness": row.effective_toughness,
+            "state_flags": state,
+            "counters": counters, "counter_total": total,
+        })
+    return _quorune_rules_native.ObjectTable(facts)
+
+
+def _query_objects_native(rows, spec):
+    if type(spec) is not ObjectQuerySpec or any(getattr(spec, name) != default for name, default in _OTHER_SPEC_FIELDS):
+        return None
+    if type(spec.mana_value_max) is int and abs(spec.mana_value_max) >= 2**53:
+        return None
+    if spec.permanent_mana_value_max is not None and (
+        spec.mana_value_max is not None or type(spec.permanent_mana_value_max) is not int
+        or not 0 <= spec.permanent_mana_value_max <= 20
+    ):
+        return None
+    if spec.any_of and any(type(part) is not ObjectQuerySpec for part in spec.any_of):
+        return None
+    numeric = spec.numeric_characteristic
+    if numeric is not None and not _supports_native_numeric(numeric):
+        return None
+    state = spec.state_predicate
+    if state is not None and (
+        type(state) is not PermanentStatePredicateSpec or permanent_state_predicate_matches is not _STANDARD_STATE_OWNER
+        or type(state.entered_this_turn) is not bool
+        or state.face_down is not None and state.face_down is not True
+        or any(value is not None and type(value) is not bool
+               for value in (getattr(state, name) for name in _STATE_QUERY_FLAGS))
+        or state.counter_absence is not None and type(state.counter_absence) is not CounterAbsenceSpec
+    ):
+        return None
+    counters = state is not None and _native_counter_plan(state) is not None
+    if counters and (_state_query_owner.permanent_counter_total is not _STANDARD_TOTAL_COUNTER_OWNER
+                     or _state_query_owner._counter_kind_amount is not _STANDARD_NAMED_COUNTER_OWNER):
+        return None
+    need_keywords = bool(spec.keywords_all or spec.keywords_none)
+    try:
+        table = read_native_object_table(rows, need_keywords, state is not None, counters,
+                                         lambda keywords, flags, counts: _native_object_table(rows, keywords, flags, counts))
+        if table is None:
+            return None
+        indices = table.select(_native_query_plan(spec))
+    except (TypeError, ValueError, UnicodeError, OverflowError):
+        return None
+    return tuple(rows[index] for index in indices)
+
+
+def _supports_native_numeric(numeric) -> bool:
+    return (type(numeric) is TargetNumericCharacteristicSpec
+            and type(numeric.characteristic) is TargetNumericCharacteristic
+            and type(numeric.comparison) is TargetNumericComparison
+            and type(numeric.value) is int and 0 <= numeric.value < 2**63
+            and TargetNumericCharacteristicSpec.permits is _STANDARD_NUMERIC_OWNER)
+
+
+def _numeric_plan(numeric: TargetNumericCharacteristicSpec):
+    return (_NATIVE_NUMERIC_KINDS[numeric.characteristic],
+            numeric.comparison is TargetNumericComparison.AT_LEAST, numeric.value)
+
+
+@lru_cache(maxsize=512)
+def _is_direct_numeric_creature_query(spec: ObjectQuerySpec) -> bool:
+    return spec == ObjectQuerySpec(
+        zones=("battlefield",), types_all=("creature",), controller=spec.controller,
+        numeric_characteristic=spec.numeric_characteristic,
+    )
+
+
+def _query_numeric_creatures_native(rows, spec):
+    if (type(rows) is not tuple or type(spec) is not ObjectQuerySpec
+            or not _supports_native_numeric(spec.numeric_characteristic)
+            or not (spec.controller is None or type(spec.controller) is str)):
+        return None
+    try:
+        if not _is_direct_numeric_creature_query(spec):
+            return None
+        indices = _quorune_rules_native.numeric_creature_positions(
+            rows, ObjectQueryResult, spec.controller, _numeric_plan(spec.numeric_characteristic),
+        )
+    except (TypeError, ValueError, UnicodeError, OverflowError):
+        return None
+    return None if indices is None else tuple(rows[index] for index in indices)
+
+
 def query_objects(
     rows: Iterable[ObjectQueryResult],
     spec: ObjectQuerySpec,
 ) -> tuple[ObjectQueryResult, ...]:
     """Filter immutable rules facts without applying target legality."""
 
+    if (_quorune_rules_native is not None and type(rows) in (list, tuple) and len(rows) >= 8
+            and standard_object_matchers_active()):
+        result = _query_objects_native(rows, spec)
+        if result is None:
+            result = _query_numeric_creatures_native(rows, spec)
+        if result is not None:
+            return result
     return tuple(row for row in rows if object_matches_query(row, spec))
+
+
+def standard_object_matchers_active() -> bool:
+    return all(hook is owner for hook, owner in zip(
+        (object_matches_query, keyword_type_terms, permanent_mana_value_matches), _STANDARD_QUERY_OWNERS,
+    ))
+
+
+@lru_cache(maxsize=128)
+def _characteristic_count_plans(specs: tuple[ObjectQuerySpec, ...]):
+    if any(type(spec) is not ObjectQuerySpec or any(getattr(spec, field) != default
+           for field, default in _OTHER_CHARACTERISTIC_FIELDS) for spec in specs):
+        return None
+    return [(packed_object_query(spec), spec.token) for spec in specs]
+
+
+def count_characteristic_matches(
+    rows: Iterable[ObjectQueryResult], specs: tuple[ObjectQuerySpec, ...],
+) -> int:
+    """Count each row once if any closed characteristic query admits it."""
+    if _quorune_rules_native is not None and standard_object_matchers_active():
+        try:
+            plans = _characteristic_count_plans(specs)
+        except TypeError:
+            plans = None
+        if plans is not None:
+            rows = tuple(rows)
+            if len(rows) >= 8 and all(
+                type(row) is ObjectQueryResult and type(row.zone) is str
+                and type(row.token) is type(row.phased_out) is bool
+                and all(type(values) is tuple and all(type(term) is str for term in values)
+                        for values in (row.types, row.subtypes, row.supertypes, row.colors, row.keywords))
+                for row in rows
+            ):
+                try:
+                    return _quorune_rules_native.count_characteristic_matches([
+                        ((row.zone, row.types, row.subtypes, row.supertypes, row.colors, row.phased_out), row.token)
+                        for row in rows
+                    ], plans)
+                except (TypeError, ValueError, UnicodeError, OverflowError):
+                    pass
+    return sum(any(object_matches_query(row, spec) for spec in specs) for row in rows)
 
 
 __all__ = [

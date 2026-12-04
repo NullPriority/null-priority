@@ -1,6 +1,7 @@
 import type { CommandEnvelope, CommandReceipt, JsonValue } from "./generated/protocol";
 import type { TableColors, TablePreferences } from "./tablePreferences";
 import type { TurnClockSnapshot } from "./TurnClock";
+import { nativeDisplayRule } from "./nativeBrowserRules.ts";
 
 export type TablePreferenceChanges = {
   preferences?: Partial<TablePreferences>;
@@ -126,7 +127,8 @@ export type ReplayClipPreview = {
 export type TableVisibility = "invite" | "public";
 export type GameOpenBlock = "game_rules_build_required" | "saved_game_unavailable";
 export function gameOpenBlockLabel(block: GameOpenBlock): string {
-  return block === "game_rules_build_required" ? "Original rules build required" : "Saved game unavailable";
+  return nativeDisplayRule("gameOpenBlockLabel", block)
+    ?? (block === "game_rules_build_required" ? "Original rules build required" : "Saved game unavailable");
 }
 export type PublicGame = {
   game_id: string;

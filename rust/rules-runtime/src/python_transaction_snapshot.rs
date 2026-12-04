@@ -1,0 +1,393 @@
+use super::{ReadCopy, is_atom, live_dict_items};
+use pyo3::exceptions::{PyAttributeError, PyRuntimeError};
+use pyo3::intern;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyFrozenSet, PyList, PyString, PyTuple, PyType};
+
+pub(super) struct JournalTypes<'py> {
+    sealed_row: Bound<'py, PyType>,
+    finalized_event: Bound<'py, PyType>,
+    opportunity_journal: Bound<'py, PyType>,
+    event_journal: Bound<'py, PyType>,
+    event: Bound<'py, PyType>,
+    turn_history_event: Bound<'py, PyType>,
+    event_fields: Bound<'py, PyTuple>,
+    history_fields: Bound<'py, PyTuple>,
+    cache_history_result: Option<Bound<'py, PyAny>>,
+    allocate: Bound<'py, PyAny>,
+}
+
+impl<'py> JournalTypes<'py> {
+    fn from_python(types: &Bound<'py, PyTuple>, allocate: &Bound<'py, PyAny>) -> PyResult<Self> {
+        Ok(Self {
+            sealed_row: types.get_item(0)?.cast_into::<PyType>()?,
+            finalized_event: types.get_item(1)?.cast_into::<PyType>()?,
+            opportunity_journal: types.get_item(2)?.cast_into::<PyType>()?,
+            event_journal: types.get_item(3)?.cast_into::<PyType>()?,
+            event: types.get_item(4)?.cast_into::<PyType>()?,
+            turn_history_event: types.get_item(5)?.cast_into::<PyType>()?,
+            event_fields: types.get_item(6)?.cast_into::<PyTuple>()?,
+            history_fields: types.get_item(7)?.cast_into::<PyTuple>()?,
+            cache_history_result: if types.len() > 8 {
+                Some(types.get_item(8)?)
+            } else {
+                None
+            },
+            allocate: allocate.clone(),
+        })
+    }
+
+    fn share_history(
+        &self,
+        history: &Bound<'py, PyAny>,
+        memo: &Bound<'py, PyDict>,
+    ) -> PyResult<()> {
+        if history.is_none() {
+            return Ok(());
+        }
+        let events = history.getattr(intern!(history.py(), "events"))?;
+        for event in events.try_iter()? {
+            let event = event?;
+            if !event.get_type().is(&self.turn_history_event) {
+                continue;
+            }
+            if self.history_event_is_shareable(&event)? {
+                memo.set_item(event.as_ptr() as usize, event)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn history_event_is_shareable(&self, event: &Bound<'py, PyAny>) -> PyResult<bool> {
+        let py = event.py();
+        let marker = intern!(py, "_snapshot_shareable");
+        if self.cache_history_result.is_some() {
+            match event.getattr(marker) {
+                Ok(value) if value.is_exact_instance_of::<pyo3::types::PyBool>() => {
+                    return value.is_truthy();
+                }
+                Err(error) if !error.is_instance_of::<PyAttributeError>(py) => return Err(error),
+                _ => {}
+            }
+        }
+        let mut immutable = true;
+        for field in self.history_fields.iter() {
+            let value = event.getattr(field.cast_into::<PyString>()?)?;
+            if is_atom::<true>(&value) {
+                continue;
+            }
+            if !value.cast_exact::<PyTuple>().is_ok_and(|items| {
+                items
+                    .iter()
+                    .all(|item| item.is_exact_instance_of::<PyString>())
+            }) {
+                immutable = false;
+                break;
+            }
+        }
+        if let Some(store) = &self.cache_history_result {
+            store.call1((event, marker, immutable))?;
+        }
+        Ok(immutable)
+    }
+}
+
+struct EmptyCardFields<'py> {
+    globals: Bound<'py, PyDict>,
+    list_copier: Bound<'py, PyAny>,
+    dict_copier: Bound<'py, PyAny>,
+    keep_alive: Bound<'py, PyAny>,
+}
+
+impl<'py> EmptyCardFields<'py> {
+    fn stock_copier(
+        &self,
+        kind: &Bound<'py, PyType>,
+        expected: &Bound<'py, PyAny>,
+    ) -> PyResult<bool> {
+        let py = kind.py();
+        let Some(dispatch) = self.globals.get_item(intern!(py, "_deepcopy_dispatch"))? else {
+            return Ok(false);
+        };
+        let Ok(dispatch) = dispatch.cast_exact::<PyDict>() else {
+            return Ok(false);
+        };
+        Ok(!expected.is_none()
+            && dispatch
+                .get_item(kind)?
+                .is_some_and(|copier| copier.is(expected))
+            && !self.keep_alive.is_none()
+            && self
+                .globals
+                .get_item(intern!(py, "_keep_alive"))?
+                .is_some_and(|keep| keep.is(&self.keep_alive)))
+    }
+}
+
+enum Slots<'a, 'py> {
+    Event(&'a Bound<'py, PyTuple>, usize),
+    Game(&'a Bound<'py, PyType>, Option<&'a EmptyCardFields<'py>>),
+    Card(Option<&'a EmptyCardFields<'py>>),
+}
+
+impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
+    ReadCopy<'py, 'config, MEMOIZE, JOURNAL>
+{
+    pub(super) fn copy_journal_object(
+        &mut self,
+        value: &Bound<'py, PyAny>,
+        depth: usize,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let Some(types) = &self.journal else {
+            return self.delegate(value);
+        };
+        let py = value.py();
+        let kind = value.get_type();
+        let identity = value.as_ptr() as usize;
+        if kind.is(&types.sealed_row) || kind.is(&types.finalized_event) {
+            self.remember(identity, value.clone())?;
+            return Ok(Some(value.clone()));
+        }
+        if (kind.is(&types.opportunity_journal) || kind.is(&types.event_journal))
+            && value.getattr(intern!(py, "shareable"))?.is_truthy()?
+        {
+            let snapshot = value.call_method0(intern!(py, "snapshot"))?;
+            self.remember(identity, snapshot.clone())?;
+            return Ok(Some(snapshot));
+        }
+        if kind.is(&types.event) {
+            let fields = types.event_fields.clone();
+            let allocate = types.allocate.clone();
+            return self
+                .copy_slots(value, &allocate, Slots::Event(&fields, depth))
+                .map(Some);
+        }
+        self.delegate(value)
+    }
+
+    fn copied_or_python(
+        &mut self,
+        value: &Bound<'py, PyAny>,
+        depth: usize,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        match self.copy(value, depth)? {
+            Some(copied) => Ok(copied),
+            None => self.copy_python(value),
+        }
+    }
+
+    fn copy_python(&mut self, value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        self.delegate(value)?.ok_or_else(|| {
+            PyRuntimeError::new_err("Transaction copier requires the Python copy protocol")
+        })
+    }
+
+    fn copy_empty_card_container(
+        &self,
+        value: &Bound<'py, PyAny>,
+        policy: &EmptyCardFields<'py>,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let py = value.py();
+        let (handler, is_list) = if value
+            .cast_exact::<PyList>()
+            .is_ok_and(|list| list.is_empty())
+        {
+            (&policy.list_copier, true)
+        } else if value
+            .cast_exact::<PyDict>()
+            .is_ok_and(|dict| dict.is_empty())
+        {
+            (&policy.dict_copier, false)
+        } else {
+            return Ok(None);
+        };
+        let Some(memo) = &self.python_memo else {
+            return Ok(None);
+        };
+        let address = value.as_ptr() as usize;
+        if let Some(snapshot) = memo.get_item(address)? {
+            return Ok(Some(snapshot));
+        }
+        if !policy.stock_copier(&value.get_type(), handler)? {
+            return Ok(None);
+        }
+        let result = if is_list {
+            PyList::empty(py).into_any()
+        } else {
+            PyDict::new(py).into_any()
+        };
+        // Stock deepcopy retains originals under the memo's own identity.
+        // Keep that contract so later custom hooks cannot reuse a live key.
+        let memo_address = memo.as_ptr() as usize;
+        let kept = match memo.get_item(memo_address)? {
+            Some(values) => {
+                let Ok(list) = values.cast_into_exact::<PyList>() else {
+                    return Ok(None);
+                };
+                list
+            }
+            None => {
+                let list = PyList::empty(value.py());
+                memo.set_item(memo_address, &list)?;
+                list
+            }
+        };
+        memo.set_item(address, &result)?;
+        kept.append(value)?;
+        Ok(Some(result))
+    }
+
+    fn copy_card_map(
+        &mut self,
+        cards: &Bound<'py, PyDict>,
+        allocate: &Bound<'py, PyAny>,
+        card_type: &Bound<'py, PyType>,
+        empty_fields: Option<&EmptyCardFields<'py>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let result = PyDict::new(cards.py());
+        self.remember(cards.as_ptr() as usize, result.clone().into_any())?;
+        for item in live_dict_items(cards)? {
+            let (key, card) = item?;
+            let card = if card.get_type().is(card_type)
+                && self.recalled(card.as_ptr() as usize)?.is_none()
+            {
+                self.copy_slots(&card, allocate, Slots::Card(empty_fields))?
+            } else {
+                self.copy_python(&card)?
+            };
+            let key = if key.is_exact_instance_of::<PyString>() {
+                key
+            } else {
+                self.copy_python(&key)?
+            };
+            result.set_item(key, card)?;
+        }
+        Ok(result.into_any())
+    }
+
+    fn copy_slots(
+        &mut self,
+        record: &Bound<'py, PyAny>,
+        allocate: &Bound<'py, PyAny>,
+        mode: Slots<'_, 'py>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = record.py();
+        let kind = record.get_type();
+        let result = allocate.call1((&kind,))?;
+        self.remember(record.as_ptr() as usize, result.clone())?;
+        let fields = match mode {
+            Slots::Event(fields, _) => fields.clone().into_any(),
+            _ => kind.getattr(intern!(py, "__slots__"))?,
+        };
+        for name in fields.try_iter()? {
+            let name = name?.cast_into::<PyString>()?;
+            let value = match record.getattr(&name) {
+                Ok(value) => value,
+                Err(error)
+                    if !matches!(mode, Slots::Event(..))
+                        && error.is_instance_of::<PyAttributeError>(py) =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            let value = if is_atom::<true>(&value) {
+                value
+            } else {
+                match mode {
+                    Slots::Event(_, depth) => self.copied_or_python(&value, depth + 1)?,
+                    Slots::Game(card_type, empty_fields)
+                        if name.as_any().eq(intern!(py, "cards"))?
+                            && value.is_exact_instance_of::<PyDict>()
+                            && self.recalled(value.as_ptr() as usize)?.is_none() =>
+                    {
+                        self.copy_card_map(
+                            value.cast_exact::<PyDict>()?,
+                            allocate,
+                            card_type,
+                            empty_fields,
+                        )?
+                    }
+                    Slots::Card(Some(policy)) => {
+                        match self.copy_empty_card_container(&value, policy)? {
+                            Some(copied) => copied,
+                            None => self.copy_python(&value)?,
+                        }
+                    }
+                    _ => self.copy_python(&value)?,
+                }
+            };
+            result.setattr(name, value)?;
+        }
+        Ok(result)
+    }
+}
+
+#[pyfunction]
+pub fn borrow_checkpoint_card_fields<'py>(
+    card: &Bound<'py, PyAny>,
+    fields: &Bound<'py, PyTuple>,
+    serialized: &Bound<'py, PyFrozenSet>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let payload = PyDict::new(card.py());
+    for name in fields.iter() {
+        let name = name.cast_into_exact::<PyString>()?;
+        payload.set_item(&name, card.getattr(&name)?)?;
+    }
+    for (name, value) in payload.iter() {
+        if is_atom::<true>(&value) || serialized.contains(name)? {
+            continue;
+        }
+        let plain = if let Ok(list) = value.cast_exact::<PyList>() {
+            list.iter().all(|item| is_atom::<true>(&item))
+        } else if let Ok(dict) = value.cast_exact::<PyDict>() {
+            dict.iter()
+                .all(|(key, item)| is_atom::<true>(&key) && is_atom::<true>(&item))
+        } else {
+            false
+        };
+        if !plain {
+            return Ok(None);
+        }
+    }
+    Ok(Some(payload))
+}
+
+#[pyfunction]
+#[pyo3(signature = (state, memo, state_type, card_type, deepcopy, allocate, journal_types=None, *, empty_card_fields=None))]
+pub fn copy_transaction_snapshot<'py>(
+    state: &Bound<'py, PyAny>,
+    memo: &Bound<'py, PyDict>,
+    state_type: &Bound<'py, PyType>,
+    card_type: &Bound<'py, PyType>,
+    deepcopy: &Bound<'py, PyAny>,
+    allocate: &Bound<'py, PyAny>,
+    journal_types: Option<&Bound<'py, PyTuple>>,
+    empty_card_fields: Option<&Bound<'py, PyTuple>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = state.py();
+    let mut copy = ReadCopy::<true, true>::new(true, Some(deepcopy));
+    copy.python_memo = Some(memo.clone());
+    if let Some(types) = journal_types {
+        let types = JournalTypes::from_python(types, allocate)?;
+        types.share_history(&state.getattr(intern!(py, "turn_history"))?, memo)?;
+        copy.journal = Some(types);
+        copy.copied_or_python(&state.getattr(intern!(py, "events"))?, 0)?;
+        copy.copied_or_python(&state.getattr(intern!(py, "action_opportunities"))?, 0)?;
+    }
+    if state.get_type().is(state_type) && copy.recalled(state.as_ptr() as usize)?.is_none() {
+        let policy = match empty_card_fields.filter(|_| memo.is_exact_instance_of::<PyDict>()) {
+            Some(copiers) => Some(EmptyCardFields {
+                globals: deepcopy
+                    .getattr(intern!(py, "__globals__"))?
+                    .cast_into_exact::<PyDict>()?,
+                list_copier: copiers.get_item(0)?,
+                dict_copier: copiers.get_item(1)?,
+                keep_alive: copiers.get_item(2)?,
+            }),
+            None => None,
+        };
+        return copy.copy_slots(state, allocate, Slots::Game(card_type, policy.as_ref()));
+    }
+    copy.copy_python(state)
+}

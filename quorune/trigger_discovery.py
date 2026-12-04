@@ -567,14 +567,20 @@ def semantic_intervening_condition_matches(
     )
 
 
+_UNDECODED_SUBSCRIPTIONS = object()
+
+
 def _selected_event_subscription(
     program: SemanticProgram,
     event: str,
+    *,
+    decoded=_UNDECODED_SUBSCRIPTIONS,
 ) -> tuple[bool, bool, Mapping[str, Any] | None]:
     """Return match, self-event, and condition for one occurrence."""
 
-    subscriptions = FixedEventSubscriptionSet.from_condition(
-        program.event_condition
+    subscriptions = (
+        FixedEventSubscriptionSet.from_condition(program.event_condition)
+        if decoded is _UNDECODED_SUBSCRIPTIONS else decoded
     )
     if subscriptions is None:
         self_event = program.event.endswith(".self")
@@ -840,6 +846,11 @@ def _event_programs_for_source(
 ) -> tuple[str, Mapping[str, Any], list[tuple[SemanticProgram, GrantedTriggeredAbilitySpec | None]]]:
     """Collect printed and individually bound granted abilities from one current source."""
 
+    if event == STATE_TRIGGER_EVENT and source_zones is None and source_characteristics is None:
+        from .native_observer_interest import can_skip_state_observer
+
+        if can_skip_state_observer(host, source):
+            return source.zone, {}, []
     active_zone = source_zones.get(source.object_id, source.zone) if source_zones is not None else source.zone
     characteristics = (
         source_characteristics.get(source.object_id)

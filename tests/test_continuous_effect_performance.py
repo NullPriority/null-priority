@@ -86,6 +86,86 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 
 
 class ContinuousEffectPerformanceTests(unittest.TestCase):
+    def test_banding_removal_and_prohibition_keep_legendary_banding_rules(self):
+        from quorune.banding_model import LEGENDARY_BANDING_KEYWORD
+
+        for operation in ("remove_ability", "prohibit_ability"):
+            with self.subTest(operation=operation):
+                base = CharacteristicState("Fixture", abilities=["Flying", LEGENDARY_BANDING_KEYWORD])
+                effect = ContinuousEffect(
+                    "fixture:lose-banding", "fixture", Layer.ABILITY, "6", 1,
+                    (ContinuousOperation(operation, "Banding"),),
+                )
+                effects = (effect,)
+                if operation == "prohibit_ability":
+                    effects += (ContinuousEffect(
+                        "fixture:regain-banding", "fixture", Layer.ABILITY, "6", 2,
+                        (ContinuousOperation("add_ability", LEGENDARY_BANDING_KEYWORD),),
+                    ),)
+                evaluate_continuous_effects(base, effects)
+                self.assertEqual(["Flying"], base.abilities)
+
+    def test_static_source_reads_load_compatibility_only_for_a_missing_direct_key(self):
+        from quorune.card_programs.runtime import _applicable_static_programs
+
+        def program(key):
+            return SimpleNamespace(
+                key=key, handlers=[{}], active_zone="battlefield",
+                event="characteristics.evaluate", ability_id="static:fixture",
+            )
+
+        direct, legacy = program("a"), program("z")
+        registry = SimpleNamespace(
+            runtime_handler_compatibility_enabled=False,
+            get={"a": direct}.get,
+            runtime_handler_programs_for_oracle=mock.Mock(return_value=[legacy]),
+        )
+        source = SimpleNamespace(oracle_id="fixture", annotations={})
+        self.assertEqual((direct,), _applicable_static_programs(registry, source, ["a", "a", "", 42]))
+        registry.runtime_handler_programs_for_oracle.assert_not_called()
+
+        self.assertEqual((direct, legacy), _applicable_static_programs(registry, source, ["z", "a", "z"]))
+        registry.runtime_handler_programs_for_oracle.assert_called_once_with(
+            "fixture", active_zone="battlefield", event="characteristics.evaluate",
+        )
+        registry.runtime_handler_programs_for_oracle.reset_mock()
+        registry.runtime_handler_compatibility_enabled = True
+        self.assertEqual((direct,), _applicable_static_programs(registry, source, ["a"]))
+        registry.runtime_handler_programs_for_oracle.assert_called_once()
+
+    def test_native_descriptor_keys_preserve_shape_limits_and_python_json_edges(self):
+        from json import dumps
+        from quorune.util import rules_descriptor_cache_key
+
+        def chain(length):
+            value = None
+            for _ in range(length):
+                value = [value]
+            return value
+
+        def canonical(value):
+            return dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+        payload = {"\ud800": float("inf"), "whole": 2**120, "label": "\udfff"}
+        self.assertEqual(canonical(payload), rules_descriptor_cache_key(payload))
+        self.assertEqual(canonical(payload), rules_descriptor_cache_key(payload, characteristic_copy=True))
+        self.assertIsNone(rules_descriptor_cache_key({"large": 2**120, "tuple": (1,)}))
+        self.assertIsNone(rules_descriptor_cache_key({1: "not a wire key"}))
+
+        admitted = {"x": chain(11)}
+        self.assertEqual(canonical(admitted), rules_descriptor_cache_key(admitted))
+        self.assertIsNone(rules_descriptor_cache_key({"x": chain(12)}))
+        admitted = {"keywords": ["guard"], "activated_abilities": chain(12)}
+        self.assertEqual(canonical(admitted), rules_descriptor_cache_key(admitted, characteristic_copy=True))
+        for payload in (
+            {"activated_abilities": chain(13)},
+            {"ability_fragments": {"value": []}},
+            {"keywords": [["guard"]]},
+            {"unprojected_source_data": {"marker": "value"}},
+        ):
+            with self.subTest(payload=payload):
+                self.assertIsNone(rules_descriptor_cache_key(payload, characteristic_copy=True))
+
     def test_activation_catalog_reuses_validated_content_without_freezing_source_edits(self):
         from quorune.abilities import ActivatedAbility
         from quorune.semantic_runtime.activated_abilities import (
@@ -376,6 +456,38 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
                 self.assertEqual(5, collector.call_count)
                 self.assertEqual(4, fragments.call_count)
 
+    def test_static_discovery_reuses_plain_sources_and_skips_programs_for_local_changes(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        state, _ = _fixture(players=1, permanents_per_player=3)
+        first, second, face_down = state.cards.values()
+        second.oracle_id = first.oracle_id
+        face_down.face_down = True
+        fragment = StaticComponentSpec("fixture:public")
+        historical = SimpleNamespace(active_zone="all", ability_id="fixture",
+                                     coverage=[CURRENT_ABILITY_FRAGMENT_COVERAGE])
+        semantics = SimpleNamespace(
+            _oracle_lookup_identity=object(),
+            runtime_handler_compatibility_enabled=True,
+            programs_for_oracle=mock.Mock(return_value=[]),
+            runtime_handler_programs_for_oracle=mock.Mock(return_value=[historical]),
+        )
+        host = SimpleNamespace(
+            state=state,
+            semantics=semantics,
+            _static_component_candidate_effects=lambda: (),
+            _read_compiled_base=lambda source: {"ability_fragments": (fragment,)},
+            _attachment_public_state=lambda source, **kwargs: (False, False, False),
+            _apply_layered_characteristic_annotations=lambda *args, **kwargs: {},
+        )
+        with mock.patch("quorune.characteristic_evaluation_host.active_resolution_effects", return_value=()):
+            result = CharacteristicEvaluationHostMixin._read_static_component_fragments(host)
+        self.assertEqual({first.object_id: (fragment,), second.object_id: (fragment,), face_down.object_id: ()}, result)
+        semantics.programs_for_oracle.assert_called_once_with(first.oracle_id)
+        semantics.runtime_handler_programs_for_oracle.assert_called_once_with(
+            first.oracle_id, active_zone="battlefield", event="characteristics.evaluate",
+        )
+
     def test_static_component_keys_are_read_only_and_fresh_in_a_new_frame(self):
         state, _ = _fixture(players=4, permanents_per_player=2)
         host = CharacteristicEvaluationHostMixin()
@@ -415,6 +527,43 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
             with characteristic_read_frame(host):
                 self.assertNotIn(source.object_id, host._effective_static_component_key_map())
             self.assertEqual(3, collect.call_count)
+
+    def test_static_plan_uses_full_collection_as_soon_as_a_removal_is_known(self):
+        from quorune import characteristic_evaluation_host as owner
+
+        removal = ContinuousEffect(
+            "fixture:removal", "fixture", Layer.ABILITY, "6", 1,
+            (ContinuousOperation("remove_all_abilities"),),
+        )
+        host = SimpleNamespace(
+            state=SimpleNamespace(continuous_effects=(removal,)),
+            semantics=object(),
+            semantic_program_is_current_trusted=lambda *_: True,
+            _commander_identity=lambda *_: None,
+            _public_object_query_result=lambda *args, **kwargs: None,
+            _copied_static_source_fragments=lambda *_: (),
+        )
+
+        def collect(*args, static_component_presence_only, generated_effect_sources, **kwargs):
+            if static_component_presence_only:
+                generated_effect_sources["discarded"] = ("fixture", "sparse")
+            else:
+                generated_effect_sources["kept"] = ("fixture", "full")
+            return (removal,)
+
+        with (
+            mock.patch.object(owner, "current_ring_rule_views", return_value=()),
+            mock.patch.object(owner, "ring_legendary_effects", return_value=()),
+            mock.patch.object(owner, "collect_card_program_continuous_effects", side_effect=collect) as scan,
+        ):
+            result = CharacteristicEvaluationHostMixin._read_static_component_candidate_plan(host)
+            self.assertEqual(((removal,), {"kept": ("fixture", "full")}), result)
+            self.assertEqual([False], [call.kwargs["static_component_presence_only"] for call in scan.call_args_list])
+            scan.reset_mock()
+            host.state.continuous_effects = ()
+            result = CharacteristicEvaluationHostMixin._read_static_component_candidate_plan(host)
+            self.assertEqual(((removal,), {"kept": ("fixture", "full")}), result)
+            self.assertEqual([True, False], [call.kwargs["static_component_presence_only"] for call in scan.call_args_list])
 
     def test_static_component_read_projects_only_an_independent_typed_trigger_grant(self):
         from dataclasses import replace

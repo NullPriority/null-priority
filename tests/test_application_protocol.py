@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 
@@ -27,6 +28,89 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ApplicationProtocolTests(unittest.TestCase):
+    def test_optional_native_canonical_json_matches_bytes_and_fallbacks(self):
+        from quorune import native_rules
+        from quorune.util import stable_json
+
+        native = native_rules.native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        shared = ["a/Ω", chr(1), chr(127), chr(0x2028), "line\n", -0.0, 1e-7]
+        represented = {"z": shared, "a": (True, None, float("inf"), float("nan")), "😀": shared}
+        with patch.object(native, "canonical_json", wraps=native.canonical_json) as encode:
+            actual = stable_json(represented)
+        encode.assert_called_once()
+        cases = (represented, {chr(0xD800): "surrogate"}, {"wide": 2**100}, {1: "numeric key"})
+        actual_outputs = tuple(stable_json(case) for case in cases)
+        with patch.object(native_rules, "native", None):
+            reference = tuple(stable_json(case) for case in cases)
+        self.assertEqual(actual_outputs, reference)
+        self.assertEqual(actual, reference[0])
+        cyclic = []
+        cyclic.append(cyclic)
+        with self.assertRaisesRegex(ValueError, "Circular reference detected"):
+            stable_json(cyclic)
+
+    def test_generated_wire_adapters_reach_native_for_slotted_models(self):
+        from quorune import native_rules
+        from quorune.additional_beginning_model import AdditionalBeginningPhases
+        from quorune.additional_end_step_model import AdditionalEndSteps, EndStepInstance
+        from quorune.attachment_source_return_model import AttachmentDepartureSource, AttachmentSourceReturnSpec
+        from quorune.attack_transition_model import AttackObjectIdentity
+        from quorune.commander_damage_identity_model import PhysicalCommanderDamageIdentity
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.state_based_legend_model import LegendCandidateSnapshot
+
+        native = native_rules.native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        samples = (
+            ("additional_beginning_phases", AdditionalBeginningPhases(1)),
+            ("additional_end_steps", AdditionalEndSteps(2)),
+            ("end_step_instance", EndStepInstance(2, 0, 0)),
+            ("attachment_departure_source", AttachmentDepartureSource("object", "A1", "old", 1, "A")),
+            ("attachment_source_return_spec", AttachmentSourceReturnSpec("controller", "immediate")),
+            ("attack_object_identity", AttackObjectIdentity("object", "old", "A1")),
+            ("physical_commander_damage_identity", PhysicalCommanderDamageIdentity("original", "oracle")),
+            ("continuous_object_identity", ContinuousObjectIdentity("object", "old")),
+            ("legend_candidate_snapshot", LegendCandidateSnapshot("object", "old", "A1")),
+        )
+        for name, sample in samples:
+            with self.subTest(model=name):
+                export = "wire_" + name
+                with patch.object(native, export, wraps=getattr(native, export)) as encode:
+                    actual = sample.to_dict()
+                encode.assert_called_once()
+                with patch.object(native_rules, "native", None):
+                    self.assertEqual(actual, sample.to_dict())
+
+    def test_native_wire_adapters_keep_valid_fields_and_exact_errors(self):
+        from quorune import service
+
+        native = service._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        body = {
+            "protocol_version": PROTOCOL_VERSION, "game_id": "test-game", "command_id": "test:1",
+            "decision_id": "test-decision", "action_id": "pass", "capability": "a" * 32,
+            "expected_view_revision": 0, "choices": {"value": [1]},
+        }
+        with patch.object(native, "validated_command_fields", wraps=native.validated_command_fields) as read:
+            command = CommandEnvelope.from_mapping(body)
+        read.assert_called_once()
+        body["choices"]["value"].append(2)
+        self.assertEqual(command.choices, {"value": [1]})
+        with self.assertRaisesRegex(ValueError, "unknown field.*principal"):
+            CommandEnvelope.from_mapping({**body, "principal": "pilot:B"})
+        receipt = service.CommandReceipt(True, "ok", "Done", "test-game", "test:1", None, 1, True, (7,))
+        with patch.object(native, "wire_command_receipt", wraps=native.wire_command_receipt) as encode:
+            wire = receipt.to_dict()
+        encode.assert_called_once()
+        with patch.object(service, "_quorune_rules_native", None):
+            reference = receipt.to_dict()
+        self.assertEqual(wire, reference)
+        self.assertEqual(wire["event_ids"], [7])
+
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()

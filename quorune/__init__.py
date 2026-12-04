@@ -1,8 +1,16 @@
 """Null Priority's deterministic, server-authoritative multiplayer rules package."""
 
+from os import environ as _environ
+
 from .python_runtime import require_supported_python
 
 require_supported_python()
+
+if _migration_manifest := _environ.get("QUORUNE_RUST_MIGRATION_PACK"):
+    from .migration_bindings import enable_migration_pack as _enable_migration_pack
+
+    _enable_migration_pack(_migration_manifest, _environ.get("QUORUNE_RUST_MIGRATION_TRACE"),
+                           trace_mode=_environ.get("QUORUNE_RUST_MIGRATION_TRACE_MODE", "counts"))
 
 from .version import __version__
 from .carddb import CardDatabase, CardRecord, Ruling

@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 OPERATION = 'reanimate'
 RETURN_VERSION = 7
 CAPABILITY = 'zone.return.attachment_departure_source'
@@ -34,6 +36,10 @@ class AttachmentSourceReturnSpec:
             raise ValueError('Unrepresented attachment-source return instruction')
 
     def to_dict(self):
+        if type(self) is AttachmentSourceReturnSpec:
+            native = _generated_wire("wire_attachment_source_return_spec", self)
+            if native is not None:
+                return native
         return {
             'schema_version': self.schema_version,
             'graveyard_scope': self.graveyard_scope,
@@ -83,6 +89,10 @@ class AttachmentDepartureSource:
             raise ValueError('An attachment departure requires its original source incarnation')
 
     def to_dict(self):
+        if type(self) is AttachmentDepartureSource:
+            native = _generated_wire("wire_attachment_departure_source", self)
+            if native is not None:
+                return native
         return {'schema_version': self.schema_version, 'object_id': self.object_id,
                 'reference': self.reference, 'logical_object_id': self.logical_object_id,
                 'battlefield_counter': self.battlefield_counter, 'owner': self.owner}

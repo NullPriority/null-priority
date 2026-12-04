@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..characteristic_read_frames import read_characteristic_field
 
 """Typed static restrictions on activating abilities."""
 
@@ -6,17 +7,12 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
-from ..ability_fragments import (
-    CURRENT_ABILITY_FRAGMENT_COVERAGE,
-    activation_prohibition_specs,
-)
+from ..ability_fragments import activation_prohibition_specs
 from ..abilities import ActivatedAbility
 from ..attachments import attached_player_seat
-from ..card_program_faces import program_matches_face
 from ..carddb import CardDatabase
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..declaration_rule_effects import ResolvedActivationProhibition
-from ..entry_copy import copiable_oracle_id
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import ObjectQueryResult, object_matches_query
 from ..rules.capabilities import load_default_capability_registry
@@ -30,7 +26,7 @@ from ..untap_step import (
 )
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
-from .current_ability_components import program_has_current_ability_fragments
+from .current_ability_components import battlefield_program_sources, program_is_current_on_source
 
 
 ACTIVATION_PERMISSION_EVENT = "activation.permission"
@@ -444,7 +440,7 @@ def current_activation_prohibitions(
 
     registry = default_activation_restriction_registry()
     candidate_name = (
-        host._effective_card_data(source).get("name")
+        read_characteristic_field(host, source, "name")
         or source.printed_name
     )
     prohibitions = _resolved_activation_prohibitions(host.state, source, candidate_name)
@@ -460,29 +456,11 @@ def current_activation_prohibitions(
                     reason="current_ability_fragment_prohibition",
                 )
             )
-    for restriction_source in host._semantic_event_sources(
-        zones={"battlefield"}
+    for restriction_source, record, programs, attached in battlefield_program_sources(
+        host, ACTIVATION_PERMISSION_EVENT, active_controllers_only=True,
+        printed_oracle=True, attachment_subject=source,
     ):
-        if (
-            restriction_source.zone != "battlefield"
-            or restriction_source.phased_out
-            or restriction_source.controller not in host.active_seats
-        ):
-            continue
-        copiable_oracle = copiable_oracle_id(restriction_source)
-        record = None
-        programs = ()
-        if not copiable_oracle.startswith(("custom-token:", "custom-copy:", "custom-emblem:")):
-            programs = host.semantics.runtime_handler_programs_for_oracle(
-                restriction_source.oracle_id,
-                active_zone="battlefield",
-                event=ACTIVATION_PERMISSION_EVENT,
-            )
-            if programs:
-                record = host.card_record(restriction_source)
-            else:
-                host.card_db.require_oracle_id(copiable_oracle)
-        if source.zone=='battlefield' and getattr(restriction_source,'attached_to',None)==source.object_id:
+        if attached:
             for specification in activation_prohibition_specs(host._effective_ability_fragments(restriction_source,error_type=RuntimeError)):
                 if specification.relation=='attached' and (specification.scope=='all' or not ability.mana_ability):
                     prohibitions.append(ActivationProhibition(restriction_source_ref=restriction_source.ref,
@@ -491,21 +469,7 @@ def current_activation_prohibitions(
         if record is None:
             continue
         for program in programs:
-            if (
-                not host.semantic_program_is_current_trusted(program)
-                or not program_matches_face(
-                    record,
-                    program,
-                    restriction_source,
-                )
-                or (
-                    CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
-                    and not program_has_current_ability_fragments(
-                        program,
-                        host._effective_card_data(restriction_source),
-                    )
-                )
-            ):
+            if not program_is_current_on_source(host, restriction_source, record, program):
                 continue
             candidate_row: ObjectQueryResult | None = None
             for descriptor in program.handlers:
@@ -580,17 +544,7 @@ def attached_activation_untap_participations(
             active_zone="battlefield",
             event=ACTIVATION_PERMISSION_EVENT,
         ):
-            if (
-                not host.semantic_program_is_current_trusted(program)
-                or not program_matches_face(record, program, restriction_source)
-                or (
-                    CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
-                    and not program_has_current_ability_fragments(
-                        program,
-                        host._effective_card_data(restriction_source),
-                    )
-                )
-            ):
+            if not program_is_current_on_source(host, restriction_source, record, program):
                 continue
             for index, descriptor in enumerate(program.handlers):
                 if (

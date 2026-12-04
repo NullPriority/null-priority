@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Mapping
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 ENCHANTED_PLAYER_CHARACTERISTICS_CAPABILITY='continuous.characteristics.enchanted_player_query'
 ENCHANTED_PLAYER_CHARACTERISTICS_HANDLER='continuous.characteristics.enchanted-player.v1'
@@ -26,6 +28,10 @@ class EnchantedPlayerAttackRequirementSpec:
 
     @classmethod
     def from_dict(cls,value):
+        if cls is EnchantedPlayerAttackRequirementSpec:
+            native = _generated_decode("decode_enchanted_player_attack_requirement_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value)!={'schema_version'}:
             raise ValueError('Enchanted-player attack rule fields are closed')
         return cls(value['schema_version'])

@@ -49,10 +49,13 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative in {
         "quorune/sealed_journal.py",
         "quorune/keyword_capability_model.py",
+        "quorune/native_rules.py",
         "quorune/transaction_snapshot.py",
     }:
         return "domain"
     if relative == "quorune/shortcut_priority.py":
+        return "rules"
+    if relative in {"quorune/continuous_native.py", "quorune/native_observer_interest.py"}:
         return "rules"
     if relative in {"quorune/turn_creature_cast_draw_model.py", "quorune/next_cast_library_model.py"}:
         return "domain"

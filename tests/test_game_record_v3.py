@@ -85,6 +85,31 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         self.assertEqual(1, len(state.events))
         self.assertIn('raw-credential', state.capabilities)
 
+    def test_checkpoint_borrows_plain_card_fields_and_detaches_a_nested_fallback(self):
+        from quorune.model import CardInstance
+        from quorune.native_rules import native
+
+        if native is None or not hasattr(native, "borrow_checkpoint_card_fields"):
+            self.skipTest("Native checkpoint field borrowing is unavailable")
+        card = CardInstance("fixture-card", "ref", "plain-oracle", "Fixture", "A", "A", "battlefield")
+        card.counters["+1/+1"] = 1
+        card.annotations["status"] = "fixture"
+        expected = card.to_dict()
+        with patch.object(native, "borrow_checkpoint_card_fields", wraps=native.borrow_checkpoint_card_fields) as borrow:
+            borrowed = card.to_dict(copy_payload=False)
+            self.assertEqual(expected, borrowed)
+            self.assertIs(card.counters, borrowed["counters"])
+            self.assertIs(card.annotations, borrowed["annotations"])
+
+            card.annotations["nested"] = {"values": [1]}
+            detached = card.to_dict(copy_payload=False)
+            self.assertEqual(card.to_dict(), detached)
+            self.assertIsNot(card.annotations, detached["annotations"])
+            self.assertIsNot(card.counters, detached["counters"])
+            detached["annotations"]["nested"]["values"].append(2)
+            self.assertEqual([1], card.annotations["nested"]["values"])
+            self.assertEqual(2, borrow.call_count)
+
     def test_transaction_card_copies_preserve_cycles_aliases_and_custom_copiers(self):
         from quorune.model import CardInstance
 
@@ -124,6 +149,60 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         with state.rollback_snapshot() as rollback:
             verify(rollback)
 
+    def test_empty_transaction_card_fields_share_the_detached_value_and_keep_original_alive(self):
+        from quorune.model import CardInstance
+
+        state = self.state()
+        first = CardInstance("one", "A01", "fixture-one", "First", "A", "A", "hand")
+        second = CardInstance("two", "A02", "fixture-two", "Second", "A", "A", "hand")
+        shared = {}
+        first.counters = second.counters = shared
+        state.cards.update(one=first, two=second)
+        memo = {}
+        snapshot = state._copy_transaction_state(memo)
+        detached = snapshot.cards["one"].counters
+        self.assertIs(detached, snapshot.cards["two"].counters)
+        self.assertIsNot(detached, shared)
+        self.assertIs(detached, memo[id(shared)])
+        self.assertTrue(any(original is shared for original in memo[id(memo)]))
+        detached["+1/+1"] = 4
+        self.assertEqual({}, shared)
+
+    def test_transaction_snapshot_respects_custom_builtin_copy_dispatch(self):
+        from copy import _deepcopy_dispatch
+
+        state = self.state()
+        card = state.cards["checkpoint-card"]
+        source = {}
+        card.counters = source
+        original = _deepcopy_dispatch[dict]
+        calls = []
+
+        def tracked_dict(value, memo):
+            if value is source:
+                calls.append(value)
+            return original(value, memo)
+
+        class InstallCopyHook:
+            def __deepcopy__(self, memo):
+                _deepcopy_dispatch[dict] = tracked_dict
+                return self
+
+        card.source_continuity = InstallCopyHook()
+        with patch.dict(_deepcopy_dispatch):
+            snapshot = state.transaction_snapshot()
+        self.assertEqual([source], calls)
+        self.assertIsNot(source, snapshot.cards["checkpoint-card"].counters)
+
+    def test_transaction_snapshot_honors_the_memo_inside_nonempty_card_fields(self):
+        state = self.state()
+        source = "fixture keyword"
+        state.cards["checkpoint-card"].temporary_keywords = [source]
+
+        snapshot = state._copy_transaction_state({id(source): "copied keyword"})
+
+        self.assertEqual(["copied keyword"], snapshot.cards["checkpoint-card"].temporary_keywords)
+
     def test_transaction_snapshot_copies_mutable_history_and_shares_immutable_facts(self):
         from quorune.model import TurnHistoryEvent
 
@@ -131,15 +210,47 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         immutable = TurnHistoryEvent("player_damaged", target="A", amount=1)
         imported = TurnHistoryEvent("player_damaged", target="A", amount=1, types=["creature"])
         state.turn_history.events.extend((immutable, imported))
+        expected_wire = state.turn_history.to_dict()
+        self.assertIsNone(immutable._snapshot_shareable)
+        self.assertIsNone(imported._snapshot_shareable)
         snapshot = state.transaction_snapshot()
 
         self.assertIsNot(state.turn_history.events, snapshot.turn_history.events)
         self.assertIs(immutable, snapshot.turn_history.events[0])
         self.assertIsNot(imported, snapshot.turn_history.events[1])
+        self.assertIs(immutable._snapshot_shareable, True)
+        self.assertIs(imported._snapshot_shareable, False)
+        self.assertEqual(expected_wire, state.turn_history.to_dict())
+        self.assertNotIn("_snapshot_shareable", immutable.to_dict())
+
         snapshot.turn_history.events[1].types.append("artifact")
         snapshot.turn_history.events.pop(0)
         self.assertEqual([immutable, imported], state.turn_history.events)
         self.assertEqual(["creature"], imported.types)
+
+        warmed = state.transaction_snapshot()
+        self.assertIs(immutable, warmed.turn_history.events[0])
+        self.assertIsNot(imported, warmed.turn_history.events[1])
+        self.assertEqual(["creature"], warmed.turn_history.events[1].types)
+        self.assertEqual(expected_wire, warmed.turn_history.to_dict())
+
+    def test_legacy_transaction_layout_can_copy_history_without_a_shareability_slot(self):
+        from copy import deepcopy
+
+        from quorune.model import CardInstance, GameState, TurnHistoryEvent, _TRANSACTION_JOURNAL_TYPES
+        from quorune.native_rules import native
+
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        state = self.state()
+        row = TurnHistoryEvent("player_damaged", target="A", amount=1)
+        state.turn_history.events.append(row)
+        copied = native.copy_transaction_snapshot(
+            state, {}, GameState, CardInstance, deepcopy, object.__new__, _TRANSACTION_JOURNAL_TYPES[:8],
+        )
+        self.assertIsNone(row._snapshot_shareable)
+        self.assertIsNot(state.turn_history.events, copied.turn_history.events)
+        self.assertIs(row, copied.turn_history.events[0])
 
     def test_finalized_opportunity_shares_rollback_data_and_preserves_canonical_hash(self):
         from quorune.record import authoritative_state_hash, checkpoint_state
@@ -223,14 +334,43 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         event.details["seats"] = event.visibility
         event.visibility.append("A")
         state.events = [event, event]
+        state.action_opportunities = [{"alias": event.visibility}, {"event": event}]
+        state.annotations["public_event_alias"] = event
 
         snapshot = state.transaction_snapshot()
         first, second = snapshot.events
         self.assertEqual(event, first)
         self.assertIs(first, second)
         self.assertIs(first.details["seats"], first.visibility)
+        self.assertIs(snapshot.action_opportunities[0]["alias"], first.visibility)
+        self.assertIs(snapshot.action_opportunities[1]["event"], first)
+        self.assertIs(snapshot.annotations["public_event_alias"], first)
         first.visibility.append("B")
         self.assertEqual(["A"], event.visibility)
+
+    def test_native_transaction_preserves_finalized_rollback_tail_bookmarks(self):
+        from quorune.model import Event
+        from quorune.record import authoritative_state_hash
+
+        state = self.state()
+        event = Event(1, 1, 1, "A", "beginning", "draw", "A", "draw", "Synthetic draw")
+        state.events = [event]
+        state.action_opportunities = [{"sequence": 1}]
+        state.seal_journals()
+        digest = authoritative_state_hash(state)
+        original_event, original_opportunity = state.events[0], state.action_opportunities[0]
+        with self.assertRaisesRegex(RuntimeError, "rollback fixture"):
+            with state.rollback_snapshot() as snapshot:
+                self.assertIs(state.events, snapshot.events)
+                self.assertIs(state.action_opportunities, snapshot.action_opportunities)
+                state.events.append(event)
+                state.action_opportunities.append({"sequence": 2})
+                raise RuntimeError("rollback fixture")
+        self.assertEqual(1, len(state.events))
+        self.assertEqual(1, len(state.action_opportunities))
+        self.assertIs(original_event, state.events[0])
+        self.assertIs(original_opportunity, state.action_opportunities[0])
+        self.assertEqual(digest, authoritative_state_hash(state))
 
     def test_checkpoint_envelope_hashes_the_single_isolated_export(self):
         from unittest.mock import patch

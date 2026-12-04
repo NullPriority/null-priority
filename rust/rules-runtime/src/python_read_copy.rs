@@ -1,0 +1,346 @@
+use crate::python_recursion::RecursiveCall;
+use pyo3::intern;
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use std::collections::HashMap;
+
+#[path = "python_transaction_snapshot.rs"]
+pub(crate) mod transaction;
+
+fn is_atom<const JOURNAL: bool>(value: &Bound<'_, PyAny>) -> bool {
+    value.is_none()
+        || value.is_exact_instance_of::<PyString>()
+        || value.is_exact_instance_of::<PyInt>()
+        || value.is_exact_instance_of::<PyBool>()
+        || value.is_exact_instance_of::<PyFloat>()
+        || (!JOURNAL && value.is_exact_instance_of::<PyBytes>())
+}
+
+struct ReadCopy<'py, 'config, const MEMOIZE: bool = true, const JOURNAL: bool = false> {
+    journal: Option<transaction::JournalTypes<'py>>,
+    memo: HashMap<usize, Bound<'py, PyAny>>,
+    python_memo: Option<Bound<'py, PyDict>>,
+    deepcopy: Option<&'config Bound<'py, PyAny>>,
+    deepcopy_compatible: bool,
+}
+
+impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
+    ReadCopy<'py, 'config, MEMOIZE, JOURNAL>
+{
+    fn new(deepcopy_compatible: bool, deepcopy: Option<&'config Bound<'py, PyAny>>) -> Self {
+        Self {
+            journal: None,
+            memo: HashMap::new(),
+            python_memo: None,
+            deepcopy,
+            deepcopy_compatible,
+        }
+    }
+
+    fn recalled(&self, identity: usize) -> PyResult<Option<Bound<'py, PyAny>>> {
+        if !MEMOIZE {
+            return Ok(None);
+        }
+        match &self.python_memo {
+            Some(memo) => memo.get_item(identity),
+            None => Ok(self.memo.get(&identity).cloned()),
+        }
+    }
+
+    fn remember(&mut self, identity: usize, value: Bound<'py, PyAny>) -> PyResult<()> {
+        if !MEMOIZE {
+            return Ok(());
+        }
+        if let Some(memo) = &self.python_memo {
+            memo.set_item(identity, value)?;
+        } else {
+            self.memo.insert(identity, value);
+        }
+        Ok(())
+    }
+
+    fn delegate(&mut self, value: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let Some(deepcopy) = self.deepcopy else {
+            return Ok(None);
+        };
+        // Keep one authoritative memo when a Python-owned object first uses its
+        // copy protocol. Objects on either side can refer to the same containers.
+        if self.python_memo.is_none() {
+            let memo = PyDict::new(value.py());
+            for (identity, copied) in self.memo.drain() {
+                memo.set_item(identity, copied)?;
+            }
+            self.python_memo = Some(memo);
+        }
+        deepcopy.call1((value, &self.python_memo)).map(Some)
+    }
+
+    fn copy(
+        &mut self,
+        value: &Bound<'py, PyAny>,
+        depth: usize,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        if is_atom::<JOURNAL>(value) {
+            return Ok(Some(value.clone()));
+        }
+        let identity = value.as_ptr() as usize;
+        if let Some(copied) = self.recalled(identity)? {
+            return Ok(Some(copied));
+        }
+        let _recursion = if self.deepcopy.is_some() {
+            Some(RecursiveCall::enter(
+                value.py(),
+                c" while copying a characteristic snapshot",
+            )?)
+        } else {
+            if depth == 100 {
+                return Ok(None);
+            }
+            None
+        };
+        if let Ok(dict) = value.cast_exact::<PyDict>() {
+            if dict.iter().all(|(key, item)| {
+                key.is_exact_instance_of::<PyString>() && is_atom::<JOURNAL>(&item)
+            }) {
+                let result = dict.copy()?.into_any();
+                self.remember(identity, result.clone())?;
+                return Ok(Some(result));
+            }
+            if self.deepcopy.is_none() && !JOURNAL {
+                return self.copy_builtin_dictionary(dict, identity, depth);
+            }
+            if self.deepcopy.is_some()
+                && !dict
+                    .iter()
+                    .all(|(key, _)| key.is_exact_instance_of::<PyString>())
+            {
+                return self.delegate(value);
+            }
+            let result = PyDict::new(value.py());
+            self.remember(identity, result.clone().into_any())?;
+            if self.deepcopy.is_some() {
+                // Live Python iterators preserve the errors and list traversal
+                // semantics of a copy hook that edits the source graph.
+                self.copy_pairs(&result, live_dict_items(dict)?, depth)
+            } else {
+                self.copy_pairs(&result, dict.iter().map(Ok), depth)
+            }
+        } else if let Ok(list) = value.cast_exact::<PyList>() {
+            if list.iter().all(|item| is_atom::<JOURNAL>(&item)) {
+                let result = list.get_slice(0, list.len()).into_any();
+                self.remember(identity, result.clone())?;
+                return Ok(Some(result));
+            }
+            let result = PyList::empty(value.py());
+            self.remember(identity, result.clone().into_any())?;
+            if self.deepcopy.is_some() {
+                self.copy_items(&result, list.try_iter()?, depth)
+            } else {
+                self.copy_items(&result, list.iter().map(Ok), depth)
+            }
+        } else if JOURNAL {
+            self.copy_journal_object(value, depth)
+        } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
+            if tuple.iter().all(|item| is_atom::<JOURNAL>(&item)) {
+                return Ok(Some(value.clone()));
+            }
+            let mut items = Vec::with_capacity(tuple.len());
+            for item in tuple.iter() {
+                let Some(copied) = self.copy(&item, depth + 1)? else {
+                    return Ok(None);
+                };
+                items.push(copied);
+            }
+            if self.deepcopy_compatible && tuple.iter().zip(&items).all(|(from, to)| from.is(to)) {
+                return Ok(Some(value.clone()));
+            }
+            // A tuple can participate in a cycle through a mutable child. The
+            // innermost visit installs the identity to be used by both ends.
+            if let Some(copied) = self.recalled(identity)? {
+                return Ok(Some(copied));
+            }
+            let copied = PyTuple::new(value.py(), items)?.into_any();
+            self.remember(identity, copied.clone())?;
+            Ok(Some(copied))
+        } else {
+            self.delegate(value)
+        }
+    }
+
+    fn copy_builtin_dictionary(
+        &mut self,
+        dict: &Bound<'py, PyDict>,
+        identity: usize,
+        depth: usize,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        if !dict
+            .iter()
+            .all(|(key, _)| key.is_exact_instance_of::<PyString>())
+        {
+            return Ok(None);
+        }
+        // Copy the table once. Only non-scalar values may need replacement
+        // and this path never runs a Python deepcopy hook during traversal.
+        let result = dict.copy()?;
+        self.remember(identity, result.clone().into_any())?;
+        for (key, value) in dict.iter() {
+            if is_atom::<JOURNAL>(&value) {
+                continue;
+            }
+            let Some(detached) = self.copy(&value, depth + 1)? else {
+                return Ok(None);
+            };
+            if !detached.is(&value) {
+                result.set_item(key, detached)?;
+            }
+        }
+        Ok(Some(result.into_any()))
+    }
+
+    fn copy_pairs(
+        &mut self,
+        result: &Bound<'py, PyDict>,
+        pairs: impl Iterator<Item = PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)>>,
+        depth: usize,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        for pair in pairs {
+            let (key, item) = pair?;
+            if self.deepcopy.is_none() && !key.is_exact_instance_of::<PyString>() {
+                return Ok(None);
+            }
+            let Some(copied) = self.copy(&item, depth + 1)? else {
+                return Ok(None);
+            };
+            result.set_item(key, copied)?;
+        }
+        Ok(Some(result.clone().into_any()))
+    }
+
+    fn copy_items(
+        &mut self,
+        result: &Bound<'py, PyList>,
+        items: impl Iterator<Item = PyResult<Bound<'py, PyAny>>>,
+        depth: usize,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        for item in items {
+            let Some(copied) = self.copy(&item?, depth + 1)? else {
+                return Ok(None);
+            };
+            result.append(copied)?;
+        }
+        Ok(Some(result.clone().into_any()))
+    }
+}
+
+fn live_dict_items<'py>(
+    dict: &Bound<'py, PyDict>,
+) -> PyResult<impl Iterator<Item = PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)>>> {
+    let items = dict.call_method0(intern!(dict.py(), "items"))?;
+    Ok(items.try_iter()?.map(|entry| {
+        let pair = entry?.cast_into_exact::<PyTuple>()?;
+        Ok((pair.get_item(0)?, pair.get_item(1)?))
+    }))
+}
+
+#[pyfunction]
+#[pyo3(signature = (value, *, deepcopy_compatible=false))]
+pub fn copy_characteristic_read<'py>(
+    value: &Bound<'py, PyAny>,
+    deepcopy_compatible: bool,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    ReadCopy::<true>::new(deepcopy_compatible, None).copy(value, 0)
+}
+
+#[pyfunction]
+#[pyo3(signature = (value, deepcopy, *, deepcopy_compatible=false))]
+pub fn copy_characteristic_snapshot<'py>(
+    value: &Bound<'py, PyAny>,
+    deepcopy: &Bound<'py, PyAny>,
+    deepcopy_compatible: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let copy_hook = (!deepcopy_compatible).then_some(deepcopy);
+    let mut copier = ReadCopy::<true>::new(deepcopy_compatible, copy_hook);
+    match copier.copy(value, 0)? {
+        Some(copied) => Ok(copied),
+        None => deepcopy.call1((value,)),
+    }
+}
+
+#[pyfunction]
+pub fn materialize_catalog_record<'py>(
+    fields: &Bound<'py, PyDict>,
+    constructor: &Bound<'py, PyAny>,
+    deepcopy: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    // The cached arguments come from a SQLite row and independent JSON
+    // documents. None of their mutable containers are shared with a caller.
+    let mut copier = ReadCopy::<false>::new(true, None);
+    let copied = match copier.copy(fields.as_any(), 0)? {
+        Some(copied) => copied,
+        None => deepcopy.call1((fields,))?,
+    };
+    constructor.call((), Some(copied.cast::<PyDict>()?))
+}
+
+fn cached_snapshot_fields<'py>(
+    snapshot: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    if let Ok(fields) = snapshot.cast_exact::<PyDict>() {
+        return Ok(Some(fields.clone()));
+    }
+    let Ok(snapshot) = snapshot.cast_exact::<PyTuple>() else {
+        return Ok(None);
+    };
+    if snapshot.len() != 2 {
+        return Ok(None);
+    }
+    Ok(snapshot.get_item(0)?.cast_exact::<PyDict>().ok().cloned())
+}
+
+// Detach just the requested field. Unknown types use the host's usual copy
+// protocol for the snapshot.
+#[pyfunction]
+pub fn lookup_cached_characteristic_scalar<'py>(
+    snapshot: &Bound<'py, PyAny>,
+    field: &Bound<'py, PyString>,
+    default: &Bound<'py, PyAny>,
+    miss: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let Some(fields) = cached_snapshot_fields(snapshot)? else {
+        return Ok(miss.clone());
+    };
+    Ok(match fields.get_item(field)? {
+        Some(value) if is_atom::<false>(&value) => value,
+        Some(value) => ReadCopy::<true>::new(false, None)
+            .copy(&value, 0)?
+            .unwrap_or_else(|| miss.clone()),
+        None => default.clone(),
+    })
+}
+
+// One copy memo preserves aliases between projected fields. An unsupported
+// value returns a miss so the host can use the regular copy protocol.
+#[pyfunction]
+pub fn project_cached_characteristic_fields<'py>(
+    snapshot: &Bound<'py, PyAny>,
+    requested: &Bound<'py, PyTuple>,
+    miss: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let Some(fields) = cached_snapshot_fields(snapshot)? else {
+        return Ok(miss.clone());
+    };
+    let projected = PyDict::new(snapshot.py());
+    let mut copy = ReadCopy::<true>::new(false, None);
+    for field in requested.iter() {
+        if !field.is_exact_instance_of::<PyString>() {
+            return Ok(miss.clone());
+        }
+        if let Some(value) = fields.get_item(&field)? {
+            let Some(detached) = copy.copy(&value, 0)? else {
+                return Ok(miss.clone());
+            };
+            projected.set_item(field, detached)?;
+        }
+    }
+    Ok(projected.into_any())
+}

@@ -2,13 +2,15 @@ from __future__ import annotations
 
 """Scoped characteristic reads and detached source views."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Mapping
 from functools import wraps
+
+from .native_rules import native as _quorune_rules_native
 
 
 @dataclass(frozen=True,slots=True)
@@ -33,6 +35,18 @@ class CharacteristicReadHost:
 
 
 @dataclass(slots=True)
+class _ObjectTableRead:
+    original: Any
+    members: tuple
+    queries: int = 1
+    failed_shapes: set[tuple[bool, bool, bool]] = field(default_factory=set)
+    has_keywords: bool = False
+    has_state: bool = False
+    has_counters: bool = False
+    table: Any = None
+
+
+@dataclass(slots=True)
 class _CharacteristicReadFrame:
     host: Any
     values: dict = field(default_factory=dict)
@@ -40,6 +54,9 @@ class _CharacteristicReadFrame:
     identities: dict = field(default_factory=dict)
     oracle_programs: dict[tuple[object, str], tuple[Any, ...]] | None = None
     card_rows: dict[tuple[object, int, str], Any] | None = None
+    source_rulings_hashes: dict[tuple, str] | None = None
+    activation_descriptors: dict[tuple[object, str], Any] | None = None
+    object_table: _ObjectTableRead | None = None
 
 
 _FRAME = ContextVar('quorune_characteristic_read_frame', default=None)
@@ -49,7 +66,12 @@ _FRAME = ContextVar('quorune_characteristic_read_frame', default=None)
 class _PinnedProgramReads:
     registry: Any
     oracle_programs: dict[tuple[object, str], tuple[Any, ...]] = field(default_factory=dict)
+    oracle_groups: dict[object, dict[str, tuple[Any, ...]] | None] = field(default_factory=dict)
+    oracle_group_misses: dict[object, int] = field(default_factory=dict)
     trigger_events: dict[object, frozenset[str] | None] = field(default_factory=dict)
+    state_observer_interest: dict[object, Any] = field(default_factory=dict)
+    activation_descriptors: dict[tuple[object, str], Any] = field(default_factory=dict)
+    source_rulings_hashes: dict[tuple, str] = field(default_factory=dict)
 
 
 _ORACLE_BATCH: ContextVar[_PinnedProgramReads | None] = ContextVar(
@@ -58,17 +80,25 @@ _ORACLE_BATCH: ContextVar[_PinnedProgramReads | None] = ContextVar(
 
 
 @contextmanager
-def pinned_oracle_program_reads(registry):
-    """Share Oracle candidate lookups while one verified rules batch owns the registry."""
-    existing = _ORACLE_BATCH.get()
-    if existing is not None and existing.registry is registry:
-        yield
-        return
-    token = _ORACLE_BATCH.set(_PinnedProgramReads(registry))
-    try:
-        yield
-    finally:
-        _ORACLE_BATCH.reset(token)
+def pinned_oracle_program_reads(registry, *, catalog=None):
+    """Share program and catalog inputs while one verified rules batch owns them."""
+    from .carddb import pinned_catalog_reads
+
+    with pinned_catalog_reads(catalog) if catalog is not None else nullcontext():
+        existing = _ORACLE_BATCH.get()
+        if existing is not None and existing.registry is registry:
+            yield
+            return
+        token = _ORACLE_BATCH.set(_PinnedProgramReads(registry))
+        try:
+            yield
+        finally:
+            _ORACLE_BATCH.reset(token)
+
+
+def pinned_engine_program_reads(engine):
+    """Pin the catalog and Oracle program inputs for an engine action."""
+    return pinned_oracle_program_reads(engine.semantics, catalog=getattr(engine, "card_db", None))
 
 
 def characteristic_oracle_program_cache(registry):
@@ -83,6 +113,32 @@ def characteristic_oracle_program_cache(registry):
     return frame.oracle_programs
 
 
+def read_pinned_oracle_candidates(registry, oracle_id: str):
+    """Index a verified batch's program snapshot once, preserving registry order."""
+    batch = _ORACLE_BATCH.get()
+    if batch is None or batch.registry is not registry or type(registry._programs) is not dict:
+        return None
+    identity = registry._oracle_lookup_identity
+    if identity not in batch.oracle_groups:
+        previous = batch.oracle_programs.get((identity, oracle_id))
+        if previous is not None:
+            return previous
+        misses = batch.oracle_group_misses.get(identity, 0) + 1
+        batch.oracle_group_misses[identity] = misses
+        # Small batches are cheaper with the per-Oracle cache. Group the
+        # snapshot only after several distinct Oracle IDs have needed a scan.
+        if misses < 8:
+            return None
+        if _quorune_rules_native is None:
+            raise RuntimeError("Build the native rules extension to prepare Oracle lookups")
+        grouped = _quorune_rules_native.prepare_oracle_program_groups(registry._programs)
+        if identity is not registry._oracle_lookup_identity:
+            return None
+        batch.oracle_groups[identity] = grouped
+    index = batch.oracle_groups[identity]
+    return index.get(oracle_id, ()) if index is not None else None
+
+
 def read_pinned_trigger_events(registry, build) -> frozenset[str] | None:
     batch = _ORACLE_BATCH.get()
     if batch is None or batch.registry is not registry:
@@ -93,6 +149,16 @@ def read_pinned_trigger_events(registry, build) -> frozenset[str] | None:
     return batch.trigger_events[identity]
 
 
+def read_pinned_state_interest(registry, build):
+    batch = _ORACLE_BATCH.get()
+    if batch is None or batch.registry is not registry:
+        return build(registry)
+    identity = registry._oracle_lookup_identity
+    if identity not in batch.state_observer_interest:
+        batch.state_observer_interest[identity] = build(registry)
+    return batch.state_observer_interest[identity]
+
+
 def characteristic_card_row_cache(database):
     frame = _FRAME.get()
     if frame is None or getattr(frame.host, "card_db", None) is not database:
@@ -100,6 +166,62 @@ def characteristic_card_row_cache(database):
     if frame.card_rows is None:
         frame.card_rows = {}
     return frame.card_rows
+
+
+def characteristic_source_rulings_cache(database):
+    frame = _FRAME.get()
+    if frame is None or getattr(frame.host, "card_db", None) is not database:
+        return None
+    batch = _ORACLE_BATCH.get()
+    if batch is not None and getattr(frame.host, "semantics", None) is batch.registry:
+        return batch.source_rulings_hashes
+    if frame.source_rulings_hashes is None:
+        frame.source_rulings_hashes = {}
+    return frame.source_rulings_hashes
+
+
+def characteristic_activation_descriptor_cache():
+    frame = _FRAME.get()
+    if frame is None:
+        return None
+    batch = _ORACLE_BATCH.get()
+    if batch is not None and getattr(frame.host, "semantics", None) is batch.registry:
+        return batch.activation_descriptors
+    if frame.activation_descriptors is None:
+        frame.activation_descriptors = {}
+    return frame.activation_descriptors
+
+
+def read_native_object_table(rows, include_keywords, include_state, include_counters, prepare):
+    """Reuse an exact detached row sequence within the current read frame."""
+    frame = _FRAME.get()
+    if frame is None or len(rows) > 512:
+        return None
+    current = frame.object_table
+    if (current is None or current.original is not rows
+            or (type(rows) is not tuple and (len(rows) != len(current.members)
+                or not all(row is previous for row, previous in zip(rows, current.members))))):
+        frame.object_table = _ObjectTableRead(rows, tuple(rows))
+        return None
+    current.queries += 1
+    if (current.table is not None and (current.has_keywords or not include_keywords)
+            and (current.has_state or not include_state) and (current.has_counters or not include_counters)):
+        return current.table
+    # Packing a single view costs more than one Python query. Warm the native
+    # index only after callers have reused the same observation.
+    if current.queries < 3:
+        return None
+    shape = (current.has_keywords or include_keywords, current.has_state or include_state,
+             current.has_counters or include_counters)
+    if shape in current.failed_shapes:
+        return None
+    table = prepare(*shape)
+    if table is None:
+        current.failed_shapes.add(shape)
+        return None
+    current.table = table
+    current.has_keywords, current.has_state, current.has_counters = shape
+    return table
 
 
 @contextmanager
@@ -128,59 +250,103 @@ def release_characteristic_reads(host):
     finally:
         _FRAME.reset(token)
         current.values.clear()
+        current.object_table = None
 
 
-_READ_ATOMS = frozenset((type(None), bool, int, float, str, bytes))
-
-
-def _copy_read_value(value, memo):
-    # Characteristic payloads are mostly plain JSON values. Keep the standard
-    # copy protocol for typed rules objects and preserve graph aliases from
-    # either path, including tuples that participate in a cycle.
-    kind = type(value)
-    if kind in _READ_ATOMS:
+def _copy_root_read(value, *, deepcopy_compatible=False):
+    if value is None or value is True or value is False or (type(value) is tuple and not value):
         return value
-    identity = id(value)
-    if identity in memo:
-        return memo[identity]
-    if kind is dict and all(type(key) is str for key in value):
-        result = {}
-        memo[identity] = result
-        for key, item in value.items():
-            result[key] = item if type(item) in _READ_ATOMS else _copy_read_value(item, memo)
-        return result
-    if kind is list:
-        result = []
-        memo[identity] = result
-        result.extend(item if type(item) in _READ_ATOMS else _copy_read_value(item, memo) for item in value)
-        return result
-    if kind is tuple:
-        if all(type(item) in _READ_ATOMS for item in value):
-            return value
-        result = tuple(_copy_read_value(item, memo) for item in value)
-        return memo.setdefault(identity, result)
-    return deepcopy(value, memo)
+    if _quorune_rules_native is None:
+        raise RuntimeError("Build the native rules extension to copy characteristic snapshots")
+    return _quorune_rules_native.copy_characteristic_snapshot(
+        value, deepcopy, deepcopy_compatible=deepcopy_compatible,
+    )
+
+
+CHARACTERISTIC_SELECTION_MISS = object()
+# Inputs consumed by public object rows, rule names and quantity reducers.
+_OBJECT_QUERY_FIELDS = (
+    "type_line", "name", "colors", "keywords", "mana_value",
+    "power", "toughness", "mana_cost",
+)
+
+
+def cached_characteristic_selection(host, key, selection, default):
+    frame = _FRAME.get()
+    if frame is None or frame.host is not host:
+        return CHARACTERISTIC_SELECTION_MISS
+    snapshot = frame.values.get(key, CHARACTERISTIC_SELECTION_MISS)
+    if snapshot is CHARACTERISTIC_SELECTION_MISS:
+        return snapshot
+    if _quorune_rules_native is None:
+        raise RuntimeError("Build the native rules extension to read cached characteristic values")
+    if type(selection) is tuple:
+        return _quorune_rules_native.project_cached_characteristic_fields(
+            snapshot, selection, CHARACTERISTIC_SELECTION_MISS,
+        )
+    return _quorune_rules_native.lookup_cached_characteristic_scalar(
+        snapshot, selection, default, CHARACTERISTIC_SELECTION_MISS,
+    )
+
+
+def read_characteristic_field(host, card, field, default=None, **options):
+    frame = _FRAME.get()
+    if frame is not None and frame.host is host and getattr(type(host), "_effective_card_selection", None) is not None:
+        return host._effective_card_selection(card, field, default, **options)
+    return host._effective_card_data(card, **options).get(field, default)
+
+
+def read_compiled_characteristics(host, card, selection, default=None):
+    frame = _FRAME.get()
+    if frame is not None and frame.host is host and getattr(type(host), "_read_compiled_base_selection", None) is not None:
+        return host._read_compiled_base_selection(card, selection, default)
+    fields = host._read_compiled_base(card)
+    return fields if type(selection) is tuple else fields.get(selection, default)
+
+
+def read_characteristic_fields(host, card, fields, **options):
+    """Detach related fields together so aliases share the same copy memo."""
+    frame = _FRAME.get()
+    if frame is not None and frame.host is host:
+        select = getattr(host, "_effective_card_selection", None)
+        if select is not None:
+            return select(card, fields, **options)
+    return host._effective_card_data(card, **options)
+
+
+def read_object_query_characteristics(host, card, **options):
+    return read_characteristic_fields(host, card, _OBJECT_QUERY_FIELDS, **options)
+
+
+_CHARACTERISTIC_READ_MISS = object()
 
 
 def memoized_characteristic_read(host, key, read, *, identity=None):
-    outer_frame = _FRAME.get()
+    frame = _FRAME.get()
+    if frame is not None and frame.host is host:
+        return _read_in_frame(frame, key, read, identity, retain=True)
     with characteristic_read_frame(host) as frame:
-        if identity is not None:
-            frame.identities[id(identity)] = identity
-        if key in frame.values:
-            return _copy_read_value(frame.values[key], {})
-        # An in-progress read retains its existing recursion/error behavior;
-        # no provisional value becomes authority for another query.
-        if key in frame.active:
-            return read()
-        frame.active.add(key)
-        try:
-            value = read()
-            if frame is outer_frame:
-                frame.values[key] = _copy_read_value(value, {})
-            return value
-        finally:
-            frame.active.remove(key)
+        return _read_in_frame(frame, key, read, identity, retain=False)
+
+
+def _read_in_frame(frame, key, read, identity, *, retain):
+    if identity is not None:
+        frame.identities[id(identity)] = identity
+    cached = frame.values.get(key, _CHARACTERISTIC_READ_MISS)
+    if cached is not _CHARACTERISTIC_READ_MISS:
+        return _copy_root_read(cached)
+    # An in-progress read retains its existing recursion/error behavior;
+    # no provisional value becomes authority for another query.
+    if key in frame.active:
+        return read()
+    frame.active.add(key)
+    try:
+        value = read()
+        if retain:
+            frame.values[key] = _copy_root_read(value)
+        return value
+    finally:
+        frame.active.remove(key)
 
 
 def characteristic_read_method(read):

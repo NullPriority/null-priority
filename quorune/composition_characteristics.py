@@ -6,7 +6,7 @@ from dataclasses import replace
 from collections.abc import Mapping
 
 from .abilities import ActivatedAbility
-from .ability_fragments import StaticComponentSpec,ability_fragment_to_dict, canonical_ability_fragments
+from .ability_fragments import StaticComponentSpec, canonical_ability_fragment_dicts, canonical_ability_fragments
 from .composition_storage import PermanentCompositionStorage
 from .copiable_program_source import CopiableProgramSourceSpec
 from .copiable_static_instance import CopiableStaticInstanceSpec
@@ -45,8 +45,7 @@ def composition_copiable_values(storage: PermanentCompositionStorage):
             abilities.append(replace(ability,ability_id=f'composition:{ordinal}:{ability.ability_id}',
                 builtin_semantic_key=ability.builtin_semantic_key or f'{oracle_id}:ability:{ability.ability_id}').to_dict())
     values['keywords']=list(dict.fromkeys(keywords))
-    values['ability_fragments']=[ability_fragment_to_dict(fragment)
-        for fragment in canonical_ability_fragments(fragments)]
+    values['ability_fragments'] = canonical_ability_fragment_dicts(fragments)
     values['activated_abilities']=abilities
     return values
 
@@ -127,8 +126,14 @@ def composition_day_night_bound_modes(host,card):
 
 def copied_static_component_instances(values,applicable_keys):
     """Read surviving copied instances without changing applicability identity."""
+    return copied_static_component_instances_from_canonical(canonical_ability_fragments(values), applicable_keys)
+
+
+def copied_static_component_instances_from_canonical(fragments, applicable_keys):
     from collections import Counter
-    fragments=canonical_ability_fragments(values);allowed=set(applicable_keys)
+    allowed=set(applicable_keys)
+    if not allowed:
+        return ()
     components=Counter(fragment.semantic_key for fragment in fragments
         if isinstance(fragment,StaticComponentSpec) and fragment.schema_version==1)
     instances=tuple(fragment for fragment in fragments if isinstance(fragment,CopiableStaticInstanceSpec)

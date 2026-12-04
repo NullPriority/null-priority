@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 import difflib
 import hashlib
 import json
 import sqlite3
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
 from typing import Any, Mapping, Iterable, Iterator, Sequence
 
 from .characteristic_read_frames import characteristic_card_row_cache
+from .native_rules import native as _native
 from .util import iter_jsonl, normalize_card_name, stable_json, truncate
 
 SCHEMA_VERSION = 2
@@ -550,6 +554,67 @@ def build_card_database(
     }
 
 
+@dataclass(slots=True)
+class _CatalogRead:
+    row: sqlite3.Row
+    fields: dict[str, Any] | None = None
+
+
+@dataclass(slots=True)
+class _CatalogReadEpoch:
+    database: CardDatabase
+    connection: sqlite3.Connection
+    changes: int
+    rows: dict[str, _CatalogRead] = field(default_factory=dict)
+    rulings: dict[tuple[Any, str], str] = field(default_factory=dict)
+
+
+_CATALOG_READ_EPOCH: ContextVar[_CatalogReadEpoch | None] = ContextVar(
+    "quorune_catalog_read_epoch", default=None,
+)
+
+
+def catalog_read_epoch(database: CardDatabase, connection: sqlite3.Connection | None = None) -> _CatalogReadEpoch | None:
+    epoch = _CATALOG_READ_EPOCH.get()
+    if epoch is None or epoch.database is not database:
+        return None
+    connection = database.connection if connection is None else connection
+    if (epoch.connection is connection and connection.in_transaction
+            and connection.row_factory is sqlite3.Row and connection.total_changes == epoch.changes):
+        return epoch
+    return None
+
+
+@contextmanager
+def pinned_catalog_reads(database: CardDatabase | None) -> Iterator[None]:
+    """Hold a read-only SQLite snapshot for one authoritative action."""
+    if type(database) is not CardDatabase or _native is None:
+        yield
+        return
+    connection = database.connection
+    if (type(connection) is not sqlite3.Connection or connection.in_transaction
+            or connection.row_factory is not sqlite3.Row):
+        # A nested read can already use the current epoch, but never owns an
+        # existing transaction or the connection's caller-selected row factory.
+        yield
+        return
+    query_only = bool(connection.execute("PRAGMA query_only").fetchone()[0])
+    if not query_only:
+        connection.execute("PRAGMA query_only = ON")
+    try:
+        connection.execute("BEGIN")
+        token = _CATALOG_READ_EPOCH.set(_CatalogReadEpoch(database, connection, connection.total_changes))
+        try:
+            yield
+        finally:
+            _CATALOG_READ_EPOCH.reset(token)
+            if getattr(database._thread_local, "connection", None) is connection and connection.in_transaction:
+                connection.execute("ROLLBACK")
+    finally:
+        if not query_only and getattr(database._thread_local, "connection", None) is connection:
+            connection.execute("PRAGMA query_only = OFF")
+
+
 class CardDatabase:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -594,8 +659,9 @@ class CardDatabase:
         }
 
     @staticmethod
-    def _row_to_card(row: sqlite3.Row) -> CardRecord:
-        return CardRecord(
+    def _row_to_card(row: sqlite3.Row, *, prepare_fields: bool = False) -> CardRecord | dict[str, Any]:
+        build = dict if prepare_fields else CardRecord
+        return build(
             oracle_id=str(row["oracle_id"]),
             name=str(row["name"]),
             mana_cost=str(row["mana_cost"]),
@@ -617,14 +683,19 @@ class CardDatabase:
             raw=dict(json.loads(row["raw_json"])),
         )
 
-    def _oracle_row(self, oracle_id: str) -> sqlite3.Row:
+    def _oracle_row(self, oracle_id: str) -> sqlite3.Row | _CatalogRead:
         connection = self.connection
-        rows = characteristic_card_row_cache(self) if type(oracle_id) is str else None
-        if rows is not None and (connection.in_transaction or connection.row_factory is not sqlite3.Row):
-            rows = None
-        # The connection identity and change count exclude records from replaced
-        # handles and writes. Open transactions always use the ordinary lookup.
-        key = (connection, connection.total_changes, oracle_id) if rows is not None else None
+        rows = None
+        key = oracle_id
+        if type(oracle_id) is str:
+            epoch = catalog_read_epoch(self, connection)
+            if epoch is not None:
+                rows = epoch.rows
+            elif not connection.in_transaction and connection.row_factory is sqlite3.Row:
+                rows = characteristic_card_row_cache(self)
+                # Ordinary read frames still exclude obsolete handles and writes.
+                if rows is not None:
+                    key = (connection, connection.total_changes, oracle_id)
         row = rows.get(key) if rows is not None else None
         if row is None:
             row = connection.execute(
@@ -633,7 +704,7 @@ class CardDatabase:
             if row is None:
                 raise KeyError(f"Unknown oracle_id: {oracle_id}")
             if rows is not None:
-                rows[key] = row
+                row = rows[key] = _CatalogRead(row)
         return row
 
     def require_oracle_id(self, oracle_id: str) -> None:
@@ -641,7 +712,14 @@ class CardDatabase:
         self._oracle_row(oracle_id)
 
     def by_oracle_id(self, oracle_id: str) -> CardRecord:
-        return self._row_to_card(self._oracle_row(oracle_id))
+        row = self._oracle_row(oracle_id)
+        if not isinstance(row, _CatalogRead):
+            return self._row_to_card(row)
+        if _native is None or type(self) is not CardDatabase or "_row_to_card" in self.__dict__:
+            return self._row_to_card(row.row)
+        if row.fields is None:
+            row.fields = self._row_to_card(row.row, prepare_fields=True)
+        return _native.materialize_catalog_record(row.fields, CardRecord, deepcopy)
 
     def image_uris(self, oracle_id_or_prefix: str) -> tuple[dict[str, Any], ...]:
         """Return Scryfall CDN image references captured by the bulk import.

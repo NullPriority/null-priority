@@ -438,6 +438,35 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
 
 
 class OrderedHybridManaPlannerTests(unittest.TestCase):
+    def test_optional_native_search_preserves_a_required_mana_provider(self):
+        from quorune import mana
+        from quorune.triggered_mana import FixedManaMode, TriggeredManaOutput
+
+        native = mana._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        consume = mana.ManaMode({"G": 2}, side_effects=({"op": "sacrifice_source"},))
+        preserve = mana.ManaMode({"G": 2}, side_effects=({"op": "pay_life", "amount": 2},))
+        provider = mana.ManaSource("provider", "provider", "Provider", (consume, preserve))
+        extra = TriggeredManaOutput("provider", "provider", FixedManaMode.from_bundle({"U": 1}), False)
+        snow_mode = mana.ManaMode({"W": 1}, triggered_mana=(extra,))
+        snow_source = mana.ManaSource("snow", "snow", "Snow source", (snow_mode,), snow=True)
+        grouped = [(provider, provider.modes), (snow_source, snow_source.modes)]
+        empty = mana.normalize_mana_bundle(None)
+        options = dict(
+            starting_pool=empty, starting_snow_pool=empty,
+            fixed_need=mana.normalize_mana_bundle({"G": 2, "U": 1}), generic_need=0,
+            reserve=empty, snow_required=1, prefer_lower_life_cost=True,
+        )
+
+        with patch.object(native, "select_mana_sources", wraps=native.select_mana_sources) as search:
+            actual = mana._select_payment_sources(grouped, **options)
+        search.assert_called_once()
+        with patch.object(mana, "_quorune_rules_native", None):
+            reference = mana._select_payment_sources(grouped, **options)
+        self.assertEqual(actual, reference)
+        self.assertEqual(actual, [(provider, preserve), (snow_source, snow_mode)])
+
     def test_single_unit_sources_keep_native_minimum_and_tie_breaks(self):
         from itertools import product
 

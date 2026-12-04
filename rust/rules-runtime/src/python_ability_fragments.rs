@@ -1,0 +1,333 @@
+use crate::python_canonical_wire::canonical_json;
+use pyo3::intern;
+use pyo3::prelude::*;
+use pyo3::types::{PyBytes, PyDict, PyList, PySet, PyString, PyTuple, PyType};
+
+struct OrderedFragment<'py> {
+    key: Vec<u8>,
+    fragment: Bound<'py, PyAny>,
+    wire: Option<Bound<'py, PyDict>>,
+}
+
+struct FragmentCodec<'py> {
+    by_type: Bound<'py, PyDict>,
+    by_tag: Bound<'py, PyDict>,
+    ordered_types: Bound<'py, PyTuple>,
+    mapping: Bound<'py, PyAny>,
+    error: Bound<'py, PyType>,
+    thaw: Bound<'py, PyAny>,
+    python_encoder: Bound<'py, PyAny>,
+}
+
+impl<'py> FragmentCodec<'py> {
+    fn from_layout(layout: &Bound<'py, PyTuple>) -> PyResult<Self> {
+        Ok(Self {
+            by_type: layout.get_item(0)?.cast_into::<PyDict>()?,
+            by_tag: layout.get_item(1)?.cast_into::<PyDict>()?,
+            ordered_types: layout.get_item(2)?.cast_into::<PyTuple>()?,
+            mapping: layout.get_item(3)?,
+            error: layout.get_item(4)?.cast_into::<PyType>()?,
+            thaw: layout.get_item(5)?,
+            python_encoder: layout.get_item(6)?,
+        })
+    }
+
+    fn invalid(&self, message: impl Into<String>) -> PyErr {
+        PyErr::from_type(self.error.clone(), (message.into(),))
+    }
+
+    fn encode(&self, fragment: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
+        let py = fragment.py();
+        let kind = fragment.get_type();
+        let tag = if let Some(tag) = self.by_type.get_item(&kind)? {
+            tag
+        } else {
+            let mut found = None;
+            for row in self.ordered_types.iter() {
+                let row = row.cast_into::<PyTuple>()?;
+                if fragment.is_instance(&row.get_item(0)?)? {
+                    found = Some(row.get_item(1)?);
+                    break;
+                }
+            }
+            match found {
+                Some(tag) => tag,
+                None => {
+                    let name = kind.name()?;
+                    return Err(self.invalid(format!(
+                        "Unsupported ability fragment {}",
+                        name.to_string_lossy()
+                    )));
+                }
+            }
+        };
+        let wire = PyDict::new(py);
+        wire.set_item(intern!(py, "kind"), tag)?;
+        wire.set_item(
+            intern!(py, "value"),
+            fragment.call_method0(intern!(py, "to_dict"))?,
+        )?;
+        Ok(wire)
+    }
+
+    fn decode(&self, value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        let py = value.py();
+        let kind = intern!(py, "kind");
+        let payload = intern!(py, "value");
+        let bad_envelope = || self.invalid("Ability fragments require exactly kind and value");
+        let wire = if value.is_exact_instance_of::<PyDict>() {
+            value.clone()
+        } else {
+            self.thaw.call1((value,))?
+        };
+        let (tag, data) = if let Ok(dict) = wire.cast_exact::<PyDict>() {
+            if dict.len() != 2 {
+                return Err(bad_envelope());
+            }
+            (
+                dict.get_item(kind)?.ok_or_else(bad_envelope)?,
+                dict.get_item(payload)?.ok_or_else(bad_envelope)?,
+            )
+        } else {
+            if !wire.is_instance(&self.mapping)? {
+                return Err(bad_envelope());
+            }
+            let keys = py
+                .get_type::<PySet>()
+                .call1((&wire,))?
+                .cast_into::<PySet>()?;
+            if keys.len() != 2 || !keys.contains(kind)? || !keys.contains(payload)? {
+                return Err(bad_envelope());
+            }
+            (wire.get_item(kind)?, wire.get_item(payload)?)
+        };
+        if (!tag.is_instance_of::<PyString>()
+            && !tag.is_instance(py.get_type::<PyString>().as_any())?)
+            || (!data.is_exact_instance_of::<PyDict>() && !data.is_instance(&self.mapping)?)
+        {
+            return Err(self.invalid("Ability fragment kind must be a string and value an object"));
+        }
+
+        let decoder = if tag.is_exact_instance_of::<PyString>() {
+            self.by_tag.get_item(&tag)?
+        } else {
+            let mut found = None;
+            for (name, decoder) in self.by_tag.iter() {
+                if tag.eq(name)? {
+                    found = Some(decoder);
+                    break;
+                }
+            }
+            found
+        };
+        let Some(decoder) = decoder else {
+            let repr = tag.repr()?;
+            return Err(self.invalid(format!(
+                "Unsupported ability fragment kind {}",
+                repr.to_string_lossy()
+            )));
+        };
+        let decoder = decoder.cast_into::<PyTuple>()?;
+        let adapter = decoder.get_item(1)?;
+        if adapter.is_none() {
+            decoder
+                .get_item(0)?
+                .call_method1(intern!(py, "from_dict"), (data,))
+        } else if decoder.get_item(2)?.is_truthy()? {
+            adapter.call1((wire,))
+        } else {
+            adapter.call1((data,))
+        }
+    }
+
+    fn python_sort_key(&self, wire: &Bound<'py, PyDict>) -> PyResult<Vec<u8>> {
+        let encoded = self
+            .python_encoder
+            .call1((wire,))?
+            .cast_into_exact::<PyString>()?;
+        unicode_sort_key(&encoded)
+    }
+
+    fn decode_fragments(
+        &self,
+        values: &Bound<'py, PyAny>,
+        fragment_types: &Bound<'py, PyTuple>,
+    ) -> PyResult<Vec<Bound<'py, PyAny>>> {
+        let mut fragments = Vec::new();
+        for value in values.try_iter()? {
+            let value = value?;
+            if !value.is_exact_instance_of::<PyDict>()
+                && (self.by_type.contains(value.get_type())?
+                    || value.is_instance(fragment_types)?)
+            {
+                fragments.push(value);
+            } else {
+                fragments.push(self.decode(&value)?);
+            }
+        }
+        Ok(fragments)
+    }
+
+    fn ordered(
+        &self,
+        fragments: Vec<Bound<'py, PyAny>>,
+        stable_models: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Vec<OrderedFragment<'py>>> {
+        let mut reusable =
+            stable_models.is_some_and(|models| stable_fragment_encoders(&fragments, models));
+        let retained_sort_wires = reusable;
+        let mut ordered = Vec::with_capacity(fragments.len());
+        for fragment in fragments {
+            let wire = self.encode(&fragment)?;
+            let key = if let Some(encoded) = canonical_json(wire.as_any()) {
+                encoded.into_bytes()
+            } else {
+                // Python callbacks may change later wire values. Preserve the
+                // original second pass when this batch needs a custom encoder.
+                reusable = false;
+                self.python_sort_key(&wire)?
+            };
+            ordered.push(OrderedFragment {
+                key,
+                fragment,
+                wire: reusable.then_some(wire),
+            });
+        }
+        if retained_sort_wires && !reusable {
+            for row in &mut ordered {
+                row.wire = None;
+            }
+        }
+        // Equal keys retain input order and physical-grant multiplicity.
+        ordered.sort_by(|left, right| left.key.cmp(&right.key));
+        Ok(ordered)
+    }
+}
+
+#[pyfunction]
+pub fn encode_ability_fragment<'py>(
+    fragment: &Bound<'py, PyAny>,
+    layout: &Bound<'py, PyTuple>,
+) -> PyResult<Bound<'py, PyDict>> {
+    FragmentCodec::from_layout(layout)?.encode(fragment)
+}
+
+#[pyfunction]
+pub fn decode_ability_fragment<'py>(
+    value: &Bound<'py, PyAny>,
+    layout: &Bound<'py, PyTuple>,
+) -> PyResult<Bound<'py, PyAny>> {
+    FragmentCodec::from_layout(layout)?.decode(value)
+}
+
+fn stable_fragment_encoders<'py>(
+    fragments: &[Bound<'py, PyAny>],
+    models: &Bound<'py, PyDict>,
+) -> bool {
+    let mut previous: Option<Bound<'py, PyType>> = None;
+    for fragment in fragments {
+        let kind = fragment.get_type();
+        if previous.as_ref().is_some_and(|last| kind.is(last)) {
+            continue;
+        }
+        // Ordinary model types have an identity hash. Custom metaclasses
+        // must not run extra lookup hooks just to decide whether to reuse.
+        if !kind.is_exact_instance_of::<PyType>() {
+            return false;
+        }
+        let Some(signature) = models.get_item(&kind).ok().flatten() else {
+            return false;
+        };
+        let Ok(signature) = signature.cast_into_exact::<PyTuple>() else {
+            return false;
+        };
+        for pair in signature.iter() {
+            let Ok((name, expected)) = pair.extract::<(Bound<'_, PyString>, Bound<'_, PyAny>)>()
+            else {
+                return false;
+            };
+            if !kind
+                .getattr(name)
+                .is_ok_and(|attribute| attribute.is(&expected))
+            {
+                return false;
+            }
+        }
+        previous = Some(kind);
+    }
+    true
+}
+
+fn can_skip_sort(
+    fragments: &[Bound<'_, PyAny>],
+    static_component: &Bound<'_, PyType>,
+) -> PyResult<bool> {
+    if fragments.is_empty() {
+        return Ok(true);
+    }
+    if let [fragment] = fragments
+        && fragment.get_type().is(static_component)
+    {
+        // Exact static components have validated scalar fields. A custom
+        // event still needs the canonical encoder's validation.
+        let event = fragment.getattr(intern!(fragment.py(), "event"))?;
+        return Ok(event.is_none() || event.is_exact_instance_of::<PyString>());
+    }
+    Ok(false)
+}
+
+#[pyfunction]
+pub fn canonical_ability_fragments<'py>(
+    values: &Bound<'py, PyAny>,
+    static_component: &Bound<'py, PyType>,
+    fragment_types: &Bound<'py, PyTuple>,
+    layout: &Bound<'py, PyTuple>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let codec = FragmentCodec::from_layout(layout)?;
+    let fragments = codec.decode_fragments(values, fragment_types)?;
+    if can_skip_sort(&fragments, static_component)? {
+        return PyTuple::new(values.py(), fragments);
+    }
+    let ordered = codec.ordered(fragments, None)?;
+    PyTuple::new(values.py(), ordered.into_iter().map(|row| row.fragment))
+}
+
+#[pyfunction]
+pub fn canonical_ability_fragment_dicts<'py>(
+    values: &Bound<'py, PyAny>,
+    static_component: &Bound<'py, PyType>,
+    fragment_types: &Bound<'py, PyTuple>,
+    layout: &Bound<'py, PyTuple>,
+    stable_models: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyList>> {
+    let codec = FragmentCodec::from_layout(layout)?;
+    let fragments = codec.decode_fragments(values, fragment_types)?;
+    let output = PyList::empty(values.py());
+    if can_skip_sort(&fragments, static_component)? {
+        for fragment in fragments {
+            output.append(codec.encode(&fragment)?)?;
+        }
+        return Ok(output);
+    }
+    let ordered = codec.ordered(fragments, Some(stable_models))?;
+    for row in ordered {
+        let wire = match row.wire {
+            Some(wire) => wire,
+            None => codec.encode(&row.fragment)?,
+        };
+        output.append(wire)?;
+    }
+    Ok(output)
+}
+
+fn unicode_sort_key(key: &Bound<'_, PyString>) -> PyResult<Vec<u8>> {
+    if let Ok(text) = key.to_str() {
+        return Ok(text.as_bytes().to_owned());
+    }
+    // UTF-8 byte order follows code-point order, including the surrogate
+    // code points that Python's canonical JSON strings can retain.
+    let bytes = key
+        .call_method1(intern!(key.py(), "encode"), ("utf-8", "surrogatepass"))?
+        .cast_into_exact::<PyBytes>()?;
+    Ok(bytes.as_bytes().to_owned())
+}

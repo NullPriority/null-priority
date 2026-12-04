@@ -82,7 +82,7 @@ def state_based_replacement_frame(host: Any, *, include_legend_choices: bool = T
         if card.zone != "battlefield":
             continue
         data = host._effective_card_data(card)
-        from .ability_fragments import ability_fragment_to_dict, canonical_ability_fragments
+        from .ability_fragments import canonical_ability_fragment_dicts
         battlefield.append({
             **({'name': data.get('name')} if getattr(host.state, 'legend_rule_choice_version', None) == 1 else {}),
             "object_id": card.object_id, "logical_object_id": card.logical_object_id,
@@ -91,7 +91,7 @@ def state_based_replacement_frame(host: Any, *, include_legend_choices: bool = T
             "counters": dict(card.counters), "regeneration_shields": card.regeneration_shields,
             "type_line": data.get("type_line"), "keywords": list(data.get("keywords", ())),
             "power": data.get("power"), "toughness": data.get("toughness"),
-            "ability_fragments": [ability_fragment_to_dict(fragment) for fragment in canonical_ability_fragments(data.get("ability_fragments", ()))],
+            "ability_fragments": canonical_ability_fragment_dicts(data.get("ability_fragments", ())),
         })
     return {**({'legend_choices': current_legend_choices().to_dict()}
                if include_legend_choices and current_legend_choices() is not None else {}),

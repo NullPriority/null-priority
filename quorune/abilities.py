@@ -32,12 +32,14 @@ from .activation_condition_model import (
 )
 from .activation_restriction_composition import activation_restriction_from_effect
 from .activated_ability_descriptor import (
-    ABILITY_LOCAL_MANA_REDUCTION_FIELD, SOURCE_COUNTER_PLACEMENT_COST,
+    ABILITY_LOCAL_MANA_REDUCTION_FIELD, ACTIVATED_ABILITY_DESCRIPTOR_FIELDS, SOURCE_COUNTER_PLACEMENT_COST,
     SOURCE_COUNTER_PLACEMENT_FIELD, SOURCE_COUNTER_PLACEMENT_OFFER_FIELD,
     SOURCE_HAND_RETURN_FIELD, SOURCE_HAND_RETURN_OFFER, source_hand_return_mana_price,
     SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER,
     TOP_LIBRARY_EXILE_FIELD, decode_source_counter_placement_cost, source_library_bottom_mana_price, validate_activated_ability_descriptor,
 )
+from .characteristic_read_frames import characteristic_activation_descriptor_cache
+from . import native_rules
 from .cumulative_counter_upkeep import CounterPlacementCostSpec
 from .activation_cost_modifiers import (
     AbilityLocalManaReduction, ability_local_mana_reduction_from_dict, ability_local_reduction_origin_is_supported,
@@ -558,6 +560,34 @@ class ActivatedAbility:
         if self.library_search_types:
             result["search_types"] = list(self.library_search_types)
         return result
+
+
+def read_compiled_activated_ability(value: Mapping[str, Any]) -> ActivatedAbility:
+    """Reuse immutable ordinary descriptors during one verified read scope."""
+    decode = ActivatedAbility.from_dict
+    native = native_rules.native
+    if (
+        native is None or type(value) is not dict
+        or len(value) != len(ACTIVATED_ABILITY_DESCRIPTOR_FIELDS)
+        or value.get("choices") != [] or value.get("activation_conditions") != []
+        or any(value.get(field) is not None for field in (
+            "target_schema", "activation_limit", "dynamic_mana_output", "color_set_mana_output",
+        ))
+    ):
+        return decode(value)
+    cache = characteristic_activation_descriptor_cache()
+    if cache is None:
+        return decode(value)
+    descriptor = native.activation_descriptor_key(value)
+    if descriptor is None:
+        return decode(value)
+    key = (decode, descriptor)
+    if key in cache:
+        return cache[key]
+    ability = decode(value)
+    if len(cache) < 256:
+        cache[key] = ability
+    return ability
 
 
 def _validate_fixed_source_destination(ability: ActivatedAbility) -> None:

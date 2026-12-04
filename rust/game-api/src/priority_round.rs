@@ -1,0 +1,133 @@
+//! Follow a completed manual pass through ordinary priority windows.
+
+use crate::{
+    PreparedPriorityPass, PriorityControl, PriorityDecisions, PriorityFrame,
+    PriorityWindowPlanError, WindowOutcome, plan_priority_window,
+};
+use _quorune_rules_native::priority::{PriorityFollowup, PriorityPassError};
+use serde_json::{Value, value::RawValue};
+use std::{collections::BTreeMap, io};
+
+pub struct PriorityReadCursor<'a> {
+    pub seat: &'a str,
+    pub revision: u64,
+    pub event_sequence: u64,
+    pub opportunity_sequence: u64,
+    pub passes: &'a [String],
+}
+
+/// The Rust rules owner supplies one stabilized seat's offers and current
+/// state. A seat's controller is determined by the authoritative game state.
+pub struct PriorityWindowRead {
+    pub frame: PriorityFrame,
+    pub offers: Box<RawValue>,
+    pub controller: Option<String>,
+}
+
+pub struct RecordedPriorityWindow {
+    pub seat: String,
+    pub outcome: WindowOutcome,
+    pub opportunity: Value,
+    pub yield_policy: Box<RawValue>,
+    pub optimization: BTreeMap<String, u64>,
+}
+
+pub struct PriorityContinuation {
+    pub stop: PriorityFollowup,
+    pub passes: Vec<String>,
+    pub opportunity_sequence: u64,
+    pub windows: Vec<RecordedPriorityWindow>,
+    pub decisions: PriorityDecisions,
+    pub(crate) base_state_hash: String,
+    pub(crate) command_id: String,
+    pub(crate) starting_opportunity_sequence: u64,
+}
+
+#[derive(Debug)]
+pub enum PriorityContinuationError {
+    Read(io::Error),
+    StaleWindow,
+    CounterOverflow,
+    Plan(PriorityWindowPlanError),
+    Pass(PriorityPassError),
+}
+
+impl PreparedPriorityPass {
+    /// Follow empty windows and consented yields in this round. The draft
+    /// retains both manual-pass events. Automatic passes write opportunity
+    /// rows and add no event IDs. A terminal round hands off to the stack or
+    /// turn owner before the server can commit the entire command.
+    pub fn continue_round(
+        &self,
+        committed_opportunity_sequence: u64,
+        mut read: impl FnMut(PriorityReadCursor<'_>) -> io::Result<PriorityWindowRead>,
+    ) -> Result<PriorityContinuation, PriorityContinuationError> {
+        let mut round = self.round.clone();
+        let mut followup = self.followup.clone();
+        let mut decisions = self.decisions.clone();
+        let mut opportunity_sequence = committed_opportunity_sequence;
+        let mut windows = Vec::new();
+        let pass_event = &self.events[1];
+        while let PriorityFollowup::GivePriority(seat) = &followup {
+            let cursor = PriorityReadCursor {
+                seat,
+                revision: self.revision,
+                event_sequence: pass_event.id,
+                opportunity_sequence,
+                passes: round.round().passes(),
+            };
+            let PriorityWindowRead {
+                frame,
+                offers,
+                controller,
+            } = read(cursor).map_err(PriorityContinuationError::Read)?;
+            if frame.seat != *seat
+                || frame.revision != self.revision
+                || frame.event_sequence != pass_event.id
+                || frame.opportunity_sequence != opportunity_sequence
+                || frame.turn_sequence != pass_event.turn
+                || frame.phase != pass_event.phase
+                || frame.step != pass_event.step
+                || frame.active_player != pass_event.active_player
+                || frame.stack.is_empty() == round.stack_waiting()
+            {
+                return Err(PriorityContinuationError::StaleWindow);
+            }
+            let control = PriorityControl {
+                actor_in_game: true,
+                controller: controller.as_deref(),
+            };
+            let plan = plan_priority_window(&frame, &offers, control, &decisions)
+                .map_err(PriorityContinuationError::Plan)?;
+            opportunity_sequence = opportunity_sequence
+                .checked_add(1)
+                .ok_or(PriorityContinuationError::CounterOverflow)?;
+            let needs_pilot = plan.outcome == WindowOutcome::PilotTaskIssued;
+            decisions = plan.decisions;
+            windows.push(RecordedPriorityWindow {
+                seat: seat.clone(),
+                outcome: plan.outcome,
+                opportunity: plan.opportunity,
+                yield_policy: plan.yield_policy,
+                optimization: plan.optimization,
+            });
+            if needs_pilot {
+                break;
+            }
+            followup = round
+                .pass(seat, true)
+                .map_err(PriorityContinuationError::Pass)?
+                .followup;
+        }
+        Ok(PriorityContinuation {
+            stop: followup,
+            passes: round.round().passes().to_vec(),
+            opportunity_sequence,
+            windows,
+            decisions,
+            base_state_hash: self.base_state_hash.clone(),
+            command_id: self.command_id.clone(),
+            starting_opportunity_sequence: committed_opportunity_sequence,
+        })
+    }
+}

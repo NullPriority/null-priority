@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import hashlib
+import sqlite3
 from typing import TYPE_CHECKING
 
+from ..characteristic_read_frames import characteristic_source_rulings_cache
 from ..util import stable_json
 
 if TYPE_CHECKING:
@@ -78,10 +80,40 @@ def program_source_is_current(
     oracle_hash = hashlib.sha256(
         record.oracle_text.encode("utf-8")
     ).hexdigest()
-    rulings_hash = hashlib.sha256(
+    rulings_hash = _source_rulings_hash(card_db, record)
+    return (
+        program.provenance.get("source_rulings_hash") == rulings_hash
+        and (
+            program.provenance.get("source_oracle_hash") == oracle_hash
+            or reviewed_dungeon_room_oracle_matches(record, program, oracle_hash)
+        )
+    )
+
+
+def _source_rulings_hash(card_db: "CardDatabase", record: "CardRecord") -> str:
+    from ..carddb import CardDatabase, catalog_read_epoch
+
+    read = card_db.rulings
+    cache = None
+    key = None
+    if type(card_db) is CardDatabase and type(record.oracle_id) is str:
+        epoch = catalog_read_epoch(card_db)
+        if epoch is not None:
+            cache = epoch.rulings
+            key = (read, record.oracle_id)
+        elif (cache := characteristic_source_rulings_cache(card_db)) is not None:
+            connection = card_db.connection
+            if not connection.in_transaction and connection.row_factory is sqlite3.Row:
+                # Outside an owned snapshot, detect external commits before
+                # certifying a cached ruling and local writes via total_changes.
+                version = connection.execute("PRAGMA data_version").fetchone()[0]
+                key = (connection, connection.total_changes, version, read, record.oracle_id)
+    if key is not None and (cached := cache.get(key)) is not None:
+        return cached
+    digest = hashlib.sha256(
         stable_json(
             sorted(
-                (asdict(ruling) for ruling in card_db.rulings(record)),
+                (asdict(ruling) for ruling in read(record)),
                 key=lambda row: (
                     str(row["published_at"]),
                     str(row["source"]),
@@ -91,10 +123,6 @@ def program_source_is_current(
             )
         ).encode("utf-8")
     ).hexdigest()
-    return (
-        program.provenance.get("source_rulings_hash") == rulings_hash
-        and (
-            program.provenance.get("source_oracle_hash") == oracle_hash
-            or reviewed_dungeon_room_oracle_matches(record, program, oracle_hash)
-        )
-    )
+    if key is not None and len(cache) < 512:
+        cache[key] = digest
+    return digest

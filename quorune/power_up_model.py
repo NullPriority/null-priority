@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 from .replacement.immutable import FrozenMap
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 POWER_UP_CAPABILITY = 'activation.power_up.entered_turn_cost'
 POWER_UP_UNCOMPILED = 'power-up activation price and usage are unrepresented'
@@ -25,6 +27,10 @@ class PowerUpSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]):
+        if cls is PowerUpSpec:
+            native = _generated_decode("decode_power_up_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {'schema_version'}:
             raise ValueError('Power-up descriptors have a closed schema')
         return cls(**dict(value))

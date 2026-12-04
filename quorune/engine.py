@@ -1,5 +1,5 @@
 from __future__ import annotations
-from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method
+from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method, read_characteristic_field
 
 from .target_source import stack_targeting_source
 from .entry_copy import copiable_oracle_id
@@ -997,7 +997,7 @@ class CommanderEngine(
         return self.card_db.by_oracle_id(copiable_oracle_id(card))
 
     def display_name(self, object_id: str) -> str:
-        return str(self._effective_card_data(object_id).get("name") or self.state.cards[object_id].printed_name)
+        return str(read_characteristic_field(self, object_id, "name") or self.state.cards[object_id].printed_name)
 
     def _resolve_object(
         self,
@@ -1108,7 +1108,7 @@ class CommanderEngine(
             return
         _, subtypes, _ = self._type_parts(
             str(
-                self._effective_card_data(battle).get("type_line")
+                read_characteristic_field(self, battle, "type_line")
                 or ""
             )
         )
@@ -2731,7 +2731,7 @@ class CommanderEngine(
             card = self.state.cards[object_id]
             if card.controller != seat or card.phased_out:
                 continue
-            type_line = str(self._effective_card_data(card).get("type_line") or "").casefold()
+            type_line = str(read_characteristic_field(self, card, "type_line") or "").casefold()
             if "legendary" in type_line and "creature" in type_line:
                 total += 1
         return total
@@ -2781,7 +2781,7 @@ class CommanderEngine(
                 if choice.another and card.object_id == source.object_id:
                     raise GameRuleError("An 'another' cost cannot use the ability source")
                 if choice.card_type:
-                    type_line = str(self._effective_card_data(card).get("type_line") or "").casefold()
+                    type_line = str(read_characteristic_field(self, card, "type_line") or "").casefold()
                     if choice.card_type not in type_line:
                         raise GameRuleError(f"{card.ref} is not a {choice.card_type}")
                 used.append(card.object_id)
@@ -2999,7 +2999,7 @@ class CommanderEngine(
         card: CardInstance,
     ) -> bool:
         types, _, _ = self._type_parts(
-            str(self._effective_card_data(card).get("type_line") or "")
+            str(read_characteristic_field(self, card, "type_line") or "")
         )
         return bool(
             "creature" in types
@@ -3250,7 +3250,7 @@ class CommanderEngine(
     ) -> int:
         spend_context = self._spell_mana_spend_context(
             str(
-                self._effective_card_data(card).get("type_line")
+                read_characteristic_field(self, card, "type_line")
                 or ""
             )
         )
@@ -4219,7 +4219,7 @@ class CommanderEngine(
                 continue
             card_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(card).get("type_line")
+                    read_characteristic_field(self, card, "type_line")
                     or ""
                 )
             )
@@ -4549,7 +4549,7 @@ class CommanderEngine(
                     continue
                 _, attachment_subtypes, _ = self._type_parts(
                     str(
-                        self._effective_card_data(attachment).get("type_line")
+                        read_characteristic_field(self, attachment, "type_line")
                         or ""
                     )
                 )
@@ -4857,7 +4857,7 @@ class CommanderEngine(
         if target is None or target.controller != source.controller:
             return False
         target_types, _, _ = self._type_parts(
-            str(self._effective_card_data(target).get("type_line") or "")
+            str(read_characteristic_field(self, target, "type_line") or "")
         )
         return "planeswalker" in target_types
 
@@ -5184,7 +5184,7 @@ class CommanderEngine(
             blocker = self.state.cards[object_id]
             blocker_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(blocker).get("type_line")
+                    read_characteristic_field(self, blocker, "type_line")
                     or ""
                 )
             )
@@ -5371,7 +5371,7 @@ class CommanderEngine(
                 continue
             card_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(card).get("type_line")
+                    read_characteristic_field(self, card, "type_line")
                     or ""
                 )
             )
@@ -5399,7 +5399,7 @@ class CommanderEngine(
                 continue
             card_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(card).get("type_line")
+                    read_characteristic_field(self, card, "type_line")
                     or ""
                 )
             )
@@ -5436,7 +5436,7 @@ class CommanderEngine(
             return None
         card_types, _, _ = self._type_parts(
             str(
-                self._effective_card_data(battle).get("type_line")
+                read_characteristic_field(self, battle, "type_line")
                 or ""
             )
         )
@@ -5460,7 +5460,7 @@ class CommanderEngine(
             return None
         card_types, _, _ = self._type_parts(
             str(
-                self._effective_card_data(planeswalker).get("type_line")
+                read_characteristic_field(self, planeswalker, "type_line")
                 or ""
             )
         )
@@ -5673,7 +5673,7 @@ class CommanderEngine(
                 continue
             card_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(card).get("type_line")
+                    read_characteristic_field(self, card, "type_line")
                     or ""
                 )
             )
@@ -6064,7 +6064,7 @@ class CommanderEngine(
         if card is None or defender not in self.active_seats:
             return False
         card_types, _, _ = self._type_parts(
-            str(self._effective_card_data(card).get("type_line") or "")
+            str(read_characteristic_field(self, card, "type_line") or "")
         )
         if kind == "planeswalker":
             return (
@@ -6310,7 +6310,7 @@ class CommanderEngine(
     def _has_world_supertype(self, card: CardInstance) -> bool:
         _, _, supertypes = self._type_parts(
             str(
-                self._effective_card_data(card).get("type_line")
+                read_characteristic_field(self, card, "type_line")
                 or ""
             )
         )

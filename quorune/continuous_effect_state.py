@@ -8,6 +8,7 @@ from .turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from .all_player_turn_rule_model import ResolvedAllPlayerTurnRule, ResolvedTurnLandManaTrigger
 
 from dataclasses import dataclass, replace
+from threading import local
 from typing import Any, Mapping, Protocol, Sequence
 
 from .continuous_effects import (
@@ -48,6 +49,10 @@ from .source_continuity import SourceContinuitySnapshot
 from .source_tap_effect import RUNTIME_SOURCE_CONTINUITY_FIELD, SOURCE_TAP_EFFECT_FIELD
 from .source_untap_rule_model import ResolvedSourceUntapRestraint
 from .sacrifice_prohibition_model import ResolvedSacrificeProhibition
+
+from .native_rules import native as _quorune_rules_native
+
+_locked_effect_reads = local()
 
 
 class ContinuousEffectStateError(ValueError):
@@ -779,6 +784,33 @@ def create_resolution_declaration_rule_effect(
     return committed
 
 
+def _native_locked_effects(journal, identity):
+    if _quorune_rules_native is None or type(journal) not in (list, tuple):
+        return None
+    cache = getattr(_locked_effect_reads, "cache", None)
+    if cache is None or len(journal) != len(cache[0]) or not all(
+        effect is previous for effect, previous in zip(journal, cache[0])
+    ):
+        effects = tuple(journal)
+        if any(isinstance(effect, ContinuousEffect) and type(effect) is not ContinuousEffect for effect in effects):
+            return None
+        try:
+            index = _quorune_rules_native.LockedEffects([
+                [(lock.object_id, lock.logical_object_id) for lock in effect.locked_objects]
+                if type(effect) is ContinuousEffect else []
+                for effect in effects
+            ])
+        except (TypeError, UnicodeError):
+            return None
+        cache = (effects, index)
+        _locked_effect_reads.cache = cache
+    effects, index = cache
+    try:
+        return (effects[position] for position in index.lookup(identity.object_id, identity.logical_object_id))
+    except (TypeError, UnicodeError):
+        return None
+
+
 def active_resolution_effects(
     state: Any, card: Any
 ) -> tuple[ContinuousEffect, ...]:
@@ -791,12 +823,16 @@ def active_resolution_effects(
         object_id=card.object_id,
         logical_object_id=card.logical_object_id,
     )
+    candidates = _native_locked_effects(journal, identity)
+    if candidates is None:
+        candidates = (
+            effect for effect in journal
+            if isinstance(effect, ContinuousEffect) and identity in effect.locked_objects
+        )
     return tuple(
         effect
-        for effect in journal
-        if isinstance(effect, ContinuousEffect)
-        and identity in effect.locked_objects
-        and (effect.duration_source is None or effect.layer is Layer.CONTROL
+        for effect in candidates
+        if (effect.duration_source is None or effect.layer is Layer.CONTROL
              or characteristic_source_duration_is_current(
                  state, effect.duration_source, effect.duration_history, effect.duration,
              ))

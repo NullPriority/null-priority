@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import ExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 import json
 import logging
@@ -12,7 +12,7 @@ import secrets
 import sqlite3
 from threading import Lock
 import time
-from typing import TYPE_CHECKING, Any, AsyncIterator, Callable, Literal, Mapping
+from typing import TYPE_CHECKING, Any, AsyncIterator, BinaryIO, Callable, Literal, Mapping
 import uuid
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
@@ -42,6 +42,7 @@ from quorune import (
     SqliteIdempotencyRepository,
 )
 from quorune.card_programs.adapters import CardProgramSourceMismatch
+from quorune.persistence import GAME_ID_RE, GameWriterBusy
 from quorune.record import database_fingerprint, verify_record_integrity
 from quorune.record_trust import RecordRulesMismatch
 from quorune.rules.evidence import _capability_validation_snapshot
@@ -92,6 +93,7 @@ from .discord_auth import DiscordOAuthSettings
 from .replay_clip_routes import register_replay_clip_routes
 from .replay_playlist_routes import register_replay_playlist_routes
 from .replay_playlists import initialize_replay_playlists
+from .resident_commands import ResidentCommands
 from .request_body_limit import RequestBodyLimit
 from .request_auth import (
     COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders, StrictModel,
@@ -163,6 +165,8 @@ class ServerSettings:
     system_account_operator: str | None = field(default=None, repr=False)
     artwork_batch_request_limit: int = DEFAULT_BATCH_REQUEST_LIMIT
     admin_guest_id: str | None = field(default=None, repr=False)
+    resident_command_games: tuple[str, ...] = ()
+    resident_priority_preparations: Mapping[str, bytes] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         token = self.system_refresh_token
@@ -174,6 +178,10 @@ class ServerSettings:
             raise ValueError("MTG_ADMIN_GUEST_ID must name the linked administrator guest ID")
         if self.artwork_openai is not None and self.artwork_codex is not None:
             raise ValueError("Choose one artwork generation provider.")
+        if any(not GAME_ID_RE.fullmatch(game_id) for game_id in self.resident_command_games):
+            raise ValueError("MTG_RESIDENT_COMMAND_GAMES requires valid saved game IDs.")
+        if set(self.resident_priority_preparations) - set(self.resident_command_games):
+            raise ValueError("Priority preparations must belong to explicitly assigned resident matches.")
 
     @classmethod
     def from_environment(cls) -> "ServerSettings":
@@ -216,6 +224,10 @@ class ServerSettings:
             codex_pilots=CodexLobbySettings.from_environment(os.environ),
             system_account_operator=os.environ.get("MTG_SYSTEM_ACCOUNT_OPERATOR") or None,
             admin_guest_id=os.environ.get("MTG_ADMIN_GUEST_ID") or None,
+            resident_command_games=tuple(
+                game_id.strip() for game_id in os.environ.get("MTG_RESIDENT_COMMAND_GAMES", "").split(",")
+                if game_id.strip()
+            ),
             artwork_batch_request_limit=int(os.environ.get("QUORUNE_ARTWORK_BATCH_REQUEST_LIMIT", str(DEFAULT_BATCH_REQUEST_LIMIT))),
         )
 
@@ -467,15 +479,20 @@ class ServerRuntime:
                 prepared_path, os.environ.get("QUORUNE_PREPARED_LOOP_REFERENCE_SHA256", ""),
             )
         self.hub = ProjectionHub()
+        self.resident_commands = ResidentCommands(
+            settings.resident_command_games, self.records.root, settings.database, self.store, self.hub.notify,
+            settings.resident_priority_preparations,
+        )
         self.turn_clocks = TurnClockRegistry()
         self.spectator_delay = SpectatorDelay(self.store, self.hub, extras=self._delayed_readouts)
         self.game_reconnects = GameReconnectPresence(self.hub.notify)
         self.codex_lobby = CodexLobby(settings.codex_pilots, self.store, self.hub)
         self._game_loads: dict[str, tuple[asyncio.Lock, int]] = {}
+        self._recovering_games: dict[str, dict[str, PriorityWindowHolds]] = {}
         self._invalid_recovery: set[str] = set()
         self._background: set[asyncio.Task[Any]] = set()
         self._warming_spectator_games: set[str] = set()
-        self._starting_games: set[asyncio.Task[GameService]] = set()
+        self._starting_games: set[asyncio.Task[tuple[GameService, BinaryIO]]] = set()
 
     def spawn(self, coroutine: Any, *, name: str) -> None:
         task = asyncio.create_task(coroutine, name=name)
@@ -484,11 +501,14 @@ class ServerRuntime:
 
     async def recover_shortcut_reviews(self) -> None:
         for game_id in await asyncio.to_thread(self.records.pending_terminal_review_game_ids):
+            if game_id in self.resident_commands:
+                continue
             def restore():
-                service = self._load_game_service(game_id, recovering=False)
-                if service.session.state.game_over:
-                    self.profile_metrics.notify_completed()
-                    self.records.finish_shortcut_review(service)
+                with self.records.acquire_writer(game_id):
+                    service = self._load_game_service(game_id, recovering=False)
+                    if service.session.state.game_over:
+                        self.profile_metrics.notify_completed()
+                        self.records.finish_shortcut_review(service)
 
             task = asyncio.create_task(asyncio.to_thread(restore))
             try:
@@ -521,22 +541,29 @@ class ServerRuntime:
         self._starting_games.add(task)
         task.add_done_callback(self._starting_games.discard)
         try:
-            service = await asyncio.shield(task)
+            service, lease = await asyncio.shield(task)
         except asyncio.CancelledError:
-            await asyncio.gather(task, return_exceptions=True)
+            result, = await asyncio.gather(task, return_exceptions=True)
+            if isinstance(result, tuple):
+                result[1].close()
             raise
-        # A room poll can discover the committed game before this worker returns.
         game_id = service.session.state.game_id
-        async with self._game_load_scope(game_id):
-            actor = self._game_actor(game_id)
-            if actor is None:
+        with ExitStack() as opening:
+            opening.callback(lease.close)
+            async with self._game_load_scope(game_id):
                 actor = await self.manager.add(
                     service, persistence=self.persistence, publish_command_change=self.hub.notify,
                     publish_turn_boundary=self.turn_clocks.observe, record_response_time=self.game_response_times.observe,
+                    release_writer=lease.close,
                 )
-                await attach_practice_runner(self, actor)
-            self.codex_lobby.start(game_id, actor, spec.codex_seats)
-            self.spectator_delay.activate(actor)
+                opening.pop_all()
+                try:
+                    await attach_practice_runner(self, actor)
+                    self.codex_lobby.start(game_id, actor, spec.codex_seats)
+                    self.spectator_delay.activate(actor)
+                except BaseException:
+                    await self.manager.remove(game_id)
+                    raise
         return service.session
 
     def _create_and_commit_game(
@@ -548,7 +575,7 @@ class ServerRuntime:
         use_reviewed_card_data: bool,
         prepared: PreparedSessionRules | None,
         token: str | None,
-    ) -> GameService:
+    ) -> tuple[GameService, BinaryIO]:
         card_db = self.card_db
         if use_reviewed_card_data:
             reviewed = reviewed_match_snapshot(
@@ -568,16 +595,20 @@ class ServerRuntime:
             # Assemble rule groups before the SQLite write transaction.
             session.engine.semantics.card_programs()
             service = _BrowserGameService(session, idempotency=self.idempotency)
-            self.store.commit_started_game(
-                room_id,
-                session.state.game_id,
-                str(self.records.game_directory(session.state.game_id)),
-                session.state.revision,
-                expected_roster=spec.roster,
-                save_record=lambda: self.records.save(service),
-                token=token,
-            )
-            return service
+            game_id = session.state.game_id
+            with ExitStack() as opening:
+                lease = opening.enter_context(self._acquire_game_writer(game_id))
+                self.store.commit_started_game(
+                    room_id,
+                    game_id,
+                    str(self.records.game_directory(game_id)),
+                    session.state.revision,
+                    expected_roster=spec.roster,
+                    save_record=lambda: self.records.save(service),
+                    token=token,
+                )
+                opening.pop_all()
+                return service, lease
 
     def game_control_access(self, game_id: str, guest_id: str, token: str, permission: str) -> bool:
         with self.store._connection() as connection:
@@ -602,6 +633,14 @@ class ServerRuntime:
             return self.manager.get(game_id)
         except KeyError:
             return None
+
+    def _acquire_game_writer(self, game_id: str) -> BinaryIO:
+        if game_id in self.resident_commands:
+            raise GameActorUnavailable("The match is assigned to the resident command owner")
+        try:
+            return self.records.acquire_writer(game_id)
+        except GameWriterBusy as exc:
+            raise GameActorUnavailable("The match is owned by another runtime") from exc
 
     def _load_game_service(self, game_id: str, *, recovering: bool) -> GameService:
         self.records.recover_interrupted_save(game_id)
@@ -639,6 +678,8 @@ class ServerRuntime:
                 self._game_loads[game_id] = lock, users - 1
 
     async def actor(self, game_id: str) -> GameActor:
+        if game_id in self.resident_commands:
+            raise GameActorUnavailable("The match is assigned to the resident command owner")
         actor = self._game_actor(game_id)
         if actor is not None and not actor.requires_recovery:
             return actor
@@ -650,39 +691,45 @@ class ServerRuntime:
                 return actor
             if game_id in self._invalid_recovery:
                 raise GameActorUnavailable("The saved match requires operator recovery")
-            recovering = actor is not None
-            try:
-                load = asyncio.create_task(asyncio.to_thread(self._load_game_service, game_id, recovering=recovering))
-                try:
-                    service = await asyncio.shield(load)
-                except asyncio.CancelledError:
-                    await asyncio.gather(load, return_exceptions=True)
-                    raise
-            except RecordRulesMismatch as exc:
-                raise GameRulesBuildRequired() from exc
-            except (KeyError, ValueError, OSError, sqlite3.DatabaseError) as exc:
-                if not recovering:
-                    raise
-                if isinstance(exc, (KeyError, ValueError)):
-                    self._invalid_recovery.add(game_id)
-                raise GameActorUnavailable("The saved match could not be recovered yet") from exc
             if actor is not None:
+                self._recovering_games[game_id] = actor.priority_window_holds
                 await self.manager.remove(game_id)
-            latest = service.session.commands[-1] if service.session.commands else {}
-            holds = actor.priority_window_holds if actor is not None else priority_window_holds_from_record(
-                latest.get(PRIORITY_WINDOW_HOLDS_FIELD, {}), service.session.state.turn_order,
-            )
-            codex_seats = await asyncio.to_thread(self.store.game_codex_seats, game_id)
-            actor = await self.manager.add(
-                service, persistence=self.persistence, publish_command_change=self.hub.notify,
-                priority_window_holds=holds, publish_turn_boundary=self.turn_clocks.observe,
-                record_response_time=self.game_response_times.observe, response_time_recovered=True,
-                prepared_loop_source=self._prepared_loop_source,
-            )
+            previous_holds = self._recovering_games.get(game_id)
+            recovering = previous_holds is not None
+            with ExitStack() as opening:
+                lease = opening.enter_context(self._acquire_game_writer(game_id))
+                try:
+                    load = asyncio.create_task(asyncio.to_thread(self._load_game_service, game_id, recovering=recovering))
+                    try:
+                        service = await asyncio.shield(load)
+                    except asyncio.CancelledError:
+                        await asyncio.gather(load, return_exceptions=True)
+                        raise
+                except RecordRulesMismatch as exc:
+                    raise GameRulesBuildRequired() from exc
+                except (KeyError, ValueError, OSError, sqlite3.DatabaseError) as exc:
+                    if not recovering:
+                        raise
+                    if isinstance(exc, (KeyError, ValueError)):
+                        self._invalid_recovery.add(game_id)
+                    raise GameActorUnavailable("The saved match could not be recovered yet") from exc
+                latest = service.session.commands[-1] if service.session.commands else {}
+                holds = previous_holds if previous_holds is not None else priority_window_holds_from_record(
+                    latest.get(PRIORITY_WINDOW_HOLDS_FIELD, {}), service.session.state.turn_order,
+                )
+                codex_seats = await asyncio.to_thread(self.store.game_codex_seats, game_id)
+                actor = await self.manager.add(
+                    service, persistence=self.persistence, publish_command_change=self.hub.notify,
+                    priority_window_holds=holds, publish_turn_boundary=self.turn_clocks.observe,
+                    record_response_time=self.game_response_times.observe, response_time_recovered=True,
+                    prepared_loop_source=self._prepared_loop_source, release_writer=lease.close,
+                )
+                opening.pop_all()
+                self._recovering_games.pop(game_id, None)
             try:
                 await self.codex_lobby.restore(game_id, actor, codex_seats)
                 await attach_practice_runner(self, actor)
-            except Exception:
+            except BaseException:
                 await self.manager.remove(game_id)
                 raise
             self.spectator_delay.activate(actor)
@@ -694,24 +741,25 @@ class ServerRuntime:
         self.spectator_delay.reset(game_id)
         await self.manager.remove(game_id)
         directory = self.records.game_directory(game_id)
-        restoring = asyncio.create_task(asyncio.to_thread(
-            self.rewinds.restore, game_id, directory, lambda: self._database_for_game(game_id),
-        ))
-        try:
-            await asyncio.shield(restoring)
-        except asyncio.CancelledError:
-            await asyncio.gather(restoring, return_exceptions=True)
-            raise
-        except (ValueError, OSError, sqlite3.DatabaseError):
-            logging.getLogger(__name__).exception("The approved rewind could not be installed")
-            vote = self.rewinds.public_state(game_id)
-            archive = directory.parent / ".rewinds" / game_id / vote["id"] / "original"
-            if directory.is_dir() and not archive.exists():
-                self.rewinds.fail(game_id)
-            else:
-                raise GameActorUnavailable("The approved rewind needs recovery")
-        finally:
-            self.hub.notify(game_id)
+        with self._acquire_game_writer(game_id):
+            restoring = asyncio.create_task(asyncio.to_thread(
+                self.rewinds.restore, game_id, directory, lambda: self._database_for_game(game_id),
+            ))
+            try:
+                await asyncio.shield(restoring)
+            except asyncio.CancelledError:
+                await asyncio.gather(restoring, return_exceptions=True)
+                raise
+            except (ValueError, OSError, sqlite3.DatabaseError):
+                logging.getLogger(__name__).exception("The approved rewind could not be installed")
+                vote = self.rewinds.public_state(game_id)
+                archive = directory.parent / ".rewinds" / game_id / vote["id"] / "original"
+                if directory.is_dir() and not archive.exists():
+                    self.rewinds.fail(game_id)
+                else:
+                    raise GameActorUnavailable("The approved rewind needs recovery")
+            finally:
+                self.hub.notify(game_id)
 
     async def apply_game_rewind(self, game_id: str) -> None:
         async with self._game_load_scope(game_id):
@@ -728,15 +776,16 @@ class ServerRuntime:
                 row = self.store.game_row(game_id)
                 if row["status"] not in {"active", "paused"}:
                     raise GameLifecycleConflict("Only an active or paused match can be abandoned")
-                if self._game_actor(game_id) is not None:
+                if self._game_actor(game_id) is not None or game_id in self._recovering_games:
                     raise GameLifecycleConflict("The saved match requires operator recovery")
                 # Keep the same load boundary through the manifest commit and index update.
                 # A retry can finish updating the index if the manifest was already closed.
-                try:
-                    revision = self.records.abandon_saved_record(game_id, reason)
-                except (OSError, ValueError) as exc:
-                    raise GameLifecycleConflict("The saved match could not be abandoned from its record") from exc
-                self.store.update_game_state(game_id, revision, "aborted")
+                with self._acquire_game_writer(game_id):
+                    try:
+                        revision = self.records.abandon_saved_record(game_id, reason)
+                    except (OSError, ValueError) as exc:
+                        raise GameLifecycleConflict("The saved match could not be abandoned from its record") from exc
+                    self.store.update_game_state(game_id, revision, "aborted")
         else:
             await actor.abort(reason, admit=admit)
         self.hub.notify(game_id)
@@ -806,19 +855,39 @@ class ServerRuntime:
         ))
 
     async def game_summary(
-        self, game_id: str, guest_id: str
+        self, game_id: str, guest_id: str, *, token: str | None = None,
     ) -> dict[str, Any]:
         # Authorize before a request can cause a persisted game to be loaded.
         member = self.store.game_membership(game_id, guest_id)
         if self.delayed_delivery(game_id, guest_id, member):
             self.warm_delayed_game(game_id)
             return self.spectator_delay.state(game_id)["game"]
-        actor = await self.actor(game_id)
-        lifecycle = await actor.inspect()
+        if game_id in self.resident_commands and token is not None:
+            summary_cursor = f"network:summary:{member['seat'] or 'spectator'}"
+            capture = await self.observe_resident_game(
+                game_id, token, guest_id, member, summary_cursor, full=True,
+            )
+            lifecycle = capture["lifecycle"]
+        else:
+            actor = await self.actor(game_id)
+            lifecycle = await actor.inspect()
         result = self.describe_game(game_id, guest_id, lifecycle)
         if (result["spectator"], result["seat"]) != (member["spectator"], member["seat"]):
             raise StoreForbidden("Game membership changed during the observation")
         return result
+
+    async def observe_resident_game(
+        self, game_id: str, token: str, guest_id: str, member: Mapping[str, Any], cursor_key: str,
+        *, full: bool,
+    ) -> dict[str, Any]:
+        if member["spectator"] and self.delayed_delivery(game_id, guest_id, member):
+            raise GameActorUnavailable("The spectator projection is waiting for its release window")
+        capture = await self.resident_commands.observe(
+            game_id, token, guest_id, member["seat"], cursor_key, full=full,
+        )
+        if member["spectator"] and self.delayed_delivery(game_id, guest_id, member):
+            raise GameActorUnavailable("The spectator projection is waiting for its release window")
+        return capture
 
     def delayed_delivery(self, game_id: str, guest_id: str, member: Mapping[str, Any]) -> bool:
         current = self.store.game_membership(game_id, guest_id)
@@ -828,7 +897,7 @@ class ServerRuntime:
 
     def warm_delayed_game(self, game_id: str) -> None:
         """Hydrate without making an observer response wait for current game data."""
-        if game_id in self._warming_spectator_games:
+        if game_id in self._warming_spectator_games or game_id in self.resident_commands:
             return
         self._warming_spectator_games.add(game_id)
         self.spawn(self._hydrate_delayed_game(game_id), name=f"warm-spectator-delay:{game_id}")
@@ -856,11 +925,12 @@ class ServerRuntime:
 
     def describe_game(self, game_id: str, guest_id: str, lifecycle: Mapping[str, Any]) -> dict[str, Any]:
         control = self.store.game_summary(game_id, guest_id)
+        resident = game_id in self.resident_commands
         speeds = self.codex_lobby.speed_controls(game_id) if control["owner"] and lifecycle["status"] in {"active", "paused"} else []
         reconnecting = self.game_reconnects.seats_for_game(self.store, game_id) if lifecycle["status"] in {"active", "paused"} else []
         clock = self.turn_clocks.snapshot(game_id, lifecycle["turn_sequence"], lifecycle["status"])
         practice = practice_game_view(self.store, game_id, guest_id, lifecycle["state_revision"]) if control["owner"] else None
-        rewind = self.rewinds.public_state(game_id) if control["seat"] is not None else None
+        rewind = self.rewinds.public_state(game_id) if control["seat"] is not None and not resident else None
         return {
             **control,
             **lifecycle,
@@ -870,10 +940,10 @@ class ServerRuntime:
             **({"reconnecting_seats": reconnecting} if reconnecting else {}),
             **({"turn_clock": clock} if clock is not None else {}),
             "can_stop": bool(
-                control["owner"] and lifecycle["status"] == "active"
+                not resident and control["owner"] and lifecycle["status"] == "active"
             ),
             "can_resume": bool(
-                (control["owner"] or control["seat"] is not None)
+                not resident and (control["owner"] or control["seat"] is not None)
                 and lifecycle["status"] == "paused"
                 and not self.rewinds.pending(game_id)
                 and (lifecycle.get("pause_reason") or {}).get("kind") in BROWSER_RESUMABLE_PAUSE_KINDS
@@ -900,6 +970,7 @@ class ServerRuntime:
             await asyncio.gather(*self._starting_games, return_exceptions=True)
         await self.spectator_delay.close()
         await self.manager.close()
+        await self.resident_commands.close()
         await self.game_response_times.close()
         await self.profile_metrics.close()
         for database in set(self.card_databases()):
@@ -907,10 +978,10 @@ class ServerRuntime:
 
 
 async def _inspect_game_payload(
-    runtime: ServerRuntime, game_id: str, guest_id: str
+    runtime: ServerRuntime, game_id: str, guest_id: str, *, token: str | None = None,
 ) -> dict[str, Any]:
     try:
-        return {"game": await runtime.game_summary(game_id, guest_id)}
+        return {"game": await runtime.game_summary(game_id, guest_id, token=token)}
     except (StoreForbidden, StoreNotFound) as exc:
         raise _translate_store_error(exc) from exc
     except (KeyError, ValueError) as exc:
@@ -964,6 +1035,13 @@ def _register_game_loop_route(app: FastAPI) -> None:
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
+        if game_id in runtime.resident_commands:
+            try:
+                runtime.store.game_access(game_id, guest["guest_id"])
+            except (StoreForbidden, StoreNotFound) as exc:
+                raise _translate_store_error(exc) from exc
+            # The resident priority profile currently executes single passes.
+            return {"loop": None}
         actor, principal = await shortcut_actor(runtime, game_id, guest["guest_id"])
         return {"loop": await actor.loop_shortcut(principal)}
 
@@ -1445,6 +1523,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     @app.get("/api/v1/games/{game_id}/state")
     async def game_state(
         game_id: str,
+        request: Request,
         full: bool = False,
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
@@ -1456,11 +1535,17 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                 runtime.warm_delayed_game(game_id)
                 return runtime.spectator_delay.state(game_id)
             principal = "spectator" if membership["spectator"] else f"pilot:{membership['seat']}"
-            actor = await runtime.actor(game_id)
-            capture = await actor.observe(
-                principal, full=full, cursor_key=f"network:http:{principal}",
-                include_lifecycle=True, include_token_art=True,
-            )
+            cursor_key = f"network:http:{principal}"
+            if game_id in runtime.resident_commands:
+                capture = await runtime.observe_resident_game(
+                    game_id, _bearer(request) or "", guest_id, membership, cursor_key, full=full,
+                )
+            else:
+                actor = await runtime.actor(game_id)
+                capture = await actor.observe(
+                    principal, full=full, cursor_key=cursor_key,
+                    include_lifecycle=True, include_token_art=True,
+                )
             game = runtime.describe_game(game_id, guest_id, capture["lifecycle"])
             if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
                 raise StoreForbidden("Game membership changed during the observation")
@@ -1474,11 +1559,12 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     @app.get("/api/v1/games/{game_id}")
     async def inspect_game(
         game_id: str,
+        request: Request,
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         return await _inspect_game_payload(
-            runtime, game_id, guest["guest_id"]
+            runtime, game_id, guest["guest_id"], token=_bearer(request) or "",
         )
 
     _register_game_progress_route(app)
@@ -1599,17 +1685,22 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     @app.post(
         "/api/v1/games/{game_id}/commands",
         dependencies=[Depends(_csrf)],
+        response_model=dict[str, Any],
     )
     async def submit_command(
         game_id: str,
         request: Request,
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | Response:
         try:
             _, seat = runtime.store.game_access(game_id, guest["guest_id"])
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
+        guest_id, token = guest["guest_id"], _bearer(request) or ""
+        if game_id in runtime.resident_commands:
+            status, wire = await runtime.resident_commands.submit(game_id, token, guest_id, seat, await request.body())
+            return Response(wire, status_code=status, media_type="application/json")
         principal = f"pilot:{seat}"
         try:
             raw = await request.json()
@@ -1620,8 +1711,6 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             raise HTTPException(status_code=422, detail="Command data is nested too deeply") from exc
         except (ValueError, TypeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        guest_id, token = guest["guest_id"], _bearer(request) or ""
-
         def admit() -> None:
             if runtime.store.authenticate(token)["guest_id"] != guest_id:
                 raise StoreForbidden("The guest session is no longer available")
@@ -1668,13 +1757,14 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                 token = websocket.cookies.get(_tab_cookie_name(tab_id)) or ""
                 if token:
                     selected_protocol = protocol
+        resident = game_id in runtime.resident_commands
         try:
             guest = runtime.store.authenticate(token)
             membership = runtime.store.game_membership(
                 game_id, guest["guest_id"]
             )
             delayed = runtime.spectator_delay.requires_delayed_delivery(game_id, guest["guest_id"], membership)
-            actor = None if delayed else await runtime.actor(game_id)
+            actor = None if delayed or resident else await runtime.actor(game_id)
         except GameRulesBuildRequired as exc:
             await websocket.accept(subprotocol=selected_protocol)
             await websocket.send_json({"type": "terminal", **exc.detail})
@@ -1706,7 +1796,6 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             runtime.warm_delayed_game(game_id)
             await runtime.spectator_delay.serve(websocket, game_id, selected_protocol, require_current_stream_membership)
             return
-        assert actor is not None
         principal = "spectator" if membership["spectator"] else f"pilot:{membership['seat']}"
         cursor_key = f"network:{principal}:{uuid.uuid4().hex}"
         await websocket.accept(subprotocol=selected_protocol)
@@ -1715,9 +1804,15 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
 
         async def send_projection(*, full: bool = False) -> dict[str, Any]:
             require_current_stream_membership()
-            capture = await actor.observe(
-                principal, full=full, cursor_key=cursor_key, include_lifecycle=True, include_token_art=True,
-            )
+            if resident:
+                capture = await runtime.observe_resident_game(
+                    game_id, token, guest["guest_id"], membership, cursor_key, full=full,
+                )
+            else:
+                assert actor is not None
+                capture = await actor.observe(
+                    principal, full=full, cursor_key=cursor_key, include_lifecycle=True, include_token_art=True,
+                )
             game = runtime.describe_game(game_id, guest["guest_id"], capture["lifecycle"])
             if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
                 raise StoreForbidden("Game membership changed during the connection")
@@ -1789,7 +1884,10 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
             try:
-                await actor.drop_projection_cursor(cursor_key)
+                if resident:
+                    await runtime.resident_commands.drop_cursor(game_id, cursor_key)
+                elif actor is not None:
+                    await actor.drop_projection_cursor(cursor_key)
             except (GameActorUnavailable, GameActorClosed):
                 pass
 

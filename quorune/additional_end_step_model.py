@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 ADDITIONAL_END_STEPS_FIELD = "additional_end_steps"
 END_STEP_INSTANCE_FIELD = "end_step_instance"
 END_STEP_BOUNDARY = ("ending", "end_step")
@@ -20,6 +22,10 @@ class EndStepInstance:
     insertion_id: int
 
     def to_dict(self) -> dict[str, int]:
+        if type(self) is EndStepInstance:
+            native = _generated_wire("wire_end_step_instance", self)
+            if native is not None:
+                return native
         return {
             "turn_sequence": self.turn_sequence,
             "ordinal": self.ordinal,
@@ -61,6 +67,10 @@ class AdditionalEndSteps:
         return replace(self, entered=(*self.entered, next_id), pending=tuple(remaining))
 
     def to_dict(self) -> dict:
+        if type(self) is AdditionalEndSteps:
+            native = _generated_wire("wire_additional_end_steps", self)
+            if native is not None:
+                return native
         return {
             "schema_version": 1,
             "turn_sequence": self.turn_sequence,

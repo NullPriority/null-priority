@@ -71,6 +71,8 @@ class ScalarAmountOrigin(StrEnum):
 
 CHARACTERISTICS = frozenset({"power", "toughness", "mana_value"})
 from .other_spell_history_model import OTHER_CAST_MANA_VALUE_CAPABILITY, OTHER_CAST_MANA_VALUE_FACT
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 CONTROLLER_DAMAGE_RECEIVED_FACT = "damage_received"
 CONTROLLER_EXCESS_DRAWS_FACT = "cards_drawn_after_first"
@@ -401,6 +403,10 @@ class PaidCreatureStatSnapshot:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is PaidCreatureStatSnapshot:
+            native = _generated_decode("decode_paid_creature_stat_snapshot", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {'schema_version', 'logical_object_id', 'power', 'toughness'}:
             raise PublicQueryAmountError('Paid sacrifice stats are unavailable or malformed')
         return cls(**value)
@@ -424,6 +430,10 @@ class PaidSacrificeManaValueSnapshot:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is PaidSacrificeManaValueSnapshot:
+            native = _generated_decode("decode_paid_sacrifice_mana_value_snapshot", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {'schema_version', 'logical_object_id', 'mana_value'}:
             raise PublicQueryAmountError('Paid sacrifice mana value is unavailable or malformed')
         return cls(**value)

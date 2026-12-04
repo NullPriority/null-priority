@@ -369,6 +369,9 @@ class CommanderSession:
         if semantics is None:
             semantics = _compile_session_rules(card_db, deck_names, capabilities, review_profile)
         semantics.card_programs()
+        from .continuous_native import prepare_native_layer_vocabulary
+
+        prepare_native_layer_vocabulary()
         return PreparedSessionRules(
             card_db,
             database_hash,

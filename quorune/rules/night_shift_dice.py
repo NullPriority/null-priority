@@ -15,6 +15,8 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import PayLifeIntent
 from .die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
 from .retained_die_roll import plan_replaced_game_die, publish_replaced_game_die
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 ADJUSTMENT_CAPABILITY = "random.die.pay_life_adjust_one"
@@ -91,6 +93,10 @@ class PaidDieAdjustment:
 
     @classmethod
     def from_dict(cls, data):
+        if cls is PaidDieAdjustment:
+            native = _generated_decode("decode_paid_die_adjustment", data)
+            if native is not None:
+                return cls(**native)
         if not isinstance(data, Mapping) or set(data) != {"source", "index", "delta"}:
             raise ValueError("An applied die adjustment has a closed field set")
         return cls(data["source"], data["index"], data["delta"])

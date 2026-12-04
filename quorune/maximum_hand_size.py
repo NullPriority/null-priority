@@ -9,6 +9,8 @@ from .ability_fragments import StaticComponentSpec
 from .composition_characteristics import copied_static_component_instances
 from .game_hand_size_model import ResolvedNoMaximumHandSize
 from .rules.linked_entry_opponent import current_linked_entry_opponent
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID = "hand.cleanup.no_maximum"
@@ -71,6 +73,10 @@ class FixedHandSizeAdjustmentSpec:
 
     @classmethod
     def from_dict(cls,value):
+        if cls is FixedHandSizeAdjustmentSpec:
+            native = _generated_decode("decode_fixed_hand_size_adjustment_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value)!={'schema_version','player_scope','amount'}:
             raise MaximumHandSizeError('Hand-size adjustment fields are incomplete or unknown')
         return cls(value['player_scope'],value['amount'],value['schema_version'])

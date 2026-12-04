@@ -5,6 +5,8 @@ from enum import Enum
 import hashlib
 from typing import Any, Mapping, Protocol, Sequence
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .ability_fragments import (
     CombatKeywordTriggerKind,
     CombatKeywordTriggerSpec,
@@ -78,6 +80,10 @@ class AttackObjectIdentity:
         _identity(self.reference, field="Attack object reference")
 
     def to_dict(self) -> dict[str, str]:
+        if type(self) is AttackObjectIdentity:
+            native = _generated_wire("wire_attack_object_identity", self)
+            if native is not None:
+                return native
         return {
             "object_id": self.object_id,
             "logical_object_id": self.logical_object_id,

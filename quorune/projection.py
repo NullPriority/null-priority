@@ -37,7 +37,7 @@ from .model import (
     PLAYER_COUNTERS_FIELD,
 )
 from .object_query import exact_numeric_characteristic
-from .protocol import PROTOCOL_VERSION, json_patch, view_hash
+from .protocol import PROTOCOL_VERSION, snapshot_json_patch, view_hash
 from .stack_trace_projection import build_public_stack_traces
 from .turn_priority_model import upcoming_turn_player
 from .util import stable_json, truncate
@@ -1563,7 +1563,7 @@ class StateProjector:
                 "view": current_view_hash,
                 "rev": snapshot["rev"],
                 "event": snapshot["event"],
-                "patch": [] if cached else json_patch(cursor.snapshot, snapshot),
+                "patch": [] if cached else snapshot_json_patch(cursor.snapshot, snapshot),
             }
 
         # Decision capabilities are delivery metadata rather than persistent

@@ -1,5 +1,6 @@
 from __future__ import annotations
 from .entry_copy import copiable_oracle_id
+from .characteristic_read_frames import read_characteristic_field
 
 """Read-only layer-two composition for current static Aura control."""
 
@@ -22,7 +23,7 @@ def static_attachment_control_effects(host: Any) -> tuple[ContinuousEffect,...]:
             *(host.semantics.get(key) for key in _annotated_static_component_keys(source)))
         if not any(handler.get('handler_id')==ATTACHED_CONTROL_HANDLER_ID for program in candidates if program is not None for handler in program.handlers):
             return ()
-        return static_component_keys(host._effective_card_data(source,maximum_layer=Layer.CONTROL).get('ability_fragments',()))
+        return static_component_keys(read_characteristic_field(host, source, 'ability_fragments', (), maximum_layer=Layer.CONTROL))
 
     effects=collect_card_program_continuous_effects(host.state,host.semantics,host.semantic_program_is_current_trusted,
         maximum_layer=Layer.CONTROL,static_component_resolver=source_components)

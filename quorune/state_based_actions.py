@@ -8,6 +8,8 @@ from .counter_maximums import validated_counter_maximums
 from .model import GameState
 from .saga_lifecycle import SagaFinalChapterSnapshot
 
+from .native_rules import native as _quorune_rules_native
+
 
 def player_loss_seats(
     state: GameState,
@@ -298,6 +300,67 @@ def evaluate_permanent_state_based_actions(
     )
 
 
+def _native_state_based_batch(
+    permanents: list[PermanentSnapshot] | tuple[PermanentSnapshot, ...],
+    objects: list[ObjectSnapshot] | tuple[ObjectSnapshot, ...],
+) -> StateBasedActionBatch | None:
+    if any(
+        type(row) is not PermanentSnapshot
+        or type(row.counters) is not dict
+        or type(row.counter_maximums) is not dict
+        or type(row.card_types) is not frozenset
+        or type(row.subtypes) is not frozenset
+        or (row.timestamp is not None and type(row.timestamp) is not int)
+        for row in permanents
+    ) or any(
+        type(row) is not ObjectSnapshot or type(row.zone) is not str
+        or type(row.is_token) is not bool or type(row.is_spell_copy) is not bool
+        or type(row.is_card_copy) is not bool
+        for row in objects
+    ):
+        return None
+
+    prepared = []
+    try:
+        for row in permanents:
+            types = set() if row.phased_out else {str(value).casefold() for value in row.card_types}
+            subtypes = set() if row.phased_out else {str(value).casefold() for value in row.subtypes}
+            counters = {} if row.phased_out else row.counters
+            maxima = () if row.phased_out else validated_counter_maximums(row.counter_maximums)
+            prepared.append({
+                "id": row.object_id, "role": "role" in subtypes, "world": row.world,
+                "world_timestamp": row.world_timestamp, "controller": row.controller,
+                "timestamp": row.timestamp, "attached": row.attached_to,
+                "attachment_legal": row.attachment_legal, "phased": row.phased_out,
+                "creature": "creature" in types, "planeswalker": "planeswalker" in types,
+                "battle": "battle" in types, "aura": "aura" in subtypes,
+                "equipment_or_fortification": bool({"equipment", "fortification"} & subtypes),
+                "toughness": row.toughness, "marked_damage": row.marked_damage,
+                "deathtouch_damage": row.deathtouch_damage, "loyalty": row.loyalty,
+                "defense": row.defense, "battle_trigger_pending": row.battle_trigger_pending,
+                "saga_sacrifice": not row.phased_out and bool(_completed_saga(row)),
+                "pair": (int(counters.get("+1/+1", 0)), int(counters.get("-1/-1", 0))),
+                "maxima_and_actual": [(kind, maximum, max(0, int(counters.get(kind, 0)))) for kind, maximum in maxima],
+            })
+        result = _quorune_rules_native.evaluate_state_based(prepared, [
+            (row.object_id, row.zone.casefold(), row.is_token, row.is_spell_copy,
+             row.is_card_copy, row.retained_prepare_spell is True)
+            for row in objects if row.is_token or row.is_spell_copy or row.is_card_copy
+        ])
+    except (TypeError, ValueError, OverflowError, UnicodeError):
+        return None
+    if result is None:
+        return None
+    graveyard, destroy, detach, pairs, counters, cease, world, saga, deathtouch = result
+    return StateBasedActionBatch(
+        put_in_graveyard=tuple(graveyard), destroy=tuple(destroy), detach=tuple(detach),
+        counter_pairs_to_remove=tuple(pairs), counter_maximums_to_remove=tuple(counters),
+        cease=tuple(cease), world_rule=tuple(world),
+        saga_sacrifices=tuple(permanents[index].saga for index in saga),
+        deathtouch_checks=tuple(deathtouch),
+    )
+
+
 def evaluate_state_based_actions(
     *,
     permanents: Iterable[PermanentSnapshot],
@@ -309,6 +372,11 @@ def evaluate_state_based_actions(
     and noncard copies cease to exist; they do not move to ``outside`` as a
     second zone-change event.
     """
+    if _quorune_rules_native is not None and type(permanents) in (list, tuple) and type(objects) in (list, tuple):
+        native = _native_state_based_batch(permanents, objects)
+        if native is not None:
+            return native
+
 
     permanent_batch = evaluate_permanent_state_based_actions(permanents)
     cease: set[str] = set()

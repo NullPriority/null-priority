@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .replacement.immutable import FrozenMap, thaw_value
 
 LEGEND_BATCH_OPERATION_ID = 'selection.nontarget.legend-batch.v1'
@@ -36,6 +38,10 @@ class LegendCandidateSnapshot:
             raise StateBasedLegendError('Legend candidate identity must be complete')
 
     def to_dict(self) -> dict[str, str]:
+        if type(self) is LegendCandidateSnapshot:
+            native = _generated_wire("wire_legend_candidate_snapshot", self)
+            if native is not None:
+                return native
         return {'object_id': self.object_id, 'logical_object_id': self.logical_object_id, 'ref': self.ref}
 
     @classmethod

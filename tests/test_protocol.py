@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import unittest
+from copy import deepcopy
+from random import Random
+from unittest.mock import patch
 
 from quorune import apply_json_patch, json_patch, view_hash
+from quorune import protocol
 from common import load_assets, make_session
 
 
@@ -48,6 +52,61 @@ class ProtocolPatchTests(unittest.TestCase):
 
     def test_view_hash_is_canonical_across_key_order(self):
         self.assertEqual(view_hash({"b": 2, "a": 1}), view_hash({"a": 1, "b": 2}))
+
+    @unittest.skipIf(protocol._quorune_rules_native is None, "Rust extension is optional")
+    def test_rust_protocol_matches_exact_reference_edits(self):
+        random = Random(206)
+        before = {"a": [0, 1, 2, 3], "b": [{"id": "1", "a": 1, "b": 1, "c": 1}]}
+        cases = [
+            (before, {"a": [0, "x", 3], "b": [{"id": "1", "a": 2, "b": 2, "c": 2}]}),
+            ({"old": 1, "test": 0}, {"~0/~1": {}, "test": 1, "💡": 1}),
+            ({"one": 1, "none": None, "n": 2**128}, {"one": True, "none": -0.0, "n": 2**128 + 1}),
+            (None, []),
+            ({"discard": []}, None),
+            ({"derived": (["grant"], 3)}, {"derived": (["grant", "ability"], 3)}),
+        ]
+        for _ in range(64):
+            old_cards = [{"id": str(index), "data": [0, index]} for index in range(random.randrange(1, 12))]
+            new_cards = deepcopy(old_cards)
+            for _ in range(random.randrange(1, len(new_cards) + 1)):
+                random.choice(new_cards)["data"].append(random.randrange(100))
+            if random.choice((True, False)):
+                new_cards.pop(random.randrange(len(new_cards)))
+            cases.append(({"cards": old_cards}, {"cards": new_cards}))
+
+        native = protocol._quorune_rules_native
+        for old, new in cases:
+            expected = json_patch(old, new)
+            with self.subTest(expected=expected):
+                self.assertEqual(expected, native.diff_projection(old, new, ""))
+                if isinstance(old, dict) and isinstance(new, dict):
+                    with patch.object(protocol, "json_patch", side_effect=AssertionError("Rust diff fell back")):
+                        self.assertEqual(expected, protocol.snapshot_json_patch(old, new))
+            expected_document = protocol._reference_apply_json_patch(old, expected)
+            self.assertEqual((expected_document,), native.patch_projection(old, expected))
+            with patch.object(protocol, "_reference_apply_json_patch", side_effect=AssertionError("Rust patch fell back")):
+                self.assertEqual(expected_document, apply_json_patch(old, tuple(expected)))
+
+    def test_patch_preserves_aliases_and_legacy_index_semantics(self):
+        shared = [{"counter": 1}, {"counter": 2}]
+        document = {"left": shared, "right": shared}
+        altered = apply_json_patch(document, [{"op": "replace", "path": "/left/0/counter", "value": 3}])
+        self.assertIs(altered["left"], altered["right"])
+        self.assertEqual(1, document["left"][0]["counter"])
+        self.assertEqual(3, altered["right"][0]["counter"])
+        self.assertEqual([2], apply_json_patch([2, 5], [{"op": "remove", "path": "/-1"}]))
+        self.assertIsNone(apply_json_patch(document, [{"op": "remove", "path": ""}]))
+        with self.assertRaisesRegex(protocol.ProtocolError, "Missing key for replacement"):
+            apply_json_patch(document, [{"op": "replace", "path": "/missing", "value": 1}])
+
+    def test_projection_diff_with_non_native_card_identity_follows_reference(self):
+        class ExtendedIdentity(str):
+            pass
+
+        for identity in (ExtendedIdentity("object"), chr(0xD800)):
+            before = [{"changed": 1, "id": identity}]
+            after = [{"changed": 2, "id": identity}]
+            self.assertEqual([{"op": "replace", "path": "/0/changed", "value": 2}], json_patch(before, after))
 
 
 class PilotRunnerTests(unittest.TestCase):

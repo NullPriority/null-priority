@@ -1,0 +1,271 @@
+//! Encode supported Python wire values without a separate validation traversal.
+
+use crate::canonical_wire::write_string;
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
+use std::fmt::Write;
+
+const MAX_DEPTH: usize = 96;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WireMode {
+    Ordinary,
+    CompiledActivation,
+    ActivationCatalog,
+    CharacteristicCopy,
+}
+
+impl WireMode {
+    fn supports_python_fallback(self) -> bool {
+        matches!(self, Self::ActivationCatalog | Self::CharacteristicCopy)
+    }
+}
+
+struct Writer {
+    output: String,
+    ancestors: [usize; MAX_DEPTH],
+    sealed_dict: Option<usize>,
+    sealed_list: Option<usize>,
+    mode: WireMode,
+    needs_python_encoding: bool,
+}
+
+impl Writer {
+    fn ordinary() -> Self {
+        Self {
+            output: String::new(),
+            ancestors: [0; MAX_DEPTH],
+            sealed_dict: None,
+            sealed_list: None,
+            mode: WireMode::Ordinary,
+            needs_python_encoding: false,
+        }
+    }
+
+    fn append(&mut self, value: &Bound<'_, PyAny>, depth: usize, limit: usize) -> Option<()> {
+        if value.is_none() {
+            self.output.push_str("null");
+            return Some(());
+        }
+        if let Ok(flag) = value.cast_exact::<PyBool>() {
+            self.output
+                .push_str(if flag.is_true() { "true" } else { "false" });
+            return Some(());
+        }
+        if let Ok(text) = value.cast_exact::<PyString>() {
+            let text = self.utf8(&text)?;
+            write_string(&mut self.output, text);
+            return Some(());
+        }
+        if let Ok(number) = value.cast_exact::<PyInt>() {
+            return match number.extract::<i64>() {
+                Ok(integer) => write!(&mut self.output, "{integer}").ok(),
+                Err(_) => self.use_python_encoding(),
+            };
+        }
+        if let Ok(number) = value.cast_exact::<PyFloat>() {
+            let raw = number.value();
+            if self.mode == WireMode::CompiledActivation && !raw.is_finite() {
+                return None;
+            }
+            if raw.is_finite() {
+                self.output.push_str(number.repr().ok()?.to_str().ok()?);
+            } else {
+                self.output.push_str(if raw.is_nan() {
+                    "NaN"
+                } else if raw.is_sign_negative() {
+                    "-Infinity"
+                } else {
+                    "Infinity"
+                });
+            }
+            return Some(());
+        }
+        let address = value.as_ptr() as usize;
+        if depth == limit || self.ancestors[..depth].contains(&address) {
+            return None;
+        }
+        self.ancestors[depth] = address;
+        if value.is_exact_instance_of::<PyDict>()
+            || self
+                .sealed_dict
+                .is_some_and(|kind| value.get_type().as_ptr() as usize == kind)
+        {
+            let dict = value.cast::<PyDict>().ok()?;
+            if self.mode == WireMode::CharacteristicCopy && depth == 1 {
+                return None;
+            }
+            if self.mode == WireMode::CompiledActivation {
+                self.output.push('{');
+                for (index, (key, item)) in dict.iter().enumerate() {
+                    if index != 0 {
+                        self.output.push(',');
+                    }
+                    write_string(
+                        &mut self.output,
+                        key.cast_exact::<PyString>().ok()?.to_str().ok()?,
+                    );
+                    self.output.push(':');
+                    self.append(&item, depth + 1, limit)?;
+                }
+                self.output.push('}');
+                return Some(());
+            }
+            let mut keys = String::new();
+            let mut rows = Vec::with_capacity(dict.len());
+            for (key, value) in dict.iter() {
+                let key = key.cast_into_exact::<PyString>().ok()?;
+                let start = keys.len();
+                keys.push_str(self.utf8(&key)?);
+                rows.push((start..keys.len(), value));
+            }
+            rows.sort_unstable_by(|left, right| keys[left.0.clone()].cmp(&keys[right.0.clone()]));
+            self.output.push('{');
+            for (index, (range, item)) in rows.iter().enumerate() {
+                if index != 0 {
+                    self.output.push(',');
+                }
+                let key = &keys[range.clone()];
+                write_string(&mut self.output, key);
+                self.output.push(':');
+                let child_limit = if depth == 0
+                    && self.mode == WireMode::CharacteristicCopy
+                    && !matches!(key, "ability_fragments" | "activated_abilities")
+                {
+                    2
+                } else {
+                    limit
+                };
+                self.append(item, depth + 1, child_limit)?;
+            }
+            self.output.push('}');
+        } else if value.is_exact_instance_of::<PyList>()
+            || self
+                .sealed_list
+                .is_some_and(|kind| value.get_type().as_ptr() as usize == kind)
+        {
+            let list = value.cast::<PyList>().ok()?;
+            self.array(list.iter(), depth, limit)?;
+        } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
+            if self.mode != WireMode::Ordinary {
+                return None;
+            }
+            self.array(tuple.iter(), depth, limit)?;
+        } else {
+            return None;
+        }
+        Some(())
+    }
+
+    fn use_python_encoding(&mut self) -> Option<()> {
+        if !self.mode.supports_python_fallback() {
+            return None;
+        }
+        // The shape is admissible even when Rust cannot represent its Unicode
+        // or integer. Finish checking it before using the standard encoder.
+        self.needs_python_encoding = true;
+        Some(())
+    }
+
+    fn utf8<'a>(&mut self, text: &'a Bound<'_, PyString>) -> Option<&'a str> {
+        match text.to_str() {
+            Ok(value) => Some(value),
+            Err(_) => self.use_python_encoding().map(|()| ""),
+        }
+    }
+
+    fn array<'py>(
+        &mut self,
+        values: impl IntoIterator<Item = Bound<'py, PyAny>>,
+        depth: usize,
+        limit: usize,
+    ) -> Option<()> {
+        self.output.push('[');
+        for (index, item) in values.into_iter().enumerate() {
+            if index != 0 {
+                self.output.push(',');
+            }
+            self.append(&item, depth + 1, limit)?;
+        }
+        self.output.push(']');
+        Some(())
+    }
+}
+
+#[pyfunction]
+pub fn canonical_json(value: &Bound<'_, PyAny>) -> Option<String> {
+    let mut writer = Writer::ordinary();
+    writer.append(value, 0, MAX_DEPTH)?;
+    Some(writer.output)
+}
+
+#[pyfunction]
+pub fn canonical_json_bytes<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyBytes>> {
+    let mut writer = Writer::ordinary();
+    writer.append(value, 0, MAX_DEPTH)?;
+    Some(PyBytes::new(value.py(), writer.output.as_bytes()))
+}
+
+#[pyfunction]
+pub fn canonical_sealed_bytes<'py>(
+    value: &Bound<'py, PyAny>,
+    dictionary: &Bound<'py, PyType>,
+    array: &Bound<'py, PyType>,
+) -> Option<Bound<'py, PyBytes>> {
+    let mut writer = Writer {
+        output: String::new(),
+        ancestors: [0; MAX_DEPTH],
+        sealed_dict: Some(dictionary.as_ptr() as usize),
+        sealed_list: Some(array.as_ptr() as usize),
+        mode: WireMode::Ordinary,
+        needs_python_encoding: false,
+    };
+    writer.append(value, 0, MAX_DEPTH)?;
+    Some(PyBytes::new(value.py(), writer.output.as_bytes()))
+}
+
+#[pyfunction]
+pub fn activation_descriptor_key(value: &Bound<'_, PyAny>) -> Option<String> {
+    value.cast_exact::<PyDict>().ok()?;
+    let mut writer = Writer {
+        output: String::with_capacity(512),
+        ancestors: [0; MAX_DEPTH],
+        sealed_dict: None,
+        sealed_list: None,
+        mode: WireMode::CompiledActivation,
+        needs_python_encoding: false,
+    };
+    writer.append(value, 0, MAX_DEPTH)?;
+    (writer.output.len() <= 16_384).then_some(writer.output)
+}
+
+#[pyfunction]
+#[pyo3(signature = (value, python_encoder, *, characteristic_copy=false))]
+pub fn rules_descriptor_cache_key<'py>(
+    value: &Bound<'py, PyAny>,
+    python_encoder: &Bound<'py, PyAny>,
+    characteristic_copy: bool,
+) -> PyResult<Option<Bound<'py, PyString>>> {
+    if !value.is_exact_instance_of::<PyDict>() {
+        return Ok(None);
+    }
+    let mut writer = Writer::ordinary();
+    writer.output.reserve(256);
+    let limit = if characteristic_copy {
+        writer.mode = WireMode::CharacteristicCopy;
+        // A nested ability value starts its depth budget after the outer copy map.
+        13
+    } else {
+        writer.mode = WireMode::ActivationCatalog;
+        12
+    };
+    if writer.append(value, 0, limit).is_none() {
+        return Ok(None);
+    }
+    if writer.needs_python_encoding {
+        return Ok(Some(
+            python_encoder.call1((value,))?.cast_into::<PyString>()?,
+        ));
+    }
+    Ok(Some(PyString::new(value.py(), &writer.output)))
+}

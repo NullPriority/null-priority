@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from .ability_fragments import ability_fragment_to_dict, canonical_ability_fragments
+from .ability_fragments import canonical_ability_fragment_dicts
 from .characteristic_read_frames import characteristic_read_method
 from .counter_state import CounterTransition
 from .replacement.immutable import FrozenMap, thaw_value
@@ -44,8 +44,7 @@ def capture_counter_removal_events(
         if not any(_selected_event_subscription(program, COUNTER_REMOVAL_EVENT)[0] for program, _ in programs):
             continue
         sealed = dict(data)
-        sealed["ability_fragments"] = [ability_fragment_to_dict(fragment)
-                                      for fragment in canonical_ability_fragments(data.get("ability_fragments", ()))]
+        sealed["ability_fragments"] = canonical_ability_fragment_dicts(data.get("ability_fragments", ()))
         selected.append((source.object_id, source.logical_object_id))
         characteristics[source.object_id] = sealed
         zones[source.object_id] = zone

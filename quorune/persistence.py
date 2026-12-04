@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from contextlib import contextmanager
 from copy import deepcopy
+import errno
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ from shutil import copyfile
 import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Lock
-from typing import Any
+from typing import Any, BinaryIO
 
 from .record import _atomic_json, authoritative_state_hash, utc_now, write_record_privacy_audit
 from .record_checkpoint import RECORD_JOURNALS, RECORD_SCHEMA_VERSION, recoverable_journal_appends
@@ -30,6 +31,10 @@ from .session import CommanderSession
 
 
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$")
+
+
+class GameWriterBusy(BlockingIOError):
+    """The game already has a writable runtime owner."""
 
 _SAVE_RECOVERY_DIRECTORY = ".record-save-pending"
 _JOURNAL_RECOVERY_SIZES = "journal-prefix-sizes.json"
@@ -560,6 +565,34 @@ class DirectoryGamePersistence:
         if target.parent != self.root:
             raise ValueError("Game path escaped the persistence root")
         return target
+
+    def acquire_writer(self, game_id: str) -> BinaryIO:
+        """Hold the shared Python/Rust writer lease until the handle closes."""
+        self.game_directory(game_id)
+        # A rewind can replace the record directory while retaining the lease.
+        locks = self.root / ".writer-locks"
+        locks.mkdir(exist_ok=True)
+        path = locks / f"{game_id}.lock"
+        if locks.resolve() != locks or path.resolve() != path:
+            raise ValueError("Game writer lease path escaped the persistence root")
+        handle = path.open("a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                # Rust locks the whole file. Lock the overlapping byte at zero.
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            handle.close()
+            if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK}:
+                raise GameWriterBusy("The match has another writable owner") from exc
+            raise
+        return handle
 
     def save(self, service: GameService, *, defer_terminal_review: bool = False) -> dict[str, float]:
         session = service.session

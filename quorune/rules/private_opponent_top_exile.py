@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from ..continuous_effect_state import ResolutionEffectSource
 from .controller_private_top_exile_model import CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY, ControllerPrivateTopExile
 from ..errors import GameRuleError
+from ..characteristic_read_frames import read_characteristic_field
 
 
 FIELD = "private_top_exile_play"
@@ -67,7 +68,7 @@ def controller_private_top_exile_play_permission(host, seat, card):
         return None
     subtype = designation[1].subtype
     if not any(candidate.controller == seat and candidate.zone == "battlefield" and not candidate.phased_out
-               and subtype in type_parts(str(host._effective_card_data(candidate).get("type_line") or ""))[1]
+               and subtype in type_parts(str(read_characteristic_field(host, candidate, "type_line") or ""))[1]
                for candidate in host._semantic_event_sources(zones={"battlefield"})):
         return None
     return {"player": seat, "zone": "exile", "without_mana_cost": False,

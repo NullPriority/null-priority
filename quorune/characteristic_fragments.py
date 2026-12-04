@@ -7,6 +7,8 @@ from typing import Any, Mapping
 from .counter_names import CounterStateError, normalized_counter_name
 from .creature_subtypes import canonical_creature_subtype
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, object_query_capabilities
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 class CharacteristicFragmentError(ValueError):
@@ -949,6 +951,10 @@ class ColorlessCharacteristicDefinitionSpec:
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "ColorlessCharacteristicDefinitionSpec":
+        if cls is ColorlessCharacteristicDefinitionSpec:
+            native = _generated_decode("decode_colorless_characteristic_definition_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
             raise CharacteristicFragmentError(
                 "Colorless characteristic definitions have a closed schema"
@@ -1008,6 +1014,10 @@ class AllCreatureTypesCharacteristicDefinitionSpec:
         cls,
         value: Mapping[str, Any],
     ) -> "AllCreatureTypesCharacteristicDefinitionSpec":
+        if cls is AllCreatureTypesCharacteristicDefinitionSpec:
+            native = _generated_decode("decode_all_creature_types_characteristic_definition_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
             raise CharacteristicFragmentError(
                 "All-creature-types definitions have a closed schema"
@@ -1049,6 +1059,10 @@ class ConditionalKeywordSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ConditionalKeywordSpec":
+        if cls is ConditionalKeywordSpec:
+            native = _generated_decode("decode_conditional_keyword_spec", value)
+            if native is not None:
+                return cls(**native)
         expected = {
             "schema_version",
             "keyword",
