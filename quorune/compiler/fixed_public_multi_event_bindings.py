@@ -656,8 +656,11 @@ def fixed_public_multi_event_binding_spec(
 ) -> FixedPublicEventBindingSpec | None:
     """Parse one exact source subscription set with one active zone."""
 
+    from .experience_results import subtype_attack_death_experience_binding
     from ..rules.sacrifice_battlefield_return import GRAVEYARD_VARIANT, graveyard_conditions
 
+    if experience := subtype_attack_death_experience_binding(material_line):
+        return experience
     graveyard = re.fullmatch(
         r"Whenever an opponent sacrifices a nontoken permanent or discards a permanent card, "
         r"(?P<body>you may put that card from a graveyard onto the battlefield under your control[.])",

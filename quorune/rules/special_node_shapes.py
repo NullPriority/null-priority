@@ -625,7 +625,10 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
         EXPERIENCE_DRAW_DAMAGE_MECHANIC, EXPERIENCE_MECHANIC,
         experience_draw_damage_dependencies, experience_pump_dependencies, experience_pump_effect,
     )
+    from .experience_scheduled_results import COUNTER_MECHANIC, TOKEN_MECHANIC, experience_scheduled_node_dependencies
 
+    if {COUNTER_MECHANIC, TOKEN_MECHANIC}.intersection(mechanics):
+        return experience_scheduled_node_dependencies(effects, target_schema)
     if EXPERIENCE_DRAW_DAMAGE_MECHANIC in mechanics:
         return experience_draw_damage_dependencies(effects, target_schema)
     if EXPERIENCE_MECHANIC in mechanics:
@@ -939,6 +942,8 @@ def special_node_covered_mechanics(supplied):
         CREATURE_SELF_DAMAGE_SET_CAPABILITY: CREATURE_POWER_DAMAGE_MECHANIC,
         "continuous.resolution.target_basic_land_type_choice": "target-basic-land-type-choice",
         "resolution.effect.controller_experience_draw_discard_damage": "fixed-experience-draw-discard-damage",
+        "token.creation.controller_upkeep_experience": "controller-upkeep-experience-token-quantity",
+        "counter.producer.end_step_controller_experience": "controller-end-step-experience-target-counters",
         "continuous.resolution.controlled_basic_land_type_choice": "controlled-basic-land-type-choice",
         "resolution.effect_program.optional_target_result": "fixed-optional-target-characteristic-result",
         "resolution.effect_program.optional_nonbasic_land_controller_search": "fixed-optional-target-characteristic-result",

@@ -198,7 +198,13 @@ def _contains_experience_value(value):
 
 def experience_program_dependencies(program):
     from .effect_shape_walkers import contains_nested_key
+    from .experience_attack_death import subtype_attack_death_experience_program_dependencies
+    from .experience_scheduled_results import experience_scheduled_program_dependencies
 
+    if attack_death := subtype_attack_death_experience_program_dependencies(program):
+        return attack_death
+    if scheduled := experience_scheduled_program_dependencies(program):
+        return scheduled
     combat_cast_scope = (program.event == "spell.cast"
                          and FrozenMap(program.event_condition or {}) == FrozenMap(combat_cast_experience_condition())
                          and any(FrozenMap(effect) == FrozenMap(controller_experience_counter_effect())

@@ -483,3 +483,243 @@ class CombatCastExperienceNativeTests(InheritedNativeFixture, unittest.TestCase)
                 registry.mark_evidence_verified(self.registry.evidence_fingerprint)
                 result = compile_oracle_card(source, capability_registry=registry, capability_profile='commander_review')
                 self.assertEqual([withdrawn_line], [residual.span.line for residual in result.material_residuals])
+
+
+class ScheduledAndGroupedExperienceNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        fixtures = (
+            ("Saltwind Listener", "Creature — Bird", "{W}",
+             "When this creature enters, airbend another target creature.\n"
+             "Whenever one or more creatures you control leave the battlefield without dying, "
+             "you get an experience counter.\n"
+             "At the beginning of your upkeep, create a 2/2 green Beast creature token for each experience counter you have."),
+            ("Maple Patrol Elder", "Creature — Elf", "{G}",
+             "Whenever you attack with one or more Bears and whenever a Bear dies, you get an experience counter.\n"
+             "At the beginning of your end step, put a number of +1/+1 counters on target creature "
+             "equal to the number of experience counters you have."),
+            ("Mossbank Bear", "Creature — Bear", "{G}", ""),
+            ("Marsh Fires", "Instant", "{0}", "Destroy all creatures."),
+            ("Harbor Evacuation", "Instant", "{0}", "Exile all creatures."),
+        )
+        cards = list(base["cards"][:2])
+        for index, (name, type_line, cost, text) in enumerate(fixtures, start=92310):
+            creature = type_line.startswith("Creature ")
+            colors = [cost[1]] if cost != "{0}" else []
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{index:012d}", "name": name,
+                "type_line": type_line, "mana_cost": cost, "cmc": int(bool(colors)), "oracle_text": text,
+                **({"power": "3", "toughness": "3"} if creature else {}),
+                "keywords": [], "colors": colors, "color_identity": colors,
+                "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            })
+        fixture = folder / "original-grouped-experience.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = folder / "original-grouped-experience.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Grouped experience", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    @staticmethod
+    def experience(game):
+        return game.state.players["A"].counters.get("experience", 0)
+
+    def test_required_other_airbend_and_source_inclusive_batched_nondeath(self):
+        game = self.session(9231001)
+        source = self.add(game.engine, "Saltwind Listener", zone="hand", ref="saltwind-listener")
+        other = self.add(game.engine, "Mossbank Bear", seat="B", ref="foreign-exile")
+        own = self.add(game.engine, "Mossbank Bear", ref="own-departure")
+        foreign = self.add(game.engine, "Mossbank Bear", seat="C", ref="foreign-departure")
+        sweep = self.add(game.engine, "Harbor Evacuation", zone="hand", ref="evacuation")
+        self.assert_closed(game, source)
+        self.assert_closed(game, sweep)
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        for targets in ([], [source.ref]):
+            before = authoritative_state_hash(game.state)
+            rejected = game.act("pilot:A", {"action_id": "choose", "targets": targets})
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.target(game, "A", [other.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[other.object_id].zone)
+        from quorune.rules.airbend import current_airbend_cast_permission
+
+        self.assertIsNotNone(current_airbend_cast_permission(game.state.cards[other.object_id], "B"))
+        self.assertEqual(0, self.experience(game))
+        self.cast(game, "A", sweep)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertTrue(all(game.state.cards[row.object_id].zone == "exile" for row in (source, own, foreign)))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, self.experience(game))
+        self.replay(game, load=True)
+
+    def test_own_upkeep_token_result_has_zero_and_positive_resolution_paths(self):
+        for amount in (0, 2):
+            with self.subTest(amount=amount):
+                game = self.session(9231010 + amount)
+                source = self.add(game.engine, "Saltwind Listener", ref="upkeep-listener")
+                game.state.players["A"].counters["experience"] = amount
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.until(game, lambda s: s.state.step == "upkeep" and s.state.active_player == "B")
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.until(game, lambda s: s.state.step == "upkeep" and s.state.active_player == "A"
+                           and self.trigger_count(s, source) == 1)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                created = [game.state.cards[key] for key in game.state.players["A"].zones["battlefield"]
+                           if game.state.cards[key].is_token]
+                self.assertEqual(amount, len(created))
+                self.assertTrue(all("Beast" in game.engine._effective_card_data(token)["type_line"] for token in created))
+                self.replay(game, load=True)
+
+    def test_qualified_attack_coalesces_while_individual_deaths_remain_independent(self):
+        game = self.session(9231020)
+        source = self.add(game.engine, "Maple Patrol Elder", ref="maple-elder")
+        first = self.add(game.engine, "Mossbank Bear", ref="first-attacker")
+        second = self.add(game.engine, "Mossbank Bear", ref="second-attacker")
+        foreign = self.add(game.engine, "Mossbank Bear", seat="B", ref="foreign-death")
+        sweep = self.add(game.engine, "Marsh Fires", seat="C", zone="hand", ref="marsh-fires")
+        for entrant in (first, second):
+            entrant.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.assert_closed(game, sweep)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(first, "B"), (second, "D")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, self.experience(game))
+        self.cast(game, "C", sweep)
+        pending = self.resolve(game)
+        self.assertEqual(("trigger.order", ["A"]), (pending.kind, pending.actors))
+        group = game.state.pending_trigger_batches[0].groups[0]
+        self.assertEqual({first.ref, second.ref, foreign.ref}, {row["context"]["card"] for row in group.items})
+        game = self.replay(game, load=True)
+        ordered = game.act("pilot:A", {"action_id": "order", "triggers": [row.ref for row in group.items]})
+        self.assertTrue(ordered.ok, ordered.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(4, self.experience(game))
+        self.assertEqual([0, 0, 0], [game.state.players[seat].counters.get("experience", 0) for seat in "BCD"])
+        self.replay(game, load=True)
+
+    def test_end_step_target_is_required_and_counters_sample_original_controller(self):
+        for amount in (0, 3):
+            with self.subTest(amount=amount):
+                game = self.session(9231030 + amount)
+                source = self.add(game.engine, "Maple Patrol Elder", ref="counter-elder")
+                foreign = self.add(game.engine, "Mossbank Bear", seat="B", ref="counter-recipient")
+                self.assert_closed(game, source)
+                self.prepare(game)
+                game.state.players["A"].counters["experience"] = amount
+                game.state.players["B"].counters["experience"] = 7
+                self.checkpoint(game)
+                self.target(game, "A", [foreign.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(amount, game.state.cards[foreign.object_id].counters.get("+1/+1", 0))
+                self.replay(game, load=True)
+
+
+class PairedKickerSourceCastNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        alternate_text = (
+            "Kicker {R} and/or {2}{U}\n"
+            "When you cast this spell, if it was kicked with its {R} kicker, "
+            "exile target artifact or enchantment an opponent controls.\n"
+            "When you cast this spell, if it was kicked with its {2}{U} kicker, "
+            "return target creature an opponent controls to its owner's hand."
+        )
+        fixtures = (
+            ("Harbor Crosswind", "Creature — Wizard", alternate_text, ["Kicker"]),
+            ("Brass Receipt", "Artifact", "", []),
+            ("Canal Otter", "Creature — Otter", "", []),
+        )
+        cards = list(base["cards"][:2])
+        for index, (name, type_line, text, keywords) in enumerate(fixtures, start=92320):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{index:012d}", "name": name,
+                "type_line": type_line, "mana_cost": "{1}", "cmc": 1, "oracle_text": text,
+                **({"power": "2", "toughness": "2"} if type_line.startswith("Creature ") else {}),
+                "keywords": keywords, "colors": [], "color_identity": ["R", "U"] if keywords else [],
+                "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            })
+        fixture = folder / "original-paired-kicker-cast.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = folder / "original-paired-kicker-cast.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original paired costs", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_independent_price_combinations_offer_only_their_paid_targets_and_replay(self):
+        for mask in (0, 1, 2, 3):
+            with self.subTest(mask=mask):
+                game = self.session(9232000 + mask)
+                source = self.add(game.engine, "Harbor Crosswind", zone="hand", ref="crosswind")
+                own_artifact = self.add(game.engine, "Brass Receipt", ref="own-receipt")
+                opponent_artifact = self.add(game.engine, "Brass Receipt", seat="B", ref="foreign-receipt")
+                own_creature = self.add(game.engine, "Canal Otter", ref="own-otter")
+                opponent_creature = self.add(game.engine, "Canal Otter", seat="C", ref="foreign-otter")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 3, "R": 1, "U": 1})
+                self.checkpoint(game)
+                cast = self.action(game, "A", source)
+                options = {row["id"]: row for row in cast["cost_options"]}
+                self.assertEqual({"normal", "paired-kicker:1", "paired-kicker:2", "paired-kicker:3"}, set(options))
+                self.assertNotIn("paired_kicker_paid", options["normal"])
+                result = game.act("pilot:A", {
+                    "action_id": cast["id"], "cost_option": "normal" if mask == 0 else f"paired-kicker:{mask}",
+                    "pay": "auto",
+                })
+                self.assertTrue(result.ok, result.summary)
+                choices = []
+                for _ in range(mask.bit_count() + int(mask == 3)):
+                    pending = self.resolve(game)
+                    self.assertIn(pending.kind, {"trigger.order", "semantic.target"})
+                    if pending.kind == "trigger.order":
+                        ordered = game.act("pilot:A", {"action_id": "order", "triggers": [
+                            item.ref for batch in game.state.pending_trigger_batches for item in batch.items
+                        ]})
+                        self.assertTrue(ordered.ok, ordered.summary)
+                        continue
+                    offer, = [row for row in game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                              if row["id"] == "choose"]
+                    exile = "artifact" in offer["target_schema"]["types_any"]
+                    bit = 1 if exile else 2
+                    self.assertTrue(mask & bit)
+                    choices.append(bit)
+                    own, opponent = (own_artifact, opponent_artifact) if exile else (own_creature, opponent_creature)
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [own.ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.target(game, "A", [opponent.ref])
+                self.assertEqual(sorted(choices), [bit for bit in (1, 2) if mask & bit])
+                for ability in (item for item in game.state.stack if item.kind == "triggered_ability"):
+                    self.assertEqual(mask, ability.context["paired_kicker_paid"]["mask"])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile" if mask & 1 else "battlefield", game.state.cards[opponent_artifact.object_id].zone)
+                self.assertEqual("hand" if mask & 2 else "battlefield", game.state.cards[opponent_creature.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                self.replay(game, load=True)

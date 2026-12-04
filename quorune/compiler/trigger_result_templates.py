@@ -777,8 +777,10 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
         return ordinal, False
     if blink := _first_end_step_blink_result(binding, body):
         return blink
-    from .experience_results import experience_graveyard_return_template
+    from .experience_results import experience_graveyard_return_template, experience_scheduled_trigger_template
 
+    if experience_result := experience_scheduled_trigger_template(binding, body):
+        return experience_result, True
     if experience_return := experience_graveyard_return_template(binding, body):
         return experience_return, True
     if _allow_optional:
@@ -1212,9 +1214,13 @@ def accepts_counter_binding_result(
     binding, body_mechanics, *, effects, target_schema, noncounter_variants, public_action_variants,
 ):
     from ..discard_effect_origin import DISCARD_BATCH_EVENT
+    from ..rules.event_subscriptions import NONDEATH_EXPERIENCE_CAPABILITY
+    from ..rules.experience_attack_death import CAPABILITY as SUBTYPE_ATTACK_DEATH_EXPERIENCE, is_single_experience_reward
     from ..rules.source_counter_attacking_tokens import source_counter_attacking_tokens_node_capabilities
     from .room_bindings import OWN_DOOR_VARIANT
 
+    if {NONDEATH_EXPERIENCE_CAPABILITY, SUBTYPE_ATTACK_DEATH_EXPERIENCE}.intersection(binding.public_capabilities):
+        return is_single_experience_reward(effects, target_schema)
     if binding.event.value == DISCARD_BATCH_EVENT:
         from ..rules.discarded_card_exile import discard_batch_counter_capabilities
 

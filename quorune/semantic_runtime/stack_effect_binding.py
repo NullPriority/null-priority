@@ -8,6 +8,7 @@ from ..combat_removal import unavailable_optional_combat_removal
 from ..rules.announced_x_player_rounds import is_zero_announced_x_player_round
 from ..rules.counter_scaled_annihilator import bind_counter_scaled_annihilator
 from ..rules.experience_results import bind_experience_graveyard_return
+from ..rules.experience_scheduled_results import bind_experience_scheduled_result
 from ..rules.upkeep_source_counter_sacrifice import bind_upkeep_source_counter_sacrifice
 from ..rules.qualified_token_creators import bind_qualified_token_creators
 from .context import SemanticNodeError
@@ -224,6 +225,9 @@ def _bind_event_resolution_results(host, item, raw_effect):
         raw_effect = bind_damaged_player_artifact_treasures(host, scoped_item, raw_effect)
         raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
         raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
+        raw_effect = bind_experience_scheduled_result(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
         raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
         from ..rules.source_power_firebending import bind_source_power_firebending
 
