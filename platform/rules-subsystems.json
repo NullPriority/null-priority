@@ -11022,14 +11022,14 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1249-native-runtime-and-table-integration",
-      "compiler_version": "oracle-ir-v1249",
+      "transition_id": "oracle-ir-v1250-retained-native-source-reads",
+      "compiler_version": "oracle-ir-v1250",
       "bundle_id": null,
       "candidate_ids": [],
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "Integrate retained native rules owners, exact capability-source verification, and replay-preserving journal writes on the same pinned catalog."
+      "non_harvest_reason": "Reuse native priced mana quotes, priority activation catalogs, and static-component availability on the same pinned catalog."
     },
     "forecast_corrections": [
       {
