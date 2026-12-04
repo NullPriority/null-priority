@@ -814,12 +814,7 @@ class SemanticRegistry:
             raise RuntimeError("Build the native rules extension to read Oracle programs")
         return _native.select_oracle_programs(self._oracle_candidates(oracle_id), oracle_id, active_zone, event)
 
-    def _oracle_candidates(self, oracle_id: str):
-        if type(oracle_id) is str:
-            candidates = read_oracle_program_candidates(self, oracle_id)
-            if candidates is not None:
-                return candidates
-        return self._programs.values()
+    _oracle_candidates = read_oracle_program_candidates
 
     def runtime_handler_programs_for_oracle(
         self,
