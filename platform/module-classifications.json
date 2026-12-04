@@ -4807,6 +4807,21 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/compiler/commander_entry_counter_riders.py",
+      "layer": "semantics",
+      "owning_subsystem": "oracle_compiler",
+      "allowed_dependency_layers": [
+        "adapter",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "authoritative"
+    },
+    {
       "file": "quorune/compiler/commander_learn_templates.py",
       "layer": "semantics",
       "owning_subsystem": "oracle_compiler",
@@ -10043,6 +10058,21 @@
     },
     {
       "file": "quorune/compiler/named_cast_win_templates.py",
+      "layer": "semantics",
+      "owning_subsystem": "oracle_compiler",
+      "allowed_dependency_layers": [
+        "adapter",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
+      "file": "quorune/compiler/named_counter_bounce.py",
       "layer": "semantics",
       "owning_subsystem": "oracle_compiler",
       "allowed_dependency_layers": [
@@ -28559,6 +28589,20 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/rules/commander_entry_counter_riders.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "authoritative"
+    },
+    {
       "file": "quorune/rules/commander_keyword_grants.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
@@ -34199,6 +34243,20 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/rules/named_counter_bounce.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/rules/named_sacrifice_cost_model.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
@@ -36594,6 +36652,20 @@
     },
     {
       "file": "quorune/rules/resolved_graveyard_creature_cast.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
+      "file": "quorune/rules/resolved_land_name.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
       "allowed_dependency_layers": [
@@ -42673,7 +42745,7 @@
         "rules",
         "semantics"
       ],
-      "game_state_access": "read_only",
+      "game_state_access": "none",
       "card_specificity_policy": "generic_no_growth",
       "visibility_sensitivity": "authoritative_internal",
       "replay_participation": "authoritative"
@@ -44510,6 +44582,21 @@
     },
     {
       "file": "quorune/semantic_runtime/chosen_color_mana.py",
+      "layer": "semantics",
+      "owning_subsystem": "semantic_runtime",
+      "allowed_dependency_layers": [
+        "adapter",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "authoritative"
+    },
+    {
+      "file": "quorune/semantic_runtime/chosen_name_land_mana.py",
       "layer": "semantics",
       "owning_subsystem": "semantic_runtime",
       "allowed_dependency_layers": [
@@ -52253,5 +52340,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "5ca128e9551f95faaa1acbc60a2ff157cebbe6a9f400d4f2f78f169c8b9ed9ac"
+  "fingerprint": "19aefbbb2e2e5f12b9ddedbac55cd34885173e168f8c0689082bd8304a3dfac2"
 }
