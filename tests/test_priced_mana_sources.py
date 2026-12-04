@@ -438,6 +438,33 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
 
 
 class OrderedHybridManaPlannerTests(unittest.TestCase):
+    def test_fixed_affordability_quote_reuses_priced_sources_and_respects_exclusions(self):
+        from quorune import cost_payments as costs
+        from quorune.activation_mana_cost import ActivationManaCostOption
+        from quorune.mana import ManaMode, ManaModePrice, ManaSource, normalize_mana_bundle
+        from quorune.native_rules import native
+
+        if not hasattr(native, "prepare_fixed_mana_quote"):
+            self.skipTest("The installed extension has no prepared fixed quote")
+        price = ManaModePrice("filter", ActivationManaCostOption("blue", {"U": 1}), "activation", None)
+        seed = ManaSource("seed", "seed", "Seed", (ManaMode({"U": 1}),))
+        filtered = ManaSource("filter", "filter", "Filter", (ManaMode({"G": 2}, price=price),))
+        pool = normalize_mana_bundle(None)
+        host = SimpleNamespace(
+            state=SimpleNamespace(players={"A": SimpleNamespace(stats={}, mana_pool=pool)}),
+            _spendable_mana_pool=lambda *_: pool, _snow_mana_pool=lambda *_: pool,
+            available_mana_sources=lambda *_args, **_kwargs: (seed, filtered),
+        )
+        with (patch.object(costs, "current_mana_spending_policy", return_value=None),
+              patch.object(native, "prepare_fixed_mana_quote", wraps=native.prepare_fixed_mana_quote) as prepare,
+              patch.object(costs, "deepcopy", side_effect=AssertionError("Copied fixed quote sources"))):
+            quote = costs.cost_affordability_quote(host, "A", spend_context=None)
+            self.assertTrue(quote({"G": 2}))
+            self.assertFalse(quote({"G": 2}, exclude_sources={"seed"}))
+            self.assertFalse(quote({"G": 2}, exclude_sources=frozenset({"filter"})))
+            self.assertFalse(quote({"G": 3}))
+            prepare.assert_called_once()
+
     def test_shared_fields_keep_exact_bundle_and_ordered_payment_choices(self):
         from quorune import mana_planning as planner
         from quorune.activation_mana_cost import ActivationManaCostOption

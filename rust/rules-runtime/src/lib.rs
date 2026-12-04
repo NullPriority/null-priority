@@ -158,6 +158,11 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add("UNIT_MANA_QUOTE_ABI", 1)?;
     module.add_class::<python_unit_mana::PreparedUnitManaQuote>()?;
+    module.add_class::<python_unit_mana::PreparedFixedManaQuote>()?;
+    module.add_function(wrap_pyfunction!(
+        python_unit_mana::prepare_fixed_mana_quote,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         python_unit_mana::prepare_unit_mana_quote,
         module

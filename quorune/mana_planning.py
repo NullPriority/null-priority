@@ -121,12 +121,7 @@ def _ordered_mode_allowed(mode, contexts, allows, allow_conditional):
     return allow_conditional or not mode.conditional
 
 
-def _prepare_ordered_fixed_mana(groups, pool, demand):
-    native = _quorune_rules_native
-    if (native is None or native.MANA_SEARCH_COLORS != MANA_COLORS
-            or type(pool) is not PlanningManaPool or mana_provenance_lots(pool)):
-        return None
-    available = pool.mana_pool
+def _fixed_mana_fields(groups):
     packed = []
     for source, modes in groups:
         if type(source) is not ManaSource or source.snow is not False or source.treasure is not False:
@@ -135,7 +130,8 @@ def _prepare_ordered_fixed_mana(groups, pool, demand):
         for mode in modes:
             if (type(mode) is not ManaMode or type(mode.bundle) is not dict
                     or mode.side_effects != () or mode.triggered_mana != () or mode.tap_mana_multipliers != ()
-                    or mode.restriction or mode.conditional or mode.intermediate_only or not mode.base_fundable
+                    or mode.restriction or mode.conditional or mode.intermediate_only or mode.requires_choice
+                    or not mode.base_fundable
                     or mode.double_unspent or mode.devotion_color is not None or mode.artifact_hand_mana is not None):
                 return None
             price = mode.price
@@ -149,6 +145,33 @@ def _prepare_ordered_fixed_mana(groups, pool, demand):
                 return None
             row.append((mode.bundle, option))
         packed.append(row)
+    return packed
+
+
+def prepare_fixed_mana_quote(sources):
+    """Prepare source costs for repeated unrestricted affordability reads."""
+    native = _quorune_rules_native
+    prepare = getattr(native, "prepare_fixed_mana_quote", None)
+    if prepare is None or native.MANA_SEARCH_COLORS != MANA_COLORS:
+        return None
+    if any(type(source) is not ManaSource or type(source.object_id) is not str
+           or type(source.modes) is not tuple for source in sources):
+        return None
+    groups = _fixed_mana_fields((source, source.modes) for source in sources)
+    if groups is None or not any(option is not None for group in groups for _, option in group):
+        return None
+    return prepare(list(zip((source.object_id for source in sources), groups, strict=True)), _native_frozen_mana_type())
+
+
+def _prepare_ordered_fixed_mana(groups, pool, demand):
+    native = _quorune_rules_native
+    if (native is None or native.MANA_SEARCH_COLORS != MANA_COLORS
+            or type(pool) is not PlanningManaPool or mana_provenance_lots(pool)):
+        return None
+    available = pool.mana_pool
+    packed = _fixed_mana_fields(groups)
+    if packed is None:
+        return None
     fixed, generic, reserve = demand
     from_fields = getattr(native, "ordered_fixed_mana_from_fields", None)
     if from_fields is not None:

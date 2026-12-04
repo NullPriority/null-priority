@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use crate::mana_search::{ManaPaymentBundles, Pool};
 
-const SOURCE_LIMIT: usize = 96;
+pub(crate) const SOURCE_LIMIT: usize = 96;
 const VISIT_LIMIT: usize = 250_000;
 pub type OrderedStep = (usize, usize, Pool);
 
@@ -95,6 +95,17 @@ pub fn ordered_unrestricted(
     generic: i64,
     reserve: Pool,
 ) -> Option<(bool, Vec<OrderedStep>, Pool)> {
+    ordered_unrestricted_excluding(groups, initial, fixed, generic, reserve, 0)
+}
+
+pub(crate) fn ordered_unrestricted_excluding(
+    groups: &[Vec<FundingMode>],
+    initial: Pool,
+    fixed: Pool,
+    generic: i64,
+    reserve: Pool,
+    excluded: u128,
+) -> Option<(bool, Vec<OrderedStep>, Pool)> {
     if groups.len() > SOURCE_LIMIT
         || generic < 0
         || initial
@@ -132,7 +143,8 @@ pub fn ordered_unrestricted(
         visits: 0,
     };
     let mut steps = Vec::new();
-    let result = search.visit((1u128 << groups.len()) - 1, initial, &mut steps)?;
+    let remaining = ((1u128 << groups.len()) - 1) & !excluded;
+    let result = search.visit(remaining, initial, &mut steps)?;
     Some((result.is_some(), steps, result.unwrap_or(initial)))
 }
 

@@ -108,16 +108,26 @@ pub struct PreparedUnitManaQuote {
     by_source: HashMap<String, Pool>,
 }
 
-impl PreparedUnitManaQuote {
-    fn exclude(&self, item: &Bound<'_, PyAny>, capacity: &mut Pool) -> Option<()> {
-        let source = item.cast_exact::<PyString>().ok()?.to_str().ok()?;
-        if let Some(removed) = self.by_source.get(source) {
-            for (amount, decrement) in capacity.iter_mut().zip(removed) {
-                *amount -= decrement;
-            }
-        }
+fn visit_excluded_sources(
+    exclusions: &Bound<'_, PyAny>,
+    mut visit: impl FnMut(&str),
+) -> Option<()> {
+    let mut apply = |source: Bound<'_, PyAny>| {
+        visit(source.cast_exact::<PyString>().ok()?.to_str().ok()?);
         Some(())
+    };
+    if let Ok(set) = exclusions.cast_exact::<PySet>() {
+        for source in set.iter() {
+            apply(source)?;
+        }
+    } else if let Ok(set) = exclusions.cast_exact::<PyFrozenSet>() {
+        for source in set.iter() {
+            apply(source)?;
+        }
+    } else if !exclusions.is_none() {
+        return None;
     }
+    Some(())
 }
 
 #[pymethods]
@@ -131,17 +141,13 @@ impl PreparedUnitManaQuote {
         let (fixed, generic) = exact_payment_fields(demand, true)?;
         let (starting, _) = exact_payment_fields(starting_pool, false)?;
         let mut capacity = self.capacity;
-        if let Ok(set) = exclusions.cast_exact::<PySet>() {
-            for source in set.iter() {
-                self.exclude(&source, &mut capacity)?;
+        visit_excluded_sources(exclusions, |source| {
+            if let Some(removed) = self.by_source.get(source) {
+                for (amount, decrement) in capacity.iter_mut().zip(removed) {
+                    *amount -= decrement;
+                }
             }
-        } else if let Ok(set) = exclusions.cast_exact::<PyFrozenSet>() {
-            for source in set.iter() {
-                self.exclude(&source, &mut capacity)?;
-            }
-        } else if !exclusions.is_none() {
-            return None;
-        }
+        })?;
         let excess = std::array::from_fn::<_, 6, _>(|color| {
             i128::from(starting[color]) + i128::from(capacity[color]) - i128::from(fixed[color])
         });
@@ -282,6 +288,86 @@ pub fn exact_mana_payments_from_demand(
 
 type FundingFields<'py> = (Bound<'py, PyAny>, Option<Bound<'py, PyAny>>);
 
+fn funding_modes<'py>(
+    fields: Vec<FundingFields<'py>>,
+    frozen_map: Option<&Bound<'py, PyType>>,
+) -> Option<Vec<FundingMode>> {
+    fields
+        .into_iter()
+        .map(|(gain, option)| {
+            Some(FundingMode {
+                gain: exact_payment_fields(&gain, false)?.0,
+                price: match option {
+                    Some(option) => Some(exact_funding_demand(
+                        &option.getattr(intern!(option.py(), "requirements")).ok()?,
+                        frozen_map,
+                    )?),
+                    None => None,
+                },
+            })
+        })
+        .collect()
+}
+
+#[pyclass(frozen)]
+pub struct PreparedFixedManaQuote {
+    modes: Vec<Vec<FundingMode>>,
+    by_source: HashMap<String, usize>,
+}
+
+#[pymethods]
+impl PreparedFixedManaQuote {
+    fn payable(
+        &self,
+        demand: &Bound<'_, PyAny>,
+        starting_pool: &Bound<'_, PyAny>,
+        exclusions: &Bound<'_, PyAny>,
+    ) -> Option<bool> {
+        let (fixed, generic) = exact_funding_demand(demand, None)?;
+        let initial = nonnegative_pool(starting_pool, &color_keys(demand.py()))?;
+        let mut excluded = 0;
+        visit_excluded_sources(exclusions, |source| {
+            if let Some(&position) = self.by_source.get(source) {
+                excluded |= 1u128 << position;
+            }
+        })?;
+        demand.py().detach(|| {
+            ordered_mana::ordered_unrestricted_excluding(
+                &self.modes,
+                initial,
+                fixed,
+                generic,
+                [0; 6],
+                excluded,
+            )
+            .map(|(payable, _, _)| payable)
+        })
+    }
+}
+
+#[pyfunction]
+#[pyo3(signature = (sources, frozen_map=None))]
+pub fn prepare_fixed_mana_quote<'py>(
+    sources: Vec<(Bound<'py, PyString>, Vec<FundingFields<'py>>)>,
+    frozen_map: Option<&Bound<'py, PyType>>,
+) -> Option<PreparedFixedManaQuote> {
+    if sources.len() > ordered_mana::SOURCE_LIMIT {
+        return None;
+    }
+    let mut modes = Vec::with_capacity(sources.len());
+    let mut by_source = HashMap::with_capacity(sources.len());
+    for (position, (source, fields)) in sources.into_iter().enumerate() {
+        if by_source
+            .insert(source.to_str().ok()?.to_owned(), position)
+            .is_some()
+        {
+            return None;
+        }
+        modes.push(funding_modes(fields, frozen_map)?);
+    }
+    Some(PreparedFixedManaQuote { modes, by_source })
+}
+
 #[pyfunction]
 #[pyo3(signature = (groups, initial, fixed, generic, reserve, frozen_map=None))]
 pub fn ordered_fixed_mana_from_fields<'py>(
@@ -300,23 +386,7 @@ pub fn ordered_fixed_mana_from_fields<'py>(
     let generic = nonnegative_amount(generic)?;
     let modes = groups
         .into_iter()
-        .map(|group| {
-            group
-                .into_iter()
-                .map(|(gain, option)| {
-                    Some(FundingMode {
-                        gain: exact_payment_fields(&gain, false)?.0,
-                        price: match option {
-                            Some(option) => Some(exact_funding_demand(
-                                &option.getattr(intern!(py, "requirements")).ok()?,
-                                frozen_map,
-                            )?),
-                            None => None,
-                        },
-                    })
-                })
-                .collect::<Option<Vec<_>>>()
-        })
+        .map(|group| funding_modes(group, frozen_map))
         .collect::<Option<Vec<_>>>()?;
     py.detach(|| ordered_mana::ordered_unrestricted(&modes, initial, fixed, generic, reserve))
 }
