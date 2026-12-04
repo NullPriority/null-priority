@@ -217,6 +217,16 @@ def query_characteristic_count(
         # zone directly keeps hidden card characteristics outside this owner.
         return len(object_ids) * quantity.multiplier + quantity.offset
 
+    amount = _reduce_characteristic_collection(
+        host, source, quantity, zone, object_ids,
+        enforce_applicability=_enforce_static_component_applicability,
+        maximum_layer=_maximum_layer,
+    )
+    return amount * quantity.multiplier + quantity.offset
+
+
+def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, *, enforce_applicability, maximum_layer):
+    """Filter public collection members and apply the selected reduction."""
     matched = []
     for object_id in object_ids:
         if object_id not in host.state.cards:
@@ -241,9 +251,9 @@ def query_characteristic_count(
             host, candidate,
             maximum_layer=(Layer.TEXT if quantity.reduction is CharacteristicQuantityReduction.DEVOTION
                 else Layer.ABILITY if quantity.schema_version == 6
-                else Layer.COLOR if quantity.schema_version == 7 else _maximum_layer),
+                else Layer.COLOR if quantity.schema_version == 7 else maximum_layer),
             _enforce_static_component_applicability=(
-                _enforce_static_component_applicability
+                enforce_applicability
             ),
         )
         attached = (
@@ -260,7 +270,7 @@ def query_characteristic_count(
             known_to_actor=True,
             attached_to_ref=attached.ref if attached is not None else None,
             **_quantity_attachment_state(host, candidate, quantity,
-                enforce_applicability=_enforce_static_component_applicability),
+                enforce_applicability=enforce_applicability),
         )
         if not object_matches_query(row, quantity.query):
             continue
@@ -273,7 +283,7 @@ def query_characteristic_count(
         matched, quantity.reduction, mana_colors=quantity.mana_colors,
         counter_name=quantity.counter_name,
     )
-    return amount * quantity.multiplier + quantity.offset
+    return amount
 
 
 def _name_quantity_values(host, candidate, effective, literal_name, zone):

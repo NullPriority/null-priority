@@ -24,6 +24,20 @@ class CastCostModifierError(ValueError):
     """A public spell-cost modifier descriptor is malformed."""
 
 
+EXPERIENCE_COST_METRIC_KIND = "controller_experience_count"
+
+
+def validate_experience_cost_metric(value: Mapping[str, Any]) -> None:
+    expected = {
+        "schema_version": 7, "kind": EXPERIENCE_COST_METRIC_KIND, "queries": [],
+        "minimum": None, "maximum": None, "require_all": False, "color": None,
+        "turn_fact": None, "counter_name": None,
+    }
+    if (type(value.get("schema_version")) is not int or not isinstance(value.get("queries"), list)
+            or value.get("require_all") is not False or value != expected):
+        raise CastCostModifierError("Experience pricing requires its exact unscaled controller value")
+
+
 @dataclass(frozen=True, slots=True)
 class FixedSpellManaFloorSpec:
     """One exact minimum applied to the final mana component before payment."""
@@ -361,10 +375,8 @@ class PublicCastCostModifierV2Spec:
             raise CastCostModifierError(
                 "Ordinal cast modifiers require turn-journaled spell types"
             )
-        if self.multiplier is not None and self.multiplier.get("kind") == "controller_experience_count":
-            from .self_cast_reductions import CastReductionMetric
-
-            CastReductionMetric.from_dict(self.multiplier)
+        if self.multiplier is not None and self.multiplier.get("kind") == EXPERIENCE_COST_METRIC_KIND:
+            validate_experience_cost_metric(self.multiplier)
             if (self.schema_version != 2 or self.affected_controller is not CastCostAffectedController.SOURCE_CONTROLLER
                     or self.predicates_any != (ObjectQuerySpec(types_any=("instant", "sorcery")),)
                     or self.mana_adjustment != (("GENERIC", -1),)

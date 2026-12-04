@@ -7,6 +7,7 @@ from enum import Enum
 import re
 from typing import Any, Mapping, Protocol
 
+from .cast_cost_modifiers import EXPERIENCE_COST_METRIC_KIND, validate_experience_cost_metric
 from .counter_names import CounterStateError, normalized_counter_name
 from .drawing import drawn_this_turn
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
@@ -56,7 +57,7 @@ class CastReductionMetricKind(str, Enum):
     OPPONENT_HAND_COUNT = "opponent_hand_count"
     OPPONENT_COUNT = "opponent_count"
     OPPONENT_MAXIMUM_ARTIFACT_COUNT = "opponent_maximum_artifact_count"
-    CONTROLLER_EXPERIENCE = "controller_experience_count"
+    CONTROLLER_EXPERIENCE = EXPERIENCE_COST_METRIC_KIND
 
 
 class CastReductionTurnFact(str, Enum):
@@ -505,6 +506,8 @@ class CastReductionMetric:
         if not isinstance(value["queries"], list):
             raise SelfCastReductionError("Cast-reduction queries must be an array")
         try:
+            if value["kind"] == EXPERIENCE_COST_METRIC_KIND:
+                validate_experience_cost_metric(value)
             return cls(
                 schema_version=value["schema_version"],
                 kind=CastReductionMetricKind(value["kind"]),
@@ -843,6 +846,41 @@ def _source_cost_multiplier(host, metric, source):
     return max(0, value)
 
 
+def _permanent_colors(host: SelfCastReductionHost, seat: str) -> int:
+    colors: set[str] = set()
+    for object_id in host.state.players[seat].zones["battlefield"]:
+        card = host.state.cards.get(object_id)
+        if card is None or card.controller != seat or card.phased_out:
+            continue
+        colors.update(
+            str(value).upper()
+            for value in host._effective_card_data(card).get("colors", ())
+            if str(value).upper() in set("WUBRG")
+        )
+    return len(colors)
+
+
+def _opponent_colorless_lands(host: SelfCastReductionHost, seat: str) -> int:
+    count = 0
+    for other, player in host.state.players.items():
+        if other == seat or not player.in_game:
+            continue
+        for object_id in player.zones["battlefield"]:
+            card = host.state.cards.get(object_id)
+            if card is None or card.phased_out:
+                continue
+            effective = host._effective_card_data(card)
+            types, _subtypes, _supertypes = host._type_parts(
+                str(effective.get("type_line") or "")
+            )
+            if "land" in types and "C" in {
+                str(value).upper()
+                for value in effective.get("produced_mana", ())
+            }:
+                count += 1
+    return count
+
+
 def cast_reduction_multiplier(
     host: SelfCastReductionHost,
     seat: str,
@@ -900,17 +938,7 @@ def cast_reduction_multiplier(
     if metric.kind is CastReductionMetricKind.PARTY_SIZE:
         return _party_size(host, seat)
     if metric.kind is CastReductionMetricKind.PERMANENT_COLOR_COUNT:
-        colors: set[str] = set()
-        for object_id in host.state.players[seat].zones["battlefield"]:
-            card = host.state.cards.get(object_id)
-            if card is None or card.controller != seat or card.phased_out:
-                continue
-            colors.update(
-                str(value).upper()
-                for value in host._effective_card_data(card).get("colors", ())
-                if str(value).upper() in set("WUBRG")
-            )
-        return len(colors)
+        return _permanent_colors(host, seat)
     if metric.kind is CastReductionMetricKind.DISTINCT_NAME_COUNT:
         query = metric.queries[0]
         return len(
@@ -932,24 +960,7 @@ def cast_reduction_multiplier(
             and (metric.maximum is None or value <= metric.maximum)
         )
     if metric.kind is CastReductionMetricKind.OPPONENT_COLORLESS_LAND_COUNT:
-        count = 0
-        for other, player in host.state.players.items():
-            if other == seat or not player.in_game:
-                continue
-            for object_id in player.zones["battlefield"]:
-                card = host.state.cards.get(object_id)
-                if card is None or card.phased_out:
-                    continue
-                effective = host._effective_card_data(card)
-                types, _subtypes, _supertypes = host._type_parts(
-                    str(effective.get("type_line") or "")
-                )
-                if "land" in types and "C" in {
-                    str(value).upper()
-                    for value in effective.get("produced_mana", ())
-                }:
-                    count += 1
-        return count
+        return _opponent_colorless_lands(host, seat)
     if metric.kind is CastReductionMetricKind.OPPONENT_COUNT_DIFFERENCE:
         opponent_query, controller_query = metric.queries
         controller_count = len(_matching_cards(host, seat, controller_query))

@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from ..continuous_effect_model import ContinuousObjectIdentity
+from ..delayed_object_model import EXPERIENCE_DEATH_INSTRUCTION as INSTRUCTION, uses_experience_death_schedule
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from ..selection.target_query import target_identity_matches_snapshot
@@ -12,13 +13,7 @@ from ..trigger_processing import TriggerProcessingOwner, schedule_delayed_trigge
 CAPABILITY = "trigger.delayed.target_death_experience"
 MECHANIC = "target-death-experience-after-damage"
 EVENT = "permanent.graveyard.target-death-experience.v1"
-ACTION = "target_death_experience"
-VERSION = 15
 IDENTITY = "target_death_experience_object"
-INSTRUCTION = FrozenMap({
-    "op": "schedule_fixed_object_action", "schema_version": VERSION, "object": "$target.0",
-    "action": ACTION, "timing": "if_target_dies_this_turn",
-})
 DAMAGE = FrozenMap({"op": "damage", "source": "$source", "target": "$target.0", "amount": 1})
 TARGET = FrozenMap({
     "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
@@ -28,21 +23,6 @@ RESULT = FrozenMap({
     "op": "place_player_counters", "subjects": "controller", "source": "$stack",
     "counter": "experience", "amount": 1,
 })
-
-
-def uses_experience_death_schedule(effect):
-    return effect.get("op") == INSTRUCTION["op"] and (effect.get("action") == ACTION or effect.get("schema_version") == VERSION)
-
-
-def validate_experience_schedule(effect, *, compiled):
-    if (type(effect.get("schema_version")) is not int
-            or FrozenMap({**effect, "object": "$target.0"}) != INSTRUCTION):
-        raise ValueError("Experience death scheduling requires its original version and action")
-    if compiled:
-        if effect["object"] != "$target.0":
-            raise ValueError("Experience death scheduling requires its original target slot")
-    else:
-        ContinuousObjectIdentity.from_dict(effect["object"])
 
 
 def node_dependencies(*, effects, target_schema, cost_schema, active_zone):
