@@ -39,6 +39,8 @@ def separate_custom_display_text(
         or card.annotations.get("copy_overrides")
         or {}
     )
+    if type(custom) is dict and not custom:
+        return result
     from .rules.copied_flip_faces import current_flip_copy_values
     custom = current_flip_copy_values(card, custom)
     from .entry_copy import COPIABLE_ORACLE_FIELD, COPIABLE_FACE_FIELD

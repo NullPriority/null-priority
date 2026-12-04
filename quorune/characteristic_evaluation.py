@@ -67,6 +67,19 @@ _CARD_TYPES = {
 def type_parts(type_line: str) -> tuple[set[str], set[str], set[str]]:
     """Parse the public type-line vocabulary used by characteristic layers."""
 
+    if type(type_line) is not str:
+        return _parse_type_parts(type_line)
+    types, subtypes, supertypes = _cached_type_parts(type_line)
+    return set(types), set(subtypes), set(supertypes)
+
+
+@lru_cache(maxsize=512)
+def _cached_type_parts(type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    types, subtypes, supertypes = _parse_type_parts(type_line)
+    return frozenset(types), frozenset(subtypes), frozenset(supertypes)
+
+
+def _parse_type_parts(type_line: str) -> tuple[set[str], set[str], set[str]]:
     normalized = type_line.replace("—", "-").replace('’',"'")
     left, _, right = normalized.partition("-")
     word_pattern = r"[A-Za-z]+(?:[-'][A-Za-z]+)*"
@@ -176,9 +189,9 @@ def _base_characteristic_state(
             )
             or ""
         ),
-        supertypes=set(supertypes),
-        card_types=set(card_types),
-        subtypes=set(subtypes),
+        supertypes=supertypes,
+        card_types=card_types,
+        subtypes=subtypes,
         colors={str(value).upper() for value in result.get("colors", [])},
         abilities=[str(value) for value in result.get("keywords", [])],
         ability_fragments=list(
@@ -210,12 +223,16 @@ def _copy_effect(card: CardInstance, overrides: Mapping[str, Any]) -> Continuous
 
 @lru_cache(maxsize=4096)
 def _cached_copy_effect(object_id: str, encoded: str) -> ContinuousEffect | None:
-    return _build_copy_effect(object_id, json.loads(encoded))
+    # Decoding creates a private graph. The operation freezes the selected
+    # fields before this result can escape or enter the cache.
+    return _build_copy_effect(object_id, json.loads(encoded), owned=True)
 
 
 def _build_copy_effect(
     object_id: str,
     overrides: Mapping[str, Any],
+    *,
+    owned: bool = False,
 ) -> ContinuousEffect | None:
     copy_values: dict[str, Any] = {}
     field_map = {
@@ -238,7 +255,9 @@ def _build_copy_effect(
     for source_field, target_field in field_map.items():
         if source_field not in overrides:
             continue
-        value = copy.deepcopy(overrides[source_field])
+        value = overrides[source_field]
+        if not owned:
+            value = copy.deepcopy(value)
         if target_field in numeric_fields:
             value = _numeric(value)
             if value is None:

@@ -22,6 +22,7 @@ struct ReadCopy<'py, 'config, const MEMOIZE: bool = true, const JOURNAL: bool = 
     python_memo: Option<Bound<'py, PyDict>>,
     deepcopy: Option<&'config Bound<'py, PyAny>>,
     deepcopy_compatible: bool,
+    use_python_recursion_limit: bool,
 }
 
 impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
@@ -34,6 +35,7 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             python_memo: None,
             deepcopy,
             deepcopy_compatible,
+            use_python_recursion_limit: deepcopy.is_some(),
         }
     }
 
@@ -87,7 +89,7 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         if let Some(copied) = self.recalled(identity)? {
             return Ok(Some(copied));
         }
-        let _recursion = if self.deepcopy.is_some() {
+        let _recursion = if self.use_python_recursion_limit {
             Some(RecursiveCall::enter(
                 value.py(),
                 c" while copying a characteristic snapshot",
@@ -99,15 +101,15 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             None
         };
         if let Ok(dict) = value.cast_exact::<PyDict>() {
+            if self.deepcopy.is_none() && !JOURNAL {
+                return self.copy_builtin_dictionary(dict, identity, depth);
+            }
             if dict.iter().all(|(key, item)| {
                 key.is_exact_instance_of::<PyString>() && is_atom::<JOURNAL>(&item)
             }) {
                 let result = dict.copy()?.into_any();
                 self.remember(identity, result.clone())?;
                 return Ok(Some(result));
-            }
-            if self.deepcopy.is_none() && !JOURNAL {
-                return self.copy_builtin_dictionary(dict, identity, depth);
             }
             if self.deepcopy.is_some()
                 && !dict
@@ -173,6 +175,8 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         identity: usize,
         depth: usize,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        // Updating a cloned table can compare other keys with the same hash.
+        // Check every key before any insertion can run a custom comparison.
         if !dict
             .iter()
             .all(|(key, _)| key.is_exact_instance_of::<PyString>())
@@ -258,8 +262,20 @@ pub fn copy_characteristic_snapshot<'py>(
     deepcopy: &Bound<'py, PyAny>,
     deepcopy_compatible: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let copy_hook = (!deepcopy_compatible).then_some(deepcopy);
-    let mut copier = ReadCopy::<true>::new(deepcopy_compatible, copy_hook);
+    // Start with builtin traversal. If it encounters custom data, restart
+    // with live iterators and one memo shared by all Python hooks.
+    let copied = {
+        let mut builtins = ReadCopy::<true>::new(deepcopy_compatible, None);
+        builtins.use_python_recursion_limit = !deepcopy_compatible;
+        builtins.copy(value, 0)?
+    };
+    if let Some(copied) = copied {
+        return Ok(copied);
+    }
+    if deepcopy_compatible {
+        return deepcopy.call1((value,));
+    }
+    let mut copier = ReadCopy::<true>::new(false, Some(deepcopy));
     match copier.copy(value, 0)? {
         Some(copied) => Ok(copied),
         None => deepcopy.call1((value,)),

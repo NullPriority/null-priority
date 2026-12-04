@@ -10,6 +10,24 @@ from quorune.characteristic_read_frames import characteristic_read_frame, memoiz
 
 
 class CharacteristicReadFrameTests(unittest.TestCase):
+    def test_type_line_cache_returns_detached_sets_and_respects_custom_strings(self):
+        from quorune.characteristic_evaluation import type_parts
+
+        line = "Legendary Creature — Time Lord Urza’s"
+        expected = ({"creature"}, {"time lord", "urza's"}, {"legendary"})
+        types, subtypes, supertypes = type_parts(line)
+        self.assertEqual(expected, (types, subtypes, supertypes))
+        types.clear()
+        subtypes.add("wizard")
+        supertypes.add("snow")
+        self.assertEqual(expected, type_parts(line))
+
+        class CustomLine(str):
+            def replace(self, old, new, count=-1):
+                return "Snow Artifact"
+
+        self.assertEqual(({"artifact"}, set(), {"snow"}), type_parts(CustomLine(line)))
+
     def test_registered_observer_does_not_prepare_an_unneeded_battlefield_scan(self):
         from unittest.mock import Mock
 
@@ -1111,6 +1129,61 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         edited["hook"] = ReadValue(edited, edit=True)
         with self.assertRaisesRegex(RuntimeError, "dictionary changed size"):
             _copy_root_read(edited)
+
+    def test_snapshot_fallback_visits_live_source_after_a_nested_hook(self):
+        from copy import deepcopy
+        from quorune.characteristic_read_frames import _copy_root_read
+
+        seen = []
+
+        class ExtendList:
+            def __init__(self, source):
+                self.source = source
+
+            def __deepcopy__(self, memo):
+                seen.append(("hook", id(self.source) in memo))
+                self.source.append("added by the hook")
+                return {"source": deepcopy(self.source, memo)}
+
+        earlier = ["before"]
+        later = ["after"]
+        hook = ExtendList(later)
+        graph = {"earlier": earlier, "hook": [hook], "later": later, "alias": earlier}
+
+        copied = _copy_root_read(graph)
+
+        self.assertEqual([("hook", False)], seen)
+        self.assertEqual(["after", "added by the hook"], copied["later"])
+        self.assertIs(copied["later"], copied["hook"][0]["source"])
+        self.assertIs(copied["earlier"], copied["alias"])
+        self.assertIsNot(copied["earlier"], earlier)
+        self.assertIsNot(copied["later"], later)
+
+    def test_snapshot_detects_custom_keys_before_replacing_builtin_values(self):
+        from quorune.characteristic_read_frames import _copy_root_read
+
+        events = []
+
+        class CollidingKey:
+            def __hash__(self):
+                return hash("data")
+
+            def __eq__(self, other):
+                events.append("compared")
+                return self is other
+
+            def __deepcopy__(self, memo):
+                events.append("copied")
+                return "key"
+
+        filler, custom = CollidingKey(), CollidingKey()
+        value = {filler: None, "data": [], "label": None}
+        del value[filler]
+        value[custom] = True
+        events.clear()
+
+        self.assertEqual({"data": [], "key": True, "label": None}, _copy_root_read(value))
+        self.assertEqual(["copied"], events)
 
     def test_top_level_reads_recompute_after_mutation_and_hosts_never_share_frames(self):
         first=object();second=object();state={'power':1};calls=[]
