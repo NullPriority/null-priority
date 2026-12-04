@@ -224,11 +224,13 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ignoredActivations: ignoredOffers,
     passWithOptionalActivations: preferences.passWithOptionalActivations,
   };
-  // An untargeted fetch can yield its controller's empty response window even
-  // when the only extra offer is to make mana. Every other seat keeps priority.
-  const ownFetch = stack[0]?.fetch_search === true && stack[0].ctl === ownSeat;
-  const autoPassOffers = ownFetch ? offers.filter((offer) => offer.mana_ability !== true) : offers;
-  const pass = activelyPassing || resolvingStack || sourcePassing ? explicitPass : findSafeAutoPass(autoPassOffers, window);
+  // Yield the controller's ordinary priority over their own ability. Other
+  // seats still respond through their own priority windows.
+  const top = stack[0];
+  const ownAbility = ownSeat !== undefined && top?.ctl === ownSeat
+    && (top.kind === "activated_ability" || top.kind === "triggered_ability");
+  const pass = activelyPassing || resolvingStack || sourcePassing || ownAbility
+    ? explicitPass : findSafeAutoPass(offers, window);
 
   useEffect(() => {
     if (view && !acknowledged.current) acknowledged.current = activity;

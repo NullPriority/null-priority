@@ -20,6 +20,8 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
   let stream: WebSocketRoute | undefined;
   let revision = 0;
   let status: GameLifecycle["status"] = "active";
+  let phase = "precombat_main";
+  let step = "main";
   let loopVersion: number | undefined;
   let loopHolds: string[] | undefined;
   let loopResult: GameLifecycle["loop_result"];
@@ -37,7 +39,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     loop_pending: currentLoop !== null && currentLoop.stage !== "finished",
     seat: "A", spectator: false, role: "player", owner: true, can_stop: true, can_resume: false, rewind,
     created_at: "2026-11-28T12:00:00Z", updated_at: "2026-11-28T12:00:00Z", turn_sequence: 1,
-    active_player: activeSeat, phase: "precombat_main", step: "main", pending_principals: ["pilot:A"],
+    active_player: activeSeat, phase, step, pending_principals: ["pilot:A"],
     winner: null, game_over: false, draw: false, pause_reason: null, commands: commands.length, decisions: 0, events: 0,
     persistence: { pending: false, pending_seconds: null, last_total_seconds: null,
       last_authoritative_seconds: null, last_derived_review_seconds: null },
@@ -97,6 +99,11 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     loopResponses,
     rewindVotes,
     talkMessages,
+    showTurn(seat: string, nextPhase: string, nextStep: string) {
+      activeSeat = seat;
+      phase = nextPhase;
+      step = nextStep;
+    },
     showRewind(proposal: RewindProposalState) {
       rewind = proposal;
       stream!.send(JSON.stringify({ type: "lifecycle", game: lifecycle() }));
@@ -118,7 +125,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
         A: { life: 40, in: 1, bf: battlefield, hand },
         B: { life: 40, in: 1, bf: opponentBattlefield ?? [], ...opponentZones },
         ...(opponentBattlefield ? { C: { life: 40, in: 1 }, D: { life: 40, in: 1 } } : {}),
-      }, stack, turn: { active: activeSeat, phase: "precombat_main", priority: "A", seq: 1, step: "main" } };
+      }, stack, turn: { active: activeSeat, phase, priority: "A", seq: 1, step } };
       const canonical = JSON.stringify(state, (_key, value: unknown) => {
         if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
         const row = value as Record<string, unknown>;
@@ -249,6 +256,84 @@ for (const onOwnTurn of [true, false]) {
       await draft.getByTestId("submit-choice").click();
       await expect.poll(() => fixture.commands.map((command) => command.action_id)).toEqual([channel.id]);
       expect(fixture.commands[0].choices).toMatchObject({ targets: { target_0: ["B19"] } });
+    }
+  });
+}
+
+test("keeps battlefield bounds through phase, card and choice changes in the same turn", async ({ page }) => {
+  await page.setViewportSize({ width: 1480, height: 920 });
+  const fixture = await table(page, { autoPass: false }, "B");
+  const hand = [{ id: "A5", n: "Mountain", t: "Basic Land — Mountain" }];
+  const lands = [{ id: "B3", n: "Forest", t: "Basic Land — Forest", tap: 1 }];
+  const boards = page.getByRole("region", { name: "Commander battlefield" }).locator(".player-board:visible");
+  const bounds = () => boards.evaluateAll((items) => items.map((item) => {
+    const { x, y, width, height } = item.getBoundingClientRect();
+    return [x, y, width, height].map(Math.round);
+  }));
+  await fixture.publish(null, "active", [], [], lands, hand);
+  await expect(boards).toHaveCount(4);
+  const main = await bounds();
+
+  fixture.showTurn("B", "combat", "declare_attackers");
+  const choice = modal("board-stable-choice", [{ name: "name", label: "Name a card", control: "text", required: true }], "choose_name");
+  await fixture.publish(choice, "active", [{ id: "S1", kind: "activated_ability", ctl: "B", label: "Choose a name" }],
+    [{ ...hand[0], tap: 1 }], lands);
+  await expect(page.getByTestId("contextual-decision")).toBeVisible();
+  expect(await bounds()).toEqual(main);
+
+  fixture.showTurn("A", "precombat_main", "main");
+  await fixture.publish(null, "active", [], [], lands, hand);
+  await expect.poll(bounds).not.toEqual(main);
+  const yourTurn = await bounds();
+  fixture.showTurn("A", "combat", "declare_attackers");
+  await fixture.publish(null, "active", [], [], lands, hand);
+  expect(await bounds()).toEqual(yourTurn);
+});
+
+test("names visible replacement sources and leaves unrevealed sources unnamed", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false });
+  const options = [
+    { id: "one", label: "A27: enter tapped", source: "A27" },
+    { id: "two", label: "A77: enter untapped", source: "A77" },
+    { id: "hidden", label: "B91: enter tapped", source: "B91" },
+  ];
+  const choice = modal("entry-order", [{ name: "replacement", label: "Replacement", control: "select", required: true,
+    options: options.map(({ id, label }) => ({ value: id, label })),
+  }], "");
+  choice.kind = "replacement.order";
+  choice.ctx = { options, prompt: "Choose the next replacement or prevention effect." };
+  await fixture.publish(choice, "active", [], [{ id: "A77", n: "Spelunking", t: "Enchantment" }], undefined,
+    [{ id: "A27", n: "Temple Garden", t: "Land — Forest Plains" }]);
+  const form = page.getByTestId("contextual-decision");
+  const list = form.getByRole("combobox", { name: /Replacement/ });
+  await expect(list.getByRole("option")).toHaveText([
+    "Temple Garden: enter tapped", "Spelunking: enter untapped", "Unrevealed source: enter tapped",
+  ]);
+  await list.selectOption("two");
+  await form.getByTestId("submit-choice").click();
+  await expect.poll(() => fixture.commands[0]?.choices).toEqual({ replacement: "two" });
+});
+
+for (const { controller, stop, passes } of [
+  { controller: "A", stop: false, passes: true },
+  { controller: "A", stop: true, passes: false },
+  { controller: "B", stop: false, passes: false },
+]) {
+  test(`auto-pass ${passes ? "yields" : "holds"} with ${controller === "A" ? "your" : "an opponent's"} ability and ${stop ? "a stack stop" : "a legal response"}`, async ({ page }) => {
+    const fixture = await table(page, { autoPass: true, holdNewStack: stop });
+    await fixture.publish(null);
+    const ability = { id: "S7", kind: "activated_ability", ctl: controller, label: "Search ability" };
+    await fixture.publish({ id: "ability-priority", kind: "priority", actor: "A", cap: "ability-cap", sim: 0,
+      allow: ["pass", "cast"], ctx: {}, legal_actions: [
+        { id: "pass", action: "pass", label: "Pass" },
+        { id: "cast:A50", action: "cast", label: "Cast Tear Asunder", card: "A50" },
+      ] }, "active", [ability]);
+    if (passes) {
+      await expect.poll(() => fixture.commands.map((command) => command.action_id)).toEqual(["pass"]);
+    } else {
+      await expect(page.getByTestId("decision-panel").getByRole("button", { name: "Cast Tear Asunder" })).toBeVisible();
+      await expect(page.getByTestId("decision-panel").getByRole("button", { name: "Resolve", exact: true })).toBeVisible();
+      expect(fixture.commands).toHaveLength(0);
     }
   });
 }

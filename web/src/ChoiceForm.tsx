@@ -1160,6 +1160,11 @@ function ChoiceControl({
     if (colors.length) return <ManaColorChoice colors={colors} value={value} onValue={set} />;
   }
   if (control === "select" || control === "ref") {
+    const sources = name === "replacement" && view?.decision?.kind === "replacement.order"
+      ? new Map(list(view.decision.ctx.options).map((row) => {
+        const { id, source } = record(row);
+        return [text(id), text(source)];
+      })) : undefined;
     return (
       <label className="choice-field"><FieldLabel field={field} />
         <select data-testid={`choice-${name}`} value={text(value)} onChange={(event) => set(event.target.value)}>
@@ -1167,7 +1172,13 @@ function ChoiceControl({
           {list(field.options).map((rawOption) => {
             const option = record(rawOption);
             const rawValue = option.value;
-            return <option key={text(rawValue)} value={text(rawValue)}>{optionLabel(option.label, rawValue, labelFor)}</option>;
+            let label = optionLabel(option.label, rawValue, labelFor);
+            const source = sources?.get(text(rawValue));
+            if (source && (label.startsWith(`${source}: `) || label.startsWith(`Decline ${source}: `))) {
+              const name = labelFor(source);
+              label = label.replace(source, () => name === "Unavailable object" ? "Unrevealed source" : name);
+            }
+            return <option key={text(rawValue)} value={text(rawValue)}>{label}</option>;
           })}
         </select>
       </label>

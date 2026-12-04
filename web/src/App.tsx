@@ -863,7 +863,6 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const spectatorSeat = isSpectator && activeBoards.some(([seat]) => seat === followedSeat) ? followedSeat : "";
   const opponents = activeBoards.filter(([seat]) => seat !== ownSeat);
   const ownEliminated = Boolean(ownSeat && isEliminatedSeat(players[ownSeat]));
-  const combatSeat = turn.phase === "combat" ? activeSeat : "";
   const opponentView = opponents.some(([seat]) => seat === tablePreferences.opponentView)
     ? tablePreferences.opponentView : "all";
   const showOwnOnly = !isSpectator && compactBoards && compactOwnBoard && !ownEliminated;
@@ -873,7 +872,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const showOpponentControls = !isSpectator && (opponents.length > 1 || compactBoards || mainOpponents.length > 0);
   const visibleOpponents = mainOpponents.filter(([seat]) => opponentView === "all" || opponentView === seat);
   const mainOpponentWidths = (visibleOpponents.length ? visibleOpponents : mainOpponents).map(([seat]) =>
-    `minmax(0, ${(tablePreferences.opponentWidths[tableSeat(seat)!] ?? 100) * (seat === combatSeat ? 1.45 : 1)}fr)`);
+    `minmax(0, ${(tablePreferences.opponentWidths[tableSeat(seat)!] ?? 100) * (seat === activeSeat ? 1.45 : 1)}fr)`);
   const opponentStyle = mainOpponentWidths.length ? { "--opponent-columns": mainOpponentWidths.join(" ") } as CSSProperties : undefined;
   const tableSizeControl = <CardSizeSlider label="Table card size" value={tablePreferences.cardScale}
     onChange={(next) => setTablePreference("cardScale", next)} />;
@@ -1342,7 +1341,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           aria-label="Commander battlefield" data-opponent-view={opponentView} style={opponentStyle}
           data-follow-seat={spectatorSeat || undefined}
           data-no-opponents={!mainOpponents.length || undefined} data-own-eliminated={ownEliminated || undefined}
-          data-combat-own-attack={Boolean(combatSeat && combatSeat === ownSeat) || undefined}>
+          data-own-turn={Boolean(activeSeat && activeSeat === ownSeat) || undefined}>
           {activeBoards.map(([seat, player]) => (
             <PlayerBoard
               key={seat}

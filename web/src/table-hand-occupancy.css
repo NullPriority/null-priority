@@ -9,6 +9,17 @@
   grid-template-columns: minmax(0, min(var(--table-hand-limit, min(76%, calc(100% - 19rem))), var(--table-hand-manual-width, var(--table-hand-preferred-width)))) minmax(0, 1fr);
 }
 
+.game-shell[data-lifecycle-status="active"] .table-bottom-dock:not(.spectator) {
+  /* A decision or empty hand can change the contents without resizing the boards. */
+  flex-basis: clamp(6rem, var(--hand-panel-height, 190px), 45dvh);
+}
+
+@media (max-width: 700px) {
+  .game-shell[data-lifecycle-status="active"] .table-bottom-dock:not(.spectator) {
+    flex-basis: clamp(7rem, calc(var(--hand-panel-height, 190px) + 2.5rem), 54dvh);
+  }
+}
+
 .game-shell .table-bottom-dock:not(.spectator):has(> .decision-panel):has(.combat-decision, .card-choice, .trigger-order-decision) {
   --table-hand-cap: min(var(--hand-share, 66%), 40%);
 }

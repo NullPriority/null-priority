@@ -111,8 +111,8 @@
 .game-topbar .table-header-tools { grid-area: tools; }
 .game-topbar .turn-status .phase-rail button { min-height: 26px; padding-block: .15rem; }
 .game-topbar .turn-status.compact .phase-rail button { min-height: 24px; }
-@media (min-width: 1280px) {
-  .game-topbar > .turn-status:not(.terminal, :has(.combat-rail)) {
+@media (min-width: 1650px) {
+  .game-topbar > .turn-status:not(.terminal) {
     grid-template: "turn phases tools" auto / max-content minmax(0, 1fr) auto;
   }
 }
@@ -145,6 +145,7 @@
   .game-topbar .turn-status-copy { column-gap: .2rem; }
   .game-topbar .turn-status-copy > .priority-holder[data-seat] { gap: .2rem; padding-inline: .16rem; }
   .game-topbar .turn-status-copy > strong { flex: 1 1 7rem; min-inline-size: 0; }
+  .game-topbar .phase-rail { min-block-size: 3.5rem; align-content: start; }
   .game-topbar .phase-rail:not(:has(.combat-rail)) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .game-topbar .turn-status .phase-rail > li > button { padding-inline: .1rem; white-space: nowrap; }
   .game-topbar .phase-marker { display: none; }

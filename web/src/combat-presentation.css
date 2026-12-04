@@ -1,5 +1,5 @@
 @media (min-width: 1051px) and (min-height: 521px) {
-  .game-shell .boards-grid[data-combat-own-attack]:not(.compact-board-row, [data-no-opponents], .watching) {
+  .game-shell .boards-grid[data-own-turn]:not(.compact-board-row, [data-no-opponents], .watching) {
     grid-template-rows: minmax(0, .84fr) minmax(0, 1.16fr);
   }
 }
