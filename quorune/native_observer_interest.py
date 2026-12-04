@@ -1,4 +1,4 @@
-"""Prepared observer interest for the ordinary public state-trigger event."""
+"""Interest checks for registered observers and read-only counter discovery."""
 from dataclasses import dataclass
 from functools import lru_cache
 from types import MethodType
@@ -23,6 +23,23 @@ from .state_trigger_model import STATE_TRIGGER_EVENT
 
 
 _STANDARD_ORACLE_CANDIDATES = SemanticRegistry._oracle_candidates
+
+
+def registered_trigger_events(registry):
+    """Read the declared event inventory, retaining discovery if it is uncertain."""
+    from .rules.event_subscriptions import FixedEventSubscriptionSet
+
+    events = set()
+    try:
+        for program in registry.programs():
+            subscriptions = FixedEventSubscriptionSet.from_condition(program.event_condition)
+            if subscriptions is None:
+                events.add(program.event.removesuffix(".self"))
+            else:
+                events.update(sub.event.removesuffix(".self") for sub in subscriptions.subscriptions)
+    except (AttributeError, TypeError, ValueError, KeyError):
+        return None
+    return frozenset(events)
 
 
 def counter_observer_registry(host):
