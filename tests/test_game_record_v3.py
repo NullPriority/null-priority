@@ -788,6 +788,68 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
 
 
 class RuntimeTrustManifestSchemaTests(unittest.TestCase):
+    def test_manifest_runtime_trust_copy_preserves_order_aliases_and_ownership(self):
+        from quorune import record
+        from quorune.model import PlayerState
+
+        native = record._MANIFEST_BUILTIN_COPY
+        if native is None:
+            self.skipTest("native detached copy is unavailable")
+        state = AuthoritativeCheckpointSerializationTests.state()
+        state.players = {"A": PlayerState("A", "Fixture A"), "B": PlayerState("B", "Fixture B")}
+        state.turn_order = ["A", "B"]
+        shared = {"modes": {"z": [1], "a": [2]}, "unchanged_tuple": (1, "two")}
+        trust = {"runtime_component_inventory": [shared], "semantic_handler_inventory": [shared]}
+        inputs = dict(
+            state=state, card_db=SimpleNamespace(metadata=lambda: {}), semantics=None,
+            created_at="fixture", updated_at="fixture", replay_mode="command_replay",
+            _state_hash="fixture", saved_semantics_provenance=("registry", {}),
+            runtime_trust_snapshot=trust,
+        )
+
+        with patch.object(record, "_MANIFEST_BUILTIN_COPY", wraps=native) as native_copy:
+            first = record.build_manifest(**inputs)
+        native_copy.assert_called_once_with(trust, deepcopy_compatible=True)
+        with patch.object(record, "_MANIFEST_BUILTIN_COPY", None):
+            reference = record.build_manifest(**inputs)
+        self.assertEqual(record.stable_json(reference), record.stable_json(first))
+        detached = first["runtime_trust"]
+        first_row = detached["runtime_component_inventory"][0]
+        self.assertIs(first_row, detached["semantic_handler_inventory"][0])
+        self.assertIs(first_row["unchanged_tuple"], shared["unchanged_tuple"])
+        self.assertEqual(["z", "a"], list(first_row["modes"]))
+        first_row["modes"]["z"].append(3)
+        self.assertEqual([1], shared["modes"]["z"])
+        shared["modes"]["z"].append(4)
+        self.assertEqual([1, 3], first_row["modes"]["z"])
+        self.assertEqual([1, 4], record.build_manifest(**inputs)["runtime_trust"]["runtime_component_inventory"][0]["modes"]["z"])
+
+    def test_manifest_runtime_trust_respects_custom_deepcopy_dispatch(self):
+        from quorune import record
+
+        seen = []
+
+        class ReadHook:
+            def __deepcopy__(self, _memo):
+                seen.append("value")
+                return {"value": "custom"}
+
+        value = ReadHook()
+        trust = {"nested": [value, value]}
+        copied = record._detach_manifest_runtime_trust(trust)
+        self.assertEqual(["value"], seen)
+        self.assertIs(copied["nested"][0], copied["nested"][1])
+
+        deepcopy_list = copy._deepcopy_dispatch[list]
+
+        def list_hook(items, memo):
+            seen.append("list")
+            return deepcopy_list(items, memo)
+
+        with patch.dict(copy._deepcopy_dispatch, {list: list_hook}):
+            self.assertEqual({"nested": [1]}, record._detach_manifest_runtime_trust({"nested": [1]}))
+        self.assertEqual(["value", "list"], seen)
+
     def test_current_and_known_historical_schema_versions_keep_exact_replay_identity(self):
         from quorune.record_trust import runtime_trust_provenance, _validate_runtime_trust_provenance
 

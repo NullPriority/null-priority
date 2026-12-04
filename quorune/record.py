@@ -11,6 +11,7 @@ from typing import Any, Callable, Mapping, Sequence
 from .carddb import CardDatabase
 from .engine import CommanderEngine
 from .model import Event, FinalizedEvent, GameState
+from .native_rules import native as _native
 from . import record_state_provenance
 from .record_checkpoint import (
     VerifiedJournalWriter,
@@ -56,6 +57,16 @@ RUN_STATES = {
     "aborted",
     "corrupt",
 }
+
+_MANIFEST_BUILTIN_COPY = getattr(_native, "copy_characteristic_read", None)
+_MANIFEST_DEEPCOPY = copy.deepcopy
+_MANIFEST_DEEPCOPY_CODE = _MANIFEST_DEEPCOPY.__code__
+_MANIFEST_COPY_DISPATCH = getattr(copy, "_deepcopy_dispatch", None)
+_MANIFEST_COPY_HANDLERS = tuple(
+    (kind, handler, getattr(handler, "__code__", None))
+    for kind in (type(None), bool, int, float, str, bytes, dict, list, tuple)
+    for handler in ((_MANIFEST_COPY_DISPATCH or {}).get(kind),)
+)
 
 _STANDARD_OMIT = {
     "decision.response",
@@ -342,6 +353,22 @@ def read_initial_checkpoint(path: Path) -> dict[str, Any]:
         return json.load(handle)
 
 
+def _detach_manifest_runtime_trust(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    value = dict(snapshot)
+    deepcopy = copy.deepcopy
+    dispatch = getattr(copy, "_deepcopy_dispatch", None)
+    if (_MANIFEST_BUILTIN_COPY is not None and deepcopy is _MANIFEST_DEEPCOPY
+            and deepcopy.__code__ is _MANIFEST_DEEPCOPY_CODE
+            and type(dispatch) is dict and dispatch is _MANIFEST_COPY_DISPATCH and all(
+                (handler := dispatch.get(kind)) is original and getattr(handler, "__code__", None) is code
+                for kind, original, code in _MANIFEST_COPY_HANDLERS
+            )):
+        detached = _MANIFEST_BUILTIN_COPY(value, deepcopy_compatible=True)
+        if detached is not None:
+            return detached
+    return deepcopy(value)
+
+
 def build_manifest(
     *,
     state: GameState,
@@ -436,7 +463,7 @@ def build_manifest(
             "trust": program_trust,
         },
         "runtime_trust": (
-            copy.deepcopy(dict(runtime_trust_snapshot))
+            _detach_manifest_runtime_trust(runtime_trust_snapshot)
             if runtime_trust_snapshot is not None else runtime_trust_provenance()
         ),
         "scryfall": database_fingerprint(card_db),
