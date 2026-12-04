@@ -177,6 +177,14 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const roomTransition = useRef(false);
   const [dragRelease, setDragRelease] = useState(0);
   const [bottomDockRef, shellStyle] = useTableDockClearance();
+  const dockTurn = asRecord(view?.state.turn);
+  const dockTurnKey = view ? `${gameId}/${dockTurn.seq}/${dockTurn.active}` : "";
+  const [turnDock, setTurnDock] = useState({ key: "", hasHand: false });
+  if (dockTurnKey && turnDock.key !== dockTurnKey) {
+    const seat = view?.principal.split(":").at(-1) ?? "";
+    const player = asRecord(asRecord(view?.state.players)[seat]);
+    setTurnDock({ key: dockTurnKey, hasHand: asList(player.hand).length > 0 });
+  }
   const choiceDialogRef = useRef<HTMLFormElement | null>(null);
   const actionPickerRef = useRef<HTMLElement | null>(null);
   const zoneDialogRef = useRef<HTMLElement | null>(null);
@@ -1340,8 +1348,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         <section className={`boards-grid${isSpectator ? " watching" : ""}${singleOpponent || showOwnOnly ? " one-opponent" : ""}${showOwnOnly || showOpponentsOnly ? " compact-board-row" : ""}`}
           aria-label="Commander battlefield" data-opponent-view={opponentView} style={opponentStyle}
           data-follow-seat={spectatorSeat || undefined}
-          data-no-opponents={!mainOpponents.length || undefined} data-own-eliminated={ownEliminated || undefined}
-          data-own-turn={Boolean(activeSeat && activeSeat === ownSeat) || undefined}>
+          data-no-opponents={!mainOpponents.length || undefined} data-own-eliminated={ownEliminated || undefined}>
           {activeBoards.map(([seat, player]) => (
             <PlayerBoard
               key={seat}
@@ -1384,6 +1391,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           onResize={(width) => setTablePreference("rightRailWidth", width)} />
       </div>
       <div ref={bottomDockRef} className={`table-bottom-dock${isSpectator ? " spectator" : ""}`} data-testid="table-bottom-dock"
+        data-compact-turn-dock={handManuallyCollapsed || (tablePreferences.handAutoCollapse && !turnDock.hasHand) || undefined}
         data-manual-hand-width={manualHandWidth && !handCollapsed ? "true" : undefined}>
       {!isSpectator && <div className="hand-and-zones">
       {!isSpectator && handCollapsed && (

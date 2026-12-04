@@ -14,9 +14,13 @@
   flex-basis: clamp(6rem, var(--hand-panel-height, 190px), 45dvh);
 }
 
+.game-shell[data-lifecycle-status="active"] .table-bottom-dock[data-compact-turn-dock]:not(.spectator) {
+  flex-basis: 4.5rem;
+}
+
 @media (max-width: 700px) {
-  .game-shell[data-lifecycle-status="active"] .table-bottom-dock:not(.spectator) {
-    flex-basis: clamp(7rem, calc(var(--hand-panel-height, 190px) + 2.5rem), 54dvh);
+  .game-shell[data-lifecycle-status="active"] .table-bottom-dock[data-compact-turn-dock]:not(.spectator) {
+    flex-basis: 6.5rem;
   }
 }
 

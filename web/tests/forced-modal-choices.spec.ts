@@ -290,6 +290,31 @@ test("keeps battlefield bounds through phase, card and choice changes in the sam
   expect(await bounds()).toEqual(yourTurn);
 });
 
+test("keeps other permanents at a usable size when all four lanes are occupied", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 650 });
+  const fixture = await table(page, { autoPass: false }, "B");
+  const laneCards = [
+    { id: "B1", n: "Forest", t: "Basic Land — Forest", tap: 1 },
+    { id: "B2", n: "Elf", t: "Creature — Elf", p: 1, q: 1 },
+    { id: "B3", n: "Karn", t: "Planeswalker — Karn", ctr: { loyalty: 3 } },
+    { id: "B4", n: "Sol Ring", t: "Artifact", tap: 1 },
+    { id: "B5", n: "Spelunking", t: "Enchantment" },
+  ];
+  await fixture.publish(null, "active", [], [], laneCards,
+    [{ id: "A5", n: "Mountain", t: "Basic Land — Mountain" }]);
+  const player = page.getByTestId("player-B");
+  const support = player.getByRole("group", { name: "Other permanents", exact: true });
+  const faces = support.locator(".battlefield-card-art");
+  await expect(faces).toHaveCount(2);
+  const before = await player.boundingBox();
+  await support.scrollIntoViewIfNeeded();
+  await expect.poll(() => faces.evaluateAll((items) => Math.min(...items.map((item) => {
+    const { width, height } = item.getBoundingClientRect();
+    return Math.round(Math.max(width, height));
+  })))).toBeGreaterThanOrEqual(58);
+  expect(await player.boundingBox()).toEqual(before);
+});
+
 test("names visible replacement sources and leaves unrevealed sources unnamed", async ({ page }) => {
   const fixture = await table(page, { autoPass: false });
   const options = [
@@ -814,7 +839,7 @@ test("offers detected repeats and lets an opponent hold after the last repeat", 
   };
   fixture.showLoop(offer);
   const prompt = page.getByTestId("detected-loop");
-  await expect(prompt.getByRole("heading")).toHaveText("Walking Ballista loop");
+  await expect(prompt.getByRole("heading")).toHaveText("Damage loop");
   await prompt.getByLabel("Repeat count").fill("8");
   await expect(prompt.getByRole("button", { name: "Offer loop" })).toBeDisabled();
   await prompt.getByLabel("Repeat count").fill("3");
