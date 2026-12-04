@@ -43,6 +43,7 @@ def rewind_boundaries(directory: Path, *, offset: int = 0, limit: int = 60) -> l
             continue
         resolves = []
         resolved_refs = []
+        public_cast = ""
         for event_id in (command.get("client_receipt") or {}).get("event_ids", ()):
             event = events.get(event_id)
             if event and event["code"] == "stack.resolve":
@@ -50,11 +51,16 @@ def rewind_boundaries(directory: Path, *, offset: int = 0, limit: int = 60) -> l
                 if isinstance(ref := details.get("stack"), str):
                     resolved_refs.append(ref)
                 resolves.append("Spell or ability")
+            if event and event["code"] == "stack.cast" and event.get("actor") == row.get("seat"):
+                stack_ref = (event.get("details") or {}).get("stack")
+                if isinstance(stack_ref, str):
+                    public_cast = event["summary"].partition(f" cast {stack_ref} ")[2].removesuffix(".")[:160]
         result.append({
             "command": index, "revision": revision, "turn": turn, "active_seat": turns.get(turn),
             "phase": row.get("phase"), "step": row.get("step"), "seat": row.get("seat"),
             "decision": row.get("kind"), "action": row.get("action"), "turn_start": turn != previous_turn,
             "resolved": resolves, "resolved_refs": resolved_refs,
+            **({"public_cast": public_cast} if public_cast else {}),
         })
         previous_turn = turn
     return list(reversed(result))[offset:offset + limit]

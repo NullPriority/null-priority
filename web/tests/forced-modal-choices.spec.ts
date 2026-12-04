@@ -651,13 +651,14 @@ test("recovers a missing rewind proposal and keeps the vote reachable from the p
   await fixture.publish(null);
   const proposal: RewindProposalState = {
     id: "vote-after-pause", status: "pending", from_revision: 35, from_turn: 4, proposer: "B",
-    target: { command: 20, revision: 20, turn: 3, seat: "B", active_seat: "A", phase: "combat",
-      step: "declare_blockers", decision: "combat.blockers", action: "block", resolved: [] },
+    target: { command: 20, revision: 20, turn: 3, seat: "B", active_seat: "B", phase: "precombat_main",
+      step: "main", decision: "priority", action: "cast", resolved: [], public_cast: "Tainted Pact" },
     voters: [{ name: "Fixture player", seat: "A" }, { name: "Other player", seat: "B" }], votes: { B: true },
   };
   fixture.pauseBeforeRewindArrives(proposal);
   const dialog = page.getByRole("dialog", { name: "Rewind match" });
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Seat B · Before casting Tainted Pact");
   await expect(dialog).toContainText("1 of 2 human players approved.");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).not.toBeVisible();

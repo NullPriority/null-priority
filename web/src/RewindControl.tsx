@@ -20,8 +20,9 @@ function boundary(target: RewindTarget) {
 }
 function targetDetail(target: RewindTarget) {
   if (target.resolved.length) return "Before " + target.resolved.join(", ") + " resolved";
-  if (target.turn_start && target.turn > 0) return "Start of turn";
   const seat = target.seat ? "Seat " + target.seat + " · " : "";
+  if (target.public_cast) return seat + "Before casting " + target.public_cast;
+  if (target.turn_start && target.turn > 0) return "Start of turn";
   return seat + "Before " + readable(target.decision || target.action || "recorded decision").toLowerCase();
 }
 function distance(from: number, to: number) {

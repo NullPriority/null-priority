@@ -896,6 +896,32 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                 GameState.from_dict({**payload, marker: invalid})
 
 
+class RewindBoundaryPresentationTests(unittest.TestCase):
+    def test_rewind_boundary_names_public_casts_only(self):
+        from quorune.record_rewind import rewind_boundaries
+
+        events = [
+            {"id": 1, "code": "stack.cast", "actor": "B", "summary": "B cast S1 Tainted Pact.",
+             "details": {"stack": "S1"}, "visibility": ["B", "spectator"]},
+            {"id": 2, "code": "stack.cast", "actor": "B", "summary": "B cast S2 Concealed card.",
+             "details": {"stack": "S2"}, "visibility": ["B"]},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            record = Path(directory)
+            rows = {
+                "events": events,
+                "commands": [{"decision_id": f"D{i}", "after_state_hash": f"hash-{i}",
+                              "client_receipt": {"state_revision": i, "event_ids": [i]}} for i in (1, 2)],
+                "decisions": [{"decision_id": f"D{i}", "after_state_hash": f"hash-{i}", "accepted": True,
+                               "seat": "B", "turn": 3, "kind": "priority", "action": "cast"} for i in (1, 2)],
+            }
+            for name, entries in rows.items():
+                (record / (name + ".jsonl")).write_text("".join(json.dumps(row) + "\n" for row in entries), encoding="utf-8")
+            newer, older = rewind_boundaries(record)
+        self.assertEqual("Tainted Pact", older["public_cast"])
+        self.assertNotIn("public_cast", newer)
+
+
 class RuntimeTrustManifestSchemaTests(unittest.TestCase):
     def test_registry_fingerprint_preserves_canonical_bytes_and_live_values(self):
         from hashlib import sha256

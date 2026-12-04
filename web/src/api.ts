@@ -514,7 +514,7 @@ export interface LoopResult {
 export type RewindTarget = {
   command: number; revision: number; turn: number; active_seat: string | null;
   phase: string; step: string; seat?: string; decision?: string; action?: string;
-  turn_start: boolean; resolved: string[];
+  turn_start: boolean; resolved: string[]; public_cast?: string;
 };
 export type RewindProposalState = {
   id: string; timeline_id?: string | null; status: "freezing" | "pending" | "applying" | "complete" | "declined" | "failed";
