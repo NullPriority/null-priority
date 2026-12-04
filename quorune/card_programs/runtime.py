@@ -833,8 +833,11 @@ def _component_public_state_snapshot(
     from ..semantic_runtime.attached_combat_strike import EQUIPPED_COMBAT_STRIKE_HANDLER
     from ..semantic_runtime.attached_commander_protection import COMMANDER_COMPLEMENT_PROTECTION_HANDLER
 
-    if (handler_id in {EQUIPPED_COMBAT_STRIKE_HANDLER, COMMANDER_COMPLEMENT_PROTECTION_HANDLER}
-            and maximum_layer is not None and maximum_layer < Layer.ABILITY):
+    from ..semantic_runtime.chosen_name_land_mana import HANDLER as CHOSEN_LAND_MANA_HANDLER
+
+    if (handler_id in {
+            EQUIPPED_COMBAT_STRIKE_HANDLER, COMMANDER_COMPLEMENT_PROTECTION_HANDLER, CHOSEN_LAND_MANA_HANDLER,
+        } and maximum_layer is not None and maximum_layer < Layer.ABILITY):
         return True, None
     from ..semantic_runtime.quantified_anthems import QUANTIFIED_ANTHEM_HANDLER
     from ..semantic_runtime.shared_type_anthems import SHARED_NAME_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER
