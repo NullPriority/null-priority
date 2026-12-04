@@ -54,6 +54,8 @@ mod python_static_presence;
 
 #[cfg(feature = "python")]
 mod python_canonical_wire;
+#[cfg(feature = "python")]
+mod python_cost_choice_wire;
 
 #[cfg(feature = "python")]
 mod python_projection_delta;
@@ -330,6 +332,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         python_canonical_wire::activation_descriptor_key,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_cost_choice_wire::wire_activation_cost_choice,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

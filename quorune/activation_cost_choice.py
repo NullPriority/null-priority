@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .native_rules import native as _native
 from .rules.announced_subtype_sacrifice import ANNOUNCED_SUBTYPE_SACRIFICE_KIND, validate_announced_subtype_choice
 from .rules.land_subtype_sacrifice import (
     LAND_SUBTYPE_PAIR_VERSION, validate_land_subtype_pair_choice,
@@ -12,6 +13,54 @@ from .rules.land_subtype_sacrifice import (
 from .rules.named_sacrifice_cost_model import NAMED_SACRIFICE_COST_VERSION, NAMED_SACRIFICE_NAME_FIELD
 from .rules.announced_hand_discard import ANNOUNCED_HAND_DISCARD_KIND, validate_announced_hand_discard_choice
 from .replacement.immutable import FrozenMap, thaw_value
+
+
+_COMMON_WIRE_FIELDS = (("kind", "k"), ("count", "n"), ("zone", "z"))
+_CARD_TYPE_WIRE_FIELD = ("card_type", "t")
+_ANOTHER_WIRE_FIELD = ("another", "other")
+_OPTIONAL_WIRE_FIELDS = (
+    ("predicate", "q", True),
+    ("counter_amount", "amount", False),
+    ("tap_schema_version", "tap_schema_version", False),
+    ("return_schema_version", "return_schema_version", False),
+    ("sacrifice_schema_version", "sacrifice_schema_version", False),
+    ("predicate_union", "predicate_union", True),
+    ("count_parameter", "count_parameter", False),
+    (NAMED_SACRIFICE_NAME_FIELD, NAMED_SACRIFICE_NAME_FIELD, False),
+)
+_COST_CHOICE_WIRE_LAYOUT = (
+    _COMMON_WIRE_FIELDS, _CARD_TYPE_WIRE_FIELD, _ANOTHER_WIRE_FIELD, _OPTIONAL_WIRE_FIELDS,
+)
+_MANDATORY_WIRE_FIELDS = frozenset(
+    name for name, _ in (*_COMMON_WIRE_FIELDS, _CARD_TYPE_WIRE_FIELD, _ANOTHER_WIRE_FIELD)
+)
+_COST_CHOICE_SCHEMAS = frozenset(_MANDATORY_WIRE_FIELDS.union(additions) for additions in (
+    (), ("predicate",), ("counter_amount",), ("predicate", "tap_schema_version"),
+    ("predicate", "return_schema_version"), ("predicate", "sacrifice_schema_version"),
+    ("predicate", "sacrifice_schema_version", NAMED_SACRIFICE_NAME_FIELD),
+    ("predicate", "predicate_union"), ("predicate", "count_parameter"),
+))
+_NATIVE_COST_CHOICE_WIRE = getattr(_native, "wire_activation_cost_choice", None)
+_COST_CHOICE_WIRE_NAMESPACE = globals()
+
+
+def _cost_choice_wire(choice: CostChoice, *, compact: bool) -> dict[str, Any]:
+    if _NATIVE_COST_CHOICE_WIRE is not None and type(choice) is CostChoice:
+        return _NATIVE_COST_CHOICE_WIRE(
+            choice, _COST_CHOICE_WIRE_LAYOUT, compact, _COST_CHOICE_WIRE_NAMESPACE,
+        )
+    index = int(compact)
+    result = {names[index]: getattr(choice, names[0]) for names in _COMMON_WIRE_FIELDS}
+    if not compact or getattr(choice, _CARD_TYPE_WIRE_FIELD[0]):
+        result[_CARD_TYPE_WIRE_FIELD[index]] = getattr(choice, _CARD_TYPE_WIRE_FIELD[0])
+    if not compact:
+        result[_ANOTHER_WIRE_FIELD[0]] = getattr(choice, _ANOTHER_WIRE_FIELD[0])
+    elif getattr(choice, _ANOTHER_WIRE_FIELD[0]):
+        result[_ANOTHER_WIRE_FIELD[1]] = 1
+    for field in _OPTIONAL_WIRE_FIELDS:
+        if getattr(choice, field[0]) is not None:
+            result[field[index]] = thaw_value(getattr(choice, field[0])) if field[2] else getattr(choice, field[0])
+    return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,69 +266,14 @@ class CostChoice:
         )
 
     def compact(self) -> dict[str, Any]:
-        result: dict[str, Any] = {"k": self.kind, "n": self.count, "z": self.zone}
-        if self.card_type:
-            result["t"] = self.card_type
-        if self.another:
-            result["other"] = 1
-        if self.predicate is not None:
-            result["q"] = thaw_value(self.predicate)
-        if self.counter_amount is not None:
-            result["amount"] = self.counter_amount
-        if self.tap_schema_version is not None:
-            result["tap_schema_version"] = self.tap_schema_version
-        if self.return_schema_version is not None:
-            result['return_schema_version'] = self.return_schema_version
-        if self.sacrifice_schema_version is not None:
-            result['sacrifice_schema_version'] = self.sacrifice_schema_version
-        if self.predicate_union is not None:
-            result["predicate_union"] = thaw_value(self.predicate_union)
-        if self.count_parameter is not None:
-            result["count_parameter"] = self.count_parameter
-        if self.sacrifice_name is not None:
-            result[NAMED_SACRIFICE_NAME_FIELD] = self.sacrifice_name
-        return result
+        return _cost_choice_wire(self, compact=True)
 
     def to_dict(self) -> dict[str, Any]:
-        result = {
-            "kind": self.kind,
-            "count": self.count,
-            "zone": self.zone,
-            "card_type": self.card_type,
-            "another": self.another,
-        }
-        if self.predicate is not None:
-            result["predicate"] = thaw_value(self.predicate)
-        if self.counter_amount is not None:
-            result["counter_amount"] = self.counter_amount
-        if self.tap_schema_version is not None:
-            result["tap_schema_version"] = self.tap_schema_version
-        if self.return_schema_version is not None:
-            result['return_schema_version'] = self.return_schema_version
-        if self.sacrifice_schema_version is not None:
-            result['sacrifice_schema_version'] = self.sacrifice_schema_version
-        if self.predicate_union is not None:
-            result["predicate_union"] = thaw_value(self.predicate_union)
-        if self.count_parameter is not None:
-            result["count_parameter"] = self.count_parameter
-        if self.sacrifice_name is not None:
-            result[NAMED_SACRIFICE_NAME_FIELD] = self.sacrifice_name
-        return result
+        return _cost_choice_wire(self, compact=False)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "CostChoice":
-        expected = {"kind", "count", "zone", "card_type", "another"}
-        if not isinstance(value, Mapping) or set(value) not in {
-            frozenset(expected),
-            frozenset((*expected, "predicate")),
-            frozenset((*expected, "counter_amount")),
-            frozenset((*expected, "predicate", "tap_schema_version")),
-            frozenset((*expected, 'predicate', 'return_schema_version')),
-            frozenset((*expected, 'predicate', 'sacrifice_schema_version')),
-            frozenset((*expected, 'predicate', 'sacrifice_schema_version', NAMED_SACRIFICE_NAME_FIELD)),
-            frozenset((*expected, "predicate", "predicate_union")),
-            frozenset((*expected, "predicate", "count_parameter")),
-        }:
+        if not isinstance(value, Mapping) or set(value) not in _COST_CHOICE_SCHEMAS:
             raise ValueError("cost choices use a closed schema")
         if "counter_amount" in value and value["counter_amount"] is None:
             raise ValueError("Typed counter cost amounts must be nonnull")
