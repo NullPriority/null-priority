@@ -284,8 +284,11 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
         self.assertEqual(0, self.trigger_count(game, captain))
         self.assertEqual(0, self.trigger_count(game, spawn))
         decision = self.resolve(game)
-        self.assertEqual("semantic.choice", decision.kind)
+        self.assertEqual("choice.apnap", decision.kind)
         self.assertEqual(["B"], list(decision.actors))
+        choice = decision.payload_by_actor["B"]
+        self.assertEqual(1, choice["count"])
+        self.assertIn(sacrifice.ref, choice["options"])
         game = self.replay(game, load=True)
         payload = {"action_id": "choose", "cards": [sacrifice.ref]}
         self._reject_unchanged(game, "A", payload)
