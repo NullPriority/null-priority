@@ -23,6 +23,7 @@ from .affected_player_choice_coverage import (
 from dataclasses import dataclass
 import hashlib
 import json
+import marshal
 from pathlib import Path
 import re
 from typing import Any, Iterable, Mapping, Sequence
@@ -179,6 +180,8 @@ from ..compiler.impulse_access_templates import (
 )
 
 from ..util import stable_json
+from .. import util
+from . import component_resolution
 from .capability_mechanic_gates import (
     _CREW_MECHANIC,
     _STATION_MECHANIC,
@@ -958,11 +961,27 @@ class CapabilityRegistry:
 
     @classmethod
     def from_path(cls, path: str | Path) -> "CapabilityRegistry":
-        value = json.loads(Path(path).read_text(encoding="utf-8"))
+        return cls._from_registry_text(Path(path).read_text(encoding="utf-8"))
+
+    @classmethod
+    def _from_registry_text(cls, text: str) -> "CapabilityRegistry":
+        value = json.loads(text)
         if cls is CapabilityRegistry:
             # JSON decoding produced fresh data owned by this registry.
             return cls(value, _owns_document=True)
         return cls(value)
+
+    def _normalized_backing(self) -> bytes:
+        # The closed state consists only of this validator's owned Python data.
+        # Serialize once so each wrapper can independently own all nested rows.
+        return marshal.dumps((self._profiles, self._capabilities, self._aggregates, self._fingerprint))
+
+    @classmethod
+    def _from_normalized_backing(cls, backing: bytes) -> "CapabilityRegistry":
+        registry = object.__new__(cls)
+        registry._profiles, registry._capabilities, registry._aggregates, registry._fingerprint = marshal.loads(backing)
+        registry._evidence_fingerprint = None
+        return registry
 
     @property
     def fingerprint(self) -> str:
@@ -1107,6 +1126,45 @@ def load_default_capability_registry() -> CapabilityRegistry:
     from .evidence import _load_verified_default_capability_registry
 
     return _load_verified_default_capability_registry(DEFAULT_CAPABILITY_REGISTRY)
+
+
+def _json_decoder_policy():
+    decoder = json._default_decoder
+    decode = getattr(decoder, "decode", None)
+    raw_decode = getattr(decoder, "raw_decode", None)
+    functions = (json.loads, json.dumps, json.JSONDecoder,
+                 getattr(decode, "__func__", decode), getattr(raw_decode, "__func__", raw_decode))
+    return (tuple((function, getattr(function, "__code__", None)) for function in functions),
+            decoder, getattr(decoder, "scan_once", None))
+
+
+def _registry_preparation_policy():
+    functions = (
+        getattr(CapabilityRegistry.from_path, "__func__", CapabilityRegistry.from_path),
+        getattr(CapabilityRegistry._from_registry_text, "__func__", CapabilityRegistry._from_registry_text),
+        CapabilityRegistry.__init__, getattr(CapabilityRegistry.__init__, "__wrapped__", None),
+        CapabilityRegistry._validate_capability, CapabilityRegistry._normalized_backing,
+        getattr(CapabilityRegistry._from_normalized_backing, "__func__", CapabilityRegistry._from_normalized_backing),
+        _component_source_snapshot, _validate_trusted_capability, _require_exact_fields, _strings, _hash,
+        require_exact_capability_fields, validate_capability_graph, validate_trusted_capability,
+        implementation_component_resolves, stable_json, util._python_stable_json,
+        getattr(util.native_rules.native, "canonical_json", None),
+        re.fullmatch, hashlib.sha256, marshal.dumps, marshal.loads,
+    )
+    return (
+        tuple((function, getattr(function, "__code__", None)) for function in functions),
+        CapabilityRegistry, CapabilityRegistryError, Mapping, _CAPABILITY_ID, _EFFECTIVE_DATE,
+        CAPABILITY_REGISTRY_SCHEMA_VERSION, frozenset(CAPABILITY_STATUSES),
+        frozenset(DEPENDENCY_FAIL_CLOSED_STATUSES), frozenset(IMPLEMENTATION_MUTATION_STATUSES),
+        frozenset(EVIDENCE_FIELDS.items()), frozenset(MINIMUM_TRUSTED_REGISTRY_EVIDENCE),
+        frozenset(_REGISTRY_FIELDS), frozenset(_AGGREGATE_FIELDS),
+        frozenset(_CAPABILITY_FIELDS), frozenset(_APPLICABILITY_FIELDS),
+        util._native_canonical_enabled, _json_decoder_policy(),
+        component_resolution.component_resolution_policy(),
+    )
+
+
+_STOCK_REGISTRY_PREPARATION_POLICY = _registry_preparation_policy()
 
 
 def _targeted_effect_capabilities(*, effects, target_schema, mechanics):

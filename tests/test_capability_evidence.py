@@ -470,6 +470,119 @@ class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
             validator.__code__ = original_code
 
 
+class VerifiedRegistryBackingTests(unittest.TestCase):
+    CAPABILITY = "fixture.static.effect"
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        package = root / "quorune"
+        (package / "rules").mkdir(parents=True)
+        (package / "witness").mkdir()
+        self.origin = "class Export: pass\n"
+        self.module = package / "witness" / "__init__.py"
+        self.module.write_text(self.origin, encoding="utf-8", newline="\n")
+        self.shadow = package / "witness.py"
+        self.path = root / "registry.json"
+        self.index = root / "evidence.json"
+        self.cache = evidence._VerifiedRegistryBackingCache()
+        self.enterContext(patch("quorune.rules.component_resolution.__file__", str(package / "rules" / "resolver.py")))
+        self.enterContext(patch.object(evidence, "_DEFAULT_REGISTRY_BACKING_CACHE", self.cache))
+        self.enterContext(patch.object(evidence, "DEFAULT_CAPABILITY_EVIDENCE", self.index))
+
+        row = {
+            "id": self.CAPABILITY, "version": 1, "official_rules": ["613.1"],
+            "supported_profiles": ["commander_review"],
+            "applicability": {"summary": "Synthetic static effect", "inputs": [], "outputs": [], "exclusions": []},
+            "dependencies": [], "implementation_components": ["quorune.witness.Export"],
+            "required_evidence": ["positive", "negative", "replay"],
+            "dependency_fail_closed_status": "not_applicable", "dependency_fail_closed_rationale": "No dependencies",
+            "implementation_mutation_status": "killed", "implementation_mutation_rationale": "Fixture",
+            "blockers": [], "status": "trusted",
+        }
+        for kind, field in (('positive', 'positive_tests'), ('negative', 'negative_tests'), ('replay', 'replay_tests'),
+                            ('interaction', 'interaction_tests'), ('multiplayer', 'multiplayer_tests'), ('privacy', 'privacy_tests')):
+            row[field] = ["test_fixture"] if kind in row["required_evidence"] else []
+        value = {
+            "schema_version": 1, "registry_version": 1, "effective_date": "2026-08-07", "source_sha256": "0" * 64,
+            "profiles": ["commander_review"], "aggregates": [], "capabilities": [row],
+        }
+        self.path.write_text(json.dumps(value), encoding="utf-8")
+        reference = CapabilityRegistry.from_path(self.path)
+        index = {
+            "schema_version": 1, "registry_fingerprint": reference.fingerprint,
+            "declaration_source_fingerprint": "0" * 64,
+            "declarations": [
+                {"capability_id": self.CAPABILITY, "evidence_class": name, "test_id": "tests.test_fixture.test_witness",
+                 "official_rule_ids": ["613.1"], "supported_profiles": ["commander_review"], "applicability_note": "Fixture"}
+                for name in ("mutation", "negative", "positive", "replay")
+            ],
+        }
+        index["fingerprint"] = capability_evidence_fingerprint(index)
+        self.index.write_text(json.dumps(index), encoding="utf-8")
+
+    def load(self):
+        return evidence._load_verified_default_capability_registry(self.path)
+
+    def test_warm_backing_is_shared_but_capability_rows_and_verification_are_isolated(self):
+        first = self.load()
+        entry = self.cache._entry
+        self.assertIsNotNone(entry)
+        expected = first.closure([self.CAPABILITY], profile="commander_review").to_dict()
+        self.assertTrue(expected["trusted"])
+        first._evidence_fingerprint = None
+        first._capabilities[self.CAPABILITY]["applicability"]["inputs"].append("local change")
+        with evidence._capability_validation_snapshot():
+            second = self.load()
+            with evidence._capability_validation_snapshot():
+                self.assertIs(second, self.load())
+        self.assertIs(entry, self.cache._entry)
+        self.assertIsNot(first, second)
+        self.assertEqual([], second.capability(self.CAPABILITY)["applicability"]["inputs"])
+        self.assertEqual(expected, second.closure([self.CAPABILITY], profile="commander_review").to_dict())
+
+    def test_same_size_restored_timestamp_and_new_shadow_cannot_reuse_backing(self):
+        expected = self.load().fingerprint
+        entry = self.cache._entry
+        stamp = self.module.stat()
+        self.module.write_text(self.origin.replace("Export", "Absent"), encoding="utf-8", newline="\n")
+        os.utime(self.module, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(stamp.st_size, self.module.stat().st_size)
+        self.assertEqual(stamp.st_mtime_ns, self.module.stat().st_mtime_ns)
+        with self.assertRaisesRegex(CapabilityRegistryError, "resolvable implementation"):
+            self.load()
+        self.module.write_text(self.origin, encoding="utf-8", newline="\n")
+        self.assertEqual(expected, self.load().fingerprint)
+        self.assertIs(entry, self.cache._entry)
+        self.shadow.write_text("class Absent: pass\n", encoding="utf-8")
+        with self.assertRaisesRegex(CapabilityRegistryError, "resolvable implementation"):
+            self.load()
+        self.shadow.unlink()
+        self.module.unlink()
+        with self.assertRaisesRegex(CapabilityRegistryError, "resolvable implementation"):
+            self.load()
+
+    def test_changed_registry_decoder_and_in_place_row_validator_use_original_authority(self):
+        expected = self.load().fingerprint
+        with patch.object(json._default_decoder, "decode", side_effect=ValueError("decoder changed")):
+            with self.assertRaisesRegex(ValueError, "decoder changed"):
+                self.load()
+
+        def withheld(self, row, *, index):
+            raise CapabilityRegistryError("row validator changed")
+
+        validate = CapabilityRegistry._validate_capability
+        original = validate.__code__
+        try:
+            validate.__code__ = withheld.__code__
+            with self.assertRaisesRegex(CapabilityRegistryError, "row validator changed"):
+                self.load()
+        finally:
+            validate.__code__ = original
+        self.assertEqual(expected, self.load().fingerprint)
+
+
 
 
 class AssuranceSchemaVersionBoundaryTests(unittest.TestCase):

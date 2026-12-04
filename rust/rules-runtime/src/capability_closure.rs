@@ -2,6 +2,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+#[cfg(feature = "python")]
+use std::{fs, io::ErrorKind, path::PathBuf};
+
 pub type CapabilityRow = (String, String, Vec<String>, Vec<String>, Vec<String>);
 
 struct Node {
@@ -70,6 +73,59 @@ impl CapabilityGraph {
             reachable.into_iter().map(str::to_owned).collect(),
             blockers.into_iter().collect(),
         )
+    }
+}
+
+/// An exact observation of all paths consulted by one successful registry validation.
+#[cfg(feature = "python")]
+#[pyo3::pyclass(frozen)]
+pub struct CapabilitySourceManifest {
+    directories: Vec<(PathBuf, bool)>,
+    files: Vec<(PathBuf, bool)>,
+    sources: Vec<(PathBuf, Vec<u8>)>,
+}
+
+#[cfg(feature = "python")]
+#[pyo3::pymethods]
+impl CapabilitySourceManifest {
+    #[new]
+    fn new(
+        directories: Vec<(PathBuf, bool)>,
+        files: Vec<(PathBuf, bool)>,
+        sources: Vec<(PathBuf, Vec<u8>)>,
+    ) -> Self {
+        Self {
+            directories,
+            files,
+            sources,
+        }
+    }
+
+    fn matches(&self, py: pyo3::Python<'_>) -> bool {
+        py.detach(|| {
+            self.directories.iter().all(|(path, expected)| {
+                observed_kind_matches(path, *expected, fs::Metadata::is_dir)
+            }) && self.files.iter().all(|(path, expected)| {
+                observed_kind_matches(path, *expected, fs::Metadata::is_file)
+            }) && self
+                .sources
+                .iter()
+                .all(|(path, expected)| fs::read(path).is_ok_and(|current| current == *expected))
+        })
+    }
+}
+
+#[cfg(feature = "python")]
+fn observed_kind_matches(
+    path: &std::path::Path,
+    expected: bool,
+    is_kind: impl FnOnce(&fs::Metadata) -> bool,
+) -> bool {
+    match fs::metadata(path) {
+        Ok(metadata) => is_kind(&metadata) == expected,
+        Err(error) => {
+            !expected && matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+        }
     }
 }
 

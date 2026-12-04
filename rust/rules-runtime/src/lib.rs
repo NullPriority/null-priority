@@ -235,6 +235,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("PROJECTION_DELTA_ABI", 1)?;
     module.add("CAPABILITY_CLOSURE_ABI", 1)?;
     module.add_class::<capability_closure::CapabilityGraph>()?;
+    module.add_class::<capability_closure::CapabilitySourceManifest>()?;
     generated_intent_dispatch::install(module)?;
     module.add("PUBLIC_POWER_TOTALS_ABI", 2)?;
     module.add_function(wrap_pyfunction!(

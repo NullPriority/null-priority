@@ -202,12 +202,12 @@ class CapabilityValidationSnapshotTests(unittest.TestCase):
 
 class ComponentResolutionTests(unittest.TestCase):
     def test_registry_working_set_reuses_exact_source_exports_across_passes(self):
-        from quorune.rules.component_resolution import _module_exports
+        from quorune.rules.component_resolution import _cached_module_exports, _module_exports
 
         # A full registry validation reads more than 1,024 implementation modules.
         sources = [(f"def export_{index}(): pass\n", f"export_{index}") for index in range(1104)]
-        _module_exports.cache_clear()
-        self.addCleanup(_module_exports.cache_clear)
+        _cached_module_exports.cache_clear()
+        self.addCleanup(_cached_module_exports.cache_clear)
         with patch("quorune.rules.component_resolution.ast.parse", wraps=ast.parse) as parse:
             for _ in range(2):
                 for source, name in sources:
