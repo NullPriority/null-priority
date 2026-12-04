@@ -17,7 +17,9 @@ from .public_characteristic_aggregate_model import PublicCharacteristicAggregate
 from .target_cost_subject import TargetCostSubjectSpec
 from .power_up_model import (
     MANA_KEYS, apply_ordinary_mana_reduction, reduce_power_up_requirements,
+    stock_frozen_mana_reads, stock_mana_fields,
 )
+from .native_rules import native as _native
 from .replacement.immutable import FrozenMap, thaw_value
 from .activation_target_values import TargetActivationReduction, TARGET_ACTIVATION_VALUE_CAPABILITY
 
@@ -394,6 +396,32 @@ class ActivationCostPrice:
     requirements: FrozenMap
 
 
+_NATIVE_PRICES = getattr(_native, 'stock_ordinary_activation_prices', None)
+_FIXED_PRICE_FIELDS = (
+    FixedActivationCostModifierSpec.generic_adjustment, FixedActivationCostModifierSpec.minimum_mana,
+)
+_OWN_PRICE_FIELDS = (ActivationManaReduction.mana, ActivationManaReduction.minimum_mana)
+
+
+def _stock_price_steps(modifiers, own_reductions) -> bool:
+    if type(modifiers) is not tuple or type(own_reductions) is not tuple:
+        return False
+    if modifiers:
+        fields = vars(FixedActivationCostModifierSpec)
+        if ('__getattribute__' in fields or '__getattr__' in fields
+                or fields.get('generic_adjustment') is not _FIXED_PRICE_FIELDS[0]
+                or fields.get('minimum_mana') is not _FIXED_PRICE_FIELDS[1]):
+            return False
+    if own_reductions:
+        fields = vars(ActivationManaReduction)
+        if ('__getattribute__' in fields or '__getattr__' in fields
+                or fields.get('mana') is not _OWN_PRICE_FIELDS[0]
+                or fields.get('minimum_mana') is not _OWN_PRICE_FIELDS[1]):
+            return False
+        return stock_frozen_mana_reads()
+    return True
+
+
 def _reduce_price(
     requirements, reduction: ActivationManaReduction, snow_payment: int, *, admitted: bool,
 ):
@@ -423,6 +451,13 @@ def activation_cost_prices(
     """
     if type(snow_payment) is not int or snow_payment < 0:
         raise ValueError('Snow payment must be a nonnegative integer')
+    if _NATIVE_PRICES is not None and _stock_price_steps(modifiers, own_reductions):
+        fields = stock_mana_fields(requirements)
+        if fields is not None:
+            native = _NATIVE_PRICES(fields, modifiers, own_reductions, snow_payment, FrozenMap,
+                                    ActivationManaReduction, FixedActivationCostModifierSpec)
+            if native is not None:
+                return tuple(ActivationCostPrice(order, FrozenMap(price)) for order, price in native)
     if any(not isinstance(value, FixedActivationCostModifierSpec) for value in modifiers):
         raise ValueError('Activation-cost modifiers must be typed')
     if any(not isinstance(value, ActivationManaReduction) for value in own_reductions):

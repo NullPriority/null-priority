@@ -52,6 +52,9 @@ mod python_projection_delta;
 mod python_power_aggregate;
 
 #[cfg(feature = "python")]
+mod python_mana_pricing;
+
+#[cfg(feature = "python")]
 mod python_unit_mana;
 
 #[cfg(feature = "python")]
@@ -110,6 +113,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("ORDINARY_MANA_PAYMENT_ABI", 1)?;
     module.add_function(wrap_pyfunction!(
         python_unit_mana::pay_ordinary_mana,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_mana_pricing::reduce_ordinary_mana_dict,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_mana_pricing::stock_ordinary_activation_prices,
         module
     )?)?;
     module.add("UNIT_MANA_QUOTE_ABI", 1)?;
