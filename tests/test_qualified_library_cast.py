@@ -45,7 +45,7 @@ class SpentColorsLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
             {"oracle_id": "00000000-0000-4000-8000-000000001298", "name": "Map Courier",
              "mana_cost": "{W}", "cmc": 1, "type_line": "Creature — Scout", "power": "1", "toughness": "2"},
             {"oracle_id": "00000000-0000-4000-8000-000000001299", "name": "Map Colossus",
-             "mana_cost": "{3}{W}", "cmc": 4, "type_line": "Creature — Golem", "power": "4", "toughness": "4"},
+             "mana_cost": "{2}{W}", "cmc": 3, "type_line": "Creature — Golem", "power": "4", "toughness": "4"},
         ]
         generic = {"layout": "normal", "oracle_text": "", "colors": ["W"], "color_identity": ["W"],
                    "released_at": "2026-01-01", "legalities": {"commander": "legal"}}
