@@ -35,6 +35,7 @@ from .semantic_runtime.hand_visibility import hand_is_public
 from .record import (
     ENGINE_VERSION,
     RECORD_SCHEMA_VERSION,
+    _PriorManifestSnapshot,
     authoritative_state_hash,
     capability_id,
     checkpoint_envelope,
@@ -44,7 +45,7 @@ from .record import (
     write_record,
     write_record_privacy_audit,
 )
-from .record_checkpoint import VerifiedJournalWriter
+from .record_checkpoint import VerifiedJournalWriter, _RECOVERABLE_JOURNAL_DIRECTORY
 from .record_telemetry import RecordTelemetry
 from .sealed_journal import SealedJournal
 from .record_trust import (
@@ -60,6 +61,10 @@ from .shortcut_priority import SHORTCUT_PRIORITY_FIELD, ObservedPriorityScope, S
 from .turn_priority_model import PRIORITY_WINDOW_HOLDS_FIELD, PriorityWindowHolds
 from .review_artifacts import write_review_artifacts
 from .semantics import PreparedOraclePrograms, SemanticRegistry
+
+
+_STOCK_WRITE_RECORD = write_record
+_STOCK_WRITE_RECORD_CODE = write_record.__code__
 
 
 ACTION_ALIASES = {
@@ -349,6 +354,9 @@ class CommanderSession:
         default_factory=VerifiedJournalWriter, init=False, repr=False, compare=False,
     )
     _record_telemetry: RecordTelemetry = field(default_factory=RecordTelemetry, init=False, repr=False, compare=False)
+    _prior_manifest_snapshot: _PriorManifestSnapshot = field(
+        default_factory=_PriorManifestSnapshot, init=False, repr=False, compare=False,
+    )
     _record_semantic_provenance: tuple[bytes, tuple[str, dict[str, dict[str, Any]]]] | None = field(
         default=None, init=False, repr=False,
     )
@@ -1260,7 +1268,13 @@ class CommanderSession:
                 saved_semantics = json.loads(registry.path.read_bytes())
                 semantic_provenance = record_semantics_provenance(registry, saved_semantics)
                 self._record_semantic_provenance = (digest, semantic_provenance) if digest is not None else None
-        manifest = write_record(
+        writer = write_record
+        writer_options = {}
+        if (reuse_semantic_snapshot and type(self) is CommanderSession
+                and _RECOVERABLE_JOURNAL_DIRECTORY.get() == directory
+                and writer is _STOCK_WRITE_RECORD and writer.__code__ is _STOCK_WRITE_RECORD_CODE):
+            writer_options["_prior_manifest"] = self._prior_manifest_snapshot
+        manifest = writer(
             directory,
             state=self.state,
             card_db=self.card_db,
@@ -1284,6 +1298,7 @@ class CommanderSession:
             event_writer=self._event_journal_writer if reuse_semantic_snapshot else None,
             opportunity_writer=self._opportunity_journal_writer if reuse_semantic_snapshot else None,
             telemetry_cache=self._record_telemetry if reuse_semantic_snapshot else None,
+            **writer_options,
         )
         self.arena_metadata = copy.deepcopy(
             dict(manifest.get("codex_arena") or {})

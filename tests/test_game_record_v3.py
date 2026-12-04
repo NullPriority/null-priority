@@ -872,6 +872,90 @@ class RuntimeTrustManifestSchemaTests(unittest.TestCase):
                 validator.validate(malformed)
 
 
+class PriorManifestProjectionTests(unittest.TestCase):
+    def snapshot(self, path):
+        from quorune import record
+
+        snapshot = record._PriorManifestSnapshot()
+        value = {
+            "game_id": "fixture", "schema_version": 3, "created_at": "prior", "final_state_hash": "state",
+            "runtime_trust": {"semantic_handler_inventory": [{"operation": "fixture"}]},
+            "replay": {"engine_version": "engine", "verification": "passed", "verified_commands": 2,
+                       "mode": "command_replay", "card_program_fingerprints": {"example": "fingerprint"}},
+        }
+        record._atomic_json(path, value, _prior_manifest=snapshot)
+        if snapshot._attested is None:
+            self.skipTest("stock native manifest attestation is unavailable")
+        return snapshot, value
+
+    def test_prior_manifest_reuses_only_carried_fields_after_exact_file_revalidation(self):
+        from quorune import record
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            snapshot, value = self.snapshot(path)
+            control = path.with_name("control.json")
+            record._atomic_json(control, value)
+            self.assertEqual(control.read_bytes(), path.read_bytes())
+            with patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                previous = snapshot.read(path, "fixture")
+            decode.assert_not_called()
+            self.assertEqual({
+                "game_id": "fixture", "created_at": "prior", "final_state_hash": "state",
+                "replay": {"engine_version": "engine", "verification": "passed", "verified_commands": 2},
+            }, previous)
+
+    def test_prior_manifest_decodes_external_edits_legacy_and_different_game(self):
+        import os
+        from quorune import record
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            snapshot, value = self.snapshot(path)
+            before = path.read_bytes()
+            metadata = path.stat()
+            edit = before.replace(b'"created_at":"prior"', b'"created_at":"newer"')
+            self.assertNotEqual(before, edit)
+            self.assertEqual(len(before), len(edit))
+            path.write_bytes(edit)
+            os.utime(path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+            with patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                current = snapshot.read(path, "fixture")
+            decode.assert_called_once_with(path, edit)
+            self.assertEqual("newer", current["created_at"])
+            self.assertEqual(value["runtime_trust"], current["runtime_trust"])
+
+            snapshot, value = self.snapshot(path)
+            with patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                self.assertEqual(value, snapshot.read(path, "different-game"))
+            decode.assert_called_once_with(path)
+
+            snapshot, _ = self.snapshot(path)
+            legacy = {"game_id": "fixture", "schema_version": 2, "created_at": "legacy"}
+            path.write_bytes(json.dumps(legacy, indent=2).replace("\n", "\r\n").encode())
+            self.assertEqual(legacy, snapshot.read(path, "fixture"))
+
+    def test_prior_manifest_preserves_invalid_utf8_errors_and_custom_read_hooks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            snapshot, _ = self.snapshot(path)
+            path.write_bytes(b"\xff")
+            with self.assertRaises(UnicodeDecodeError):
+                snapshot.read(path, "fixture")
+
+            snapshot, value = self.snapshot(path)
+            original = Path.read_text
+            reads = []
+
+            def custom_read(file, *args, **kwargs):
+                reads.append(file)
+                return original(file, *args, **kwargs)
+
+            with patch.object(Path, "read_text", custom_read):
+                self.assertEqual(value, snapshot.read(path, "fixture"))
+            self.assertEqual([path], reads)
+
+
 class GameRecordV3Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -642,6 +642,47 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(before, {path.name: path.read_bytes() for path in directory.iterdir() if path.is_file()})
             self.assertFalse((directory / storage._SAVE_RECOVERY_DIRECTORY).exists())
 
+    async def test_prior_manifest_projection_rechecks_bytes_restored_after_a_late_save_failure(self):
+        from quorune import record
+
+        session = self.make_session(33010)
+        with tempfile.TemporaryDirectory() as temporary:
+            persistence = DirectoryGamePersistence(Path(temporary) / "games")
+            service = GameService(session)
+            persistence.save(service)
+            persistence.save(service)
+            directory = persistence.game_directory(session.state.game_id)
+            manifest = directory / "manifest.json"
+            if session._prior_manifest_snapshot._attested is None:
+                self.skipTest("stock native manifest attestation is unavailable")
+            with mock.patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                persistence.save(service)
+            decode.assert_not_called()
+
+            committed = {file.name: file.read_bytes() for file in directory.iterdir() if file.is_file()}
+            session.pause({"kind": "administrative_stop", "label": "Projection rollback witness"})
+            write_text = Path.write_text
+
+            def fail_after_manifest(path, content, *args, **kwargs):
+                if path == directory / "cursors.json":
+                    self.assertNotEqual(committed[manifest.name], manifest.read_bytes())
+                    raise OSError("Interrupted after attesting the new manifest")
+                return write_text(path, content, *args, **kwargs)
+
+            with mock.patch.object(Path, "write_text", fail_after_manifest), self.assertRaisesRegex(
+                OSError, "Interrupted after attesting",
+            ):
+                persistence.save(service)
+            self.assertEqual(committed, {file.name: file.read_bytes() for file in directory.iterdir() if file.is_file()})
+
+            session.resume()
+            with mock.patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                persistence.save(service)
+            decode.assert_called_once_with(manifest, committed[manifest.name])
+            with mock.patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                persistence.save(service)
+            decode.assert_not_called()
+
     async def test_incomplete_recovery_backup_leaves_current_record_alone(self):
         from quorune import persistence as storage
 
