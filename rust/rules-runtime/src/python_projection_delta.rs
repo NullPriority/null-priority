@@ -2,15 +2,7 @@ use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PySet, PyString, PyTup
 use pyo3::{intern, prelude::*};
 
 use crate::projection_delta::{self, DiffTree, Operation, PatchTree, Shape, Slot, Tree};
-use crate::python_read_copy::copy_characteristic_read;
-
-fn display_scalar(value: &Bound<'_, PyAny>) -> bool {
-    value.is_none()
-        || value.is_exact_instance_of::<PyString>()
-        || value.is_exact_instance_of::<PyInt>()
-        || value.is_exact_instance_of::<PyFloat>()
-        || value.is_exact_instance_of::<PyBool>()
-}
+use crate::python_read_copy::{copy_characteristic_read, is_exact_wire_scalar};
 
 fn display_list<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyList>> {
     if value.is_none() {
@@ -19,13 +11,13 @@ fn display_list<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyList>> {
     if let Ok(list) = value.cast_exact::<PyList>() {
         return list
             .iter()
-            .all(|item| display_scalar(&item))
+            .all(|item| is_exact_wire_scalar(&item))
             .then(|| list.get_slice(0, list.len()));
     }
     let tuple = value.cast_exact::<PyTuple>().ok()?;
     tuple
         .iter()
-        .all(|item| display_scalar(&item))
+        .all(|item| is_exact_wire_scalar(&item))
         .then(|| tuple.to_list())
 }
 
@@ -70,19 +62,19 @@ pub fn merge_projected_card_display<'py>(
             let Ok(printed) = printed.cast_exact::<PyList>() else {
                 return Ok(false);
             };
-            if !printed.iter().all(|item| display_scalar(&item)) {
+            if !printed.iter().all(|item| is_exact_wire_scalar(&item)) {
                 return Ok(false);
             }
             next.into_any()
         } else {
-            if !display_scalar(&printed) || !display_scalar(&current) {
+            if !is_exact_wire_scalar(&printed) || !is_exact_wire_scalar(&current) {
                 return Ok(false);
             }
             if field_name == "oracle_text" {
                 let replacement = evaluation
                     .get_item(intern!(py, "display_oracle_text"))?
                     .unwrap_or_else(|| current.clone());
-                if !display_scalar(&replacement) {
+                if !is_exact_wire_scalar(&replacement) {
                     return Ok(false);
                 }
                 replacement

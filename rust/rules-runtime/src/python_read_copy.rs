@@ -7,13 +7,17 @@ use std::collections::HashMap;
 #[path = "python_transaction_snapshot.rs"]
 pub(crate) mod transaction;
 
-fn is_atom<const JOURNAL: bool>(value: &Bound<'_, PyAny>) -> bool {
+#[inline]
+pub(crate) fn is_exact_wire_scalar(value: &Bound<'_, PyAny>) -> bool {
     value.is_none()
         || value.is_exact_instance_of::<PyString>()
         || value.is_exact_instance_of::<PyInt>()
         || value.is_exact_instance_of::<PyBool>()
         || value.is_exact_instance_of::<PyFloat>()
-        || (!JOURNAL && value.is_exact_instance_of::<PyBytes>())
+}
+
+fn is_atom<const JOURNAL: bool>(value: &Bound<'_, PyAny>) -> bool {
+    is_exact_wire_scalar(value) || (!JOURNAL && value.is_exact_instance_of::<PyBytes>())
 }
 
 struct ReadCopy<'py, 'config, const MEMOIZE: bool = true, const JOURNAL: bool = false> {

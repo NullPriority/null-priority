@@ -1,8 +1,10 @@
 //! Observe exact decoded effect containers without executing their contents.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PySet, PyString, PyTuple};
+use pyo3::types::{PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
 use pyo3::{IntoPyObjectExt, intern};
+
+use crate::python_read_copy::is_exact_wire_scalar;
 
 const MAX_NATIVE_DEPTH: usize = 64;
 
@@ -12,14 +14,6 @@ enum Node<'a, 'py> {
     Tuple(&'a Bound<'py, PyTuple>),
     Scalar,
     Unsupported,
-}
-
-fn is_scalar(value: &Bound<'_, PyAny>) -> bool {
-    value.is_none()
-        || value.is_exact_instance_of::<PyString>()
-        || value.is_exact_instance_of::<PyBool>()
-        || value.is_exact_instance_of::<PyInt>()
-        || value.is_exact_instance_of::<PyFloat>()
 }
 
 fn node<'a, 'py>(value: &'a Bound<'py, PyAny>) -> Node<'a, 'py> {
@@ -37,7 +31,7 @@ fn node<'a, 'py>(value: &'a Bound<'py, PyAny>) -> Node<'a, 'py> {
         Node::List(list)
     } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
         Node::Tuple(tuple)
-    } else if is_scalar(value) {
+    } else if is_exact_wire_scalar(value) {
         Node::Scalar
     } else {
         Node::Unsupported
@@ -117,7 +111,7 @@ fn read_builtin_shape<'py>(
                 if operation.is_truthy()? {
                     effects.push(value.clone());
                 }
-            } else if !is_scalar(&operation) {
+            } else if !is_exact_wire_scalar(&operation) {
                 return Ok(None);
             }
         }
@@ -125,7 +119,7 @@ fn read_builtin_shape<'py>(
     }
     if input
         .visit_children(|child| {
-            if is_scalar(&child) {
+            if is_exact_wire_scalar(&child) {
                 return Ok(Some(false));
             }
             let Some(child_shape) = read_builtin_shape(&child, shapes, depth + 1)? else {
@@ -182,7 +176,7 @@ fn contains_builtin<'py>(
                     if kind.eq(needle)? {
                         return Ok(Some(true));
                     }
-                } else if !is_scalar(&kind) {
+                } else if !is_exact_wire_scalar(&kind) {
                     return Ok(None);
                 }
             }
