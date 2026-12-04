@@ -1,6 +1,7 @@
-import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type RewindOptions, type RewindProposalState, type RewindTarget } from "./api";
+import { api, type GameLifecycle, type RewindOptions, type RewindProposalState, type RewindTarget } from "./api";
+import { tableSeat } from "./SeatLabel";
 import "./game-rewind.css";
 
 const phases: Record<string, string> = {
@@ -26,6 +27,36 @@ function targetDetail(target: RewindTarget) {
 function distance(from: number, to: number) {
   const count = Math.max(0, from - to);
   return count === 0 ? "Earlier this turn" : count + (count === 1 ? " turn back" : " turns back");
+}
+
+export function useRewindRecovery(gameId: string, lifecycle: GameLifecycle | null, principal: string | undefined,
+    setLifecycle: Dispatch<SetStateAction<GameLifecycle | null>>) {
+  const rewindSeat = principal?.startsWith("pilot:") ? tableSeat(lifecycle?.seat ?? principal.slice(6)) : undefined;
+  const rewindPaused = lifecycle?.status === "paused" && lifecycle.pause_reason?.label === "A rewind vote is open";
+  const recoveringRewind = Boolean(rewindSeat && rewindPaused && (!lifecycle?.rewind || lifecycle.rewind.status === "freezing"));
+  useEffect(() => {
+    if (!recoveringRewind) return;
+    const abort = new AbortController();
+    let timer: number | undefined;
+    async function refresh() {
+      try {
+        const { game } = await api.game(gameId, abort.signal);
+        if (abort.signal.aborted) return;
+        const rewind = game.rewind;
+        if (game.seat === rewindSeat && rewind && rewind.status !== "freezing") {
+          setLifecycle((current) => current?.game_id === gameId && current.status === "paused"
+            && (!current.rewind || current.rewind.status === "freezing") ? { ...current, rewind } : current);
+          return;
+        }
+      } catch {
+        if (abort.signal.aborted) return;
+      }
+      timer = window.setTimeout(() => void refresh(), 2000);
+    }
+    void refresh();
+    return () => { abort.abort(); window.clearTimeout(timer); };
+  }, [gameId, recoveringRewind, rewindSeat, setLifecycle]);
+  return { rewindSeat, rewindPaused, recoveringRewind };
 }
 
 export function RewindControl({ gameId, seat, revision, proposal, opener, recovering }: {

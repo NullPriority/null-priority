@@ -35,7 +35,7 @@ import { PRIORITY_STOPS, type PriorityStop } from "./tableAutomation";
 import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, choiceSubmitLabel, decisionDetail, decisionHeading, isCardDropAction, isRoutineCast, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, publicEventSummary, visibleActionLabel } from "./tablePresentation";
 import { AutomationControls, ManaHelp, ManaPoolStatus } from "./TableStatus";
 import { CardSizeSlider, TableSettings } from "./TableSettings";
-import { RewindControl } from "./RewindControl";
+import { RewindControl, useRewindRecovery } from "./RewindControl";
 import { type OpenTableZone, ZoneBrowser, ZonePiles } from "./TableZones";
 import { TurnStatus } from "./TurnStatus";
 import { TurnClockControls, TurnClockReadout } from "./TurnClock";
@@ -176,15 +176,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const [leavingRoom, setLeavingRoom] = useState(false);
   const roomTransition = useRef(false);
   const [dragRelease, setDragRelease] = useState(0);
-  const [bottomDockRef, shellStyle] = useTableDockClearance();
-  const dockTurn = asRecord(view?.state.turn);
-  const dockTurnKey = view ? `${gameId}/${dockTurn.seq}/${dockTurn.active}` : "";
-  const [turnDock, setTurnDock] = useState({ key: "", hasHand: false });
-  if (dockTurnKey && turnDock.key !== dockTurnKey) {
-    const seat = view?.principal.split(":").at(-1) ?? "";
-    const player = asRecord(asRecord(view?.state.players)[seat]);
-    setTurnDock({ key: dockTurnKey, hasHand: asList(player.hand).length > 0 });
-  }
+  const [bottomDockRef, shellStyle, turnHasHand] = useTableDockClearance(gameId, view);
   const choiceDialogRef = useRef<HTMLFormElement | null>(null);
   const actionPickerRef = useRef<HTMLElement | null>(null);
   const zoneDialogRef = useRef<HTMLElement | null>(null);
@@ -199,31 +191,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const loopObserver = useRef<((result: ObservedTableAction) => void) | null>(null);
   const manualMana = !tablePreferences.autoMana;
   const isSpectator = view?.principal === "spectator" || lifecycle?.spectator === true;
-  const rewindSeat = !isSpectator ? tableSeat(lifecycle?.seat ?? view?.principal.split(":").at(-1)) : undefined;
-  const rewindPaused = lifecycle?.status === "paused" && lifecycle.pause_reason?.label === "A rewind vote is open";
-  const recoveringRewind = Boolean(rewindSeat && rewindPaused && (!lifecycle?.rewind || lifecycle.rewind.status === "freezing"));
-  useEffect(() => {
-    if (!recoveringRewind) return;
-    const abort = new AbortController();
-    let timer: number | undefined;
-    async function refresh() {
-      try {
-        const { game } = await api.game(gameId, abort.signal);
-        if (abort.signal.aborted) return;
-        const rewind = game.rewind;
-        if (game.seat === rewindSeat && rewind && rewind.status !== "freezing") {
-          setLifecycle((current) => current?.game_id === gameId && current.status === "paused"
-            && (!current.rewind || current.rewind.status === "freezing") ? { ...current, rewind } : current);
-          return;
-        }
-      } catch {
-        if (abort.signal.aborted) return;
-      }
-      timer = window.setTimeout(() => void refresh(), 2000);
-    }
-    void refresh();
-    return () => { abort.abort(); window.clearTimeout(timer); };
-  }, [gameId, recoveringRewind, rewindSeat]);
+  const { rewindSeat, rewindPaused, recoveringRewind } = useRewindRecovery(gameId, lifecycle, view?.principal, setLifecycle);
   const liveTable = !isSpectator && connection === "LIVE" && lifecycle?.status === "active";
   const detectedLoopSeat = view?.principal.startsWith("pilot:") ? view.principal.slice("pilot:".length) : lifecycle?.seat ?? "";
   const detectedLoop = useDetectedLoop(gameId, liveTable, lifecycle?.loop_version);
@@ -337,7 +305,6 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
 
   useEffect(() => {
     let stopped = false;
-    let receivedLifecycle = false;
     let socket: WebSocket | null = null;
     let terminal = false;
     let retry = 250;
@@ -385,10 +352,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           setNotice("");
           return;
         }
-        if (message.game) {
-          receivedLifecycle = true;
-          setLifecycle(message.game);
-        }
+        if (message.game) setLifecycle(message.game);
         if (message.type !== "projection" || !message.packet) return;
         ingestChain.current = ingestChain.current
           .then(async () => {
@@ -431,7 +395,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     }
     api.game(gameId)
       .then((result) => {
-        if (!stopped && !receivedLifecycle) setLifecycle(result.game);
+        if (!stopped) setLifecycle((current) => current?.game_id === gameId && current.state_revision >= result.game.state_revision ? current : result.game);
       })
       .catch((caught) => {
         if (stopped) return;
@@ -1423,7 +1387,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           onResize={(width) => setTablePreference("rightRailWidth", width)} />
       </div>
       <div ref={bottomDockRef} className={`table-bottom-dock${isSpectator ? " spectator" : ""}`} data-testid="table-bottom-dock"
-        data-compact-turn-dock={handManuallyCollapsed || (tablePreferences.handAutoCollapse && !turnDock.hasHand) || undefined}
+        data-compact-turn-dock={handManuallyCollapsed || (tablePreferences.handAutoCollapse && !turnHasHand) || undefined}
         data-manual-hand-width={manualHandWidth && !handCollapsed ? "true" : undefined}>
       {!isSpectator && <div className="hand-and-zones">
       {!isSpectator && handCollapsed && (

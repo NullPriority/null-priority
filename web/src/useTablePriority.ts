@@ -227,10 +227,11 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   // Yield the controller's ordinary priority over their own ability. Other
   // seats still respond through their own priority windows.
   const top = stack[0];
-  const ownAbility = ownSeat !== undefined && top?.ctl === ownSeat
+  const ownFetch = ownSeat !== undefined && top?.ctl === ownSeat && top.fetch_search === true;
+  const ownAbility = ownSeat !== undefined && top?.ctl === ownSeat && !ownFetch
     && (top.kind === "activated_ability" || top.kind === "triggered_ability");
   const pass = activelyPassing || resolvingStack || sourcePassing || ownAbility
-    ? explicitPass : findSafeAutoPass(offers, window);
+    ? explicitPass : findSafeAutoPass(ownFetch ? offers.filter((offer) => offer.mana_ability !== true) : offers, window);
 
   useEffect(() => {
     if (view && !acknowledged.current) acknowledged.current = activity;
