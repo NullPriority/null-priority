@@ -1069,7 +1069,7 @@ class EndCombatActivationNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(game.state.cards[source.object_id].tapped)
         game = self.replay(game, load=True)
         self.resolve_top(game)
-        self.assertEqual(2, game.state.cards[attacker.object_id].damage)
+        self.assertEqual(2, game.state.cards[attacker.object_id].marked_damage)
         row, = [event for event in game.state.events
                 if event.code == 'effect.damage' and event.details.get('source') == source.ref]
         self.assertEqual(('B', attacker.ref, 2, False),
