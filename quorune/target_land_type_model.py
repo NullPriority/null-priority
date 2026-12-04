@@ -9,6 +9,7 @@ TARGET_LAND_TYPE_MECHANIC = 'target-basic-land-type-choice'
 LIMITED_TARGET_LAND_TYPE_CAPABILITY = 'continuous.resolution.target_basic_land_type_limited_choice'
 CONTROLLED_LAND_TYPE_CHOICE_VERSION = 4
 CONTROLLED_LAND_TYPE_CHOICE_CAPABILITY = 'continuous.resolution.controlled_basic_land_type_choice'
+CONTROLLED_LAND_TYPE_CHOICE_MECHANIC = 'controlled-basic-land-type-choice'
 BASIC_LAND_TYPE_CHOICES = tuple(t.title() for t in BASIC_LAND_MANA)
 
 
@@ -27,6 +28,13 @@ def target_land_type_schema_is_exact(schema,controlled=False):
             return False
         normalized[field]=list(normalized[field])
     return normalized==target_land_type_schema(controlled)
+
+
+def is_controlled_land_type_choice(effect):
+    return (
+        str(effect.get('op') or '').casefold() == TARGET_LAND_TYPE_OPERATION
+        and effect.get('schema_version') == CONTROLLED_LAND_TYPE_CHOICE_VERSION
+    )
 
 
 def target_land_type_choice_fields(version):

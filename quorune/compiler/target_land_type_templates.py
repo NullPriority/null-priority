@@ -3,6 +3,7 @@ from . import regex_working_set as re
 from ..target_land_type_model import (
     TARGET_LAND_TYPE_OPERATION,TARGET_LAND_TYPE_MECHANIC,target_land_type_schema,
     FIXED_TARGET_LAND_TYPE_MECHANIC,FixedTargetLandTypeSpec, CONTROLLED_LAND_TYPE_CHOICE_VERSION,
+    CONTROLLED_LAND_TYPE_CHOICE_MECHANIC,
 )
 
 
@@ -12,7 +13,7 @@ def target_land_type_choice_template(text):
         return ('controlled-basic-land-type-choice-v1', ({
             'op': TARGET_LAND_TYPE_OPERATION, 'schema_version': CONTROLLED_LAND_TYPE_CHOICE_VERSION,
             'player': '$controller',
-        },), None, (TARGET_LAND_TYPE_MECHANIC, 'cr-611-continuous-effects'))
+        },), None, (CONTROLLED_LAND_TYPE_CHOICE_MECHANIC, 'cr-611-continuous-effects'))
     pair = re.fullmatch(
         r'Target land becomes (?P<a>a|an) (?P<first>Plains|Island|Swamp|Mountain|Forest) or '
         r'(?P<b>a|an) (?P<second>Plains|Island|Swamp|Mountain|Forest) until end of turn[.]?',

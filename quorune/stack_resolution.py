@@ -215,6 +215,7 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     from .rules.artifact_mana_tap_control import FIELD as ARTIFACT_MANA_TAP_CONTROL
     from .rules.discarded_card_exile import DISCARD_PLAY_VERSION
     from .rules.effect_shape_walkers import contains_nested_key, nested_effects
+    from .target_land_type_model import is_controlled_land_type_choice
     from .resolution_characteristic_model import ALL_CREATURE_ABILITY_LOSS_VERSION, CHARACTERISTIC_OPERATION
     from .rules.permanent_resolution_choices import CONTROLLED_CREATURE_PROTECTION_FIELD
     from .chosen_attack_turn_model import (
@@ -236,6 +237,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     for effect in nested_effects(effects):
         if effect["op"].casefold() in (CHOSEN_ATTACK_CHOICE, CHOSEN_ATTACK_COMMIT, CHOSEN_ATTACK_DESTROY):
             raise GameRuleError("This resolution requires the original chosen-attacker activation")
+        if is_controlled_land_type_choice(effect):
+            raise GameRuleError("Controlled land type choice requires its registered sacrifice activation")
         if (effect["op"].startswith("$")
                 or EVENT_OPTIONAL_DRAW_FIELD in effect and type(effect[EVENT_OPTIONAL_DRAW_FIELD]) is not int):
             raise GameRuleError("Raw effect operations and optional draw versions must be literal")

@@ -1609,6 +1609,12 @@ class ControlledLandTypeChoiceNativeTests(InheritedNativeFixture, unittest.TestC
         self.assertIsNone(choice.target_schema)
         self.assertTrue(choice.cost['sacrifice_source'])
         self.assertIn(CONTROLLED_LAND_TYPE_CHOICE_CAPABILITY, choice.capability_dependencies)
+        self.assertIn(CONTROLLED_LAND_TYPE_CHOICE_MECHANIC, choice.mechanics)
+        self.assertNotIn(TARGET_LAND_TYPE_MECHANIC, choice.mechanics)
+        from quorune.stack_resolution import arbiter_resolution_effects
+
+        with self.assertRaisesRegex(GameRuleError, 'registered sacrifice activation'):
+            arbiter_resolution_effects(({'op': 'choose_option', 'options': [{'effects': list(choice.effects)}]},))
         raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding='utf-8'))
         row, = [row for row in raw['capabilities'] if row['id'] == CONTROLLED_LAND_TYPE_CHOICE_CAPABILITY]
         row.update(status='blocked', blockers=['controlled land choice authority withdrawn'])

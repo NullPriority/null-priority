@@ -933,6 +933,7 @@ def special_node_covered_mechanics(supplied):
         TARGET_EXILE_TOKEN_CAPABILITY: TARGET_EXILE_TOKEN_MECHANIC,
         CREATURE_SELF_DAMAGE_SET_CAPABILITY: CREATURE_POWER_DAMAGE_MECHANIC,
         "continuous.resolution.target_basic_land_type_choice": "target-basic-land-type-choice",
+        "continuous.resolution.controlled_basic_land_type_choice": "controlled-basic-land-type-choice",
         "resolution.effect_program.optional_target_result": "fixed-optional-target-characteristic-result",
         "resolution.effect_program.optional_nonbasic_land_controller_search": "fixed-optional-target-characteristic-result",
         "permanent.flip.original_source": "optional-counter-end-step-source-flip",

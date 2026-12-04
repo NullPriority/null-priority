@@ -1127,6 +1127,8 @@ class SemanticChoiceCoordinationMixin:
             bind_event_player_payment_choice(item, effect)
             from ..rules.optional_source_damage import require_optional_source_damage_choice
             require_optional_source_damage_choice(self, item, effect)
+            from ..rules.target_land_type import require_controlled_land_type_choice
+            require_controlled_land_type_choice(self, item, effect)
             from ..rules.entry_permanent_results import require_untapped_entry_tap_choice
             require_untapped_entry_tap_choice(self, item, effect)
             from ..rules.optional_entry_tap_proliferate import require_entry_tap_proliferate
