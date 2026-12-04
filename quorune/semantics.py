@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Iterable, Mapping, TYPE_CHECKING
 
-from .characteristic_read_frames import characteristic_oracle_program_cache, read_pinned_oracle_candidates
+from .characteristic_read_frames import read_oracle_program_candidates
 from .native_rules import native as _native
 from .creature_power_damage_model import CREATURE_POWER_DAMAGE_OPERATION
 from .rules.event_subscriptions import FixedEventSubscriptionSet
@@ -815,23 +815,11 @@ class SemanticRegistry:
         return _native.select_oracle_programs(self._oracle_candidates(oracle_id), oracle_id, active_zone, event)
 
     def _oracle_candidates(self, oracle_id: str):
-        candidates = None
         if type(oracle_id) is str:
-            candidates = read_pinned_oracle_candidates(self, oracle_id)
-            if candidates is None:
-                cache = characteristic_oracle_program_cache(self)
-                if cache is not None:
-                    key = (self._oracle_lookup_identity, oracle_id)
-                    candidates = cache.get(key)
-                    if candidates is None:
-                        candidates = tuple(
-                            program for program in self._programs.values()
-                            if program.oracle_id == oracle_id
-                        )
-                        cache[key] = candidates
-        if candidates is None:
-            candidates = self._programs.values()
-        return candidates
+            candidates = read_oracle_program_candidates(self, oracle_id)
+            if candidates is not None:
+                return candidates
+        return self._programs.values()
 
     def runtime_handler_programs_for_oracle(
         self,

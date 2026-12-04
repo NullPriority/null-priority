@@ -133,6 +133,21 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
         self.assertEqual((direct,), _applicable_static_programs(registry, source, ["a"]))
         registry.runtime_handler_programs_for_oracle.assert_called_once()
 
+    def test_empty_static_source_avoids_fragment_partition_and_validates_designations(self):
+        from quorune.card_programs import runtime
+        from quorune.permanent_designations import PermanentDesignationError
+
+        registry = SimpleNamespace(runtime_handler_programs_for_oracle=mock.Mock(return_value=[]))
+        source = SimpleNamespace(zone="battlefield", oracle_id="fixture", annotations={})
+        with mock.patch.object(runtime, "static_component_keys", side_effect=AssertionError("empty partition")):
+            self.assertEqual((), runtime._continuous_programs_for_source(registry, source, lambda _source: ()))
+            registry.runtime_handler_programs_for_oracle.assert_called_once_with(
+                "fixture", active_zone="battlefield", event="characteristics.evaluate",
+            )
+            source.class_level = True
+            with self.assertRaises(PermanentDesignationError):
+                runtime._continuous_programs_for_source(registry, source, lambda _source: ())
+
     def test_native_descriptor_keys_preserve_shape_limits_and_python_json_edges(self):
         from json import dumps
         from quorune.util import rules_descriptor_cache_key

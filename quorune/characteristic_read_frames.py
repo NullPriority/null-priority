@@ -77,6 +77,7 @@ class _PinnedProgramReads:
 _ORACLE_BATCH: ContextVar[_PinnedProgramReads | None] = ContextVar(
     "quorune_characteristic_oracle_batch", default=None,
 )
+_UNPREPARED_ORACLE_GROUPS = object()
 
 
 @contextmanager
@@ -101,42 +102,46 @@ def pinned_engine_program_reads(engine):
     return pinned_oracle_program_reads(engine.semantics, catalog=getattr(engine, "card_db", None))
 
 
-def characteristic_oracle_program_cache(registry):
+def read_oracle_program_candidates(registry, oracle_id: str):
+    """Read ordered Oracle candidates from the current batch or read frame."""
     batch = _ORACLE_BATCH.get()
+    groups = None
     if batch is not None and batch.registry is registry:
-        return batch.oracle_programs
-    frame = _FRAME.get()
-    if frame is None or getattr(frame.host, "semantics", None) is not registry:
-        return None
-    if frame.oracle_programs is None:
-        frame.oracle_programs = {}
-    return frame.oracle_programs
+        cache = batch.oracle_programs
+        identity = registry._oracle_lookup_identity
+        if type(registry._programs) is dict:
+            groups = batch.oracle_groups.get(identity, _UNPREPARED_ORACLE_GROUPS)
+            if groups is not _UNPREPARED_ORACLE_GROUPS and groups is not None:
+                return groups.get(oracle_id, ())
+    else:
+        frame = _FRAME.get()
+        if frame is None or getattr(frame.host, "semantics", None) is not registry:
+            return None
+        if frame.oracle_programs is None:
+            frame.oracle_programs = {}
+        cache = frame.oracle_programs
+        identity = registry._oracle_lookup_identity
 
-
-def read_pinned_oracle_candidates(registry, oracle_id: str):
-    """Index a verified batch's program snapshot once, preserving registry order."""
-    batch = _ORACLE_BATCH.get()
-    if batch is None or batch.registry is not registry or type(registry._programs) is not dict:
-        return None
-    identity = registry._oracle_lookup_identity
-    if identity not in batch.oracle_groups:
-        previous = batch.oracle_programs.get((identity, oracle_id))
-        if previous is not None:
-            return previous
+    key = (identity, oracle_id)
+    candidates = cache.get(key)
+    if candidates is not None:
+        return candidates
+    if groups is _UNPREPARED_ORACLE_GROUPS:
         misses = batch.oracle_group_misses.get(identity, 0) + 1
         batch.oracle_group_misses[identity] = misses
-        # Small batches are cheaper with the per-Oracle cache. Group the
-        # snapshot only after several distinct Oracle IDs have needed a scan.
-        if misses < 8:
-            return None
-        if _quorune_rules_native is None:
-            raise RuntimeError("Build the native rules extension to prepare Oracle lookups")
-        grouped = _quorune_rules_native.prepare_oracle_program_groups(registry._programs)
-        if identity is not registry._oracle_lookup_identity:
-            return None
-        batch.oracle_groups[identity] = grouped
-    index = batch.oracle_groups[identity]
-    return index.get(oracle_id, ()) if index is not None else None
+        # Small batches use individual scans. Larger ones group the snapshot once.
+        if misses >= 8:
+            if _quorune_rules_native is None:
+                raise RuntimeError("Build the native rules extension to prepare Oracle lookups")
+            groups = _quorune_rules_native.prepare_oracle_program_groups(registry._programs)
+            if identity is not registry._oracle_lookup_identity:
+                return None
+            batch.oracle_groups[identity] = groups
+            if groups is not None:
+                return groups.get(oracle_id, ())
+    candidates = tuple(program for program in registry._programs.values() if program.oracle_id == oracle_id)
+    cache[key] = candidates
+    return candidates
 
 
 def read_pinned_trigger_events(registry, build) -> frozenset[str] | None:

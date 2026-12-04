@@ -410,22 +410,40 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             override.assert_called_once_with("source", active_zone="stack", event="resolve")
 
     def test_prepared_oracle_index_tracks_registry_revisions(self):
-        from quorune.characteristic_read_frames import pinned_oracle_program_reads, read_pinned_oracle_candidates
+        from quorune.characteristic_read_frames import pinned_oracle_program_reads
+        from quorune.native_rules import native
         from quorune.semantics import SemanticProgram, SemanticRegistry
 
         registry = SemanticRegistry(include_builtin_packs=False)
         global_program = registry.put(SemanticProgram(key="global", label="Global"))
         first = registry.put(SemanticProgram(key="z", label="First", oracle_id="source"))
-        with pinned_oracle_program_reads(registry):
+        with pinned_oracle_program_reads(registry), patch.object(
+            native, "prepare_oracle_program_groups", wraps=native.prepare_oracle_program_groups,
+        ) as prepare:
             for position in range(7):
                 registry.programs_for_oracle(f"other-{position}")
-            self.assertEqual((first,), read_pinned_oracle_candidates(registry, "source"))
-            self.assertEqual((), read_pinned_oracle_candidates(registry, "absent"))
+            prepare.assert_not_called()
+            self.assertEqual([first], registry.programs_for_oracle("source"))
+            self.assertEqual([], registry.programs_for_oracle("absent"))
             self.assertEqual([global_program], registry.programs_for_oracle(None))
+            prepare.assert_called_once()
+            first.handlers.append({"fixture": True})
+            self.assertEqual([first], registry.runtime_handler_programs_for_oracle(
+                "source", active_zone="stack", event="resolve",
+            ))
+            first.event = "fixture_event"
+            self.assertEqual([], registry.runtime_handler_programs_for_oracle(
+                "source", active_zone="stack", event="resolve",
+            ))
+            first.handlers.clear()
+            self.assertEqual([], registry.runtime_handler_programs_for_oracle(
+                "source", active_zone="stack", event="fixture_event",
+            ))
             second = registry.put(SemanticProgram(key="a", label="Second", oracle_id="source"))
             for position in range(7):
                 registry.programs_for_oracle(f"other-{position}")
-            self.assertEqual((first, second), read_pinned_oracle_candidates(registry, "source"))
+            self.assertEqual([first, second], registry.programs_for_oracle("source"))
+            self.assertEqual(2, prepare.call_count)
             registry.remove(first.key)
             self.assertEqual([second], registry.programs_for_oracle("source"))
 

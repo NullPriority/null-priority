@@ -2,6 +2,8 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 
+use crate::python_static_presence::is_static_program;
+
 #[pyfunction]
 pub fn prepare_oracle_program_groups<'py>(
     programs: &Bound<'py, PyDict>,
@@ -182,10 +184,7 @@ pub fn select_applicable_static_programs<'py>(
             && candidate
                 .getattr(intern!(py, "event"))?
                 .eq(intern!(py, "characteristics.evaluate"))?
-            && candidate
-                .getattr(intern!(py, "ability_id"))?
-                .call_method1(intern!(py, "startswith"), ("static:",))?
-                .is_truthy()?
+            && is_static_program(&candidate)?
         {
             programs.push(candidate);
         }
