@@ -175,6 +175,7 @@ def activation_actor_allowed(host, seat: str, source: Any, ability: ActivatedAbi
 
 
 def activation_offer_candidates(host, seat: str):
+    """Yield each offered ability with the source catalog read for this window."""
     player = host.state.players[seat]
     for zone in ("battlefield", "hand", "graveyard", "exile", "command"):
         for object_id in player.zones[zone]:
@@ -182,9 +183,10 @@ def activation_offer_candidates(host, seat: str):
             if (zone == "battlefield" and (source.phased_out or source.controller != seat)
                     or zone != "battlefield" and source.owner != seat):
                 continue
-            for ability in host._activated_abilities(source):
+            catalog = host._activated_abilities(source)
+            for ability in catalog:
                 if activation_actor_allowed(host, seat, source, ability):
-                    yield source, ability
+                    yield source, ability, catalog
 
     if not any({PUBLIC_ACTIVATION_CAPABILITY, GRANTOR_REDIRECTION_CAPABILITY}.intersection(program.capability_dependencies)
                for program in host.semantics.programs_for_event("activate")):
@@ -196,9 +198,10 @@ def activation_offer_candidates(host, seat: str):
             source = host.state.cards[object_id]
             if source.zone != "battlefield" or source.controller != controller or source.phased_out:
                 continue
-            for ability in host._activated_abilities(source):
+            catalog = host._activated_abilities(source)
+            for ability in catalog:
                 if activation_actor_allowed(host, seat, source, ability):
-                    yield source, ability
+                    yield source, ability, catalog
 
 
 def _is_current_granted_unearth_program(host, spec) -> bool:

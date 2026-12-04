@@ -6,12 +6,6 @@ from typing import Any, Protocol
 
 from ..semantic_runtime.action_permissions import land_play_permission_options
 from ..mana_undo import priority_actions_with_mana_undo
-from ..crew import activation_power_tap_hint
-from ..station import (
-    StationAbilityError,
-    station_candidates,
-    station_cost_choice,
-)
 from ..util import unique_preserving_order
 from ..model import CardInstance, GameState
 from ..zone_object_state import face_down_exile_viewers
@@ -21,9 +15,9 @@ from .action_proposals import (
     action_offer_signature_facts,
     freeze_json,
 )
+from .activation.offer_payload import activation_cost_choice_hints
 from .activation.proposal import build_activation_offer
 from .activation.query import activation_offer_candidates
-from .activation_costs import activation_choice_candidates
 from .casting.proposal import build_cast_offer
 from .casting.face_queries import offered_cast_methods,candidate_zone_cast_permission
 from ..morph import FACE_DOWN_CAST_METHODS
@@ -31,6 +25,10 @@ from .morph_actions import build_turn_face_up_offers
 from ..suspend import build_suspend_offer
 from .staged_cast_lifecycles import build_staged_cast_offer
 from .room_unlock import build_room_unlock_offers
+
+
+_STOCK_BUILD_ACTIVATION_OFFER = build_activation_offer
+_STOCK_BUILD_ACTIVATION_OFFER_CODE = build_activation_offer.__code__
 
 
 class ActionCatalogHost(Protocol):
@@ -223,36 +221,7 @@ def _ability_hint(
     host: ActionCatalogHost, seat: str, card: Any, ability: Any
 ) -> dict[str, Any]:
     hint = ability.compact(source_ref=card.ref, zone=card.zone)
-    if ability.choices:
-        hint["choose_cost"] = [
-            {
-                **choice.compact(),
-                "legal_refs": list(
-                    activation_choice_candidates(host, seat, card, choice, ability=ability)
-                ),
-            }
-            for choice in ability.choices
-        ]
-    power_tap = activation_power_tap_hint(host, seat, card, ability)
-    if power_tap is not None:
-        hint["choose_cost"] = [power_tap]
-    if station_cost_choice(ability) is not None:
-        try:
-            candidates = station_candidates(host, seat, card)
-        except StationAbilityError:
-            candidates = ()
-        hint["choose_cost"] = [
-            {
-                "k": "station",
-                "z": "battlefield",
-                "minimum": 1,
-                "maximum": 1,
-                "legal_refs": [
-                    candidate.ref
-                    for candidate in candidates
-                ],
-            }
-        ]
+    activation_cost_choice_hints(host, seat, card, ability, hint, selected=ability, preview=True)
     fetch_types = ability.library_search_types
     if fetch_types:
         hint["search_types"] = list(fetch_types)
@@ -271,9 +240,15 @@ def _ability_offers(
     mana: list[dict[str, Any]] = []
     offers: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
-    for card, ability in activation_offer_candidates(host, seat):
+    builder = build_activation_offer
+    keep_catalog = (builder is _STOCK_BUILD_ACTIVATION_OFFER
+                    and builder.__code__ is _STOCK_BUILD_ACTIVATION_OFFER_CODE)
+    for card, ability, catalog in activation_offer_candidates(host, seat):
         hint = _ability_hint(host, seat, card, ability)
-        result = build_activation_offer(host, seat, card, ability)
+        if keep_catalog:
+            result = builder(host, seat, card, ability, _catalog=catalog)
+        else:
+            result = builder(host, seat, card, ability)
         if result.status != "payable":
             if result.status in {"unpayable", "unresolved"} or result.reason == "mandatory_target_unavailable":
                 diagnostics.append({

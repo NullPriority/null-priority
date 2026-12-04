@@ -147,10 +147,11 @@ def _select_ability(
     selector: str | int | None,
     *,
     actor: str,
+    catalog: tuple[ActivatedAbility, ...] | None = None,
 ) -> ActivatedAbility:
     abilities = tuple(
         ability
-        for ability in host._activated_abilities(source)
+        for ability in (host._activated_abilities(source) if catalog is None else catalog)
         if activation_actor_allowed(host, actor, source, ability)
     )
     if not abilities and source.zone == "battlefield" and source.controller != actor:
@@ -741,6 +742,7 @@ def _build_priced_activation_offer(
     ability: ActivatedAbility,
     *,
     priced_ability: ActivatedAbility | None = None,
+    catalog: tuple[ActivatedAbility, ...] | None = None,
 ) -> ActivationProposalResult:
     """Advertise one activation at the selected quotation."""
 
@@ -752,7 +754,10 @@ def _build_priced_activation_offer(
     )
     try:
         resolved = _resolve_activation_source(host, request)
-        selected = _select_ability(host, resolved, request.ability_selector, actor=seat)
+        selected = _select_ability(
+            host, resolved, request.ability_selector, actor=seat,
+            catalog=catalog if resolved is source and type(catalog) is tuple else None,
+        )
         offer_price = priced_ability or selected
         _validate_activation_cost_contract(host, request, resolved, selected, priced_ability=offer_price)
         _validate_activation_timing_costs(host, request, resolved, offer_price)
@@ -875,13 +880,15 @@ def _build_priced_activation_offer(
     return ActivationProposalResult("payable", "payable", offer=offer, random_target_refs=random_refs)
 
 
-def build_activation_offer(host, seat, source, ability):
+def build_activation_offer(host, seat, source, ability, *, _catalog=None):
     """Advertise the printed price and, when payable, the first Equip alternative."""
-    printed = _build_priced_activation_offer(host, seat, source, ability)
+    printed = _build_priced_activation_offer(host, seat, source, ability, catalog=_catalog)
     alternate_price = zero_equip_price(host, seat, source, ability)
     if alternate_price is None:
         return printed
-    alternate = _build_priced_activation_offer(host, seat, source, ability, priced_ability=alternate_price)
+    alternate = _build_priced_activation_offer(
+        host, seat, source, ability, priced_ability=alternate_price, catalog=_catalog,
+    )
     if alternate.offer is None:
         return printed
 
