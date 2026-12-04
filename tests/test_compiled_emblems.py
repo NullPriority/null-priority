@@ -103,6 +103,13 @@ class ModalFaceActivationRegistrationTests(InheritedNativeFixture, unittest.Test
         self.assertEqual({self.FRONT, self.BACK}, set(slots))
         self.assertEqual(f"{record.oracle_id}:ability:ab2", slots[self.FRONT].key)
         self.assertEqual(f"{record.oracle_id}:ability:ab2:face:{self.BACK}", slots[self.BACK].key)
+        back = slots[self.BACK]
+        for provenance in ({**back.provenance, "face_id": self.FRONT},
+                           {**back.provenance, "source_span": {**back.provenance["source_span"], "line": 3}}):
+            changed = bind_semantic_program_runtime(
+                replace(back, provenance=provenance), capability_registry=self.registry, profile="commander_review",
+            )
+            self.assertFalse(changed["strict"], changed)
         for face, unresolved in ((self.FRONT, "ab2"), (self.BACK, "ab5")):
             program = slots[face]
             (catalog,) = activated_abilities_from_program(program)

@@ -60,6 +60,22 @@ def loyalty_exile_price_is_closed(price, role):
             and all(type(amount) is int for amount in value["mana"].values()))
 
 
+def _matches_loyalty_catalog_slot(program, ability):
+    slot = f"ability:{ability.ability_id}"
+    if program.ability_id == slot:
+        return True
+    face = program.provenance.get("face_id")
+    span = program.provenance.get("source_span")
+    scoped_slot = f"{slot}:face:{face}"
+    return (
+        type(face) is str and bool(face) and isinstance(span, Mapping)
+        and type(span.get("line")) is int and span["line"] == ability.line_index + 1
+        and ability.ability_id == f"ab{span['line']}"
+        and program.ability_id == scoped_slot
+        and program.key == f"{program.oracle_id}:{scoped_slot}"
+    )
+
+
 def linked_loyalty_emblem_program_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
@@ -94,7 +110,7 @@ def linked_loyalty_emblem_program_dependencies(program):
 
     ability, = activated_abilities_from_descriptors(program.handlers)
     target = FrozenMap(ability.target_schema) if isinstance(ability.target_schema, Mapping) else ability.target_schema
-    if (ability.builtin_semantic_key != program.key or program.ability_id != f"ability:{ability.ability_id}"
+    if (ability.builtin_semantic_key != program.key or not _matches_loyalty_catalog_slot(program, ability)
             or ability.mana_ability or ability.activation_conditions or ability.zones != ("battlefield",)
             or target != expected_target or not loyalty_exile_price_is_closed(activated_ability_cost(ability), role)):
         raise ValueError("Linked loyalty exile requires its original activated catalog")
