@@ -118,7 +118,9 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
       frame = 0;
       if (!viewport.clientHeight) return;
       const style = window.getComputedStyle(viewport);
-      const available = viewport.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
+      // A short last page should not become the packing budget for every page.
+      const cap = style.maxHeight.endsWith("px") ? parseFloat(style.maxHeight) : viewport.clientHeight;
+      const available = cap - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
       const gap = parseFloat(style.rowGap) || 0;
       const starts = [0];
       let used = 0;

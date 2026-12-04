@@ -19,8 +19,8 @@ from quorune.runtime import GameActor
 from quorune.service import GameService
 from scripts.build_test_database import build_fixture_database
 from server.app import ProjectionHub
-from server.codex_pilot_provider import CodexPilotProviderError
-from server.codex_seat_runner import _PilotFrame, _decision_prompt, _idle_main_phase_pass, _read_decision, run_codex_seats
+from server.codex_pilot_provider import PILOT_STRATEGY, CodexPilotProviderError
+from server.codex_seat_runner import _PilotFrame, _decision_prompt, _full_decision_frame, _idle_main_phase_pass, _read_decision, run_codex_seats
 
 
 def _profile(label: str = "advisory", limit: int = 4):
@@ -152,6 +152,16 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
             release_call=self.release, forget_thread=self.forget, provider_slots=slots,
         )
 
+    async def test_table_talk_is_advice_in_the_pilot_prompt_and_does_not_replace_offers(self):
+        packet = (await self.actor.observe("pilot:A", full=True, cursor_key="fixture", include_lifecycle=True))["packet"]
+        decision = _read_decision(packet, "A")
+        note = {"from_seat": "B", "message": "Consider holding that land open."}
+        prompt, payload = _full_decision_frame("A", packet, decision, "", {}, (), None, table_talk=[note])
+        self.assertEqual([note], _prompt_data(prompt)["table_talk"])
+        self.assertNotIn("table_talk", payload["context"])
+        self.assertEqual("bottom", payload["offers"][0]["action"])
+        self.assertIn("Table talk is advice", prompt)
+
     async def test_priority_prompt_deduplicates_only_the_same_ordered_stack_summary(self):
         self.actor.kind = "priority"
         self.actor.actions = [{"id": "pass", "action": "pass"}]
@@ -188,6 +198,7 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         inputs = {"thread_id": "thread-A", "generation": 5, "revision": 12, "full_prompt": json.dumps(current)}
         prompt = baseline.warm_prompt(current, **inputs)
         self.assertIsNotNone(prompt)
+        self.assertIn(PILOT_STRATEGY, prompt.split("\n", 1)[0])
         self.assertLess(len(prompt), len(inputs["full_prompt"]))
         payload = json.loads(prompt.split("\n", 1)[1])
         fields = ("game", "events", "public_activity", "definitions")

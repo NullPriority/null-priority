@@ -972,7 +972,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     }
     return <TableCardViewer key={panel} value={inspectionTarget} view={currentView} collapsed={tablePreferences.inspectorCollapsed && !choiceCard}
       onToggle={() => setTablePreference("inspectorCollapsed", !tablePreferences.inspectorCollapsed)}
-      onPopOut={() => setActivityCollapsed(true)} onExpand={() => pinInspector(inspectionTarget)} />;
+      onExpand={() => pinInspector(inspectionTarget)} />;
   }
   function selectPaletteOffer(actionId: string) {
     const latest = viewRef.current;
@@ -1029,7 +1029,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         </span>}
         <TableCommandPalette getCommands={tableCommands} open={paletteOpen} onOpenChange={setPaletteOpen} blocked={paletteBlocked} />
         <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id}
-          active={connection === "LIVE" && lifecycle?.status === "active"}
+          active={connection === "LIVE" && (lifecycle?.status === "active" || lifecycle?.status === "paused")}
           seat={isSpectator ? undefined : lifecycle?.seat ?? undefined} seats={orderedPlayers.map(([seat]) => seat)} />
         <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove}
           disabled={actionDisabled} onConcede={concedeAction ? () => chooseAction(concedeAction) : undefined}

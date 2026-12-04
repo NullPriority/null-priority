@@ -173,6 +173,48 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertTrue(all(row["pub"] and "d" not in row and "cards" not in row for row in latest))
         self.assertNotIn("Private card name", json.dumps([rows, latest]))
 
+    def test_activity_records_committed_targets_after_the_stack_and_cards_have_moved(self):
+        def event(index, code, summary, details, *, public=True, actor="A"):
+            return Event(index, 5, 2, "A", "precombat_main", "main", actor, code, summary, details,
+                         importance=3, visibility=["spectator"] if public else ["A", "analyst"])
+
+        hidden = CardInstance("concealed", "B88", "22222222-private", "Unseen target", "B", "B", "hand")
+        events = [
+            event(1, "zone.move", "B12 Known Relic: battlefield \u2192 graveyard.",
+                  {"from": "battlefield", "to": "graveyard", "object": "B12"}),
+            event(2, "stack.cast", "B cast S1 Exposed spell.", {"stack": "S1", "targets": []}, actor="B"),
+            event(3, "stack.activate", "A activated S2: Marker.", {"stack": "S2", "targets": ["B12", "B"]}),
+            event(4, "stack.copy", "A copied S1 as S3.", {"source_stack": "S1", "copy_stack": "S3", "targets": ["B12"]}),
+            event(5, "stack.trigger", "Queued S4: Public trigger.", {"stack": "S4"}),
+            event(6, "decision.response", "Private choice.", {"action": "choose", "decision": "D4"}, public=False),
+            event(7, "stack.trigger", "Queued S5: Hidden ability.", {"stack": "S5"}, public=False),
+            event(8, "decision.response", "Another private choice.", {"action": "choose", "decision": "D5"}, public=False),
+            event(9, "stack.retarget", "A chose targets for S2.", {"stack": "S2", "targets": ["S1"]}),
+        ]
+        state = GameState("target-log", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {hidden.object_id: hidden}, {}, {}, list("AB"), None, None, events=events, event_sequence=9)
+        decisions = [
+            {"decision_id": "D4", "actor": "A", "action": "choose", "kind": "semantic.target", "accepted": True,
+             "decision_context": {"stack": "S4", "legal_actions": ["Unseen target"]},
+             "payload": {"targets": {"exact": ["S1", "B12", "B88"]}}},
+            {"decision_id": "D5", "actor": "A", "action": "choose", "kind": "semantic.target", "accepted": True,
+             "decision_context": {"stack": "S5"}, "payload": {"targets": ["B12"]}},
+        ]
+        projector = StateProjector(None, state)
+        projector.activity_decisions = lambda: decisions
+        history = {row["id"]: row for row in projector.event_page("spectator")["events"]}
+        recent = {row["id"]: row for row in projector._events("pilot:B", 5)}
+        self.assertEqual("A activated S2: Marker targeting Known Relic, Seat B.", history[3]["summary"])
+        self.assertIn("targeting Known Relic", history[4]["summary"])
+        self.assertEqual("stack.targets", history[6]["code"])
+        self.assertEqual("A chose Exposed spell, Known Relic, an object as targets for Public trigger.", history[6]["summary"])
+        self.assertEqual(history[6]["summary"], recent[6]["s"])
+        self.assertTrue(recent[6]["pub"])
+        self.assertNotIn("d", recent[6])
+        self.assertNotIn("Unseen target", json.dumps([history, recent]))
+        self.assertNotIn(8, history)
+        self.assertEqual("A changed the targets of Marker to Exposed spell.", history[9]["summary"])
+
     def test_elimination_activity_explains_public_loss_facts(self):
         reasons = [
             (SimpleNamespace(life=0, poison=0, attempted_empty_draw=False, commander_damage_received={}), "reaching 0 life"),

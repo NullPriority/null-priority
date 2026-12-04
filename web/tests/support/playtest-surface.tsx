@@ -111,7 +111,11 @@ function StackStop({ fetch, commander = false }: { fetch: boolean; commander?: b
 
 function SearchLayout() {
   const cards = Array.from({ length: 6 }, (_, index) => ({
-    id: "fetch-" + index, cid: (12345678 + index).toString(16).padStart(8, "0"), n: "Search land " + index,
+    id: "fetch-" + index, cid: (12345678 + index).toString(16).padStart(8, "0"),
+    n: ["Blue study", "Alpine land", "Aerial scholar", "Blue answer", "Bog", "Copper clock"][index],
+    t: ["Instant", "Land", "Creature", "Instant", "Land", "Artifact"][index],
+    colors: [["U"], [], ["U", "W"], ["U"], [], []][index],
+    mv: [1, 0, 3, 4, 0, 2][index],
     printing: { set_code: "tst", collector_number: String(index + 1), language: "en", finish: "nonfoil" },
   }));
   const action: LegalAction = { id: "choose", action: "choose", form: { v: 1, fields: [{
@@ -203,6 +207,7 @@ function Surface({ mode }: { mode: Mode }) {
       { id: "C05", n: "Creature with counters", cid: "growth", t: "Creature", p: 5, q: 6,
         ctr: { "+1/+1": 3, shield: 1 }, dmg: 2, k: ["Shroud", "Flying"] },
       { id: "C08", n: "Saga with lore", t: "Enchantment Land — Saga", ctr: { lore: 2 } },
+      { id: "C09", n: "The One Ring", t: "Legendary Artifact", tap: 1, ctr: { burden: 2 } },
     ] };
     const definitions = Object.fromEntries([["forest", "G"], ["snow", "G"], ["island", "U"]]
       .map(([cid, mana]) => [cid, { cid, t: "Land", produced_mana: [mana] }]));

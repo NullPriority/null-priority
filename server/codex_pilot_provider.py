@@ -48,7 +48,11 @@ _SCALAR_TYPES = {"integer": int, "string": str, "boolean": bool, "null": type(No
 PilotConversation = tuple[str, str, int]
 _LOG = logging.getLogger(__name__)
 
-_INSTRUCTIONS = "Choose one game action using only the provided seat view. Return only the required JSON object. Use no tools."
+PILOT_STRATEGY = "Manage mana, land development, and timing. Check the board before committing resources and look for winning lines."
+_INSTRUCTIONS = (
+    "Choose one game action using only the provided seat view. Return only the required JSON object. Use no tools. "
+    + PILOT_STRATEGY
+)
 _DECK_INSTRUCTIONS = (
     "Review or explain the supplied Commander deck according to the submitted task. "
     "Use the supplied card facts and return only the required JSON object. Use no tools."

@@ -123,6 +123,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const phaseVisit = useRef<PriorityStopVisit | null>(null);
   const lastAutomaticAction = useRef("");
   const yieldedSourceItems = useRef(new Set<string>());
+  const waivedCounters = useRef(new Set<string>());
   const turn = asRecord(view?.state.turn);
   const number = Number(turn.seq ?? 0);
   const phase = String(turn.phase ?? "");
@@ -205,7 +206,13 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ? possiblePermanentProtection(view, ownSeat, stack[0], view.decision?.legal_actions ?? []) : undefined,
   [passingTurn, priority, view, ownSeat, stack]);
   const protectionHold = protection && turnYield?.releasedThreat !== protection.key ? protection : undefined;
-  const configuredHold = (passingTurn && turnYield?.releasedPoint === stopPoint ? undefined : boundaryHold) ?? activityHold
+  const counterable = preferences.holdCounterableSpells
+    ? asList(decision?.ctx.counterable_spells).filter((ref): ref is string => typeof ref === "string") : [];
+  const counterableItem = stack.find((item) => (
+    typeof item.id === "string" && counterable.includes(item.id) && !waivedCounters.current.has(item.id)
+  ));
+  const counterHold = counterableItem ? `Can counter ${String(counterableItem.n ?? counterableItem.label ?? "this spell")}` : undefined;
+  const configuredHold = (passingTurn && turnYield?.releasedPoint === stopPoint ? undefined : boundaryHold) ?? counterHold ?? activityHold
     ?? (protectionHold ? `Possible response to protect ${protectionHold.name}` : undefined)
     ?? (passingTurn ? stackInterruption || priorityPause || undefined : undefined);
   const ordinaryHold = (returnedToPriority && !resolvingStack ? "Your turn" : undefined)
@@ -225,6 +232,9 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
 
   useEffect(() => {
     if (view && !acknowledged.current) acknowledged.current = activity;
+    for (const ref of waivedCounters.current) {
+      if (!activity.stack.includes(ref)) waivedCounters.current.delete(ref);
+    }
     if (turnPass === "returned") {
       setTurnYield(null);
       setReturned({ turn: number, decisionId: priority && decision ? decision.id : null });
@@ -303,6 +313,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       return;
     }
     if (!canResolveStack) return;
+    waiveCounterStops();
     // Explicit consent releases this phase visit, while later stack or graveyard activity can still hold.
     if (visit) phaseVisit.current = { ...visit, released: true };
     setSourceYield(null);
@@ -326,6 +337,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       setTurnYield(null);
       setHoldAfterCancel(true);
     } else if (ownSeat) {
+      waiveCounterStops();
       acknowledged.current = activity;
       setHoldAfterCancel(false);
       setTurnYield({ gameId, seat: ownSeat, startedTurn: number, releasedPoint: stopPoint,
@@ -345,7 +357,13 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     setFirstMainTurn(number);
   }
 
+  function waiveCounterStops() {
+    for (const ref of counterable) waivedCounters.current.add(ref);
+  }
+
   function acknowledgeManualPass() {
+    lastAutomaticAction.current = decisionKey;
+    waiveCounterStops();
     if (holdingFirstMain) setFirstMainTurn(null);
     if (turnYield) setTurnYield({ ...turnYield, releasedPoint: stopPoint,
       releasedThreat: protection?.key ?? turnYield.releasedThreat });
@@ -381,6 +399,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     setPriorityPause(null);
     lastAutomaticAction.current = "";
     yieldedSourceItems.current.clear();
+    waivedCounters.current.clear();
   }
 
   return {

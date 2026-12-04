@@ -34,6 +34,7 @@ export function RewindControl({ gameId, seat, revision, proposal }: {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const prompted = useRef<string | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(0);
   const [retry, setRetry] = useState(0);
@@ -47,7 +48,19 @@ export function RewindControl({ gameId, seat, revision, proposal }: {
   const applying = proposal?.status === "applying" || proposal?.status === "freezing";
   const active = pending || applying;
   const voted = proposal?.votes[seat] === true;
+  const awaitingVote = pending && proposal?.voters.some((voter) => voter.seat === seat)
+    && proposal.votes[seat] === undefined;
+  const proposalId = proposal?.id;
   const approveCount = proposal?.voters.filter(({ seat: who }) => proposal.votes[who] === true).length ?? 0;
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!awaitingVote || !proposalId || prompted.current === proposalId || !element) return;
+    prompted.current = proposalId;
+    setProblem("");
+    setOpen(true);
+    if (!element.open) element.showModal();
+  }, [awaitingVote, proposalId]);
 
   useEffect(() => {
     if (!open || active) return;
@@ -70,7 +83,7 @@ export function RewindControl({ gameId, seat, revision, proposal }: {
   function show() {
     refresh();
     setOpen(true);
-    dialog.current?.showModal();
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }
   async function submit(target: RewindTarget) {
     if (sending || options?.revision === undefined) return;
@@ -106,7 +119,7 @@ export function RewindControl({ gameId, seat, revision, proposal }: {
   return <>
     <button ref={opener} type="button" className="table-control-toggle rewind-toggle"
       aria-haspopup="dialog" data-active={active || undefined} onClick={show}>
-      {pending && !voted ? "Vote to rewind" : active ? "Rewind vote" : "Rewind"}
+      {awaitingVote ? "Vote to rewind" : active ? "Rewind vote" : "Rewind"}
     </button>
     {createPortal(<dialog className="rewind-dialog" ref={dialog} aria-labelledby={title}
       onClose={() => { setOpen(false); opener.current?.focus({ preventScroll: true }); }}>

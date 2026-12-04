@@ -205,6 +205,10 @@ class StackCounterRuleTests(unittest.TestCase):
         self.assertEqual("cast", action["action"])
         self.assertEqual([target.ref], action["target_schema"]["legal_refs"])
         engine._issue_priority("A", hints)
+        decision = session.packet("pilot:A", full=True)["decision"]
+        self.assertEqual([target.ref], decision["ctx"]["counterable_spells"])
+        self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+        self.assertIsNone(session.packet("spectator", full=True)["decision"])
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
@@ -438,6 +442,7 @@ class StackCounterRuleTests(unittest.TestCase):
         )
         self.assertEqual([item.ref], action["target_schema"]["legal_refs"])
         engine._issue_priority("A", hints)
+        self.assertNotIn("counterable_spells", session.packet("pilot:A", full=True)["decision"]["ctx"])
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type DragEvent } from "react";
+import { useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { CardChoiceGrid, projectedChoiceCards } from "./CardChoiceGrid";
 import { CardInspector, CardTile, FloatingTablePreview, cardImageUrl } from "./CardSurface";
 import { CombatAssignment } from "./CombatAssignment";
@@ -1176,8 +1176,8 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
     return field.control === "refs" && (field.name === "cost_cards"
       || (choosingHandCards && field.name === "cards"));
   };
-  const cards = view && fields.some(cardPicker)
-    ? projectedChoiceCards(view) : null;
+  const needsCardPicker = fields.some(cardPicker);
+  const cards = useMemo(() => view && needsCardPicker ? projectedChoiceCards(view) : null, [view, needsCardPicker]);
   return (
     <div className="choice-form-fields" onMouseLeave={onEndInspection}>
       {variantOptions.length > 1 && (showPrices ? (

@@ -97,6 +97,8 @@ def _state_projector(
     card_db: CardDatabase,
     engine: CommanderEngine,
 ) -> StateProjector:
+    from .stack_trace_projection import offered_counterable_spells
+
     def stack_effects(key: str):
         program = engine.semantics.get(key)
         return () if program is None else program.effects
@@ -114,6 +116,7 @@ def _state_projector(
         hand_visibility_resolver=lambda owner: hand_is_public(engine, owner),
         stack_effects_resolver=stack_effects,
         stack_program_resolver=engine.semantics.get,
+        counterable_spells_resolver=lambda actions: offered_counterable_spells(engine, actions),
         goading_players_resolver=lambda card: active_goading_players(engine, card),
         land_play_count_resolver=lambda seat: len(
             land_play_permission_options(engine, seat)
@@ -350,6 +353,9 @@ class CommanderSession:
         default=None, init=False, repr=False,
     )
     _verified_runtime_trust: dict[str, Any] | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self.projector.activity_decisions = lambda: self.decisions
 
     @staticmethod
     @_capability_validation_snapshot()

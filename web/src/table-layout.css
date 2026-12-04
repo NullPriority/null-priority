@@ -864,7 +864,6 @@
   text-decoration: underline;
   letter-spacing: normal;
 }
-.game-shell .has-active-stack .activity-panel { display: flex; flex-direction: column; max-height: clamp(83px, 16dvh, 140px); overflow: hidden; }
 .game-shell .has-active-stack .activity-panel ol { min-height: 0; margin-top: .4rem; }
 .target-highlight { outline: 3px solid #f3d688; outline-offset: -3px; }
 .game-shell .table-bottom-dock { position: static; max-height: 56dvh; flex: 0 0 auto; gap: .3rem; }

@@ -248,7 +248,8 @@ export function CardTile({
       key={image}
       src={image}
       alt=""
-      loading="lazy"
+      loading={highResolution ? "eager" : "lazy"}
+      decoding={highResolution ? "async" : undefined}
       data-image-size={imageSource?.size}
       style={image === artwork?.src ? artworkCropStyle(artwork?.card.crop) : undefined}
       onLoad={(event) => { if (event.currentTarget.naturalWidth > 0) setLoadedImage(image); }}
@@ -262,15 +263,15 @@ export function CardTile({
   const plusCounters = Number(counters["+1/+1"] ?? 0);
   const counterDescription = useId();
   const statDescription = useId();
-  const loreCounter = battlefield && otherCounters.find(([name]) => name === "lore");
+  const captionCounters = battlefield ? otherCounters.filter(([name]) => name === "lore" || name === "burden") : [];
   const centerCounter = battlefield && otherCounters.find(([name]) => name === "wish");
-  const remainingCounters = otherCounters.filter((counter) => counter !== centerCounter && counter !== loreCounter);
+  const remainingCounters = otherCounters.filter((counter) => counter !== centerCounter && !captionCounters.includes(counter));
   const battlefieldCounters = [
     ...(plusCounters > 0 ? [["+1/+1", plusCounters] as const] : []),
     ...remainingCounters,
   ];
   const describedBattlefieldCounters = [
-    ...(loreCounter ? [loreCounter] : []), ...(centerCounter ? [centerCounter] : []), ...battlefieldCounters,
+    ...captionCounters, ...(centerCounter ? [centerCounter] : []), ...battlefieldCounters,
   ];
   const describeCounter = ([name, amount]: readonly [string, JsonValue]) =>
     `${amount} ${name} ${Number(amount) === 1 ? "counter" : "counters"}`;
@@ -436,11 +437,13 @@ export function CardTile({
         {Boolean(card.prepared) && <span>PREPARED</span>}
       </div>
       {battlefield ? <>
-        {(stats || loyaltyBadge || loreCounter) && <div className="battlefield-card-footer">
-          {loreCounter && <span className="battlefield-lore-badge" title={describeCounter(loreCounter)} aria-hidden="true">
-            <span className="battlefield-lore-icon" />
-            <strong>{String(loreCounter[1])}</strong>
-          </span>}
+        {(stats || loyaltyBadge || captionCounters.length > 0) && <div className="battlefield-card-footer">
+          {captionCounters.map((counter) => <span key={counter[0]}
+            className={counter[0] === "lore" ? "battlefield-lore-badge" : "battlefield-burden-badge"}
+            title={describeCounter(counter)} aria-hidden="true">
+            {counter[0] === "lore" ? <span className="battlefield-lore-icon" /> : <span>Burden</span>}
+            <strong>{String(counter[1])}</strong>
+          </span>)}
           {stats ? <strong className="battlefield-current-stats" data-testid="card-current-stats"
             aria-label={statsDescription} title={statsDescription}>
             {statNumber(power, "power", temporaryPower)}
@@ -602,10 +605,11 @@ export function CardInspector({
 }
 
 export function FloatingTablePreview({
-  anchor, children,
+  anchor, children, point,
 }: {
   anchor: HTMLElement;
   children: ReactNode;
+  point?: { x: number; y: number };
 }) {
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 0 });
   const previewRef = useRef<HTMLDivElement>(null);
@@ -618,11 +622,13 @@ export function FloatingTablePreview({
       const width = Math.max(0, Math.min(280, window.innerWidth - 24));
       const maxHeight = Math.max(0, window.innerHeight - 24);
       const height = Math.min(previewRef.current?.scrollHeight || maxHeight, maxHeight);
-      const x = bounds.right + width + 18 <= window.innerWidth
-        ? bounds.right + 10 : bounds.left - width - 10;
+      const right = point ? point.x + 16 : bounds.right + 10;
+      const left = point ? point.x - width - 16 : bounds.left - width - 10;
+      const x = right + width + 12 <= window.innerWidth ? right : left;
+      const y = point ? point.y + 14 : bounds.top - 12;
       setPosition({
         left: Math.min(window.innerWidth - width - 12, Math.max(12, x)),
-        top: Math.max(12, Math.min(window.innerHeight - height - 12, bounds.top - 12)),
+        top: Math.max(12, Math.min(window.innerHeight - height - 12, y)),
         width,
         maxHeight,
       });
@@ -641,7 +647,7 @@ export function FloatingTablePreview({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [anchor]);
+  }, [anchor, point]);
   return createPortal(<div ref={previewRef} className="floating-card-preview" style={position} aria-hidden="true">
     {children}
   </div>, anchor.closest("dialog[open]") ?? anchor.closest(".game-shell") ?? anchor.ownerDocument.body);

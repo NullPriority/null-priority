@@ -21,8 +21,8 @@ from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
-    CardEventPresentation, activity_event_page, journaled_move_name, library_placement_presentation,
-    life_payment_summary, present_card_event, public_activity_identity,
+    CardEventPresentation, TargetActivity, activity_event_page, journaled_move_name, library_placement_presentation,
+    life_payment_summary, present_card_event, public_activity_identity, public_activity_target_label,
 )
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
@@ -140,11 +140,14 @@ class StateProjector:
         goading_players_resolver: Callable[[CardInstance], tuple[str, ...]] | None = None,
         stack_effects_resolver: Callable[[str], Sequence[Mapping[str, Any]]] | None = None,
         stack_program_resolver: Callable[[str], Any] | None = None,
+        counterable_spells_resolver: Callable[[Sequence[Mapping]], list[str]] | None = None,
         land_entry_life_resolver: Callable[[CardRecord], int] | None = None,
         unblockable_attackers_resolver: Callable[[Iterable[str]], tuple[str, ...]] | None = None,
     ):
         self.card_db = card_db
         self.state = state
+        self.activity_decisions: Callable[[], Sequence[Mapping]] = tuple
+        self._target_activity = TargetActivity()
         self._snapshot_epoch: object | None = None
         self._snapshot_identity: tuple[int, int, int] | None = None
         self._principal_snapshots: dict[str, tuple[dict[str, Any], str]] = {}
@@ -160,6 +163,7 @@ class StateProjector:
         self.goading_players_resolver = goading_players_resolver
         self.stack_effects_resolver = stack_effects_resolver
         self.stack_program_resolver = stack_program_resolver
+        self.counterable_spells_resolver = counterable_spells_resolver
         self.land_entry_life_resolver = land_entry_life_resolver
         self.unblockable_attackers_resolver = unblockable_attackers_resolver
 
@@ -651,6 +655,9 @@ class StateProjector:
             if form is not None:
                 action["form"] = form
             legal_actions.append(action)
+        if decision.kind == "priority" and principal.startswith("pilot:") and self.counterable_spells_resolver:
+            if counterable := self.counterable_spells_resolver(legal_actions):
+                context["counterable_spells"] = counterable
         return {
             "cap": capability.token,
             "id": decision.decision_id,
@@ -1122,6 +1129,7 @@ class StateProjector:
                 "m": record.mana_cost,
                 "mv": record.mana_value,
                 "t": record.type_line,
+                "colors": list(record.colors),
                 "o": truncate(record.oracle_text.replace("\n", " / "), 520),
                 **({"p": record.power, "q": record.toughness} if record.power is not None else {}),
                 **({"k": list(record.keywords)} if record.keywords else {}),
@@ -1147,18 +1155,7 @@ class StateProjector:
             return {"cid": oracle_id[:8], "n": "Custom token"}
 
     def _cast_target_label(self, ref: str) -> str:
-        if ref in self.state.players:
-            return f"Seat {ref}"
-        for item in self.state.stack:
-            if ref == item.ref:
-                card = self.state.cards.get(item.card_object_id)
-                return "a face-down spell" if card is not None and card.face_down else item.label
-        for card in self.state.cards.values():
-            if ref == card.ref:
-                if public_activity_identity(self.state, card, self._card_visible(card, "spectator")):
-                    return card.printed_name
-                break
-        return "an object"
+        return public_activity_target_label(self.state, ref, self._event_public_source)
 
     def _event_summary(self, event: Event) -> str:
         if payment := life_payment_summary(event, self._event_public_source, self._effective):
@@ -1177,12 +1174,9 @@ class StateProjector:
                                  if row.code in mechanics and row.details.get("cast_stack") == stack_ref), None)
                 if mechanic:
                     summary += f" from {mechanic}"
-            if event.details.get("targets"):
-                targets = ", ".join(self._cast_target_label(ref) for ref in event.details["targets"][:8])
-                if len(event.details["targets"]) > 8:
-                    targets += f" and {len(event.details['targets']) - 8} more"
-                summary += f" targeting {targets}"
-            return summary + "."
+            return self._target_activity.targeted_summary(event, summary, self._cast_target_label)
+        if event.code in {"stack.activate", "stack.copy", "stack.trigger", "stack.retarget"} and event.details.get("targets"):
+            return self._target_activity.targeted_summary(event, event.summary.rstrip("."), self._cast_target_label)
         if event.code == "card.suspend" and type(event.details.get("card")) is str:
             card = self._cast_target_label(event.details["card"])
             counters = event.details.get("time_counters")
@@ -1427,16 +1421,24 @@ class StateProjector:
                      if card.ref == ref and not card.face_down and public_activity_identity(self.state, card, self._card_visible(card, "spectator"))), None)
 
     def _event_presentation(self, event: Event, public: bool) -> CardEventPresentation:
-        return present_card_event(
+        return self._target_activity.selection(event, self._cast_target_label) or present_card_event(
             self.state, self.card_db, event, public=public, public_source=self._event_public_source, definition=self._definition,
         ) or CardEventPresentation(event.code, event.actor, self._event_summary(event), tuple(self._activity_cards(event)))
 
     def _activity_event_visible(self, event: Event, principal: str, seats=None) -> bool:
+        if event.code == "decision.response" and self._target_activity.has_selection(event):
+            return True
         if event.code == "library.scry" and library_placement_presentation(self.state, event) is not None:
             return True
         return self._event_visible(event, principal, seats)
 
+    def _refresh_target_activity(self) -> None:
+        self._target_activity.refresh(
+            self.state.events, self.activity_decisions(), is_public=lambda event: self._event_visible(event, "spectator"),
+        )
+
     def _events(self, principal: str, after: int) -> list[dict[str, Any]]:
+        self._refresh_target_activity()
         result = []
         replaced_moves: set[int] = set()
         seats = self._view_seats_for(principal, include_search_scope=False)
@@ -1461,7 +1463,8 @@ class StateProjector:
                 "s": row.summary,
                 **({"pub": True} if public else {}),
                 **({"replaces": row.public_move} if not public and row.public_move is not None else {}),
-                **({"d": details} if event.importance >= 3 and event.code not in {"library.scry", "library.surveil"} else {}),
+                **({"d": details} if event.importance >= 3 and row.code == event.code
+                    and event.code not in {"library.scry", "library.surveil"} else {}),
                 **({"cards": list(row.cards)} if row.cards else {}),
             })
             if len(result) == 24:
@@ -1484,6 +1487,7 @@ class StateProjector:
         state.
         """
 
+        self._refresh_target_activity()
         seats = None if principal in {"spectator", "analyst", "admin"} else self._view_seats_for(
             principal, include_search_scope=False,
         )

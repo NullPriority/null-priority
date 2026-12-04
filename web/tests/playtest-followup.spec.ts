@@ -73,6 +73,28 @@ test("@browser-rules search uses large images and fits complete cards in the exp
   }
 });
 
+test("@browser-rules library filters combine, sort by mana value, and keep a selected card", async ({ page }) => {
+  await routePlaytestCardArt(page);
+  await page.setViewportSize({ width: 1420, height: 900 });
+  await mountFollowupSurface(page, "search-layout");
+  const choice = page.getByTestId("contextual-decision");
+  const expand = choice.getByRole("button", { name: "Expand choice" });
+  if (await expand.isVisible()) await expand.click();
+  await choice.getByRole("combobox", { name: "Color", exact: true }).selectOption("U");
+  await choice.getByRole("combobox", { name: "Card type", exact: true }).selectOption("Instant");
+  await choice.getByRole("combobox", { name: "Sort order", exact: true }).selectOption("mana-high");
+  const results = choice.getByRole("group", { name: "Search results" }).locator(".card-choice-button");
+  await expect(results).toHaveCount(2);
+  await expect(results.first()).toHaveAccessibleName(/Blue answer/);
+  await results.last().click();
+  await expect(results.last()).toHaveAttribute("aria-pressed", "true");
+  await choice.getByRole("combobox", { name: "Mana value", exact: true }).selectOption("4");
+  await expect(results).toHaveCount(1);
+  await expect(choice.getByText("1 selected · choose 0–1", { exact: true })).toBeVisible();
+  await choice.getByRole("combobox", { name: "Mana value", exact: true }).selectOption("");
+  await expect(results.last()).toHaveAttribute("aria-pressed", "true");
+});
+
 test("@browser-rules lore count appears below battlefield art", async ({ page }) => {
   await mountFollowupSurface(page, "board");
   const saga = page.locator(".battlefield-card").filter({ hasText: "Saga with lore" });
@@ -82,6 +104,16 @@ test("@browser-rules lore count appears below battlefield art", async ({ page })
   await expect(saga.locator(".battlefield-card-art")).not.toContainText("Lore");
   const [art, count] = await Promise.all([saga.locator(".battlefield-card-art").boundingBox(), badge.boundingBox()]);
   expect(count!.y).toBeGreaterThanOrEqual(art!.y + art!.height - 1);
+});
+
+test("@browser-rules The One Ring shows its burden counters while tapped", async ({ page }) => {
+  await mountFollowupSurface(page, "board");
+  const ring = page.locator(".battlefield-card").filter({ hasText: "The One Ring" });
+  await expect(ring).toHaveClass(/tapped/);
+  const burden = ring.locator(".battlefield-burden-badge");
+  await expect(burden).toBeVisible();
+  await expect(burden).toHaveText(/Burden\s*2/);
+  await expect(burden).toHaveAttribute("title", "2 burden counters");
 });
 
 test("@browser-rules a committed commander cast releases a canceled Pass turn hold", async ({ page }) => {
@@ -101,6 +133,7 @@ test("@browser-rules private library look shows the card and removes the hover a
   await routePlaytestCardArt(page);
   await mountFollowupSurface(page, "private-library");
   await expect(page.getByRole("group", { name: "Privately viewed library cards" })).toContainText("Privately known land");
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
   const library = page.getByRole("button", { name: "Library 38" });
   await library.hover();
   const hover = page.getByTestId("zone-peek");

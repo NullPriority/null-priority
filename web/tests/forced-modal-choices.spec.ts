@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import type { DetectedLoop, GameLifecycle, LoopResponse, Room } from "../src/api";
+import { chromium, expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import type { DetectedLoop, GameLifecycle, LoopResponse, RewindProposalState, Room } from "../src/api";
 import type { CommandEnvelope, Decision, JsonValue } from "../src/generated/protocol";
 
 const roomId = "a".repeat(32);
@@ -16,7 +16,7 @@ function modal(id: string, fields: Record<string, JsonValue>[], operation: strin
   };
 }
 
-async function table(page: Page) {
+async function table(page: Page, preferences: Record<string, JsonValue> = {}) {
   let stream: WebSocketRoute | undefined;
   let revision = 0;
   let status: GameLifecycle["status"] = "active";
@@ -24,6 +24,9 @@ async function table(page: Page) {
   let loopHolds: string[] | undefined;
   let loopResult: GameLifecycle["loop_result"];
   let currentLoop: DetectedLoop | null = null;
+  let rewind: RewindProposalState | undefined;
+  const rewindVotes: unknown[] = [];
+  const talkMessages: { id: string; from_seat: string; to_seat: string; message: string }[] = [];
   const loopResponses: LoopResponse[] = [];
   const commands: CommandEnvelope[] = [];
   const room: Room = { room_id: roomId, owner_guest_id: guestId, game_id: gameId, status: "active", spectator: false,
@@ -32,7 +35,7 @@ async function table(page: Page) {
     game_id: gameId, room_id: roomId, format_profile: "commander_duel", status, state_revision: revision,
     loop_version: loopVersion, loop_holds: loopHolds, loop_result: loopResult,
     loop_pending: currentLoop !== null && currentLoop.stage !== "finished",
-    seat: "A", spectator: false, role: "player", owner: true, can_stop: true, can_resume: false,
+    seat: "A", spectator: false, role: "player", owner: true, can_stop: true, can_resume: false, rewind,
     created_at: "2026-11-28T12:00:00Z", updated_at: "2026-11-28T12:00:00Z", turn_sequence: 1,
     active_player: "A", phase: "precombat_main", step: "main", pending_principals: ["pilot:A"],
     winner: null, game_over: false, draw: false, pause_reason: null, commands: commands.length, decisions: 0, events: 0,
@@ -44,7 +47,7 @@ async function table(page: Page) {
     switch (new URL(route.request().url()).pathname) {
       case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
       case "/api/v1/me": return route.fulfill({ json: { guest: { guest_id: guestId, display_name: "Fixture player", expires_at: "2099-01-01" } } });
-      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences: {}, colors: null } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences, colors: null } });
       case "/api/v1/rooms/" + roomId: return route.fulfill({ json: { room } });
       case "/api/v1/games/" + gameId: return route.fulfill({ json: { game: lifecycle() } });
       case "/api/v1/games/" + gameId + "/priority-holds":
@@ -62,6 +65,18 @@ async function table(page: Page) {
         }
         return route.fulfill({ json: { loop: currentLoop } });
       }
+      case "/api/v1/games/" + gameId + "/table-talk": {
+        if (route.request().method() === "POST") {
+          const body = route.request().postDataJSON();
+          const note = { id: "table-note", from_seat: "A", to_seat: body.target, message: body.message };
+          talkMessages.push(note);
+          return route.fulfill({ json: { message: note } });
+        }
+        return route.fulfill({ json: { targets: ["C", "D"], messages: talkMessages } });
+      }
+      case "/api/v1/games/" + gameId + "/rewind/vote":
+        rewindVotes.push(route.request().postDataJSON());
+        return route.fulfill({ json: { proposal: rewind } });
       case "/api/v1/games/" + gameId + "/commands": {
         const command = route.request().postDataJSON() as CommandEnvelope;
         commands.push(command);
@@ -80,6 +95,12 @@ async function table(page: Page) {
   return {
     commands,
     loopResponses,
+    rewindVotes,
+    talkMessages,
+    showRewind(proposal: RewindProposalState) {
+      rewind = proposal;
+      stream!.send(JSON.stringify({ type: "lifecycle", game: lifecycle() }));
+    },
     showLoop(loop: DetectedLoop | null, holds = loopHolds, result = loopResult) {
       currentLoop = loop;
       loopHolds = holds;
@@ -338,6 +359,142 @@ test("battlefield packs six permanents before paging and still pages crowded lan
   const original = await tiles.first().getAttribute("data-card-ref");
   await next.click();
   await expect(tiles.first()).not.toHaveAttribute("data-card-ref", original!);
+});
+
+test("table talk sends advice to a selected Codex seat without issuing a move", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  await page.locator(".table-talk-menu > summary").click();
+  const menu = page.locator(".table-talk-popover");
+  await menu.getByRole("combobox", { name: "Codex seat" }).selectOption("D");
+  await menu.getByRole("textbox", { name: "Message" }).fill("Look at the available blockers first.");
+  await menu.getByRole("button", { name: "Send message" }).click();
+  await expect(menu.getByRole("status")).toContainText("Message queued for Seat D.");
+  await expect(menu.getByRole("list", { name: "Table messages" })).toContainText("Look at the available blockers first.");
+  expect(fixture.talkMessages[0].to_seat).toBe("D");
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("counterable spells interrupt Pass turn until the player releases the stop", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false, holdCounterableSpells: true });
+  await fixture.publish(null);
+  await page.getByRole("button", { name: "Pass turn", exact: true }).click();
+  const spell = { id: "S1", label: "Answerable spell", kind: "spell", ctl: "B" };
+  const priority: Decision = {
+    id: "counter-window", kind: "priority", actor: "A", cap: "opaque", sim: 0, allow: ["pass"],
+    ctx: { counterable_spells: ["S1"] }, legal_actions: [{ id: "pass", action: "pass" }],
+  };
+  await fixture.publish(priority, "active", [spell]);
+  await expect(page.getByText("Priority held · Can counter Answerable spell")).toBeVisible();
+  expect(fixture.commands).toHaveLength(0);
+  await page.getByRole("button", { name: "Resolve", exact: true }).click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  await fixture.publish({ ...priority, id: "after-release" }, "active", [spell]);
+  await expect(page.getByText("Priority held · Can counter Answerable spell")).toHaveCount(0);
+});
+
+test("a rewind vote opens for the other human once for each proposal", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null, "paused");
+  const dialog = page.getByRole("dialog", { name: "Rewind match" });
+  const proposal: RewindProposalState = {
+    id: "first-vote", status: "pending", from_revision: 35, from_turn: 4, proposer: "B",
+    target: { command: 20, revision: 20, turn: 3, seat: "B", active_seat: "A", phase: "combat",
+      step: "declare_blockers", decision: "combat.blockers", action: "block", turn_start: false, resolved: [] },
+    voters: [{ name: "Fixture player", seat: "A" }, { name: "Other player", seat: "B" }],
+    votes: { B: true },
+  };
+  fixture.showRewind(proposal);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Proposed by Other player", { exact: false })).toBeVisible();
+  await expect(fixture.rewindVotes).toEqual([]);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  fixture.showRewind(proposal);
+  await expect(dialog).not.toBeVisible();
+  fixture.showRewind({ ...proposal, id: "second-vote" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Approve rewind" }).click();
+  await expect.poll(() => fixture.rewindVotes).toEqual([{ proposal_id: "second-vote", approve: true }]);
+});
+
+test("the sidebar sizes a short stack to its entries and keeps the activity open on popout", async ({ page }) => {
+  await page.setViewportSize({ width: 1520, height: 900 });
+  const fixture = await table(page);
+  await fixture.publish(null, "active", [{ id: "S1", label: "Short spell", kind: "spell", ctl: "B" }]);
+  const sidebar = page.getByRole("complementary", { name: "Stack, card viewer and game activity" });
+  const activity = sidebar.getByTestId("activity-panel");
+  const stack = sidebar.getByTestId("stack-panel");
+  const item = stack.locator(".stack-row");
+  await expect(item).toBeVisible();
+  const popup = page.waitForEvent("popup");
+  await sidebar.getByRole("region", { name: "Card viewer" }).getByRole("button", { name: "Open in window" }).click();
+  const viewer = await popup;
+  try {
+    await expect(viewer.getByTestId("card-inspector-expanded")).toBeVisible();
+    await expect(activity.getByRole("list", { name: "Recent activity" })).toBeVisible();
+    await expect.poll(async () => {
+      const [panel, row] = await Promise.all([stack.boundingBox(), item.boundingBox()]);
+      return panel!.y + panel!.height - row!.y - row!.height;
+    }).toBeLessThan(24);
+    await stack.getByRole("button", { name: "Minimize stack" }).click();
+    await expect(stack).toHaveCount(0);
+    await expect.poll(async () => (await activity.boundingBox())!.height / (await sidebar.boundingBox())!.height)
+      .toBeGreaterThan(.85);
+  } finally {
+    await viewer.close();
+  }
+});
+
+test("mixed tapped creatures stay in place as lane overflow changes", async ({ baseURL }) => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--disable-features=OverlayScrollbar"] });
+  try {
+    const page = await browser.newPage({ baseURL, viewport: { width: 1450, height: 900 } });
+    const fixture = await table(page);
+    await page.addStyleTag({ content: `
+      #root [data-packed-battlefield] {
+        position: relative;
+        flex: none;
+        inline-size: 990px;
+        block-size: 220px;
+        scrollbar-width: auto;
+      }
+    ` });
+    await fixture.publish(null, "active", [], Array.from({ length: 5 }, (_, index) => ({
+      id: `A${index + 60}`, n: `Creature ${index + 1}`, t: "Creature", p: 3, q: 3,
+      tap: index === 4 ? 0 : 1,
+    })), []);
+    const track = page.getByTestId("player-A").getByRole("group", { name: "Creatures", exact: true })
+      .locator("[data-packed-battlefield]");
+    await expect(track.locator(".battlefield-card-slot")).toHaveCount(5);
+    const measurements = await track.evaluate(async (lane) => {
+      const settle = async () => {
+        for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+      };
+      const measure = () => {
+        const card = lane.querySelector(".battlefield-card-slot:last-of-type")!.getBoundingClientRect();
+        const bounds = lane.getBoundingClientRect();
+        return { width: lane.clientWidth, scroll: lane.scrollHeight > lane.clientHeight,
+          last: [Math.round(card.left - bounds.left), Math.round(card.top - bounds.top)] };
+      };
+      await settle();
+      const before = measure();
+      const extra = lane.ownerDocument.createElement("span");
+      extra.style.cssText = "position:absolute;top:100%;height:12px;width:1px;pointer-events:none";
+      lane.appendChild(extra);
+      await settle();
+      const during = measure();
+      extra.remove();
+      await settle();
+      return { before, during, after: measure() };
+    });
+    expect(measurements.before.scroll).toBe(false);
+    expect(measurements.during.scroll).toBe(true);
+    expect(measurements.during.width).toBe(measurements.before.width);
+    expect(measurements.during.last).toEqual(measurements.before.last);
+    expect(measurements.after).toEqual(measurements.before);
+  } finally {
+    await browser.close();
+  }
 });
 
 test("crowded creatures with an attachment leave every card accessible after resizing", async ({ page }) => {

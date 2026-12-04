@@ -40,6 +40,8 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
         <PriorityStopOptions selected={selected} onToggle={toggle} seatScoped={Boolean(seat)} />
         <label><input type="checkbox" checked={preferences.holdNewStack}
           onChange={(event) => onChange("holdNewStack", event.target.checked)} /> Hold for new spells and abilities</label>
+        <label><input type="checkbox" checked={preferences.holdCounterableSpells}
+          onChange={(event) => onChange("holdCounterableSpells", event.target.checked)} /> Counterable spells</label>
         <label><input type="checkbox" checked={preferences.holdGraveyard}
           onChange={(event) => onChange("holdGraveyard", event.target.checked)} /> Hold for graveyard activity</label>
         <label><input type="checkbox" checked={preferences.passWithOptionalActivations}
