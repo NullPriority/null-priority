@@ -132,8 +132,10 @@ def _destruction_payload_dependencies(value):
 def _counter_recipient_choice_and_set_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     from ..counter_placement_sets import controlled_nonflying_counter_payload_dependencies
     from ..counter_placement_targets import controlled_creature_counter_choice_dependencies
+    from ..rules.permanent_resolution_choices import controlled_creature_protection_dependencies
 
     return (controlled_creature_counter_choice_dependencies(value)
+            or controlled_creature_protection_dependencies(value)
             or controlled_nonflying_counter_payload_dependencies(value))
 
 
@@ -169,7 +171,20 @@ def _permanent_restriction_payload_dependencies(value: Mapping[str, Any]) -> tup
 def _fixed_characteristic_payload_dependencies(value, version):
     if value.get("op") != CHARACTERISTIC_OPERATION:
         return ()
-    from ..resolution_characteristic_model import INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION
+    from ..resolution_characteristic_model import (
+        ALL_CREATURE_ABILITY_LOSS_VERSION, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
+        PERMANENT_CHARACTERISTIC_MECHANIC,
+    )
+    if type(version) is int and version == ALL_CREATURE_ABILITY_LOSS_VERSION:
+        from ..rules.resolution_characteristic_shapes import fixed_resolution_characteristic_capabilities
+
+        owners = fixed_resolution_characteristic_capabilities(
+            effects=(value,), target_schema=None,
+            mechanic_ids=(PERMANENT_CHARACTERISTIC_MECHANIC, "cr-611-continuous-effects"),
+        )
+        if not owners:
+            raise ValueError("Ability loss requires the exact public creature-set instruction")
+        return owners
     if version == INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION:
         from ..rules.loyalty_creature_overwrite import DEPENDENCIES
 

@@ -3,6 +3,7 @@
 from ..counter_placement_targets import controlled_creature_vigilance_counter_choice_effect
 from ..rules.permanent_resolution_choices import (
     COUNTER_KEYWORDS_MECHANICS, TYPE_DESTRUCTION_MECHANICS,
+    CONTROLLED_CREATURE_PROTECTION_MECHANICS, controlled_creature_protection_choice,
     controlled_counter_keywords_choice, permanent_type_destruction_choice,
     token_then_vigilance_counter_dependencies,
 )
@@ -28,6 +29,9 @@ def permanent_resolution_choice_template(text):
             return "fixed-token-then-vigilance-counter-choice-v1", effects, None, mechanics
         return None
     normalized = " ".join(text.casefold().split())
+    if normalized == "choose a creature you control. it gains indestructible until end of turn.":
+        return ("fixed-controlled-creature-indestructible-choice-v1",
+                (controlled_creature_protection_choice(),), None, CONTROLLED_CREATURE_PROTECTION_MECHANICS)
     if normalized == (
         "put a +1/+1 counter on a creature you control. "
         "it gains vigilance and trample until end of turn."

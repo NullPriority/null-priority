@@ -25,6 +25,7 @@ from ..resolution_characteristic_model import (
     TargetPlayerCreatureOverwriteSpec, TARGET_PLAYER_CREATURE_OVERWRITE_VERSION,
     target_player_creature_overwrite_query, target_player_creature_overwrite_schema,
     TargetCreatureAbilityLossSpec, TARGET_CREATURE_ABILITY_LOSS_VERSION, target_creature_ability_loss_schema,
+    all_creature_ability_loss_effect,
     NEXT_TURN_TARGET_LAND_ANIMATION_MECHANICS, next_turn_target_land_animation_effects,
     next_turn_target_land_animation_schema,
 )
@@ -321,6 +322,13 @@ def _targeted_tap_then_ability_loss_template(text):
             ("tap-and-untap", "cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC, "cr-115-targets"))
 
 
+def _all_creature_ability_loss_template(text):
+    if re.fullmatch(r"All creatures lose all abilities until end of turn[.]", text.strip(), re.I):
+        mechanics = ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC)
+        return "fixed-creature-set-ability-loss-v1", (all_creature_ability_loss_effect(),), None, mechanics
+    return None
+
+
 def _optional_artifact_animation_template(text):
     match = re.fullmatch(r"Until your next turn, up to one (?P<body>target .+)\.",
                          " ".join(text.split()), re.I)
@@ -370,7 +378,8 @@ def fixed_resolution_characteristics_effect_template(
                                             "cr-115-targets", "trample", "haste"))
     from ..rules.loyalty_land_animation import loyalty_land_animation_template
 
-    if fixed_form := (_target_player_creature_overwrite_template(text) or _targeted_tap_then_ability_loss_template(text)
+    if fixed_form := (_all_creature_ability_loss_template(text)
+                      or _target_player_creature_overwrite_template(text) or _targeted_tap_then_ability_loss_template(text)
                       or loyalty_land_animation_template(text)
                       or _untap_then_animate_land_template(text) or _optional_artifact_animation_template(text)):
         return fixed_form

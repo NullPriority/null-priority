@@ -50,6 +50,7 @@ LOYALTY_TARGET_LAND_ANIMATION_VERSION = 38
 INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION = 39
 TARGET_PLAYER_CREATURE_OVERWRITE_VERSION = 31
 TARGET_CREATURE_ABILITY_LOSS_VERSION = 32
+ALL_CREATURE_ABILITY_LOSS_VERSION = 40
 NEXT_TURN_TARGET_LAND_ANIMATION_VERSION = 33
 NEXT_TURN_TARGET_LAND_ANIMATION_MECHANIC = "untap-retaining-land-animation-next-turn"
 NEXT_TURN_TARGET_LAND_ANIMATION_CAPABILITY = "continuous.resolution.untap_land_animation_next_turn"
@@ -622,6 +623,16 @@ class TargetCreatureAbilityLossSpec:
         return ((Layer.ABILITY, "6", (ContinuousOperation("remove_all_abilities"),)),)
 
 
+def all_creature_ability_loss_effect():
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+    return {
+        "op": CHARACTERISTIC_OPERATION,
+        "schema_version": ALL_CREATURE_ABILITY_LOSS_VERSION,
+        "characteristics": TargetCreatureAbilityLossSpec().to_dict(),
+        "predicate": query.to_dict(),
+    }
+
+
 def target_creature_ability_loss_schema():
     return {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
             "controller_relation": "opponent", "count": 1}
@@ -856,6 +867,10 @@ def fixed_resolution_characteristic_instruction(
         if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
             raise ValueError("Counted animation must use the original targeted land")
         return spec, card
+    if type(version) is int and version == ALL_CREATURE_ABILITY_LOSS_VERSION:
+        if thaw_value(value) != all_creature_ability_loss_effect():
+            raise ValueError("Ability loss requires the exact public creature set")
+        return TargetCreatureAbilityLossSpec(), ObjectQuerySpec.from_dict(value["predicate"])
     if type(version) is int and version == TARGET_CREATURE_ABILITY_LOSS_VERSION:
         if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
             raise ValueError("Ability loss needs one exact target instruction")

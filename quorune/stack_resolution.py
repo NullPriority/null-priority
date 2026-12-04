@@ -215,6 +215,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     from .rules.artifact_mana_tap_control import FIELD as ARTIFACT_MANA_TAP_CONTROL
     from .rules.discarded_card_exile import DISCARD_PLAY_VERSION
     from .rules.effect_shape_walkers import contains_nested_key, nested_effects
+    from .resolution_characteristic_model import ALL_CREATURE_ABILITY_LOSS_VERSION, CHARACTERISTIC_OPERATION
+    from .rules.permanent_resolution_choices import CONTROLLED_CREATURE_PROTECTION_FIELD
     from .chosen_attack_turn_model import (
         CHOOSE as CHOSEN_ATTACK_CHOICE, COMMIT as CHOSEN_ATTACK_COMMIT, DESTROY as CHOSEN_ATTACK_DESTROY,
     )
@@ -266,6 +268,10 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("Discarded-card play requires a bound card program")
         if effect["op"] == COUNTER_TRUCE_COMMIT or COUNTER_TRUCE_FIELD in effect:
             raise GameRuleError("This resolution requires server-issued APNAP counter choices")
+        if (CONTROLLED_CREATURE_PROTECTION_FIELD in effect
+                or effect["op"] == CHARACTERISTIC_OPERATION
+                and effect.get("schema_version") == ALL_CREATURE_ABILITY_LOSS_VERSION):
+            raise GameRuleError("This creature effect requires its registered spell")
         if effect.get(SOURCE_NEXT_INSTANCE_BATCH_FIELD) == SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION:
             raise GameRuleError("Ordered source next-instance prevention requires its original targeted spell")
     if contains_nested_key(effects, CHOSEN_CARD_TYPE_PROTECTION_FIELD):

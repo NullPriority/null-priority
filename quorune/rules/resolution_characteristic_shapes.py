@@ -30,7 +30,7 @@ from ..resolution_characteristic_model import (
     IndefiniteTargetLandAnimationSpec, INDEFINITE_TARGET_LAND_ANIMATION_CAPABILITY, INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC,
     fixed_resolution_characteristic_instruction, TargetPlayerCreatureOverwriteSpec,
     target_player_creature_overwrite_schema, TargetCreatureAbilityLossSpec,
-    TARGET_CREATURE_ABILITY_LOSS_VERSION, target_creature_ability_loss_schema,
+    ALL_CREATURE_ABILITY_LOSS_VERSION, TARGET_CREATURE_ABILITY_LOSS_VERSION, target_creature_ability_loss_schema,
     NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, NEXT_TURN_TARGET_LAND_ANIMATION_CAPABILITY,
     NEXT_TURN_TARGET_LAND_ANIMATION_MECHANIC, NEXT_TURN_TARGET_LAND_ANIMATION_MECHANICS,
     next_turn_target_land_animation_schema,
@@ -330,6 +330,10 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
         return ()
     dependencies={PERMANENT_CHARACTERISTIC_CAPABILITY,'continuous.resolution.fixed_characteristics_until_end_of_turn',
                   *next_turn_effect_dependencies(effects[0]), *source_tap_effect_dependencies(effects[0])}
+    if effects[0].get("schema_version") == ALL_CREATURE_ABILITY_LOSS_VERSION:
+        if target_schema is not None or not isinstance(selection, ObjectQuerySpec):
+            return ()
+        return tuple(sorted({*dependencies, *object_query_capabilities(selection)}))
     if isinstance(spec, TargetPlayerCreatureOverwriteSpec):
         if target_schema != target_player_creature_overwrite_schema() or "cr-115-targets" not in mechanics:
             return ()

@@ -25,6 +25,11 @@ import test_self_public_zone_casting as zone_actions
 
 OWNER = 'casting.additional_cost.spree_fixed_modes'
 TEXT = 'Spree\n+ {1} \u2014 Draw a card.\n+ {2}{B} \u2014 You gain 3 life.'
+CREATURE_SWEEP = (
+    "Spree\n+ {1} — All creatures lose all abilities until end of turn.\n"
+    "+ {1} — Choose a creature you control. It gains indestructible until end of turn.\n"
+    "+ {3}{W}{W} — Destroy all creatures."
+)
 
 
 class SpreeModeCostCompilerTests(unittest.TestCase):
@@ -46,6 +51,24 @@ class SpreeModeCostCompilerTests(unittest.TestCase):
                 self.assertEqual(2, node.target_schema['max_modes'])
                 self.assertEqual(1, node.cost['spree']['schema_version'])
                 self.assertEqual(mana_cost_to_vector('{1}')[0], node.cost['spree']['mode_costs']['mode_1'])
+
+    def test_creature_sweep_modes_have_no_targets_and_keep_their_printed_prices(self):
+        ir = self.compile(CREATURE_SWEEP)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        modes = node.target_schema["modes"]
+        self.assertEqual(["mode_1", "mode_2", "mode_3"], list(modes))
+        self.assertTrue(all(not mode["groups"] for mode in modes.values()))
+        self.assertEqual(
+            ["apply_source_characteristics_until_end_of_turn", "choose_objects", "destroy_all"],
+            [mode["effects"][0]["op"] for mode in modes.values()],
+        )
+        self.assertEqual(
+            mana_cost_to_vector("{3}{W}{W}")[0], node.cost["spree"]["mode_costs"]["mode_3"]
+        )
+        self.assertNotEqual(
+            "exact", self.compile(CREATURE_SWEEP.replace("Choose a creature", "Choose two creatures")).status
+        )
 
     def test_mixed_copy_and_single_retarget_remain_independent_spree_branches(self):
         from quorune.stack_spell_copy_model import COPYABLE_STACK_ITEM_PREDICATE
@@ -315,6 +338,29 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
         for change in ({"count": 3}, {"player": "$target.0"},
                        {"followup": {"schema_version": True, "kind": effect["followup"]["kind"]}}):
             self.assertFalse(mill_hand_node_capabilities(({**effect, **change},), None))
+
+    def test_creature_sweep_removes_abilities_then_resolves_the_untargeted_protection(self):
+        session = self.session(416055)
+        source = self.add(session.engine, "Generic Spree Creature Sweep", zone="hand")
+        chosen = self.add(session.engine, "Generic Bound Body", ref="sweep-own")
+        opposing = self.add(session.engine, "Rumbling Baloth", seat="B", ref="sweep-opponent")
+        self.assert_closed(session, source)
+        self.prepare(session, mana={"C": 5, "W": 3})
+        self.checkpoint(session)
+        self.surprise_act(session, "A", "cast:" + source.ref,
+                          modes=["mode_3", "mode_2", "mode_1"], targets=[], pay="auto")
+        self.assertEqual(("mode_1", "mode_2", "mode_3"), tuple(session.state.stack[-1].modes))
+        self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.assertTrue(any(event.code == "permanent.characteristics" for event in session.state.events))
+        self.reject(session, "choose", "B", objects=[opposing.ref])
+        self.reject(session, "choose", objects=[opposing.ref])
+        session = self.replay(session, load=True)
+        self.surprise_act(session, "A", "choose", objects=[chosen.ref])
+        self.resolve(session)
+        self.assertEqual("battlefield", session.state.cards[chosen.object_id].zone)
+        self.assertEqual("graveyard", session.state.cards[opposing.object_id].zone)
+        self.replay(session, load=True)
 
     def test_actual_raid_selected_modes_charge_sum_and_bind_only_selected_targets(self):
         session = self.session(416000)
