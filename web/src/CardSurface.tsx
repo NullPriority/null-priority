@@ -18,7 +18,7 @@ import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions } from "
 import { ArtworkCardFace } from "./ArtworkCardFace";
 import { useMatchArtwork, useMatchArtworkCrop } from "./MatchArtwork";
 import { artworkCropStyle } from "./artwork-frame";
-import { actionTitle, cardActionCost } from "./tablePresentation";
+import { actionTitle, cardActionCost, isCardDropAction } from "./tablePresentation";
 
 
 export function asRecord(value: JsonValue | undefined): Record<string, JsonValue> {
@@ -284,7 +284,7 @@ export function CardTile({
   const statsDescription = stats ? ["Current power and toughness " + stats, ...temporaryDescription].join(", ") : "";
   const statusDescription = [statsDescription, damage > 0 ? `${damage} damage marked` : ""]
     .filter(Boolean).join(", ");
-  const canDrag = interactive && !choice && actions.some((action) => ["play_land", "cast"].includes(action.action));
+  const canDrag = interactive && !choice && actions.some(isCardDropAction);
   const actionKinds = new Set(actions.map((action) => action.action));
   const offerCost = !choice && actionable ? cardActionCost(actions) : "";
   const commanderTax = commandZone && showPrintedCost ? Number(card.cmd_tax ?? 0) : 0;

@@ -121,6 +121,11 @@ export function actionTitle(action: LegalAction): string {
     ? label : actionNames[action.action] ?? "Make a choice";
 }
 
+export function isCardDropAction(action: LegalAction): boolean {
+  return action.action === "play_land" || action.action === "cast"
+    || (action.action === "activate" && action.from === "hand");
+}
+
 export function decisionHeading(decision: Pick<Decision, "kind" | "ctx">): string {
   if (decision.kind === "priority") return "Your priority";
   if (typeof decision.ctx.prompt === "string" && decision.ctx.prompt.trim()) return decision.ctx.prompt;

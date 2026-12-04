@@ -16,7 +16,7 @@ function modal(id: string, fields: Record<string, JsonValue>[], operation: strin
   };
 }
 
-async function table(page: Page, preferences: Record<string, JsonValue> = {}) {
+async function table(page: Page, preferences: Record<string, JsonValue> = {}, activeSeat = "A") {
   let stream: WebSocketRoute | undefined;
   let revision = 0;
   let status: GameLifecycle["status"] = "active";
@@ -37,7 +37,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}) {
     loop_pending: currentLoop !== null && currentLoop.stage !== "finished",
     seat: "A", spectator: false, role: "player", owner: true, can_stop: true, can_resume: false, rewind,
     created_at: "2026-11-28T12:00:00Z", updated_at: "2026-11-28T12:00:00Z", turn_sequence: 1,
-    active_player: "A", phase: "precombat_main", step: "main", pending_principals: ["pilot:A"],
+    active_player: activeSeat, phase: "precombat_main", step: "main", pending_principals: ["pilot:A"],
     winner: null, game_over: false, draw: false, pause_reason: null, commands: commands.length, decisions: 0, events: 0,
     persistence: { pending: false, pending_seconds: null, last_total_seconds: null,
       last_authoritative_seconds: null, last_derived_review_seconds: null },
@@ -118,7 +118,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}) {
         A: { life: 40, in: 1, bf: battlefield, hand },
         B: { life: 40, in: 1, bf: opponentBattlefield ?? [], ...opponentZones },
         ...(opponentBattlefield ? { C: { life: 40, in: 1 }, D: { life: 40, in: 1 } } : {}),
-      }, stack, turn: { active: "A", phase: "precombat_main", priority: "A", seq: 1, step: "main" } };
+      }, stack, turn: { active: activeSeat, phase: "precombat_main", priority: "A", seq: 1, step: "main" } };
       const canonical = JSON.stringify(state, (_key, value: unknown) => {
         if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
         const row = value as Record<string, unknown>;
@@ -216,6 +216,42 @@ test("groups Frantic Search lands by owner when the same seat controls both", as
   await expect.poll(() => fixture.commands.length).toBe(1);
   expect(fixture.commands[0].choices).toEqual({ objects: ["B17"] });
 });
+
+for (const onOwnTurn of [true, false]) {
+  test(`dragging Boseiju ${onOwnTurn ? "offers land or Channel" : "opens Channel on an opponent's turn"}`, async ({ page }) => {
+    const fixture = await table(page, { autoPass: false }, onOwnTurn ? "A" : "B");
+    const land = { id: "land:A17", action: "play_land", label: "Play Boseiju as a land", card: "A17" };
+    const channel = { id: "activate:A17:ab2", action: "activate", label: "Channel Boseiju", source: "A17", from: "hand",
+      cost_summary: { discard_self: true, m: { C: 1, G: 1 } }, form: { v: 1, fields: [{ name: "targets", control: "targets",
+        label: "Targets", required: true, schema: { groups: [{ id: "target_0", min: 1, max: 1,
+          categories: ["permanent"], legal_refs: ["B19"] }] } }], submit_label: "Activate" } };
+    await fixture.publish({ id: "boseiju-priority", kind: "priority", actor: "A", cap: "boseiju-cap", sim: 0,
+      allow: onOwnTurn ? ["play_land", "activate"] : ["activate"], ctx: {}, legal_actions: onOwnTurn ? [land, channel] : [channel],
+    }, "active", [], [], [{ id: "B19", n: "Sol Ring", t: "Artifact" }], [
+      { id: "A17", n: "Boseiju, Who Endures", t: "Legendary Land" },
+    ]);
+
+    const boseiju = page.getByTestId("own-hand").locator('[data-card-ref="A17"]');
+    await expect(boseiju).toHaveAttribute("draggable", "true");
+    await boseiju.dragTo(page.getByTestId("own-battlefield"));
+    const picker = page.getByRole("dialog", { name: "How should this card be used?" });
+    if (onOwnTurn) {
+      await expect(picker.getByRole("button", { name: /Channel Boseiju/ })).toBeVisible();
+      expect(fixture.commands).toHaveLength(0);
+      await picker.getByRole("button", { name: "Play Boseiju as a land" }).click();
+      await expect.poll(() => fixture.commands.map((command) => command.action_id)).toEqual([land.id]);
+    } else {
+      await expect(picker).toHaveCount(0);
+      const draft = page.getByTestId("public-action-draft");
+      await expect(draft).toContainText("Channel Boseiju");
+      expect(fixture.commands).toHaveLength(0);
+      await page.getByTestId("player-B").locator('[data-card-ref="B19"]').click();
+      await draft.getByTestId("submit-choice").click();
+      await expect.poll(() => fixture.commands.map((command) => command.action_id)).toEqual([channel.id]);
+      expect(fixture.commands[0].choices).toMatchObject({ targets: { target_0: ["B19"] } });
+    }
+  });
+}
 
 test("auto-pass resumes after a remembered draw interrupts Pass turn", async ({ page }) => {
   const fixture = await table(page);

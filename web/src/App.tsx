@@ -32,7 +32,7 @@ import type { DecisionPacket, JsonValue, LegalAction } from "./generated/protoco
 import { asList, asRecord, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
 import { canFollowProjection, ingestPacket, type ProjectedView } from "./protocol";
 import { PRIORITY_STOPS, type PriorityStop } from "./tableAutomation";
-import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, choiceSubmitLabel, decisionDetail, decisionHeading, isRoutineCast, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, publicEventSummary, visibleActionLabel } from "./tablePresentation";
+import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, choiceSubmitLabel, decisionDetail, decisionHeading, isCardDropAction, isRoutineCast, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, publicEventSummary, visibleActionLabel } from "./tablePresentation";
 import { AutomationControls, ManaHelp, ManaPoolStatus } from "./TableStatus";
 import { CardSizeSlider, TableSettings } from "./TableSettings";
 import { RewindControl } from "./RewindControl";
@@ -631,9 +631,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       if (lastDroppedCardRef.current === ref) lastDroppedCardRef.current = "";
     }, 250);
     draggedCardRef.current = "";
-    const actions = actionsForCard(ref).filter((action) =>
-      ["play_land", "cast"].includes(action.action),
-    );
+    const actions = actionsForCard(ref).filter(isCardDropAction);
     if (!actions.length) {
       setNotice(projectedUnavailableMessage(ref));
       return;
@@ -829,7 +827,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     && (action.mana_ability !== true || manualMana),
   );
   const dropEnabled = !showPublicDraft && !isSpectator && [...hand, ...ownCommand, ...Array.from(zoneOffers.values(), (offer) => offer.card)].some((card) =>
-    actionsForCard(String(asRecord(card).id ?? "")).some((action) => ["play_land", "cast"].includes(action.action)),
+    actionsForCard(String(asRecord(card).id ?? "")).some(isCardDropAction),
   );
   const activeSeat = String(turn.active ?? "");
   const prioritySeat = String(turn.priority ?? "");
