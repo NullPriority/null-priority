@@ -1049,6 +1049,28 @@ class CardProgramV2Tests(unittest.TestCase):
         self.assertEqual(["fixture:override"], [fragment.semantic_key for fragment in fragments])
         read.assert_called_once_with("fixture-oracle")
 
+    def test_static_fragment_selection_honors_reader_bound_to_another_registry(self):
+        from types import SimpleNamespace
+
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.compiled_ability_fragments import compiled_static_ability_fragments
+
+        receiver = SemanticRegistry(include_builtin_packs=False)
+        reader_registry = SemanticRegistry(include_builtin_packs=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        program = SimpleNamespace(
+            oracle_id=record.oracle_id, key="fixture:other-reader", active_zone="all",
+            event="continuous", ability_id="ability:fixture", handlers=(), provenance={},
+            coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
+        reader_registry._oracle_candidates = lambda oracle_id: (program,)
+        receiver.programs_for_oracle = reader_registry.programs_for_oracle
+        host = SimpleNamespace(semantics=receiver, semantic_program_is_current_trusted=lambda program: True)
+
+        fragments = compiled_static_ability_fragments(host, card, record=record)
+        self.assertEqual(["fixture:other-reader"], [item.semantic_key for item in fragments])
+
     def test_legacy_registry_without_compatibility_flag_retains_v3_adapter(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "semantics.json"

@@ -81,7 +81,8 @@ def _merge_current_static_programs(semantics, oracle_id, card, programs_by_key, 
     # calls or bypassing the standard Oracle matcher for live program fields.
     borrowed = (
         type(semantics) is SemanticRegistry and native is not None
-        and type(read) is MethodType and read.__func__ is _STANDARD_ORACLE_READ
+        and type(read) is MethodType and read.__self__ is semantics
+        and read.__func__ is _STANDARD_ORACLE_READ
         and read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE
         and read.__func__.__globals__.get("_native") is native
         and native.select_oracle_programs is _STANDARD_NATIVE_ORACLE_SELECT
