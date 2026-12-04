@@ -1001,6 +1001,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "permanent.transform.opponent_designation",
                 "rule.cleanup.fixed_hand_size_adjustment",
                 "rule.cleanup.fixed_hand_size_setting",
+                "continuous.ability.chosen_name_land_mana",
                 "restriction.activation.chosen_name_nonmana",
                 "restriction.activation.fixed_public",
                 "permission.activation.boast_twice",

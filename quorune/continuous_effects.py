@@ -715,6 +715,7 @@ def evaluate_continuous_effects(
             ContinuousEffectRelation.SOURCE_BLOCK_COUNTERPART_OBJECT,
             ContinuousEffectRelation.SOURCE_COUNTER_PLACEMENT_RECIPIENT,
             ContinuousEffectRelation.SOURCE_ATTACK_HISTORY_RECIPIENT,
+            ContinuousEffectRelation.SOURCE_NAMED_LAND_RECIPIENT,
         }:
             object_id = str(context.get("object_id") or "")
             logical_object_id = str(

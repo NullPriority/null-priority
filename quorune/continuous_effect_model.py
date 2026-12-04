@@ -8,6 +8,7 @@ from quorune.native_rules import translated_wire as _generated_wire
 
 from .activated_ability_descriptor import validate_activated_ability_descriptor
 from .attachment_duration import AttachmentDuration
+from .granted_activation_model import GrantedActivatedAbilitySpec
 from .object_predicate import ObjectQuerySpec
 from .source_continuity import SourceContinuitySnapshot
 from .ability_fragments import ability_fragment_from_dict
@@ -118,6 +119,7 @@ class ContinuousEffectRelation(str, Enum):
     SOURCE_BLOCK_COUNTERPART_OBJECT = "source_block_counterpart_object"
     SOURCE_COUNTER_PLACEMENT_RECIPIENT = "source_counter_placement_recipient"
     SOURCE_ATTACK_HISTORY_RECIPIENT = "source_attack_history_recipient"
+    SOURCE_NAMED_LAND_RECIPIENT = "source_named_land_recipient"
 
 
 _OPERATION_LAYERS = {
@@ -713,6 +715,8 @@ def _validate_continuous_effect_identity_scope(
                     controller=predicate.controller, exclude_ref=predicate.exclude_ref,
                 )):
             raise ContinuousEffectError("Counter placement recipients require a current controlled creature and fixed keywords")
+    elif effect.relation is ContinuousEffectRelation.SOURCE_NAMED_LAND_RECIPIENT:
+        _validate_named_land_recipient(effect)
     elif effect.relation is ContinuousEffectRelation.SOURCE_ATTACK_HISTORY_RECIPIENT:
         predicate = effect.applies
         operations = effect.operations
@@ -723,6 +727,20 @@ def _validate_continuous_effect_identity_scope(
                     zones=("battlefield",), types_all=("creature",), controller=predicate.controller,
                 )):
             raise ContinuousEffectError("Attack-history recipients require a controlled creature and positive power modifier")
+
+
+def _validate_named_land_recipient(effect: "ContinuousEffect") -> None:
+    if ((effect.layer, effect.sublayer) != (Layer.ABILITY, "6")
+            or effect.applies != ObjectQuerySpec(zones=("battlefield",), types_all=("land",))
+            or tuple(operation.op for operation in effect.operations) != ("add_ability_fragment",)):
+        raise ContinuousEffectError("A named land recipient requires one live land and a mana grant")
+    fragment = ability_fragment_from_dict(effect.operations[0].value)
+    if not isinstance(fragment, GrantedActivatedAbilitySpec) or fragment != GrantedActivatedAbilitySpec(
+        ability_id=fragment.ability_id, semantic_key=fragment.semantic_key,
+        cost_text="{T}", effect_text=fragment.effect_text, tap_source=True, mana_ability=True,
+        fixed_mana_outputs=((("C", 1),),),
+    ):
+        raise ContinuousEffectError("A named land recipient requires the fixed tap to add colorless ability")
 
 
 def _validate_recipient_scope_anchor(effect: "ContinuousEffect") -> None:
