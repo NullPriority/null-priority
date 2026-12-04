@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+from builtins import getattr as _BUILTIN_GETATTR
 import copy
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 import hashlib
-from itertools import repeat
+from itertools import islice, repeat
 import json
 import marshal
 import os
 from pathlib import Path
 from shutil import copyfileobj
+from types import FunctionType, MemberDescriptorType
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from .model import Event, EventJournal, GameState
+from .native_rules import native as _native
 from .record_trust import _canonical_hash
 from .sealed_journal import OpportunityJournal, SealedJournal, SealedJournalRow
 from .util import stable_json_bytes
@@ -218,13 +221,45 @@ def _journal_encoder():
     return json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode
 
 
-def _journal_packets(rows: Iterable[Mapping[str, Any]], encoded: Iterable[bytes | None] | None = None):
+_PACK_CACHED_JOURNAL_PREFIX = getattr(_native, "pack_cached_sealed_journal_prefix", None)
+_JOURNAL_SEQUENCE_LAYOUTS = tuple((kind, kind.__mro__) for kind in (SealedJournal, OpportunityJournal))
+_JOURNAL_ENCODED_SLOT = vars(SealedJournalRow).get("_encoded")
+_JOURNAL_ROW_ENCODER = vars(SealedJournalRow).get("canonical_bytes")
+_JOURNAL_ROW_LAYOUT = (
+    SealedJournalRow, SealedJournalRow.__mro__, _JOURNAL_ENCODED_SLOT,
+    _JOURNAL_ROW_ENCODER, getattr(_JOURNAL_ROW_ENCODER, "__code__", None), _BUILTIN_GETATTR,
+) if (
+    type(_JOURNAL_ENCODED_SLOT) is MemberDescriptorType
+    and _JOURNAL_ENCODED_SLOT.__objclass__ is SealedJournalRow
+    and _JOURNAL_ENCODED_SLOT.__name__ == "_encoded"
+    and type(_JOURNAL_ROW_ENCODER) is FunctionType
+) else None
+
+
+def _journal_packets(
+    rows: Iterable[Mapping[str, Any]], encoded: Iterable[bytes | None] | None = None,
+    *, _cached_prefix: bool = False,
+):
     encode = _journal_encoder()
     newline = os.linesep.encode("ascii")
+    if (_cached_prefix and encoded is None and type(newline) is bytes
+            and _PACK_CACHED_JOURNAL_PREFIX is not None and _JOURNAL_ROW_LAYOUT is not None
+            and SealedJournalRow is _JOURNAL_ROW_LAYOUT[0]):
+        prepared = _PACK_CACHED_JOURNAL_PREFIX(rows, newline, _JOURNAL_SEQUENCE_LAYOUTS, _JOURNAL_ROW_LAYOUT)
+        if prepared is not None:
+            prefix, count, complete = prepared
+            yield prefix
+            if complete:
+                return
+            rows = islice(rows, count, None)
     for row, packet in zip(rows, repeat(None) if encoded is None else encoded):
         if packet is None:
             packet = row.canonical_bytes() if type(row) is SealedJournalRow else encode(row).encode("utf-8")
         yield packet + newline
+
+
+_STOCK_JOURNAL_PACKETS = _journal_packets
+_STOCK_JOURNAL_PACKETS_CODE = _journal_packets.__code__
 
 
 def _atomic_jsonl(
@@ -232,7 +267,13 @@ def _atomic_jsonl(
 ) -> str | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    packets = _journal_packets(rows)
+    packet_writer = _journal_packets
+    if (not seal and _RECOVERABLE_JOURNAL_DIRECTORY.get() is not None
+            and packet_writer is _STOCK_JOURNAL_PACKETS
+            and packet_writer.__code__ is _STOCK_JOURNAL_PACKETS_CODE):
+        packets = packet_writer(rows, _cached_prefix=True)
+    else:
+        packets = packet_writer(rows)
     digest = None
     if seal:
         hasher = hashlib.sha256()

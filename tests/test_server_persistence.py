@@ -122,6 +122,155 @@ class VerifiedJournalWriterTests(unittest.TestCase):
             self.assertEqual(expected, journal.read_bytes())
             self.assertEqual(sha256(expected).hexdigest(), digest)
 
+    def test_owned_atomic_journal_borrows_cached_rows_and_keeps_the_live_tail(self):
+        import os
+        from quorune import record_checkpoint as checkpoint
+        from quorune.sealed_journal import SealedJournal
+
+        pack = checkpoint._PACK_CACHED_JOURNAL_PREFIX
+        if pack is None:
+            self.skipTest("Cached journal packet extension is not installed")
+        seen = []
+
+        class UnsealedRow(dict):
+            def items(self):
+                seen.append("unsealed")
+                return super().items()
+
+        rows = SealedJournal([{"value": "café\n☂"}])
+        cached = rows[0].canonical_bytes()
+        rows.extend((rows[0], {"value": [False, 1, -0.0]}, UnsealedRow(value="legacy")))
+        expected = (cached, cached, b'{"value":[false,1,-0.0]}', b'{"value":"legacy"}')
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "commands.jsonl"
+            for newline in ("\n", "\r\n"):
+                with self.subTest(newline=newline):
+                    seen.clear()
+                    with (
+                        checkpoint.recoverable_journal_appends(directory),
+                        mock.patch.object(os, "linesep", newline),
+                        mock.patch.object(checkpoint, "_PACK_CACHED_JOURNAL_PREFIX", wraps=pack) as observe,
+                    ):
+                        _atomic_jsonl(path, rows)
+                    observe.assert_called_once()
+                    separator = newline.encode("ascii")
+                    self.assertEqual(path.read_bytes(), separator.join(expected) + separator)
+                    self.assertEqual(seen, ["unsealed"])
+
+    def test_cached_journal_packet_assembly_bounds_prefix_bytes_and_rows(self):
+        from quorune import record_checkpoint as checkpoint
+        from quorune.sealed_journal import SealedJournal
+
+        pack = checkpoint._PACK_CACHED_JOURNAL_PREFIX
+        if pack is None:
+            self.skipTest("Cached journal packet extension is not installed")
+        small = SealedJournal([{"value": "small"}])[0]
+        large = SealedJournal([{"value": "x" * (256 * 1024)}])[0]
+        small_wire = small.canonical_bytes() + b"\n"
+        large.canonical_bytes()
+        layout = checkpoint._JOURNAL_SEQUENCE_LAYOUTS, checkpoint._JOURNAL_ROW_LAYOUT
+        self.assertEqual(pack(SealedJournal([small, small]), b"\n", *layout),
+                         (small_wire * 2, 2, True))
+        self.assertEqual(pack(SealedJournal([small] * 257), b"\n", *layout),
+                         (small_wire * 256, 256, False))
+        self.assertEqual(pack(SealedJournal([small, large, small]), b"\n", *layout),
+                         (small_wire, 1, False))
+        self.assertIsNone(pack(SealedJournal([large, small]), b"\n", *layout))
+
+    def test_atomic_journal_cached_prefix_preserves_encoder_and_slot_callbacks(self):
+        from quorune import record_checkpoint as checkpoint
+        from quorune.sealed_journal import SealedJournal, SealedJournalRow
+
+        rows = SealedJournal({"sequence": i} for i in range(2))
+        expected = b"".join(row.canonical_bytes() + checkpoint.os.linesep.encode("ascii") for row in rows)
+        encoded_slot = vars(SealedJournalRow)["_encoded"]
+        journal_encoder = checkpoint._journal_encoder
+        calls = []
+
+        def observe_encoder():
+            calls.append("encoder")
+            return journal_encoder()
+
+        def observe_slot(row):
+            calls.append(row["sequence"])
+            return encoded_slot.__get__(row)
+
+        def observe_iteration(journal):
+            calls.append("iterator")
+            return list.__iter__(journal)
+
+        original_bytes = SealedJournalRow.canonical_bytes
+
+        def observe_canonical_bytes(row):
+            calls.append(row["sequence"])
+            return original_bytes(row)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "commands.jsonl"
+            for owner, name, method, expected_calls in (
+                (SealedJournalRow, "_encoded", property(observe_slot), ["encoder", 0, 1]),
+                (SealedJournalRow, "canonical_bytes", observe_canonical_bytes, ["encoder", 0, 1]),
+                (SealedJournal, "__iter__", observe_iteration, ["encoder", "iterator"]),
+            ):
+                with self.subTest(method=name):
+                    calls.clear()
+                    with (
+                        checkpoint.recoverable_journal_appends(directory),
+                        mock.patch.object(checkpoint, "_journal_encoder", observe_encoder),
+                        mock.patch.object(owner, name, method),
+                    ):
+                        _atomic_jsonl(path, rows)
+                    self.assertEqual(path.read_bytes(), expected)
+                    self.assertEqual(calls, expected_calls)
+
+    def test_atomic_journal_does_not_pass_stock_options_to_custom_packet_writer(self):
+        from quorune import record_checkpoint as checkpoint
+        from quorune.sealed_journal import SealedJournal
+
+        rows = SealedJournal([{"sequence": 1}])
+        calls = []
+
+        def custom_packets(actual):
+            calls.append(actual)
+            yield b'{"sequence":1}\r\n'
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "commands.jsonl"
+            with (
+                checkpoint.recoverable_journal_appends(directory),
+                mock.patch.object(checkpoint, "_journal_packets", custom_packets),
+            ):
+                _atomic_jsonl(path, rows)
+            self.assertEqual(path.read_bytes(), b'{"sequence":1}\r\n')
+        self.assertEqual(len(calls), 1)
+        self.assertIs(calls[0], rows)
+
+    def test_cached_atomic_journal_failure_keeps_committed_bytes(self):
+        from quorune import record_checkpoint as checkpoint
+        from quorune.persistence import _record_save_transaction
+        from quorune.sealed_journal import SealedJournal
+
+        rows = SealedJournal([{"sequence": 1}])
+        rows[0].canonical_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "commands.jsonl"
+            (directory / "manifest.json").write_text(json.dumps({"game_id": directory.name}), encoding="utf-8")
+            (directory / "checkpoint.json").write_text("{}", encoding="utf-8")
+            _atomic_jsonl(path, rows)
+            committed = path.read_bytes()
+            rows.append({"sequence": 2})
+            with self.assertRaisesRegex(OSError, "after replacement"):
+                with _record_save_transaction(directory):
+                    _atomic_jsonl(path, rows)
+                    self.assertTrue(path.read_bytes().startswith(committed))
+                    self.assertGreater(len(path.read_bytes()), len(committed))
+                    raise OSError("after replacement")
+            self.assertEqual(path.read_bytes(), committed)
+
     def test_unchanged_verified_journal_skips_writes_and_repairs_missing_file(self):
         from quorune.sealed_journal import SealedJournal
 

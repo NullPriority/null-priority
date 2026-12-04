@@ -377,6 +377,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_canonical_wire::canonical_sealed_bytes,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::pack_cached_sealed_journal_prefix,
+        module
+    )?)?;
     module.add("OBJECT_QUERY_ABI", 7)?;
     module.add("OBSERVER_INTEREST_ABI", 1)?;
     module.add("PROJECTION_DELTA_ABI", 1)?;

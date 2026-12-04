@@ -379,6 +379,138 @@ pub fn canonical_sealed_bytes<'py>(
 }
 
 #[pyfunction]
+pub fn pack_cached_sealed_journal_prefix<'py>(
+    rows: &Bound<'py, PyAny>,
+    newline: &Bound<'py, PyBytes>,
+    sequence_layouts: &Bound<'py, PyTuple>,
+    row_layout: &Bound<'py, PyTuple>,
+) -> PyResult<Option<(Bound<'py, PyBytes>, usize, bool)>> {
+    const MAX_PREFIX_BYTES: usize = 256 * 1024;
+    const MAX_PREFIX_ROWS: usize = 256;
+    let Some((rows, row_type)) = stock_cached_journal(rows, sequence_layouts, row_layout) else {
+        return Ok(None);
+    };
+    let py = rows.py();
+    let newline = newline.as_bytes();
+    let mut size = 0;
+    let mut packets = Vec::new();
+    for row in rows.iter().take(MAX_PREFIX_ROWS) {
+        if !row.get_type().is(&row_type) {
+            break;
+        }
+        let packet = match row.getattr(intern!(py, "_encoded")) {
+            Ok(packet) => packet,
+            Err(error) if error.is_instance_of::<pyo3::exceptions::PyAttributeError>(py) => break,
+            Err(error) => return Err(error),
+        };
+        let Ok(packet) = packet.cast_into_exact::<PyBytes>() else {
+            break;
+        };
+        let length = packet.as_bytes().len();
+        let remaining = MAX_PREFIX_BYTES - size;
+        if length > remaining || newline.len() > remaining - length {
+            break;
+        }
+        size += length + newline.len();
+        packets.push(packet);
+    }
+    if packets.is_empty() {
+        return Ok(None);
+    }
+    let count = packets.len();
+    let bytes = PyBytes::new_with(py, size, |output| {
+        let mut offset = 0;
+        for packet in packets {
+            let packet = packet.as_bytes();
+            let end = offset + packet.len();
+            output[offset..end].copy_from_slice(packet);
+            offset = end + newline.len();
+            output[end..offset].copy_from_slice(newline);
+        }
+        Ok(())
+    })?;
+    Ok(Some((bytes, count, count == rows.len())))
+}
+
+fn stock_cached_journal<'py>(
+    rows: &Bound<'py, PyAny>,
+    sequence_layouts: &Bound<'py, PyTuple>,
+    row_layout: &Bound<'py, PyTuple>,
+) -> Option<(Bound<'py, PyList>, Bound<'py, PyType>)> {
+    let py = rows.py();
+    let kind = rows.get_type();
+    let list_type = py.get_type::<PyList>();
+    let mut stock_sequence = false;
+    for layout in sequence_layouts.iter() {
+        let layout = layout.cast_into_exact::<PyTuple>().ok()?;
+        if !kind.is(&layout.get_item(0).ok()?) {
+            continue;
+        }
+        let mro = kind.mro();
+        if !mro.is(&layout.get_item(1).ok()?) {
+            return None;
+        }
+        for class in mro.iter().take_while(|class| !class.is(&list_type)) {
+            let namespace = class.getattr(intern!(py, "__dict__")).ok()?;
+            if namespace.contains(intern!(py, "__iter__")).ok()? {
+                return None;
+            }
+        }
+        stock_sequence = true;
+        break;
+    }
+    if !stock_sequence {
+        return None;
+    }
+    let row_type = row_layout
+        .get_item(0)
+        .ok()?
+        .cast_into_exact::<PyType>()
+        .ok()?;
+    if !row_type.mro().is(&row_layout.get_item(1).ok()?) {
+        return None;
+    }
+    let namespace = row_type.getattr(intern!(py, "__dict__")).ok()?;
+    if namespace.contains(intern!(py, "__getattribute__")).ok()?
+        || namespace.contains(intern!(py, "__getattr__")).ok()?
+        || !namespace
+            .get_item(intern!(py, "_encoded"))
+            .ok()?
+            .is(&row_layout.get_item(2).ok()?)
+    {
+        return None;
+    }
+    let encoder = namespace.get_item(intern!(py, "canonical_bytes")).ok()?;
+    if !encoder.is(&row_layout.get_item(3).ok()?)
+        || !encoder
+            .getattr(intern!(py, "__code__"))
+            .ok()?
+            .is(&row_layout.get_item(4).ok()?)
+    {
+        return None;
+    }
+    let globals = encoder
+        .getattr(intern!(py, "__globals__"))
+        .ok()?
+        .cast_into_exact::<PyDict>()
+        .ok()?;
+    let builtins = encoder
+        .getattr(intern!(py, "__builtins__"))
+        .ok()?
+        .cast_into_exact::<PyDict>()
+        .ok()?;
+    let getter = intern!(py, "getattr");
+    let getter = globals
+        .get_item(getter)
+        .ok()?
+        .or_else(|| builtins.get_item(getter).ok().flatten())?;
+    if !getter.is(&row_layout.get_item(5).ok()?) {
+        return None;
+    }
+    Some((rows.cast::<PyList>().ok()?.clone(), row_type))
+}
+
+#[pyfunction]
 pub fn activation_descriptor_key(value: &Bound<'_, PyAny>) -> Option<String> {
     value.cast_exact::<PyDict>().ok()?;
     let mut writer = Writer {
