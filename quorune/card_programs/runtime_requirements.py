@@ -1437,6 +1437,12 @@ def program_dynamic_runtime_requirements(program):
 
 
 def _paid_effect_runtime_requirements(program, required, blockers):
+    from ..rules.linked_loyalty_emblem import linked_loyalty_emblem_program_dependencies
+
+    try:
+        required.update(linked_loyalty_emblem_program_dependencies(program))
+    except (ValueError, TypeError, KeyError) as exc:
+        blockers.add(f"runtime_linked_loyalty_emblem:invalid:{exc}")
     from ..rules.commander_entry_counter_riders import program_dependencies
 
     try:required.update(program_dependencies(program))

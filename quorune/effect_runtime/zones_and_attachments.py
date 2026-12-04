@@ -31,6 +31,7 @@ from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..model import CardInstance
 from ..milling import mill_cards, MillRequest
 from ..linked_exile_return import resolve_linked_exile_return, return_linked_exiled_objects
+from .linked_loyalty_emblem import apply_linked_loyalty_emblem_exile
 from ..rules.vehicle_damage_land_play import OPERATION as EXILE_VEHICLE_DAMAGE, resolve_vehicle_damage_land_play
 from ..rules.voyage_exile import APPLY as APPLY_VOYAGE_CHOICE, resolve_voyage_choice
 from ..rules.opponents_graveyards_exile_cast import apply_exile_pool_cast, apply_return_exile_pool
@@ -1557,6 +1558,7 @@ HANDLERS = {
     'exile_graveyard': _apply_exile_graveyard,
     'exile_opponent_graveyards': _apply_exile_opponent_graveyards,
     'exile_opponents_graveyards_for_turn_cast': apply_exile_pool_cast,
+    'exile_for_linked_loyalty_emblem': apply_linked_loyalty_emblem_exile,
     'return_opponents_graveyard_exile_pool': apply_return_exile_pool,
     'exile_top_library_card': apply_exile_top_library_card,
     'mill': _apply_mill,
