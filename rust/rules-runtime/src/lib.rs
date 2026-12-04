@@ -34,6 +34,8 @@ mod python_ability_fragments;
 #[cfg(feature = "python")]
 mod python_compiled_fragment_selection;
 #[cfg(feature = "python")]
+mod python_effect_shape;
+#[cfg(feature = "python")]
 mod python_frozen_value;
 #[cfg(feature = "python")]
 mod python_static_presence;
@@ -232,6 +234,15 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("CANONICAL_SEALED_ABI", 1)?;
     module.add("ACTIVATION_DESCRIPTOR_ABI", 1)?;
     module.add("RULES_DESCRIPTOR_CACHE_ABI", 1)?;
+    module.add_class::<python_effect_shape::DecodedEffectShape>()?;
+    module.add_function(wrap_pyfunction!(
+        python_effect_shape::read_decoded_effect_shape,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_effect_shape::contains_effect_shape,
+        module
+    )?)?;
     module.add("STATIC_COMPONENT_PRESENCE_ABI", 2)?;
     module.add_function(wrap_pyfunction!(
         python_static_presence::split_static_component_fragments,
