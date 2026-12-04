@@ -671,7 +671,8 @@ class ExperienceCompoundActivationTests(InheritedNativeFixture, unittest.TestCas
                 game = self.session(9230100 + amount)
                 source = self.add(game.engine, 'Harbor Lesson Keeper', ref='lesson-keeper')
                 source.acquired_control_turn_count = -1
-                game.state.players['A'].counters['experience'] = amount
+                if amount:
+                    game.state.players['A'].counters['experience'] = amount
                 self.assert_closed(game, source)
                 self.prepare(game, mana={'C': 2})
                 self.checkpoint(game)
@@ -908,12 +909,20 @@ class ScheduledAndGroupedExperienceNativeTests(InheritedNativeFixture, unittest.
             with self.subTest(amount=amount):
                 game = self.session(9231010 + amount)
                 source = self.add(game.engine, "Saltwind Listener", ref="upkeep-listener")
-                game.state.players["A"].counters["experience"] = amount
+                if amount:
+                    game.state.players["A"].counters["experience"] = amount
                 self.assert_closed(game, source)
                 self.prepare(game)
+                from quorune.zone_transitions import ZoneTransitionOwner
+
+                ZoneTransitionOwner(game.engine).move_cards_simultaneously(
+                    tuple((game.state.players[seat].zones["hand"][-1], "library") for seat in "BCD"),
+                    reason="Opponent hands leave room for the first normal draw",
+                )
                 self.checkpoint(game)
-                self.until(game, lambda s: s.state.step == "upkeep" and s.state.active_player == "B")
-                self.assertEqual(0, self.trigger_count(game, source))
+                for opponent in "BCD":
+                    self.until(game, lambda s: s.state.step == "upkeep" and s.state.active_player == opponent)
+                    self.assertEqual(0, self.trigger_count(game, source))
                 self.until(game, lambda s: s.state.step == "upkeep" and s.state.active_player == "A"
                            and self.trigger_count(s, source) == 1)
                 game = self.replay(game, load=True)
@@ -962,7 +971,8 @@ class ScheduledAndGroupedExperienceNativeTests(InheritedNativeFixture, unittest.
                 foreign = self.add(game.engine, "Mossbank Bear", seat="B", ref="counter-recipient")
                 self.assert_closed(game, source)
                 self.prepare(game)
-                game.state.players["A"].counters["experience"] = amount
+                if amount:
+                    game.state.players["A"].counters["experience"] = amount
                 game.state.players["B"].counters["experience"] = 7
                 self.checkpoint(game)
                 self.target(game, "A", [foreign.ref])
