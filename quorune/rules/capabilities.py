@@ -26,9 +26,8 @@ import json
 import marshal
 from pathlib import Path
 import re
-from types import FunctionType, MappingProxyType
+from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
-from weakref import WeakKeyDictionary
 
 from ..native_rules import native as _quorune_rules_native
 
@@ -37,6 +36,9 @@ from ..class_levels import CLASS_LIFECYCLE_CAPABILITY_ID, CLASS_MECHANIC_ID
 from .capability_graph import (
     AGGREGATE_FIELDS as _AGGREGATE_FIELDS, APPLICABILITY_FIELDS as _APPLICABILITY_FIELDS,
     CAPABILITY_FIELDS as _CAPABILITY_FIELDS, REGISTRY_FIELDS as _REGISTRY_FIELDS,
+    DETACH_CAPABILITY_ROWS as _DETACH_CAPABILITY_ROWS, NATIVE_CAPABILITY_GRAPHS as _NATIVE_CAPABILITY_GRAPHS,
+    _NormalizedRegistryBacking, capability_copy_policy as _capability_copy_policy,
+    make_capability_graph as _make_capability_graph, normalized_registry_backing, resolve_native_capability_members,
     require_exact_capability_fields, validate_capability_graph, validate_trusted_capability,
 )
 from .component_resolution import _component_source_snapshot, implementation_component_resolves
@@ -733,40 +735,10 @@ class CapabilityClosure:
         }
 
 
-_NATIVE_CAPABILITY_GRAPHS = WeakKeyDictionary()
 _STOCK_NATIVE_CAPABILITY_GRAPH = getattr(_quorune_rules_native, "CapabilityGraph", None)
-_DETACH_CAPABILITY_ROWS = marshal.loads
-
-
-def _capability_copy_policy():
-    encoder = json._default_encoder
-    methods = vars(type(encoder))
-    functions = (json.dumps, methods.get("encode"), methods.get("iterencode"), json.encoder.c_make_encoder)
-    return (
-        tuple((name, id(value)) for name, value in vars(encoder).items()),
-        tuple((id(function), function.__code__ if type(function) is FunctionType else None) for function in functions),
-    )
-
-
 _STOCK_CAPABILITY_ENCODER = json._default_encoder
 _STOCK_CAPABILITY_ENCODER_MODULE = json.encoder
 _STOCK_CAPABILITY_COPY_POLICY = _capability_copy_policy()
-
-
-@dataclass(frozen=True, slots=True)
-class _NormalizedRegistryBacking:
-    profiles: tuple[str, ...]
-    fingerprint: str
-    rows: bytes
-    closure_fields: Mapping[str, tuple[int, str]]
-    graph: Any
-
-
-def _make_capability_graph(graph_type, capabilities):
-    return graph_type([
-        (identity, row["status"], row["supported_profiles"], row["blockers"], row["dependencies"])
-        for identity, row in capabilities.items()
-    ])
 
 
 def _owns_capability_rows(registry) -> bool:
@@ -1023,17 +995,9 @@ class CapabilityRegistry:
         return cls(value)
 
     def _normalized_backing(self) -> _NormalizedRegistryBacking:
-        capabilities = self._registry_rows()
-        graph = None
-        if _STOCK_NATIVE_CAPABILITY_GRAPH is not None:
-            try:
-                graph = _make_capability_graph(_STOCK_NATIVE_CAPABILITY_GRAPH, capabilities)
-            except UnicodeError:
-                pass  # The ordinary reference closure handles non-native text.
-        return _NormalizedRegistryBacking(
-            self._profiles, self._fingerprint, marshal.dumps((capabilities, self._aggregates)),
-            MappingProxyType({identity: (row["version"], row["status"]) for identity, row in capabilities.items()}),
-            graph,
+        return normalized_registry_backing(
+            self._profiles, self._fingerprint, self._registry_rows(), self._aggregates,
+            graph_type=_STOCK_NATIVE_CAPABILITY_GRAPH, build_graph=_make_capability_graph,
         )
 
     @classmethod
@@ -1169,21 +1133,10 @@ class CapabilityRegistry:
         state = vars(self)
         if (_quorune_rules_native is not None and _owns_capability_rows(self) and type(profile) is str
                 and not state.get("_capability_rows_exposed") and "_capabilities" not in state):
-            try:
-                graph = _NATIVE_CAPABILITY_GRAPHS.get(self)
-                if graph is None:
-                    graph_type = _quorune_rules_native.CapabilityGraph
-                    backing = self._unexposed_backing()
-                    if (backing is not None and backing.graph is not None
-                            and graph_type is _STOCK_NATIVE_CAPABILITY_GRAPH):
-                        graph = backing.graph
-                    else:
-                        graph = _make_capability_graph(graph_type, self._registry_rows())
-                    _NATIVE_CAPABILITY_GRAPHS[self] = graph
-                ids, reasons = graph.resolve(requested_ids, profile)
-                members = tuple(ids), tuple(reasons)
-            except UnicodeError:
-                pass
+            members = resolve_native_capability_members(
+                self, requested_ids, profile, native_runtime=_quorune_rules_native,
+                stock_graph_type=_STOCK_NATIVE_CAPABILITY_GRAPH, build_graph=_make_capability_graph,
+            )
         reachable_ids, blocker_ids = members if members is not None else self._reference_members(requested_ids, profile)
         if verified_evidence is None:
             blocker_ids = tuple(sorted((*blocker_ids, "evidence_index:unverified")))
@@ -1297,7 +1250,7 @@ def _registry_preparation_policy():
         CapabilityRegistry._detach_normalized_backing, CapabilityRegistry._unexposed_backing,
         CapabilityRegistry._expose_capability_rows, CapabilityRegistry._registry_rows, _capability_copy_policy,
         _owns_capability_rows,
-        CapabilityRegistry.__getattr__, _make_capability_graph, _NormalizedRegistryBacking,
+        CapabilityRegistry.__getattr__, _make_capability_graph, _NormalizedRegistryBacking, normalized_registry_backing,
         getattr(_quorune_rules_native, "CapabilityGraph", None), MappingProxyType, _DETACH_CAPABILITY_ROWS,
         _component_source_snapshot, _validate_trusted_capability, _require_exact_fields, _strings, _hash,
         require_exact_capability_fields, validate_capability_graph, validate_trusted_capability,
