@@ -4,6 +4,7 @@ from _quorune_rules_native import native_connive_creature_occurrence,native_conn
 
 ACTIVE='connive_active_type_snapshot_v1'
 SOURCE_LKI='connive_source_type_lki_v1'
+PAID_CONVOKER_LKI = "connive_paid_convoker_type_lki_v1"
 
 
 def _enabled(host):return getattr(host.state.config,'connive_occurrence_type_version',None)==1
@@ -27,12 +28,12 @@ def validate(value):
     return dict(value)
 
 
-def begin(host,item,retained,card):
+def begin(host, item, retained, card, *, last_known=None):
     if not _enabled(host):return
     if card is not None and card.zone=='battlefield' and not card.phased_out and card.logical_object_id==retained.logical_object_id:
         value=snapshot(host,card)
     else:
-        value=validate(item.context.get(SOURCE_LKI))
+        value = validate(last_known if last_known is not None else item.context.get(SOURCE_LKI))
     if (value['object_id'],value['logical_object_id'],value['ref'])!=(retained.object_id,retained.logical_object_id,retained.ref):
         raise ValueError('Connive type fact names another occurrence')
     item.context[ACTIVE]=value
@@ -44,12 +45,26 @@ def departure_facts(host, card, *, characteristics=None):
     return {SOURCE_LKI: snapshot(host, card, characteristics=characteristics)}
 
 
+def paid_convoker_facts(host, cards):
+    if not cards or not _enabled(host):
+        return {}
+    return {PAID_CONVOKER_LKI: {card.logical_object_id: snapshot(host, card) for card in cards}}
+
+
 def capture_departure(host,card):
     if not _enabled(host):return
+    identity = card.logical_object_id
     for item in host.state.stack:
         active=item.context.get(ACTIVE)
-        if isinstance(active,Mapping) and active.get('logical_object_id')==card.logical_object_id:
-            item.context[ACTIVE]=snapshot(host,card)
+        paid = item.context.get(PAID_CONVOKER_LKI, {})
+        active_conniver = isinstance(active, Mapping) and active.get("logical_object_id") == identity
+        if not active_conniver and identity not in paid:
+            continue
+        facts = snapshot(host, card)
+        if active_conniver:
+            item.context[ACTIVE] = facts
+        if identity in paid:
+            item.context[PAID_CONVOKER_LKI] = {**paid, identity: facts}
 
 
 def committed(host,retained):

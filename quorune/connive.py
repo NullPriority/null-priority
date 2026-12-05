@@ -138,7 +138,13 @@ def connive_source_controller(item, cards):
 
 def bind_connive_instruction(host,item,effect):
     """Capture recipient identity before the draw phase can suspend."""
-    if effect.get('op')!=CONNIVE_OPERATION or '_connive_stage' in effect:
+    if effect.get('op') != CONNIVE_OPERATION:
+        return effect
+    if '_connive_stage' in effect:
+        if effect['_connive_stage'] == 'draw':
+            from .rules.convoked_connive import bind_paid_connive_step
+
+            bind_paid_connive_step(host, item, effect)
         return effect
     if set(effect)!={'op','card','player','spec'}:
         raise ValueError('Connive instruction has unknown or missing fields')

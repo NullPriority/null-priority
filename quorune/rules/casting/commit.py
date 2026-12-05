@@ -1515,7 +1515,7 @@ def _commit_cast_costs_and_stack(
     from ..convoked_connive import committed_convoker_context
 
     committed_taps = _commit_tap_costs(host, proposal, card)
-    convoked_connive_context = committed_convoker_context(program, selected_option, committed_taps, proposal.seat)
+    convoked_connive_context = committed_convoker_context(host, program, selected_option, committed_taps, proposal.seat)
     _pay_cast_choice_life_costs(host, proposal, card, selected_option)
     with blight_cast_replacement_scope(blight_payment):
         costs = _commit_additional_costs(

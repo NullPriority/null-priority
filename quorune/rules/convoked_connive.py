@@ -58,7 +58,7 @@ def program_dependencies(program):
     return DEPENDENCIES
 
 
-def committed_convoker_context(program, native_option, actual_tap_cards, controller):
+def committed_convoker_context(host, program, native_option, actual_tap_cards, controller):
     if program is None or CAPABILITY not in program.capability_dependencies:
         return {}
     if not program_dependencies(program):
@@ -77,7 +77,10 @@ def committed_convoker_context(program, native_option, actual_tap_cards, control
                 or card.logical_object_id != chosen.logical_object_id or card.controller != controller or not card.tapped):
             raise ValueError("Convoke did not commit the original creature incarnation")
         rows.append(ConnivingObject(card.object_id, card.logical_object_id, card.ref, card.controller).to_dict())
-    return {RECEIPT: {"schema_version": 1, "rows": rows}}
+    from .connive_type_facts import paid_convoker_facts
+
+    return {RECEIPT: {"schema_version": 1, "rows": rows},
+            **paid_convoker_facts(host, tuple(by_ref[ref] for ref in paid))}
 
 
 def read_convoked_connive_objects(value):
@@ -106,6 +109,21 @@ def preserve_convoker_departure(item, card):
 def bound_connive_step(conniver):
     return {**connive_effect(FixedConniveSpec(), card=conniver.ref, player=conniver.controller),
             "_connive_stage": "draw", "_conniver": conniver.to_dict()}
+
+
+def bind_paid_connive_step(host, item, effect):
+    if RECEIPT not in item.context:
+        return
+    from .connive_type_facts import PAID_CONVOKER_LKI, begin
+
+    retained = ConnivingObject.from_dict(effect["_conniver"])
+    identity = (retained.object_id, retained.logical_object_id, retained.ref)
+    paid = read_convoked_connive_objects(item.context[RECEIPT])
+    if not any(identity == (row.object_id, row.logical_object_id, row.ref) for row in paid):
+        raise ValueError("Connive step lost its original paid creature")
+    card = host.state.cards.get(retained.object_id)
+    last_known = item.context.get(PAID_CONVOKER_LKI, {}).get(retained.logical_object_id)
+    begin(host, item, retained, card, last_known=last_known)
 
 
 def bind_convoked_connive(host, item, raw):
