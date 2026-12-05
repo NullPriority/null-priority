@@ -24,29 +24,41 @@ def native_build(repo, output, offline):
     cargo = shutil.which("cargo")
     if cargo is None:
         raise FileNotFoundError("Cargo is required to build the native rules extension")
-    target = output / "target"
+    head_command = ("git", "-C", str(repo), "rev-parse", "HEAD")
+    source_commit = subprocess.check_output(head_command, text=True).strip()
+    cargo_version = subprocess.check_output((cargo, "--version"), text=True).strip()
+    files = source_digests(repo, crate)
+    build_inputs = {
+        "sources": files,
+        "cargo": cargo_version,
+        "python_executable": str(Path(sys.executable).resolve()),
+        "python_version": sys.version,
+    }
+    build_input_sha256 = sha256(json.dumps(build_inputs, sort_keys=True).encode("utf-8")).hexdigest()
+    # Distinct crate inputs can have older mtimes in another Git worktree.
+    target = output / "target" / build_input_sha256
     manifest = crate / "Cargo.toml"
     command = [cargo, "build", "--release", "--locked", "--manifest-path", str(manifest), "--target-dir", str(target)]
     if offline:
         command.append("--offline")
-    files = source_digests(repo, crate)
     subprocess.run(command, cwd=repo, check=True, env={**os.environ, "PYO3_PYTHON": sys.executable})
-    if source_digests(repo, crate) != files:
-        raise ValueError("Native sources changed during the build")
     if sys.platform == "win32":
         library, suffix = "_quorune_rules_native.dll", ".pyd"
     elif sys.platform == "darwin":
         library, suffix = "lib_quorune_rules_native.dylib", ".so"
     else:
         library, suffix = "lib_quorune_rules_native.so", ".so"
-    binary = target / "release" / library
-    sha = digest(binary)
+    binary = (target / "release" / library).read_bytes()
+    if (source_digests(repo, crate) != files
+            or subprocess.check_output(head_command, text=True).strip() != source_commit):
+        raise ValueError("Native sources or their Git head changed during the build")
+    sha = sha256(binary).hexdigest()
     version = output / "modules" / sha
     version.mkdir(parents=True, exist_ok=True)
     installed = version / ("_quorune_rules_native" + suffix)
     if not installed.exists():
-        with binary.open("rb") as source, NamedTemporaryFile(dir=version, suffix=".new", delete=False) as staged:
-            shutil.copyfileobj(source, staged)
+        with NamedTemporaryFile(dir=version, suffix=".new", delete=False) as staged:
+            staged.write(binary)
             temporary = Path(staged.name)
         try:
             if not installed.exists():
@@ -59,11 +71,12 @@ def native_build(repo, output, offline):
     if digest(installed) != sha:
         raise ValueError("The native module differs from its build checksum")
     receipt = {
-        "source_commit": subprocess.check_output(("git", "-C", str(repo), "rev-parse", "HEAD"), text=True).strip(),
+        "source_commit": source_commit,
+        "build_input_sha256": build_input_sha256,
         "library": str(installed),
         "module_directory": str(version),
         "binary_sha256": sha,
-        "cargo": subprocess.check_output((cargo, "--version"), text=True).strip(),
+        "cargo": cargo_version,
         "python": sys.version,
         "source_sha256": files,
     }
