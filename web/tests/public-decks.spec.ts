@@ -65,6 +65,10 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await workspace.getByRole("button", { name: "Add " + commander + " to Commander", exact: true }).click();
     const original = await saveDraft(owner, workspace);
     expect(original.public).toBe(true);
+    await owner.goto("/#/decks/" + original.id);
+    await expect(workspace.getByLabel("Deck name", { exact: true })).toHaveValue(publicName);
+    await expect(workspace.getByLabel("Deck name", { exact: true })).toBeEnabled();
+    await expect(owner.getByText("Public deck · Read-only", { exact: true })).toHaveCount(0);
 
     await join(viewer, "Discovery deck recipient");
     const releaseSearch = Promise.withResolvers<void>();
@@ -91,6 +95,14 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     const visual = detail.getByRole("region", { name: "Visual deck editor" });
     await expect(visual.getByRole("list", { name: "Deck entries" })).toContainText(commander);
     await expect(detail.getByText("Public deck · Read-only", { exact: true })).toBeVisible();
+    await expect(viewer).toHaveURL(owner.url());
+    const unauthorizedStatus = await viewer.evaluate(async (id) => {
+      const response = await fetch("/api/v1/me/decks/" + id + "?workspace=true", {
+        headers: { "X-Commander-Tab": sessionStorage.getItem("commander-browser-tab") ?? "" },
+      });
+      return response.status;
+    }, original.id);
+    expect(unauthorizedStatus).toBe(404);
     await expect(visual.getByLabel("Quantity", { exact: true })).toHaveCount(0);
     const copyResponse = viewer.waitForResponse((reply) => new URL(reply.url()).pathname.endsWith("/" + original.id + "/copy"));
     await detail.getByRole("button", { name: "Add to Saved decks", exact: true }).click();
@@ -99,7 +111,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     const copy = (await response.json()).deck;
     expect(copy.id).not.toBe(original.id);
     expect(copy).toMatchObject({ public: false, draft: { revision: 1, previous_id: null } });
-    await expect(viewer).toHaveURL(new RegExp("/decks/owned/" + copy.id + "$"));
+    await expect(viewer).toHaveURL(new RegExp("/decks/" + copy.id + "$"));
     const copyWorkspace = viewer.getByRole("region", { name: "Deck workspace", exact: true });
     const copyVisibility = copyWorkspace.getByRole("checkbox", { name: "List in Public decks" });
     await expect(copyVisibility).toBeEnabled();

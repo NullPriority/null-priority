@@ -125,7 +125,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
   const removalDescription = useId();
   const visibilityDescription = useId();
   const publicationDescription = useId();
-  const [artwork, setArtwork] = useState(initialArtwork);
+  const [artwork, setArtwork] = useState(initialArtwork?.selection ? initialArtwork : undefined);
   const [carry, setCarry] = useState<string>();
   const snapshot = identity(name, entries, origin);
   const contentDirty = snapshot !== saved;
@@ -152,12 +152,13 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
   const carryEnabled = Boolean(carryChoice && carry === carryChoice.artwork_revision);
   const rowArtwork = useMemo(() => {
     const rows = new Map<number, DeckArtworkRow>();
-    if (!artworkDeckId || artwork?.deckId !== artworkDeckId || contentDirty) return rows;
-    if (artwork.cards.some((card) => card.entryIndices !== undefined)) {
+    if (!artworkDeckId || artwork?.deckId !== artworkDeckId) return rows;
+    if (!contentDirty && artwork.cards.some((card) => card.entryIndices !== undefined)) {
       for (const card of artwork.cards) for (const index of card.entryIndices ?? []) rows.set(index, card);
       return rows;
     }
     const names = new Map(artwork.cards.map((card) => [card.name, card]));
+    const oracles = new Map(artwork.cards.map((card) => [card.oracle, card]));
     const ids = new Map<string, DeckArtworkRow | null>();
     for (const card of artwork.cards) {
       const cid = card.oracle.slice(0, 8);
@@ -167,7 +168,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
     entries.forEach((entry, index) => {
       const canonical = names.get(entry.name);
       const cid = details[entry.name]?.cid;
-      const match = canonical ?? (cid ? ids.get(cid) : undefined);
+      const match = entry.token_oracle_id ? oracles.get(entry.token_oracle_id) : canonical ?? (cid ? ids.get(cid) : undefined);
       if (match) rows.set(index, match);
     });
     return rows;
@@ -185,15 +186,16 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
   }, [restoreArtworkOracle, rowArtwork]);
 
   useEffect(() => {
-    if (!artworkDeckId || artwork?.deckId === artworkDeckId) return;
+    if (!artworkDeckId) return;
     const controller = new AbortController();
     void readDeckArtworkRows(artworkDeckId, controller.signal).then((rows) => {
       if (!controller.signal.aborted) setArtwork(rows);
     }).catch(() => {
-      if (!controller.signal.aborted) setArtwork({ deckId: artworkDeckId, cards: [] });
+      if (!controller.signal.aborted) setArtwork((current) => current?.deckId === artworkDeckId
+        ? current : { deckId: artworkDeckId, cards: [] });
     });
     return () => controller.abort();
-  }, [artwork?.deckId, artworkDeckId]);
+  }, [artworkDeckId]);
 
   useEffect(() => {
     if (!carryChoice || carryChoice.artwork_revision !== carry) setCarry(undefined);
@@ -504,7 +506,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
     {problem && !leave && <p role="alert" className="deck-workspace-error">{problem}</p>}
     {status && <p role="status" className="deck-workspace-status">{status}</p>}
     {revision && <DeckWorkspaceShare key={"share:" + revision.id} deckId={revision.id}
-      archived={archived} listed={Boolean(revision.public)} artworkHref={artworkDeckId ? artworkPath(artworkDeckId) : undefined} />}
+      archived={archived} artworkHref={artworkDeckId ? artworkPath(artworkDeckId) : undefined} />}
     <fieldset disabled={locked} className="deck-workspace-editing">
       {!archived && <div className="deck-workspace-tools deck-workspace-view" role="group" aria-label="Deck workspace view">
         <button type="button" className="secondary-button" aria-pressed={view === "visual"} onClick={() => setView("visual")}>
@@ -517,7 +519,8 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
           selectionStorageKey={initial && !archived ? "quorune:deck-selection:v1:" + guestId + ":" + initial.summary.id : undefined}
           rulesReviewRows={rulesReviewRows} rulesFocus={rulesFocus?.snapshot === snapshot ? rulesFocus : undefined}
           onRulesFocused={() => setRulesFocus(undefined)}
-          rowArtwork={rowArtwork} onArtwork={openRowArtwork}
+          rowArtwork={rowArtwork} onArtwork={contentDirty ? undefined : openRowArtwork}
+          artworkPending={Boolean(artworkDeckId && artwork?.deckId !== artworkDeckId)}
           onDiscover={(card) => setDetails((old) => ({ ...old, [card.name]: card }))} /> :
           <DeckWorkspaceImport name={name} entries={entries} origin={origin} existing={Boolean(revision)}
             input={transfer} onInput={setTransfer}

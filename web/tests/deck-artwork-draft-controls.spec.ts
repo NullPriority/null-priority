@@ -88,7 +88,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   expect(mediaReads).toEqual([]);
 
   await save.click();
-  await expect(page).toHaveURL(new RegExp("/decks/owned/" + deckId + "$"));
+  await expect(page).toHaveURL(new RegExp("/decks/" + deckId + "$"));
   await expect(artwork).toBeVisible();
   await expect(artworkLink).toHaveAttribute("href", savedUrl.slice(1) + "/artwork");
 

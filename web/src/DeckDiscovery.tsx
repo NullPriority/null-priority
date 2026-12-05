@@ -5,7 +5,6 @@ import { DeckCardArtwork, useDeckArtworkCache, type DeckArtworkCache, type Share
 import { DeckPrimerReader } from "./DeckPrimer";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
-import { savedDeckPath } from "./lobbyRoutes";
 import "./deck-discovery.css";
 
 const publicationLabels = { curated: "Curated list", challenge: "Challenge list" };
@@ -93,7 +92,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
       { signal: controller.signal }).then(({ faces }) => {
       if (!controller.signal.aborted) setShared({ deckId: artworkDeckId, faces });
     }).catch(() => {
-      if (!controller.signal.aborted) setShared(undefined);
+      if (!controller.signal.aborted) setShared({ deckId: artworkDeckId, faces: [] });
     });
     return () => controller.abort();
   }, [artworkDeckId]);
@@ -226,7 +225,6 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
           aria-describedby="public-deck-copy-help" onClick={() => void addCopy()}>
           {busy === "copy" ? "Adding deck…" : "Add to Saved decks"}
         </button>}
-        {available?.is_owner && deck && <a className="deck-workspace-library-link" href={savedDeckPath(deck.id)}>Edit my deck</a>}
         {(canSave || following) && <button type="button" className="secondary-button" disabled={busy !== undefined}
           onClick={() => void updateFollow()}>{following ? "Unfollow" : "Follow"}</button>}
         {following && lineageId && deck && !historicalPath && <button type="button" className="secondary-button"
@@ -272,7 +270,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
       </section>}
       <div className="deck-workspace-content" data-overview={entries.length > 0}>
         <DeckEditor key={selected.id} entries={entries} cardRefs={{}} cardDetails={details} sharedArtwork={sharedFaces}
-          sharedArtworkCache={artworkCache} browseControls />
+          sharedArtworkCache={artworkCache} artworkPending={Boolean(artworkDeckId && !sharedFaces)} browseControls />
         {entries.length > 0 && <DeckWorkspaceOverview entries={entries} details={details} />}
       </div>
       {selected.primer && <details className="deck-primer-panel" open>

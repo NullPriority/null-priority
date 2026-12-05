@@ -324,7 +324,17 @@ an exact face, a candidate or artwork revision, and the source image hash.
 An optional crop supplies whole percentages for horizontal and vertical
 position and zoom. The new candidate retains the original PNG and requires
 approval of its face. Crops and display titles travel with approved revisions.
-Public artwork can include those fields when the owner publishes the revision.
+Public artwork can include those fields once the owner shares artwork for the
+public deck. Sharing follows the owner's selected artwork revision for the same
+saved deck. Switching revisions changes its image addresses. Clearing the
+artwork selection, stopping artwork sharing, or hiding the deck withdraws the
+public images.
+
+The owner can put an approved `candidate` on one `oracle` and `face`
+with `PUT /selection/face`. Supply the deck digest and current artwork
+revision in `source` (or null for an empty selection). A null candidate removes
+the custom face. The response identifies the new selected artwork revision.
+The owner-only endpoint validates the exact reviewed card face.
 
 A seated player can select an immutable approved artwork revision for a match
 whose submitted deck definition matches the revision's deck digest. Match

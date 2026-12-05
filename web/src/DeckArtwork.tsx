@@ -33,7 +33,7 @@ const generationErrors: Record<string, string> = {
   generation_timeout: "Codex exceeded the complete-card time limit. You can retry this candidate.",
   generation_interrupted: "The previous generation was interrupted. You can retry this candidate.",
 };
-type ArtworkRevision = { id: string; name: string; faces: Face[] };
+type ArtworkRevision = { id: string; name: string; faces: (Face & { display_name?: string })[] };
 type ArtworkPublication = { deck_public: boolean; shared_revision: string | null };
 type ArtworkWorkspace = {
   deck_revision: string; theme: string; reference: string; cards: ArtworkCard[]; generation_available: boolean;
@@ -54,7 +54,7 @@ type PreviewRequest = Face & {
   name: string | undefined; candidate?: string; selectedRevision?: string; signal?: AbortSignal;
 };
 export type DeckArtworkRow = {
-  oracle: string; name: string; entryIndices?: number[]; selectedRevisionName?: string; selectedImagePath?: string; approved: boolean;
+  oracle: string; name: string; entryIndices?: number[]; selectedDisplayName?: string; selectedImagePath?: string; approved: boolean;
 };
 export type DeckArtworkRows = {
   deckId: string; cards: DeckArtworkRow[];
@@ -120,18 +120,19 @@ function artworkPath(deckId: string): string {
 
 function rowArtwork(deckId: string, data: ArtworkWorkspace): DeckArtworkRows {
   const selected = data.revisions.find((row) => row.id === data.selected_revision);
-  const selectedFaces = new Map<string, number>();
-  for (const { oracle, face } of selected?.faces ?? []) {
-    selectedFaces.set(oracle, Math.min(face, selectedFaces.get(oracle) ?? face));
+  const selectedFaces = new Map<string, ArtworkRevision["faces"][number]>();
+  for (const face of selected?.faces ?? []) {
+    const earlier = selectedFaces.get(face.oracle);
+    if (!earlier || face.face < earlier.face) selectedFaces.set(face.oracle, face);
   }
   const approvedCards = new Set(data.candidates.filter((row) => row.approved && row.status === "ready").map((row) => row.oracle));
   return {
     deckId,
     cards: data.cards.map(({ oracle, name, entry_indices }) => ({
       oracle, name, entryIndices: entry_indices, approved: approvedCards.has(oracle),
-      selectedRevisionName: selectedFaces.has(oracle) ? selected?.name : undefined,
+      selectedDisplayName: selectedFaces.get(oracle)?.display_name,
       selectedImagePath: selected && selectedFaces.has(oracle)
-        ? artworkPath(deckId) + selectedImage(selected.id, oracle, selectedFaces.get(oracle)!) : undefined,
+        ? artworkPath(deckId) + selectedImage(selected.id, oracle, selectedFaces.get(oracle)!.face) : undefined,
     })),
     selection: selected ? { deck_revision: data.deck_revision, artwork_revision: selected.id, name: selected.name } : undefined,
   };
@@ -236,6 +237,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const fileInput = useRef<HTMLInputElement>(null);
   const [checked, setChecked] = useState<string[]>([]);
   const [revisionName, setRevisionName] = useState("");
+  const [publishSelection, setPublishSelection] = useState(true);
   const [preview, setPreview] = useState<Preview>();
   const [placement, setPlacement] = useState<{ key: number; title: string; crop: ArtworkCrop }>();
   const [feedback, setFeedback] = useState("");
@@ -667,6 +669,34 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
     }
   }
 
+  async function publishNewSelection(revision: string | null) {
+    if (revision && publishSelection && data?.publication?.deck_public && !data.publication.shared_revision) {
+      try {
+        await write("/publication", "PUT", { revision });
+      } catch (caught) {
+        const latest = await request<ArtworkWorkspace>(path, { cache: "no-store" }).catch(() => undefined);
+        if (latest) updateWorkspace(latest);
+        throw caught;
+      }
+    }
+  }
+
+  function selectArtworkForFace(choice: Face, candidate: string | null) {
+    if (!data) return;
+    void run(async () => {
+      const { revision } = await write<{ revision: string | null }>("/selection/face", "PUT", {
+        ...choice, source: data.selected_revision, candidate,
+      });
+      if (candidate) await publishNewSelection(revision);
+      setPreview(undefined);
+      if (revision && candidate) {
+        await readPreview(selectedImage(revision, choice.oracle, choice.face), {
+          ...choice, name: label(choice), selectedRevision: revision,
+        });
+      }
+    });
+  }
+
   function importFile() {
     if (!file || !card) return;
     void run(async () => {
@@ -707,6 +737,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   function changeSelectedRevision(revision: string | null) {
     void run(async () => {
       await write("/selection", "PUT", { revision });
+      await publishNewSelection(revision);
       setData((current) => current && { ...current, selected_revision: revision });
       setPreview(undefined);
       const chosen = data && focusedOracle && selectedFace(data, focusedOracle, revision);
@@ -1186,6 +1217,10 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
                     })}>
                     {row.approved ? "Undo approval" : "Approve for face"}
                   </button>
+                  {row.approved && <button type="button" className="secondary-button" disabled={busy}
+                    onClick={() => selectArtworkForFace({ oracle: row.oracle, face: row.face }, row.id)}>
+                    Use this artwork for this card
+                  </button>}
                 </>}
                 {row.origin === "generation" && row.status !== "pending" && generationAvailable &&
                   <button type="button" className="secondary-button" disabled={busy}
@@ -1207,6 +1242,10 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         </div>
       </section>
 
+      {data.publication?.deck_public && !sharingArtwork && <label className="deck-artwork-check">
+        <input type="checkbox" checked={publishSelection} disabled={busy}
+          onChange={(event) => setPublishSelection(event.target.checked)} /> Share newly selected artwork on this public deck
+      </label>}
       <section className="deck-artwork-group" aria-label="Artwork revisions">
         <h3>Artwork revisions</h3>
         {approved.map((row) => <label key={row.id} className="deck-artwork-check">
@@ -1241,14 +1280,20 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         {selected && <button type="button" className="quiet-button" disabled={busy}
           onClick={() => changeSelectedRevision(null)}>Use original artwork</button>}
       </section>
-      {!focusedOracle && selected && data.publication && <section className="deck-artwork-group" aria-label="Public artwork">
+      {focusedOracle && selected?.faces.some((item) => item.oracle === oracle && item.face === face) &&
+        <button type="button" className="secondary-button" disabled={busy}
+          onClick={() => selectArtworkForFace({ oracle, face }, null)}>Use original printing for this card</button>}
+      {selected && data.publication && <section className="deck-artwork-group" aria-label="Public artwork">
         <h3>Public artwork</h3>
         {data.publication.deck_public ? <>
           <p>{sharingArtwork ? "Visitors can see this artwork on the public deck."
             : "Anyone who opens this public deck revision can see the artwork you share."}</p>
           <div className="deck-artwork-actions">
             <button type="button" className="secondary-button" disabled={busy}
-              onClick={() => void run(() => write("/publication", "PUT", { revision: sharingArtwork ? null : selected.id }))}>
+              onClick={() => void run(async () => {
+                await write("/publication", "PUT", { revision: sharingArtwork ? null : selected.id });
+                setPublishSelection(!sharingArtwork);
+              })}>
               {sharingArtwork ? "Stop sharing artwork" : "Share selected artwork"}
             </button>
           </div>

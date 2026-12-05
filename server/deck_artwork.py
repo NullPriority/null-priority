@@ -128,9 +128,10 @@ CREATE TABLE IF NOT EXISTS art_publication_tokens (
   PRIMARY KEY (owner, deck, digest),
   FOREIGN KEY (owner, deck, digest) REFERENCES art_profiles(owner, deck, digest) ON DELETE CASCADE
 );
-CREATE TRIGGER IF NOT EXISTS clear_public_artwork_when_selection_changes
+DROP TRIGGER IF EXISTS clear_public_artwork_when_selection_changes;
+CREATE TRIGGER IF NOT EXISTS clear_public_artwork_when_selection_cleared
 AFTER UPDATE OF selected ON art_profiles
-WHEN OLD.selected IS NOT NEW.selected
+WHEN OLD.selected IS NOT NULL AND NEW.selected IS NULL
 BEGIN
   DELETE FROM art_publication_tokens WHERE (owner,deck,digest)=(OLD.owner,OLD.deck,OLD.digest);
 END;
@@ -368,10 +369,16 @@ class ArtworkStore:
             revisions = [
                 {
                     **dict(row),
-                    "faces": [dict(face) for face in db.execute(
-                        "SELECT oracle, face FROM art_revision_faces WHERE revision=? ORDER BY oracle, face",
-                        (row["id"],),
-                    )],
+                    "faces": [
+                        {"oracle": face["oracle"], "face": face["face"],
+                         **({"display_name": face["display_name"]} if face["display_name"] else {})}
+                        for face in db.execute(
+                            """SELECT f.oracle, f.face, p.display_name
+                               FROM art_revision_faces f
+                               LEFT JOIN art_revision_face_presentations p USING (revision,oracle,face)
+                               WHERE f.revision=? ORDER BY f.oracle,f.face""", (row["id"],),
+                        )
+                    ],
                 }
                 for row in db.execute(
                     "SELECT id, name FROM art_revisions WHERE owner=? AND deck=? AND digest=? ORDER BY rowid DESC",
@@ -572,30 +579,46 @@ class ArtworkStore:
         cls, db: sqlite3.Connection, deck: ArtworkDeck, candidate: str,
         oracle: str, face: int, face_digest: str,
     ) -> sqlite3.Row:
+        row = cls.reviewed_face(db, deck, candidate, oracle, face, face_digest)
+        if row["origin"] not in {"feedback", "adjustment"} or row["presentation_kind"] == "full_card":
+            raise ArtworkConflict("The edited illustration does not match this card face.")
+        return row
+
+    @classmethod
+    def reviewed_face(
+        cls, db: sqlite3.Connection, deck: ArtworkDeck, candidate: str,
+        oracle: str, face: int, face_digest: str,
+    ) -> sqlite3.Row:
         row = cls._candidate(db, deck, candidate)
         sealed_face = row["presentation_digest"] or row["plain_face_digest"]
-        if (
-            row["origin"] not in {"feedback", "adjustment"}
-            or row["presentation_kind"] == "full_card"
-            or (row["oracle"], row["face"], sealed_face) != (oracle, face, face_digest)
-        ):
-            raise ArtworkConflict("The edited illustration does not match this card face.")
+        if (row["oracle"], row["face"], sealed_face) != (oracle, face, face_digest):
+            raise ArtworkConflict("The approved artwork does not match this card face.")
         if (row["status"] != "ready" or not row["approved"] or (
             row["presentation_kind"] is not None and row["reviewed_asset"] != row["asset"]
         )):
-            raise ArtworkConflict("Review and approve the edited illustration first.")
+            raise ArtworkConflict("Review and approve this artwork first.")
         return row
 
     def replace_selected_illustration(
         self, deck: ArtworkDeck, revision: str, candidate: str, oracle: str, face: int,
         face_digest: str, name: str,
     ) -> str:
+        result = self.replace_selected_face(deck, revision, candidate, oracle, face, face_digest, name, edits_only=True)
+        assert result is not None
+        return result
+
+    def replace_selected_face(
+        self, deck: ArtworkDeck, revision: str | None, candidate: str | None, oracle: str, face: int,
+        face_digest: str, name: str, *, edits_only: bool = False,
+    ) -> str | None:
         with self.connection(write=True) as db:
             profile = self._profile(db, deck)
-            if profile is None or profile["selected"] != revision:
+            if (profile["selected"] if profile is not None else None) != revision:
                 raise ArtworkConflict("The selected artwork changed. Open the current revision first.")
-            self._revision(db, deck, revision)
-            edited = self.reviewed_edit(db, deck, candidate, oracle, face, face_digest)
+            if revision is not None:
+                self._revision(db, deck, revision)
+            review = self.reviewed_edit if edits_only else self.reviewed_face
+            edited = review(db, deck, candidate, oracle, face, face_digest) if candidate is not None else None
             originals = db.execute(
                 """SELECT f.oracle, f.face, f.asset, p.kind AS presentation_kind, p.face_digest AS presentation_digest,
                           p.display_name, pin.face_digest AS plain_face_digest, crop.specification AS crop_specification
@@ -608,13 +631,20 @@ class ArtworkStore:
             indexed = {(row["oracle"], row["face"]): row for row in originals}
             original = indexed.get((oracle, face))
             if original is None:
-                raise ArtworkConflict("The selected artwork does not contain this card face.")
-            fields = ("asset", "presentation_kind", "presentation_digest", "display_name", "crop_specification")
-            if all(original[field] == edited[field] for field in fields):
-                return revision
-            indexed[(oracle, face)] = edited
-            updated = self.write_revision(db, deck, name, list(indexed.values()), frame=self._revision_frame(db, revision))
-            db.execute("UPDATE art_profiles SET selected=? WHERE owner=? AND deck=? AND digest=?", (updated, *deck.key))
+                if edits_only:
+                    raise ArtworkConflict("The selected artwork does not contain this card face.")
+                if edited is None:
+                    return revision
+            if edited is None:
+                del indexed[(oracle, face)]
+            else:
+                fields = ("asset", "presentation_kind", "presentation_digest", "display_name", "crop_specification")
+                if original is not None and all(original[field] == edited[field] for field in fields):
+                    return revision
+                indexed[(oracle, face)] = edited
+            frame = self._revision_frame(db, revision) if revision else None
+            updated = self.write_revision(db, deck, name, list(indexed.values()), frame=frame) if indexed else None
+            self._write_selection(db, deck, updated)
             return updated
 
     def create_revision(self, deck: ArtworkDeck, name: str, candidates: list[str]) -> str:
@@ -665,11 +695,14 @@ class ArtworkStore:
         with self.connection(write=True) as db:
             if revision is not None:
                 self._revision(db, deck, revision)
-            db.execute(
-                """INSERT INTO art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)
-                   ON CONFLICT(owner, deck, digest) DO UPDATE SET selected=excluded.selected""",
-                (*deck.key, revision),
-            )
+            self._write_selection(db, deck, revision)
+
+    @staticmethod
+    def _write_selection(db: sqlite3.Connection, deck: ArtworkDeck, revision: str | None) -> None:
+        db.execute(
+            """INSERT INTO art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)
+               ON CONFLICT(owner, deck, digest) DO UPDATE SET selected=excluded.selected""", (*deck.key, revision),
+        )
 
     @staticmethod
     def carry_selected(

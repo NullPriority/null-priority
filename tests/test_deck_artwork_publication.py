@@ -335,6 +335,36 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(self.anonymous.get(url.replace(self.id, copied_id)).status_code, 404)
         self.assertNotIn(b"artwork", self.store.public_deck_export(self.id))
 
+    def test_owner_can_replace_a_single_public_face_at_the_same_deck_url(self):
+        old = _png(b"\x00\xff\x00")
+        replacement = _png(b"\xef\xff\xff")
+        oracle, first = self._candidate("Forest", old, approved=True)
+        _, revised = self._candidate("Forest", replacement, approved=True)
+        other_oracle, other = self._candidate("Arjun, the Shifting Flame", old, approved=True)
+        revision = self._write("POST", "/revisions", name="Initial artwork", candidates=[first, other]).json()["revision"]
+        self._write("PUT", "/selection", revision=revision).raise_for_status()
+        self._save(self.owner_id, self.deck, previous=self.id, public=True)
+        self._publication(revision)
+        before = {face["oracle"]: face for face in self._visible_faces()}
+        body = {"deck_revision": self.digest, "oracle": oracle, "face": 0, "source": revision, "candidate": revised}
+        self.assertEqual(404, self.visitor.put(self.private + "/selection/face", headers=self.headers, json=body).status_code)
+        self.assertEqual(409, self._write("PUT", "/selection/face", **{**body, "candidate": other}).status_code)
+        changed = self._write("PUT", "/selection/face", **body)
+        self.assertEqual(200, changed.status_code, changed.text)
+        updated = changed.json()["revision"]
+        self.assertNotEqual(revision, updated)
+        self.assertEqual(409, self._write("PUT", "/selection/face", **body).status_code)
+        after = {face["oracle"]: face for face in self._visible_faces(client=self.visitor)}
+        self.assertEqual(set(before), set(after))
+        self.assertEqual(404, self.visitor.get(before[oracle]["image_url"]).status_code)
+        self.assertEqual(clean_artwork_png(replacement), self.visitor.get(after[oracle]["image_url"]).content)
+        self.assertEqual(clean_artwork_png(old), self.visitor.get(after[other_oracle]["image_url"]).content)
+        removal = self._write("PUT", "/selection/face", **{**body, "source": updated, "candidate": None})
+        self.assertEqual(200, removal.status_code, removal.text)
+        self.assertEqual([other_oracle], [face["oracle"] for face in self._visible_faces()])
+        self._publication(None)
+        self.assertEqual(self._visible_faces(), [])
+
     def test_revocation_cannot_be_undone_by_reselecting_or_relisting_a_deck(self):
         _, candidate = self._candidate("Forest", _png(b"\x00\xff\x00"), approved=True)
         selected = self._revision("Immutable artwork", candidate)

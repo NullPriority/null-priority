@@ -87,11 +87,12 @@ export function useDeckArtworkCache() {
 }
 export type DeckArtworkCache = ReturnType<typeof makeArtworkCache>;
 
-export function DeckCardArtwork({ source, fallback, label, lazy = false, cache }: {
+export function DeckCardArtwork({ source, fallback, label, lazy = false, pending = false, cache }: {
   source?: DeckCardArtSource;
   fallback?: ReactNode;
   label: string;
   lazy?: boolean;
+  pending?: boolean;
   cache?: DeckArtworkCache;
 }) {
   const isolated = useDeckArtworkCache();
@@ -125,11 +126,12 @@ export function DeckCardArtwork({ source, fallback, label, lazy = false, cache }
     // The URL contains the exact owner revision or public grant, as well as face identity.
   }, [key, visible, images]);
 
-  if (!source) return fallback;
+  const placeholder = !lazy ? <span role="status">Loading artwork…</span> : null;
+  if (!source && !pending) return fallback;
   const showCustom = Boolean(art && loaded === key && failed !== key);
   return <div ref={host} className="deck-custom-art" data-custom-ready={showCustom || undefined}>
-    {!showCustom && (fallback ?? (failed === key ? <span>Artwork unavailable</span> : null))}
-    {(art && failed !== key) && <div className="deck-custom-art-image" key={key} aria-hidden={!showCustom || undefined}>
+    {!showCustom && (key && failed === key ? fallback ?? <span>Artwork unavailable</span> : placeholder)}
+    {art && failed !== key && <div className="deck-custom-art-image" key={key} aria-hidden={!showCustom || undefined}>
       {art.card ? <ArtworkCardFace face={art.card} src={art.src} frameSpec={art.frame}
         onLoad={() => setLoaded(key)} onError={() => setFailed(key)} /> :
         <img src={art.src} alt={label + " artwork"} decoding="async" onLoad={() => setLoaded(key)} onError={() => setFailed(key)} />}

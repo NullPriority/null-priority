@@ -243,9 +243,20 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   await panel.getByRole("button", { name: "Back to card row" }).click();
   await expect(commanderArtwork).toBeFocused();
   await expect(panel).toHaveCount(0);
-  await expect(commanderRow.getByText("Selected artwork · " + artRevisionName)).toBeVisible();
+  await expect(commanderRow.getByText(alternate, { exact: true })).toBeVisible();
   const selectedDeckCard = workspace.getByRole("region", { name: "Selected card" });
   await expect(selectedDeckCard.locator('[data-custom-ready="true"]')).toBeVisible();
+  await selectedDeckCard.getByRole("button", { name: "Show original printing" }).click();
+  await expect(selectedDeckCard.locator('[data-custom-ready="true"]')).toHaveCount(0);
+  await selectedDeckCard.getByRole("button", { name: "Browse printings" }).click();
+  const printings = page.getByRole("dialog", { name: "Printings for " + canonical });
+  await expect(printings.getByRole("region", { name: "Custom artwork" })).toContainText(alternate);
+  await printings.getByRole("button", { name: "Show custom artwork" }).click();
+  await expect(selectedDeckCard.locator('[data-custom-ready="true"]')).toBeVisible();
+  await selectedDeckCard.getByRole("button", { name: "Browse printings" }).click();
+  await printings.getByRole("button", { name: "Browse custom artwork" }).click();
+  await expect(panel.getByRole("heading", { name: canonical, exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Back to card row" }).click();
 
   await mountainArtwork.click();
   await expect(panel.getByRole("heading", { name: otherCard, exact: true })).toBeVisible();
@@ -337,7 +348,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     expect(receipt.artwork_carry.revision).not.toBe(active);
     await expect(workspace.getByText("1 face carried forward.")).toBeVisible();
     if (realPortrait) await workspace.getByText("1 face carried forward.").screenshot({ path: info.outputPath("carry-outcome.png") });
-    await expect(commanderRow.getByText("Selected artwork · " + artRevisionName)).toBeVisible();
+    await expect(commanderRow.getByText(alternate, { exact: true })).toBeVisible();
     expect((await owned(page, savedRoute + "/artwork")).status).toBe(404);
 
     const target = "/api/v1/me/decks/" + receipt.deck.id;
@@ -381,7 +392,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     expect(await newest.json()).not.toHaveProperty("artwork_carry");
     await expect(workspace.getByText("Saved draft · revision 3")).toBeVisible();
     await expect(commanderArtwork).toBeVisible();
-    await expect(commanderRow.getByText("Selected artwork · " + artRevisionName)).toHaveCount(0);
+    await expect(commanderRow.getByText(alternate, { exact: true })).toHaveCount(0);
     await expect(workspace.getByLabel("Tags", { exact: true })).toHaveValue("Carry test tag");
   } finally {
     await stale.close();
@@ -1227,11 +1238,21 @@ test("shows full-card artwork in the public deck browser and falls back after an
     card_details: {Forest: details("Forest", forest), Island: details("Island", island)},
     following: false, is_owner: false, can_follow: false, follower_count: 0,
   }}));
-  await page.route("**/api/v1/public/decks/" + deckId + "/artwork", (route) => route.fulfill({json: {faces: [
-    {name: "Forest", oracle: "a".repeat(36), face: 0, image_url: "/fixture-art/forest.png", card: face("Forest")},
-    {name: "Island", oracle: "b".repeat(36), face: 0, image_url: "/fixture-art/island.png", card: face("Island")},
-  ]}}));
-  await page.route("**/fixture-art/forest.png", (route) => route.fulfill({contentType: "image/png", body: png}));
+  const manifest = Promise.withResolvers<void>();
+  const image = Promise.withResolvers<void>();
+  const imageRequested = Promise.withResolvers<void>();
+  await page.route("**/api/v1/public/decks/" + deckId + "/artwork", async (route) => {
+    await manifest.promise;
+    return route.fulfill({json: {faces: [
+      {name: "Forest", oracle: "a".repeat(36), face: 0, image_url: "/fixture-art/forest.png", card: face("Forest")},
+      {name: "Island", oracle: "b".repeat(36), face: 0, image_url: "/fixture-art/island.png", card: face("Island")},
+    ]}});
+  });
+  await page.route("**/fixture-art/forest.png", async (route) => {
+    imageRequested.resolve();
+    await image.promise;
+    return route.fulfill({contentType: "image/png", body: png});
+  });
   await page.route("**/fixture-art/island.png", (route) => route.fulfill({status: 404}));
   await page.route("**/api/v1/cards/*/image?*", (route) => route.fulfill({contentType: "image/png", body: png}));
   await page.goto("/#/decks/" + deckId);
@@ -1239,6 +1260,16 @@ test("shows full-card artwork in the public deck browser and falls back after an
   const editor = page.getByRole("region", {name: "Visual deck editor"});
   const selected = editor.getByRole("region", {name: "Selected card"});
   const portrait = selected.getByRole("img", {name: "Complete card for Forest"});
+  try {
+    await expect(selected.getByRole("status")).toHaveText("Loading artwork…");
+    await expect(selected.getByRole("img", {name: "Forest", exact: true})).toHaveCount(0);
+    manifest.resolve();
+    await imageRequested.promise;
+    await expect(selected.getByRole("img", {name: "Forest", exact: true})).toHaveCount(0);
+  } finally {
+    manifest.resolve();
+    image.resolve();
+  }
   await expect(portrait).toBeVisible();
   await expect(portrait).toHaveCSS("object-fit", "contain");
   await expect(page.locator(".deck-discovery-artwork img")).toHaveCount(0);

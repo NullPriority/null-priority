@@ -95,7 +95,7 @@ test("@browser-lifecycle keeps saved deck rows readable and actionable at deskto
   await edit.click();
   await expect(workspace.getByLabel("Deck name", { exact: true })).toHaveValue(name);
   await expect(edit).toBeHidden();
-  await expect(page).toHaveURL(new RegExp("/decks/owned/" + id + "$"));
+  await expect(page).toHaveURL(new RegExp("/decks/" + id + "$"));
 
   let removalRequests = 0;
   await page.route("**/api/v1/me/decks/" + id, (route) => {
@@ -148,7 +148,7 @@ test("@browser-lifecycle restores the exact saved deck row after reload and keep
 
   entries = [first, { ...selected, quantity: 3, tags: ["Updated printing"] }, entries[1]];
   await page.reload();
-  await expect(page).toHaveURL(new RegExp("/decks/owned/" + deckId + "$"));
+  await expect(page).toHaveURL(new RegExp("/decks/" + deckId + "$"));
   await expect(rows.getByRole("button", { name: /Updated printing/ })).toHaveAttribute("aria-pressed", "true");
   await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("3");
 

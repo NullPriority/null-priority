@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import sqlite3
 from typing import TYPE_CHECKING, Iterator, NotRequired, TypedDict
@@ -67,15 +68,24 @@ def _public_deck(connection: sqlite3.Connection, deck_id: str) -> ArtworkDeck | 
 
 def _grant(connection: sqlite3.Connection, deck: ArtworkDeck) -> sqlite3.Row | None:
     return connection.execute("""
-        SELECT grant.token, grant.artwork_revision FROM deck_artwork_publications grant
+        SELECT grant.token, grant.artwork_revision AS granted_revision, profile.selected AS artwork_revision
+        FROM deck_artwork_publications grant
         JOIN deck_artwork.art_profiles profile
           ON profile.deck=grant.deck_id AND profile.digest=grant.deck_digest
-          AND profile.selected=grant.artwork_revision
+        JOIN deck_artwork.art_revisions revision
+          ON (revision.owner,revision.deck,revision.digest)=(profile.owner,profile.deck,profile.digest)
+          AND revision.id=profile.selected
         JOIN deck_artwork.art_publication_tokens consent
           ON (consent.owner,consent.deck,consent.digest)=(profile.owner,profile.deck,profile.digest)
           AND consent.token=grant.token
         WHERE (profile.owner,profile.deck,profile.digest)=(?,?,?)
     """, deck.key).fetchone()
+
+
+def _image_token(grant: sqlite3.Row) -> str:
+    if grant["artwork_revision"] == grant["granted_revision"]:
+        return grant["token"]
+    return sha256((grant["token"] + grant["artwork_revision"]).encode("ascii")).hexdigest()[:32]
 
 
 def artwork_publication_status(store: ServerStore, deck: ArtworkDeck) -> ArtworkPublicationStatus:
@@ -169,7 +179,7 @@ def public_artwork_faces(store: ServerStore, cards: CardDatabase, deck_id: str) 
         for row in _revision_faces(connection, deck, grant["artwork_revision"]):
             if name := _current_face_name(cards, row):
                 result: PublicArtworkFace = {"name": name, "oracle": row["oracle"], "face": row["face"], "image_url": (
-                    f"/api/v1/public/decks/{deck_id}/artwork/{grant['token']}/faces/{row['oracle']}/{row['face']}/image"
+                    f"/api/v1/public/decks/{deck_id}/artwork/{_image_token(grant)}/faces/{row['oracle']}/{row['face']}/image"
                 )}
                 crop = ArtworkCrop.from_storage(row["crop_specification"])
                 frame = ArtworkFrame.from_storage(row["frame_specification"])
@@ -195,7 +205,7 @@ def public_artwork_image(
     with _publication_connection(store) as connection:
         deck = _public_deck(connection, deck_id)
         grant = _grant(connection, deck) if deck is not None else None
-        if deck is None or grant is None or grant["token"] != token:
+        if deck is None or grant is None or _image_token(grant) != token:
             raise ArtworkNotFound("Published artwork not found.")
         rows = _revision_faces(connection, deck, grant["artwork_revision"], (oracle, face))
         if not rows or _current_face_name(cards, rows[0]) is None:

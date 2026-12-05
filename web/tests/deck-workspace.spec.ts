@@ -61,9 +61,9 @@ for (const [provider, deckId, source] of [
     await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
     await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
     const savedLink = page.getByRole("link", { name: new RegExp(name) })
-      .and(page.locator(`a[href="#/decks/owned/${deck.id}"]`));
+      .and(page.locator(`a[href="#/decks/${deck.id}"]`));
     await savedLink.click();
-    await expect(page).toHaveURL(new RegExp("/decks/owned/" + deck.id + "$"));
+    await expect(page).toHaveURL(new RegExp("/decks/" + deck.id + "$"));
     const reopened = await page.evaluate(async (id) => {
       const reply = await fetch("/api/v1/me/decks/" + id + "?workspace=true", {
         headers: { "X-Commander-Tab": sessionStorage.getItem("commander-browser-tab") ?? "" },

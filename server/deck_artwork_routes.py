@@ -241,6 +241,11 @@ class CreateRevisionRequest(RevisionCheck):
     candidates: list[_ID] = Field(max_length=512)
 
 
+class SelectFaceArtworkRequest(FaceRequest):
+    source: _ID | None
+    candidate: _ID | None
+
+
 class SelectRevisionRequest(RevisionCheck):
     revision: _ID | None
 
@@ -650,6 +655,17 @@ def _register_adjustment_routes(
         owned.require_face(body.oracle, body.face)
         printed = PrintedCardFace.from_view(_face_fields(owned.cards, body.oracle, body.face))
         revision = store.replace_selected_illustration(
+            owned.key, body.source, body.candidate, body.oracle, body.face, portrait_face_digest(body.oracle, printed),
+            f"Artwork update for {printed.name}"[:80],
+        )
+        return _private({"revision": revision})
+
+    @router.put("/selection/face", dependencies=[Depends(_csrf)])
+    def select_face_artwork(body: SelectFaceArtworkRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        owned.require_face(body.oracle, body.face)
+        printed = PrintedCardFace.from_view(_face_fields(owned.cards, body.oracle, body.face))
+        revision = store.replace_selected_face(
             owned.key, body.source, body.candidate, body.oracle, body.face, portrait_face_digest(body.oracle, printed),
             f"Artwork update for {printed.name}"[:80],
         )

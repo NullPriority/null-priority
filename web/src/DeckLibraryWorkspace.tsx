@@ -1,6 +1,6 @@
 import { type FormEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import {
-  api, type DeckBracket, type DeckDirectoryFilters, type DeckTileData, type FollowedDeck, type Guest,
+  ApiError, api, type DeckBracket, type DeckDirectoryFilters, type DeckTileData, type FollowedDeck, type Guest,
   type PublicDeckSummary, type Room, type SavedDeck, type SavedDeckWorkspace,
 } from "./api";
 import { cardImageUrl } from "./CardSurface";
@@ -8,11 +8,10 @@ import { queueArtwork } from "./cardArtworkPreload";
 import { DeckArtwork, type DeckArtworkRows } from "./DeckArtwork";
 import { PublicDeckDetail } from "./DeckDiscovery";
 import { bracketLabel, DeckWorkspace } from "./DeckWorkspace";
-import { savedDeckPath, type DeckRoute, type LobbyNavigationGuard } from "./lobbyRoutes";
+import { artworkPath, savedDeckPath, type DeckRoute, type LobbyNavigationGuard } from "./lobbyRoutes";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import "./deck-library-workspace.css";
 
-const publicDeckPath = (id: string) => "#/decks/" + id;
 const emptyFilters: DeckDirectoryFilters = { brackets: [], creators: [] };
 type Filters = { query: string; bracket: string; creator: string };
 const blankFilters: Filters = { query: "", bracket: "", creator: "" };
@@ -149,7 +148,7 @@ function PublicRail({ selected, refresh, showWorkspace }: { selected?: string; r
       {!problem && !decks && <p role="status">Loading public decks…</p>}
       {!problem && decks?.length === 0 && <p role="status">{(query || bracket || creator) ? "No decks match your filters." : "No public decks yet."}</p>}
       {Boolean(decks?.length) && <ul className="deck-rail-list">
-        {decks!.map((deck) => <li key={deck.id}><DeckTile deck={deck} path={publicDeckPath(deck.id)}
+        {decks!.map((deck) => <li key={deck.id}><DeckTile deck={deck} path={savedDeckPath(deck.id)}
           selected={selected === deck.id} showWorkspace={showWorkspace} /></li>)}
       </ul>}
     </div>
@@ -236,7 +235,7 @@ function LibraryRail({ decks, followed, deckProblem, followedProblem, selected, 
       </p>}
       <ul className="deck-rail-list" aria-label={showFollowed ? "Followed decks" : "Saved decks"}>
         {rows.map((deck) => <li key={deck.id}>
-          <DeckTile deck={showFollowed ? deck : { ...deck, creator: undefined }} path={showFollowed ? publicDeckPath(deck.id) : savedDeckPath(deck.id)}
+          <DeckTile deck={showFollowed ? deck : { ...deck, creator: undefined }} path={savedDeckPath(deck.id)}
             selected={selected === deck.id} showWorkspace={showWorkspace} prepare={showFollowed ? undefined : () => preload(deck.id)} />
         </li>)}
         {unavailable?.map((entry) => <li key={entry.id} className="deck-rail-unavailable">
@@ -266,14 +265,14 @@ export function DeckLibraryWorkspace({ guest, route, tableSize, navigate, naviga
   const [followRefresh, setFollowRefresh] = useState(0);
   const [focused, setFocused] = useState(false);
   const [paneChoice, setPaneChoice] = useState<{ route: DeckRoute; pane: Pane }>();
-  const [loaded, setLoaded] = useState<{ id: string; error?: string; deck?: SavedDeckWorkspace }>();
+  const [loaded, setLoaded] = useState<{ id: string; error?: string; deck?: SavedDeckWorkspace; publicOnly?: boolean }>();
   const [artworkRows, setArtworkRows] = useState<DeckArtworkRows>();
   const libraryTitle = useRef<HTMLHeadingElement>(null);
   const focusLibrary = useRef(false);
   const lastArtworkRow = useRef<{ deckId: string; oracle: string } | undefined>(undefined);
   const cache = useRef<WorkspaceCache>(new Map());
-  const activeOwned = route.kind === "saved-deck" || route.kind === "deck-artwork" ? route.deckId : undefined;
-  const activePublic = route.kind === "deck" ? route.deckId : undefined;
+  const activeOwned = route.kind === "deck" || route.kind === "deck-artwork" ? route.deckId : undefined;
+  const activePublic = loaded?.id === activeOwned && loaded?.publicOnly ? activeOwned : undefined;
   const openingLibrary = route.kind === "owned-decks";
   const pane = focused ? "workspace" : paneChoice?.route === route ? paneChoice.pane : narrowPane(route);
   const showWorkspace = () => setPaneChoice({ route, pane: "workspace" });
@@ -328,12 +327,23 @@ export function DeckLibraryWorkspace({ guest, route, tableSize, navigate, naviga
   }, [route]);
 
   useEffect(() => {
+    if (!activeOwned || !window.location.hash.startsWith("#/decks/owned/")) return;
+    navigate(route.kind === "deck-artwork" ? artworkPath(activeOwned, route.oracle) : savedDeckPath(activeOwned), true);
+  }, [activeOwned, navigate, route]);
+
+  useEffect(() => {
     if (!activeOwned) return;
     let current = true;
     void loadWorkspace(activeOwned).then((deck) => {
       if (current) setLoaded({ id: activeOwned, deck });
     }).catch((error) => {
-      if (current) setLoaded({ id: activeOwned, error: error instanceof Error ? error.message : "Couldn’t open this deck." });
+      if (!current) return;
+      // Only the owner endpoint grants editing. A missing owner workspace may still have a public view.
+      if (error instanceof ApiError && error.status === 404) {
+        setLoaded({ id: activeOwned, publicOnly: true });
+      } else {
+        setLoaded({ id: activeOwned, error: error instanceof Error ? error.message : "Couldn’t open this deck." });
+      }
     });
     return () => { current = false; };
   }, [activeOwned, loadWorkspace]);
@@ -393,7 +403,7 @@ export function DeckLibraryWorkspace({ guest, route, tableSize, navigate, naviga
           onClick={() => setPaneChoice({ route, pane: value })}>{value === "discover" ? "Discover" : value === "library" ? "Your decks" : "Workspace"}</button>
       )}
     </nav>
-    <PublicRail selected={activePublic} refresh={refresh} showWorkspace={showWorkspace} />
+    <PublicRail selected={activeOwned} refresh={refresh} showWorkspace={showWorkspace} />
     <div className="deck-workspace-main">
       {(focused || !isArtwork) && <div className="deck-focus-control">
         <button type="button" className="secondary-button" aria-pressed={focused}

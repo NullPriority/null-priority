@@ -110,7 +110,7 @@ function tokenOracle(entry: EditableDeckEntry, artwork?: DeckArtworkRow): string
 }
 
 export function DeckEditor({
-  entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, rulesReviewRows, rulesFocus, onRulesFocused,
+  entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, artworkPending = false, rulesReviewRows, rulesFocus, onRulesFocused,
   browseControls = false, selectionStorageKey, sharedArtwork, sharedArtworkCache,
 }: {
   entries: EditableDeckEntry[];
@@ -123,7 +123,8 @@ export function DeckEditor({
   onChange?: (next: EditableDeckEntry[]) => void;
   onDiscover?: (card: CatalogDeckCard) => void;
   rowArtwork?: ReadonlyMap<number, DeckArtworkRow>;
-  onArtwork?: (oracle: string, trigger: HTMLButtonElement) => void;
+  onArtwork?: (oracle: string) => void;
+  artworkPending?: boolean;
   rulesReviewRows?: ReadonlySet<number>;
   rulesFocus?: { index: number };
   onRulesFocused?: () => void;
@@ -156,6 +157,7 @@ export function DeckEditor({
   const [groupTags, setGroupTags] = useState(false);
   const [page, setPage] = useState(1);
   const [printingSet, setPrintingSet] = useState("");
+  const [originalPreview, setOriginalPreview] = useState(false);
   const [alternateLanguageCard, setAlternateLanguageCard] = useState<string>();
   const [lookup, setLookup] = useState<PrintingResult>();
   const [knownDetails, setKnownDetails] = useState<Record<string, DeckCardSummary>>({});
@@ -353,6 +355,8 @@ export function DeckEditor({
     else queueArtwork([deckTileArt(value, entryCardId(value, index), "normal", false)], "intent");
   }
   const currentPrinting = printingLabel({ printing: printing ?? {} });
+  const activeCustomArt = selected === undefined ? undefined : customArts[selected];
+  const activeArtworkRow = selected === undefined ? undefined : rowArtwork?.get(selected);
 
   function revealBoard(section: DeckBoard) {
     setVisibleBoards((current) => {
@@ -385,6 +389,7 @@ export function DeckEditor({
   }
 
   function select(index: number) {
+    if (index !== selected) setOriginalPreview(false);
     const value = entries[index];
     if (value) warmPreview(value, index);
     setRememberSelection(true);
@@ -513,7 +518,7 @@ export function DeckEditor({
               aria-pressed={index === selected} onPointerEnter={() => warmPreview(value, index)}
               onFocus={() => warmPreview(value, index)} onClick={() => select(index)}>
               {artworkGrid && <div className="deck-editor-tile-art" aria-hidden="true" data-custom-art={Boolean(custom) || undefined}>
-                <DeckCardArtwork source={custom} cache={artworkCache} label={value.name} lazy fallback={tileArt &&
+                <DeckCardArtwork source={custom} label={value.name} cache={artworkCache} pending={artworkPending} lazy fallback={tileArt &&
                   <img key={tileArt} src={tileArt} alt="" loading="lazy" onError={(event) => {
                     const element = event.currentTarget;
                     if (element.dataset.triedFallback) element.hidden = true;
@@ -529,8 +534,8 @@ export function DeckEditor({
                 <small>{[boards[value.board], token?.card.type_line ?? details[value.name]?.type_line].filter(Boolean).join(" · ")}</small>
                 {token && <small>From {token.sources.join(", ")}</small>}
                 {rulesReviewRows?.has(index) && <small className="deck-rules-status">Rules review needed</small>}
-                {artwork?.selectedRevisionName
-                  ? <small className="workspace-row-artwork-status">Selected artwork · {artwork.selectedRevisionName}</small>
+                {artwork?.selectedImagePath
+                  ? artwork.selectedDisplayName && <small className="workspace-row-artwork-status">{artwork.selectedDisplayName}</small>
                   : artwork?.approved && <small className="workspace-row-artwork-status">Approved artwork available</small>}
                 {tagsFor(value).length > 0 && <span className="deck-row-tags">
                   {tagsFor(value).map((tag) => <span key={tag}>{tag}</span>)}
@@ -541,9 +546,9 @@ export function DeckEditor({
             </button>
             {onChange && onDiscover && !value.token_oracle_id && <div className="workspace-row-actions">
               {artwork && onArtwork && <button type="button" className="secondary-button workspace-row-artwork"
-                data-deck-artwork-oracle={artwork.oracle} aria-label={"Artwork for " + value.name} aria-controls={DECK_ARTWORK_PANEL} onClick={(event) => {
+                data-deck-artwork-oracle={artwork.oracle} aria-label={"Artwork for " + value.name} aria-controls={DECK_ARTWORK_PANEL} onClick={() => {
                   select(index);
-                  onArtwork(artwork.oracle, event.currentTarget);
+                  onArtwork(artwork.oracle);
                 }}>Artwork</button>}
               <div className="workspace-row-quantity">
                 <button type="button" className="secondary-button" aria-label={`Remove one ${value.name}`}
@@ -568,14 +573,20 @@ export function DeckEditor({
       {entry && <section className="deck-entry-editor" aria-label="Selected card">
         <div className="deck-editor-printing">
           <div className="deck-editor-art">
-            <DeckCardArtwork source={customArts[selected]} cache={artworkCache} label={entry.name} fallback={image && !failedImages.includes(image)
+            <DeckCardArtwork source={originalPreview ? undefined : activeCustomArt} label={entry.name}
+              pending={!originalPreview && artworkPending} cache={artworkCache} fallback={image && !failedImages.includes(image)
               ? <img key={image} src={image} alt={entry.name} onError={() => setFailedImages((failed) => [...failed.slice(-31), image])} />
               : <span>No card image available</span>} />
           </div>
           <div className="deck-printing-controls">
             {(!onChange || tokenOracleId) && <h4 className="deck-public-card-name">{entry.name}</h4>}
             {relatedToken && <small>From {relatedToken.sources.join(", ")}</small>}
-            <strong>{currentPrinting || "Default printing"}</strong>
+            <strong>{activeCustomArt && !originalPreview
+              ? activeArtworkRow?.selectedDisplayName ?? ("card" in activeCustomArt ? activeCustomArt.card?.display_name : undefined) ?? "Custom artwork"
+              : currentPrinting || "Default printing"}</strong>
+            {activeCustomArt && <button type="button" className="quiet-button" onClick={() => setOriginalPreview(!originalPreview)}>
+              {originalPreview ? "Show custom artwork" : "Show original printing"}
+            </button>}
             {onChange && <>
             <DeckPrintingGallery name={sourceName} cid={cid} current={printing} tokenOracleId={tokenOracleId} options={options}
               pending={pending} error={printingError} page={page} otherLanguages={includeOtherLanguages}
@@ -585,7 +596,11 @@ export function DeckEditor({
                 setAlternateLanguageCard(show ? printingIdentity : undefined);
               }}
               onPage={setPage} onRetry={() => setRetry((value) => value + 1)}
-              onSelect={(printing) => change({ printing })} />
+              custom={activeCustomArt ? <DeckCardArtwork source={activeCustomArt} label={entry.name} cache={artworkCache} /> : undefined}
+              customName={activeArtworkRow?.selectedDisplayName}
+              onManageArtwork={activeArtworkRow && onArtwork ? () => onArtwork(activeArtworkRow.oracle) : undefined}
+              onPreviewArtwork={activeCustomArt ? () => setOriginalPreview(false) : undefined}
+              onSelect={(printing) => { setOriginalPreview(true); change({ printing }); }} />
             <details>
               <summary>Advanced printing options</summary>
               <div className="deck-entry-fields">

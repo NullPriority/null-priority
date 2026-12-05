@@ -90,6 +90,7 @@ function PrintingSetMenu({ name, tokenOracleId, otherLanguages, selected, choice
 
 export function DeckPrintingGallery({
   name, cid, current, options, pending, error, page, otherLanguages, setCode, tokenOracleId, onSet, onLanguages, onPage, onRetry, onSelect,
+  custom, customName, onManageArtwork, onPreviewArtwork,
 }: {
   name: string;
   cid?: string;
@@ -106,6 +107,10 @@ export function DeckPrintingGallery({
   onPage: (page: number) => void;
   onRetry: () => void;
   onSelect: (printing: DeckPrinting | undefined) => void;
+  custom?: ReactNode;
+  customName?: string;
+  onManageArtwork?: () => void;
+  onPreviewArtwork?: () => void;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -253,6 +258,20 @@ export function DeckPrintingGallery({
           Use default printing
         </button>}
       </div>
+      {open && (custom || onManageArtwork) && <section className="deck-gallery-custom" aria-label="Custom artwork">
+        {custom && <div className="deck-gallery-custom-art">{custom}</div>}
+        <div>
+          <strong>{customName ?? "Custom artwork"}</strong>
+          {onPreviewArtwork && <button type="button" className="quiet-button" onClick={() => {
+            dialog.current?.close();
+            onPreviewArtwork();
+          }}>Show custom artwork</button>}
+          {onManageArtwork && <button type="button" className="secondary-button" onClick={() => {
+            dialog.current?.close();
+            onManageArtwork();
+          }}>Browse custom artwork</button>}
+        </div>
+      </section>}
       {comparing && <section className="deck-gallery-comparison" aria-label="Printing comparison">
         <div className="deck-gallery-comparison-pair" aria-live="polite">
           <figure aria-label="Current printing">

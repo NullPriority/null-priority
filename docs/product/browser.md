@@ -289,17 +289,18 @@ A generated primer is a standalone guide to piloting the submitted list.
 Open it in the primer editor, make any edits, and save it to your deck. Its
 visibility follows your deck and primer settings.
 
-**Copy deck URL** copies the selected saved revision's owner-only workspace
-address. **Copy public URL** copies its Discover address when it is listed.
+**Copy deck URL** copies the saved revision's address. The owner opens the editor
+at that address. Other visitors can open the read-only view while the deck is public.
 **Share saved revision** creates a read-only link to the saved list. Anyone
 with the link can open the list or download its Null Priority JSON. The link
 has its own access control. Rotating or revoking it disables the previous URL.
 Archiving the linked revision also disables it.
 
-In the visual editor, choose **Artwork** beside a saved card to open its exact
-face. The row names the selected artwork revision, and the panel shows its
-approved alternate. Save deck changes before managing artwork for the new
-revision.
+In the visual editor, choose **Artwork** beside a card or **Browse custom artwork**
+from the printings gallery. An approved candidate can be applied to a single
+face. The editor shows the alternate title. Compare using **Show original
+printing**, or remove a custom face with **Use original printing for this card**.
+The selected Magic printing and custom artwork are separate presentation choices.
 
 **Alternate artwork** opens a separate page for the saved revision. Use the
 browser’s Back button or the deck link to return to the editor. Choose a card

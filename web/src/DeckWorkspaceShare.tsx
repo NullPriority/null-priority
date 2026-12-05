@@ -8,7 +8,7 @@ function revisionAddress(fragment: string) {
   return url.href;
 }
 
-export function DeckWorkspaceShare({ deckId, archived, listed, artworkHref }: { deckId: string; archived: boolean; listed: boolean; artworkHref?: string }) {
+export function DeckWorkspaceShare({ deckId, archived, artworkHref }: { deckId: string; archived: boolean; artworkHref?: string }) {
   const [opened, setOpened] = useState(false);
   const [active, setActive] = useState<boolean>();
   const [path, setPath] = useState("");
@@ -64,8 +64,6 @@ export function DeckWorkspaceShare({ deckId, archived, listed, artworkHref }: { 
     <div className="deck-workspace-tools">
       <button type="button" className="secondary-button"
         onClick={() => void copy(revisionAddress(savedDeckPath(deckId)), "Saved deck URL copied.")}>Copy deck URL</button>
-      {listed && <button type="button" className="secondary-button"
-        onClick={() => void copy(revisionAddress("#/decks/" + deckId), "Public deck URL copied.")}>Copy public URL</button>}
       {artworkHref && <a className="deck-workspace-artwork-link" href={artworkHref}>Alternate artwork</a>}
       {!archived && <button type="button" className="link-button" aria-expanded={opened}
         onClick={() => setOpened(!opened)}>Share saved revision</button>}

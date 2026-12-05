@@ -167,3 +167,18 @@
 @media (max-width: 620px) {
   .deck-gallery-set-options { inset-inline-start: auto; inset-inline-end: 0; }
 }
+.deck-gallery-custom {
+  display: flex;
+  align-items: center;
+  padding: .6rem .8rem;
+  gap: .8rem;
+}
+.deck-gallery-custom-art {
+  flex: 0 0 4rem;
+}
+.deck-gallery-custom > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+}
