@@ -1160,6 +1160,11 @@ class CiPipelineTests(unittest.TestCase):
         self.assertNotIn("PR / Certification", metadata)
         self.assertNotIn("ci_plan.py", metadata)
         self.assertNotIn("test_shards.py", metadata)
+        for workflow in (pr, metadata):
+            self.assertLess(
+                workflow.index("python -m pip install -e . -r requirements-dev.txt"),
+                workflow.index("python scripts/validate_pr_body.py"),
+            )
         self.assertLess(
             pr.index("python scripts/validate_pr_body.py"),
             pr.index("python scripts/ci_plan.py"),
