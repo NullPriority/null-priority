@@ -653,8 +653,16 @@ class CharacteristicEvaluationHostMixin:
     def _static_component_candidate_plan(self):
         return memoized_characteristic_read(self,('static-candidate-plan',),self._read_static_component_candidate_plan)
 
+    def _ring_characteristic_effects(self, maximum_layer: Layer | None = None):
+        includes_type = maximum_layer is None or maximum_layer >= Layer.TYPE
+        return memoized_characteristic_read(
+            self, ("ring-legendary-effects", includes_type),
+            lambda: ring_legendary_effects(current_ring_rule_views(self), maximum_layer=maximum_layer),
+            immutable=True,
+        )
+
     def _read_static_component_candidate_plan(self):
-        ring_effects = ring_legendary_effects(current_ring_rule_views(self))
+        ring_effects = self._ring_characteristic_effects()
 
         def collect(presence_only):
             sources = {}
@@ -1019,7 +1027,7 @@ class CharacteristicEvaluationHostMixin:
         runtime_effects = (
             (
                 *resolution_effects,
-                *ring_legendary_effects(current_ring_rule_views(self), maximum_layer=maximum_layer),
+                *self._ring_characteristic_effects(maximum_layer),
                 *(
                     self._static_component_applicability_effects(
                         card,
