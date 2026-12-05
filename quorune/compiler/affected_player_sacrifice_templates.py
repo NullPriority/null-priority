@@ -453,7 +453,14 @@ def counted_sacrifice_damage_template(text, *, card_name):
 
 
 def any_number_sacrifice_template(text):
+    from _quorune_rules_native import native_grouped_permanent_return_hand_text
+
     printed = " ".join(text.strip().casefold().split())
+    if native_grouped_permanent_return_hand_text(printed):
+        from ..rules.committed_sacrifice_permanent_return import HAND_TEMPLATE, sacrifice_then_permanent_return_effect
+
+        return (HAND_TEMPLATE, (sacrifice_then_permanent_return_effect(to_hand=True),), None,
+                (FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, _SACRIFICE_MECHANIC))
     if printed == ("each player sacrifices a creature of their choice. if you sacrificed a creature this way, "
                    "you may return another permanent card from your graveyard to the battlefield."):
         from ..rules.committed_sacrifice_permanent_return import TEMPLATE, sacrifice_then_permanent_return_effect

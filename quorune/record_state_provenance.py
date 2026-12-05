@@ -110,8 +110,9 @@ _QUALIFIED_HISTORY_VERSION_FIELDS = (
     "death_name_history_version", "first_life_gain_history_version", "public_movement_history_version",
     "venture_history_version", "plus_one_counter_placement_history_version", "land_play_history_version",
     "permanent_counter_receipt_history_version", "draw_identity_history_version", "exert_occurrence_history_version",
-    "permanent_entry_token_history_version", "equip_activation_history_version",
+    "permanent_entry_token_history_version", "entry_creature_subtype_history_version", "equip_activation_history_version",
     "controlled_creature_counter_history_version", "creature_counter_placement_history_version",
+    "combat_phase_history_version",
 )
 
 

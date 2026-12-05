@@ -352,6 +352,9 @@ _TARGET_GROUP_FIELDS = frozenset(
         "owner",
         "owner_relation",
         "player_relation",
+        "excluded_player_seat",
+        "unique_controlled_rules_name",
+        "graveyard_attachment_entry",
         "attacking",
         "blocking",
         "combat_state",
@@ -471,8 +474,30 @@ class TargetGroup:
     player_history: TargetPlayerHistorySpec | None = None
     aura_attachment: AuraAttachmentTargetSpec | None = None
     graveyard_from_battlefield_this_turn: bool = False
+    excluded_player_seat: str | None = None
+    unique_controlled_rules_name: bool = False
+    graveyard_attachment_entry: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
+        if type(self.unique_controlled_rules_name) is not bool or self.unique_controlled_rules_name and (
+            (self.zones, self.categories, self.types_any, self.controller_relation,
+             self.min_targets, self.max_targets) != (("battlefield",), ("permanent",), ("enchantment",), "you", 1, 1)
+        ):
+            raise ValueError("Unique rules-name targeting requires one controlled enchantment")
+        if self.graveyard_attachment_entry is not None and (
+            not isinstance(self.graveyard_attachment_entry, Mapping)
+            or (self.zones, self.categories, self.owner_relation, self.subtypes_any, self.min_targets)
+            != (("graveyard",), ("card",), "you", ("aura", "equipment"), 0)
+        ):
+            raise ValueError("Attached return targets require the original owned graveyard attachment set")
+        if self.excluded_player_seat is not None and (
+            type(self.excluded_player_seat) is not str or not self.excluded_player_seat
+            or self.excluded_player_seat.strip() != self.excluded_player_seat
+            or self.excluded_player_seat.startswith("$") and self.excluded_player_seat != "$context.original_spell_caster"
+            or (self.zones, self.categories, self.min_targets, self.max_targets) != (("player",), ("player",), 1, 1)
+            or self.player_relation != "any"
+        ):
+            raise ValueError("A caster exclusion requires one unrestricted player target and its original seat")
         if self.owner_seat is not None and (
             type(self.owner_seat) is not str or not self.owner_seat or self.owner_seat.strip() != self.owner_seat
             or self.owner_seat.startswith('$') and self.owner_seat != '$context.target'
@@ -697,6 +722,9 @@ class TargetGroup:
             "owner_relation": owner,
             "owner_seat": raw.get("owner_seat"),
             "player_relation": player_relation,
+            "excluded_player_seat": raw.get("excluded_player_seat"),
+            "unique_controlled_rules_name": raw.get("unique_controlled_rules_name", False),
+            "graveyard_attachment_entry": raw.get("graveyard_attachment_entry"),
             **_target_boolean_fields(raw),
             "combat_state": _target_combat_state(raw),
             "source_exclusion": bool(raw.get("source_exclusion", False)),

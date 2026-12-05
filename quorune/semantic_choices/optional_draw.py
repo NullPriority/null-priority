@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..delayed_triggers import NEXT_TURN_COUNTER_DRAW_FIELD
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.tempt_draw_token import FIELD as TEMPT_FIELD
 from .tempt_draw_token import prepare_tempt_draw_token, complete_tempt_draw_token
@@ -14,7 +15,7 @@ from ..rules.event_optional_draw_shapes import (
     DAMAGE_DEALER_LIFE_DRAW_VERSION,
     DEFENDING_CONTROLLER_DRAW_VERSION,
     EVENT_OPTIONAL_DRAW_FIELD,
-    TABLE_DRAW_ATTACK_RESTRICTION_VERSION,
+    TABLE_DRAW_ATTACK_RESTRICTION_VERSION, TABLE_DRAW_LIFE_VERSION, selected_draw_life_effects,
     TEMPTING_DRAW_TOKEN_VERSION,
     validate_event_optional_draw_payload,
 )
@@ -52,12 +53,6 @@ def _private(value: Any) -> bool:
     return value
 
 
-def _cast_opponents(query: SemanticChoiceQuery, participant: str) -> tuple[str, ...]:
-    if participant not in query.seats:
-        raise SemanticChoiceError("Optional cast opponent draws require a known original caster")
-    return tuple(seat for seat in query.apnap_order if seat != participant)
-
-
 def _group_draw_stage_fields(effect):
     if effect[EVENT_OPTIONAL_DRAW_FIELD] in (CAST_OPPONENT_DRAW_VERSION, TEMPTING_DRAW_TOKEN_VERSION):
         return "cast_draw_order", "cast_draw_choices"
@@ -69,27 +64,17 @@ def _group_draw_stage(effect, query):
         validate_event_optional_draw_payload(effect, materialized=True)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    if effect[EVENT_OPTIONAL_DRAW_FIELD] == TEMPTING_DRAW_TOKEN_VERSION:
-        caster = effect["cast_participant"]
-        if caster not in query.seats:
-            raise SemanticChoiceError("The opponent offer requires a known spell controller")
-        index = query.seats.index(caster)
-        order = (*query.seats[index + 1:], *query.seats[:index])
-    elif effect[EVENT_OPTIONAL_DRAW_FIELD] == CAST_OPPONENT_DRAW_VERSION:
-        order = _cast_opponents(query, effect["cast_participant"])
-    else:
-        if effect["protected_player"] not in query.active_seats:
-            raise SemanticChoiceError("Optional table draws require their current protected controller")
-        order = query.apnap_order
+    try:
+        order = tuple(native.optional_group_draw_order(effect[EVENT_OPTIONAL_DRAW_FIELD], effect,
+                                                       query.seats, query.active_seats, query.apnap_order))
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
     if "player" not in effect:
         return order, ()
     order_field, choices_field = _group_draw_stage_fields(effect)
     recorded_order = effect[order_field]
     choices = effect[choices_field]
-    if (not isinstance(recorded_order, (tuple, list)) or tuple(recorded_order) != order
-            or not isinstance(choices, (tuple, list)) or len(choices) >= len(order)
-            or any(type(choice) is not str or choice not in ("draw", "decline", "unavailable") for choice in choices)
-            or effect["player"] != order[len(choices)]):
+    if not native.validate_selected_draw_order(recorded_order, choices, order, effect["player"]):
         raise SemanticChoiceError("Optional draw continuation changed its ordered choices")
     return order, tuple(choices)
 
@@ -113,11 +98,13 @@ def _advance_group_draw(effect, order, choices, query):
     if len(choices) < len(order):
         order_field, choices_field = _group_draw_stage_fields(effect)
         return (FrozenMap({**effect, "player": order[len(choices)], order_field: order, choices_field: choices}),)
-    players = tuple(seat for seat, answer in zip(order, choices) if answer == "draw")
+    players = tuple(native.accepted_selected_drawers(order, choices))
     if not players:
         return ()
     if effect[EVENT_OPTIONAL_DRAW_FIELD] == TEMPTING_DRAW_TOKEN_VERSION:
         return _tempting_draw_token_results(effect, players, query)
+    if effect[EVENT_OPTIONAL_DRAW_FIELD] == TABLE_DRAW_LIFE_VERSION:
+        return tuple(FrozenMap(node) for node in selected_draw_life_effects(players, effect["life_reward"]))
     draw = FrozenMap({"op": "draw_each_player", "players": players, "count": 1, "private": True})
     if effect[EVENT_OPTIONAL_DRAW_FIELD] == CAST_OPPONENT_DRAW_VERSION:
         return (draw,)
@@ -140,13 +127,15 @@ def _prepare_group_draw(effect, context):
     tempting = effect[EVENT_OPTIONAL_DRAW_FIELD] == TEMPTING_DRAW_TOKEN_VERSION
     if tempting and effect["cast_participant"] != context.stack_controller:
         raise SemanticChoiceError("The opponent offer requires its original spell controller")
+    if effect.get("reward_controller", context.stack_controller) != context.stack_controller:
+        raise SemanticChoiceError("The draw reward requires its original activated controller")
     if protects is not None and protects != context.stack_controller:
         raise SemanticChoiceError("Optional table draws require the original trigger controller")
     continuation = FrozenMap(effect)
     if "player" not in effect:
         return SemanticChoicePreparation(request=None, continuation_effect=continuation,
             auto_continue=AutoContinue(
-                "Order the players' choices" if protects is not None else "Order the opponents' choices",
+                "Order the players' choices" if protects is not None or "reward_controller" in effect else "Order the opponents' choices",
                 _advance_group_draw(effect, order, choices, context.query),
             ))
     if context.actor != effect["player"]:
@@ -158,6 +147,8 @@ def _prepare_group_draw(effect, context):
     previous = tuple({"player": seat, "choice": answer}
                      for seat, answer in zip(order, choices) if answer != "unavailable")
     prompt = f"Draw a card and create a {effect['token']['name']}?" if tempting else "Draw 1 card?"
+    if "life_reward" in effect:
+        prompt += f" If you draw a card this way, you gain {effect['life_reward']} life."
     if protects is not None and context.actor != protects:
         prompt += f" If you choose to draw, you can't attack {protects} or permanents they control during your next turn."
     return SemanticChoicePreparation(
@@ -176,6 +167,8 @@ def _complete_group_draw(effect, response, query, *, controller):
     if (effect[EVENT_OPTIONAL_DRAW_FIELD] == TEMPTING_DRAW_TOKEN_VERSION
             and effect["cast_participant"] != controller):
         raise SemanticChoiceError("The opponent offer requires its original spell controller")
+    if effect.get("reward_controller", controller) != controller:
+        raise SemanticChoiceError("The draw reward requires its original activated controller")
     if effect.get("protected_player", controller) != controller:
         raise SemanticChoiceError("Optional table draws require the original trigger controller")
     actor = effect.get("player")
@@ -276,6 +269,8 @@ class OptionalDrawHandler:
         "protected_player",
         "table_draw_order",
         "table_draw_choices",
+        "reward_controller",
+        "life_reward",
         NEXT_TURN_COUNTER_DRAW_FIELD,
         "recipient",
     )
@@ -347,7 +342,7 @@ class OptionalDrawHandler:
             return _prepare_next_turn_counter_draw(effect, context)
 
         if effect.get(EVENT_OPTIONAL_DRAW_FIELD) in (
-            CAST_OPPONENT_DRAW_VERSION, TABLE_DRAW_ATTACK_RESTRICTION_VERSION, TEMPTING_DRAW_TOKEN_VERSION,
+            CAST_OPPONENT_DRAW_VERSION, TABLE_DRAW_ATTACK_RESTRICTION_VERSION, TABLE_DRAW_LIFE_VERSION, TEMPTING_DRAW_TOKEN_VERSION,
         ):
             return _prepare_group_draw(effect, context)
         if effect.get(EVENT_OPTIONAL_DRAW_FIELD) == DEFENDING_CONTROLLER_DRAW_VERSION:
@@ -452,7 +447,7 @@ class OptionalDrawHandler:
             if set(response) - allowed:
                 raise SemanticChoiceError('The event draw response cannot change its participant or instruction')
         if continuation.effect.get(EVENT_OPTIONAL_DRAW_FIELD) in (
-            CAST_OPPONENT_DRAW_VERSION, TABLE_DRAW_ATTACK_RESTRICTION_VERSION, TEMPTING_DRAW_TOKEN_VERSION,
+            CAST_OPPONENT_DRAW_VERSION, TABLE_DRAW_ATTACK_RESTRICTION_VERSION, TABLE_DRAW_LIFE_VERSION, TEMPTING_DRAW_TOKEN_VERSION,
         ):
             return _complete_group_draw(
                 continuation.effect, response, query, controller=continuation.semantic_frame.controller,

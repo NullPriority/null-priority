@@ -8,6 +8,7 @@ from ..rules.permanent_resolution_choices import (
     SPARE_PERMANENT_MECHANICS, spare_permanent_destruction_choice, token_then_vigilance_counter_dependencies,
 )
 from . import regex_working_set as re
+from _quorune_rules_native import native_spare_destruction_text
 from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
 from .token_templates import fixed_token_creation_effect_template
 
@@ -15,10 +16,6 @@ from .token_templates import fixed_token_creation_effect_template
 _TOKEN_THEN_VIGILANCE = re.compile(
     r"(?P<creation>Create .+? creature token), then put a vigilance counter on a creature you control\.",
     re.IGNORECASE,
-)
-_SPARE_CREATURE_OR_PLANESWALKER = re.compile(
-    r"choose a (?:creature or planeswalker|planeswalker or creature)(?:, then |\. )"
-    r"destroy all other (?:creatures and planeswalkers|planeswalkers and creatures)\.",
 )
 
 
@@ -43,7 +40,7 @@ def permanent_resolution_choice_template(text):
         return "fixed-controlled-counter-keywords-v1", (controlled_counter_keywords_choice(),), None, COUNTER_KEYWORDS_MECHANICS
     if normalized == "choose artifact or enchantment. destroy all permanents of the chosen type.":
         return "fixed-chosen-permanent-type-destruction-v1", (permanent_type_destruction_choice(),), None, TYPE_DESTRUCTION_MECHANICS
-    if _SPARE_CREATURE_OR_PLANESWALKER.fullmatch(normalized):
-        return ("fixed-spare-permanent-then-destroy-v1", (spare_permanent_destruction_choice(),),
-                None, SPARE_PERMANENT_MECHANICS)
+    if version := native_spare_destruction_text(normalized):
+        template = "fixed-spare-permanent-then-destroy-v1" if version == 1 else "fixed-spare-optional-creature-destroy-rest-v2"
+        return template, (spare_permanent_destruction_choice(version),), None, SPARE_PERMANENT_MECHANICS
     return None

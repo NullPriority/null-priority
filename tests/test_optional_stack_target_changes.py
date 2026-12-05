@@ -419,3 +419,132 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(binding["strict_capability_ready"], binding)
                 unaffected, _ = register_card(self.db, registry, "Revitalize")
                 self.assertTrue(unaffected["strict_capability_ready"], unaffected["blockers"])
+
+
+class OriginalCoinSpellControlTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        specs = [
+            ("Pivot on the Toss", "Instant", "Choose target spell, then flip a coin. If you win the flip, "
+             "gain control of that spell and you may choose new targets for it. If you lose the flip, counter that spell."),
+            ("Send Home the Porter", "Instant", "Return target creature to its owner's hand."),
+            ("Night Porter", "Artifact Creature — Golem", ""),
+        ]
+        data = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                "source": "Original coin control and exact same-target opponents", "rulings": [],
+                "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{124901 + i:012d}", "name": name, "mana_cost": "{0}", "cmc": 0,
+             "type_line": type_line, "oracle_text": oracle_text, "colors": [], "color_identity": [],
+             "power": "2" if "Creature" in type_line else None, "toughness": "2" if "Creature" in type_line else None,
+             "layout": "normal", "keywords": [], "legalities": {"commander": "legal"}}
+            for i, (name, type_line, oracle_text) in enumerate(specs)]}
+        fixture = folder / "coin-same-spell.json"
+        fixture.write_text(json.dumps(data), encoding="utf-8")
+        path = folder / "coin-same-spell.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original targeted spell toss", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _cast_spell(self, seed):
+        from quorune.rules.random_selection import flip_fixed_coin
+
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        toss = self.add(game.engine, "Pivot on the Toss", zone="hand")
+        bounce = self.add(game.engine, "Send Home the Porter", seat="B", zone="hand")
+        first = self.add(game.engine, "Night Porter")
+        other = self.add(game.engine, "Night Porter", seat="C", ref="alternate-bounce-target")
+        for card in (toss, bounce):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast_for(game, "B", bounce, [first.ref])
+        target = game.state.stack[-1]
+        self.cast_for(game, "A", toss, [target.ref])
+        source = game.state.stack[-1]
+        won = flip_fixed_coin(seed=game.state.config.seed, instruction_key=f"{source.ref}|0", seat="A")
+        return game, source, target, first, other, won
+
+    def _verify_result(self, data):
+        from quorune.record import authoritative_state_hash
+
+        game, source, target, first, other, won = data
+        choice = self.resolve(game)
+        if won:
+            self.assertIsNotNone(choice)
+            self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+            self.assertEqual("A", game.state.stack[0].controller)
+            self.assertEqual(target.ref, game.state.stack[0].ref)
+            self.assertEqual([first.ref], game.state.stack[0].targets)
+            game = self.replay(game, load=True)
+            command = {"action_id": "choose", "targets": [{"ref": other.ref}]}
+            saved = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:B", command).ok)
+            self.assertEqual(saved, authoritative_state_hash(game.state))
+            changed = game.act("pilot:A", command)
+            self.assertTrue(changed.ok, changed.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("hand", game.state.cards[other.object_id].zone)
+        else:
+            self.assertIsNone(choice)
+            self.assertEqual("graveyard", game.state.cards[target.card_object_id].zone)
+            self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
+        flips = [event for event in game.state.events if event.code == "coin.flip"]
+        self.assertEqual(1, len(flips))
+        self.assertEqual((source.ref, target.ref, won), (flips[0].details["source"], flips[0].details["target"], flips[0].details["won"]))
+        self.replay(game, load=True)
+
+    def test_original_win_takes_control_and_can_retarget_while_loss_counters(self):
+        outcomes = {}
+        for seed in range(124900, 124916):
+            prepared = self._cast_spell(seed)
+            outcomes.setdefault(prepared[-1], prepared)
+            if len(outcomes) == 2:
+                break
+        self.assertEqual({False, True}, set(outcomes))
+        for flip, prepared in outcomes.items():
+            with self.subTest(won=flip):
+                self._verify_result(prepared)
+
+    def test_switching_coin_result_is_caught_by_the_same_stack_target_witness(self):
+        from unittest.mock import patch
+        from quorune.rules import coin_stack_control as owner
+
+        self._verify_result(self._cast_spell(124900))
+        actual = owner.flip_fixed_coin
+        untouched = self._cast_spell(124900)
+        with patch.object(owner, "flip_fixed_coin", side_effect=lambda **args: not actual(**args)):
+            with self.assertRaises(AssertionError):
+                self._verify_result(untouched)
+
+    def test_coin_spell_control_scope_requires_independent_authority(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        specifications = [('Pivot on the Toss', 'random.coin.target_spell_control_or_counter')]
+        for index, (name, capability) in enumerate(specifications):
+            with self.subTest(name=name):
+                game = self.session(125890 + index)
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                            if capability in p.capability_dependencies]
+                retained = tuple(c for c in program.capability_dependencies if c != capability)
+                without = replace(program, capability_dependencies=retained,
+                    capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
+                self.assertFalse(bind_semantic_program_runtime(
+                    without, capability_registry=self.registry, profile="commander_review")["strict"])

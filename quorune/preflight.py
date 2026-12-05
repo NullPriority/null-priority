@@ -988,7 +988,7 @@ def _register_deck_programs(
         (
             db.lookup(entry.name)
             for entry in deck.entries
-            if entry.board in {"mainboard", "commander"}
+            if entry.board in {"mainboard", "commander", "companion"}
         ),
         trust_level="provisional",
         capability_registry=capability_registry,
@@ -1013,7 +1013,7 @@ def _deck_preflight_rows(
     cards: list[dict[str, Any]] = []
     card_programs: dict[str, Any] = {}
     for entry in deck.entries:
-        if entry.board not in {"mainboard", "commander"}:
+        if entry.board not in {"mainboard", "commander", "companion"}:
             continue
         record = db.lookup(entry.name)
         row = card_semantic_status(

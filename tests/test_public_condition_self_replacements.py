@@ -504,3 +504,102 @@ class PublicConditionSelfReplacementTests(unittest.TestCase):
                 return default_result(handler,effect,context) if matched else original(handler,effect,context)
             with patch.object(PublicResolutionConditionHandler,'prepare',scoped_default):
                 with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class LifeGainGraveyardDestinationTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Caretaker of the Moonlit Door"
+    ONE = "Gather a Glimmer"
+    MORE = "Welcome the Wagon"
+    VICTIM = "Traveler on the Causeway"
+    BODY = (
+        "At the beginning of your end step, if you gained life this turn, return target creature card "
+        "from your graveyard to your hand. If you gained 7 or more life this turn, return that card to the battlefield instead."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        land = "Generic Bound Plains"
+        cards = [row for row in base["cards"] if row["name"] in {commander, land}]
+
+        def row(index, name, kind, oracle="", stats=(None, None)):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{927800 + index:012d}",
+                    "name": name, "type_line": kind, "oracle_text": oracle, "mana_cost": "{W}", "cmc": 1,
+                    "colors": ["W"], "color_identity": ["W"], "power": stats[0], "toughness": stats[1],
+                    "keywords": []}
+
+        cards.extend((
+            row(0, cls.SOURCE, "Enchantment", cls.BODY),
+            row(1, cls.ONE, "Instant", "You gain 1 life."),
+            row(2, cls.MORE, "Instant", "You gain 6 life."),
+            row(3, cls.VICTIM, "Creature — Soldier", stats=("1", "2")),
+        ))
+        fixture = folder / "original-life-return-destinations.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "original-life-return-destinations.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Independent life-history branches", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(land, 30),
+        ], [commander])
+
+    def test_one_original_owned_graveyard_target_keeps_both_destinations(self):
+        record = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        report = compile_oracle_card(record, **options)
+        self.assertEqual("exact", report.status, report.material_residuals)
+        node, = report.faces[0].nodes
+        self.assertEqual("step.begin", node.event)
+        self.assertEqual("you", node.target_schema["owner_relation"])
+        self.assertEqual(("creature",), tuple(node.target_schema["types_any"]))
+        self.assertIn(TARGET, node.capability_dependencies)
+        branch, = node.effects
+        self.assertEqual(8, branch["schema_version"])
+        self.assertEqual("$target.0", branch["effects"][0]["card"])
+        self.assertEqual("$target.0", branch["otherwise_effects"][0]["card"])
+        with patch("_quorune_rules_native.native_same_owned_graveyard_creature_destination", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+        changed = replace(record, oracle_text=self.BODY.replace("that card", "another creature"))
+        self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
+    def test_gain_history_closes_trigger_at_schedule_and_selects_destination_at_resolution(self):
+        cases = ((False, False, "graveyard"), (True, False, "hand"), (True, True, "battlefield"))
+        for index, (gained, response, expected) in enumerate(cases):
+            with self.subTest(gained=gained, response=response):
+                game = self.session(927800 + index)
+                source = self.add(game.engine, self.SOURCE, ref="original-end-step-life-source")
+                first = self.add(game.engine, self.ONE, zone="hand", ref="early-positive-life")
+                more = self.add(game.engine, self.MORE, zone="hand", ref="response-life-threshold")
+                first_target = self.add(game.engine, self.VICTIM, zone="graveyard", ref="owner-return-target")
+                other = self.add(game.engine, self.VICTIM, zone="graveyard", seat="B", ref="foreign-return-denial")
+                self.add(game.engine, "Generic Bound Plains", ref="normal-unspent-payment-source")
+                for original in (source, first, more):
+                    self.assert_closed(game, original)
+                self.prepare(game, mana={"W": 1})
+                self.checkpoint(game)
+                if gained:
+                    self.cast(game, "A", first)
+                    self.assertIsNone(self.resolve(game))
+                self.until(game, lambda current: current.state.step == "end_step" and current.state.pending_decision is not None)
+                if not gained:
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                    self.cast(game, "A", more)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(0, self.trigger_count(game, source))
+                else:
+                    self.target(game, "A", [first_target.ref])
+                    if response:
+                        self.cast(game, "A", more)
+                        self.resolve_top(game)
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual(expected, game.state.cards[first_target.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+                self.replay(game, load=True)

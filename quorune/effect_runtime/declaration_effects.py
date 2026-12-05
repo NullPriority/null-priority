@@ -238,7 +238,13 @@ def _apply_grant_declaration_restriction_until_end_of_turn(
     return card.ref
 
 
+def _apply_opponent_block_control(host,effect,*,actor,operation,reason):
+    from ..rules.opponent_block_control import apply
+    return apply(host,effect,actor=actor,reason=reason)
+
+
 HANDLERS = {
+    'grant_opponent_block_control_this_turn':_apply_opponent_block_control,
     DETAIN_OPERATION: _apply_locked_action_prohibition,
     DIRECT_PROHIBITION_OPERATION: _apply_locked_action_prohibition,
     'require_blocking_this_combat':_apply_require_blocking_this_combat,

@@ -31,11 +31,17 @@ from ..fixed_top_exile import ResolvingExileLandPlayIntent
 from ..rules.shared_type_library_play_model import ResolvingSharedTypeLibraryPlayIntent
 from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent
 from ..rules.named_card_copy import CreateNamedCardCopyIntent, SettleNamedCardCopyIntent
+from ..rules.loot_spell_discard_life import LootSpellDiscardIntent
 from ..drawing.captured_hand import RevealCapturedDrawsIntent, ResolveCapturedDrawCastIntent
 from ..dungeon_progress import VentureProgressIntent
 from ..initiative_model import TakeInitiativeIntent
 from ..targeted_graveyard_cast_model import GraveyardCastIntent
 from ..rules.discarded_card_cast import DiscardedCardCastIntent
+from ..rules.sphinx_attack_mill_cast import SphinxMillCastIntent
+from ..rules.first_cast_reveal import FirstRevealCastIntent
+from ..rules.ward_waterbend import WardWaterbendPaymentIntent
+from ..rules.narset_discard_reflexive import NarsetDiscardIntent
+from ..rules.ultimatum_search import UltimatumSearchExileIntent, UltimatumCastIntent
 from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent
 from ..rules.linked_exile_copy_cast import CommitLinkedCopySet, execute_linked_copy_set
 from .life_batch_intent import LifeLossBatchIntent
@@ -116,6 +122,7 @@ from ..combat_entry_activations import (
 )
 from ..self_zone_move import resolve_self_zone_move, SelfZoneMoveIntent
 from ..counter_removal import AllPermanentCountersThenTokenExileIntent, LoyaltyRemovalForImpulseIntent
+from ..rules.saga_lore_reward import SagaLoreRewardIntent
 from ..public_tap_state_sets import (
     PublicTapStateSetError,
     SetPublicPermanentsTappedIntent,
@@ -364,6 +371,7 @@ class SemanticIntentSink(
     def remove_counter_batch_intent(self, intent: RemoveCounterBatchIntent) -> Any: ...
 
     def remove_loyalty_for_impulse_intent(self, intent: LoyaltyRemovalForImpulseIntent) -> Any: ...
+    def commit_saga_lore_reward_intent(self, intent: SagaLoreRewardIntent) -> Any: ...
 
     def remove_all_counters_intent(
         self,
@@ -646,6 +654,9 @@ def _execute_permanent_object_intent(
                 replacement_selections=intent.replacement_selections,
             ),
         )
+    from ..rules.exile_distributed_copy import ExileDistributedCopyIntent, commit_exile_distributed_copy
+    if isinstance(intent, ExileDistributedCopyIntent):
+        return intent.object_ref, commit_exile_distributed_copy(sink, intent)
     if isinstance(intent, ExilePermanentIntent):
         from .linked_exile_activations import SelfLinkedPermanentExileIntent
 
@@ -661,6 +672,7 @@ def _execute_permanent_object_intent(
                 actor=intent.actor,
                 reason=intent.reason,
                 replacement_selections=intent.replacement_selections,
+                triggered_movement_cause=intent.triggered_movement_cause,
             ),
         )
     if isinstance(intent, GraveyardCardCounterLifeIntent):
@@ -1092,7 +1104,13 @@ def _execute_tap_state_intent(
 
 RESOLVING_CAST_CHOICE_INTENTS = (
     MadnessChoiceIntent, MiracleCastChoiceIntent, DiscoverCastIntent, DiscoverCleanupIntent,
-    GraveyardCastIntent, DiscardedCardCastIntent, ExileGraveyardCopiesIntent, CommitLinkedCopySet, ResolvingExileLandPlayIntent,
+    GraveyardCastIntent, DiscardedCardCastIntent, SphinxMillCastIntent, ExileGraveyardCopiesIntent, CommitLinkedCopySet, ResolvingExileLandPlayIntent,
+    FirstRevealCastIntent,
+    LootSpellDiscardIntent,
+    WardWaterbendPaymentIntent,
+    NarsetDiscardIntent,
+    UltimatumSearchExileIntent,
+    UltimatumCastIntent,
     RevealCapturedDrawsIntent, ResolveCapturedDrawCastIntent, ResolveBoundedHandCastIntent,
     ResolveBudgetedCastIntent, ResolveRippleCastIntent, RippleBottomIntent, ResolvingSharedTypeLibraryPlayIntent,
     ResolveQualifiedLibraryCastIntent, CreateNamedCardCopyIntent, SettleNamedCardCopyIntent,
@@ -1100,6 +1118,10 @@ RESOLVING_CAST_CHOICE_INTENTS = (
 
 
 def _execute_resolving_cast_choice(sink, intent):
+    if isinstance(intent, LootSpellDiscardIntent):
+        from ..rules.loot_spell_discard_life import execute
+
+        return intent.actor, execute(sink, intent)
     if isinstance(intent, CreateNamedCardCopyIntent):
         from ..rules.named_card_copy import create_named_copy
 
@@ -1140,6 +1162,29 @@ def _execute_resolving_cast_choice(sink, intent):
     if isinstance(intent, ExileGraveyardCopiesIntent):
         from ..semantic_choices.graveyard_copy_cast import execute_exile_graveyard_copies
         return intent.actor, execute_exile_graveyard_copies(sink, intent)
+    if isinstance(intent, FirstRevealCastIntent):
+        from ..rules.first_cast_reveal import execute_cast
+
+        return intent.actor, execute_cast(sink, intent)
+    if isinstance(intent, WardWaterbendPaymentIntent):
+        from ..rules.ward_waterbend import execute_payment
+
+        return intent.actor, execute_payment(sink, intent)
+    if isinstance(intent, NarsetDiscardIntent):
+        from ..rules.narset_discard_reflexive import execute_discard
+
+        return intent.actor, execute_discard(sink, intent)
+    if isinstance(intent, UltimatumSearchExileIntent):
+        from ..rules.ultimatum_search import execute_search
+
+        return intent.actor, execute_search(sink, intent)
+    if isinstance(intent, UltimatumCastIntent):
+        from ..rules.ultimatum_search import execute_cast
+
+        return intent.actor, execute_cast(sink, intent)
+    if isinstance(intent, SphinxMillCastIntent):
+        from ..rules.sphinx_attack_mill_cast import execute_cast
+        return intent.actor, execute_cast(sink,intent)
     if isinstance(intent, DiscardedCardCastIntent):
         from ..rules.discarded_card_cast import execute_discarded_card_cast
         return intent.actor, execute_discarded_card_cast(sink, intent)
@@ -1228,6 +1273,23 @@ def prepare_stack_resolution_effect(
 
     if cast_event_token_recipient_has_left_game(host, item, raw_effect):
         return None
+    from ..rules.first_main_named_copy import FIELD as FIRST_MAIN_COPY_FIELD, bind_effect as bind_first_main_copy
+
+    if FIRST_MAIN_COPY_FIELD in raw_effect:
+        try:
+            raw_effect = bind_first_main_copy(item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if raw_effect is None:
+            return None
+    from ..rules.combat_source_power_subtype import FIELD as OPTIONAL_POWER_SUBTYPE_FIELD, bind_effect as bind_optional_power_subtype
+    if OPTIONAL_POWER_SUBTYPE_FIELD in raw_effect:
+        try:
+            raw_effect = bind_optional_power_subtype(item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if raw_effect is None:
+            return None
     if 'optional_target_result' in raw_effect:
         from ..rules.optional_target_results import bind_optional_target_result
         try:
@@ -1412,6 +1474,8 @@ def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[st
         return (_COUNTER_RESULT_KEY, sink.remove_counter_batch_intent(intent))
     if isinstance(intent, LoyaltyRemovalForImpulseIntent):
         return (_COUNTER_RESULT_KEY, sink.remove_loyalty_for_impulse_intent(intent))
+    if isinstance(intent, SagaLoreRewardIntent):
+        return (_COUNTER_RESULT_KEY, sink.commit_saga_lore_reward_intent(intent))
     if isinstance(intent, COUNTER_MOVEMENT_INTENT_TYPES):
         from ..rules.counter_movement import execute_counter_movement
         return (_COUNTER_RESULT_KEY, execute_counter_movement(sink, intent))

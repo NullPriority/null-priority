@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
@@ -420,3 +421,145 @@ class SelfExileReturnSpellTests(unittest.TestCase):
         for owner,mutation,method in cases:
             with patch(owner,mutation):
                 with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+
+
+SIGNAL_NAME = "Ring the Signal!"
+SIGNAL_BODY = (
+    f"Discard your hand, then draw three cards. {SIGNAL_NAME} deals 2 damage to each opponent. "
+    f"Exile {SIGNAL_NAME}"
+)
+EMBERS_NAME = "Read the Embers"
+EMBERS_BODY = f"Draw two cards. Exile {EMBERS_NAME}.\nMiracle {{U}}"
+
+
+class TerminalMoveCompositionCompilerTests(unittest.TestCase):
+    def test_terminal_movement_wraps_only_the_exact_ordered_body(self):
+        from test_bound_effect_programs import record
+        from quorune.oracle_ir import compile_oracle_card
+
+        options = {"capability_registry": load_default_capability_registry(), "capability_profile": "commander_review"}
+        source = replace(record(SIGNAL_BODY, "Sorcery"), name=SIGNAL_NAME)
+        exact = compile_oracle_card(source, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        body, = exact.faces[0].nodes
+        self.assertEqual("resolve", body.event)
+        self.assertEqual(("discard_whole_hands", "draw", "damage_each_opponent"),
+                         tuple(effect["op"] for effect in body.effects))
+        self.assertEqual((3, 2), (body.effects[1]["count"], body.effects[2]["amount"]))
+        self.assertIn("zone.exile.resolving_spell", body.capability_dependencies)
+
+        for text in (SIGNAL_BODY.replace(f"Exile {SIGNAL_NAME}", "Exile the wrong object!"),
+                     SIGNAL_BODY.replace("each opponent", "a creature you own"),
+                     SIGNAL_BODY.replace(", then draw", " and then maybe draw")):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=text), **options).status)
+
+    def test_as_drawn_declaration_stays_separate_from_terminal_spell_body(self):
+        from test_bound_effect_programs import record
+        from quorune.oracle_ir import compile_oracle_card
+
+        registry = load_default_capability_registry()
+        source = replace(record(EMBERS_BODY, "Instant"), name=EMBERS_NAME, keywords=("Miracle",))
+        options = {"capability_registry": registry, "capability_profile": "commander_review"}
+        exact = compile_oracle_card(source, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        resolved, = (node for node in exact.faces[0].nodes if node.event == "resolve")
+        self.assertEqual(("draw",), tuple(effect["op"] for effect in resolved.effects))
+        self.assertIn("zone.exile.resolving_spell", resolved.capability_dependencies)
+        self.assertEqual({"draw.miracle_reveal", "card.draw.miracle_revealed.self"},
+                         {node.event for node in exact.faces[0].nodes if node is not resolved})
+        for text in (EMBERS_BODY.replace("Miracle {U}", "Miracle {U/R}"), EMBERS_BODY + "\nAn unknown third instruction."):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=text), **options).status)
+
+
+class TerminalMoveCompositionNativeTests(InheritedNativeFixture, unittest.TestCase):
+    DRAW_NAME = "Invite to Study"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+
+        def spell(number, name, type_line, cost, cmc, text, keywords=()):
+            color = "R" if "{R}" in cost else "U"
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name, "type_line": type_line, "mana_cost": cost, "cmc": cmc,
+                    "oracle_text": text, "colors": [color], "color_identity": [color],
+                    "power": None, "toughness": None, "keywords": list(keywords)}
+
+        additions = [spell(99181, SIGNAL_NAME, "Sorcery", "{R}", 1, SIGNAL_BODY),
+                     spell(99182, EMBERS_NAME, "Instant", "{3}{U}", 4, EMBERS_BODY, ("Miracle",)),
+                     spell(99183, cls.DRAW_NAME, "Instant", "{U}", 1, "Target player draws a card.")]
+        fixture = directory / "terminal-composition.json"
+        fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
+        database = directory / "terminal-composition.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original terminal spell composition", [DeckEntry(commander, 1, "commander"),
+                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def test_ordered_redraw_and_damage_precede_actual_exile_with_replay(self):
+        game = self.session(933216)
+        source = self.add(game.engine, SIGNAL_NAME, zone="hand")
+        private = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="terminal-private-discard")
+        self.prepare(game, mana={"R": 1})
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        before = game.state.players["A"]
+        expected_draws = set(before.zones["library"][-3:])
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.cast(game, "A", source)
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.assertEqual("hand", game.state.cards[private.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[private.object_id].zone)
+        self.assertEqual(expected_draws, set(game.state.players["A"].zones["hand"]))
+        self.assertEqual((40, 38, 38, 38), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_as_drawn_payment_and_terminal_exile_both_commit_with_replay(self):
+        from quorune.drawing.miracle_triggers import miracle_reveal_active
+
+        game = self.session(933296)
+        source = self.add(game.engine, EMBERS_NAME, zone="library", ref="terminal-as-drawn")
+        draw = self.add(game.engine, self.DRAW_NAME, seat="B", zone="hand")
+        game.state.players["A"].mana_pool["U"] = 1
+        self.prepare(game, actor="B", active="B", mana={"U": 1})
+        self.assert_closed(game, source)
+        self.assert_closed(game, draw)
+        self.checkpoint(game)
+        initial_top = set(game.state.players["A"].zones["library"][-3:-1])
+        self.cast(game, "B", draw, ["A"])
+        decision = self.resolve(game)
+        self.assertEqual("draw.miracle_reveal", decision.kind)
+        self.assertEqual(["A"], decision.actors)
+        self.assertNotIn(source.ref, json.dumps(game.packet("pilot:C", full=True)))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "reveal"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        revealed = game.act("pilot:A", {"action_id": "reveal"})
+        self.assertTrue(revealed.ok, revealed.summary)
+        self.assertTrue(miracle_reveal_active(game.state, game.state.cards[source.object_id]))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        paid = game.act("pilot:A", {"action_id": "choose", "choice": "cast", "pay": "auto"})
+        self.assertTrue(paid.ok, paid.summary)
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, game.state.players["A"].mana_pool["U"])
+        self.assertEqual("B", game.state.active_player)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(initial_top <= set(game.state.players["A"].zones["hand"]))
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)

@@ -14,6 +14,7 @@ from .tribute import OpenTributeEntryChoice,CompleteTributeEntryChoice
 from ..devour import DevourSpec,DevourObject,DevourProposal
 from ..self_graveyard_exile_model import SELF_GRAVEYARD_SHUFFLE_OPERATION, RevealForOwnerLibraryShuffle
 from ..rules.linked_graveyard_entry import LINKED_GRAVEYARD_ENTRY_OPERATION, LinkedGraveyardEntryOperation
+from ..rules.token_definition_alternatives import ChooseReplacementTokenDefinition, OPERATION as OPTIONAL_TOKEN_DEFINITION
 
 
 OPERATION_SCHEMA_VERSION = 1
@@ -1044,6 +1045,7 @@ ReplacementOperation: TypeAlias = (
     | CreateAdditionalToken
     | MultiplyTokenCreation
     | ReplaceCreatureTokenDefinition
+    | ChooseReplacementTokenDefinition
     | ReplacePredefinedArtifactTokenSet
     | ReserveZoneChange
     | CapResultLifeLoss
@@ -1088,6 +1090,7 @@ _TYPED_OPERATION_TYPES = (
     CreateAdditionalToken,
     MultiplyTokenCreation,
     ReplaceCreatureTokenDefinition,
+    ChooseReplacementTokenDefinition,
     ReplacePredefinedArtifactTokenSet,
     ReserveZoneChange,
     CapResultLifeLoss,
@@ -1508,6 +1511,11 @@ def operation_from_dict(value: Mapping[str, Any]) -> ReplacementOperation:
         return _additional_token_from_dict(value, operation=op)
     if op == "multiply_token_creation":
         return _token_multiplier_from_dict(value, operation=op)
+    if op == OPTIONAL_TOKEN_DEFINITION:
+        try:
+            return ChooseReplacementTokenDefinition.from_dict(value)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ReplacementOperationError(str(exc)) from exc
     if op == "replace_creature_token_definition":
         _exact_fields(value, {"op", "name", "characteristics", "handler_id", "source_ref"}, operation=op)
         return ReplaceCreatureTokenDefinition(

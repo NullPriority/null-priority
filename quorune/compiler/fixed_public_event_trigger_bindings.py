@@ -985,6 +985,9 @@ def _public_zone_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
+    from .owned_subtype_turn_death import owned_subtype_turn_death_binding
+    if owned_death := owned_subtype_turn_death_binding(material_line):
+        return owned_death
     entry_return = _entry_return_spec(material_line)
     if entry_return is not None:
         return entry_return
@@ -1051,6 +1054,16 @@ def _public_damage_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
+    from ..rules.combat_recipient_goad import combat_recipient_condition
+
+    recipient_goad = re.fullmatch(
+        r"Whenever a creature you control deals combat damage to a player, (?P<body>goad each creature that player controls[.])",
+        material_line, re.I,
+    )
+    if recipient_goad is not None:
+        return _spec("damage.dealt", "controlled_creature_combat_recipient_goad", recipient_goad["body"],
+            "fixed-counter-public-damage-trigger-v1", "trigger-event-normalized-damage",
+            condition=combat_recipient_condition())
     from ..rules.event_damage_sources import (
         COMMANDER_COMBAT_DAMAGE_BINDING, COMMANDER_COMBAT_DAMAGE_RESULT, commander_combat_damage_condition,
     )
@@ -1445,6 +1458,7 @@ def fixed_public_event_binding_spec(
 ) -> FixedPublicEventBindingSpec | None:
     from .blight_templates import opponent_blight_entry_spec
     from .crew_nodes import resolved_source_crew_spec
+    from .event_player_results import attacking_death_binding
     from .qualified_attack_batches import controlled_commander_solo_attack_spec
 
     from .opposing_owner_entry_life import opposing_owner_entry_binding
@@ -1485,6 +1499,7 @@ def fixed_public_event_binding_spec(
         or _source_or_controlled_toughness_greater_than_power_entry_spec(material_line, card_name=card_name)
         or _constellation_spec(material_line, card_name=card_name)
         or _battalion_spec(material_line, card_name=card_name)
+        or attacking_death_binding(material_line, spec=_spec, card_name=card_name)
         or _public_zone_spec(material_line, card_name=card_name)
         or _public_damage_spec(material_line, card_name=card_name)
         or _public_attack_spec(material_line, card_name=card_name)

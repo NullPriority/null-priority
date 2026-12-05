@@ -4,6 +4,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..creature_subtypes import canonical_creature_subtype
+from ..native_rules import native
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..qualified_attack_model import (
     ATTACK_FACT_EQUAL_POWER_TOUGHNESS, ATTACK_FACT_PREFIX, QUALIFIED_ATTACK_CAPABILITY, QUALIFIED_ATTACK_VARIANT,
@@ -202,6 +203,22 @@ _FIRST_ATTACK_EXTRA_COMBAT = re.compile(
 def public_attack_binding_spec(material_line: str, *, card_name: str | None = None) -> FixedPublicEventBindingSpec | None:
     from ..rules.event_damage_sources import GOADED_ATTACK_VARIANT, goaded_attack_condition
 
+    from ..rules.qualified_attacks import (
+        SOURCE_ATTACK_POWER_STATS_DEPENDENCIES, SOURCE_ATTACK_POWER_STATS_TEMPLATE,
+        source_attack_power_stats_condition,
+    )
+
+    parsed = native.parse_source_attack_power_stats(material_line)
+    if parsed is not None:
+        source, result_source, minimum, power, toughness = parsed
+        if (_source_subject(source, card_name=card_name)
+                and (_source_subject(result_source, card_name=card_name) or result_source.casefold() == "it")):
+            return _spec(
+                "creature.attacks", "source_attacks", f"This creature gets {power:+d}/{toughness:+d} until end of turn.",
+                SOURCE_ATTACK_POWER_STATS_TEMPLATE, "trigger-event-normalized-public-action",
+                condition=source_attack_power_stats_condition(minimum), capabilities=SOURCE_ATTACK_POWER_STATS_DEPENDENCIES,
+            )
+
     if material_line.casefold() == "whenever a goaded creature attacks, it deals 1 damage to its controller.":
         return _spec(
             "creature.attacks", GOADED_ATTACK_VARIANT, "it deals 1 damage to its controller.",
@@ -241,6 +258,16 @@ def public_attack_binding_spec(material_line: str, *, card_name: str | None = No
             condition=saddled_attack_condition(), capabilities=(SADDLED_ATTACK_CAPABILITY,))
     named_source_attack = _NAMED_SOURCE_ATTACK.fullmatch(material_line)
     from .discard_result_templates import opponent_discard_shortfall_matches
+    from ..rules.saga_lore_reward import saga_lore_reward_capabilities, source_attack_condition
+    from .saga_lore_reward import source_attack_lore_reward_matches
+
+    if (named_source_attack is not None and _source_subject(named_source_attack["source"], card_name=card_name)
+            and source_attack_lore_reward_matches(named_source_attack["body"], card_name)):
+        return _spec(
+            "creature.attacks", "source_attacks", named_source_attack["body"],
+            "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
+            condition=source_attack_condition(), capabilities=saga_lore_reward_capabilities(),
+        )
 
     if (
         named_source_attack is not None

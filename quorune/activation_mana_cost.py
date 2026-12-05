@@ -320,6 +320,8 @@ def payable_activation_mana_options(
         str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
         activation_id=ability.ability_id, payer=seat,
     )
+    from .rules.class_level_restricted_mana import class_level_context
+    spend_context=class_level_context(host,source,ability,spend_context)
     from .life_state import available_life_for_payment
 
     available = available_life_for_payment(host, seat)

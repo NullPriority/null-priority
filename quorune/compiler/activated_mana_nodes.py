@@ -12,7 +12,8 @@ from ..activation_usage import ActivationLimit
 from ..activation_condition_model import (
     PublicActivationTiming, public_activation_capabilities,
 )
-from ..activation_restriction_composition import TWICE_PER_TURN_RESTRICTION, activation_restriction_from_effect
+from ..activation_restriction_composition import activation_restriction_from_effect
+from ..native_rules import native
 from ..combat_removal import COMBAT_REMOVAL_OPERATION
 from ..graveyard_exile_token_model import GRAVEYARD_EXILE_TOKEN_OPERATION
 from ..abilities import (
@@ -99,6 +100,13 @@ def fixed_activated_mana_node(
         ability_id=f"ab{span.line}",
         line_index=span.line - 1,
     )
+    from .exile_creature_value_mana import selected_exile_mana_node
+
+    if result := selected_exile_mana_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
+        return result
+    from .token_tap_mana_nodes import token_tap_mana_node
+    custom=token_tap_mana_node(ability,node_id,line,span,capability_registry,capability_profile,residuals)
+    if custom is not None:return custom
     reminder_line = line.strip()
     reminder_only = (
         reminder_line.startswith("(") and reminder_line.endswith(")")
@@ -126,6 +134,8 @@ def fixed_activated_mana_node(
     if spec.result is not None and spec.result.kind in {DISCARD_HAND_MANA_SOURCE, EXERT_MANA_SOURCE}:
         ability = spec.to_activated_ability()
     capabilities = list(FIXED_MANA_HANDLER_CAPABILITIES)
+    from ..rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,CAPABILITY as CLASS_LEVEL_MANA_CAPABILITY
+    if ability.mana_spend_restriction==CLASS_LEVEL_RESTRICTION:capabilities.append(CLASS_LEVEL_MANA_CAPABILITY)
     if spec.exile_source_from_hand:
         capabilities.append(HAND_EXILE_MANA_CAPABILITY)
     if spec.luck_counter_color_choice:
@@ -423,6 +433,7 @@ _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
     "counter_unless_pay",
     "create_damage_prevention_shield",
         "create_token",
+        "create_token_batch",
         "create_distributed_tokens",
     "create_compiled_emblem",
     CREATURE_POWER_DAMAGE_OPERATION,
@@ -460,6 +471,7 @@ _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
     "grant_cast_cascade",
     "next_spell_uncounterable",
     "grant_declaration_restriction_until_end_of_turn",
+    "grant_opponent_block_control_this_turn",
     "offer_draw",
     "offer_optional_effect", "offer_optional_mana_payment",
     "proliferate",
@@ -552,6 +564,11 @@ def _targeted_activation_result_gate(
         return explicit_capabilities_gate(
             required, capability_registry=capability_registry, capability_profile=capability_profile,
         )
+    from ..rules.tyvar_elf_loyalty import CAPABILITY as ELF_PLUS_CAP, MECHANIC as ELF_PLUS_MECHANIC, dependencies as elf_plus_dependencies
+    if ELF_PLUS_MECHANIC in mechanics:
+        required=elf_plus_dependencies(effects,target_schema,active_zone,cost_schema)
+        if not required:return DependencyGate(blockers=(f"capability:{ELF_PLUS_CAP}",))
+        return explicit_capabilities_gate(required,capability_registry=capability_registry,capability_profile=capability_profile)
     from ..rules.loyalty_attachment import (
         LOYALTY_ATTACHMENT_CAPABILITY, LOYALTY_ATTACHMENT_MECHANIC, loyalty_attachment_dependencies,
     )
@@ -709,6 +726,7 @@ def _has_closed_activation_result_sequence(effects, mechanics) -> bool:
                 "fixed-token-mill-subtype-repeat",
                 "fixed-effect-clause-sequence",
                 "emblem-then-tapped-land-type-search",
+                "fixed-draw-then-command-emblem",
                 "fixed-extra-turn-after-current",
                 "fixed-end-turn-exile-and-cleanup",
                 "fixed-resolution-public-condition",
@@ -720,6 +738,7 @@ def _has_closed_activation_result_sequence(effects, mechanics) -> bool:
                 "shuffle-own-graveyard-targets",
                 "opposing-graveyard-return-then-targeted-result",
                 "self-graveyard-entry-followup",
+                "damage-mixed-target-discard-sacrifice",
             }.intersection(mechanics)
         )
         or (
@@ -860,6 +879,21 @@ def _activated_effect_dependency_gate(
     if battlefield_gate is not None:
         return battlefield_gate
 
+    from ..rules.one_revealed_card_placement import (
+        SCRY_REVEALED_LAND_OR_DRAW_CAPABILITY, is_revealed_land_or_draw,
+        scry_revealed_land_or_draw_capabilities,
+    )
+
+    if any(is_revealed_land_or_draw(effect) for effect in effects):
+        required = scry_revealed_land_or_draw_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{SCRY_REVEALED_LAND_OR_DRAW_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+
     capability_shaped_effect = (
         len(effects) == 1
         and (
@@ -896,7 +930,7 @@ def _activated_effect_dependency_gate(
             capability_profile=capability_profile,
             cost_schema=cost_schema if has_activation_mana_value_target(target_schema) or any(
                 is_activation_paid_creature_reference(effect.get("cast_fact")) for effect in effects
-            ) else None,
+            ) or "damage-mixed-target-discard-sacrifice" in mechanics else None,
             explicit_capabilities=_selected_graveyard_mill_activation_capabilities(effects, cost_schema),
         )
     return DependencyGate(
@@ -940,38 +974,29 @@ def _dependency_metadata(
     return gate.closure.reachable, gate.closure.profile, gate.closure.fingerprint
 
 
-_SOURCE_SACRIFICE_DAMAGE_AND_REMOVAL = re.compile(
-    r"it (?P<effect>deals [1-9][0-9]* damage to target creature with flying"
-    r"(?:\. | and )that creature loses flying until end of turn\.?)",
-    re.IGNORECASE,
-)
-
-
-_ACTIVATION_RESTRICTION_PREFIX = re.compile(
-    rf"^(?P<effect>.+?)\s+(?=activate only |{re.escape(TWICE_PER_TURN_RESTRICTION)}$)",
-    re.IGNORECASE,
-)
 def _activated_effect_material(ability: ActivatedAbility, *, source_name=None) -> str:
     """Normalize a bound source pronoun or an already represented restriction."""
 
     material = ability.effect_text.strip()
     if ability.sacrifice_source and ability.zones == ("battlefield",):
-        damage_and_removal = _SOURCE_SACRIFICE_DAMAGE_AND_REMOVAL.fullmatch(material)
+        damage_and_removal = native.source_sacrifice_damage_and_removal_text(material)
         if damage_and_removal is not None:
-            return "This permanent " + damage_and_removal["effect"]
-    prefix = _ACTIVATION_RESTRICTION_PREFIX.match(material)
+            return "This permanent " + damage_and_removal
+    prefix = native.compiled_activation_restriction_prefix(material)
     if prefix is None:
         return material
     represented = activation_restriction_from_effect(material, source_name=source_name)
     if represented is None:
         return material
-    if (
-        ability.sorcery_speed is not represented.sorcery_speed
-        or ability.activation_limit is not represented.activation_limit
-        or ability.activation_conditions != represented.conditions
+    actual_limit = ability.activation_limit.value if ability.activation_limit is not None else None
+    printed_limit = represented.activation_limit.value if represented.activation_limit is not None else None
+    if not native.activation_restriction_fully_represented(
+        actual_limit, printed_limit,
+        ability.sorcery_speed is represented.sorcery_speed,
+        ability.activation_conditions == represented.conditions,
     ):
         return material
-    return prefix.group("effect").strip()
+    return prefix
 
 
 def _intrinsic_basic_land_mana_reminder_node(
@@ -1118,6 +1143,8 @@ def _compiled_activated_effect(
         return dragon_search
     if permanent_result := loyalty_permanent_result_template(text):
         return permanent_result
+    from ..rules.tyvar_elf_loyalty import template as elf_plus_template
+    if elf_plus := elf_plus_template(text):return elf_plus
     if attachment := loyalty_attachment_template(text, source_name=card_name):
         return attachment
     from .hideaway_nodes import hideaway_play_template
@@ -1148,8 +1175,8 @@ def _compiled_activated_effect(
     repeat = fixed_token_mill_repeat_template(text, card_name=card_name)
     if repeat is not None:
         return repeat
-    sequence=fixed_damage_life_sequence_template(text,compile_clause=lambda clause:_compiled_activated_effect(
-        clause,card_name=card_name,effect_template=effect_template))
+    sequence = fixed_damage_life_sequence_template(text, allow_sentences=True, compile_clause=lambda clause:
+        _compiled_activated_effect(clause, card_name=card_name, effect_template=effect_template))
     if sequence is not None:return sequence
     if text.casefold().startswith("add "):
         from .fixed_stack_spell_copy import next_cast_copy_template
@@ -1222,8 +1249,12 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
             return ability, template, effects, targets, mechanics, ()
 
     material = _activated_effect_material(ability, source_name=card_name)
+    from .event_optional_draw_results import activated_table_draw_life_template
     from .token_creation_reflexive_templates import guarded_loyalty_token_damage
 
+    if draw_life := activated_table_draw_life_template(ability, material, public_timing=public_timing):
+        template, effects, targets, mechanics = draw_life
+        return ability, template, effects, targets, mechanics, ()
     guarded = guarded_loyalty_token_damage(
         material, ability, source_name=card_name,
         compile_effect=lambda body: effect_template(body, card_name=card_name),

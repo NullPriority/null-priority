@@ -199,3 +199,47 @@ def declared_spell_context(proposal,details,selected_option,costs,*,provenance,l
             else {}
         ),
     }
+
+
+def cast_locked_program_dependencies(program, *, require_admission=True):
+    from _quorune_rules_native import cast_locked_program_frame_native
+
+    from ...card_programs.admission import program_has_declared_complete_source_admission
+    from ...cast_event_amounts import cast_locked_node_dependencies
+    from ..effect_shape_walkers import contains_nested_key
+
+    if not cast_locked_program_frame_native(program, contains_nested_key,
+                                           program_has_declared_complete_source_admission, require_admission):
+        return ()
+    required = cast_locked_node_dependencies(effects=program.effects, target_schema=program.target_schema,
+                                            mechanic_ids=program.coverage)
+    if not required:
+        raise ValueError("A cast-locked amount is missing its complete independently closed result pair")
+    return required
+
+
+def capture_cast_locked_amount(host, program, item, card):
+    from _quorune_rules_native import cast_locked_amount_receipt, check_new_cast_locked_amount_native
+
+    from ...cast_event_amounts import CAST_LOCKED_AMOUNT_FIELD, CAST_LOCKED_TEMPLATE, decode_cast_locked_result
+    from ...public_characteristic_aggregates import current_public_characteristic_aggregate
+
+    if program is None or program.provenance.get("template_id") != CAST_LOCKED_TEMPLATE:
+        return
+    cast_locked_program_dependencies(program)
+    check_new_cast_locked_amount_native(item, card, host.semantic_program_is_current_trusted(program))
+    aggregate, _multiplier = decode_cast_locked_result(program.effects)
+    value = current_public_characteristic_aggregate(host, item.controller, aggregate)
+    item.context[CAST_LOCKED_AMOUNT_FIELD] = cast_locked_amount_receipt(
+        item.ref, card.logical_object_id, item.semantic_key, item.controller, item.context.get("cast_origin"), max(0, value),
+    )
+
+
+def bind_cast_locked_result(host, item, effect):
+    from _quorune_rules_native import bind_cast_locked_amount_native, check_resolving_cast_locked_amount_native
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    trusted = bool(program is not None and host.semantic_program_is_current_trusted(program)
+                   and cast_locked_program_dependencies(program))
+    check_resolving_cast_locked_amount_native(item, program, effect, trusted)
+    return bind_cast_locked_amount_native(item, host.state.cards.get(item.card_object_id), host.state.stack, effect)

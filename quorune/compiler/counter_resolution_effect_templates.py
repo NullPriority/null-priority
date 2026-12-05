@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """One resolution grammar dispatcher for ordinary and named counter placements."""
 
-from . import regex_working_set as re
+from ..native_rules import native
 from ..creature_subtypes import canonical_creature_subtype_surface
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..counter_placement_sets import SOURCE_AND_CONTROLLED_SUBTYPE_FIELD, controlled_counter_subtype_subjects
@@ -14,27 +14,15 @@ from .counter_placement_templates import (fixed_counter_placement_batch_effect_t
     fixed_counter_placement_target_set_effect_template)
 
 
-_PAIRED_PLANESWALKER_LOYALTY = re.compile(
-    r"Put a \+1/\+1 counter on each creature you control and a loyalty counter on each other planeswalker you control\.?",
-    re.IGNORECASE,
-)
-
-
-_SOURCE_AND_CONTROLLED_SUBTYPE = re.compile(
-    r"Put a \+1/\+1 counter on (?P<source>.+?) and a \+1/\+1 counter on each "
-    r"(?P<subtype>.+?) you control\.", re.IGNORECASE,
-)
-
-
 def source_and_controlled_subtype_counter_template(text, card_name):
-    match = _SOURCE_AND_CONTROLLED_SUBTYPE.fullmatch(text.strip())
-    if match is None:
+    parsed = native.source_and_controlled_subtype_counter_parts(text.strip())
+    if parsed is None:
         return None
-    source = match["source"]
+    source, raw_subtype = parsed
     if (source_self_permanent_type(source) is None
             and (not card_name or not SourceReferenceSpec(card_name).matches(source))):
         return None
-    subtype = canonical_creature_subtype_surface(match["subtype"])
+    subtype = canonical_creature_subtype_surface(raw_subtype)
     if subtype is None:
         return None
     effect = {
@@ -61,11 +49,12 @@ def chosen_counter_placement_activation_result(ability, text):
 
 
 def counter_resolution_effect_template(text, *, card_name, source_is_permanent, source_attachment_relation):
-    if source_is_permanent and _PAIRED_PLANESWALKER_LOYALTY.fullmatch(" ".join(text.split())):
+    paired = native.paired_planeswalker_loyalty_version(" ".join(text.casefold().split())) if source_is_permanent else None
+    if paired is not None:
         effect = {"op": "place_counters_on_set", "source": "$source",
                   "set": controlled_counter_subjects("creature").to_dict(),
-                  "counter": "+1/+1", "amount": 1, PAIRED_PLANESWALKER_LOYALTY_FIELD: 1}
-        return "fixed-paired-creature-planeswalker-counter-placement-v1", (effect,), None, ("cr-122-counters",)
+                  "counter": "+1/+1", "amount": 1, PAIRED_PLANESWALKER_LOYALTY_FIELD: paired}
+        return f"fixed-paired-creature-planeswalker-counter-placement-v{paired}", (effect,), None, ("cr-122-counters",)
 
     from .all_kind_counter_doubling import all_kind_counter_doubling_template
     all_kinds=all_kind_counter_doubling_template(text)

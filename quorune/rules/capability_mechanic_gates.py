@@ -81,8 +81,44 @@ _FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC = (
     "fixed-counter-controller-effect-sequence"
 )
 
+CLOSED_CARD_MECHANIC_DEPENDENCIES = {
+    "damage-mixed-target-discard-sacrifice": ("resolution.damage.target_player_or_planeswalker_discard_sacrifice",),
+    "target-player-graveyard-selected-shuffle": ("library.shuffle.target_player_selected_graveyard_cards",),
+    "attached-attacker-opponent-pump-or-controller-loss": ("trigger.attached_creature.attack_opponent_or_controller_loss",),
+    "mixed-target-life-discard-damage-counters": ("activation.resolution.mixed_target_life_discard_damage_counters",),
+    "fixed-red-green-mana-artifact-token": ("token.creation.red_green_mana_artifact",),
+    "cast-x-creature-reveal-partition": ("library.reveal_until.cast_x_creature_graveyard",),
+    "owned-legendary-graveyard-turn-play": ("casting.permission.owned_legendary_graveyard_until_cleanup",),
+    "loot-spell-discard-opponent-life": ("activation.resolution.loot_spell_discard_life",),
+    "targeted-graveyard-source-sacrifice-cast-permission": ("casting.permission.targeted_graveyard_source_sacrifice",),
+    "counter-wizard-paid-mana-next-main": ("stack.counter.wizard_paid_mana_next_main",),
+    "bounded-instant-sorcery-stack-copy": ("stack.copy.instant_sorcery_mana_value_four",),
+    "announced-x-damage-and-player-draw": ("resolution.spell.announced_x_damage_and_player_draw",),
+    "mixed-owner-library-position": ("zone.move.mixed_public_owner_library_position",),
+    "other-creature-death-or-exile": ("trigger.event.other_controlled_creature_death_or_exile",),
+    "source-power-death-or-exile": ("trigger.event.self_power_death_or_exile_destroy",),
+    "cadet-then-controlled-creatures-haste": ("resolution.effect.cadet_then_controlled_haste",),
+    "optional-hand-or-graveyard-land-entry": ("zone.move.optional_hand_or_graveyard_land",),
+    "target-token-squirrel-doubled": ("token.copy.target_squirrel_doubled",),
+    "opponent-artifact-enchantment-or-tapped-creature-exile": ("target.permanent.opponent_artifact_enchantment_tapped_creature",),
+    "opponents-with-power-four-creature-treasure": ("token.creation.opponents_with_power_four_creature",),
+    "combat-recipient-creature-goad": ("combat.goad.combat_damage_recipient_creatures",),
+    "greater-source-power-exile-color-protection": ("zone.exile.greater_source_power_legendary_color_protection",),
+    "countered-death-optional-land-entry": ("zone.battlefield.countered_death_optional_land_entry",),
+    "controller-power-above-base-counters": ("counter.producer.controller_power_above_base",),
+    "life-gained-target-reanimation": ("zone.reanimate.own_creature_mana_value_at_most_turn_life_gained",),
+    "exile-distributed-copies": ("permanent.exile.distributed_other_player_copies",),
+    "scoped-committed-controller-mill": ("zone.mill.play_committed_public_cards_this_turn",),
+    "affected-player-sacrifice-alternative": ("effect.choice.affected_player_sacrifice_alternative",),
+    "announced-graveyard-set-animated-entry": ("zone.reanimate.announced_prospective_animation",),
+    "cast-other-player-mana-value-damage": ("target.player.other_than_original_spell_caster",),
+    "source-aura-graveyard-attached-return-set": ("zone.reanimate.attached_owned_graveyard_set",),
+    "unique-enchantment-copy-aura-followup": ("token.creation.unique_enchantment_copy_aura_followup",),
+}
+
 _SHAPE_GATED_MECHANICS = frozenset(
     {
+        *CLOSED_CARD_MECHANIC_DEPENDENCIES,
         "subtype-tap-attack-result",
         "grouped-library-creature-arrival-return",
         "grouped-library-land-arrival-return",
@@ -175,6 +211,8 @@ _SHAPE_GATED_MECHANICS = frozenset(
         _FIXED_CONTROLLER_SEQUENCE_MECHANIC,
         _FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC,
         FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC,
+        "fixed-destruction-then-committed-convoke-connive",
+        "fixed-destruction-creatures-missing-a-color",
         CLOSED_EFFECT_PROGRAM_MECHANIC, "bound-effect-program",
         FIXED_CHOOSE_ONE_MODAL_MECHANIC,
         FIXED_NONREPEATING_MODAL_MECHANIC,

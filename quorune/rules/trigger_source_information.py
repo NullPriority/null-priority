@@ -125,7 +125,10 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
 
     from .cast_name_graveyard_returns import capture_cast_name_graveyard_return
 
+    from .entrant_power_branch import original_entry_counter_source_power
+
     result = entry_x_graveyard_trigger_context(program, source, stack_context)
+    result.update(original_entry_counter_source_power(program, source))
     result.update(linked_graveyard_mana_source_context(source, program, event))
     result.update(committed_mill_target_context(program, event, occurrence_context))
     result.update(capture_cast_name_graveyard_return(host, program, event, stack_context))
@@ -221,6 +224,8 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     # A dealt occurrence's source is the dealer. Stack source identity names the observing permanent.
     dealer_context = occurrence_context if event == "damage.dealt" else {**stack_context, **result}
     result.update(event_damage_source_context(host, program, event, dealer_context))
+    from .sorcerer_class_cast_damage import capture as capture_cast_damage_source
+    result.update(capture_cast_damage_source(host,program,event,occurrence_context))
     from ..token_copy_references import copy_source_context
     result.update(copy_source_context(host, source, program.effects))
     from .source_charge_life_totals import source_charge_life_trigger_context

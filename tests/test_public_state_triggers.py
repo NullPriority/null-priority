@@ -615,3 +615,176 @@ class HarnessInfinityNativeTests(actions.InheritedNativeFixture, unittest.TestCa
         self.assertNotEqual("semantic.target", game.state.pending_decision.kind)
         self.assertEqual("graveyard", game.state.cards[own_grave.object_id].zone)
         self.replay(game, load=True)
+
+    def test_mind_stone_closes_the_native_harness_price_and_owner_blink(self):
+        from unittest.mock import patch
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
+        from quorune.permanent_designations import HARNESS_CAPABILITY, INFINITY_END_STEP_BLINK_CAPABILITY
+        from quorune.semantics import SemanticRegistry
+
+        record = self.db.lookup("The Mind Stone", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        _, _, harness, blink = ir.faces[0].nodes
+        self.assertIn(HARNESS_CAPABILITY, harness.capability_dependencies)
+        self.assertIn(INFINITY_END_STEP_BLINK_CAPABILITY, blink.capability_dependencies)
+
+        card_program = compile_best_available_card_program(
+            self.db, record, semantic_registry=SemanticRegistry(), **options,
+        )
+        result = bind_card_program_runtime(card_program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(result["strict_capability_ready"], result["blockers"])
+        component, = (part for part in card_program.abilities if part.event == "step.begin")
+        deps = tuple(cap for cap in component.capability_dependencies if cap != INFINITY_END_STEP_BLINK_CAPABILITY)
+        changed = replace(component, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            changed, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+
+        for original, mutant in (
+            ("{5}{W}, {T}:", "{4}{W}, {T}:"),
+            ("your end step", "each end step"),
+            ("up to one other target nonland permanent", "target creature"),
+            ("under its owner's control", "under your control"),
+        ):
+            with self.subTest(mutant=mutant):
+                changed = replace(record, oracle_text=record.oracle_text.replace(original, mutant))
+                self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+        with patch("_quorune_rules_native.native_infinity_end_step_blink_matches", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
+    def test_actual_mind_stone_harnesses_and_replays_optional_owner_return(self):
+        for index, outcome in enumerate(("unharnessed", "decline", "blink")):
+            with self.subTest(outcome=outcome):
+                game = self.session(701641120 + index)
+                host = game.engine
+                stone = self.add(host, "The Mind Stone")
+                borrowed = self.add(host, "Generic Bound Body", seat="D", ref="mind-stone-borrowed")
+                foreign = self.add(host, "Generic Bound Body", seat="C", ref="mind-stone-foreign")
+                land = self.add(host, "Generic Bound Plains", ref="mind-stone-land")
+                host.change_control(borrowed.object_id, "A", reason="borrowed creature fixture")
+                borrowed.counters["+1/+1"] = 1
+                original = borrowed.logical_object_id
+                self.assert_closed(game, stone)
+                self.prepare(game, mana={"C": 5, "W": 1})
+                self.checkpoint(game)
+
+                if outcome != "unharnessed":
+                    self.priority(game, "A")
+                    ability, = (a for a in host._activated_abilities(stone) if not a.mana_ability)
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    offer, = (action for action in actions
+                              if action["id"] == f"activate:{stone.ref}:{ability.ability_id}")
+                    self.assertFalse(ability.choices)
+                    reply = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+                    self.assertTrue(reply.ok, reply.summary)
+                    self.assertTrue(game.state.cards[stone.object_id].tapped)
+                    self.assertFalse(game.state.cards[stone.object_id].harnessed)
+                    self.resolve_top(game)
+                    self.assertTrue(game.state.cards[stone.object_id].harnessed)
+
+                self.until(game, lambda session: session.state.active_player == "A" and session.state.step == "end_step")
+                if outcome == "unharnessed":
+                    self.assertFalse(any(item.source_object_id == stone.object_id for item in game.state.stack))
+                else:
+                    self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                    before = authoritative_state_hash(game.state)
+                    for target in (stone, foreign, land):
+                        reply = game.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})
+                        self.assertFalse(reply.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                    self.target(game, "A", [borrowed.ref] if outcome == "blink" else [])
+                    self.assertIsNone(self.resolve(game))
+
+                current = game.state.cards[borrowed.object_id]
+                if outcome == "blink":
+                    self.assertEqual(("battlefield", "D"), (current.zone, current.controller))
+                    self.assertNotEqual(original, current.logical_object_id)
+                    self.assertEqual({}, current.counters)
+                else:
+                    self.assertEqual(original, current.logical_object_id)
+                self.replay(game, load=True)
+
+
+class OrderedUpkeepPowerResultsTests(actions.InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Litany of Roused Stones"
+    BODY = ("At the beginning of your upkeep, put a +1/+1 counter on each creature you control "
+            "if you control a creature with power 3 or greater. Then you gain 4 life if you control a creature "
+            "with power 5 or greater. Then you win the game if you control a creature with power 8 or greater.")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        basics = "Generic Bound Plains"
+        cards = [row for row in base["cards"] if row["name"] in {commander, basics}]
+
+        def row(index, name, kind, text="", power=None):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{925100 + index:012d}",
+                    "name": name, "type_line": kind, "oracle_text": text, "mana_cost": "{W}", "cmc": 1,
+                    "colors": ["W"], "color_identity": ["W"], "power": power,
+                    "toughness": "9" if power is not None else None, "keywords": []}
+
+        cards.append(row(0, cls.SOURCE, "Enchantment", cls.BODY))
+        cards.extend(row(index, f"Trial Sentinel {power}", "Creature — Guardian", power=str(power))
+                     for index, power in enumerate((2, 4, 7, 20), 1))
+        path = folder / "original-upkeep-power-results.sqlite3"
+        fixture = folder / "original-upkeep-power-results.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Independent ordered upkeep", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(basics, 30),
+        ], [commander])
+
+    def test_each_exact_power_stage_keeps_its_own_live_condition_and_the_whole_gate(self):
+        from unittest.mock import patch
+        from quorune.rules.ordered_upkeep_power_results import (
+            CAPABILITY, _power_threshold, ordered_upkeep_power_capabilities,
+        )
+
+        source = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        result = compile_oracle_card(source, **options)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        self.assertIn(CAPABILITY, node.capability_dependencies)
+        self.assertEqual("step.begin", node.event)
+        self.assertEqual((3, 5, 8), tuple(map(_power_threshold, node.effects)))
+        self.assertEqual(("place_counters_on_set", "life", "win_game"),
+                         tuple(effect["effects"][0]["op"] for effect in node.effects))
+        self.assertFalse(ordered_upkeep_power_capabilities(
+            (node.effects[0], node.effects[2], node.effects[1]), None, node.mechanics, None))
+        with patch("quorune.compiler.ordered_upkeep_power_results.native_ordered_upkeep_power_thresholds", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(source, **options).status)
+
+    def test_earlier_counters_change_later_live_checks_on_original_upkeep_and_replay(self):
+        from test_match_outcome_rules import MatchOutcomeRulesTests
+
+        for index, (power, counters, gain, winner) in enumerate(((2, 0, 0, None), (4, 1, 4, None), (7, 1, 4, "A"))):
+            with self.subTest(power=power):
+                game = self.session(925100 + index)
+                source = self.add(game.engine, self.SOURCE, ref="ordered-upkeep-source")
+                member = self.add(game.engine, f"Trial Sentinel {power}", ref="controlled-power-threshold")
+                ally = self.add(game.engine, "Trial Sentinel 2", ref="other-current-controlled-creature")
+                enemy = self.add(game.engine, "Trial Sentinel 20", seat="B", ref="irrelevant-opponent-power")
+                self.assert_closed(game, source)
+                game.state.started = True
+                life = game.state.players["A"].life
+                MatchOutcomeRulesTests.begin_upkeep(self, game, "A")
+                self.assertEqual(1, self.trigger_count(game, source))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(life + gain, game.state.players["A"].life)
+                self.assertEqual(winner, game.state.winner)
+                self.assertEqual([counters, counters, 0], [
+                    game.state.cards[card.object_id].counters.get("+1/+1", 0) for card in (member, ally, enemy)
+                ])
+                self.replay(game, load=True)

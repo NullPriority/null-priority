@@ -13,7 +13,7 @@ from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent
 from ..rules.named_card_copy import SettleNamedCardCopyIntent
 from ..drawing.captured_hand import ResolveCapturedDrawCastIntent
 from ..targeted_graveyard_cast_model import GraveyardCastIntent
-from ..rules.discarded_card_cast import DiscardedCardCastIntent
+from .linked_resolution_intents import LINKED_RESOLUTION_INTENT_TYPES
 from ..semantic_runtime.champion_intent import CHAMPION_INTENT_TYPES
 
 from typing import Any, Mapping, Protocol, Sequence
@@ -207,6 +207,9 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
     from ..counter_removal import LoyaltyRemovalForImpulseIntent
     from ..impulse_access_model import validate_loyalty_removal_impulse
     from ..rules.loyalty_spell_results import is_loyalty_impulse_choice
+    from ..rules.saga_lore_reward import (
+        FIELD as SAGA_LORE_REWARD_FIELD, SagaLoreRewardIntent, saga_lore_reward_effect,
+    )
     from ..semantic_runtime.composition_intent import ResumeCompositionOrderIntent
     from ..semantic_runtime.graveyard_exile_result_intent import GraveyardExileLifeResultIntent
     from ..semantic_runtime.counter_movement_intent import MoveCounterSetIntent
@@ -255,6 +258,13 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
     allowed_parent = allowed_parent or is_committed_entry_tap_followup(effect, intent, result)
     if isinstance(intent, MoveCounterSetIntent) and intent.mode == SOURCE_GIVES_COUNTERS_THEN_DRAW:
         allowed_parent = result.effects == (COUNTER_MOVEMENT_DRAW,)
+    if isinstance(intent, SagaLoreRewardIntent):
+        allowed_parent = SAGA_LORE_REWARD_FIELD in effect and len(result.effects) <= 1
+        for bound in result.effects:
+            count, source = bound.get("amount"), bound.get("source")
+            if (type(source) is not str or not source or type(count) is not int
+                    or not 1 <= count <= len(intent.selected) or bound != saga_lore_reward_effect(source, count)):
+                raise SemanticChoiceError("Lore reward lost the original source or committed counter total")
     if isinstance(intent, LoyaltyRemovalForImpulseIntent):
         allowed_parent = is_loyalty_impulse_choice(effect) and len(result.effects) <= 1
         for followup in result.effects:
@@ -287,7 +297,9 @@ def continue_semantic_completion(
 ) -> bool:
     """Execute a completion, suspending supported intents before mutation."""
 
-    intents = tuple(completion.intents)
+    from ..semantic_runtime.triggered_token_movement import seal_triggered_token_move_intents
+
+    intents = seal_triggered_token_move_intents(host, item, completion.intents)
     if type(start_index) is not int or start_index < 0 or start_index > len(intents):
         raise SemanticChoiceError("Semantic completion intent index is invalid")
     if (not copy_replacements_applied and start_index == 0 and not replacement_selections
@@ -386,7 +398,7 @@ def continue_semantic_completion(
                     ResolveBoundedHandCastIntent,
                     ResolveBudgetedCastIntent,
                     GraveyardCastIntent,
-                    DiscardedCardCastIntent,
+                    *LINKED_RESOLUTION_INTENT_TYPES,
                     PlaceCountersOnSetIntent,
                     *COUNTER_MOVEMENT_INTENT_TYPES,
                     LifeChangeIntent,

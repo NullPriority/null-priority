@@ -111,6 +111,10 @@ _NEXT_TURN_DRAW_PAIR = (
 
 
 def stack_counter_followup_template(text, *, compile_component):
+    from ..rules.counter_paid_wizard import paid_wizard_counter_template
+
+    if paid_wizard := paid_wizard_counter_template(text):
+        return paid_wizard
     normalized = " ".join(text.casefold().replace("’", "'").split())
     if normalized == _COUNTER_NAME_SCAN:
         from ..replacement.immutable import thaw_value

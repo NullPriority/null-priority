@@ -69,8 +69,9 @@ def issue_mana_payment_replacement_choice(
         "activate",
         "turn_face_up",
         "suspend",
-        "stage_cast_lifecycle",
+        "stage_cast_lifecycle", "companion_to_hand",
         "unlock_room",
+        "combat_block_payment",
     }:
         raise ReplacementEffectError(
             "Only represented priority actions have resumable mana payments"
@@ -129,19 +130,30 @@ def issue_mana_payment_replacement_choice(
         if not mill_cost_amount_event_matches(required.batch.events[0], response, seat):
             raise ReplacementEffectError("Mill cost amount replacement lost its printed cost")
         resume_kind = "priority_action_cost"
+    elif action == "combat_block_payment" and (
+        zone_life or (event_kinds and all(kind in {"counter.place", "zone.change"} for kind in event_kinds))
+    ):
+        from .rules.opponent_block_control import BLOCK_PAYMENT_EVENTS, seal_block_payment_events
+
+        try:
+            receipts = seal_block_payment_events(required.batch, response, seat)
+        except ValueError as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+        response = {**response, BLOCK_PAYMENT_EVENTS: receipts}
+        resume_kind = "priority_action_cost"
     elif event_kinds == ("counter.place",) and action in {
         "cast",
         "activate",
         "turn_face_up",
         "suspend",
-        "stage_cast_lifecycle",
+        "stage_cast_lifecycle", "companion_to_hand",
     }:
         resume_kind = "priority_action_cost"
     elif event_kinds == ("zone.change",) and action in {
         "cast",
         "turn_face_up",
         "suspend",
-        "stage_cast_lifecycle",
+        "stage_cast_lifecycle", "companion_to_hand",
     }:
         resume_kind = "priority_action_cost"
     elif action in {"cast", "activate"} and isinstance(required, WholeZoneCostChoiceRequired) and event_kinds and all(
@@ -204,8 +216,9 @@ def execute_mana_choice_capable_priority_action(
         "activate",
         "turn_face_up",
         "suspend",
-        "stage_cast_lifecycle",
+        "stage_cast_lifecycle", "companion_to_hand",
         "unlock_room",
+        "combat_block_payment",
     }:
         raise ValueError(
             "Only represented priority actions may suspend mana payment"
@@ -263,6 +276,13 @@ def execute_mana_choice_capable_priority_action(
                     seat=seat,
                     response=payload,
                 )
+            elif action == 'companion_to_hand':
+                from .rules.activated_companion_action import commit_companion_action
+                commit_companion_action(host,seat=seat,response=payload)
+            elif action == "combat_block_payment":
+                from .rules.opponent_block_control import commit_accepted_block_payment
+
+                commit_accepted_block_payment(host, seat, payload)
             elif action == "unlock_room":
                 from .rules.room_unlock import commit_room_unlock
                 commit_room_unlock(host, seat=seat, response=payload)

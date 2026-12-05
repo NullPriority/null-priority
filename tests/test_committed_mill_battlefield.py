@@ -743,3 +743,101 @@ class CommittedAttackLandTests(InheritedNativeFixture, unittest.TestCase):
                             capability_closure=self.registry.closure(deps, profile=profile).to_dict())
         self.assertIn("capability:undeclared_runtime_dependency:" + MILL_ATTACK_LAND_CAPABILITY,
                       bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile=profile)["blockers"])
+
+
+class TapCommittedMillNormalPlayTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Ledger of Fallen Leaves"
+    SPELL = "Gather Young Reeds"
+    DOUBLER = "Distant Echo Basin"
+    MATERIAL = "{T}: Mill a card. You may play that card this turn."
+
+    arrange_mill = CommittedMillBattlefieldTests.arrange_mill
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        plains = "Generic Bound Plains"
+        cards = [row for row in base["cards"] if row["name"] in {commander, plains}]
+
+        def row(index, name, kind, oracle):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{929400 + index:012d}",
+                    "name": name, "type_line": kind, "oracle_text": oracle, "mana_cost": "{W}", "cmc": 1,
+                    "colors": ["W"], "color_identity": ["W"], "power": None, "toughness": None, "keywords": []}
+
+        cards.extend((
+            row(0, cls.SOURCE, "Artifact", cls.MATERIAL),
+            row(1, cls.SPELL, "Sorcery", "You gain 1 life."),
+            row(2, cls.DOUBLER, "Enchantment", "If an opponent would mill one or more cards, they mill twice that many cards instead."),
+        ))
+        document = folder / "original-tap-mill-play.json"
+        document.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "original-tap-mill-play.sqlite3"
+        build_fixture_database([document], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Independent tap mill and play", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(plains, 30),
+        ], [commander])
+
+    def test_exact_tap_ingress_reuses_the_shared_committed_mill_capability(self):
+        from dataclasses import replace
+        from quorune.rules.scoped_committed_mill import (
+            COMMITTED_MILL_PLAY_CAPABILITY, COMMITTED_MILL_PLAY_KIND, scoped_committed_mill_effect,
+        )
+
+        source = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        result = compile_oracle_card(source, **options)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        self.assertEqual("activate", node.event)
+        self.assertTrue(node.cost["tap_source"])
+        self.assertIsNone(node.target_schema)
+        self.assertIn(COMMITTED_MILL_PLAY_CAPABILITY, node.capability_dependencies)
+        self.assertEqual(scoped_committed_mill_effect(COMMITTED_MILL_PLAY_KIND, 1), node.effects[0])
+        for unsupported in ("{1}, {T}: Mill a card. You may play that card this turn.",
+                            "{T}: Mill a card. You may play that card next turn."):
+            with self.subTest(unsupported=unsupported):
+                self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=unsupported), **options).status)
+        with patch("quorune.compiler.tap_mill_turn_play.native_tap_mill_turn_play_body", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(source, **options).status)
+
+    def test_actual_replaced_mill_grants_both_land_and_paid_spell_and_replays(self):
+        game = self.session(929400)
+        source = self.add(game.engine, self.SOURCE, ref="normal-play-mill-source")
+        aura = self.add(game.engine, self.DOUBLER, seat="B", ref="opposing-mill-replacement")
+        unrelated = self.add(game.engine, self.SPELL, zone="graveyard", ref="different-graveyard-incarnation")
+        spell, land = self.arrange_mill(game, (self.SPELL, "Generic Bound Plains"))
+        for card in (source, aura, spell):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        chosen = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        for card in (spell, land):
+            actual = game.state.cards[card.object_id]
+            self.assertEqual("graveyard", actual.zone)
+            permission = game.engine._temporary_play_permission("A", actual)
+            self.assertIsNotNone(permission)
+            self.assertFalse(permission["without_mana_cost"])
+            self.assertIsNone(game.engine._temporary_play_permission("B", actual))
+        self.assertIsNone(game.engine._temporary_play_permission("A", game.state.cards[unrelated.object_id]))
+        self.priority(game, "A")
+        played = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
+        self.assertTrue(played.ok, played.summary)
+        self.cast(game, "A", spell)
+        item = game.state.stack[-1]
+        self.assertEqual(1, sum(item.mana_spent_counts.amounts))
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNone(game.engine._temporary_play_permission("A", game.state.cards[spell.object_id]))
+        self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+        self.replay(game, load=True)

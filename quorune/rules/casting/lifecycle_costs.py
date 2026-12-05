@@ -68,14 +68,14 @@ def with_fixed_cast_lifecycle_costs(
             FixedCastLifecycleKind.SUSPEND,
         }:
             continue
-        option = spec.fixed_cost_option()
-        if option["id"] in existing_ids:
-            return None
-        existing_ids.add(option["id"])
-        if spec.kind is FixedCastLifecycleKind.BUYBACK:
-            optional_costs.append(option)
-        else:
-            alternate_costs.append(option)
+        for option in spec.fixed_cost_options():
+            if option["id"] in existing_ids:
+                return None
+            existing_ids.add(option["id"])
+            if spec.kind is FixedCastLifecycleKind.BUYBACK:
+                optional_costs.append(option)
+            else:
+                alternate_costs.append(option)
     result["optional_costs"] = optional_costs
     result["alternate_costs"] = alternate_costs
     return result

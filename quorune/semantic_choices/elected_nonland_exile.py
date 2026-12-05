@@ -8,6 +8,7 @@ from ..rules.elected_nonland_exile import (
     validate_nonland_election_offer, validate_nonland_scan,
 )
 from ..rules.library_selection import LibrarySelectionObjectIdentity
+from ..rules import opponent_nonland_permission as targeted_nonland
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from .model import (
     AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
@@ -28,12 +29,15 @@ def _continue(effect, follow=None, *, intents=(), reason):
         auto_continue=AutoContinue(reason=reason, prepend_effects=() if follow is None else (FrozenMap(follow),)))
 
 
-def _committed_tops(query, pending):
+def _committed_tops(query, pending, *, stop_if_unmoved=False):
     for owner, identity in pending:
         row = query.object(identity.ref, zones=("exile",))
         if row is None:
             before = query.object(identity.ref, zones=("library",))
             if before is not None and before.logical_object_id == identity.logical_object_id:
+                if stop_if_unmoved:
+                    yield owner, None, False
+                    continue
                 raise SemanticChoiceError("Nonland exile made no progress for a selected library top")
             continue
         expected = f"{identity.object_id}@{discover_zone_counter(identity) + 1}"
@@ -46,22 +50,24 @@ def _committed_tops(query, pending):
 def prepare_nonland_exile_scan(effect, context):
     query = context.query
     scope = effect["scope"]
+    targeted = scope == targeted_nonland.SCOPE
     if effect["player"] != context.actor or context.actor != context.stack_controller:
         raise SemanticChoiceError("The public nonland scan belongs to the resolving controller")
     if SCAN_FIELD in effect:
         instruction, pending, captured, completed = validate_nonland_scan(effect)
-        committed = tuple(_committed_tops(query, pending))
+        committed = tuple(_committed_tops(query, pending, stop_if_unmoved=targeted))
         captured = (*captured, *((owner, identity) for owner, identity, nonland in committed
                                   if scope == ELECTED_NONLAND_EXILE_SCOPE or nonland))
-        completed = (*completed, *(owner for owner, _, nonland in committed if nonland))
+        completed = (*completed, *(owner for owner, identity, nonland in committed if nonland or identity is None))
     else:
         validate_elected_nonland_exile_instruction(effect, resolved=True)
         instruction, captured, completed = effect, (), ()
     if context.actor not in query.active_seats:
         return _continue(effect, reason="The resolving controller is no longer in the game.")
     pending = []
-    for owner in query.apnap_order:
-        if owner in completed:
+    owners = (instruction["supplier"],) if targeted else query.apnap_order
+    for owner in owners:
+        if owner in completed or (targeted and owner not in query.active_seats):
             continue
         refs = query.library_refs(owner, top_first=True)
         if not refs:
@@ -71,6 +77,9 @@ def prepare_nonland_exile_scan(effect, context):
             raise SemanticChoiceError("Nonland exile requires each current library top")
         pending.append((owner, _identity(row)))
     if not pending:
+        if targeted:
+            offer = targeted_nonland.grant_effect(instruction, captured[0][1]) if captured else None
+            return _continue(effect, offer, reason="The targeted library finished exiling.")
         offer = (nonland_election_offer(instruction, captured) if scope == ELECTED_NONLAND_EXILE_SCOPE else
                  {"op": FIXED_TOP_EXILE_OFFER_OPERATION, "instruction": instruction, "results": _wire_rows(captured)})
         return _continue(effect, offer,

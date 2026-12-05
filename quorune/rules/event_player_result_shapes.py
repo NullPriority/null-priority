@@ -13,6 +13,7 @@ from ..event_player_result_values import (
     event_result_value_capabilities, uses_equipped_combat_hand_count, uses_spell_cast_count_life,
 )
 from ..public_history_query_model import public_history_query_value
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
 from .death_controller_opponents import (
@@ -997,3 +998,52 @@ def combat_damage_energy_runtime_dependencies(program):
             or predicates[1]["value"] is not True):
         raise ValueError("Combat damage counters require the original creature's combat damage to a player")
     return required
+
+
+NONCOMBAT_OPPONENT_DRAW_CAPABILITY = "trigger.result.controlled_noncombat_damage_private_draw"
+NONCOMBAT_OPPONENT_DRAW_FIELD = "committed_noncombat_opponent_draw_version"
+NONCOMBAT_OPPONENT_DRAW_DEPENDENCIES = (
+    NONCOMBAT_OPPONENT_DRAW_CAPABILITY, "trigger.event.normalized_damage", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "zone.draw.library_to_hand", "quantity_expression.scalar_effect_amount",
+)
+
+
+def noncombat_opponent_draw_condition():
+    return {"all": [
+        {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "target", "op": "ne", "value": "$source.controller"},
+        {"field": "combat", "op": "eq", "value": False},
+    ]}
+
+
+def noncombat_opponent_draw_effect():
+    from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    return {"op": "draw", "player": "$controller", "private": True, NONCOMBAT_OPPONENT_DRAW_FIELD: 1,
+            "count": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict()}
+
+
+def noncombat_opponent_draw_dependencies(program):
+    from .effect_shape_walkers import contains_nested_key
+
+    if (NONCOMBAT_OPPONENT_DRAW_CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key((program.effects, program.handlers), NONCOMBAT_OPPONENT_DRAW_FIELD)):
+        return ()
+    if (not native.noncombat_opponent_damage_draw_scope(program)
+            or FrozenMap(program.event_condition or {}) != FrozenMap(noncombat_opponent_draw_condition())
+            or not native.noncombat_opponent_damage_draw_declared_version(program.effects[0], NONCOMBAT_OPPONENT_DRAW_FIELD)
+            or FrozenMap(program.effects[0]) != FrozenMap(noncombat_opponent_draw_effect())):
+        raise ValueError("Noncombat damage draw needs its complete opponent damage and private controller result")
+    return NONCOMBAT_OPPONENT_DRAW_DEPENDENCIES
+
+
+def bind_noncombat_opponent_damage_draw(host, item, effect):
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or NONCOMBAT_OPPONENT_DRAW_CAPABILITY not in program.capability_dependencies
+            or not noncombat_opponent_draw_dependencies(program)
+            or FrozenMap(effect) != FrozenMap(program.effects[0])):
+        raise ValueError("The committed noncombat draw lost its original registered program")
+    amount = native.committed_noncombat_opponent_damage_amount(item)
+    return {"op": "draw", "player": item.controller, "count": amount, "private": True}

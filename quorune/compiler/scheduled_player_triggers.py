@@ -275,11 +275,11 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
     if life_return := scheduled_life_return_result(binding, body):
         return life_return
     if binding.variant in {'each_player_upkeep', 'each_opponent_upkeep'}:
-        from .event_player_choice_templates import _sacrifice_clause
+        from .event_player_choice_templates import scheduled_sacrifice_body
         from .affected_player_sacrifice_templates import fixed_affected_player_sacrifice_effect_template
-        match = _sacrifice_clause(body)
-        if match is not None and match['subject'].casefold() in {'that player', 'they'}:
-            choice = fixed_affected_player_sacrifice_effect_template('Target player sacrifices ' + match['body'])
+
+        if sacrifice := scheduled_sacrifice_body(body):
+            choice = fixed_affected_player_sacrifice_effect_template("Target player sacrifices " + sacrifice)
             if choice is not None:
                 effect = deepcopy(dict(choice.effects[0]))
                 if effect.pop('target', None) != '$target.0' or effect.get('players') != ['$target.0']:

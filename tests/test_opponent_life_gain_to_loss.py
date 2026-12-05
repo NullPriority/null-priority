@@ -222,3 +222,96 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual((40 if prohibit else 38, 40, 38, 37 if prohibit else 40),
                                  tuple(game.state.players[seat].life for seat in "ABCD"))
                 self.replay(game, load=True)
+
+
+class OwnTurnOpposingLifeLossMultiplierNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        source = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        stock = read_card_fixture(source)
+        base = next(card for card in stock["cards"] if card["name"] == "Generic Bound Body")
+        cards = [
+            {**base, "oracle_id": "00000000-0000-4000-8000-000000012245", "name": "Midnight Ledger",
+             "type_line": "Enchantment", "power": None, "toughness": None,
+             "oracle_text": "If an opponent would lose life during your turn, that player loses twice that much life instead."},
+            {**base, "oracle_id": "00000000-0000-4000-8000-000000012250", "name": "Tithe Kettle",
+             "type_line": "Artifact", "power": None, "toughness": None, "oracle_text": "{T}, Pay 2 life: Add {C}.",
+             "produced_mana": ["C"]},
+            {**base, "oracle_id": "00000000-0000-4000-8000-000000012251", "name": "Lantern Aid",
+             "power": "2", "toughness": "2", "oracle_text": "Lifelink", "keywords": ["Lifelink"]},
+        ]
+        original = folder / "opposing-loss-original.json"
+        original.write_text(json.dumps({**stock, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "opposing-loss.sqlite3"
+        build_fixture_database([source, original], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original own-turn loss", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _payment_result(self, *, active):
+        game = self.session(122451 + (active == "B"))
+        game.state.config.semantic_policy = "trusted_only"
+        ledger = self.add(game.engine, "Midnight Ledger", seat="A")
+        first = self.add(game.engine, "Tithe Kettle", seat="B", ref="first-kettle")
+        spare = self.add(game.engine, "Tithe Kettle", seat="B", ref="spare-kettle")
+        game.state.players["B"].life = 5
+        for card in (ledger, first, spare):
+            self.assert_closed(game, card)
+        self.prepare(game, actor=active, active=active)
+        self.checkpoint(game)
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{first.ref}:")]
+        result = game.act("pilot:B", {"action_id": offer["id"]})
+        self.assertTrue(result.ok, result.summary)
+        expected_loss = 4 if active == "A" else 2
+        self.assertEqual(5 - expected_loss, game.state.players["B"].life, "Affordable payment loses its modified actual amount")
+        pay, = [row for row in game.state.events if row.code == "life.pay" and row.actor == "B"]
+        self.assertEqual((2, 5, 5 - expected_loss), (pay.details["amount"], pay.details["before"], pay.details["after"]))
+        if active == "A":
+            self.assertEqual(4, pay.details["life_lost"])
+            self.assertTrue(any(row["source"] == ledger.ref for row in pay.details["replacements"]))
+            self.priority(game, "B")
+            offers = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+            self.assertFalse(any(row["id"].startswith(f"activate:{spare.ref}:") for row in offers))
+            before = authoritative_state_hash(game.state)
+            result = game.act("pilot:B", {"action_id": f"activate:{spare.ref}:ab1"})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
+
+    def test_loss_replacement_distinguishes_asked_price_and_actual_payment_loss(self):
+        self._payment_result(active="A")
+        self._payment_result(active="B")
+
+    def test_damage_and_lifelink_keep_the_original_amount_with_doubled_life_loss(self):
+        game = self.session(122453)
+        game.state.config.semantic_policy = "trusted_only"
+        ledger = self.add(game.engine, "Midnight Ledger")
+        lifelink = self.add(game.engine, "Lantern Aid")
+        lifelink.acquired_control_turn_count = -1
+        self.assert_closed(game, ledger)
+        self.assert_closed(game, lifelink)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(lifelink, "C")])
+        self.until(game, lambda current: current.state.step == "end_combat")
+        self.assertEqual(36, game.state.players["C"].life)
+        self.assertEqual(42, game.state.players["A"].life)
+        damage, = [event for row in game.state.events if row.code == "combat.damage"
+                   for event in row.details["damage_events"] if event["target"] == "C" and event["amount"] > 0]
+        self.assertEqual(2, damage["amount"])
+        self.replay(game, load=True)
+
+    def test_using_printed_payment_as_committed_loss_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self._payment_result(active="A")
+        with patch.object(native, "compose_own_turn_payment_loss", side_effect=lambda effects, actor, amount, handler: (amount, [])):
+            with self.assertRaisesRegex(AssertionError, "Affordable payment loses its modified actual amount"):
+                self._payment_result(active="A")

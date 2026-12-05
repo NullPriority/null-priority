@@ -374,7 +374,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
 
     def test_priority_catalog_reuses_only_its_current_pure_read_and_ends_before_mutation(self):
         import quorune.rules.action_catalog as catalog
-        host=SimpleNamespace(state=SimpleNamespace());value={'power':1};calls=[]
+        host=SimpleNamespace(state=SimpleNamespace(players={}));value={'power':1};calls=[]
         def read():calls.append(value['power']);return dict(value)
         def offers(*_args):
             first=memoized_characteristic_read(host,'current-characteristic',read)
@@ -732,21 +732,21 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         frame = ContextVar("fixture_oracle_frame", default=None)
         batch = ContextVar("fixture_oracle_batch")
 
-        def lookup(reader):
+        def select_programs(reader):
             return native.select_scoped_oracle_programs(
                 registry, "fixture", None, None, None, (frame, reader),
             )
 
         with self.assertRaises(LookupError):
-            lookup(batch)
+            select_programs(batch)
         token = batch.set(None)
         try:
-            self.assertEqual([], lookup(batch))
+            self.assertEqual([], select_programs(batch))
         finally:
             batch.reset(token)
         custom = Mock()
         custom.get.return_value = None
-        self.assertEqual([], lookup(custom))
+        self.assertEqual([], select_programs(custom))
         custom.get.assert_called_once_with()
 
     def test_runtime_oracle_selection_preserves_host_lookup_and_borrowed_reader(self):

@@ -43,6 +43,9 @@ def fixed_ward_spec(text: str) -> WardSpec | None:
     """Parse one represented fixed Ward cost."""
 
     material = text.strip()
+    from _quorune_rules_native import native_ward_waterbend_cost
+    if (waterbend:=native_ward_waterbend_cost(material.replace('–','—'))) is not None:
+        return WardSpec(schema_version=7,waterbend_cost=waterbend)
     if _EXPERIENCE_WARD.fullmatch(material):
         return WardSpec(schema_version=WARD_EXPERIENCE_VERSION, experience_cost=True)
     if combined := _FIXED_MANA_LIFE_WARD.fullmatch(material):

@@ -115,6 +115,47 @@ class DarknessCrystalTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(self.linked(game, victim, origin))
         self.replay(game, load=True)
 
+    def test_denied_entry_keeps_the_other_moves_selected_life_replacement(self):
+        from quorune.replacement import ReplacementChoiceRequired
+        from quorune.semantic_runtime.zone_replacements import (
+            capture_zone_change_replacement_snapshot,
+            prepare_zone_change_replacement_snapshot,
+        )
+
+        game = self.session(77411833)
+        crystal = self.add(game.engine, CRYSTAL)
+        doubler = self.add(game.engine, "Boon Reflection")
+        self.add(game.engine, "Tainted Remedy", seat="B")
+        cage = self.add(game.engine, "Grafdigger's Cage", seat="D")
+        blocked = self.add(game.engine, "Grizzly Bears", seat="C", zone="library", ref="entry-denied-by-cage")
+        dying = self.add(game.engine, "Grizzly Bears", seat="B", ref="life-replacement-death")
+        self.assert_closed(game, crystal)
+        self.assert_closed(game, cage)
+        self.ready(game)
+        before = authoritative_state_hash(game.state)
+        snapshot = capture_zone_change_replacement_snapshot(
+            game.engine, ((blocked.object_id, "battlefield"), (dying.object_id, "graveyard")),
+        )
+
+        with self.assertRaises(ReplacementChoiceRequired) as caught:
+            prepare_zone_change_replacement_snapshot(snapshot, host=game.engine)
+        choice = caught.exception.pending.choice
+        self.assertEqual(("life.change", "A"), (choice.event.kind, choice.chooser))
+        selected, = (option for option in choice.options if doubler.ref in option)
+        prepared = prepare_zone_change_replacement_snapshot(
+            snapshot, host=game.engine,
+            selections=({"event_id": choice.event.event_id, "effect_id": selected},),
+        )
+
+        denied = prepared[blocked.object_id]
+        self.assertTrue(denied.entry_prohibited)
+        self.assertEqual("library", denied.destination)
+        departure = prepared[dying.object_id]
+        self.assertEqual("exile", departure.destination)
+        record, = departure.replacement_life.records
+        self.assertEqual(("A", -4), (record.player, record.delta))
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
     def test_simultaneous_departure_retains_the_original_replacement_source_per_creature(self):
         game = self.session(77411802)
         source = self.add(game.engine, CRYSTAL)

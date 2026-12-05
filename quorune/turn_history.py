@@ -28,6 +28,9 @@ def reset_turn_history(history: TurnHistory, turn_sequence: int) -> TurnHistory:
         creature_counter_placement_history_version=history.creature_counter_placement_history_version,
         permanent_counter_receipt_history_version=history.permanent_counter_receipt_history_version,
         permanent_entry_token_history_version=history.permanent_entry_token_history_version,
+        entry_creature_subtype_history_version=history.entry_creature_subtype_history_version,
+        combat_phase_history_version=history.combat_phase_history_version,
+        combat_phases_begun=0 if history.combat_phase_history_version is not None else None,
         creature_spell_counter_history_version=history.creature_spell_counter_history_version,
         graveyard_type_history_version=history.graveyard_type_history_version,
         spell_mana_history_version=history.spell_mana_history_version,
@@ -46,6 +49,18 @@ def reset_turn_history(history: TurnHistory, turn_sequence: int) -> TurnHistory:
         crew_history_version=history.crew_history_version,
         loyalty_permission_history_version=history.loyalty_permission_history_version,
     )
+
+
+def record_begun_combat_phase(state) -> None:
+    history = state.turn_history
+    if history is None or history.combat_phase_history_version is None:
+        return
+    from _quorune_rules_native import native_next_combat_phase_count
+
+    if history.turn_sequence != state.turn_sequence:
+        raise ValueError("Combat phase history does not match the active turn")
+    history.combat_phases_begun = native_next_combat_phase_count(history.combat_phase_history_version,
+                                                                history.combat_phases_begun)
 
 
 def roll_turn_history(
@@ -348,6 +363,7 @@ def record_creature_attack_history(
         target=target_details["target"],
         target_kind=target_details["kind"],
         types=tuple(sorted({*types, *subtypes})),
+        token=bool(card.is_token) if getattr(host.state.config,'token_attack_history_version',None)==1 else None,
     )
 
 

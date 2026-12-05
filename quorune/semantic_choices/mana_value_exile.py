@@ -15,7 +15,8 @@ def _automatic(effect,follow=None,intents=()):
             prepend_effects=(FrozenMap(follow),) if follow is not None else ()))
 
 
-def _append_actual_exile(progress,pending,query,actor):
+def _append_actual_exile(progress, pending, query, owner):
+    """Observe the sealed public destination through the current resolving query."""
     row=query.object(pending.ref,zones=('exile',))
     if row is None:
         if query.object(pending.ref,zones=('library',)) is not None:
@@ -23,7 +24,7 @@ def _append_actual_exile(progress,pending,query,actor):
         return progress
     expected=f'{pending.object_id}@{discover_zone_counter(pending)+1}'
     amount=row.mana_value
-    if (row.owner!=actor or row.token or row.object_id!=pending.object_id or row.logical_object_id!=expected
+    if (row.owner!=owner or row.token or row.object_id!=pending.object_id or row.logical_object_id!=expected
             or type(amount) not in (int,float) or not isfinite(amount) or amount<0 or int(amount)!=amount):
         raise SemanticChoiceError('Total mana-value exile result lost its exact incarnation or integral value')
     return progress.append(LibrarySelectionObjectIdentity(row.object_id,row.logical_object_id,row.ref),int(amount))
@@ -39,7 +40,7 @@ def prepare_total_mana_exile(effect,context):
     else:
         progress,pending=validate_total_mana_step(effect)
         instruction=effect['instruction']
-        progress=_append_actual_exile(progress,pending,context.query,context.actor)
+        progress=_append_actual_exile(progress, pending, context.query, context.actor)
     for card in progress.cards:
         row=context.query.object(card.identity.ref,zones=('exile',))
         if (row is None or row.owner!=context.actor or row.object_id!=card.identity.object_id

@@ -1290,3 +1290,102 @@ class FixedTokenProductionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class NamedThreeManaTokenTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Orchard of Warm Winds"
+    GAIN = "Gather the Dusk"
+    TOKEN = "Amber Vessel"
+    MATERIAL = (
+        'Whenever you gain life, create a colorless artifact token named Amber Vessel with '
+        '"{T}, Sacrifice this token: Add three mana of any one color." This ability triggers only once each turn.'
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        plains = "Generic Bound Plains"
+        cards = [row for row in base["cards"] if row["name"] in {commander, plains}]
+
+        def row(index, name, kind, text):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{922400 + index:012d}",
+                    "name": name, "type_line": kind, "oracle_text": text, "mana_cost": "{W}", "cmc": 1,
+                    "colors": ["W"], "color_identity": ["W"], "power": None, "toughness": None, "keywords": []}
+
+        cards.extend((row(0, cls.SOURCE, "Enchantment", cls.MATERIAL),
+                      row(1, cls.GAIN, "Instant", "You gain 1 life.")))
+        fixture = folder / "original-named-fixed-mana-token.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "original-named-fixed-mana-token.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Independent named mana artifact", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(plains, 30),
+        ], [commander])
+
+    def test_exact_named_token_and_once_turn_trigger_reject_unowned_mana_wording(self):
+        from quorune.fixed_token_production import NAMED_THREE_MANA_TOKEN_CAPABILITY, named_three_mana_token
+
+        record = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        report = compile_oracle_card(record, **options)
+        self.assertEqual("exact", report.status, report.material_residuals)
+        node, = report.faces[0].nodes
+        self.assertEqual("life.gained", node.event)
+        self.assertEqual({"schema_version": 1, "kind": "once_per_turn"}, dict(node.trigger_limit))
+        self.assertIn(NAMED_THREE_MANA_TOKEN_CAPABILITY, node.capability_dependencies)
+        self.assertEqual(named_three_mana_token(self.TOKEN), node.effects[0])
+        with mock.patch("_quorune_rules_native.native_named_three_mana_token_name", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+        wrong = replace(record, oracle_text=self.MATERIAL.replace("any one color", "any combination of colors"))
+        self.assertNotEqual("exact", compile_oracle_card(wrong, **options).status)
+
+    def test_token_uses_exact_same_color_tap_sacrifice_and_one_trigger_per_turn(self):
+        game = self.session(922400)
+        for object_id in tuple(game.state.players["A"].zones["hand"]):
+            game.engine.move_card(object_id, "library", log=False)
+        source = self.add(game.engine, self.SOURCE, ref="independent-named-mana-source")
+        wise = self.add(game.engine, "Generic Bound Plains", ref="ordinary-white-mana-provider")
+        first, second, late = [self.add(game.engine, self.GAIN, zone="hand", ref=f"life-batch-{index}")
+                               for index in range(3)]
+        for card in (source, wise, first):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"W": 2})
+        self.checkpoint(game)
+
+        def tokens(current):
+            return [card for card in current.state.cards.values()
+                    if card.is_token and card.printed_name == self.TOKEN and card.zone == "battlefield"]
+
+        self.cast(game, "A", first)
+        self.assertIsNone(self.resolve(game))
+        token, = tokens(game)
+        self.cast(game, "A", second)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([token.object_id], [row.object_id for row in tokens(game)])
+        self.priority(game, "A")
+        action = {"action_id": f"activate:{token.ref}:ab1"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**action, "mana_output": {"U": 2, "R": 1}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {**action, "mana_output": {"U": 3}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(3, game.state.players["A"].mana_pool["U"])
+        self.assertEqual([], game.state.stack)
+        self.assertEqual([], tokens(game))
+        self.until(game, lambda current: current.state.active_player == "B")
+        self.cast(game, "A", late)
+        self.assertIsNone(self.resolve(game))
+        new_token, = tokens(game)
+        self.assertNotEqual(token.object_id, new_token.object_id)
+        self.replay(game, load=True)

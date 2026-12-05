@@ -217,6 +217,8 @@ def _register_commander_deck(
     if sheets is not None:
         player.stats[ACCESS] = sheets
     validate_commander_companion_roles(card_db, deck)
+    from .rules.activated_companion import register_companion
+    register_companion(card_db,semantics,deck,player,all_seats,cards)
     commander_remaining = validated_commander_counts(
         card_db, semantics, deck,
         strict_profile=config.review_profile if config.semantic_policy == "trusted_only" else None,
@@ -375,7 +377,8 @@ def initial_commander_state(
             permanent_counter_receipt_history_version=1, draw_identity_history_version=1,
             exert_occurrence_history_version=1,
             equip_activation_history_version=1, loyalty_permission_history_version=1, crew_history_version=1,
-            permanent_entry_token_history_version=1),
+            permanent_entry_token_history_version=1, entry_creature_subtype_history_version=1,
+            combat_phase_history_version=1, combat_phases_begun=0),
         active_player=None,
         phase="setup",
         step="mulligan",

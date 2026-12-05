@@ -189,7 +189,7 @@ from .capability_mechanic_gates import (
     _shape_gated_covered_mechanics,
     _fixed_modal_covered_mechanics,
     _return_to_hand_covered_mechanics,
-    _CREW_MECHANIC,
+    CLOSED_CARD_MECHANIC_DEPENDENCIES, _CREW_MECHANIC,
     _STATION_MECHANIC,
     _ECHO_MECHANIC,
     _EXILE_MECHANIC,
@@ -284,6 +284,8 @@ _DEVOID_MECHANIC = "devoid"
 _FIRST_STRIKE_MECHANIC = "first strike"
 _DOUBLE_STRIKE_MECHANIC = "double strike"
 MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
+    "target-opponent-nonland-end-turn-free-cast": ("zone.exile.opponent_nonland_end_turn_free_cast",),
+    **CLOSED_CARD_MECHANIC_DEPENDENCIES,
     "fixed-combat-then-main-after-attacked-set": ("turn.phase.combat_then_main_after_current",),
     "linked-death-exile-entry": ("activation.resolution.linked_death_exile_return",),
     "trigger-event-normalized-phase-in": ("trigger.event.normalized_phase_in",),
@@ -321,6 +323,12 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'any-number-target-set': ('target.cardinality.any_number',),
     'selected-player-result-set': ('resolution.target_set.selected_player_results',),
     'emblem-then-tapped-land-type-search': ('activation.loyalty.emblem_then_land_search',),
+    'fixed-draw-then-command-emblem': ('activation.loyalty.draw_then_command_emblem',),
+    'fixed-entry-main-combat-and-next-attack-untap': ('turn.phase.entry_combat_then_main_next_attack_untap',),
+    'fixed-ring-then-legendary-creature-color-search': ('library.search.legendary_creature_shared_color_after_ring',),
+    'landfall-damage-then-subtype-mana': ('trigger.result.landfall_damage_then_subtype_mana',),
+    'fixed-destruction-then-committed-convoke-connive': ('casting.result.committed_convokers_connive',),
+    'fixed-destruction-creatures-missing-a-color': ('permanent.destroy.creatures_missing_a_color',),
     'quantified-counter-target-set': ('counter.producer.quantified_target_set',),
     'announced-three-counter-target-allocation': ('counter.producer.announced_three_target_allocation',),
     'reanimate-player-counter-allocation': ('resolution.effect.reanimate_player_counter_allocation',),

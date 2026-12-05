@@ -432,7 +432,12 @@ def _apply_ability_operation(
 def _apply_creature_subtype_change(state, operation, value):
     if not any(kind.casefold() in {"creature", "kindred"} for kind in state.card_types):
         return
-    state.subtypes = {word for word in state.subtypes if canonical_creature_subtype(word) is None}
+    if operation == 'set_creature_subtypes' and tuple(value) == ('borg',):
+        from .type_subtype_vocabulary import correlated_subtypes
+        noncreature = tuple(kind for kind in state.card_types if kind.casefold() not in {'creature','kindred'})
+        state.subtypes = correlated_subtypes(state.subtypes, noncreature)
+    else:
+        state.subtypes = {word for word in state.subtypes if canonical_creature_subtype(word) is None}
     if operation == "set_creature_subtype":
         state.subtypes.add(value.title())
     elif operation == "set_creature_subtypes":

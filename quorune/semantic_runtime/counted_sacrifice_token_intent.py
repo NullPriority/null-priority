@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.counted_sacrifice_tokens import counted_sacrifice_token_commit_parts
 from ..rules.any_number_sacrifice import any_number_sacrifice_commit_parts
-from ..rules.committed_sacrifice_permanent_return import COMMIT_VERSION as GROUPED_RETURN_COMMIT_VERSION
+from ..rules.committed_sacrifice_permanent_return import GROUPED_RETURN_COMMIT_VERSIONS
 from ..zone_trigger_events import ZoneTransitionKind
 from .intents import MoveObjectsSimultaneouslyIntent
 
@@ -47,7 +47,7 @@ class CountedSacrificeQuantityIntent(CountedSacrificeIntent):
         CountedSacrificeIntent.__post_init__(self)
         followup, selected, target = any_number_sacrifice_commit_parts(self.payload, self.object_refs, actor=self.actor)
         version = self.payload["schema_version"]
-        selection = ({"controller_choice": target} if version == GROUPED_RETURN_COMMIT_VERSION
+        selection = ({"controller_choice": target} if version in GROUPED_RETURN_COMMIT_VERSIONS
                      else {"target": target} if target is not None else {})
         object.__setattr__(self, "payload", FrozenMap({
             "schema_version": version, "followup": followup, "selected_incarnations": selected, **selection,

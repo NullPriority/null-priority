@@ -75,6 +75,12 @@ def apply_fixed_source_sacrifice(host, intent):
         return None if intent.cast_participant is None else CommittedQuantityFollowup(())
     if intent.escape_entry_guard and _original_entry_escaped(host, intent):
         return None
+    from .triggered_token_movement import capture_triggered_token_move_cause, denies_triggered_token_move
+
+    item = next((value for value in host.state.stack if value.ref == intent.source_stack_ref), None)
+    cause = capture_triggered_token_move_cause(host, item, intent.actor)
+    if denies_triggered_token_move(host, card, "graveyard", ZoneTransitionKind.SACRIFICE, cause):
+        return None if intent.cast_participant is None else CommittedQuantityFollowup(())
     reflexive = None
     if intent.reflexive_child is not None:
         from ..sacrifice_prohibition_model import sacrifice_is_prohibited
@@ -85,7 +91,7 @@ def apply_fixed_source_sacrifice(host, intent):
     moved = host.move_objects_simultaneously_intent(MoveObjectsSimultaneouslyIntent(
         actor=intent.actor, object_refs=(card.ref,), expected_zones=('battlefield',),
         destination='graveyard', reason=intent.reason, transition_kind=ZoneTransitionKind.SACRIFICE,
-        controlled_only=True, replacement_selections=intent.replacement_selections))
+        controlled_only=True, replacement_selections=intent.replacement_selections, triggered_movement_cause=cause))
     if reflexive is not None:
         departed = host.state.cards.get(intent.object_id)
         if departed is None or (departed.zone != "battlefield" and departed.logical_object_id != intent.logical_object_id):

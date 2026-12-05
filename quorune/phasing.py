@@ -203,6 +203,8 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
     pin_entrant_names_before_departure(host, outgoing, error_type=ValueError)
     pin_entry_exchange_departures(host, outgoing, error_type=ValueError)
     pin_paid_cast_power_source_departures(host, outgoing, error_type=ValueError)
+    from .rules.connive_type_facts import capture_departure as capture_connive_type_departure
+    for card in outgoing:capture_connive_type_departure(host,card)
     pin_host_relative_power_source_departures(host, outgoing, phase_out=True)
     pin_targeting_source_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_scalar_characteristic_departures(host, outgoing, error_type=ValueError, phase_out=True)

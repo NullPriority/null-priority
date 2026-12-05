@@ -538,6 +538,9 @@ def fixed_token_creation_effect_template(
     from .created_token_cleanup_templates import created_token_cleanup_template
     from .fixed_token_choices import fixed_token_choice_template
 
+    from ..rules.red_green_mana_token import creation_template as red_green_mana_token_template
+    if red_green := red_green_mana_token_template(text):
+        return red_green
     explicit_creator = re.match(r"^You\s+create\s+", text.lstrip(), re.IGNORECASE)
     if explicit_creator is not None:
         text = "Create " + text.lstrip()[explicit_creator.end():]
@@ -657,8 +660,11 @@ def static_predefined_token_set_replacement_handler(text: str):
 
 
 def static_token_creation_replacement_handler(text: str):
+    from ..rules.token_definition_alternatives import token_definition_alternatives_template
+
     return (
-        static_token_quantity_replacement_handler(text)
+        token_definition_alternatives_template(text)
+        or static_token_quantity_replacement_handler(text)
         or static_creature_token_definition_replacement_handler(text)
         or static_predefined_token_set_replacement_handler(text)
     )

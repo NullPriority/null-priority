@@ -1137,7 +1137,8 @@ def _apply_additional_costs(
         except AdditionalCostError:
             return False
         if counter_cost is not None:
-            if len(mandatory_costs) != 1:
+            from ..graveyard_three_cast import is_kotis_use
+            if len(mandatory_costs) != 1 and not (is_kotis_use(option) and len(mandatory_costs)==2):
                 return False
             if counter_cost.schema_version == 2:
                 from .blight_costs import payable_blight_cast_candidates
@@ -1192,8 +1193,9 @@ def _apply_additional_costs(
             from ..fixed_payment_groups import fixed_life_zone_costs
             from ...public_alternative_costs import is_life_and_blue_hand_exile_price_option
 
+            from ..graveyard_three_cast import is_kotis_use
             if len(mandatory_costs) != 1 and not (
-                fixed_life_random_costs(mandatory_costs) or fixed_life_zone_costs(mandatory_costs)
+                (is_kotis_use(option) and (len(mandatory_costs)==2 or fixed_life_zone_costs(mandatory_costs[:-1]))) or fixed_life_random_costs(mandatory_costs) or fixed_life_zone_costs(mandatory_costs)
                 or is_life_and_blue_hand_exile_price_option(option, mandatory_costs)
             ):
                 return False

@@ -218,6 +218,13 @@ def mana_modes_for_ability(
             for mode in modes
         )
 
+    from .rules.token_tap_mana import is_ability as is_token_tap_mana
+    if is_token_tap_mana(ability):
+        return (ManaMode(normalize_mana_bundle(None),requires_choice=True,tap_source=True),)
+    from .rules.exile_creature_value_mana import is_ability as is_exile_creature_mana
+
+    if is_exile_creature_mana(ability):
+        return (ManaMode(normalize_mana_bundle(None), requires_choice=True, tap_source=False),)
     if ability.color_set_mana_output is not None:
         return decorated(_color_set_mana_modes(host, seat, source, ability))
     if public_quantity_output(ability) is not None:
@@ -501,6 +508,14 @@ def mana_output_for_ability(
             raise GameRuleError("Mana doubling output must match the unspent pool after payment")
         return output
 
+    from .rules.token_tap_mana import is_ability as is_token_tap_mana, output as token_tap_mana_output
+    if is_token_tap_mana(ability):return token_tap_mana_output(ability,response)
+    from .rules.exile_creature_value_mana import is_ability as is_exile_creature_mana, output as exile_creature_output
+
+    if is_exile_creature_mana(ability):
+        if not isinstance(source_information, Mapping) or response.get("mana_color") != source_information.get("color"):
+            raise GameRuleError("The original creature mana quote changed")
+        return exile_creature_output(source_information)
     if public_quantity_output(ability) is not None:
         return select_public_quantity_mana(host, seat, source, ability, response,
             source_information=source_information)

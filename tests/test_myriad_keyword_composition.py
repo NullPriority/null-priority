@@ -149,3 +149,182 @@ class MyriadKeywordCompositionNativeTests(InheritedNativeFixture,unittest.TestCa
 
 
 if __name__=='__main__':unittest.main()
+
+
+class TriggeredTokenMovementProtectionTests(InheritedNativeFixture, unittest.TestCase):
+    WARD = 'Safeguard of the Mooring'
+    RAID = 'Lantern Armada'
+    SACRIFICE = 'Gather the Tithe'
+    TARGET = 'Send Away the Watch'
+    EXILE_ALL = 'Release the Hounds'
+    ACTIVATE = 'Stoke the Market Furnace'
+    ORDINARY = 'Lantern Watcher'
+    TEXT = "Triggered abilities you control can't cause you to sacrifice or exile creature tokens you control."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index,name,kind,text,keywords=()):
+            creature = kind.startswith('Creature')
+            return {**base['cards'][0],'oracle_id':f'00000000-0000-4000-8000-{994264+index:012d}',
+                    'name':name,'type_line':kind,'oracle_text':text,'mana_cost':'{W}','cmc':1,
+                    'colors':['W'],'color_identity':['W'],'power':'2' if creature else None,
+                    'toughness':'4' if creature else None,'keywords':list(keywords)}
+
+        rows=[row(0,cls.WARD,'Enchantment',cls.TEXT),row(1,cls.RAID,'Creature — Scout','Myriad',('Myriad',)),
+              row(2,cls.SACRIFICE,'Enchantment','When this enchantment enters, sacrifice a permanent.'),
+              row(3,cls.TARGET,'Creature — Scout','When this creature enters, exile target creature.'),
+              row(4,cls.EXILE_ALL,'Enchantment','When this enchantment enters, exile all creatures.'),
+              row(5,cls.ACTIVATE,'Artifact','Sacrifice a creature: Add {C}{C}.'),
+              row(6,cls.ORDINARY,'Creature — Scout','')]
+        fixture = folder/'original-triggered-token-protection.json'
+        fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*rows],'rulings':[]}),encoding='utf-8')
+        path = folder/'original-triggered-token-protection.sqlite3'
+        build_fixture_database([fixture],path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Independent triggered token protection',
+                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+
+    def test_static_protection_has_distinct_authority_and_no_legacy_receipt(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.semantic_choices.completed_choice import _intent_data
+        from quorune.semantic_runtime.zone_move_intent import ZoneMoveIntent
+        from quorune.triggered_token_movement_model import CAPABILITY, TriggeredTokenMovementCause
+
+        source = self.db.lookup(self.WARD,fuzzy=False)
+        options = {'capability_registry':self.registry,'capability_profile':'commander_review'}
+        report = compile_oracle_card(source,**options)
+        self.assertEqual('exact',report.status,report.material_residuals)
+        node, = report.faces[0].nodes
+        self.assertIn(CAPABILITY,node.capability_dependencies)
+        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != CAPABILITY]
+        denied = CapabilityRegistry(raw)
+        denied.mark_evidence_verified(self.registry.evidence_fingerprint)
+        self.assertNotEqual('exact',compile_oracle_card(source,**(options|{'capability_registry':denied})).status)
+        ordinary = ZoneMoveIntent('A','ordinary',('battlefield',),'exile','explicit exile')
+        receipt = TriggeredTokenMovementCause('S1','sealed-stack','A','A')
+        self.assertEqual(_intent_data(ordinary), _intent_data(replace(ordinary,triggered_movement_cause=receipt)))
+        self.assertNotIn('triggered_movement_cause',_intent_data(ordinary))
+        with self.assertRaises(ValueError):
+            replace(ordinary,triggered_movement_cause=replace(receipt,actor='B'))
+
+    def test_disabling_the_native_prohibition_is_killed_by_nonmyriad_exile(self):
+        from unittest.mock import patch
+        from quorune.semantic_runtime import triggered_token_movement as owner
+
+        def witness():
+            game,_,token = self._scene()
+            effect = self.add(game.engine,self.TARGET,zone='hand')
+            self.assert_closed(game,effect)
+            self.prepare(game,mana={'W':1})
+            self.checkpoint(game)
+            self.cast(game,'A',effect)
+            self.assertEqual('semantic.target',self.resolve(game).kind)
+            self.target(game,'A',[token.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual('battlefield',game.state.cards[token.object_id].zone)
+
+        witness()
+        with patch.object(owner,'native_triggered_creature_token_move_subject',return_value=False):
+            with self.assertRaises(AssertionError):
+                witness()
+
+    def _token(self,game,name,*,creature=True,seat='A'):
+        refs = game.engine.create_token(seat,name=name,characteristics={
+            'type_line':'Token Creature — Scout' if creature else 'Token Artifact',
+            'colors':['W'] if creature else [], **({'power':'1','toughness':'3'} if creature else {}),
+        })
+        ref, = refs
+        return next(card for card in game.state.cards.values() if card.ref==ref)
+
+    def _scene(self):
+        game = self.session(934264)
+        guard = self.add(game.engine,self.WARD,ref='current-token-guard')
+        token = self._token(game,'Shutter Scout')
+        self.assert_closed(game,guard)
+        return game,guard,token
+
+    def test_delayed_myriad_cleanup_still_triggers_without_exiling_the_created_tokens(self):
+        game,_,_ = self._scene()
+        raid = self.add(game.engine,self.RAID,ref='myriad-original-attacker')
+        raid.acquired_control_turn_count = -1
+        self.assert_closed(game,raid)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game,[(raid,'B')])
+        self.assertEqual('semantic.choice',self.resolve(game).kind)
+        made = game.act('pilot:A',{'action_id':'choose','attacking':{'myriad:C':'create','myriad:D':'decline'}})
+        self.assertTrue(made.ok,made.summary)
+        aimed = game.act('pilot:A',{'action_id':'choose','attacking':{'myriad:C:0':'C'}})
+        self.assertTrue(aimed.ok,aimed.summary)
+        self.assertIsNone(self.resolve(game))
+        produced, = [card for card in game.state.cards.values() if card.is_token and card.oracle_id==raid.oracle_id]
+        waiting, = [entry for entry in game.state.delayed_triggers if produced.object_id in entry.referred_object_ids]
+        self.until(game,lambda s:any(item.context.get('delayed_trigger_ref')==waiting.ref for item in s.state.stack))
+        self.assertEqual('battlefield',game.state.cards[produced.object_id].zone)
+        game = self.replay(game,load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual('battlefield',game.state.cards[produced.object_id].zone)
+        self.assertFalse(any(entry.active and entry.ref==waiting.ref for entry in game.state.delayed_triggers))
+        self.replay(game,load=True)
+
+    def test_direct_targeted_and_batch_exile_respect_only_the_controller_own_trigger(self):
+        for case in ('direct-own','direct-foreign','batch'):
+            with self.subTest(case=case):
+                game,_,token = self._scene()
+                seat = 'B' if case=='direct-foreign' else 'A'
+                source = self.add(game.engine,self.EXILE_ALL if case=='batch' else self.TARGET,seat=seat,zone='hand')
+                ordinary = self.add(game.engine,self.ORDINARY,ref='ordinary-exile-contrast')
+                foreign_token = self._token(game,'Borrowed Gull',seat='B')
+                self.assert_closed(game,source)
+                self.prepare(game,actor=seat,active=seat,mana={'W':1})
+                self.checkpoint(game)
+                self.cast(game,seat,source)
+                if case != 'batch':
+                    self.assertEqual('semantic.target',self.resolve(game).kind)
+                    self.target(game,seat,[token.ref])
+                game = self.replay(game,load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual('outside' if case=='direct-foreign' else 'battlefield',game.state.cards[token.object_id].zone)
+                if case=='batch':
+                    self.assertEqual('exile',game.state.cards[ordinary.object_id].zone)
+                    self.assertEqual('outside',game.state.cards[foreign_token.object_id].zone)
+                self.replay(game,load=True)
+
+    def test_sacrifice_offer_excludes_only_creature_token_and_mana_payment_remains_independent(self):
+        game,_,token = self._scene()
+        batch = self.add(game.engine,self.SACRIFICE,zone='hand',ref='explicit-sacrifice-trigger-source')
+        artifact_token = self._token(game,'Shutter Gear',creature=False)
+        ability = self.add(game.engine,self.ACTIVATE,ref='independent-activation')
+        for card in (batch,ability):
+            self.assert_closed(game,card)
+        self.prepare(game,mana={'W':1})
+        self.checkpoint(game)
+        self.cast(game,'A',batch)
+        self.assertEqual('choice.apnap',self.resolve(game).kind)
+        pending = game.packet('pilot:A',full=True)['decision']['ctx']
+        self.assertNotIn(token.ref,json.dumps(pending))
+        self.assertIn(artifact_token.ref,json.dumps(pending))
+        snapshot = authoritative_state_hash(game.state)
+        denied = game.act('pilot:A',{'action_id':'choose','cards':[token.ref]})
+        self.assertFalse(denied.ok)
+        self.assertEqual(snapshot,authoritative_state_hash(game.state))
+        game = self.replay(game,load=True)
+        accepted = game.act('pilot:A',{'action_id':'choose','cards':[artifact_token.ref]})
+        self.assertTrue(accepted.ok,accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual('battlefield',game.state.cards[token.object_id].zone)
+        self.priority(game,'A')
+        packet = game.packet('pilot:A',full=True)
+        activate, = [row for row in packet['decision']['ctx']['legal']['actions'] if row['id'].startswith(f'activate:{ability.ref}:')]
+        paid = game.act('pilot:A',{'action_id':activate['id'],'pay':'auto','cost_cards':[token.ref]})
+        self.assertTrue(paid.ok,paid.summary)
+        self.assertEqual('outside',game.state.cards[token.object_id].zone)
+        self.assertEqual(2,game.state.players['A'].mana_pool.get('C',0))
+        self.replay(game,load=True)

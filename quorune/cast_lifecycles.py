@@ -10,6 +10,8 @@ import hashlib
 import re
 from typing import Any, Mapping, Protocol, Sequence
 
+from _quorune_rules_native import native_hybrid_warp_price
+
 from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .additional_cost_vocabulary import (
     DISCARD_ONE_COST,
@@ -171,6 +173,7 @@ def _validate_fixed_zone_cast_spec(spec: Any) -> None:
 
 GRANTED_ESCAPE_LIFECYCLE_VERSION = 6
 EXTERNAL_PLOT_LIFECYCLE_VERSION = 7
+HYBRID_WARP_LIFECYCLE_VERSION = 8
 GRANTED_ESCAPE_EXILE_COUNT = 3
 GRANTED_ESCAPE_CAPABILITY = "casting.lifecycle.source_granted_escape"
 GRANTED_ESCAPE_HANDLER_ID = "permission.cast.source-granted-escape.v1"
@@ -222,6 +225,7 @@ class FixedCastLifecycleSpec:
             3,
             4,
             5,
+            HYBRID_WARP_LIFECYCLE_VERSION,
         }:
             raise FixedCastLifecycleError(
                 "Unsupported fixed cast-lifecycle schema version"
@@ -253,6 +257,13 @@ class FixedCastLifecycleSpec:
             return
         if self.additional_costs:
             raise FixedCastLifecycleError('Legacy lifecycle variants cannot carry nonmana prices')
+        if self.schema_version == HYBRID_WARP_LIFECYCLE_VERSION:
+            printed = native_hybrid_warp_price(self.oracle_line)
+            if (self.kind is not FixedCastLifecycleKind.WARP or printed is None
+                    or self.cost_text != printed[0] or self.mana_cost is not None
+                    or self.counter_count is not None or self.exile_count is not None):
+                raise FixedCastLifecycleError("Hybrid Warp requires its original two-color symbol")
+            return
         if self.kind is FixedCastLifecycleKind.MAYHEM:
             match = _MAYHEM.fullmatch(self.oracle_line.strip())
             if match is None or self.schema_version != 4 or self.counter_count is not None or self.exile_count is not None:
@@ -422,8 +433,25 @@ class FixedCastLifecycleSpec:
             value['additional_costs'] = [thaw_value(cost) for cost in self.additional_costs]
         return value
 
-    def fixed_cost_option(self) -> dict[str, Any]:
+    def hybrid_warp_colors(self) -> tuple[str, ...]:
+        if self.schema_version != HYBRID_WARP_LIFECYCLE_VERSION:
+            return ()
+        _, colors = native_hybrid_warp_price(self.oracle_line)
+        return tuple(colors)
+
+    def fixed_cost_options(self) -> tuple[dict[str, Any], ...]:
+        colors = self.hybrid_warp_colors()
+        if colors:
+            return tuple(self.fixed_cost_option(hybrid_color=color) for color in colors)
+        return (self.fixed_cost_option(),)
+
+    def fixed_cost_option(self, *, hybrid_color: str | None = None) -> dict[str, Any]:
         external_plot = self.schema_version == EXTERNAL_PLOT_LIFECYCLE_VERSION
+        hybrid = self.schema_version == HYBRID_WARP_LIFECYCLE_VERSION
+        if hybrid and hybrid_color not in self.hybrid_warp_colors():
+            raise FixedCastLifecycleError("Hybrid Warp requires a color from its original symbol")
+        if not hybrid and hybrid_color is not None:
+            raise FixedCastLifecycleError("A fixed lifecycle does not take a hybrid color")
         if self.schema_version == GRANTED_ESCAPE_LIFECYCLE_VERSION:
             raise FixedCastLifecycleError("Granted Escape uses the current selected spell's printed price")
         if self.kind in {
@@ -432,7 +460,7 @@ class FixedCastLifecycleSpec:
             FixedCastLifecycleKind.SUSPEND,
             FixedCastLifecycleKind.JUMP_START,
             FixedCastLifecycleKind.REBOUND,
-        } or (self.mana_cost is None and not external_plot):
+        } or (self.mana_cost is None and not (external_plot or hybrid)):
             raise FixedCastLifecycleError(
                 "This lifecycle does not define a fixed-mana cast option"
             )
@@ -454,6 +482,10 @@ class FixedCastLifecycleSpec:
         }
         if self.kind is FixedCastLifecycleKind.WARP:
             option["source_zone"] = "hand"
+            if hybrid:
+                option["id"] = f"warp:{hybrid_color}"
+                option["label"] += f" — {hybrid_color}"
+                option["requirements"] = {field: int(field == hybrid_color) for field in _MANA_FIELDS}
         if self.kind in {
             FixedCastLifecycleKind.FORETELL,
             FixedCastLifecycleKind.PLOT,
@@ -566,6 +598,12 @@ def compile_fixed_cast_lifecycle(
     """Compile a fixed-mana public lifecycle or ordinary Retrace."""
 
     normalized = " ".join(material_line.strip().split())
+    if normalized[:5].casefold() == "warp " and (hybrid := native_hybrid_warp_price(normalized)):
+        return FixedCastLifecycleSpec(
+            ability_id=f"ab{line_index + 1}", line_index=line_index, oracle_line=oracle_line,
+            kind=FixedCastLifecycleKind.WARP, cost_text=hybrid[0], mana_cost=None,
+            schema_version=HYBRID_WARP_LIFECYCLE_VERSION,
+        )
     mayhem = _MAYHEM.fullmatch(normalized)
     if mayhem is not None:
         cost = mayhem.group('cost')

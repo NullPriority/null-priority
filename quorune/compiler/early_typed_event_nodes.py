@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from . import regex_working_set as re
+from ..native_rules import native
 
 
 _CREATURE_GROWTH_CAST = re.compile(
@@ -130,147 +131,145 @@ def _entry_number_cast_node(*, node_id, line, material_line, span,
     )
 
 
+def _noncombat_opponent_draw_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.event_player_result_shapes import (
+        NONCOMBAT_OPPONENT_DRAW_DEPENDENCIES, noncombat_opponent_draw_condition, noncombat_opponent_draw_effect,
+    )
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    if not native.matches_noncombat_opponent_damage_draw(" ".join(material_line.casefold().split())):
+        return None
+    gate = explicit_capabilities_gate(NONCOMBAT_OPPONENT_DRAW_DEPENDENCIES,
+                                     capability_registry=capability_registry, capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="Noncombat opponent draw requires the committed damage and private draw authorities", blockers=gate.blockers),
+    ) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="damage.dealt", event_condition=noncombat_opponent_draw_condition(), effects=(noncombat_opponent_draw_effect(),),
+        lowerable=True, exact=not blocked, template_id="controlled-noncombat-opponent-damage-private-draw-v1",
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card", SCALAR_AMOUNT_MECHANIC),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None)
+
+
+def _affected_player_damage_multiplier_node(*, node_id, line, material_line, span, card_name,
+                                           capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..bounded_hand_cast_model import SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION
+    from ..replacement.immutable import thaw_value
+    from ..rules.source_references import SourceReferenceSpec
+    from ..target_combat_damage_multiplier_model import AFFECTED_PLAYER_MULTIPLIER_DEPENDENCIES, received_player_multiplier_instruction
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    subject = native.source_damage_multiplier_subject(" ".join(material_line.split()))
+    if subject is None or not (subject.casefold() == "this creature" or SourceReferenceSpec(card_name).matches(subject)):
+        return None
+    gate = explicit_capabilities_gate(AFFECTED_PLAYER_MULTIPLIER_DEPENDENCIES,
+                                     capability_registry=capability_registry, capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="The affected-player multiplier requires its original combat occurrence and next-turn effect", blockers=gate.blockers),
+    ) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="damage.dealt.self", event_condition=thaw_value(SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION),
+        effects=(received_player_multiplier_instruction(),), lowerable=True, exact=not blocked,
+        template_id="source-combat-damaged-player-receives-double-until-next-turn-v1",
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage"),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None)
+
+
+def _first_occurrence_result_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
+    from .departing_attacking_token import departing_attacking_token_node
+    from .first_tap_untap import first_tap_untap_node
+    from .first_combat_outcomes import first_combat_outcome_node
+    from .legendary_hand_reveal import legendary_hand_reveal_node
+    from .opposing_token_copy import opposing_token_copy_node
+
+    for compile_node in (departing_attacking_token_node, first_tap_untap_node,
+                         first_combat_outcome_node, legendary_hand_reveal_node, opposing_token_copy_node):
+        if scoped := compile_node(
+            node_id=node_id, line=line, material_line=material_line, span=span,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        ):
+            return scoped
+    return None
+
+
 def early_typed_event_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
-    from .opposing_hand_creature_exile import opposing_hand_creature_exile_node
-
-    if hand_exile := opposing_hand_creature_exile_node(
-        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    ):
-        return hand_exile
-    if attack := _created_token_combat_attack_node(node_id=node_id, line=line, material_line=material_line, span=span,
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals):
-        return attack
-
     from .active_turn_ordinal_nodes import active_turn_second_action_node
-
-    if second_action := active_turn_second_action_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    ):
-        return second_action
-    from .counter_threshold_reset import counter_threshold_reset_node
-
-    reset = counter_threshold_reset_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    )
-    if reset is not None:
-        return reset
-    from .landfall_quest_counter import landfall_quest_counter_node
-
-    if quest := landfall_quest_counter_node(node_id=node_id, line=line, material_line=material_line, span=span,
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals):
-        return quest
-    growth = _creature_growth_cast_node(
-        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    )
-    if growth is not None:
-        return growth
-    from .entry_death_shrink import entry_death_shrink_node
-
-    if shrink := entry_death_shrink_node(node_id=node_id, line=line, material_line=material_line, span=span,
-            card_name=card_name, capability_registry=capability_registry,
-            capability_profile=capability_profile, residuals=residuals):
-        return shrink
-
-    number = _entry_number_cast_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    )
-    if number is not None:
-        return number
-
-    from .class_context_nodes import treasure_paid_cast_node
-
-    if paid_cast := treasure_paid_cast_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    ):
-        return paid_cast
-    from .paired_kicker_triggers import paired_kicker_trigger_node
-
-    if paired := paired_kicker_trigger_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    ):
-        return paired
     from .cast_power_discover import cast_creature_discover_node
-
-    if discover := cast_creature_discover_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    ):
-        return discover
-    from .retained_die_roll import retained_dice_counter_node
-
-    if die := retained_dice_counter_node(node_id=node_id, line=line, material_line=material_line, span=span,
-            card_name=card_name, capability_registry=capability_registry,
-            capability_profile=capability_profile, residuals=residuals):
-        return die
-
+    from .cast_spell_color_counter_nodes import cast_spell_color_counter_node
+    from .class_context_nodes import treasure_paid_cast_node
+    from .conditional_search_templates import repeat_plains_search_entry_node
+    from .counter_threshold_reset import counter_threshold_reset_node
+    from .death_toughness_return import death_toughness_return_node
+    from .entry_death_shrink import entry_death_shrink_node
+    from .fixed_public_multi_event_bindings import owned_commander_page_node
+    from .hand_entry_templates import source_departure_land_bounded_hand_node
+    from .landfall_quest_counter import landfall_quest_counter_node
+    from .night_shift_dice import night_shift_token_node
+    from .opponent_land_prefix import opponent_land_prefix_node
+    from .opposing_hand_creature_exile import opposing_hand_creature_exile_node
+    from .ordered_upkeep_power_results import ordered_upkeep_power_node
+    from .paired_kicker_triggers import paired_kicker_trigger_node
     from .qualified_attack_batches import source_commander_attack_node
-
-    if grouped := source_commander_attack_node(
-        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    ):
-        return grouped
-
+    from .retained_die_roll import retained_dice_counter_node
+    from .sacrifice_lesser_return import sacrifice_lesser_return_node
+    from .sacrifice_source_power import sacrifice_source_power_node
     from .source_death_counter_shuffle import source_death_counter_shuffle_node
-
-    departure = source_death_counter_shuffle_node(
-        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    )
-    if departure is not None:
-        return departure
+    from .source_sacrifice_reflexive_search import source_sacrifice_reflexive_search_node
     from .token_copy_templates import source_death_copy_node
 
-    if death_copy := source_death_copy_node(node_id=node_id, line=line, material_line=material_line, span=span,
-            card_name=card_name, capability_registry=capability_registry, capability_profile=capability_profile,
-            residuals=residuals):
-        return death_copy
-
-    from .source_sacrifice_reflexive_search import source_sacrifice_reflexive_search_node
-
-    sacrifice = source_sacrifice_reflexive_search_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    # The first exact producer owns the original clause.
+    ordered = (
+        (death_toughness_return_node, True),
+        (ordered_upkeep_power_node, False),
+        (_noncombat_opponent_draw_node, False),
+        (_affected_player_damage_multiplier_node, True),
+        (opposing_hand_creature_exile_node, True),
+        (_created_token_combat_attack_node, False),
+        (active_turn_second_action_node, False),
+        (counter_threshold_reset_node, False),
+        (landfall_quest_counter_node, False),
+        (_creature_growth_cast_node, True),
+        (entry_death_shrink_node, True),
+        (_entry_number_cast_node, False),
+        (sacrifice_source_power_node, True),
+        (sacrifice_lesser_return_node, False),
+        (opponent_land_prefix_node, False),
+        (_first_occurrence_result_node, False),
+        (cast_spell_color_counter_node, True),
+        (treasure_paid_cast_node, False),
+        (paired_kicker_trigger_node, False),
+        (cast_creature_discover_node, False),
+        (retained_dice_counter_node, True),
+        (source_commander_attack_node, True),
+        (source_death_counter_shuffle_node, True),
+        (source_death_copy_node, True),
+        (source_sacrifice_reflexive_search_node, False),
+        (source_departure_land_bounded_hand_node, True),
+        (night_shift_token_node, False),
+        (repeat_plains_search_entry_node, True),
+        (owned_commander_page_node, True),
+        (_modified_aura_cast_node, False),
     )
-    if sacrifice is not None:
-        return sacrifice
-    from .hand_entry_templates import source_departure_land_bounded_hand_node
-
-    if hand_entry := source_departure_land_bounded_hand_node(node_id=node_id, line=line, material_line=material_line,
-            span=span, card_name=card_name, capability_registry=capability_registry,
-            capability_profile=capability_profile, residuals=residuals):
-        return hand_entry
-
-    from .night_shift_dice import night_shift_token_node
-
-    token = night_shift_token_node(node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
-    if token is not None:
-        return token
-    from .conditional_search_templates import repeat_plains_search_entry_node
-
-    if plains := repeat_plains_search_entry_node(node_id=node_id, line=line, material_line=material_line, span=span,
-            card_name=card_name, capability_registry=capability_registry, capability_profile=capability_profile,
-            residuals=residuals):
-        return plains
-
-    from .fixed_public_multi_event_bindings import owned_commander_page_node
-
-    if page := owned_commander_page_node(
-        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    ):
-        return page
-    return _modified_aura_cast_node(node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    source = dict(node_id=node_id, line=line, material_line=material_line, span=span,
+                  capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    for build, needs_name in ordered:
+        arguments = {**source, "card_name": card_name} if needs_name else source
+        if node := build(**arguments):
+            return node
+    return None
 
 
 _MODIFIED_AURA_CAST_DRAW = re.compile(

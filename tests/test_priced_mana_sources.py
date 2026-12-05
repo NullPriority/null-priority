@@ -438,6 +438,76 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
 
 
 class OrderedHybridManaPlannerTests(unittest.TestCase):
+    def test_quote_bounds_combined_life_payments_by_budget_and_current_life(self):
+        from quorune import cost_payments as costs
+        from quorune.mana import ManaMode, ManaSource, normalize_mana_bundle
+
+        paid = ManaMode({"G": 1}, side_effects=({"op": "pay_life", "amount": 2},))
+        first = ManaSource("first", "first", "First", (paid,))
+        second = ManaSource("second", "second", "Second", (paid,))
+        pool = normalize_mana_bundle(None)
+        player = SimpleNamespace(stats={}, mana_pool=pool, life=4)
+        host = SimpleNamespace(
+            state=SimpleNamespace(players={"A": player}, active_seats=lambda: ("A",)),
+            _spendable_mana_pool=lambda *_: pool,
+            _snow_mana_pool=lambda *_: pool,
+            _mana_restriction_allows=lambda *_: True,
+            available_mana_sources=lambda *_args, **_kwargs: (first, second),
+        )
+        with patch.object(costs, "current_mana_spending_policy", return_value=None):
+            quote = costs.cost_affordability_quote(host, "A", spend_context=None)
+            self.assertTrue(quote({"G": 2}))
+            self.assertFalse(quote({"G": 2}, 2))
+            self.assertTrue(quote({"G": 2}, 4))
+            self.assertFalse(quote({"G": 2}, 4, exclude_sources={"second"}))
+            self.assertFalse(quote({"G": 1}, True))
+            self.assertFalse(quote({"G": 1}, -1))
+            self.assertTrue(quote({}, 0))
+            self.assertEqual(4, player.life)
+            player.life = 3
+            self.assertFalse(quote({"G": 2}, 4))
+            self.assertTrue(costs.cost_is_affordable(host, "A", {"G": 1}, life_budget=3))
+            self.assertEqual(3, player.life)
+            self.assertEqual(normalize_mana_bundle(None), player.mana_pool)
+
+    def test_native_and_host_mana_plans_keep_life_for_a_later_activation_price(self):
+        from quorune import mana_planning as planner
+        from quorune.activation_mana_cost import ActivationManaCostOption
+        from quorune.mana import ManaMode, ManaModePrice, ManaPlanError, ManaSource, auto_plan_payment
+        from quorune.mana_provenance import PlanningManaPool
+
+        seed = ManaSource("seed", "seed", "Seed", (
+            ManaMode({"W": 1}, side_effects=({"op": "pay_life", "amount": 2},)),
+            ManaMode({"W": 1}),
+        ))
+        price = ManaModePrice(
+            "filter", ActivationManaCostOption("white", {"W": 1}, life_payment=2), "activation", None,
+        )
+        filtered = ManaSource("filter", "filter", "Filter", (ManaMode({"G": 1}, price=price),))
+        pool = PlanningManaPool.capture(SimpleNamespace(mana_pool={}, stats={}))
+
+        def plan(budget):
+            funding = planner.ManaPlanFunding(pool, lambda *_: True, None, life_budget=budget)
+            return auto_plan_payment({"G": 1}, (seed, filtered), funding=funding)
+
+        native = planner._quorune_rules_native
+        with patch.object(native, "ordered_fixed_mana_from_fields", wraps=native.ordered_fixed_mana_from_fields) as ordered:
+            actual = plan(2)
+            with self.assertRaises(ManaPlanError):
+                plan(1)
+            self.assertEqual([2, 1], [call.kwargs["life_available"] for call in ordered.call_args_list])
+        with patch.object(planner, "_prepare_ordered_fixed_mana", return_value=None):
+            self.assertEqual(actual, plan(2))
+            with self.assertRaises(ManaPlanError):
+                plan(1)
+            wide_plan = plan(2**90)
+        self.assertEqual(wide_plan, plan(2**90))
+
+        self.assertEqual(["seed", "filter"], [step["source"] for step in actual.activations])
+        self.assertEqual([], actual.activations[0]["side_effects"])
+        self.assertEqual(1, actual.payment["G"])
+        self.assertFalse(any(pool.mana_pool.values()))
+
     def test_fixed_affordability_quote_reuses_priced_sources_and_respects_exclusions(self):
         from quorune import cost_payments as costs
         from quorune.activation_mana_cost import ActivationManaCostOption

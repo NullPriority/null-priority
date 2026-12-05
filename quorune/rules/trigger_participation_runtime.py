@@ -55,4 +55,8 @@ def typed_trigger_participations(host,*,source,controller,event,context,sources=
             if trigger_participation_rule(spec.rule,spec.subtype).outcome=='prevent':prevented=True
             elif not prevention_only:result.append(StaticTriggerParticipation(modifier.object_id,modifier.logical_object_id,
                 modifier.controller,'battlefield',spec))
+    from .enduring_story import story_trigger_participations
+    result.extend(story_trigger_participations(host,source=source,controller=controller,candidates=candidates,
+        source_characteristics=source_characteristics,ability_characteristics=ability_characteristics,
+        active_zone=active_zone,prevention_only=prevention_only))
     return tuple(sorted(result,key=lambda value:value.fingerprint)),prevented

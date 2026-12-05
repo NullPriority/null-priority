@@ -480,6 +480,9 @@ def dispatch_tap_state_occurrence(
     context = tap_state_occurrence_context(
         host, card, reason=reason, declared_attacker=declared_attacker,
     )
+    if tapped:
+        from .rules.first_tap_untap import capture_first_tap
+        context.update(capture_first_tap(host, card))
     from .trigger_processing import collect_trigger_items, enqueue_trigger_batch
     pending = collect_trigger_items(
         host, "permanent.tap" if tapped else "permanent.untap", context,

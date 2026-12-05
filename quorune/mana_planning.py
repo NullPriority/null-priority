@@ -33,6 +33,21 @@ class ManaPlanFunding:
     pool: PlanningManaPool
     restriction_allows: Callable[[str, str | None], bool]
     spend_context: str | None
+    life_budget: int | None = None
+    life_payment_loss: Callable[[int], int] | None = None
+
+    def __post_init__(self):
+        if self.life_budget is not None and (type(self.life_budget) is not int or self.life_budget < 0):
+            raise ValueError("A mana source life budget must be a nonnegative integer")
+
+    def life_debit(self, mode: ManaMode) -> int:
+        """Account for paid life costs independently of damage-based ranking."""
+        prices = [effect["amount"] for effect in mode.side_effects if effect.get("op") == "pay_life"]
+        if mode.price is not None and mode.price.option.life_payment:
+            prices.append(mode.price.option.life_payment)
+        if self.life_payment_loss is not None:
+            return sum(self.life_payment_loss(amount) for amount in prices)
+        return sum(prices)
 
 
 def _output_capacity(modes, *, base_allowed=lambda _mode: True):
@@ -121,7 +136,7 @@ def _ordered_mode_allowed(mode, contexts, allows, allow_conditional):
     return allow_conditional or not mode.conditional
 
 
-def _fixed_mana_fields(groups):
+def _fixed_mana_fields(groups, *, budgeted=False):
     packed = []
     for source, modes in groups:
         if type(source) is not ManaSource or source.snow is not False or source.treasure is not False:
@@ -129,7 +144,11 @@ def _fixed_mana_fields(groups):
         row = []
         for mode in modes:
             if (type(mode) is not ManaMode or type(mode.bundle) is not dict
-                    or mode.side_effects != () or mode.triggered_mana != () or mode.tap_mana_multipliers != ()
+                    or (mode.side_effects != () and (
+                        not budgeted or type(mode.side_effects) is not tuple
+                        or any(effect.get("op") != "pay_life" for effect in mode.side_effects)
+                    ))
+                    or mode.triggered_mana != () or mode.tap_mana_multipliers != ()
                     or mode.restriction or mode.conditional or mode.intermediate_only or mode.requires_choice
                     or not mode.base_fundable
                     or mode.double_unspent or mode.devotion_color is not None or mode.artifact_hand_mana is not None):
@@ -139,7 +158,7 @@ def _fixed_mana_fields(groups):
                 option = None
             elif (type(price) is ManaModePrice and price.spending_policy is None
                   and type(price.option) is ActivationManaCostOption
-                  and not (price.option.life_payment or price.option.snow_payment)):
+                  and not price.option.snow_payment and (budgeted or not price.option.life_payment)):
                 option = price.option
             else:
                 return None
@@ -163,21 +182,28 @@ def prepare_fixed_mana_quote(sources):
     return prepare(list(zip((source.object_id for source in sources), groups, strict=True)), _native_frozen_mana_type())
 
 
-def _prepare_ordered_fixed_mana(groups, pool, demand):
+def _prepare_ordered_fixed_mana(groups, pool, demand, *, life_budget=None, life_debits=None):
     native = _quorune_rules_native
     if (native is None or native.MANA_SEARCH_COLORS != MANA_COLORS
             or type(pool) is not PlanningManaPool or mana_provenance_lots(pool)):
         return None
     available = pool.mana_pool
-    packed = _fixed_mana_fields(groups)
+    packed = _fixed_mana_fields(groups, budgeted=life_budget is not None)
     if packed is None:
         return None
     fixed, generic, reserve = demand
     from_fields = getattr(native, "ordered_fixed_mana_from_fields", None)
     if from_fields is not None:
+        if life_budget is not None:
+            return from_fields(
+                packed, available, fixed, generic, reserve, _native_frozen_mana_type(),
+                life_debits=life_debits, life_available=life_budget,
+            )
         prepared = from_fields(packed, available, fixed, generic, reserve, _native_frozen_mana_type())
         if prepared is not None:
             return prepared
+    if life_budget is not None:
+        return None
     return _legacy_ordered_fixed_mana(native, packed, available, fixed, generic, reserve)
 
 
@@ -223,7 +249,8 @@ def ordered_mana_selection(
     sacrificed_sources = {source.object_id for source in sources if any(mode.consumes_source for mode in source.modes)}
     order_matters = triggered or any(provider in sacrificed_sources for source in sources for mode in source.modes
                                     for provider, _ in mode.tap_mana_multipliers)
-    if not contexts and not order_matters:
+    life_budget = funding.life_budget
+    if not contexts and not order_matters and life_budget is None:
         return None
     allows = funding.restriction_allows
     groups = tuple((source, tuple(mode for mode in source.modes
@@ -238,11 +265,17 @@ def ordered_mana_selection(
         )
         for context in contexts
     }
-    if not order_matters and not any(mode.price and _can_fund(mode.price, seeds[mode.price.spend_context])
+    if life_budget is None and not order_matters and not any(mode.price and _can_fund(mode.price, seeds[mode.price.spend_context])
                for _source, modes in groups for mode in modes):
         return None
+    life_debits = (
+        tuple(tuple(funding.life_debit(mode) for mode in modes) for _, modes in groups)
+        if life_budget is not None else None
+    )
     if unrestricted_demand is not None:
-        prepared = _prepare_ordered_fixed_mana(groups, funding.pool, unrestricted_demand)
+        prepared = _prepare_ordered_fixed_mana(
+            groups, funding.pool, unrestricted_demand, life_budget=life_budget, life_debits=life_debits,
+        )
         if prepared is not None:
             payable, choices, final = prepared
             if not payable:
@@ -257,12 +290,13 @@ def ordered_mana_selection(
     capacities = tuple(_output_capacity(modes) for _source, modes in groups)
     failed = set()
 
-    def visit(pool, remaining, steps, departed):
+    def visit(pool, remaining, steps, departed, remaining_life):
         spendable = spendable_mana_pool(pool, restriction_allows=allows, spend_context=funding.spend_context)
         snow = snow_mana_pool(pool, restriction_allows=allows, spend_context=funding.spend_context)
         if can_pay(spendable, snow):
             return list(steps), spendable, snow
-        key = remaining, tuple(pool.mana_pool[color] for color in MANA_COLORS), mana_provenance_lots(pool), departed
+        key = (remaining, tuple(pool.mana_pool[color] for color in MANA_COLORS),
+               mana_provenance_lots(pool), departed, remaining_life)
         if key in failed:
             return None
         optimistic = _optimistic_pool(pool.mana_pool, (capacities[index] for index in remaining))
@@ -276,14 +310,21 @@ def ordered_mana_selection(
         if can_pay(optimistic, optimistic):
             for index in sorted(remaining):
                 source, modes = groups[index]
-                for mode in modes:
+                for mode_index, mode in enumerate(modes):
+                    next_life = remaining_life
+                    if remaining_life is not None:
+                        next_life = remaining_life - life_debits[index][mode_index]
+                        if next_life < 0:
+                            continue
                     for payment in available_mode_payments(mode, pool, allows):
                         next_pool, resolved_mode = _pool_after_step(pool, source, mode, payment, allows, departed)
                         next_departed = departed | {source.object_id} if mode.consumes_source else departed
-                        selected = visit(next_pool, remaining - {index}, (*steps, (source, resolved_mode, payment)), next_departed)
+                        selected = visit(
+                            next_pool, remaining - {index}, (*steps, (source, resolved_mode, payment)), next_departed, next_life,
+                        )
                         if selected is not None:
                             return selected
         failed.add(key)
         return None
 
-    return visit(funding.pool, frozenset(range(len(groups))), (), frozenset())
+    return visit(funding.pool, frozenset(range(len(groups))), (), frozenset(), life_budget)

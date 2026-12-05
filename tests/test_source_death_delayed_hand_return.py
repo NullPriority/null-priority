@@ -1,5 +1,6 @@
 """Native source-death timing and exact owner-hand return."""
 
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
@@ -16,15 +17,16 @@ from quorune.delayed_object_model import (
     SOURCE_DEATH_HAND_CAPABILITY, SOURCE_DEATH_HAND_EVENT, source_death_hand_return_effect,
 )
 from scripts.build_test_database import build_fixture_database
+from scripts.compact_ci_dependencies import read_card_fixture
 
 
 CARD = "The Scorpion God"
 
 
-def _build_delayed_death_fixture(cls, folder, support, deck_name):
+def _build_delayed_death_fixture(cls, folder, support, deck_name, *, other_death_watch=False):
     fixtures = []
     for filename, names in support.items():
-        document = json.loads((ROOT / "tests/fixtures" / filename).read_bytes())
+        document = read_card_fixture(ROOT / "tests/fixtures" / filename)
         cards = [row for row in document["cards"] if row["name"] in names]
         assert {row["name"] for row in cards} == names, filename
         identities = {row["oracle_id"] for row in cards}
@@ -33,6 +35,15 @@ def _build_delayed_death_fixture(cls, folder, support, deck_name):
         selected = folder / filename
         selected.write_text(json.dumps(document), encoding="utf-8", newline="\n")
         fixtures.append(selected)
+    if other_death_watch:
+        document = read_card_fixture(ROOT / "tests/fixtures/bound-effect-program-cards.json")
+        card = next(row for row in document["cards"] if row["name"] == "Generic Bound Body")
+        watcher = {**card, "oracle_id": "00000000-0000-4000-8000-000000011752",
+                   "name": "Backfield Elegist", "keywords": [],
+                   "oracle_text": "When another nontoken creature you control dies, return that card to its owner’s hand at the beginning of the next end step."}
+        fixture = folder / "other-death-watch.json"
+        fixture.write_text(json.dumps({**document, "cards": [watcher], "rulings": []}), encoding="utf-8")
+        fixtures.append(fixture)
     database = folder / "source-death-delayed-hand-return.sqlite3"
     build_fixture_database(fixtures, database)
     cls.db = CardDatabase(database)
@@ -186,7 +197,7 @@ class ControlledDeathDelayedReturnTests(InheritedNativeFixture, unittest.TestCas
             "discarded-card-play-cards.json": {"Cremate"},
             "conditional-exile-cards.json": {"Pull from Eternity"},
         }
-        _build_delayed_death_fixture(cls, folder, support, "Controlled death delayed return")
+        _build_delayed_death_fixture(cls, folder, support, "Controlled death delayed return", other_death_watch=True)
 
     def order_deaths(self, game, source, expected):
         decision = game.state.pending_decision
@@ -310,3 +321,206 @@ class ControlledDeathDelayedReturnTests(InheritedNativeFixture, unittest.TestCas
             self.assertEqual("graveyard", game.state.cards[missed.object_id].zone)
         self.assertTrue(all(not row.active for row in game.state.delayed_triggers))
         self.replay(game, load=True)
+
+
+    def test_other_controlled_death_returns_original_physical_card_to_its_owner(self):
+        from quorune.rules.source_death_delayed_hand_return import OTHER_DEATH_HAND_OBSERVER
+
+        game = self.session(311751)
+        game.state.config.semantic_policy = "trusted_only"
+        host = game.engine
+        source = self.add(host, "Backfield Elegist")
+        borrowed = self.add(host, "Generic Bound Body", ref="elegist-borrowed")
+        stale = self.add(host, "Generic Bound Body", seat="B", ref="elegist-stale")
+        opponent = self.add(host, "Generic Bound Body", seat="C", ref="elegist-opponent")
+        host.change_control(source.object_id, "B", reason="fixture")
+        host.change_control(borrowed.object_id, "B", reason="fixture")
+        wipe = self.add(host, "Day of Judgment", zone="hand")
+        token_spell = self.add(host, "Raise the Alarm", seat="B", zone="hand")
+        exile = self.add(host, "Cremate", zone="hand")
+        restore = self.add(host, "Pull from Eternity", zone="hand")
+        for card in (source, wipe, token_spell, exile, restore):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 2, "W": 3, "B": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "B", token_spell)
+        self.resolve_top(game)
+        self.assertEqual(2, sum(card.is_token and card.zone == "battlefield" and card.controller == "B"
+                                for card in game.state.cards.values()))
+        self.cast_for(game, "A", wipe, reserve={"B": 1, "W": 1})
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        deaths = self.order_deaths(game, source, 2)
+        self.assertEqual({borrowed.ref, stale.ref}, {item.context["card"] for item in deaths})
+        self.assertTrue(all(item.context[OTHER_DEATH_HAND_OBSERVER] == "B" for item in deaths))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({borrowed.object_id, stale.object_id},
+                         {row.referred_object_ids[0] for row in game.state.delayed_triggers})
+        self.assertTrue(all(row.controller == "B" and row.once and row.active for row in game.state.delayed_triggers))
+        original = game.state.cards[stale.object_id].logical_object_id
+        self.cast_for(game, "A", exile, [stale.ref], reserve={"W": 1})
+        self.resolve_top(game)
+        self.cast_for(game, "A", restore, [stale.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(original, game.state.cards[stale.object_id].logical_object_id)
+        game = self.replay(game, load=True)
+        self.until(game, lambda current: (current.state.phase, current.state.step) == ("ending", "end_step"))
+        self.order_deaths(game, source, 2)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("hand", "A"), (game.state.cards[borrowed.object_id].zone, game.state.cards[borrowed.object_id].owner))
+        for missed in (source, stale, opponent):
+            self.assertEqual("graveyard", game.state.cards[missed.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_other_controlled_death_requires_its_owner_hand_authority_and_scope(self):
+        from dataclasses import replace
+        from quorune.rules.source_death_delayed_hand_return import OTHER_DEATH_HAND_CAPABILITY
+
+        row = self.db.lookup("Backfield Elegist")
+        def compile_with(record, registry=self.registry):
+            return compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+
+        compiled = compile_with(row)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        granted, = [node for node in compiled.faces[0].nodes if OTHER_DEATH_HAND_CAPABILITY in node.capability_dependencies]
+        self.assertIsNone(granted.target_schema)
+        self.assertEqual((source_death_hand_return_effect(),), granted.effects)
+        payload = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        declaration = next(item for item in payload["capabilities"] if item["id"] == OTHER_DEATH_HAND_CAPABILITY)
+        declaration.update(status="blocked", blockers=["Independent owner hand return withdrawn"])
+        denied = compile_with(row, CapabilityRegistry(payload))
+        self.assertNotEqual("exact", denied.status)
+        for original, replacement in (("nontoken", "token"), ("you control", "an opponent controls"),
+                                      ("that card", "target creature card"), ("the next end step", "your next upkeep")):
+            rejected = replace(row, oracle_text=row.oracle_text.replace(original, replacement))
+            self.assertNotEqual("exact", compile_with(rejected).status)
+        with patch("quorune.compiler.delayed_object_templates.controlled_death_delayed_return_node", return_value=None):
+            self.assertNotEqual("exact", compile_with(row).status)
+class MulticoloredDeathOwnerHandTests(InheritedNativeFixture, unittest.TestCase):
+    OBSERVER = 'Meadow Ferrykeeper'
+    MULTI = 'Oakshore Courier'
+    MONO = 'Whitefield Courier'
+    DOOM = 'Unmoor the Ferry'
+    BORROW = 'Passage on Loan'
+    RESTORE = 'Rejoin the Landing'
+    TEXT = ('Whenever another multicolored creature you control dies, '
+            "return it to its owner’s hand at the beginning of the next end step.")
+    _advance = SourceDeathDelayedHandReturnTests._advance
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index, name, kind, text, *, colors=('W',)):
+            creature = kind.startswith('Creature')
+            return {**base['cards'][0], 'oracle_id': f'00000000-0000-4000-8000-{994272 + index:012d}',
+                    'name': name, 'type_line': kind, 'oracle_text': text, 'mana_cost':'{W}{G}' if len(colors) == 2 else '{W}',
+                    'cmc': len(colors), 'colors': list(colors), 'color_identity': list(colors),
+                    'power':'2' if creature else None, 'toughness':'3' if creature else None, 'keywords':[]}
+
+        cards = [row(0, cls.OBSERVER, 'Creature — Scout', cls.TEXT, colors=('W','G')),
+                 row(1, cls.MULTI, 'Creature — Scout', '', colors=('W','G')),
+                 row(2, cls.MONO, 'Creature — Scout', ''), row(3, cls.DOOM, 'Instant', 'Destroy target creature.'),
+                 row(4, cls.BORROW, 'Instant', 'Gain control of target creature until end of turn.'),
+                 row(5, cls.RESTORE, 'Instant', 'Return target creature card from your graveyard to the battlefield.')]
+        fixture = folder / 'original-multicolor-death.json'
+        fixture.write_text(json.dumps({**base, 'cards':[*base['cards'][:2], *cards], 'rulings':[]}), encoding='utf-8')
+        path = folder / 'original-multicolor-death.sqlite3'
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Original multicolor death owner-hand delay',
+                                  [DeckEntry(commander,1,'commander'), DeckEntry('Generic Bound Plains',30)], [commander])
+
+    def _scope(self):
+        from quorune.rules.source_death_delayed_hand_return import MULTICOLOR_DEATH_HAND_CAPABILITY
+
+        row = self.db.lookup(self.OBSERVER, fuzzy=False)
+        options = {'capability_registry': self.registry, 'capability_profile':'commander_review'}
+        ir = compile_oracle_card(row, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((source_death_hand_return_effect(),), node.effects)
+        self.assertIn(MULTICOLOR_DEATH_HAND_CAPABILITY, node.capability_dependencies)
+        self.assertEqual({'field':'colors','op':'count_gte','value':2}, node.event_condition['all'][2])
+        for variant in (self.TEXT.replace('another multicolored', 'a multicolored'),
+                        self.TEXT.replace('you control', 'an opponent controls'),
+                        self.TEXT.replace('its owner’s hand', 'your hand')):
+            with self.subTest(variant=variant):
+                result = compile_oracle_card(replace(row, oracle_text=variant), **options)
+                self.assertFalse(any(MULTICOLOR_DEATH_HAND_CAPABILITY in n.capability_dependencies
+                                     for face in result.faces for n in face.nodes))
+        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != MULTICOLOR_DEATH_HAND_CAPABILITY]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        result = compile_oracle_card(row, **(options | {'capability_registry':withheld}))
+        self.assertNotEqual('exact', result.status)
+
+    def test_multicolor_scope_and_distinct_existing_owner_hand_wire(self):
+        self._scope()
+
+    def test_mutating_the_original_death_parser_is_killed(self):
+        with patch('_quorune_rules_native.delayed_death_node_text', return_value=None):
+            with self.assertRaises(AssertionError):
+                self._scope()
+
+    def _death_case(self, case):
+        game = self.session(934272)
+        observer = self.add(game.engine, self.OBSERVER, ref='multicolor-death-observer')
+        borrowed = self.add(game.engine, self.MULTI, seat='B', ref='multicolor-original-casualty')
+        mono = self.add(game.engine, self.MONO, ref='multicolor-mono-control')
+        borrow = self.add(game.engine, self.BORROW, zone='hand')
+        kill = self.add(game.engine, self.DOOM, zone='hand', ref='multicolor-first-removal')
+        again = self.add(game.engine, self.DOOM, zone='hand', ref='multicolor-second-removal')
+        restore = self.add(game.engine, self.RESTORE, seat='B', zone='hand')
+        token = None
+        if case == 'token':
+            token_ref, = game.engine.create_token('A', name='Meadow Float',
+                characteristics={'type_line':'Token Creature — Scout','colors':['G','W'],'power':'1','toughness':'2'})
+            token = next(card for card in game.state.cards.values() if card.ref == token_ref)
+        for card in (observer, kill, borrow, restore):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={'W':5})
+        game.state.players['B'].mana_pool['W'] = 2
+        self.checkpoint(game)
+        if case in {'borrowed','stale'}:
+            self.cast(game, 'A', borrow, [borrowed.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual('A', game.state.cards[borrowed.object_id].controller)
+        subject = observer if case == 'self' else mono if case == 'mono' else token if case == 'token' else borrowed
+        self.cast(game, 'A', kill, [subject.ref])
+        self.assertIsNone(self.resolve(game))
+        qualified = case in {'borrowed','stale','token'}
+        self.assertEqual(int(qualified), len(game.state.delayed_triggers))
+        if case == 'stale':
+            original = game.state.cards[borrowed.object_id].logical_object_id
+            self.cast(game, 'B', restore, [borrowed.ref])
+            self.assertIsNone(self.resolve(game))
+            current = game.state.cards[borrowed.object_id]
+            self.assertEqual(('battlefield','B'), (current.zone,current.controller))
+            self.cast(game, 'A', again, [current.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual('graveyard', game.state.cards[borrowed.object_id].zone)
+            self.assertNotEqual(original, game.state.cards[borrowed.object_id].logical_object_id)
+            self.assertEqual(1, len(game.state.delayed_triggers))
+        game = self.replay(game, load=True)
+        self._advance(game, lambda state: state.phase == 'ending' and state.step == 'end_step')
+        self.assertIsNone(self.resolve(game))
+        if case == 'borrowed':
+            self.assertIn(borrowed.object_id, game.state.players['B'].zones['hand'])
+            self.assertNotIn(borrowed.object_id, game.state.players['A'].zones['hand'])
+        elif case == 'token':
+            self.assertFalse(any(token.object_id in player.zones['hand'] for player in game.state.players.values()))
+        else:
+            self.assertEqual('graveyard', game.state.cards[subject.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_borrowed_multicolor_death_owner_replay_and_negative_controls(self):
+        for case in ('borrowed','stale','mono','foreign','self','token'):
+            with self.subTest(case=case):
+                self._death_case(case)

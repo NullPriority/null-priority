@@ -198,6 +198,10 @@ def fixed_target_reanimation_node_capabilities(
             *((EVENT_TRANSFORMED_RETURN_CAPABILITY,) if transformed else ()),
             *(('attachment.reference.current_or_lki',) if effect['controller'] == '$controller' else ()),
             *(('counter.producer.effect_entry',) if effect['entry_counter'] else ()))
+    from .life_gained_target_reanimation import PREDICATE as LIFE_GAINED_REANIMATION_TARGET, life_gained_reanimation_node_capabilities
+
+    if isinstance(target_schema, Mapping) and target_schema.get("predicate") == LIFE_GAINED_REANIMATION_TARGET:
+        return life_gained_reanimation_node_capabilities(effects, target_schema, mechanics)
     return _ordinary_target_reanimation_capabilities(effects, target_schema, mechanics)
 
 

@@ -6,7 +6,8 @@ from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..replacement.operations import SetField
+from ..native_rules import native
+from ..replacement.operations import MultiplyAmount, SetField
 from ..replacement_effects import ReplacementClass, ReplacementEffect
 from ..rules.capabilities import load_default_capability_registry
 from ..life_gain_permission import FixedLifeGainProhibitionSpec, ControllerLifeTotalProhibition
@@ -23,6 +24,8 @@ _LIFE_GAIN_ADDITION_HANDLER_ID = "replacement.life.gain.addition.v1"
 _LIFE_GAIN_ADDITION_CAPABILITY = "life.gain.replacement.static_addition"
 OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID = "replacement.life.gain.to_loss.opponent.v1"
 OPPONENT_LIFE_GAIN_TO_LOSS_CAPABILITY = "life.gain.replacement.to_loss.opponent"
+OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID = "replacement.life.loss.multiplier.opponent_own_turn.v1"
+OPPONENT_LIFE_LOSS_MULTIPLIER_CAPABILITY = "life.loss.replacement.opponent_during_controller_turn"
 _RELATIONS = {"any", "source_controller", "opponent"}
 
 
@@ -128,8 +131,8 @@ def _life_gain_modification(descriptor, *, handler_id, schema_version, event):
     return relation, modification
 
 
-def _positive_life_gain_replacement(context, *, handler_id, event, relation, quantity, operation, label):
-    conditions = {"direction": {"eq": "gain"}, "amount": {"not_in": [0]}}
+def _positive_life_amount_replacement(context, *, handler_id, event, relation, quantity, operation, label, direction="gain"):
+    conditions = {"direction": {"eq": direction}, "amount": {"not_in": [0]}}
     affected = _relation_condition(relation, context.source_controller)
     if affected is not None:
         conditions["affected_player"] = affected
@@ -185,7 +188,7 @@ class LifeGainMultiplierHandler:
         context: LifeReplacementSourceContext,
     ) -> ReplacementEffect:
         node = self.validate(descriptor)
-        return _positive_life_gain_replacement(
+        return _positive_life_amount_replacement(
             context, handler_id=self.handler_id, event=self.event, relation=node.affected_player_relation,
             quantity=node.multiplier, operation={"op": "multiply", "field": "amount", "factor": node.multiplier},
             label="multiply life gained",
@@ -228,7 +231,7 @@ class LifeGainAdditionHandler:
         context: LifeReplacementSourceContext,
     ) -> ReplacementEffect:
         node = self.validate(descriptor)
-        return _positive_life_gain_replacement(
+        return _positive_life_amount_replacement(
             context, handler_id=self.handler_id, event=self.event, relation=node.affected_player_relation,
             quantity=node.addition, operation={"op": "add", "field": "amount", "amount": node.addition},
             label="add to life gained",
@@ -266,7 +269,7 @@ class OpponentLifeGainToLossHandler:
         self, descriptor: Mapping[str, Any], context: LifeReplacementSourceContext,
     ) -> ReplacementEffect:
         self.validate(descriptor)
-        return _positive_life_gain_replacement(
+        return _positive_life_amount_replacement(
             context, handler_id=self.handler_id, event=self.event, relation="opponent",
             quantity="opponent", operation=SetField(field="direction", value="loss"),
             label="lose that much life instead",
@@ -275,6 +278,30 @@ class OpponentLifeGainToLossHandler:
     def lower(
         self, descriptor: Mapping[str, Any], context: LifeReplacementSourceContext,
     ) -> tuple[ReplacementEffect, ...]:
+        return (self.replacement_effect(descriptor, context),)
+
+
+@dataclass(frozen=True, slots=True)
+class OpponentOwnTurnLossMultiplierHandler:
+    handler_id: str = OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID
+    schema_version: int = 1
+    family: str = "replacement.life.loss.multiplier"
+    event: str = "life.change"
+    rule_references: tuple[str, ...] = ("118.11", "119.3", "119.4", "120.4c", "614.1", "616.1")
+    capability_dependencies: tuple[str, ...] = (OPPONENT_LIFE_LOSS_MULTIPLIER_CAPABILITY,)
+
+    def validate(self, descriptor: Mapping[str, Any]) -> None:
+        if not native.valid_life_loss_multiplier_descriptor(descriptor, self.handler_id):
+            raise SemanticNodeError("Opposing life-loss doubling requires its closed own-turn descriptor")
+
+    def replacement_effect(self, descriptor: Mapping[str, Any], context: LifeReplacementSourceContext) -> ReplacementEffect:
+        self.validate(descriptor)
+        return _positive_life_amount_replacement(
+            context, handler_id=self.handler_id, event=self.event, relation="opponent", direction="loss", quantity=2,
+            operation=MultiplyAmount("amount", 2), label="multiply life lost",
+        )
+
+    def lower(self, descriptor: Mapping[str, Any], context: LifeReplacementSourceContext) -> tuple[ReplacementEffect, ...]:
         return (self.replacement_effect(descriptor, context),)
 
 
@@ -301,7 +328,7 @@ def default_life_replacement_registry() -> LifeReplacementRegistry:
             handler_id=LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID,
             capability_dependencies=(LOW_LIFE_GAIN_MULTIPLIER_CAPABILITY,),
         ),
-        LifeGainAdditionHandler(), OpponentLifeGainToLossHandler(),
+        LifeGainAdditionHandler(), OpponentLifeGainToLossHandler(), OpponentOwnTurnLossMultiplierHandler(),
         LifeGainProhibitionHandler(), LifeTotalProhibitionHandler(),
     ))
     return registry.freeze_with_capabilities(load_default_capability_registry())
@@ -312,6 +339,7 @@ def collect_life_change_replacement_effects(
     *,
     sources: Sequence[Any] | None = None,
     source_zones: Mapping[str, str] | None = None,
+    scoped_handler: str | None = None,
 ) -> tuple[ReplacementEffect, ...]:
     """Compile trusted life-change replacements from one source snapshot."""
 
@@ -341,15 +369,25 @@ def collect_life_change_replacement_effects(
             event="life.change",
         )
         for program in programs:
-            if not host.semantic_program_is_current_trusted(program):
+            selected = tuple((index, descriptor) for index, descriptor in enumerate(program.handlers)
+                             if scoped_handler is None or descriptor.get("handler_id") == scoped_handler)
+            if not selected or not host.semantic_program_is_current_trusted(program):
                 continue
-            if any(descriptor.get("handler_id") == OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID for descriptor in program.handlers):
+            current_scope = {OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID, OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID}
+            if any(descriptor.get("handler_id") in current_scope for _index, descriptor in selected):
                 if CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage:
-                    raise SemanticNodeError("Opposing life-gain conversion lacks current source-ability scope")
+                    if any(descriptor.get("handler_id") == OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID for _index, descriptor in selected):
+                        raise SemanticNodeError("Opposing life-gain conversion lacks current source-ability scope")
+                    raise SemanticNodeError("Opposing life-loss replacement lacks current source-ability scope")
                 if not program_has_current_ability_fragments(program, host._effective_card_data(source)):
                     continue
-            for descriptor_index, descriptor in enumerate(program.handlers):
-                if descriptor.get("handler_id") == LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID:
+            for descriptor_index, descriptor in selected:
+                handler = descriptor.get("handler_id")
+                if handler == OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID and not native.active_life_loss_multiplier_controller(
+                    source.controller, getattr(host.state, "active_player", None),
+                ):
+                    continue
+                if handler == LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID:
                     if host.state.players[source.controller].life > _LOW_LIFE_GAIN_CEILING:
                         continue
                     if component_map is None:
@@ -367,6 +405,18 @@ def collect_life_change_replacement_effects(
                     )
                 )
     return tuple(effects)
+
+
+def loss_multiplier_payment(host, player, amount):
+    semantics = getattr(host, "semantics", None)
+    if amount == 0 or semantics is None or not hasattr(semantics, "programs_for_event"):
+        return amount, ()
+    registered = semantics.programs_for_event("life.change")
+    if not any(OPPONENT_LIFE_LOSS_MULTIPLIER_CAPABILITY in program.capability_dependencies for program in registered):
+        return amount, ()
+    effects = collect_life_change_replacement_effects(host, scoped_handler=OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID)
+    loss, receipt = native.compose_own_turn_payment_loss(effects, player, amount, OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID)
+    return loss, tuple(receipt)
 
 
 __all__ = [

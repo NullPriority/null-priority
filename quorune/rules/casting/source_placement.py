@@ -122,16 +122,17 @@ def quote_cast_affordability(host, caster, spend_context):
 
     quote = None
 
-    def can_pay(requirements, *, exclude_sources=None, snow_required=0):
+    def can_pay(requirements, life_budget=None, *, exclude_sources=None, snow_required=0):
         nonlocal quote
+        budget = {} if life_budget is None else {"life_budget": life_budget}
         if not isinstance(host, _CastAffordabilityHost):
             return host._cost_is_affordable(
                 caster, requirements, spend_context=spend_context,
-                exclude_sources=exclude_sources, snow_required=snow_required,
+                exclude_sources=exclude_sources, snow_required=snow_required, **budget,
             )
         if quote is None:
             quote = host._mana_quote(caster, spend_context)
-        return quote(requirements, exclude_sources=exclude_sources, snow_required=snow_required)
+        return quote(requirements, exclude_sources=exclude_sources, snow_required=snow_required, **budget)
 
     return can_pay
 

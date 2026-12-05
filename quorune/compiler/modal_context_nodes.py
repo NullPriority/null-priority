@@ -187,6 +187,10 @@ def _context_node(
             return attackers
         if combat := _controlled_combat_recipient_branch(rows[0][1], body):
             return combat
+        from ..rules.ertai_entry_modes import mode_template as ertai_mode
+        expected=f'when {card_name} enters, choose up to one —'.casefold()
+        if ' '.join(rows[0][1].split()).casefold()==expected and (entry_mode:=ertai_mode(body)) is not None:
+            return entry_mode
         ordinary = effect_template(body, card_name=card_name)
         if ordinary[0] is not None:
             return ordinary
@@ -278,6 +282,10 @@ def _context_node(
 
     if node is not None and OTHER_ATTACKERS_MECHANIC in mechanics:
         node = replace(node, runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))))
+    from ..rules.ertai_entry_modes import FIELD as ERTAI_FIELD
+    from ..rules.effect_shape_walkers import contains_nested_key
+    if node is not None and contains_nested_key(target_schema,ERTAI_FIELD):
+        node=replace(node,runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage,CURRENT_ABILITY_FRAGMENT_COVERAGE))))
     if node is None or not node.lowerable or (timing and node.event != "activate"):
         return None
     if modal.minimum_modes == 0:

@@ -546,6 +546,11 @@ def fixed_library_selection_effect_template(
     ):
         return RevealedLegendaryTreasureTemplate()
 
+    from .three_subtype_library import three_subtype_library_selection
+
+    if three_subtypes := three_subtype_library_selection(text):
+        return three_subtypes
+
     normalized = " ".join(text.strip().split())
     if normalized.casefold() == (
         "look at the top three cards of your library. put one of them into your hand, "

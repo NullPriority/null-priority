@@ -44,6 +44,9 @@ def faction_face_ability_compiler(fallback, *, material_rows, card_types):
     """Bind faction branches only where their whole entry choice is present."""
     source = tuple(" ".join(row[0].casefold().split()) for row in material_rows)
     if "enchantment" in card_types:
+        from .temur_sultai_faction import face_compiler as temur_sultai_compiler
+        result=temur_sultai_compiler(fallback,source)
+        if result is not fallback:return result
         from .jeskai_temur_faction import jeskai_temur_face_compiler
 
         faction_compiler = jeskai_temur_face_compiler(fallback, source)

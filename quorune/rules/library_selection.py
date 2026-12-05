@@ -111,6 +111,7 @@ class LibrarySelectionArrangement:
                 HIDEAWAY_DESTINATION, PRIVATE_OPPONENT_LIBRARY_CAST_DESTINATION,
                 *PRIVATE_PARTITION_ROLE_DESTINATIONS,
                 DAMAGE_WINDOW_DESTINATION,
+                "opponent_life_loss_exile_play",
             }
             or type(self.entry_tapped) is not bool
             or self.entry_tapped and self.selected_destination!='battlefield'
@@ -163,6 +164,9 @@ class LibrarySelectionArrangement:
                 or not (damage_library_cast_arrangement(self) and len(looked) <= 3
                         or self.remainder_destination == "library_bottom" and self.remainder_order == "random" and len(looked) <= 4)):
             raise LibrarySelectionError("Private opponent library access exiles one and randomly bottoms the remainder")
+        if self.selected_destination == 'opponent_life_loss_exile_play' and (
+                len(selected)!=1 or self.remainder_destination!='library_bottom' or self.remainder_order!='random'):
+            raise LibrarySelectionError('Life-loss selection requires one exile and random bottom')
         if self.selected_destination == DAMAGE_WINDOW_DESTINATION and (
                 len(selected) > 1 or self.remainder_destination != "library_bottom" or self.remainder_order != "random"):
             raise LibrarySelectionError("The private damage window exiles at most one card and randomly bottoms the rest")
@@ -524,6 +528,11 @@ def commit_library_selection(
             source_stack_ref=source_stack_ref, looked_are_public=looked_are_public,
             selected_are_public=selected_are_public, replacement_selections=replacement_selections,
         )
+    if arrangement.selected_destination == 'opponent_life_loss_exile_play':
+        from .florian_top_selection import commit as commit_florian_selection
+        return commit_florian_selection(host,actor=actor,player=player,arrangement=arrangement,cards=cards,
+            reason=reason,source_stack_ref=source_stack_ref,looked_are_public=looked_are_public,
+            selected_are_public=selected_are_public,replacement_selections=replacement_selections)
     if damage_cast:
         from .private_damage_library_cast import commit_private_damage_library_cast
 

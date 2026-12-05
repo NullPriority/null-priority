@@ -11,6 +11,7 @@ from .ability_fragments import (
     SpellCastKeywordTriggerSpec,
 )
 from .model import CardInstance, StackItem
+from .native_rules import native
 from .replacement.immutable import thaw_value
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
 from .errors import StateInvariantError
@@ -145,6 +146,33 @@ def sacrifice_cast_copy_trigger_items(host, *, spell, card, program, committed_c
     )
 
 
+def _command_storm_specs(host, spell, card):
+    from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION, command_storm_program_dependencies
+    from .emblem_programs import command_emblem_programs
+    from .semantic_runtime.command_storm_grants import COMMAND_STORM_CAPABILITY, command_storm_fragment
+
+    player = getattr(host.state, "players", {}).get(spell.controller)
+    if player is None:
+        return ()
+    providers = []
+    for object_id in player.zones.get("command", ()):
+        source = host.state.cards.get(object_id)
+        if (source is None or source.object_kind != "emblem" or EMBLEM_PROGRAM_ANNOTATION not in source.annotations
+                or source.controller != spell.controller):
+            continue
+        declared = source.annotations[EMBLEM_PROGRAM_ANNOTATION].get("abilities", ())
+        if any(COMMAND_STORM_CAPABILITY in ability.get("capabilities", ()) for ability in declared):
+            providers.append(source)
+    if not providers:
+        return ()
+    types, _subtypes, _supertypes = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+    if not native.qualifies_for_command_storm(sorted(types)):
+        return ()
+    return tuple(command_storm_fragment() for source in providers
+                 for program in command_emblem_programs(host.semantics, source, program_is_trusted=host.semantic_program_is_current_trusted)
+                 if COMMAND_STORM_CAPABILITY in command_storm_program_dependencies(program))
+
+
 def storm_trigger_items(
     host: StormHost,
     *,
@@ -157,7 +185,7 @@ def storm_trigger_items(
 
     if type(prior_spell_count) is not int or prior_spell_count < 0:
         raise StateInvariantError("Storm prior-spell count is malformed")
-    specs = compiled_storm_specs(host, card)
+    specs = (*compiled_storm_specs(host, card), *_command_storm_specs(host, spell, card))
     if not specs:
         return ()
     template = spell_copy_template(host, spell, program)

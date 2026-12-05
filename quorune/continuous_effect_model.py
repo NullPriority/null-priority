@@ -387,7 +387,7 @@ def _validate_operation_value(op: str, value: Any, field: str | None) -> None:
         from .creature_subtypes import canonical_creature_subtype
 
         subtypes = _nonempty_words(value, field_name=op)
-        if (field is not None or any(canonical_creature_subtype(word) != word for word in subtypes)
+        if (field is not None or (tuple(subtypes) != ("borg",) and any(canonical_creature_subtype(word) != word for word in subtypes))
                 or tuple(subtypes) != tuple(sorted(set(subtypes)))):
             raise ContinuousEffectError("A creature subtype replacement needs distinct canonical types")
     elif op == "set_creature_subtype":
@@ -905,6 +905,13 @@ class ContinuousEffect:
                 "Continuous-effect locked identities must be unique typed values"
             )
         object.__setattr__(self, "locked_objects", locked)
+        borg = any(op.op == 'set_creature_subtypes' and tuple(op.value) == ('borg',) for op in operations)
+        if borg and (not self.effect_id.startswith('assimilation:') or self.origin is not ContinuousEffectOrigin.RESOLUTION
+                     or self.duration is not ContinuousEffectDuration.ZONE_OBJECT or self.layer is not Layer.TYPE
+                     or len(locked) != 1 or self.applies != ObjectQuerySpec(zones=('battlefield',))
+                     or operations != (ContinuousOperation('add_types',('Artifact','Creature'),field='card_types'),
+                                       ContinuousOperation('set_creature_subtypes',('borg',)))):
+            raise ContinuousEffectError('Borg subtype replacement is reserved for its exact assimilated entry')
         _validate_continuous_effect_identity_scope(self, locked)
         _validate_recipient_scope_anchor(self)
         denied = self.denied_keyword_grants

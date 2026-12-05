@@ -125,20 +125,27 @@ def permanent_type_destruction_payload_dependencies(value):
     return TYPE_DESTRUCTION_DEPENDENCIES
 
 
-def spare_permanent_destruction_choice():
-    return {
-        "op": "choose_objects", SPARE_PERMANENT_FIELD: 1,
-        "selector": {"zones": ["battlefield"], "categories": ["permanent"],
-                     "types_any": list(SPARE_PERMANENT_TYPES)},
-        "minimum": 1, "maximum": 1,
-        "prompt": "Choose a creature or planeswalker to spare.",
-    }
+def spare_permanent_destruction_choice(version=1):
+    from _quorune_rules_native import native_spare_destruction_effect
+
+    return native_spare_destruction_effect(version)
+
+
+def spare_destruction_scope(value):
+    from _quorune_rules_native import native_spare_destruction_scope
+
+    if not isinstance(value, Mapping):
+        raise ValueError("The spell must choose its exact eligible permanent before destruction")
+    try:
+        return native_spare_destruction_scope(thaw_value(value))
+    except (TypeError, ValueError) as exc:
+        if value.get(SPARE_PERMANENT_FIELD) == 2:
+            raise ValueError("The spell may choose up to one current creature before destruction") from exc
+        raise ValueError("The spell must choose one current creature or planeswalker before destruction") from exc
 
 
 def validate_spare_permanent_destruction_choice(value):
-    if (thaw_value(value) != spare_permanent_destruction_choice()
-            or any(type(value[key]) is not int for key in (SPARE_PERMANENT_FIELD, "minimum", "maximum"))):
-        raise ValueError("The spell must choose one current creature or planeswalker before destruction")
+    spare_destruction_scope(value)
 
 
 def _spare_permanent_capabilities(effects, target_schema, mechanics, cost_schema):

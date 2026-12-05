@@ -317,3 +317,137 @@ class CountedWardAndAttackValuesTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertNotEqual("exact", compile_card(changed).status)
                 with patch(owner, return_value=None):
                     self.assertNotEqual("exact", compile_card(row).status)
+
+
+COUNTER_ATTACK_CAPABILITY = "quantity_expression.controller_public_counter_count"
+COUNTER_ATTACK_NAME = "Copper Survey Post"
+COUNTER_ATTACK_TEXT = "Whenever you attack, earthbend X, where X is twice the number of energy counters you have."
+
+
+class AttackPublicCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
+    ATTACKER = "Roving Indexer"
+    RESPONSE = "Spark Collection"
+    RETURN = "Return to Shelter"
+    RESERVE = "Survey Reserve"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+
+        def row(number, name, type_line, text):
+            creature = type_line.startswith("Creature")
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name, "type_line": type_line, "oracle_text": text, "mana_cost": "{U}", "cmc": 1,
+                    "colors": ["U"], "color_identity": ["U"], "power": "2" if creature else None,
+                    "toughness": "3" if creature else None, "keywords": []}
+
+        additions = [row(99211, COUNTER_ATTACK_NAME, "Artifact", COUNTER_ATTACK_TEXT),
+                     row(99212, cls.ATTACKER, "Creature — Scout", ""),
+                     row(99213, cls.RESPONSE, "Instant", "You get {E}{E} (two energy counters)."),
+                     row(99214, cls.RETURN, "Instant", "Return target permanent to its owner's hand."),
+                     {**row(99215, cls.RESERVE, "Land", "{T}: Add {U}."), "mana_cost": "", "cmc": 0,
+                      "colors": []}]
+        fixture = folder / "attack-public-counter.json"
+        fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
+        database = folder / "attack-public-counter.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original attack counter quantity", [DeckEntry(commander, 1, "commander"),
+                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def test_closed_grouped_attack_requires_its_own_public_counter_scope(self):
+        source = self.db.lookup(COUNTER_ATTACK_NAME, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        exact = compile_oracle_card(source, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        node, = exact.faces[0].nodes
+        self.assertEqual("creature.attacks", node.event)
+        self.assertEqual({"kind": "controller_public_counter_count", "schema_version": 1, "counter": "energy", "coefficient": 2},
+                         node.effects[0]["amount"])
+        self.assertIn(COUNTER_ATTACK_CAPABILITY, node.capability_dependencies)
+        for text in (COUNTER_ATTACK_TEXT.replace("you attack", "a creature you control attacks"),
+                     COUNTER_ATTACK_TEXT.replace("energy counters", "loyalty counters"),
+                     COUNTER_ATTACK_TEXT.replace("you have", "the defending player has")):
+            with self.subTest(text=text):
+                result = compile_oracle_card(replace(source, oracle_text=text), **options)
+                self.assertNotEqual("exact", result.status)
+
+    def test_withholding_public_counter_authority_keeps_the_ordinary_land_action(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != COUNTER_ATTACK_CAPABILITY]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        source = self.db.lookup(COUNTER_ATTACK_NAME, fuzzy=False)
+        options = {"capability_registry": withheld, "capability_profile": "commander_review"}
+        blocked = compile_oracle_card(source, **options)
+        self.assertNotEqual("exact", blocked.status)
+        self.assertIn("capability:missing:" + COUNTER_ATTACK_CAPABILITY,
+                      {reason for residual in blocked.material_residuals for reason in residual.blockers})
+        ordinary = replace(source, oracle_text="Whenever you attack, earthbend 2.")
+        self.assertEqual("exact", compile_oracle_card(ordinary, **options).status)
+
+    def test_current_public_count_and_exact_target_are_rechecked_after_responses(self):
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                self._counter_attack_case(stale)
+
+    def _counter_attack_case(self, stale):
+        game = self.session(933261 + int(stale))
+        source = self.add(game.engine, COUNTER_ATTACK_NAME)
+        attackers = [self.add(game.engine, self.ATTACKER, ref=f"public-counter-attacker-{i}") for i in range(2)]
+        for card in attackers:
+            card.acquired_control_turn_count = -1
+        target = self.add(game.engine, "Generic Bound Plains", ref="selected-public-ground")
+        other = self.add(game.engine, "Generic Bound Plains", ref="excluded-public-ground")
+        foreign = self.add(game.engine, "Generic Bound Plains", seat="B", ref="foreign-public-ground")
+        update = self.add(game.engine, self.RESPONSE, zone="hand")
+        bounce = self.add(game.engine, self.RETURN, seat="B", zone="hand")
+        self.add(game.engine, self.RESERVE, seat="A", ref="public-counter-a-reserve")
+        self.add(game.engine, self.RESERVE, seat="B", ref="public-counter-b-reserve")
+        game.state.players["A"].energy = 2
+        game.state.players["B"].energy = 13
+        self.prepare(game)
+        for card in (source, update, bounce):
+            self.assert_closed(game, card)
+        self.checkpoint(game)
+        self.attack(game, [(attackers[0], "B"), (attackers[1], "C")])
+        pending = self.resolve(game)
+        self.assertEqual("semantic.target", pending.kind)
+        self.assertEqual(["A"], pending.actors)
+        before = authoritative_state_hash(game.state)
+        rejected = game.act("pilot:A", {"action_id": "choose", "targets": [foreign.ref]})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.target(game, "A", [target.ref])
+        self.assertEqual(1, self.trigger_count(game, source))
+        if stale:
+            self.cast(game, "B", bounce, [target.ref])
+        else:
+            self.cast(game, "A", update)
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        original = game.state.cards[target.object_id]
+        if stale:
+            self.assertEqual("hand", original.zone)
+            self.assertEqual({}, dict(original.counters))
+        else:
+            self.assertEqual(4, game.state.players["A"].energy)
+            self.assertEqual(8, original.counters.get("+1/+1"), "counts must be read after the response")
+        self.assertEqual(13, game.state.players["B"].energy)
+        for card in (other, foreign):
+            self.assertEqual({}, dict(game.state.cards[card.object_id].counters))
+        self.replay(game, load=True)
+
+    def test_mutation_using_a_saved_pre_response_amount_is_killed(self):
+        from quorune.rules import controller_public_counter_amount as original
+
+        with patch.object(original, "player_counter_snapshot", return_value={"energy": 2}):
+            with self.assertRaisesRegex(AssertionError, "counts must be read after the response"):
+                self._counter_attack_case(False)

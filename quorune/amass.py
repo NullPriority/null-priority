@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .creature_subtypes import canonical_creature_subtype
+from .native_rules import native
 
 
 AMASS_MECHANIC_ID = "keyword_action.amass.fixed"
 AMASS_COUNTER_NAME = "+1/+1"
 
-_PLURAL_ES_FINALS = frozenset("sxz")
 
 
 class AmassError(ValueError):
@@ -21,13 +21,7 @@ def canonical_amass_subtype(value: str) -> str | None:
     if type(value) is not str:
         return None
     normalized = " ".join(value.casefold().split())
-    candidates = [normalized]
-    if normalized.endswith("ies"):
-        candidates.append(f"{normalized[:-3]}y")
-    if normalized.endswith("ves"):
-        candidates.extend((f"{normalized[:-3]}f", f"{normalized[:-3]}fe"))
-    if normalized.endswith("s"):
-        candidates.append(normalized[:-1])
+    candidates = native.amass_subtype_surfaces(normalized)
     matches = {
         subtype
         for candidate in candidates
@@ -44,15 +38,8 @@ def plural_amass_subtype(value: str) -> str:
     subtype = canonical_amass_subtype(value)
     if subtype is None:
         raise AmassError("Amass requires one pinned creature subtype")
-    if subtype.endswith("y") and len(subtype) > 1 and subtype[-2] not in "aeiou":
-        return f"{subtype[:-1].title()}ies"
-    if subtype.endswith("fe"):
-        return f"{subtype[:-2].title()}ves"
-    if subtype.endswith("f"):
-        return f"{subtype[:-1].title()}ves"
-    if subtype[-1] in _PLURAL_ES_FINALS or subtype.endswith(("ch", "sh")):
-        return f"{subtype.title()}es"
-    return f"{subtype.title()}s"
+    stem, suffix = native.plural_amass_surface(subtype)
+    return stem.title() + suffix
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,12 +48,13 @@ class FixedAmassSpec:
 
     subtype: str
     amount: int
+    allow_zero: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         subtype = canonical_amass_subtype(self.subtype)
         if subtype is None:
             raise AmassError("Amass requires one pinned creature subtype")
-        if type(self.amount) is not int or self.amount <= 0:
+        if not native.amass_amount_is_closed(self.amount, self.allow_zero):
             raise AmassError(
                 "Amass amount must be an exact positive integer"
             )

@@ -53,6 +53,10 @@ class StackCounterFollowupHandler:
     test_modules: tuple[str, ...] = ("tests.test_mixed_stack_counter_targets",)
 
     def prepare(self, effect: Mapping[str, Any], context: SemanticChoiceContext) -> SemanticChoicePreparation:
+        from ..rules.counter_paid_wizard import INITIAL_VERSION, prepare_paid_wizard_counter
+
+        if type(effect.get("schema_version")) is int and effect["schema_version"] == INITIAL_VERSION:
+            return prepare_paid_wizard_counter(effect, context)
         if context.actor != context.stack_controller or effect.get("stack") == context.stack_ref:
             raise SemanticChoiceError("Counter followup requires the resolving controller and another stack object")
         try:

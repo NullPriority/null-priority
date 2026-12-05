@@ -59,38 +59,28 @@ _CHOSEN_SUBTYPE_PREFIX = re.compile(
 
 
 def _chosen_creature_type_result_template(text: str):
+    from _quorune_rules_native import native_chosen_creature_type_result
+
     normalized = " ".join(text.casefold().replace("’", "'").split())
-    boost = re.fullmatch(
-        r"creatures of the creature type of your choice get \+(?P<amount>[1-9][0-9]?)/\+(?P=amount)"
-        r"(?P<trample> and gain trample)? until end of turn[.]?", normalized,
-    )
-    if boost is not None:
-        result = ChosenCreatureTypeModifier(int(boost["amount"]), bool(boost["trample"]))
-        mechanics = ("cr-611-continuous-effects", *(("trample",) if result.trample else ()))
-        return "chosen-type-temporary-modifier-v1", (result.choice_effect(),), None, mechanics
-    if normalized == "choose a creature type. draw a card for each permanent you control of that type.":
-        result = ChosenCreatureTypeResult.CONTROLLED_PERMANENT_DRAW
-        mechanics = ("cr-121-drawing-a-card",)
-    elif normalized == (
-        "choose a creature type. reveal cards from the top of your library until you reveal a creature card of that type. "
-        "put that card onto the battlefield and shuffle the rest into your library."
-    ):
-        result = ChosenCreatureTypeResult.REVEAL_UNTIL_ENTRY
-        mechanics = ()
-    elif normalized == "choose a creature type. creatures that aren't of the chosen type get -3/-3 until end of turn.":
-        result = ChosenCreatureTypeResult.NONMATCHING_CREATURE_STATS
-        mechanics = ("cr-611-continuous-effects",)
-    elif normalized == "choose a creature type. return all creatures that aren't of the chosen type to their owners' hands.":
-        result = ChosenCreatureTypeResult.NONMATCHING_CREATURE_RETURN
-        mechanics = ("fixed-public-zone-move",)
-    elif normalized == (
-        "choose a creature type. return all creature cards of the chosen type from your graveyard to the battlefield."
-    ):
-        result = ChosenCreatureTypeResult.OWN_GRAVEYARD_CREATURE_RETURN
-        mechanics = ()
-    else:
+    parsed = native_chosen_creature_type_result(normalized)
+    if parsed is None:
         return None
-    return f"chosen-creature-type-{result.value}-v1", (result.choice_effect(),), None, mechanics
+    scope, amount, trample = parsed
+    if scope == "boost":
+        result = ChosenCreatureTypeModifier(amount, trample)
+        mechanics = ("cr-611-continuous-effects", *(("trample",) if trample else ()))
+        return "chosen-type-temporary-modifier-v1", (result.choice_effect(),), None, mechanics
+    result = ChosenCreatureTypeResult(scope)
+    mechanics = {
+        ChosenCreatureTypeResult.CONTROLLED_PERMANENT_DRAW: ("cr-121-drawing-a-card",),
+        ChosenCreatureTypeResult.NONMATCHING_CREATURE_STATS: ("cr-611-continuous-effects",),
+        ChosenCreatureTypeResult.NONMATCHING_CREATURE_RETURN: ("fixed-public-zone-move",),
+        ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION: (
+            "cr-611-continuous-effects", "hexproof", "indestructible",
+        ),
+    }.get(result, ())
+    version = result.schema_version
+    return f"chosen-creature-type-{result.value}-v{version}", (result.choice_effect(),), None, mechanics
 
 
 def _chosen_subtype_template(text, *, source_is_permanent, source_attachment_relation):

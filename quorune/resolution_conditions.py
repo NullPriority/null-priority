@@ -32,6 +32,7 @@ from .paid_sacrifice_conditions import (
 
 
 RESOLUTION_CONDITION_OPERATION = "apply_if_public_condition"
+ORDERED_UPKEEP_POWER_COUNTER_FIELD = "ordered_upkeep_power_counter_version"
 RESOLUTION_CONDITION_MECHANIC = "fixed-resolution-public-condition"
 RESOLUTION_CONDITION_CAPABILITY = "resolution.effect.public_condition"
 RESOLUTION_ALTERNATIVE_SCHEMA_VERSION = 13
@@ -434,11 +435,58 @@ def _validate_controlled_artifact_tap_exile(effect):
     return condition, tuple(children)
 
 
+def controlled_creature_power_condition(amount):
+    from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+
+    predicate = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+        numeric_characteristic=TargetNumericCharacteristicSpec(
+            TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_LEAST, amount,
+        ))
+    return FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS, schema_version=5, predicate=predicate,
+    )
+
+
+def ordered_upkeep_counter_stage(amount, *, actor="$controller", source="$source"):
+    subjects = {
+        "controller_relation": "actor", "target_controller": None, "exclude_source": False,
+        "query": ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)).to_dict(),
+    }
+    return {
+        "op": RESOLUTION_CONDITION_OPERATION, "player": actor,
+        "condition": controlled_creature_power_condition(amount).to_dict(),
+        "effects": [{"op": "place_counters_on_set", "source": source,
+                     "set": subjects,
+                     "counter": "+1/+1", "amount": 1}],
+        "mechanic_ids": ["cr-122-counters"], "prefix_mechanic_ids": [],
+        ORDERED_UPKEEP_POWER_COUNTER_FIELD: 1,
+    }
+
+
+def validate_upkeep_power_counter_stage(effect):
+    condition = FixedPublicStateConditionSpec.from_dict(effect["condition"])
+    numeric = condition.predicate.numeric_characteristic if condition.predicate is not None else None
+    rank = numeric.value if numeric is not None else None
+    if type(rank) is not int or not 1 <= rank <= 28 or type(effect.get(ORDERED_UPKEEP_POWER_COUNTER_FIELD)) is not int:
+        raise ValueError("The first upkeep power stage needs a valid exact positive threshold")
+    counter, = effect["effects"]
+    actor, source = effect["player"], counter.get("source")
+    if (type(actor) is not str or not actor or type(source) is not str or not source
+            or type(counter.get("amount")) is not int or actor == "$controller" and source != "$source"
+            or actor != "$controller" and source.startswith("$")):
+        raise ValueError("The first upkeep stage requires the canonical resolving counter source")
+    if FrozenMap(effect) != FrozenMap(ordered_upkeep_counter_stage(rank, actor=actor, source=source)):
+        raise ValueError("The first upkeep stage places one original counter on each controlled creature")
+    return condition, (counter,)
+
+
 def validate_resolution_condition_instruction(
     effect: Mapping[str, Any],
 ) -> tuple[FixedPublicStateConditionSpec | KickedCastCondition | ManaSpentCondition | DeclaredCastCostCondition | PaidSacrificeCharacteristicCondition | CastOriginCondition, tuple[Mapping[str, Any], ...]]:
     if not isinstance(effect, Mapping):
         raise ValueError("Resolution condition instructions require an object")
+    if ORDERED_UPKEEP_POWER_COUNTER_FIELD in effect:
+        return validate_upkeep_power_counter_stage(effect)
     from .temporary_all_blocker_model import BLOCKER_PROTECTION_CONDITION_VERSION
 
     if effect.get("schema_version") == BLOCKER_PROTECTION_CONDITION_VERSION:

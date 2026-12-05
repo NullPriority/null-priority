@@ -16,6 +16,7 @@ ATTACKING_OPPONENT_TOP_EXILE_CAPABILITY = "library.exile.attacking_opponent_top_
 ATTACKING_OPPONENT_TOP_EXILE_VERSION = 4
 DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY = "library.exile.equipped_damage_player_top_private_play"
 DAMAGED_PLAYER_PRIVATE_TOP_VERSION = 5
+POISON_PRIVATE_TOP_EXILE_VERSION = 6
 DAMAGED_PLAYER_PRIVATE_TOP_EVENT = "damage.dealt"
 DAMAGED_PLAYER_PRIVATE_TOP_VARIANT = "equipped_creature_combat_damage_a_player"
 EXILE_INCARNATION_PLAY_CAPABILITY = "permission.exile.opponent_library_incarnation"
@@ -119,9 +120,19 @@ def opponent_library_exile_play_effect() -> dict:
     }
 
 
+def poison_private_top_exile_effect(controller='$controller'):
+    return {"op": EACH_OPPONENT_TOP_EXILE_OPERATION, "schema_version": POISON_PRIVATE_TOP_EXILE_VERSION,
+            "controller": controller}
+
+
 def validate_each_opponent_top_exile(effect: Mapping, *, actor: str | None = None) -> bool:
     if not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int:
         raise ValueError("Top exile requires its original controller and each opposing library")
+    if effect['schema_version'] == POISON_PRIVATE_TOP_EXILE_VERSION:
+        expected = poison_private_top_exile_effect(actor if actor is not None else '$controller')
+        if dict(effect) != expected:
+            raise ValueError('Poison-qualified private exile requires its exact controller')
+        return True
     if effect["schema_version"] == ATTACKING_OPPONENT_TOP_EXILE_VERSION:
         shape = attacking_opponent_top_exile_effect()
         if actor is not None:

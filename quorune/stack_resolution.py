@@ -203,9 +203,13 @@ def _intrinsic_empty_spell_provenance(host: GenericStackResolutionQuery, item: S
 
 def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     """Validate the raw arbiter effects before registration or resolution."""
+    from .library_search_model import EMPTY_SHARED_COLOR_SEARCH_FIELD
     from .next_turn_attack_restriction_model import ATTACK_RESTRICTION_OPERATION
     from .counter_bound_attack_model import COUNTER_BOUND_ATTACK_OPERATION
+    from .rules.amass_capability_shapes import CAST_AMASS_FIELD, CAST_AMASS_RECEIPT
     from .rules.counter_marked_keep import KEEP_COUNTER_FIELD
+    from .rules.ring_capability_shapes import RING_COLOR_SEARCH_FIELD
+    from .target_combat_damage_multiplier_model import MULTIPLIER_OPERATION
     from .extra_combat_model import uses_other_creature_extra_combat, uses_targeted_main_combat
     from .creature_power_damage_model import uses_trample_bite
     from .rules.announced_x_damage_sets import SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD
@@ -225,10 +229,12 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
         CHOOSE as CHOSEN_ATTACK_CHOICE, COMMIT as CHOSEN_ATTACK_COMMIT, DESTROY as CHOSEN_ATTACK_DESTROY,
     )
     from .rules.apnap_counter_attack_truce import COMMIT as COUNTER_TRUCE_COMMIT, FIELD as COUNTER_TRUCE_FIELD
+    from .rules.death_controller_opponents import uses_attacking_death_branch
     from .rules.event_optional_draw_shapes import (
         ACCEPTED_TOKEN_CREATORS_FIELD, EVENT_OPTIONAL_DRAW_FIELD, TABLE_DRAW_ATTACK_RESTRICTION_VERSION,
-        TEMPTING_DRAW_TOKEN_VERSION,
+        TABLE_DRAW_LIFE_PHASE, TABLE_DRAW_LIFE_VERSION, TEMPTING_DRAW_TOKEN_VERSION,
     )
+    from .rules.opponent_draw_followup import DISTINCT_DRAW_OBSERVER
     from .rules.target_entry_draw import uses_target_entry_draw
     from .rules.targeted_return_spell_copy import LAND_PAYMENT_FIELD, RETURN_TARGET_FIELD
     from .rules.temporary_target_interactions import CHOSEN_CARD_TYPE_PROTECTION_FIELD
@@ -237,7 +243,17 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     )
 
     effects = [dict(effect) for effect in raw or ()]
+    if uses_attacking_death_branch(effects):
+        raise GameRuleError("Attacking death branches require the original registered trigger")
     for effect in nested_effects(effects):
+        if CAST_AMASS_FIELD in effect or CAST_AMASS_RECEIPT in effect:
+            raise GameRuleError("Cast-amount Amass requires its registered committed cast")
+        if effect["op"] == MULTIPLIER_OPERATION and effect.get("schema_version") == 3:
+            raise GameRuleError("Received damage multiplication requires its committed original combat trigger")
+        if RING_COLOR_SEARCH_FIELD in effect or (
+            isinstance(effect.get("selector"), Mapping) and EMPTY_SHARED_COLOR_SEARCH_FIELD in effect["selector"]
+        ):
+            raise GameRuleError("The legendary-color search requires its original registered Ring spell")
         if uses_announced_linked_exile_copy(effect):
             raise GameRuleError("The linked paid-X copy requires its registered activation")
         if is_spent_colors_library_cast(effect):
@@ -263,7 +279,12 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("Equal announced-X damage requires the original announced spell targets")
         if (effect["op"] == ATTACK_RESTRICTION_OPERATION
                 or ACCEPTED_TOKEN_CREATORS_FIELD in effect
-                or effect.get(EVENT_OPTIONAL_DRAW_FIELD) in (TABLE_DRAW_ATTACK_RESTRICTION_VERSION, TEMPTING_DRAW_TOKEN_VERSION)
+                or TABLE_DRAW_LIFE_PHASE in effect
+                or effect.get(EVENT_OPTIONAL_DRAW_FIELD) in (
+                    TABLE_DRAW_ATTACK_RESTRICTION_VERSION, TABLE_DRAW_LIFE_VERSION, TEMPTING_DRAW_TOKEN_VERSION,
+                )
+                or (isinstance(effect.get(DISTINCT_DRAW_OBSERVER), Mapping)
+                    and effect[DISTINCT_DRAW_OBSERVER].get("schema_version") == 2)
                 or uses_target_entry_draw(effect)):
             raise GameRuleError("This resolution requires server-issued optional draw choices")
         if LAND_PAYMENT_FIELD in effect or RETURN_TARGET_FIELD in effect:

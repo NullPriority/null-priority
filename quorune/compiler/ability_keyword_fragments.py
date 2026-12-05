@@ -68,7 +68,9 @@ def _lower_fixed_public_ward(
         handlers=tuple(
             {
                 "handler_id": (
-                    WARD_EXPERIENCE_HANDLER_ID
+                    'ability.trigger.ward.fixed-waterbend.v1'
+                    if spec.waterbend_cost is not None
+                    else WARD_EXPERIENCE_HANDLER_ID
                     if spec.experience_cost
                     else "ability.trigger.ward.fixed-mana-and-life.v1"
                     if spec.schema_version == WARD_MANA_AND_LIFE_VERSION

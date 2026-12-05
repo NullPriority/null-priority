@@ -339,6 +339,7 @@ impl PreparedFixedManaQuote {
                 generic,
                 [0; 6],
                 excluded,
+                None,
             )
             .map(|(payable, _, _)| payable)
         })
@@ -369,7 +370,7 @@ pub fn prepare_fixed_mana_quote<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (groups, initial, fixed, generic, reserve, frozen_map=None))]
+#[pyo3(signature = (groups, initial, fixed, generic, reserve, frozen_map=None, life_debits=None, life_available=None))]
 pub fn ordered_fixed_mana_from_fields<'py>(
     py: Python<'py>,
     groups: Vec<Vec<FundingFields<'py>>>,
@@ -378,6 +379,8 @@ pub fn ordered_fixed_mana_from_fields<'py>(
     generic: &Bound<'py, PyAny>,
     reserve: &Bound<'py, PyAny>,
     frozen_map: Option<&Bound<'py, PyType>>,
+    life_debits: Option<Vec<Vec<Bound<'py, PyAny>>>>,
+    life_available: Option<&Bound<'py, PyAny>>,
 ) -> Option<(bool, Vec<OrderedStep>, Pool)> {
     let keys = color_keys(py);
     let initial = nonnegative_pool(initial, &keys)?;
@@ -388,5 +391,35 @@ pub fn ordered_fixed_mana_from_fields<'py>(
         .into_iter()
         .map(|group| funding_modes(group, frozen_map))
         .collect::<Option<Vec<_>>>()?;
-    py.detach(|| ordered_mana::ordered_unrestricted(&modes, initial, fixed, generic, reserve))
+    let debits;
+    let life_budget = match (life_debits, life_available) {
+        (None, None) => None,
+        (Some(groups), Some(available)) => {
+            debits = groups
+                .into_iter()
+                .map(|group| {
+                    group
+                        .iter()
+                        .map(nonnegative_amount)
+                        .collect::<Option<Vec<_>>>()
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(ordered_mana::LifeBudget {
+                initial: nonnegative_amount(available)?,
+                debits: &debits,
+            })
+        }
+        _ => return None,
+    };
+    py.detach(|| {
+        ordered_mana::ordered_unrestricted_excluding(
+            &modes,
+            initial,
+            fixed,
+            generic,
+            reserve,
+            0,
+            life_budget,
+        )
+    })
 }

@@ -23,11 +23,12 @@ def _intent_types():
     from ..semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
     from ..semantic_runtime.zone_move_intent import OpposingHandCreatureExileIntent
     from ..targeted_graveyard_cast_model import GraveyardCastIntent
-    from ..rules.discarded_card_cast import DiscardedCardCastIntent
+    from .linked_resolution_intents import LINKED_RESOLUTION_INTENT_TYPES
     from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent
     from ..rules.ripple_resolution_model import ResolveRippleCastIntent,RippleBottomIntent
     return {cls.__name__:cls for cls in (
-        GraveyardCastIntent, DiscardedCardCastIntent, GraveyardLibraryCostBatchIntent, GraveyardExileLifeResultIntent,
+        GraveyardCastIntent, *LINKED_RESOLUTION_INTENT_TYPES,
+        GraveyardLibraryCostBatchIntent, GraveyardExileLifeResultIntent,
         MultiownerFrontFaceGraveyardReturnIntent,
         OpposingHandCreatureExileIntent,
         ExileGraveyardCopiesIntent,
@@ -47,6 +48,7 @@ def _intent_types():
 
 def _value_types():
     from ..graveyard_exile_result_model import GraveyardExileLifeResultSpec
+    from ..rules.sphinx_attack_mill_cast import SphinxMillFollowup
     from ..fixed_hand_putback_model import FixedHandPutbackOrder
     from ..ripple_model import RippleSpec,RippleCastSnapshot
     from ..rules.ripple_resolution_model import RippleResolutionState
@@ -58,7 +60,7 @@ def _value_types():
     from ..entry_counter_model import EffectEntryCounter
     from ..reflexive_trigger_model import ReflexivePaidCreatureSnapshot
     from ..scalar_effect_amount_model import PaidCreatureStatSnapshot
-    return {cls.__name__:cls for cls in (RippleSpec,RippleCastSnapshot,RippleResolutionState,FixedHandPutbackOrder, ConnivingObject, CounterPlacementAmount, EffectEntryCounter, LibraryArrivalOrder,
+    return {cls.__name__:cls for cls in (SphinxMillFollowup, RippleSpec,RippleCastSnapshot,RippleResolutionState,FixedHandPutbackOrder, ConnivingObject, CounterPlacementAmount, EffectEntryCounter, LibraryArrivalOrder,
                                          DepartedLibraryArrivalOrder, LibrarySelectionObjectIdentity,
                                          ReflexivePaidCreatureSnapshot, PaidCreatureStatSnapshot, GraveyardExileLifeResultSpec, PermanentSpellCopySpec)}
 
@@ -88,7 +90,8 @@ def _restore(value):
 
 
 def _intent_data(intent):
-    values = {field.name: getattr(intent, field.name) for field in fields(intent)}
+    values = {field.name: getattr(intent, field.name) for field in fields(intent)
+              if field.name != "triggered_movement_cause"}
     if isinstance(intent, typed.PlaceCountersIntent) and intent.effect_generated:
         values.pop("effect_generated")
     if isinstance(intent, typed.QueueReflexiveTriggerIntent):

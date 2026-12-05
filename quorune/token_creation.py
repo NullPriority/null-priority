@@ -533,19 +533,18 @@ def _token_replacement_effects(
                     if host.semantics.runtime_handler_compatibility_enabled
                     else descriptor
                 )
-                effects.append(
-                    registry.replacement_effect(
-                        runtime_descriptor,
-                        TokenCreationReplacementContext(
-                            source_ref=source.ref,
-                            source_controller=source.controller,
-                            event_controller=controller,
-                            created_types=tuple(sorted(created_types)),
-                            created_subtypes=tuple(sorted(created_subtypes)),
-                            component_id=f"{program.key}:{descriptor_index}",
-                        ),
-                    )
+                compiled = registry.replacement_effect(
+                    runtime_descriptor,
+                    TokenCreationReplacementContext(
+                        source_ref=source.ref,
+                        source_controller=source.controller,
+                        event_controller=controller,
+                        created_types=tuple(sorted(created_types)),
+                        created_subtypes=tuple(sorted(created_subtypes)),
+                        component_id=f"{program.key}:{descriptor_index}",
+                    ),
                 )
+                effects.extend(compiled if isinstance(compiled, tuple) else (compiled,))
     return tuple(effects)
 
 
@@ -1404,6 +1403,8 @@ def create_distributed_tokens(
     stack_ref: str,
     reason: str,
     creator_quantities: Sequence[int] = (),
+    copy_of: str | None = None,
+    copy_snapshot: Mapping[str, Any] | None = None,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
 ) -> list[str]:
     """Prepare all creators' replacements and commit one simultaneous entry."""
@@ -1411,6 +1412,9 @@ def create_distributed_tokens(
     from .semantic_runtime.token_replacements import token_creation_replacement_event
     from .token_copy_runtime import finish_copy_aftercare
 
+    if (copy_of is None) != (copy_snapshot is None) or copy_of is not None and (
+            type(copy_of) is not str or not copy_of or not isinstance(copy_snapshot, Mapping)):
+        raise TokenCreationError('Distributed copies need one sealed model and snapshot')
     if not creators:
         return []
     apnap = tuple(host.apnap_order())
@@ -1426,8 +1430,8 @@ def create_distributed_tokens(
         specs, types, subtypes, sources = _token_specification_inputs(
             host, creator, name=name, quantity=quantities[creator], tapped=token.get("tapped", False),
             characteristics=token["characteristics"], attacking=None, attacking_groups=(),
-            battle_protector=None, copy_of=None, copy_source_zone="battlefield",
-            copy_snapshot=None, temporary_keywords=(), aura_target_ref=None,
+            battle_protector=None, copy_of=copy_of, copy_source_zone="battlefield",
+            copy_snapshot=copy_snapshot, temporary_keywords=(), aura_target_ref=None,
         )
         creator_effects = _token_replacement_effects(host, creator, types, subtypes, sources)
         specs, types, subtypes = _seal_creation_type_lines(host, creator, specs, creator_effects, types, subtypes)

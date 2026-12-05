@@ -291,8 +291,16 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
                 self.replay(game, load=True)
 
     def test_omitting_the_exact_caster_sacrifice_payment_restores_both_residuals(self):
-        with patch("quorune.compiler.event_player_choice_templates._spell_caster_sacrifice_payment_result",
-                   return_value=None):
+        from quorune.compiler.event_player_choice_templates import fixed_event_player_choice_result
+
+        def omit_caster_sacrifice(binding, body, *, card_name=None):
+            result = fixed_event_player_choice_result(binding, body, card_name=card_name)
+            if result is not None and result[0][0] == "fixed-spell-caster-sacrifice-payment-v14":
+                return None
+            return result
+
+        with patch("quorune.compiler.event_player_choice_templates.fixed_event_player_choice_result",
+                   side_effect=omit_caster_sacrifice):
             for name in ORIGINALS:
                 bound, _ = register_card(self.db, self.registry, name)
                 self.assertFalse(bound["strict_capability_ready"], bound)

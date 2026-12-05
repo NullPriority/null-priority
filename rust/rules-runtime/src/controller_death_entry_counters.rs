@@ -1,0 +1,239 @@
+//! Whole external creature-entry counter grammar and trusted source amounts.
+
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyInt, PyString};
+
+type Object<'py> = Bound<'py, PyAny>;
+const DEATHS: &str = "controller_creature_deaths_this_turn";
+const AMOUNTS: &[&str] = &[
+    "fixed_one",
+    "source_power",
+    "source_toughness",
+    "source_plus_one_counters",
+    DEATHS,
+];
+const FIXED: &str = r"Each other (?P<kind>non-[A-Za-z-]+ |[A-Za-z-]+ )?creature you control enters with an additional \+1/\+1 counter on it";
+const COUNTERS: &str = r"Each other creature you control enters with an additional X \+1/\+1 counters on it, where X is the number of \+1/\+1 counters on this creature";
+
+fn exact_integer(value: &Object<'_>, literal: i64) -> bool {
+    value.is_exact_instance_of::<PyInt>() && value.extract::<i64>().ok() == Some(literal)
+}
+
+fn text(value: &Object<'_>) -> Option<String> {
+    if !value.is_exact_instance_of::<PyString>() {
+        return None;
+    }
+    value.extract::<String>().ok()
+}
+
+#[pyfunction]
+fn native_validate_external_entry_counter(
+    amount: &Object<'_>,
+    required: &Object<'_>,
+    excluded: &Object<'_>,
+    mutant: &Object<'_>,
+    version: &Object<'_>,
+    canonical_subtype: &Object<'_>,
+) -> PyResult<()> {
+    let invalid =
+        || PyValueError::new_err("External entry-counter amount or version is unsupported");
+    let amount = text(amount)
+        .filter(|kind| AMOUNTS.contains(&kind.as_str()))
+        .ok_or_else(invalid)?;
+    if !exact_integer(version, 1) || !mutant.is_exact_instance_of::<PyBool>() {
+        return Err(invalid());
+    }
+    for subtype in [required, excluded] {
+        if !subtype.is_none()
+            && (!subtype.is_exact_instance_of::<PyString>()
+                || !subtype.eq(canonical_subtype.call1((subtype,))?)?)
+        {
+            return Err(PyValueError::new_err(
+                "External entry counters require canonical creature subtypes",
+            ));
+        }
+    }
+    let qualified = !required.is_none() || !excluded.is_none();
+    if !required.is_none() && !excluded.is_none() {
+        return Err(PyValueError::new_err(
+            "External entry-counter subtype relations cannot be combined",
+        ));
+    }
+    if qualified && amount != "fixed_one" {
+        return Err(PyValueError::new_err(
+            "Qualified external counter amounts require the fixed-one owner",
+        ));
+    }
+    if mutant.is_truthy()? && (amount != "source_power" || qualified) {
+        return Err(PyValueError::new_err(
+            "Mutant entry accompanies the unqualified source-power instruction",
+        ));
+    }
+    Ok(())
+}
+
+#[pyfunction]
+fn native_external_entry_wire<'py>(
+    py: Python<'py>,
+    amount: &Object<'py>,
+    required: &Object<'py>,
+    excluded: &Object<'py>,
+    mutant: &Object<'py>,
+    version: &Object<'py>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let value = PyDict::new(py);
+    value.set_item("schema_version", version)?;
+    value.set_item("amount_source", amount)?;
+    value.set_item("required_subtype", required)?;
+    value.set_item("excluded_subtype", excluded)?;
+    value.set_item("add_mutant", mutant)?;
+    Ok(value)
+}
+
+type ParsedEntry = (i64, String, Option<String>, Option<String>, bool);
+
+fn fixed(version: i64) -> ParsedEntry {
+    (version, "fixed_one".into(), None, None, false)
+}
+
+fn matched<'py>(regex: &Object<'py>, pattern: &str, material: &str) -> PyResult<Object<'py>> {
+    regex.call_method1("fullmatch", (pattern, material, regex.getattr("I")?))
+}
+
+#[pyfunction]
+fn native_external_entry_amount_text(
+    material: &str,
+    regex: &Object<'_>,
+    source_name: &Object<'_>,
+    source_reference: &Object<'_>,
+    canonical_subtype: &Object<'_>,
+) -> PyResult<Option<ParsedEntry>> {
+    if material.eq_ignore_ascii_case("each other creature you control of the chosen type enters with an additional +1/+1 counter on it") {
+        return Ok(Some(fixed(2)));
+    }
+    if material.eq_ignore_ascii_case(
+        "each other nontoken creature you control enters with an additional +1/+1 counter on it",
+    ) {
+        return Ok(Some(fixed(3)));
+    }
+    if material.eq_ignore_ascii_case("nontoken creatures you control enter with an additional +1/+1 counter on them for each creature that died under your control this turn") {
+        return Ok(Some((4, DEATHS.into(), None, None, false)));
+    }
+    let source_pattern = source_reference
+        .call1((source_name,))?
+        .getattr("regex_pattern")?
+        .extract::<String>()?;
+    let candidate = matched(regex, FIXED, material)?;
+    if !candidate.is_none() {
+        let kind = candidate
+            .get_item("kind")?
+            .extract::<Option<String>>()?
+            .unwrap_or_default();
+        let kind = kind.trim();
+        let mut result = fixed(1);
+        if !kind.is_empty() {
+            let negative = kind
+                .get(..4)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("non-"));
+            let leaf = if negative { &kind[4..] } else { kind };
+            let Some(subtype) = canonical_subtype
+                .call1((leaf,))?
+                .extract::<Option<String>>()?
+            else {
+                return Ok(None);
+            };
+            if negative {
+                result.3 = Some(subtype);
+            } else {
+                result.2 = Some(subtype);
+            }
+        }
+        return Ok(Some(result));
+    }
+    let pattern = format!(
+        r"Each other creature you control enters with a number of additional \+1/\+1 counters on it equal to (?:this creature['’]s|{source_pattern}['’]s) (?P<stat>power|toughness)(?P<mutant> and as a Mutant in addition to its other types)?"
+    );
+    let stat = matched(regex, &pattern, material)?;
+    if !stat.is_none() {
+        let attribute = stat
+            .get_item("stat")?
+            .extract::<String>()?
+            .to_ascii_lowercase();
+        let mutant = stat.get_item("mutant")?.is_truthy()?;
+        if mutant && attribute != "power" {
+            return Ok(None);
+        }
+        return Ok(Some((1, format!("source_{attribute}"), None, None, mutant)));
+    }
+    if !matched(regex, COUNTERS, material)?.is_none() {
+        return Ok(Some((
+            1,
+            "source_plus_one_counters".into(),
+            None,
+            None,
+            false,
+        )));
+    }
+    Ok(None)
+}
+
+#[pyfunction]
+fn native_external_entry_source_amount<'py>(
+    host: &Object<'py>,
+    source: &Object<'py>,
+    amount: &str,
+) -> PyResult<Object<'py>> {
+    match amount {
+        "fixed_one" => Ok(1i64.into_pyobject(host.py())?.into_any()),
+        "source_plus_one_counters" => source
+            .getattr("counters")?
+            .call_method1("get", ("+1/+1", 0i64)),
+        "source_power" => {
+            host.call_method1("_numeric_stat", (source.getattr("object_id")?, "power"))
+        }
+        "source_toughness" => {
+            host.call_method1("_numeric_stat", (source.getattr("object_id")?, "toughness"))
+        }
+        DEATHS => {
+            let state = host.getattr("state")?;
+            let history = state.getattr("turn_history")?;
+            let mut count = 0usize;
+            if !history.is_none()
+                && exact_integer(&history.getattr("permanent_death_history_version")?, 1)
+                && history
+                    .getattr("turn_sequence")?
+                    .eq(state.getattr("turn_sequence")?)?
+            {
+                let controller = source.getattr("controller")?;
+                for event in history.getattr("events")?.try_iter()? {
+                    let row = event?;
+                    if row.getattr("kind")?.eq("permanent_died")?
+                        && row.getattr("actor")?.eq(&controller)?
+                        && row.getattr("types")?.contains("creature")?
+                    {
+                        count += 1;
+                    }
+                }
+            }
+            Ok(count.into_pyobject(host.py())?.into_any())
+        }
+        _ => Err(PyValueError::new_err(
+            "External entry counter needs its declared source amount",
+        )),
+    }
+}
+
+pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_validate_external_entry_counter,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_external_entry_wire, module)?)?;
+    module.add_function(wrap_pyfunction!(native_external_entry_amount_text, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_external_entry_source_amount,
+        module
+    )?)?;
+    Ok(())
+}

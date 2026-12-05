@@ -90,6 +90,9 @@ def library_exile_trigger_node_capabilities(*, effects, target_schema, mechanic_
 
 
 def _top_requirements(grants_play, version):
+    from .poison_private_exile import VERSION as POISON_PRIVATE_VERSION, DEPENDENCIES
+    if version == POISON_PRIVATE_VERSION:
+        return DEPENDENCIES
     if version == DAMAGED_PLAYER_PRIVATE_TOP_VERSION:
         return (EACH_OPPONENT_TOP_EXILE_CAPABILITY, DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY,
                 "trigger.event.normalized_damage", "attachment.reference.current_or_lki",
@@ -127,6 +130,9 @@ def is_closed_draw_then_opponent_exile_program(program):
 
 
 def library_exile_trigger_runtime_dependencies(program):
+    from .poison_private_exile import runtime_dependencies as poison_private_dependencies
+    if required := poison_private_dependencies(program):
+        return required
     operations = nested_effect_operations(program.effects)
     top = EACH_OPPONENT_TOP_EXILE_OPERATION in operations
     play = OPPONENT_LIBRARY_EXILE_PLAY_OPERATION in operations or program.event == OPPONENT_LIBRARY_EXILE_EVENT

@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed public-action and result predicates for typed event triggers."""
 
 from . import regex_working_set as re
+from ..native_rules import native
 from .day_night_nodes import day_night_counter_binding
 from .nonmana_activation_copy import nonmana_activation_copy_binding
 from .fixed_resolution_mana import player_attack_combat_mana_binding
@@ -169,6 +170,17 @@ def _actor_condition(
 
 
 def _public_land_play_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    from ..rules.event_subscriptions import (
+        LEGENDARY_PLAY_DRAW_LIFE_DEPENDENCIES, LEGENDARY_PLAY_DRAW_LIFE_TEMPLATE, legendary_land_or_cast_condition,
+    )
+
+    amount = native.parse_legendary_play_draw_life(" ".join(material_line.casefold().split()))
+    if amount is not None:
+        return _spec(
+            LAND_PLAY_EVENT, "independent_dual_event", f"Draw a card and lose {amount} life.",
+            LEGENDARY_PLAY_DRAW_LIFE_TEMPLATE, "trigger-event-normalized-public-action",
+            condition=legendary_land_or_cast_condition(), capabilities=LEGENDARY_PLAY_DRAW_LIFE_DEPENDENCIES,
+        )
     sacrifice = _OTHER_LAND_PLAY_SACRIFICE.fullmatch(material_line)
     if sacrifice is not None:
         return _spec(
@@ -508,16 +520,20 @@ def _owned_zone_exile_spec(material_line: str) -> FixedPublicEventBindingSpec | 
 
 
 def _library_arrival_spec(material_line):
-    from ..rules.library_creature_arrival import RETURNS, arrival_condition
-
-    match = re.fullmatch(
-        r"Whenever one or more (?P<type>creature|land) cards are put into your graveyard from your library, (?P<body>.+)",
-        material_line, re.IGNORECASE,
+    from ..rules.library_creature_arrival import (
+        ANY_ORIGIN_LAND_CAPABILITY, ANY_ORIGIN_LAND_EVENT, RETURNS, arrival_condition,
     )
-    if match is None:
+
+    if native.owned_land_graveyard_draw_matches(" ".join(material_line.casefold().split())):
+        return _spec(ANY_ORIGIN_LAND_EVENT, "owned_land_arrival_from_anywhere", "Draw a card.",
+                     "fixed-counter-owned-land-arrival-draw-v1", "trigger-event-normalized-zone-change",
+                     condition=arrival_condition(), capabilities=(ANY_ORIGIN_LAND_CAPABILITY, "trigger.effect.fixed_event"))
+    parsed = native.fixed_library_arrival_subject_and_body(material_line)
+    if parsed is None:
         return None
-    family = next(family for family in RETURNS if family.card_type == match["type"].casefold())
-    return _spec(family.event, family.variant, match["body"], "fixed-counter-public-zone-trigger-v1",
+    card_type, body = parsed
+    family = next(family for family in RETURNS if family.card_type == card_type)
+    return _spec(family.event, family.variant, body, "fixed-counter-public-zone-trigger-v1",
                  "trigger-event-normalized-zone-change", condition=arrival_condition(),
                  capabilities=(family.dependencies[0], "trigger.effect.fixed_event"))
 

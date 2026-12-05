@@ -140,7 +140,7 @@ def _observation_provenance(cursor: ProjectionCursor | None) -> dict[str, Any]:
 
 
 def _deck_rule_names(deck: DeckDefinition) -> tuple[str, ...]:
-    return tuple(entry.name for entry in deck.entries if entry.board in {"mainboard", "commander"})
+    return tuple(entry.name for entry in deck.entries if entry.board in {"mainboard", "commander", "companion"})
 
 
 def _deck_program_names(decks: Mapping[str, DeckDefinition]) -> tuple[tuple[str, ...], ...]:

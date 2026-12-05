@@ -476,7 +476,14 @@ class TargetSelectionOwnerMixin:
                 return False
         elif not self._relation_matches(str(row.get("owner")), controller, group.owner_relation):
             return False
-        return row["category"] != "player" or self._relation_matches(str(row["ref"]), controller, group.player_relation)
+        if row["category"] != "player":
+            return True
+        if group.excluded_player_seat is not None:
+            if group.excluded_player_seat not in self.state.players:
+                raise GameRuleError("The original caster seat for this target is unavailable")
+            if str(row["ref"]) == group.excluded_player_seat:
+                return False
+        return self._relation_matches(str(row["ref"]), controller, group.player_relation)
 
     def _target_row_matches(
         self,
@@ -569,6 +576,16 @@ class TargetSelectionOwnerMixin:
         ):
             return False
         card = row.get("card")
+        if group.unique_controlled_rules_name:
+            from ..rules.unique_enchantment_copy import unique_controlled_public_name
+
+            if not unique_controlled_public_name(self, card, controller):
+                return False
+        if group.graveyard_attachment_entry is not None:
+            from ..rules.graveyard_attached_return import attached_graveyard_target_matches
+
+            if not attached_graveyard_target_matches(self, group.graveyard_attachment_entry, card, controller):
+                return False
         if not _current_combat_target_matches(self,group,card,controller,source_ref):
             return False
         if group.tapped is not None and (
@@ -1163,6 +1180,9 @@ class TargetSelectionOwnerMixin:
             schema = bind_gift_fish_stack_schema(program, item, schema)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+        from ..rules.graveyard_attached_return import bind_attached_graveyard_target_schema
+
+        schema = bind_attached_graveyard_target_schema(self, schema, item, program)
         schema = bound_creature_role_schema(schema, item.context, self.seats)
         schema = bind_entry_exchange_target_schema(self, item, program, schema)
         from ..rules.opponent_graveyard_trigger_return import bind_opponent_graveyard_target_schema
@@ -1396,7 +1416,8 @@ class TargetSelectionOwnerMixin:
                 from .target_validation import target_controller_matches_snapshot
                 controller_matches=target_controller_matches_snapshot(self,group,ref,original_snapshot)
                 if controller_matches and group.group_id in related_players:
-                    controller_matches = self._target_snapshot(ref).get("controller") == related_players[group.group_id]
+                    relation_field = "owner" if group.predicate=="target_player_graveyard_cards_v1" else "controller"
+                    controller_matches = self._target_snapshot(ref).get(relation_field) == related_players[group.group_id]
                 mana_value_matches = target_mana_value_matches_snapshot(self, group, ref, original_snapshot)
                 if ref in legal and identity_matches and controller_matches and mana_value_matches:
                     current.append(ref)

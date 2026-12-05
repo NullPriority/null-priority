@@ -658,8 +658,12 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
         for permission, (handler_id, capability, rules) in EQUIP_ACTION_PERMISSION_HANDLERS.items()
         if capabilities.capability(capability) is not None
     )
+    from ..rules.temur_sultai_faction import LAND_HANDLER as FACTION_LAND_HANDLER,LAND_CAP as FACTION_LAND_CAP
     registry = ActionPermissionRegistry(
         (
+            StaticActionPermissionHandler(handler_id=FACTION_LAND_HANDLER,
+                permission=ActionPermissionKind.LAND_PLAY_FROM_OWN_GRAVEYARD,
+                rule_references=("116.2a","305.2","305.2a"),capability_dependencies=(FACTION_LAND_CAP,)),
             LibrarySearchRuleHandler(),
             LibrarySearchRuleHandler(handler_id=SEARCH_CONTROL_HANDLER,
                 family="permission.action.library-search-control",
@@ -763,6 +767,9 @@ def controller_action_permissions(
                 active_seats=tuple(host.active_seats),
             )
             for descriptor in program.handlers:
+                from ..rules.temur_sultai_faction import LAND_HANDLER as FACTION_LAND_HANDLER,land_is_live
+                if descriptor.get("handler_id")==FACTION_LAND_HANDLER and not land_is_live(source,descriptor):
+                    continue
                 if registry.describe(
                     str(descriptor.get("handler_id") or "")
                 ) is not None:

@@ -31,10 +31,12 @@ TURN_CAST_RETRACE_CAPABILITY = "casting.permission.source_graveyard_retrace"
 TURN_CAST_RETRACE_HANDLER = "permission.cast.source-graveyard-retrace.v1"
 TURN_CAST_RETRACE_DEPENDENCIES = (TURN_CAST_RETRACE_CAPABILITY,
     "casting.additional_cost.zone_change.fixed_discard", FIXED_DISCARD_SACRIFICE_CAPABILITY)
+TURN_CAST_THREE_EXILE_HANDLER = 'permission.cast.own-turn-creature-three-other-exile.v1'
+TURN_CAST_THREE_EXILE_CAPABILITY = 'casting.permission.own_turn_creature_graveyard_three_other_exile'
 GRAVEYARD_SPELL_PERMANENT_TYPES = ('artifact', 'battle', 'creature', 'enchantment', 'planeswalker')
 TURN_CAST_GRANT_HANDLERS = frozenset({TURN_CAST_GRANT_HANDLER, TURN_CAST_EXILE_HANDLER, TURN_CAST_TAPPED_HANDLER,
     TURN_CAST_MILL_HANDLER, TURN_CAST_LIBRARY_SHARED_HANDLER, TURN_CAST_NONBATTLEFIELD_HANDLER,
-    COMMAND_GRAVEYARD_CAST_HANDLER, TURN_CAST_PERMANENT_TYPE_HANDLER, TURN_CAST_RETRACE_HANDLER})
+    COMMAND_GRAVEYARD_CAST_HANDLER, TURN_CAST_PERMANENT_TYPE_HANDLER, TURN_CAST_RETRACE_HANDLER, TURN_CAST_THREE_EXILE_HANDLER})
 TURN_CAST_RIDER_HANDLERS = {'none': TURN_CAST_GRANT_HANDLER,
     'graveyard_exile': TURN_CAST_EXILE_HANDLER, 'tapped_entry': TURN_CAST_TAPPED_HANDLER}
 TURN_CAST_RIDER_CAPABILITIES = {'graveyard_exile': TURN_CAST_EXILE_CAPABILITY, 'tapped_entry': TURN_CAST_TAPPED_CAPABILITY}
@@ -46,6 +48,7 @@ class TurnCastGrantScope(StrEnum):
     RESOLVED_GRAVEYARD_CREATURE = "resolved_graveyard_creature"
     PER_PERMANENT_TYPE_ON_OWN_TURN = "per_permanent_type_on_own_turn"
     RETRACE_ON_OWN_TURN = "retrace_on_own_turn"
+    THREE_OTHER_EXILE_ON_OWN_TURN = "three_other_exile_on_own_turn"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +95,8 @@ class TurnCastGrantSpec:
             raise ValueError("Per-type permissions require the unrestricted owned graveyard permanent scope")
         if not isinstance(self.source_scope, TurnCastGrantScope):
             raise ValueError("Casting grants require a typed source scope")
+        if self.grants_three_other_exile and (self.origins != ("graveyard",) or self.predicates_any != (ObjectQuerySpec(types_all=("creature",)),) or self.without_mana_cost or self.cast_rider != "none" or self.qualification != "none" or self.allow_land_play):
+            raise ValueError("Three-other cast grant requires the exact creature and own-turn scope")
         if self.grants_retrace and (
             self.origins != ("graveyard",) or self.predicates_any != (_retrace_card_query(),)
             or self.without_mana_cost or self.cast_rider != "none" or self.qualification != "none"
@@ -122,11 +127,16 @@ class TurnCastGrantSpec:
         return self.source_scope is TurnCastGrantScope.PER_PERMANENT_TYPE_ON_OWN_TURN
 
     @property
+    def grants_three_other_exile(self):
+        return self.source_scope is TurnCastGrantScope.THREE_OTHER_EXILE_ON_OWN_TURN
+
+    @property
     def grants_retrace(self):
         return self.source_scope is TurnCastGrantScope.RETRACE_ON_OWN_TURN
 
     @property
     def handler_id(self):
+        if self.grants_three_other_exile:return TURN_CAST_THREE_EXILE_HANDLER
         if self.grants_retrace:
             return TURN_CAST_RETRACE_HANDLER
         if self.per_permanent_type:
@@ -140,6 +150,7 @@ class TurnCastGrantSpec:
 
     @property
     def capability_dependencies(self):
+        if self.grants_three_other_exile:return (TURN_CAST_GRANT_CAPABILITY, TURN_CAST_THREE_EXILE_CAPABILITY, "casting.additional_cost.zone_change.fixed_exile")
         if self.grants_retrace:
             return TURN_CAST_RETRACE_DEPENDENCIES
         if self.per_permanent_type:
@@ -153,7 +164,9 @@ class TurnCastGrantSpec:
             TURN_CAST_GRANT_CAPABILITY, TURN_CAST_RIDER_CAPABILITIES[self.cast_rider])
 
     def to_dict(self):
-        if self.grants_retrace:
+        if self.grants_three_other_exile:
+            version = 8
+        elif self.grants_retrace:
             version = 6
         elif self.is_resolved_creature:
             version = 7
@@ -172,7 +185,7 @@ class TurnCastGrantSpec:
             'without_mana_cost': self.without_mana_cost,
             **({'cast_rider': self.cast_rider} if self.cast_rider != 'none' else {}),
             **({'qualification': self.qualification, 'allow_land_play': self.allow_land_play} if version == 3 else {}),
-            **({'source_scope': self.source_scope.value} if version in (4, 5, 6, 7) else {}),
+            **({'source_scope': self.source_scope.value} if version in (4, 5, 6, 7, 8) else {}),
             **({'allow_land_play': self.allow_land_play} if version == 5 else {}),
         }
 
@@ -190,6 +203,7 @@ class TurnCastGrantSpec:
             5: {'source_scope', 'allow_land_play'},
             6: {'source_scope'},
             7: {'source_scope'},
+            8: {'source_scope'},
         }
         if (
             type(version) is not int or version not in extended_fields

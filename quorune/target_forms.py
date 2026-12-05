@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import AbstractSet, Any, Mapping
 
 EVENT_PLAYER_TARGET_REFERENCES = frozenset({
-    '$context.defending_player', '$context.target', '$context.player',
+    '$context.defending_player', '$context.target', '$context.player', '$context.defender',
 })
 
 
@@ -34,9 +34,10 @@ class TargetCharacteristicForm:
     supertypes_any: tuple[str, ...] = ()
     supertypes_none: tuple[str, ...] = ()
     keywords_all: tuple[str, ...] = ()
+    subtypes_none: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        for field_name in ("types_all", "subtypes_any", "supertypes_any", "supertypes_none", "keywords_all"):
+        for field_name in ("types_all", "subtypes_any", "supertypes_any", "supertypes_none", "keywords_all", "subtypes_none"):
             object.__setattr__(
                 self,
                 field_name,
@@ -52,6 +53,11 @@ class TargetCharacteristicForm:
             or self.subtypes_any or self.supertypes_any or self.supertypes_none
         ):
             raise ValueError("A keyword-qualified target alternative requires a creature with Flying")
+        if self.subtypes_none and (
+            self.subtypes_none != ("aura",) or self.types_all != ("enchantment",)
+            or self.subtypes_any or self.supertypes_any or self.supertypes_none or self.keywords_all
+        ):
+            raise ValueError("An excluded-subtype target form must be a non-Aura enchantment")
         if not (self.types_all or self.subtypes_any or self.supertypes_any):
             raise ValueError(
                 "Target characteristic forms must constrain a subject"
@@ -76,6 +82,7 @@ class TargetCharacteristicForm:
                 or set(self.supertypes_any).intersection(supertypes)
             )
             and not set(self.supertypes_none).intersection(supertypes)
+            and not set(self.subtypes_none).intersection(subtypes)
             and all(keyword in keywords for keyword in self.keywords_all)
         )
 
@@ -86,6 +93,7 @@ class TargetCharacteristicForm:
             "supertypes_any": list(self.supertypes_any),
             **({"supertypes_none": list(self.supertypes_none)} if self.supertypes_none else {}),
             **({"keywords_all": list(self.keywords_all)} if self.keywords_all else {}),
+            **({"subtypes_none": list(self.subtypes_none)} if self.subtypes_none else {}),
         }
 
     @classmethod
@@ -95,13 +103,16 @@ class TargetCharacteristicForm:
     ) -> "TargetCharacteristicForm":
         expected = {"types_all", "subtypes_any", "supertypes_any"}
         if not isinstance(value, Mapping) or not expected <= value.keys() or (
-            value.keys() - expected - {"supertypes_none", "keywords_all"}
+            value.keys() - expected - {"supertypes_none", "keywords_all", "subtypes_none"}
         ):
             raise ValueError(
                 "Target characteristic forms require exact typed fields"
             )
         excluded = _values(value.get("supertypes_none", ()), field_name="supertypes_none")
         keywords = _values(value.get("keywords_all", ()), field_name="keywords_all")
+        excluded_subtypes = _values(value.get("subtypes_none", ()), field_name="subtypes_none")
+        if "subtypes_none" in value and not excluded_subtypes:
+            raise ValueError("An excluded-subtype alternate form must name its exclusion")
         if "supertypes_none" in value and not excluded:
             raise ValueError("An excluded-supertype alternative must name the excluded supertype")
         if "keywords_all" in value and not keywords:
@@ -116,6 +127,7 @@ class TargetCharacteristicForm:
             ),
             supertypes_none=excluded,
             keywords_all=keywords,
+            subtypes_none=excluded_subtypes,
         )
 
 

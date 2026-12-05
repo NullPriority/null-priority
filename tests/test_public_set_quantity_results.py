@@ -232,3 +232,102 @@ class PublicSetQuantityNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.until(s,lambda game:game.state.phase=='postcombat_main');self.assertEqual([40,36,34,40],[s.state.players[seat].life for seat in 'ABCD'])
         for seat in 'ABD':self.assertNotIn(private.ref,json.dumps(s.packet('pilot:'+seat,full=True)))
         self.replay(s)
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class TappedArtifactCreatureUnionQuantityTests(InheritedNativeFixture, unittest.TestCase):
+    OBSERVER = 'Tidemill Musterer'
+    ARTIFACT = 'Tidemill Wheel'
+    DUAL = 'Giltwood Scout'
+    CREATURE = 'Moorline Scout'
+    RESPONSE = 'Hold the Line'
+    TEXT = ('Haste\nWhenever this creature enters or attacks, create X 1/1 white Scout creature tokens, '
+            'where X is the number of tapped artifacts and/or creatures you control.')
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        import tempfile
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index,name,kind,text,keywords=()):
+            creature = 'Creature' in kind
+            return {**base['cards'][0],'oracle_id':f'00000000-0000-4000-8000-{995270+index:012d}',
+                    'name':name,'type_line':kind,'oracle_text':text,'mana_cost':'{W}','cmc':1,
+                    'colors':['W'],'color_identity':['W'],'power':'2' if creature else None,
+                    'toughness':'3' if creature else None,'keywords':list(keywords)}
+
+        rows = [row(0,cls.OBSERVER,'Creature — Scout',cls.TEXT,('Haste',)),row(1,cls.ARTIFACT,'Artifact',''),
+                row(2,cls.DUAL,'Artifact Creature — Scout',''),row(3,cls.CREATURE,'Creature — Scout',''),
+                row(4,cls.RESPONSE,'Instant','Tap target creature.')]
+        fixture = folder/'original-tapped-union-quantity.json'
+        fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*rows],'rulings':[]}),encoding='utf-8')
+        path = folder/'original-tapped-union-quantity.sqlite3'
+        build_fixture_database([fixture],path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Independent tapped artifact-creature union',
+                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+
+    def test_union_shape_uses_existing_live_quantity_and_keeps_v1(self):
+        from dataclasses import replace
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.compiler.live_battlefield_quantities import resolution_quantity
+        from quorune.live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
+        from quorune.object_predicate import ObjectQuerySpec
+
+        relation = resolution_quantity('tapped artifacts and/or creatures you control',source_name=self.OBSERVER)
+        self.assertEqual(LiveBattlefieldQuantitySpec('source_controller',ObjectQuerySpec(
+            zones=('battlefield',),types_any=('artifact','creature'),tapped=True)),relation)
+        record = self.db.lookup(self.OBSERVER,fuzzy=False)
+        options = {'capability_registry':self.registry,'capability_profile':'commander_review'}
+        ir = compile_oracle_card(record,**options)
+        self.assertEqual('exact',ir.status,ir.material_residuals)
+        result, = [node for node in ir.faces[0].nodes if any(effect.get('op')=='create_token' for effect in node.effects)]
+        self.assertEqual(1,result.effects[0]['quantity']['quantity']['schema_version'])
+        self.assertIsNone(result.target_schema)
+        for text in (self.TEXT.replace('and/or','and then'),self.TEXT.replace('tapped artifacts and/or creatures',
+                         'tapped artifacts and/or cards in your hand')):
+            with self.subTest(text=text):
+                self.assertNotEqual('exact',compile_oracle_card(replace(record,oracle_text=text),**options).status)
+
+    def test_live_union_enumerates_each_current_object_once_on_entry_and_attack(self):
+        game = self.session(935270)
+        source = self.add(game.engine,self.OBSERVER,zone='hand',ref='union-quantity-source')
+        artifact = self.add(game.engine,self.ARTIFACT,ref='only-artifact-member')
+        both = self.add(game.engine,self.DUAL,ref='both-types-once')
+        later = self.add(game.engine,self.CREATURE,ref='tapped-in-response')
+        excluded = self.add(game.engine,self.ARTIFACT,seat='B',ref='foreign-artifact')
+        land = self.add(game.engine,'Generic Bound Plains',ref='tapped-unrelated-land')
+        effect = self.add(game.engine,self.RESPONSE,zone='hand')
+        for permanent in (artifact,both,excluded,land):
+            permanent.tapped = True
+        for original in (source,effect):
+            self.assert_closed(game,original)
+        self.prepare(game,mana={'W':2})
+        self.checkpoint(game)
+        self.cast(game,'A',source)
+        self.resolve_top(game)
+        self.assertEqual(1,self.trigger_count(game,source))
+        self.cast(game,'A',effect,[later.ref])
+        self.resolve_top(game)
+        game = self.replay(game,load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3,sum(card.is_token and card.zone=='battlefield' for card in game.state.cards.values()))
+        self.attack(game,[(source,'B')])
+        self.assertEqual(1,self.trigger_count(game,source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(7,sum(card.is_token and card.zone=='battlefield' for card in game.state.cards.values()))
+        self.replay(game,load=True)

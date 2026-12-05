@@ -144,6 +144,10 @@ def reflexive_program_capabilities(program):
         return _BOUND_DISCARD_ATTACK_DEPS
     if angel := _bound_energy_attack_angel_capabilities(program):
         return angel
+    from .entry_opponents_destroy_reflexive import entry_opponents_destroy_child_capabilities
+
+    if entry := entry_opponents_destroy_child_capabilities(program):
+        return entry
     owned = fixed_payment_result_capabilities(effects=effects, target_schema=schema, mechanic_ids=program.mechanic_ids)
     if owned or program.schema_version not in BOUND_REFLEXIVE_PROGRAM_VERSIONS:
         return owned
@@ -286,6 +290,9 @@ def reflexive_payment_runtime_dependencies(program):
     if not owned:
         raise ValueError('Reflexive payment requires a closed cost and an independently owned child')
     payment, child = reflexive_payment_parts(effects[0])
+    from .entry_opponents_destroy_reflexive import validate_entry_opponents_destroy_parent
+
+    validate_entry_opponents_destroy_parent(program, payment, child)
     if child.schema_version in BOUND_REFLEXIVE_PROGRAM_VERSIONS and not program.ability_id.startswith('trigger:'):
         raise ValueError('Bound reflexive payments require an admitted creating trigger')
     if payment.kind == 'source_sacrifice' and program.active_zone != 'battlefield':

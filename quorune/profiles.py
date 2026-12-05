@@ -21,15 +21,13 @@ def _hash(value: Any) -> str:
 
 
 def deck_list_payload(deck: DeckDefinition) -> dict[str, Any]:
-    return {
-        "commanders": sorted(deck.commanders),
-        "cards": sorted(
-            (entry.name, int(entry.quantity), entry.board)
-            for entry in deck.entries
-            if entry.board in {"mainboard", "commander"}
-        ),
-    }
-
+    payload = {"commanders": sorted(deck.commanders), "cards": sorted(
+        (entry.name, int(entry.quantity), entry.board) for entry in deck.entries
+        if entry.board in {"mainboard", "commander"})}
+    companions = sorted((entry.name, int(entry.quantity)) for entry in deck.entries if entry.board == "companion")
+    if companions:
+        payload["companions"] = companions
+    return payload
 
 def deck_list_fingerprint(deck: DeckDefinition) -> str:
     """Fingerprint the exact validated Commander list, independent of labels."""

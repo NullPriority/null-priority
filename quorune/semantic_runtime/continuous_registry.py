@@ -25,10 +25,11 @@ def _recipient_anthem_components():
 
 
 def _closed_keyword_rule_components():
+    from .command_storm_grants import CommandStormGrantHandler
     from .keyword_prohibitions import OpponentKeywordProhibitionHandler
     from .ward_experience_fragment import WardExperienceStaticGrantHandler
 
-    return OpponentKeywordProhibitionHandler(), WardExperienceStaticGrantHandler()
+    return OpponentKeywordProhibitionHandler(), WardExperienceStaticGrantHandler(), CommandStormGrantHandler()
 
 
 @lru_cache(maxsize=1)

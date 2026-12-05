@@ -222,8 +222,10 @@ def source_relative_damage_runtime_dependencies(program):
 
 TARGETED_DEALT_LIFE_GAIN_CAPABILITY = "damage.target.dealt_life_gain"
 
+from .opponent_damage_target import opponent_damage_target_schema
 
 _FIXED_DAMAGE_TARGET_SCHEMAS: dict[str, Mapping[str, Any]] = {
+    "opponent_or_their_creature_or_planeswalker": opponent_damage_target_schema(),
     "any_target": {
         "zones": ["player", "battlefield"],
         "categories": ["player", "permanent"],
@@ -269,6 +271,7 @@ _FIXED_DAMAGE_TARGET_SCHEMAS: dict[str, Mapping[str, Any]] = {
 }
 _PLAYER_DAMAGE_DOMAINS = frozenset(
     {
+        "opponent_or_their_creature_or_planeswalker",
         "any_target",
         "player_or_planeswalker",
         "opponent_or_planeswalker",
@@ -278,6 +281,7 @@ _PLAYER_DAMAGE_DOMAINS = frozenset(
 )
 _PERMANENT_DAMAGE_DOMAINS = frozenset(
     {
+        "opponent_or_their_creature_or_planeswalker",
         "any_target",
         "creature",
         "creature_or_planeswalker",
@@ -416,6 +420,8 @@ def _fixed_direct_damage_capabilities(
         ),
         None,
     )
+    if domain == "opponent_or_their_creature_or_planeswalker" and type(schema.get("count")) is not int:
+        return ()
     direct_target = None
     if domain is None and direct_permanent_target_schema_is_closed(schema):
         direct_target = DirectPermanentTargetSpec.from_target_schema(schema)
@@ -708,6 +714,10 @@ def fixed_damage_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Return capabilities only for the closed fixed-damage vocabulary."""
+    if isinstance(target_schema, Mapping) and "excluded_player_seat" in target_schema:
+        from .event_player_targets import first_cast_other_player_damage_node_capabilities
+
+        return first_cast_other_player_damage_node_capabilities(effects, target_schema, tuple(mechanic_ids))
     # Delegating recognizers may inspect an iterable before declining it.
     # Preserve the same mechanics for every independently owned shape.
     mechanic_ids = tuple(mechanic_ids)

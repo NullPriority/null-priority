@@ -48,6 +48,8 @@ def fixed_stack_spell_copy_node_capabilities(*, effects, target_schema, mechanic
     if any(COPY_FIELD in leaf for leaf in effects):
         return node_dependencies(effects=effects, schema=target_schema)
     mechanics = set(mechanic_ids)
+    from .bounded_stack_copy import MECHANIC as BOUNDED_STACK_COPY, node_dependencies as bounded_stack_copy_node
+    if BOUNDED_STACK_COPY in mechanics:return bounded_stack_copy_node(effects,target_schema,mechanics)
     if any(FIXED_PERMANENT_SPELL_COPY_COUNT_FIELD in effect for effect in effects):
         expected = FixedQualifiedStackCopySpec('permanent_spell', schema_version=2, copy_count=3)
         if (len(effects) == 1 and type(effects[0].get(FIXED_PERMANENT_SPELL_COPY_COUNT_FIELD)) is int

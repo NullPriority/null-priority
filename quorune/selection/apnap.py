@@ -130,14 +130,27 @@ class ApnapChoiceOwnerMixin:
             ),
         )
 
-    def _choice_options(self, seat: str, effect: Mapping[str, Any]) -> list[str]:
+    def _choice_options(self, seat: str, effect: Mapping[str, Any], *, resume=None) -> list[str]:
         from ..sacrifice_prohibition_model import sacrifice_is_prohibited
+        from ..semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause, denies_triggered_token_move
+        from ..zone_trigger_events import ZoneTransitionKind
 
         if uses_opponent_blight(effect):
             return list(opponent_blight_candidates(self, seat))
         sacrifice = (effect.get("then") == "sacrifice"
                      and not {KEEP_COUNTER_FIELD, KEEP_UP_TO_TWO_SACRIFICE_FIELD} & effect.keys())
         zone = str(effect.get("zone") or "battlefield")
+        exile = effect.get("then") == "exile" and zone == "battlefield"
+        stack_ref = (resume or {}).get("stack_ref")
+        mover = next((item for item in self.state.stack if item.ref == stack_ref), None) if stack_ref else None
+        cause = capture_triggered_token_move_cause(self, mover, seat) if sacrifice or exile else None
+
+        def prohibited(card):
+            if sacrifice_is_prohibited(self.state, card) and sacrifice:
+                return True
+            return denies_triggered_token_move(self, card, "exile" if exile else "graveyard",
+                ZoneTransitionKind.SACRIFICE if sacrifice else ZoneTransitionKind.ORDINARY, cause)
+
         raw_predicate = effect.get("predicate")
         predicate: ObjectQuerySpec | None = None
         if raw_predicate is not None:
@@ -167,7 +180,7 @@ class ApnapChoiceOwnerMixin:
         candidates: list[str] = []
         greatest = effect.get(GREATEST_POWER_SACRIFICE_FIELD)
         greatest_rows = [] if GREATEST_POWER_SACRIFICE_FIELD in effect else None
-        rank_mana_value = isinstance(greatest, Mapping) and greatest.get("schema_version") == 3
+        rank_mana_value = isinstance(greatest, Mapping) and greatest.get("schema_version") in {3, 5}
         mana_values: dict[str, int] = {}
         excluded_ref = str(effect.get("exclude_ref") or "")
         if COUNTER_TRUCE in effect:
@@ -175,7 +188,7 @@ class ApnapChoiceOwnerMixin:
             counter_permissions = collect_counter_permissions(self)
         for object_id in self.state.players[seat].zones.get(zone, []):
             card = self.state.cards[object_id]
-            if sacrifice and greatest_rows is None and sacrifice_is_prohibited(self.state, card):
+            if (sacrifice or exile) and greatest_rows is None and prohibited(card):
                 continue
             if excluded_ref and card.ref == excluded_ref:
                 continue
@@ -222,6 +235,10 @@ class ApnapChoiceOwnerMixin:
         if greatest_rows is None:
             return candidates
         try:
+            if rank_mana_value and greatest.get('schema_version') == 5:
+                from ..rules.targeted_greatest_mana_sacrifice import ranked_references
+                return list(ranked_references(greatest_rows,mana_values,
+                    lambda row: (sacrifice or exile) and prohibited(self.state.cards[row.object_id])))
             if rank_mana_value:
                 maximum = max(mana_values.values(), default=None)
                 ranked = (row for row in greatest_rows if mana_values[row.ref] == maximum)
@@ -229,7 +246,7 @@ class ApnapChoiceOwnerMixin:
                 ranked = greatest_power_creatures(greatest_rows)
             # A prohibition removes a top option after ranking, never promotes a lower one.
             return [row.ref for row in ranked
-                    if not sacrifice or not sacrifice_is_prohibited(self.state, row)]
+                    if not (sacrifice or exile) or not prohibited(self.state.cards[row.object_id])]
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
 
@@ -280,7 +297,7 @@ class ApnapChoiceOwnerMixin:
         elif greatest_players is not None:
             queue = greatest_players
             for seat in queue:
-                self._choice_options(seat, effect)
+                self._choice_options(seat, effect, resume=continuation)
         elif players_spec == "all":
             queue = self.apnap_order()
         elif players_spec in ("opponents", OTHER_PLAYER_SACRIFICE_SCOPE):
@@ -335,7 +352,7 @@ class ApnapChoiceOwnerMixin:
             return
         seat = queue[0]
         effect = state["effect"]
-        options = self._choice_options(seat, effect)
+        options = self._choice_options(seat, effect, resume=state["resume"])
         count = apnap_required_count(state, seat, options)
         requires_full_count = effect.get("require_full_count") is True or DECLINED_LIFE_LOSS in effect
         if requires_full_count and count < int(effect.get("count", 1)):
@@ -432,7 +449,7 @@ class ApnapChoiceOwnerMixin:
                 {
                     "choice_state": legacy_state,
                     "legal_refs": self._choice_options(
-                        seat, dict(legacy_state.get("effect") or {})
+                        seat, dict(legacy_state.get("effect") or {}), resume=legacy_state.get("resume"),
                     )
                     if legacy_state
                     else (),
@@ -499,7 +516,7 @@ class ApnapChoiceOwnerMixin:
                 raise GameRuleError("APNAP choice source identity changed")
         response = decision.responses[seat]
         values = list(response.get("cards") or response.get("choices") or [])
-        options = self._choice_options(seat, effect)
+        options = self._choice_options(seat, effect, resume=state["resume"])
         issued_options = tuple(str(value) for value in payload.get("legal_refs", ()))
         if "selection" in raw_continuation and tuple(options) != issued_options:
             raise GameRuleError("APNAP choice candidates changed")
@@ -566,7 +583,7 @@ class ApnapChoiceOwnerMixin:
             if not refs:
                 declining.append(seat)
                 continue
-            eligible = self._choice_options(seat, effect)
+            eligible = self._choice_options(seat, effect, resume=state["resume"])
             if any(ref not in eligible for ref in refs):
                 raise GameRuleError('An APNAP payment object is no longer eligible')
         return declining

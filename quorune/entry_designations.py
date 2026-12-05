@@ -105,10 +105,11 @@ class EntryDesignationKind(StrEnum):
     FACTION = "faction"
     MARDU_JESKAI_FACTION = "mardu_jeskai_faction"
     JESKAI_TEMUR_FACTION = "jeskai_temur_faction"
+    TEMUR_SULTAI_FACTION = "temur_sultai_faction"
 
     @property
     def annotation(self) -> Literal[
-        "chosen_color", "chosen_creature_type", "chosen_faction", "chosen_jeskai_temur_faction",
+        "chosen_color", "chosen_creature_type", "chosen_faction", "chosen_jeskai_temur_faction", "chosen_temur_sultai_faction",
         "chosen_basic_land_type", "chosen_number",
     ]:
         return {
@@ -119,6 +120,7 @@ class EntryDesignationKind(StrEnum):
             self.FACTION: "chosen_faction",
             self.MARDU_JESKAI_FACTION: "chosen_faction",
             self.JESKAI_TEMUR_FACTION: "chosen_jeskai_temur_faction",
+            self.TEMUR_SULTAI_FACTION: "chosen_temur_sultai_faction",
         }[self]
 
     @property
@@ -137,6 +139,8 @@ class EntryDesignationKind(StrEnum):
             return MARDU_JESKAI_FACTIONS
         if self is self.JESKAI_TEMUR_FACTION:
             return ("Jeskai", "Temur")
+        if self is self.TEMUR_SULTAI_FACTION:
+            return ("Temur", "Sultai")
         return tuple("WUBRG") if self is self.COLOR else tuple(sorted(CREATURE_SUBTYPES))
 
 
@@ -244,6 +248,9 @@ def validate_designation(kind: EntryDesignationKind, value: object) -> str:
     elif kind is EntryDesignationKind.JESKAI_TEMUR_FACTION:
         if value not in kind.values:
             raise ValueError("This faction choice must be Jeskai or Temur")
+    elif kind is EntryDesignationKind.TEMUR_SULTAI_FACTION:
+        if value not in kind.values:
+            raise ValueError("This faction choice must be Temur or Sultai")
     elif kind is EntryDesignationKind.NUMBER_ONE_TO_TEN:
         if value not in kind.values:
             raise ValueError("An entry number must be an integer from 1 through 10")

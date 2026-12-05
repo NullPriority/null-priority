@@ -100,7 +100,8 @@ def _trigger_multiplier_template(text: str,source_name=None) -> StaticRuntimeTem
     return StaticRuntimeTemplate(
         compiled=compiled,
         kind="static_ability",
-        event="continuous",
+        event=compiled[1]["event"],
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,) if compiled[1]["event"] != "continuous" else (),
         dependency_reason=(
             "generic trigger multiplication depends on an untrusted "
             "rules capability"
@@ -286,6 +287,12 @@ def _source_permanent_participation_template(
                 "runtime capability"
             ),
         )
+    from ..rules.eminence_sphinx_cost import compiler_component as eminence_sphinx_component
+    eminence = eminence_sphinx_component(text,card_name=source_name or 'source')
+    if eminence is not None:
+        return StaticRuntimeTemplate(compiled=eminence,kind='static_ability',event='cast.cost.modify',active_zone='all',
+            runtime_coverage=('static_ability',CURRENT_ABILITY_FRAGMENT_COVERAGE),
+            dependency_reason='Command-or-battlefield cost reduction requires its original current source and spell subtype.')
     loyalty_cost_modifier = static_loyalty_cost_modifier_handler(text)
     if loyalty_cost_modifier is not None:
         return StaticRuntimeTemplate(
@@ -972,6 +979,14 @@ def _conditional_stack_cascade_template(text, *, source_name):
 
 
 def _permanent_static_runtime_template(text, *, source_name, source_is_class, capability_profile):
+    from ..rules.plot_cost_reduction import EVENT as PLOT_COST_EVENT, compiled_plot_cost_reduction
+
+    if not source_is_class and (plot_price := compiled_plot_cost_reduction(text)):
+        return StaticRuntimeTemplate(
+            compiled=plot_price, kind="static_ability", event=PLOT_COST_EVENT,
+            active_zone="battlefield", runtime_coverage=("static_ability", CURRENT_ABILITY_FRAGMENT_COVERAGE),
+            dependency_reason="Plot price reduction requires its current controller and original special action",
+        )
     from .experience_results import experience_static_modifier
 
     if source_name is not None and not source_is_class:
@@ -1162,7 +1177,9 @@ def static_runtime_template(
         )
     static_life = static_life_handler(text)
     if static_life is not None:
-        from ..semantic_runtime.life_replacements import LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID
+        from ..semantic_runtime.life_replacements import (
+            LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID, OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID,
+        )
 
         return StaticRuntimeTemplate(
             compiled=static_life,
@@ -1170,10 +1187,10 @@ def static_runtime_template(
             event="life.change",
             runtime_coverage=(
                 (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
-                if static_life[1]["handler_id"] == LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID else ()
+                if static_life[1]["handler_id"] in {LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID, OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID} else ()
             ),
             dependency_reason=(
-                "generic life-gain replacement depends on an untrusted "
+                "generic life-change replacement depends on an untrusted "
                 "rules capability"
             ),
         )

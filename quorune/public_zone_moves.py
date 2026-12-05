@@ -1143,7 +1143,7 @@ def _same_turn_graveyard_return_rows(host, actor, spec):
     )
 
 
-def resolve_fixed_mixed_zone_exile(host, *, actor, spec, reason, replacement_selections=()):
+def resolve_fixed_mixed_zone_exile(host, *, actor, spec, reason, replacement_selections=(), triggered_movement_cause=None):
     """Select the entire fixed hidden and public batch inside the authoritative owner."""
     if spec.scope is MixedZoneExileScope.CONTROLLER_HAND_DRAW_AND_PLAY:
         from .rules.controller_hand_exile import resolve_controller_hand_exile
@@ -1170,6 +1170,7 @@ def resolve_fixed_mixed_zone_exile(host, *, actor, spec, reason, replacement_sel
     if changes or replacement_selections:
         ZoneTransitionOwner(host).move_cards_simultaneously(
             changes, reason=reason, log=False, replacement_selections=replacement_selections,
+            **({"triggered_movement_cause": triggered_movement_cause} if triggered_movement_cause is not None else {}),
         )
     host._log(actor, "effect.fixed_mixed_zone_exile", "Moved the fixed mixed-zone batch toward exile.",
               {"scope": spec.scope.value, "affected_count": len(changes)}, importance=2,
@@ -1223,6 +1224,7 @@ def resolve_public_zone_move_set(
     replacement_selections: Sequence[str | Mapping[str, Any]] = (),
     followup: PublicExileFollowup | None = None,
     aura_target_refs: Mapping[str, str] | None = None,
+    triggered_movement_cause=None,
 ) -> PublicZoneMoveSnapshot | CommittedQuantityFollowup | int:
     """Resolve a fixed public set through the canonical simultaneous owner."""
 
@@ -1233,6 +1235,7 @@ def resolve_public_zone_move_set(
             raise PublicZoneMoveError("Mixed-zone exile permits one move without a follow-up or Aura choices")
         return resolve_fixed_mixed_zone_exile(
             host, actor=actor, spec=spec, reason=reason, replacement_selections=replacement_selections,
+            triggered_movement_cause=triggered_movement_cause,
         )
     if aura_target_refs is not None and (
         spec.schema_version not in PUBLIC_AURA_ENTRY_VERSIONS or spec.destination is not PublicZoneDestination.BATTLEFIELD
@@ -1302,6 +1305,7 @@ def resolve_public_zone_move_set(
             ),
             destination_controllers=controllers,
             putting_players=putters,
+            **({"triggered_movement_cause": triggered_movement_cause} if triggered_movement_cause is not None else {}),
             **({"aura_target_refs": aura_target_refs} if aura_target_refs is not None else {}),
             **({"entry_faces": front_faces} if front_faces else {}),
             replacement_selections=replacement_selections,

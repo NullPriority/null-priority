@@ -33,6 +33,12 @@ def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reaso
         if bound_reference is not None or recipe != TokenCopyRecipeSpec("event_object"):
             raise TokenCopyRecipeError("Grouped entry copying requires its original single copy recipe")
         bound_reference = selected_graveyard_copy_reference(host, item, effect, actor)
+    if 'combat_enchantment_model' in effect:
+        from .rules.combat_enchantment_copy import selected_reference
+        if bound_reference is not None or recipe != TokenCopyRecipeSpec('event_object'):
+            raise TokenCopyRecipeError('Combat copy requires its single selected current model')
+        bound_reference = selected_reference(host, item, effect, actor)
+        effect = {key:value for key,value in effect.items() if key != 'combat_enchantment_model'}
     recipient = actor
     occurrence_copy = has_occurrence_copy_recipient(effect)
     if occurrence_copy:
@@ -203,7 +209,6 @@ def enchantment_copy_available(host, item, actor, effect):
 
 
 def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason: str) -> list[str]:
-    from .continuous_effect_state import matching_battlefield_objects
     from .copied_token_aura_entry import copied_aura_token_selections, clear_copied_aura_token_selections
     from .token_creation import _create_token_specs
 
@@ -213,6 +218,41 @@ def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason
     if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True
             or not isinstance(source, Mapping) or source.get("stack_ref") != item.ref):
         raise TokenCopyRecipeError("Copy batch requires its current resolving stack item")
+    copies_per_model = 1
+    if spec.kind is TokenCopyBatchKind.ANNOUNCED_PERMANENT_MULTICOPIES:
+        from .token_copy_recipes import announced_permanent_copies_per_model
+
+        copies_per_model = announced_permanent_copies_per_model(host, effect, item)
+    cleanup = None
+    if spec.kind is TokenCopyBatchKind.OPPOSING_ENTERED_TOKENS_TAPPED:
+        from .rules.opposing_token_copy import prepare_opposing_token_copy_batch
+
+        tokens, card_types, subtypes, sources = prepare_opposing_token_copy_batch(host, item, actor)
+    else:
+        models = _copy_batch_models(host, item, actor, spec)
+        if not models:
+            return []
+        if spec.kind is TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES:
+            from .created_token_cleanup import CreatedTokenCleanupPlan
+            from .created_token_cleanup_model import CreatedTokenCleanupSpec
+            from .semantic_runtime.context import SemanticSourceContext
+
+            cleanup = CreatedTokenCleanupPlan(CreatedTokenCleanupSpec("exile", "next_end_step"),
+                                              SemanticSourceContext(**dict(source)))
+        tokens, card_types, subtypes, sources = _prepare_copy_batch(host, actor, models, spec.exception, quantity=copies_per_model)
+    created = _create_token_specs(
+        host, actor, token_specs=tokens, created_types=card_types, created_subtypes=subtypes,
+        replacement_sources=sources, base_name="", base_quantity=len(tokens) * copies_per_model, reason=reason,
+        replacement_selections=tuple(effect.get("_replacement_selections") or ()),
+        copied_aura_selections=copied_aura_token_selections(item), token_cleanup=cleanup,
+    )
+    clear_copied_aura_token_selections(item)
+    return created
+
+
+def _copy_batch_models(host, item, actor, spec):
+    from .continuous_effect_state import matching_battlefield_objects
+
     if spec.uses_announced_models:
         if item.context.get("targets_revalidated") is not True:
             raise TokenCopyRecipeError("Announced copy batch requires its revalidated targets")
@@ -240,30 +280,12 @@ def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason
                 raise TokenCopyRecipeError("Chosen-type copy batch requires its original end-step trigger")
             chosen = source_entry_designation_value(item, EntryDesignationKind.CREATURE_TYPE)
             if chosen is None:
-                return []
+                return ()
         models = matching_battlefield_objects(host, spec.model_query(player, chosen_type=chosen))
-    if not models:
-        return []
-    cleanup = None
-    if spec.kind is TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES:
-        from .created_token_cleanup import CreatedTokenCleanupPlan
-        from .created_token_cleanup_model import CreatedTokenCleanupSpec
-        from .semantic_runtime.context import SemanticSourceContext
-
-        cleanup = CreatedTokenCleanupPlan(CreatedTokenCleanupSpec("exile", "next_end_step"),
-                                          SemanticSourceContext(**dict(source)))
-    tokens, card_types, subtypes, sources = _prepare_copy_batch(host, actor, models, spec.exception)
-    created = _create_token_specs(
-        host, actor, token_specs=tokens, created_types=card_types, created_subtypes=subtypes,
-        replacement_sources=sources, base_name="", base_quantity=len(tokens), reason=reason,
-        replacement_selections=tuple(effect.get("_replacement_selections") or ()),
-        copied_aura_selections=copied_aura_token_selections(item), token_cleanup=cleanup,
-    )
-    clear_copied_aura_token_selections(item)
-    return created
+    return models
 
 
-def _prepare_copy_batch(host, actor, models, exception):
+def _prepare_copy_batch(host, actor, models, exception, *, quantity=1):
     from .token_creation import _token_specification_inputs, token_copy_snapshot
 
     tokens = []
@@ -277,7 +299,7 @@ def _prepare_copy_batch(host, actor, models, exception):
             snapshot["characteristics"] = values
             snapshot["annotations"]["copy_overrides"] = values
         specs, model_types, model_subtypes, model_sources = _token_specification_inputs(
-            host, actor, name="", quantity=1, tapped=False, attacking=None, attacking_groups=(),
+            host, actor, name="", quantity=quantity, tapped=False, attacking=None, attacking_groups=(),
             battle_protector=None, copy_of=model.ref, copy_source_zone="battlefield",
             copy_snapshot=snapshot, characteristics=None, temporary_keywords=(), aura_target_ref=None,
         )

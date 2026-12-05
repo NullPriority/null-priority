@@ -507,6 +507,10 @@ def _complete_creature_type_result(continuation, response, query):
     _require_resolving_type_chooser(continuation, query, actor)
     scope = _creature_type_result_scope(effect)
     subtype, chosen = _canonical_creature_type_selection(continuation, response, actor)
+    if scope is ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION:
+        from .chosen_type_protection import complete_chosen_type_protection
+
+        return complete_chosen_type_protection(continuation, query, scope, subtype, chosen, actor)
     if scope is ChosenCreatureTypeResult.OWN_GRAVEYARD_CREATURE_RETURN:
         from .apnap_type_return import chosen_type_graveyard_return_intents
 
@@ -703,6 +707,10 @@ class ChooseOptionHandler:
             from .mill_paid_hand_return import prepare_mill_hand_choice
 
             return prepare_mill_hand_choice(effect, context)
+        from ..rules.scoped_committed_mill import OWNED_LAND_CHOICE_FIELD, prepare_owned_land_mill_choice
+
+        if OWNED_LAND_CHOICE_FIELD in effect:
+            return prepare_owned_land_mill_choice(effect, context)
         if MILL_PERMANENT_CHOICE in effect:
             from .milled_permanent_battlefield import prepare_milled_permanent_battlefield
 
@@ -809,6 +817,10 @@ class ChooseOptionHandler:
             from .mill_paid_hand_return import complete_mill_hand_choice
 
             return complete_mill_hand_choice(continuation, response, query)
+        from ..rules.scoped_committed_mill import OWNED_LAND_CHOICE_FIELD, complete_owned_land_mill_choice
+
+        if OWNED_LAND_CHOICE_FIELD in continuation.effect:
+            return complete_owned_land_mill_choice(continuation, response, query)
         if MILL_PERMANENT_CHOICE in continuation.effect:
             from .milled_permanent_battlefield import complete_milled_permanent_battlefield
 

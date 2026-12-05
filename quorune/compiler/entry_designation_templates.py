@@ -420,6 +420,9 @@ def _entry_faction_handler(text: str):
     from .jeskai_temur_faction import ENTRY
 
     material = " ".join(text.casefold().split())
+    from ..rules.temur_sultai_faction import entry as temur_sultai_entry,ENTRY_CAP as TEMUR_SULTAI_CAP,ENTRY_DEPS as TEMUR_SULTAI_DEPS
+    if material == "as this enchantment enters, choose temur or sultai.":
+        return "intrinsic-entry-temur-sultai-v1",temur_sultai_entry(),TEMUR_SULTAI_DEPS
     if material == ENTRY:
         return "intrinsic-entry-jeskai-temur-v1", entry_descriptor(), ENTRY_CAPABILITIES
     from ..entry_designations import ENTRY_FACTION_CAPABILITY, ENTRY_MARDU_JESKAI_CAPABILITY, EntryDesignationKind

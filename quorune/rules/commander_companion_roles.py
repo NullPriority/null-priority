@@ -44,6 +44,9 @@ def validate_commander_companion_roles(card_db, deck):
 
 
 def companion_role_runtime_dependencies(program):
+    from .activated_companion import TEMPLATE as ACTIVATED_COMPANION_TEMPLATE, runtime_dependencies as activated_companion_dependencies
+    if program.provenance.get('template_id') == ACTIVATED_COMPANION_TEMPLATE:
+        return activated_companion_dependencies(program)
     if (program.event != COMPANION_ROLE_EVENT and COMPANION_ROLE_CAPABILITY not in program.capability_dependencies
             and program.provenance.get("template_id") != COMPANION_ROLE_TEMPLATE):
         return ()

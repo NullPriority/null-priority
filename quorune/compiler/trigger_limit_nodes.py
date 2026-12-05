@@ -41,6 +41,8 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
     if match is None:
         return None
     if resolution_match is None:
+        if departure_draw := _graveyard_departure_draw_node(line, match["body"], arguments):
+            return departure_draw
         grouped_copy = _graveyard_entry_copy_trigger(line, match["body"], arguments)
         if grouped_copy is not None:
             return grouped_copy
@@ -145,3 +147,32 @@ def _graveyard_entry_copy_trigger(line, body, arguments):
         residual_ids=residual_ids, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
         capability_fingerprint=closure.fingerprint if closure else None)
+
+
+def _graveyard_departure_draw_node(line, body, arguments):
+    from _quorune_rules_native import native_own_turn_graveyard_departure_draw
+    from ..rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
+    from ..rules.grouped_graveyard_departure import DEPARTURE_DRAW_COVERAGE, DEPARTURE_DRAW_DEPENDENCIES, DEPARTURE_DRAW_TEMPLATE
+    from .dependency_gate import explicit_capabilities_gate
+
+    parsed = native_own_turn_graveyard_departure_draw(body, re)
+    if parsed is None:
+        return None
+    condition, effect = parsed
+    gate = explicit_capabilities_gate(DEPARTURE_DRAW_DEPENDENCIES, capability_registry=arguments["capability_registry"],
+                                     capability_profile=arguments["capability_profile"])
+    residual_ids = (append_residual(arguments["residuals"], kind="dependency_contract", text=line, span=arguments["span"],
+        reason="Own-turn graveyard departure draw requires the public lookback, use-limit and private draw owners",
+        blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=arguments["node_id"], kind="triggered_ability", text=line, span=arguments["span"], active_zone="battlefield",
+        event=GRAVEYARD_DEPARTURE_LOOKBACK_EVENT, lowerable=True, exact=not gate.blockers,
+        template_id=DEPARTURE_DRAW_TEMPLATE, effects=(effect,), event_condition=condition,
+        trigger_limit=TriggerLimitSpec().to_dict(),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch", DEPARTURE_DRAW_COVERAGE),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card"),
+        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )

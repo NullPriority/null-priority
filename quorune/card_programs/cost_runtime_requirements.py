@@ -55,6 +55,11 @@ def _cost_metric_runtime_requirements(program):
         required.update(spell_mana_floor_program_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_spell_mana_floor:invalid:{exc}")
+    from ..rules.plot_cost_reduction import plot_cost_reduction_program_dependencies
+    try:
+        required.update(plot_cost_reduction_program_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_plot_cost_reduction:invalid:{exc}")
     from ..rules.activation.granting_attachment import granting_attachment_runtime_dependencies
     try:
         required.update(granting_attachment_runtime_dependencies(program))

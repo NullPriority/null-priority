@@ -1,10 +1,9 @@
 """Read the paid Treasure occurrence and reuse ordinary spell-value damage."""
 
-from collections.abc import Mapping
-
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..cast_event_amounts import CAST_MANA_VALUE_CAPABILITY, CAST_MANA_VALUE_MECHANIC
 from ..class_levels import CLASS_LIFECYCLE_CAPABILITY_ID
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC, ScalarAmountOrigin, ScalarEffectAmountSpec
 
@@ -13,6 +12,12 @@ CAPABILITY = "trigger.condition.cast_paid_with_treasure_mana"
 FIELD = "cast_paid_with_treasure_mana"
 TEMPLATE = "class-treasure-paid-cast-value-damage-v1"
 MECHANICS = ("cr-120-damage", SCALAR_AMOUNT_MECHANIC, CAST_MANA_VALUE_MECHANIC)
+DRAW_LOSS_CAPABILITY = "trigger.result.cast_paid_with_treasure_draw_loss"
+DRAW_LOSS_MECHANICS = ("fixed-controller-effect-sequence", "cr-121-drawing-a-card", "cr-119-life")
+DRAW_LOSS_DEPENDENCIES = (
+    CAPABILITY, DRAW_LOSS_CAPABILITY, "trigger.effect.fixed_event", "trigger.event.normalized_spell_cast",
+    "trigger.placement.apnap", "resolution.effect_sequence.fixed_controller", "zone.draw.library_to_hand", "life.change.effect",
+)
 
 
 def condition_leaf():
@@ -32,25 +37,23 @@ def damage_effect():
     return {"op": "damage_each_opponent", "source": "$source", "amount": amount.to_dict()}
 
 
-def _uses_condition(value):
-    if isinstance(value, Mapping):
-        return value.get("field") == FIELD or any(_uses_condition(child) for child in value.values())
-    if isinstance(value, (list, tuple)):
-        return any(_uses_condition(child) for child in value)
-    return False
-
-
 def treasure_cast_dependencies(program, subscriptions=None):
-    if not (CAPABILITY in program.capability_dependencies or _uses_condition(program.event_condition)):
+    is_draw_loss = DRAW_LOSS_CAPABILITY in program.capability_dependencies
+    if not (is_draw_loss or CAPABILITY in program.capability_dependencies
+            or native.paid_cast_mentions_field(program.event_condition, FIELD)):
         return ()
-    if (
-        (program.event, program.active_zone) != ("spell.cast", "battlefield") or subscriptions is not None
-        or program.target_schema is not None or program.cost_schema is not None or program.handlers
-        or program.trigger_limit is not None
-        or FrozenMap(program.event_condition or {}) != FrozenMap(event_condition())
-        or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", *MECHANICS} <= set(program.coverage)
-        or tuple(FrozenMap(row) for row in program.effects) != (FrozenMap(damage_effect()),)
+    mechanics = DRAW_LOSS_MECHANICS if is_draw_loss else MECHANICS
+    if not native.paid_cast_common_scope(
+        program, subscriptions is not None,
+        FrozenMap(program.event_condition or {}) == FrozenMap(event_condition()),
+        {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", *mechanics},
     ):
+        raise ValueError("Treasure-paid result requires its exact controller cast and ordered result")
+    if is_draw_loss:
+        if not native.paid_cast_draw_loss_matches(program.effects, FrozenMap):
+            raise ValueError("Treasure-paid draw requires one private draw followed by fixed controller life loss")
+        return DRAW_LOSS_DEPENDENCIES
+    if tuple(FrozenMap(row) for row in program.effects) != (FrozenMap(damage_effect()),):
         raise ValueError("Treasure-paid Class damage requires its exact controller cast and committed spell value")
     return CAPABILITY, CAST_MANA_VALUE_CAPABILITY, CLASS_LIFECYCLE_CAPABILITY_ID
 
@@ -69,7 +72,9 @@ def recheck_treasure_paid_cast(program, context, controller):
     if not treasure_cast_dependencies(program) or context.get("event") != "spell.cast":
         raise ValueError("Treasure-paid damage lost its original committed cast")
     original = SpellCastEvent.from_context(context.get("event_context"))
-    if (original.stack_ref != context.get("stack") or original.logical_object_id != context.get("logical_object_id")
-            or original.mana_value != context.get("mana_value")):
+    valid = native.paid_cast_validate_receipt(
+        original, context, controller, DRAW_LOSS_CAPABILITY in program.capability_dependencies,
+    )
+    if valid is None:
         raise ValueError("Treasure-paid damage lost the original spell incarnation or mana value")
-    return original.controller == controller and original.treasure_mana_spent is not None
+    return valid

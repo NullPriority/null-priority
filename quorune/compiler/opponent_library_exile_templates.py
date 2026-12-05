@@ -90,6 +90,9 @@ def each_opponent_library_top_exile_result(
         damaged_player_private_top_condition, damaged_player_private_top_effect, each_opponent_top_exile_effect,
     )
 
+    from .poison_private_exile import poison_private_exile_result
+    if poison := poison_private_exile_result(binding, body):
+        return poison[0]
     event = _event_value(binding)
     condition = getattr(binding, "event_condition", None)
     if _active_zone(binding) != "battlefield" or body != getattr(binding, "body", None):

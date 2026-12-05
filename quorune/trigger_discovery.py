@@ -343,6 +343,13 @@ def _semantic_condition_actual(
             )
         except SpellHistoryTransformError as exc:
             raise GameRuleError(str(exc)) from exc
+    from .rules.combat_enchantment_copy import CONDITION as COMBAT_COPY_CONDITION, condition_actual as combat_copy_condition
+    if field == COMBAT_COPY_CONDITION:
+        return combat_copy_condition(host, condition, source, context)
+    from .rules.graveyard_entry_counters import CONDITION as GRAVEYARD_ENTRY_COUNTER_CONDITION, condition_actual as graveyard_entry_counter_actual
+
+    if field == GRAVEYARD_ENTRY_COUNTER_CONDITION:
+        return graveyard_entry_counter_actual(condition, context, source)
     if field.startswith("source_annotation."):
         from .rules.chosen_type_events import CHOSEN_TYPE_FIELD,chosen_type_event_value
         if field==CHOSEN_TYPE_FIELD:
@@ -634,10 +641,11 @@ def semantic_event_matches(
         return False
     from .rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
     if event == GRAVEYARD_DEPARTURE_LOOKBACK_EVENT and context.get("to") == "stack":
-        from .rules.grouped_graveyard_departure import COVERAGE
+        from .rules.grouped_graveyard_departure import COVERAGE, DEPARTURE_DRAW_COVERAGE
         from .rules.modal_selection import uses_distinct_turn_graveyard_modes
 
-        if COVERAGE not in program.coverage and not uses_distinct_turn_graveyard_modes(program.target_schema):
+        if (not {COVERAGE, DEPARTURE_DRAW_COVERAGE}.intersection(program.coverage)
+                and not uses_distinct_turn_graveyard_modes(program.target_schema)):
             return False
     if self_event and str(context.get("card") or "") != source.ref:
         return False
@@ -985,8 +993,13 @@ def _semantic_trigger_context(
     from .rules.departure_counter_copy import DEPARTURE_COUNTER_COPY_MECHANIC, DEPARTURE_COUNTERS, DEPARTURE_HAS_COUNTERS
     from .rules.departure_counter_transfer import DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_COVERAGE
     from .rules.treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY
+    from .rules.amass_capability_shapes import CAST_AMASS_CAPABILITY
+    from .rules.cast_spell_color_counters import CAPABILITY as CAST_COLOR_COUNTER_CAPABILITY
 
-    if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies:
+    from .rules.legendary_hand_reveal import CAPABILITY as LEGENDARY_HAND_REVEAL
+
+    if {TREASURE_PAID_CAST_CAPABILITY, CAST_AMASS_CAPABILITY, CAST_COLOR_COUNTER_CAPABILITY,
+        LEGENDARY_HAND_REVEAL}.intersection(program.capability_dependencies):
         stack_context["event_context"] = copy.deepcopy(dict(context))
 
     if DEPARTURE_COUNTER_TRANSFER_COVERAGE not in program.coverage:
@@ -1012,6 +1025,11 @@ def _semantic_trigger_context(
     stack_context.update(grouped_graveyard_copy_reference_context(host, program, source, context))
     stack_context.update(printed_backup_source_context(source,program))
     from .rules.trigger_limits import event_source_incarnation_context, event_source_usage_context
+    from .rules.sphinx_attack_mill_cast import capture_count as capture_sphinx_attack_count
+    stack_context.update(capture_sphinx_attack_count(host,source,program,event,context))
+    from .rules.first_cast_reveal import capture as capture_first_cast_reveal
+
+    stack_context.update(capture_first_cast_reveal(program, event, context, source.controller))
     stack_context.update(event_source_usage_context(source,program,host.state.turn_sequence))
     stack_context.update(event_source_incarnation_context(source, program))
     from .connive import connive_trigger_departure_context
@@ -1028,6 +1046,9 @@ def _semantic_trigger_context(
         stack_context['intervening_condition_controller'] = source.controller
     from .rules.aggregated_arrival_counters import capture_trigger_aggregation_context
     capture_trigger_aggregation_context(stack_context, program, source, event, context)
+    from .rules.opposing_token_copy import capture_opposing_token_copy_context
+
+    stack_context.update(capture_opposing_token_copy_context(host, program, source, event, context))
     if any(
         effect.get("op") == "choose_myriad_token_destinations"
         for effect in program.effects
@@ -1200,10 +1221,19 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
     from .target_source import BOUND_TARGETING_SOURCE_VERSION, capture_targeting_source, TARGETING_SOURCE_CONTEXT
     try:
         cast_x = capture_cast_x_half_life_draw_amount(host, source, program, event, context)
+        from .rules.cast_x_reveal_creatures import capture as capture_cast_x_reveal
+        if cast_x is None:
+            cast_x = capture_cast_x_reveal(host, source, program, event, context)
         stack_context.update(creature_role_trigger_context(program.target_schema, host, source))
         stack_context.update(opponent_graveyard_trigger_context(program.target_schema,
             controller=_trigger_controller(program, source, event, context), seats=host.active_seats))
         stack_context.update(bind_departure_artifact_return_target(program, context))
+        from .rules.death_toughness_return import bind_death_toughness_target
+
+        stack_context.update(bind_death_toughness_target(program, context))
+        from .rules.owned_subtype_turn_death import capture_death_power_context
+
+        stack_context.update(capture_death_power_context(host, program, event, context))
         stack_context.update(bind_relative_mana_value_trigger_schema(
             host, source, program.target_schema,
             death_context=context if event == "creature.dies" else None,
@@ -1527,6 +1557,12 @@ def dispatch_semantic_event(
                     source=source,
                 )
                 return [item.ref for item in triggered]
+            from .rules.opposing_token_copy import coalesce_opposing_token_copy_before_usage
+
+            if coalesce_opposing_token_copy_before_usage(
+                host, program, source, event, occurrence_context, (*(trigger_batch or ()), *triggered),
+            ):
+                continue
             usage = None
             if program.trigger_limit is not None:
                 from .rules.trigger_limits import trigger_usage_plan

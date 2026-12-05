@@ -1111,3 +1111,84 @@ class UpkeepExileTypeTokensTests(InheritedNativeFixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CurrentResultImpulseNativeTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Ember Quay Survey"
+    SPELL = "Tideward Greeting"
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        rows = [
+            {
+                "oracle_id": "00000000-0000-4000-8000-000000003422",
+                "name": cls.SOURCE, "mana_cost": "{R}", "cmc": 1,
+                "type_line": "Sorcery", "colors": ["R"], "color_identity": ["R"],
+                "oracle_text": "Exile the top two cards of your library. You may play cards exiled "
+                "this way until the end of your next turn.\nYou may play an additional land this turn.",
+            },
+            {
+                "oracle_id": "00000000-0000-4000-8000-000000003423",
+                "name": cls.SPELL, "mana_cost": "{1}", "cmc": 1,
+                "type_line": "Instant", "colors": [], "color_identity": [], "oracle_text": "You gain 1 life.",
+            },
+        ]
+        fixture = directory / "next-turn-current-result-impulse.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [
+            {**row, "layout": "normal", "keywords": [], "released_at": "2026-01-01",
+             "legalities": {"commander": "legal"}}
+            for row in rows
+        ]}), encoding="utf-8")
+        database = directory / "next-turn-current-result-impulse.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original next-turn impulse", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_current_result_is_the_exiled_pair_and_keeps_normal_costs_through_replay(self):
+        from quorune.impulse_access import current_temporary_play_permission
+
+        game = self.session(342201)
+        source = self.add(game.engine, self.SOURCE, zone="hand", ref="quay-survey")
+        unrelated = self.add(game.engine, self.SPELL, zone="exile", ref="unrelated-impulse")
+        bottom = self.add(game.engine, self.SPELL, zone="library", ref="third-impulse")
+        middle = self.add(game.engine, "Generic Bound Plains", zone="library", ref="impulse-land")
+        top = self.add(game.engine, self.SPELL, zone="library", ref="impulse-spell")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"R": 1, "C": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        for arrived in (top, middle):
+            card = game.state.cards[arrived.object_id]
+            self.assertEqual("exile", card.zone)
+            permission = current_temporary_play_permission(game.state, "A", card)
+            self.assertIsNotNone(permission)
+            self.assertEqual("until_end_of_next_turn", permission["duration"])
+            self.assertEqual(game.state.players["A"].turns_begun + 1, permission["expires_at_turns_begun"])
+            self.assertTrue(permission["allow_land"])
+            self.assertTrue(permission["allow_spell"])
+            self.assertFalse(permission["without_mana_cost"])
+            self.assertIsNone(current_temporary_play_permission(game.state, "B", card))
+        self.assertEqual("library", game.state.cards[bottom.object_id].zone)
+        self.assertIsNone(current_temporary_play_permission(
+            game.state, "A", game.state.cards[unrelated.object_id],
+        ))
+        prior_life = game.state.players["A"].life
+        self.cast(game, "A", game.state.cards[top.object_id])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(prior_life + 1, game.state.players["A"].life)
+        self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))
+        self.replay(game, load=True)

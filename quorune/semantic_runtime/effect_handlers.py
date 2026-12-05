@@ -52,6 +52,11 @@ from ..phasing_model import (
 
 
 def _validate_linked_exile_return_instruction(effect: Mapping[str, Any], *, actor: str) -> None:
+    from ..rules.relative_exile_protection import FIELD as RELATIVE_EXILE_FIELD, validate_relative_exile
+
+    if RELATIVE_EXILE_FIELD in effect:
+        validate_relative_exile(effect)
+        return
     from ..rules.replacing_linked_exile import FIELD as REPLACING_EXILE, validate_bound_linked_target
     from ..rules.linked_power_toughness_exile import FIELD as LINKED_CHARACTERISTIC_EXILE, validate_bound_exile
 
@@ -337,13 +342,12 @@ def effect_descriptor_capability_dependencies(effect, registered):
         validator = validate_exile_pool_instruction if registered["operation"] == EXILE_OPERATION else validate_graveyard_exile_pool_return
         validator(effect)
     if registered["operation"] == "grant_owned_graveyard_turn_play":
-        from ..rules.owned_graveyard_turn_play import validate_graveyard_turn_instruction
+        from ..rules.owned_graveyard_turn_play import LEGENDARY_INCARNATIONS_VERSION, validate_graveyard_turn_instruction
 
-        validate_graveyard_turn_instruction(effect)
-    if registered["operation"] == "grant_owned_graveyard_turn_play":
-        from ..rules.owned_graveyard_turn_play import validate_graveyard_turn_instruction
+        if validate_graveyard_turn_instruction(effect) == LEGENDARY_INCARNATIONS_VERSION:
+            from ..rules.legendary_graveyard_turn_play import CAPABILITY as LEGENDARY_PLAY_CAPABILITY
 
-        validate_graveyard_turn_instruction(effect)
+            return (LEGENDARY_PLAY_CAPABILITY,)
     if registered["operation"] in {"exile_opponents_graveyards_for_turn_cast", "return_opponents_graveyard_exile_pool"}:
         from ..rules.opponents_graveyards_exile_cast import (
             EXILE_OPERATION, validate_exile_pool_instruction, validate_graveyard_exile_pool_return,
@@ -466,6 +470,9 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
 
 def _domain_capabilities(operation):
+    if operation == 'grant_opponent_block_control_this_turn':
+        from ..rules.opponent_block_control import CAPABILITY
+        return (CAPABILITY,)
     if operation == "exile_for_linked_loyalty_emblem":
         from ..rules.linked_loyalty_emblem import CAPABILITY
 

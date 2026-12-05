@@ -12,6 +12,7 @@ from .model import CardInstance, StackItem
 from .public_characteristic_aggregates import reduce_public_characteristic_values
 from .relative_power_target import (
     CREATURE_POWER_PREDICATE,
+    GREATER_CREATURE_POWER_PREDICATE,
     GREATEST_CREATURE_POWER_PREDICATE,
     RELATIVE_POWER_TARGET_PREDICATES,
     RelativePowerTargetError,
@@ -80,7 +81,7 @@ def _relative_power_matches(
             if source_is_current
             else None
         )
-        if condition.kind != CREATURE_POWER_PREDICATE:
+        if condition.kind not in {CREATURE_POWER_PREDICATE, GREATER_CREATURE_POWER_PREDICATE}:
             return condition.permits_mana_value(
                 mana_value=row.get("mana_value"), current_source_power=current_source_power,
                 use_last_known=not source_is_current,
@@ -286,38 +287,27 @@ def _island_qualified_target_matches(host, predicate, row, types, controller):
     return power is not None and power <= _controlled_island_count(host, controller)
 
 
-def _spell_or_ability_target_matches(predicate, row, *, types, supertypes, colors) -> bool | None:
-    """Evaluate predicates that combine stack object kinds with spell characteristics."""
-    if predicate == 'activated_or_triggered_ability':
-        item = row.get('stack_item')
-        return row.get('zone') == 'stack' and isinstance(item, StackItem) and item.kind in {'activated_ability','triggered_ability'}
+def _spell_or_ability_target_matches(predicate, row, *, types, supertypes, colors):
+    from _quorune_rules_native import native_mixed_stack_counter_matches
+
     from .stack_spell_copy_model import COPYABLE_STACK_ITEM_PREDICATE
 
-    if predicate in {'triggered_ability_or_colorless_spell','ability_or_noncreature_spell',
-            'ability_or_legendary_spell','blue_instant_spell', COPYABLE_STACK_ITEM_PREDICATE}:
-        item = row.get('stack_item')
-        if row.get('zone') != 'stack' or not isinstance(item, StackItem):
-            return False
-        spell = row.get('category') == 'spell' and item.kind in {'spell','spell_copy'}
-        triggered = row.get('category') == 'ability' and item.kind == 'triggered_ability'
-        ability = row.get('category') == 'ability' and item.kind in {'activated_ability','triggered_ability'}
-        if predicate == 'triggered_ability_or_colorless_spell':
-            return triggered or spell and not colors
-        if predicate == 'ability_or_noncreature_spell':
-            return ability or spell and 'creature' not in types
-        if predicate == 'ability_or_legendary_spell':
-            return ability or spell and 'legendary' in supertypes
-        if predicate == COPYABLE_STACK_ITEM_PREDICATE:
-            return ability or spell and bool(types.intersection({'instant', 'sorcery'}))
-        return spell and 'U' in colors and 'instant' in types
-    return None
+    return native_mixed_stack_counter_matches(
+        predicate, row, types, supertypes, colors, StackItem, COPYABLE_STACK_ITEM_PREDICATE,
+    )
 
 
-def _qualified_battlefield_target_matches(
+def _qualified_zone_target_matches(
     host, predicate, row, card, *, types, supertypes, controller, source_ref, source_incarnation,
 ):
     from .crew import CREWED_SOURCE_TARGET_PREDICATE, has_crewed_source_this_turn
+    from .rules.mixed_owner_library_choice import PREDICATE as MIXED_OWNER_LIBRARY_TARGET, native_owner_library_mixed_target
+    from .rules.player_graveyard_selected_shuffle import PREDICATE as PLAYER_GRAVEYARD_CARDS
 
+    if predicate == PLAYER_GRAVEYARD_CARDS:
+        return row.get("zone") == "graveyard" and row.get("category") == "card"
+    if predicate == MIXED_OWNER_LIBRARY_TARGET:
+        return native_owner_library_mixed_target(str(row.get("zone") or ""), str(row.get("category") or ""), "land" in types)
     if predicate == CREWED_SOURCE_TARGET_PREDICATE:
         return (
             isinstance(card, CardInstance) and card.zone == "battlefield" and "creature" in types
@@ -338,6 +328,20 @@ def _qualified_battlefield_target_matches(
             source_ref and isinstance(card, CardInstance)
             and row.get("category") == "permanent" and "creature" in types
             and _other_aura_attached(host, card, source_ref)
+        )
+    return None
+
+
+def _scoped_artifact_target_matches(predicate, card, types, supertypes, derived):
+    from .rules.yojimbo_target import PREDICATE as MIXED_TAPPED_EXILE, matches as mixed_tapped_exile_matches
+    if predicate == MIXED_TAPPED_EXILE:
+        return bool(isinstance(card,CardInstance) and card.zone == 'battlefield' and not card.phased_out
+                    and mixed_tapped_exile_matches(types,card.tapped))
+    if predicate == "artifact_or_enchantment_or_nonbasic_land":
+        return bool(
+            derived["artifact"]
+            or derived["enchantment"]
+            or (derived["land"] and "basic" not in supertypes)
         )
     return None
 
@@ -363,6 +367,17 @@ def target_predicate_matches(
     predicate = group.predicate
     if not predicate:
         return True
+    from .rules.death_toughness_return import PREDICATE as DEATH_TOUGHNESS_TARGET, death_toughness_target_matches
+
+    if predicate == DEATH_TOUGHNESS_TARGET:
+        return death_toughness_target_matches(host, row, group.resolution_condition)
+    from .rules.life_gained_target_reanimation import (
+        PREDICATE as LIFE_GAINED_REANIMATION_TARGET, life_gained_reanimation_target_matches,
+    )
+
+    if predicate == LIFE_GAINED_REANIMATION_TARGET:
+        return life_gained_reanimation_target_matches(host, row, actor=controller)
+
     from .rules.controller_graveyard_mana_targets import (
         CONTROLLER_GRAVEYARD_MANA_PREDICATE, controller_graveyard_mana_target_matches,
     )
@@ -400,7 +415,7 @@ def target_predicate_matches(
             return matches_announced_stack_target(item)
         return matches_single_announced_stack_target(item)
     card = row.get("card")
-    qualified = _qualified_battlefield_target_matches(
+    qualified = _qualified_zone_target_matches(
         host, predicate, row, card, types=types, supertypes=supertypes, controller=controller,
         source_ref=source_ref, source_incarnation=source_incarnation,
     )
@@ -412,12 +427,9 @@ def target_predicate_matches(
     stack_match = _spell_or_ability_target_matches(predicate, row, types=types, supertypes=supertypes, colors=colors)
     if stack_match is not None:
         return stack_match
-    if predicate == "artifact_or_enchantment_or_nonbasic_land":
-        return bool(
-            derived["artifact"]
-            or derived["enchantment"]
-            or (derived["land"] and "basic" not in supertypes)
-        )
+    artifact_match = _scoped_artifact_target_matches(predicate, card, types, supertypes, derived)
+    if artifact_match is not None:
+        return artifact_match
     if predicate == "permanent_card":
         return bool(
             types.intersection(

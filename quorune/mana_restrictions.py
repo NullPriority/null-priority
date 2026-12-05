@@ -293,6 +293,9 @@ def _context_facts(
     spend_context, _caster, _mode = _split_exile_play_caster(spend_context)
     spend_context, _colors = split_spell_colors(spend_context)
     spend_context, _actual = _split_actual_ability_color(spend_context)
+    from .rules.class_level_restricted_mana import CONTEXT as CLASS_LEVEL_SPEND_CONTEXT
+    if spend_context == CLASS_LEVEL_SPEND_CONTEXT:
+        return 'class_level', frozenset(), frozenset(), frozenset(), False, False
     if spend_context == ROOM_UNLOCK_MANA_SPEND_CONTEXT:
         return ROOM_UNLOCK_SPEND_KIND, frozenset(), frozenset(), frozenset(), False, False
     if spend_context.startswith((_CONTEXT_PREFIX + ";", _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";")):
@@ -356,6 +359,8 @@ def mana_restriction_allows(
         return True
 
     kind, types, subtypes, supertypes, battlefield_creature_ability, spell_from_exile = _context_facts(spend_context)
+    from .rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,native_sorcerer_mana_allowed
+    if restriction==CLASS_LEVEL_RESTRICTION:return native_sorcerer_mana_allowed(kind or '',sorted(types))
     rule = decode_mana_spend_rule(restriction)
     if rule is not None:
         from .mana_spend_rules import ManaSpendRuleKind

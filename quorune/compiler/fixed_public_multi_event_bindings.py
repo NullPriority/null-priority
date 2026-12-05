@@ -39,7 +39,7 @@ _THIS_SOURCE_MULTI_EVENT = re.compile(
 )
 _NAMED_SOURCE_MULTI_EVENT = re.compile(
     r"^(?:When|Whenever) (?P<subject>.+?) "
-    r"(?P<pair>enters or attacks|enters or dies|attacks or blocks|blocks or becomes blocked), "
+    r"(?P<pair>enters or attacks|enter or attack|enters or dies|attacks or blocks|blocks or becomes blocked), "
     r"(?P<body>.+)$",
     re.IGNORECASE,
 )
@@ -724,10 +724,10 @@ def fixed_public_multi_event_binding_spec(
         and card_name
         and SourceReferenceSpec(card_name).matches(named.group("subject"))
     ):
-        return _source_pair_spec(
-            pair=named.group("pair").casefold(),
-            body=named.group("body"),
-        )
+        pair = named.group("pair").casefold()
+        if pair == "enter or attack":
+            pair = "enters or attacks"
+        return _source_pair_spec(pair=pair, body=named.group("body"))
     sacrifice = _SOURCE_ARTIFACT_ENTRY_SACRIFICE.fullmatch(material_line)
     if sacrifice is not None:
         source_condition = _source_condition()

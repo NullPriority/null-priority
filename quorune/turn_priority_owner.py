@@ -231,7 +231,7 @@ class TurnPriorityDecisionOwner:
                 "activate",
                 "turn_face_up",
                 "suspend",
-                "stage_cast_lifecycle",
+                "stage_cast_lifecycle", "companion_to_hand",
                 *(("unlock_room",) if shared_type_doors_enabled(self.state) else ()),
                 "undo_mana",
                 "concede",
@@ -263,7 +263,7 @@ class TurnPriorityDecisionOwner:
             "activate",
             "turn_face_up",
             "suspend",
-            "stage_cast_lifecycle",
+            "stage_cast_lifecycle", "companion_to_hand",
             "unlock_room",
         }:
             execute_mana_choice_capable_priority_action(

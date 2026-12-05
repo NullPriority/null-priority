@@ -210,3 +210,112 @@ class TargetPlayerStatsThenUntapTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertNotEqual("exact", compile_oracle_card(
                     changed, capability_registry=self.registry, capability_profile="commander_review",
                 ).status)
+
+
+class ControllerCreatureStatUntapNativeTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Quayward Muster"
+    SIGNAL = "Midday Signal"
+    BODY = "Quayway Runner"
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        names = (
+            (cls.SOURCE, "Enchantment", "Whenever you cast a noncreature spell, creatures you control "
+                                        "get +2/+1 until end of turn. Untap those creatures."),
+            (cls.SIGNAL, "Instant", "You gain 1 life."),
+            (cls.BODY, "Creature — Scout", ""),
+        )
+        fixture = directory / "controlled-stat-untap.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [
+            {
+                "oracle_id": f"00000000-0000-4000-8000-{number:012d}", "name": name,
+                "type_line": type_line, "mana_cost": "{0}", "cmc": 0, "oracle_text": text,
+                **({"power": "2", "toughness": "2"} if type_line.startswith("Creature ") else {}),
+                "keywords": [], "colors": [], "color_identity": [],
+                "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            }
+            for number, (name, type_line, text) in enumerate(names, 34250)
+        ]}), encoding="utf-8")
+        database = directory / "controlled-stat-untap.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original locked stat set", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_controller_cast_updates_and_untaps_only_the_same_creature_incarnations(self):
+        game = self.session(342501)
+        source = self.add(game.engine, self.SOURCE)
+        creature = self.add(game.engine, self.BODY, ref="muster-present")
+        opponent = self.add(game.engine, self.BODY, seat="B", ref="muster-opponent")
+        land = self.add(game.engine, "Generic Bound Plains", ref="muster-land")
+        later = self.add(game.engine, self.BODY, zone="hand", ref="muster-late")
+        your_spell = self.add(game.engine, self.SIGNAL, zone="hand", ref="muster-signal")
+        their_spell = self.add(game.engine, self.SIGNAL, seat="B", zone="hand", ref="opponent-signal")
+        for card in (creature, opponent, land):
+            card.tapped = True
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast(game, "B", their_spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(creature.tapped)
+        self.cast(game, "A", your_spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[creature.object_id].tapped)
+        self.assertTrue(game.state.cards[opponent.object_id].tapped)
+        self.assertTrue(game.state.cards[land.object_id].tapped)
+        self.assertEqual((4, 3), tuple(game.engine._numeric_stat(creature.object_id, stat)
+                                         for stat in ("power", "toughness")))
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(opponent.object_id, stat)
+                                         for stat in ("power", "toughness")))
+        self.cast(game, "A", later)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(later.object_id, stat)
+                                         for stat in ("power", "toughness")))
+        self.replay(game, load=True)
+
+    def test_controller_creature_scope_requires_its_own_cast_and_compiler_owner(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.target_player_stat_untap import CONTROLLER_CREATURE_STAT_UNTAP_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup(self.SOURCE)
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        original = compile_oracle_card(record, **args)
+        self.assertEqual("exact", original.status, original.material_residuals)
+        with patch("quorune.compiler.fixed_public_characteristic_sets.controller_subtype_stat_untap_template",
+                   return_value=None):
+            changed = compile_oracle_card(record, **args)
+        self.assertNotEqual("exact", changed.status)
+        report, registry = register_card(self.db, self.registry, self.SOURCE)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        (program,) = registry.programs_for_oracle(record.oracle_id, event="spell.cast")
+        self.assertIn(CONTROLLER_CREATURE_STAT_UNTAP_CAPABILITY, program.capability_dependencies)
+        declared = tuple(c for c in program.capability_dependencies if c != CONTROLLER_CREATURE_STAT_UNTAP_CAPABILITY)
+        for mutant in (
+            replace(program, event_condition=None),
+            replace(program, effects=({**program.effects[0], "subtypes": ["scout"]},)),
+            replace(program, capability_dependencies=declared,
+                    capability_closure=self.registry.closure(declared, profile="commander_review").to_dict()),
+        ):
+            binding = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(binding["strict"], binding)

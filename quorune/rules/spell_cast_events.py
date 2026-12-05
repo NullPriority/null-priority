@@ -806,6 +806,7 @@ def recheck_source_kicked_cast(context, source_object_id) -> bool:
 
 
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
+    from .amass_capability_shapes import cast_amass_runtime_dependencies
     from .treasure_paid_cast import treasure_cast_dependencies
     from .paired_kicker_triggers import paired_kicker_trigger_program_dependencies
     from .discover_capability_shapes import (
@@ -817,6 +818,25 @@ def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, 
     if paired := paired_kicker_trigger_program_dependencies(program, subscriptions):
         return paired
 
+    if amass := cast_amass_runtime_dependencies(program, subscriptions):
+        return amass
+    from .cast_spell_color_counters import runtime_dependencies as spell_color_counter_dependencies
+
+    if colors := spell_color_counter_dependencies(program, subscriptions):
+        return colors
+
+    from .legendary_hand_reveal import legendary_hand_reveal_dependencies
+    from .opponent_land_prefix import opponent_land_prefix_dependencies
+
+    if legendary_reveal := legendary_hand_reveal_dependencies(program):
+        if subscriptions is not None:
+            raise SpellCastEventError("The legendary prefix needs one original normalized cast")
+        return legendary_reveal
+
+    if prefix := opponent_land_prefix_dependencies(program):
+        if subscriptions is not None:
+            raise SpellCastEventError("The opponent prefix needs one original controlled cast occurrence")
+        return prefix
     condition = program.event_condition
     if (ENTRY_NUMBER_CAST_CAPABILITY in program.capability_dependencies
             or _uses_cast_condition_field(condition, ENTRY_NUMBER_CAST_FIELD)):

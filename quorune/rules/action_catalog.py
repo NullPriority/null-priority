@@ -378,6 +378,8 @@ def build_priority_action_catalog(
     suspend, suspend_offers = _suspend_offers(host, seat)
     staged_cast, staged_cast_offers = _staged_cast_offers(host, seat)
     room_unlocks = _room_unlock_offers(host, seat)
+    from .activated_companion_action import companion_action_offer
+    companion = companion_action_offer(host,seat)
     actions = priority_actions_with_mana_undo(host.state, seat)
     actions.extend(land_offers)
     actions.extend(cast_offers)
@@ -386,13 +388,14 @@ def build_priority_action_catalog(
     actions.extend(suspend_offers)
     actions.extend(staged_cast_offers)
     actions.extend(room_unlocks)
+    if companion is not None:actions.append(companion.to_dict())
     actions.append(_concede_offer(host, seat))
     return {
         "cast": castable,
         "lands": lands,
         "abilities": abilities,
         "mana_abilities": mana_abilities,
-        "special_actions": [*turn_face_up, *suspend, *staged_cast, *(row["card"] for row in room_unlocks)],
+        "special_actions": [*turn_face_up, *suspend, *staged_cast, *(row["card"] for row in room_unlocks), *((companion.to_dict()["card"],) if companion is not None else ())],
         "actions": actions,
         "diagnostic": {
             "unpayable": [

@@ -1,0 +1,41 @@
+"""Adapter for the native damage-quantity qualifier and established replacement registry."""
+
+from dataclasses import dataclass
+
+from _quorune_rules_native import SourceQualifiedDamageDouble
+
+
+HANDLER = "replacement.damage.source_qualified_double.v1"
+CAPABILITY = "damage.replacement.source_qualified_double"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceQualifiedDamageDoubleHandler:
+    handler_id: str = HANDLER
+    schema_version: int = 1
+    family: str = "replacement.damage.quantity"
+    event: str = "damage"
+    rule_references: tuple[str, ...] = ("120.4b", "614.1", "614.5", "616.1")
+    capability_dependencies: tuple[str, ...] = (CAPABILITY, "damage.replacement.static_quantity")
+
+    def validate(self, descriptor):
+        return SourceQualifiedDamageDouble.validate(descriptor)
+
+    def lower(self, descriptor, context):
+        return SourceQualifiedDamageDouble.lower(descriptor, context)
+
+
+def source_qualified_double_template(normalized):
+    return SourceQualifiedDamageDouble.compile(normalized)
+
+
+def requires_committed_entry_incarnations(descriptor):
+    return SourceQualifiedDamageDouble.requires_entry(descriptor)
+
+
+def current_committed_entry_incarnations(state):
+    return SourceQualifiedDamageDouble.entry_ids(state)
+
+
+def current_replacement_chosen_subtype(source):
+    return SourceQualifiedDamageDouble.chosen(source)

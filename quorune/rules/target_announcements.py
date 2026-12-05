@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from _quorune_rules_native import native_protected_target_condition, native_protected_target_occurrence
 from ..selection.target_query import target_identity_matches_snapshot
 
 
 TARGET_ANNOUNCEMENT_CAPABILITY = 'trigger.event.normalized_target_announcement'
 TARGET_ANNOUNCEMENT_EVENT = 'object.became_target'
+PROTECTED_TARGET_ANNOUNCEMENT_EVENT = 'object.became_player_or_permanent_target.v1'
+PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY = 'trigger.event.controller_or_controlled_permanent_target'
+_PROTECTED_COPIED_KINDS = {'activated_ability_copy', 'triggered_ability_copy'}
+protected_target_announcement_condition = native_protected_target_condition
 SOURCE_ATTACK_OR_SPELL_TARGET_VARIANT = 'source_attacks_or_spell_target'
 SOURCE_ATTACK_OR_SPELL_TARGET_TEMPLATE = 'fixed-counter-source-attack-or-spell-target-v1'
 SOURCE_ATTACK_OR_SPELL_TARGET_CAPABILITIES = (
@@ -83,13 +88,34 @@ class TargetAnnouncement:
         }
 
 
+def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch):
+    if (snapshot.get('category') == 'player' and snapshot.get('controller') == ref
+            and snapshot.get('ref') == ref and ref in host.active_seats):
+        controller, logical = ref, None
+    elif (card is not None and snapshot.get('category') == 'permanent'
+            and snapshot.get('ref') == ref and snapshot.get('object_id') == card.object_id
+            and type(snapshot.get('zone_change_counter')) is int):
+        controller, logical = card.controller, card.logical_object_id
+    else:
+        return
+    occurrence = native_protected_target_occurrence(
+        item.ref, item.stack_id, item.controller, item.kind, ref, controller, logical,
+    )
+    if occurrence is not None:
+        host._dispatch_semantic_event(PROTECTED_TARGET_ANNOUNCEMENT_EVENT, occurrence, trigger_batch=trigger_batch)
+
+
 def dispatch_target_announcements(
     host: Any, item: Any, *, previous_targets: tuple[str, ...] = (),
     previous_target_snapshots: Mapping[str, Any] | None = None,
     trigger_batch: list[Any] | None = None,
     collect_ward: bool = False,
 ) -> None:
-    """A stack object targets each new current permanent once per occurrence."""
+    """A stack object targets each new current subject once per occurrence."""
+    from .event_subscriptions import event_has_capability_subscriber
+
+    protected = event_has_capability_subscriber(host, PROTECTED_TARGET_ANNOUNCEMENT_EVENT,
+                                               PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY)
     previous = set(previous_targets)
     snapshots = item.context.get('target_snapshots', {})
     announced = []
@@ -105,7 +131,13 @@ def dispatch_target_announcements(
                 continue
         card = next((card for card in host.state.cards.values() if card.ref == ref and
             card.zone == 'battlefield' and not card.phased_out), None)
+        if protected:
+            _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch)
         if card is None:
+            continue
+        if protected and item.kind in _PROTECTED_COPIED_KINDS:
+            if collect_ward:
+                announced.append(ref)
             continue
         types, subtypes, _ = host._type_parts(str(host._effective_card_data(card).get('type_line') or ''))
         occurrence = TargetAnnouncement(

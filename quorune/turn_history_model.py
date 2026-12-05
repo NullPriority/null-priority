@@ -24,6 +24,7 @@ TurnHistoryEventKind = Literal[
     "additional_loyalty_granted",
     "card_drawn",
     "permanent_exerted",
+    "permanent_became_tapped",
     "trigger_optional_result_used",
     "trigger_mode_chosen",
     "ability_resolved",
@@ -177,6 +178,8 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
         validate_event_rules_names(self.kind, self.rules_names)
         _validate_counter_placement_fact(self)
         _validate_crew_fact(self)
+        if self.kind == "permanent_became_tapped":
+            _native.native_validate_tapped_fact(self)
         if self.kind == PLANESWALKER_LOYALTY_PAID and (
             any(type(value) is not str or not value for value in (self.actor, self.object_incarnation))
             or self.origin is not None or self.target is not None or self.target_kind is not None
@@ -229,7 +232,9 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
                 or type(self.amount) is not int or self.amount != 0):
                 raise ValueError("Permanent death history requires its sealed departure facts")
         elif self.kind == "permanent_entered" and self.token is not None:
-            if (type(self.token) is not bool or self.creature_subtypes is not None
+            if (type(self.token) is not bool or (self.creature_subtypes is not None and (
+                    not isinstance(self.creature_subtypes,tuple) or any(type(value) is not str or canonical_creature_subtype(value)!=value for value in self.creature_subtypes)
+                    or self.creature_subtypes!=tuple(sorted(set(self.creature_subtypes)))))
                     or any(type(value) is not str or not value for value in (self.actor, self.object_incarnation))
                     or not isinstance(self.types, tuple)
                     or self.types != tuple(sorted(set(self.types)))
@@ -238,8 +243,12 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
                         self.target, self.target_kind, self.target_object_incarnation, self.origin,
                     )) or type(self.amount) is not int or self.amount != 0):
                 raise ValueError("Permanent entry token history requires its sealed entry facts")
+        elif self.kind == 'creature_attacked' and self.token is not None:
+            if (type(self.token) is not bool or self.creature_subtypes is not None
+                    or any(type(value) is not str or not value for value in (self.actor,self.object_incarnation,self.target,self.target_kind))):
+                raise ValueError('Declared attack token history requires its sealed source, controller and recipient')
         elif self.creature_subtypes is not None or self.token is not None:
-            raise ValueError("Only permanent death or entry can carry token history")
+            raise ValueError("Only permanent death, entry or declared attack can carry token history")
         if self.kind in (COMMITTED_OCCURRENCE_HISTORY_KINDS | {
             LAND_PLAY_HISTORY_EVENT, DRAWN_HAND_CARD_EVENT, EXERTED_PERMANENT_EVENT, FIRST_EQUIP_ACTIVATION,
         }) and (
@@ -354,7 +363,9 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
         if self.kind == "permanent_died":
             payload["creature_subtypes"] = list(self.creature_subtypes)
         else:
-            payload.pop("creature_subtypes")
+            if self.kind == "permanent_entered" and self.creature_subtypes is not None:
+                payload["creature_subtypes"] = list(self.creature_subtypes)
+            else:payload.pop("creature_subtypes")
             if self.token is None:
                 payload.pop("token")
         if self.origin is None:payload.pop("origin")
@@ -370,6 +381,8 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
     def from_dict(cls, data: dict[str, Any]) -> "TurnHistoryEvent":
         payload = dict(data)
         payload["rules_names"] = decode_event_rules_names(payload)
+        if payload.get('kind') == 'creature_attacked' and 'token' in payload and type(payload['token']) is not bool:
+            raise ValueError('Declared attack token history requires an exact boolean')
         if payload.get("kind") == "permanent_entered" and "token" in payload:
             if type(payload["token"]) is not bool or not isinstance(payload.get("types"), list):
                 raise ValueError("Permanent entry token history requires explicit token and type facts")
@@ -481,8 +494,15 @@ class TurnHistory:
     land_play_history_version: int | None = None
     permanent_counter_receipt_history_version: int | None = None
     permanent_entry_token_history_version: int | None = None
+    entry_creature_subtype_history_version: int | None = None
+    combat_phase_history_version: int | None = field(default=None, kw_only=True)
+    combat_phases_begun: int | None = field(default=None, kw_only=True)
 
     def _validate_envelope(self) -> None:
+        if self.combat_phase_history_version is not None or self.combat_phases_begun is not None:
+            from _quorune_rules_native import native_validate_combat_phase_count
+
+            native_validate_combat_phase_count(self.combat_phase_history_version, self.combat_phases_begun)
         if self.schema_version != 1 or type(self.schema_version) is not int:
             raise ValueError("Unsupported turn-history schema version")
         if type(self.turn_sequence) is not int or self.turn_sequence < 0:
@@ -556,6 +576,11 @@ class TurnHistory:
             event.kind == "permanent_entered" and event.token is not None for event in self.events
         ):
             raise ValueError("Permanent entry token facts require their explicit history version")
+        subtype_version=self.entry_creature_subtype_history_version
+        if subtype_version is not None and (type(subtype_version) is not int or subtype_version!=1 or token_entry_version!=1):
+            raise ValueError('Unsupported entry creature subtype history version')
+        if any(event.kind=='permanent_entered' and (event.creature_subtypes is None)!=(subtype_version is None) for event in self.events):
+            raise ValueError('Entry creature subtype history must cover each committed entry')
         version = self.controlled_creature_counter_history_version
         if version is not None and (type(version) is not int or version != 1):
             raise ValueError("Unsupported controlled creature counter history version")
@@ -644,6 +669,8 @@ class TurnHistory:
             "schema_version": self.schema_version,
             "turn_sequence": self.turn_sequence,
             "events": [event.to_dict() for event in self.events],
+            **({"combat_phase_history_version": 1, "combat_phases_begun": self.combat_phases_begun}
+               if self.combat_phase_history_version is not None else {}),
             **({"arrival_history_version":1} if self.arrival_history_version is not None else {}),
             **({"mill_history_version":1} if self.mill_history_version is not None else {}),
             **({"spell_origin_history_version":1} if self.spell_origin_history_version is not None else {}),
@@ -660,6 +687,7 @@ class TurnHistory:
                if self.permanent_counter_receipt_history_version is not None else {}),
             **({"permanent_entry_token_history_version": 1}
                if self.permanent_entry_token_history_version is not None else {}),
+            **({"entry_creature_subtype_history_version": 1} if self.entry_creature_subtype_history_version is not None else {}),
             **({"creature_spell_counter_history_version": 1}
                if self.creature_spell_counter_history_version is not None else {}),
             **({"graveyard_type_history_version":1} if self.graveyard_type_history_version is not None else {}),
@@ -704,6 +732,10 @@ class TurnHistory:
     def from_dict(cls, data: dict[str, Any]) -> "TurnHistory":
         previous = data.get("previous_turn")
         _validate_serialized_spell_cast_values(data)
+        if "combat_phase_history_version" in data or "combat_phases_begun" in data:
+            from _quorune_rules_native import native_validate_combat_phase_count
+
+            native_validate_combat_phase_count(data.get("combat_phase_history_version"), data.get("combat_phases_begun"))
         if "crew_history_version" in data and data["crew_history_version"] is None:
             raise ValueError("Unsupported Crew history version")
         if "land_play_history_version" in data and data["land_play_history_version"] is None:
@@ -718,6 +750,8 @@ class TurnHistory:
             raise ValueError("Unsupported draw identity history version")
         if "plus_one_counter_placement_history_version" in data and data["plus_one_counter_placement_history_version"] is None:
             raise ValueError("Unsupported +1/+1 counter placement history version")
+        if "entry_creature_subtype_history_version" in data and data["entry_creature_subtype_history_version"] is None:
+            raise ValueError("Unsupported entry creature subtype history version")
         if "permanent_entry_token_history_version" in data and data["permanent_entry_token_history_version"] is None:
             raise ValueError("Unsupported permanent entry token history version")
         if "controlled_creature_counter_history_version" in data and data["controlled_creature_counter_history_version"] is None:
@@ -754,6 +788,9 @@ class TurnHistory:
             creature_counter_placement_history_version=data.get("creature_counter_placement_history_version"),
             permanent_counter_receipt_history_version=data.get("permanent_counter_receipt_history_version"),
             permanent_entry_token_history_version=data.get("permanent_entry_token_history_version"),
+            entry_creature_subtype_history_version=data.get("entry_creature_subtype_history_version"),
+            combat_phase_history_version=data.get("combat_phase_history_version"),
+            combat_phases_begun=data.get("combat_phases_begun"),
             creature_spell_counter_history_version=data.get("creature_spell_counter_history_version"),
             graveyard_type_history_version=data.get("graveyard_type_history_version"),
             spell_mana_history_version=data.get("spell_mana_history_version"),

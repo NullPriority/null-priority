@@ -3,6 +3,9 @@ from __future__ import annotations
 """Strict CardProgram node shapes with reviewed capability ownership."""
 
 from typing import Any, Iterable, Mapping, Sequence
+
+from _quorune_rules_native import native_counter_stack_schemas, native_stack_counter_schema_closed
+
 from ..next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY, NEXT_TURN_EFFECT_FIELD, split_next_turn_effect
 from .counter_placement_capability_shapes import fixed_counter_placement_node_capabilities, fixed_counter_placement_set_node_capabilities
 
@@ -163,12 +166,6 @@ _TARGETED_RETURN_TO_HAND_SCHEMAS: tuple[Mapping[str, Any], ...] = (
         "count": 1,
     },
 )
-_COUNTER_STACK_BASE = {
-    "zones": ["stack"],
-    "categories": ["spell"],
-    "source_exclusion": True,
-    "count": 1,
-}
 _TARGETED_EXPLORE_SCHEMA = {
     "zones": ["battlefield"],
     "categories": ["permanent"],
@@ -179,70 +176,7 @@ _TARGETED_EXPLORE_SCHEMA = {
 _FIXED_TARGET_SEQUENCE_KEYWORDS = frozenset(
     value.title() for value in FIXED_TARGET_CHARACTERISTIC_KEYWORDS
 )
-_TARGETED_COUNTER_SCHEMAS: tuple[Mapping[str, Any], ...] = (
-    _COUNTER_STACK_BASE,
-    {**_COUNTER_STACK_BASE, "types_none": ["creature"]},
-    {**_COUNTER_STACK_BASE, "subtypes_none": ["faerie"]},
-    *tuple(
-        {**_COUNTER_STACK_BASE, "types_any": list(types)}
-        for types in (
-            ("creature",),
-            ("creature", "planeswalker"),
-            ("instant", "sorcery"),
-            ("sorcery",),
-            ("instant",),
-            ("artifact", "enchantment"),
-            ("artifact",),
-            ("creature", "enchantment"),
-            ("artifact", "creature"),
-            ("artifact", "creature", "planeswalker"),
-            ("enchantment", "instant", "sorcery"),
-        )
-    ),
-    *tuple(
-        {**_COUNTER_STACK_BASE, "colors_any": list(colors)}
-        for colors in (("U",), ("R",), ("G",), ("R", "G"))
-    ),
-    {**_COUNTER_STACK_BASE, "predicate": "nonblue_spell"},
-    {**_COUNTER_STACK_BASE, "colorless": True},
-    {**_COUNTER_STACK_BASE, "color_count_min": 2},
-    {**_COUNTER_STACK_BASE, 'predicate': 'blue_instant_spell'},
-    *tuple(
-        {**_COUNTER_STACK_BASE, 'categories':['spell','ability'], 'predicate':predicate}
-        for predicate in ('triggered_ability_or_colorless_spell','ability_or_noncreature_spell',
-            'ability_or_legendary_spell')
-    ),
-    {
-        "zones": ["stack"],
-        "categories": ["ability"],
-        "source_exclusion": True,
-        "predicate": "activated_ability",
-        "count": 1,
-    },
-    *tuple(
-        {'zones':['stack'],'categories':['ability'],'source_exclusion':True,'predicate':predicate,'count':1}
-        for predicate in ('activated_artifact_source','noncreature_ability_source')
-    ),
-    {
-        "zones": ["stack"],
-        "categories": ["ability"],
-        "source_exclusion": True,
-        "predicate": "triggered_ability",
-        "count": 1,
-    },
-    {
-        "zones": ["stack"],
-        "categories": ["ability"],
-        "source_exclusion": True,
-        "count": 1,
-    },
-    {
-        "zones": ["stack"],
-        "categories": ["spell", "ability"],
-        "source_exclusion": True,
-        "count": 1,
-    },
-)
+_TARGETED_COUNTER_SCHEMAS = native_counter_stack_schemas()
 
 
 def _positive_int(value: Any) -> bool:
@@ -607,6 +541,9 @@ def targeted_exile_node_capabilities(
     """Return ownership for the closed battlefield exile shapes."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    from .exile_distributed_copy import MARKER, node_capabilities
+    if any(MARKER in effect for effect in effects):
+        return node_capabilities(effects, target_schema, mechanics)
     from ..relative_power_target import GREATEST_CREATURE_POWER_PREDICATE
     from .damage_permanent_recipients import damaged_creature_exile_node_capabilities
 
@@ -660,21 +597,7 @@ def targeted_exile_node_capabilities(
 
 
 def fixed_stack_counter_target_schema_is_closed(target_schema: Mapping[str, Any] | None) -> bool:
-    if not isinstance(target_schema, Mapping):
-        return False
-    schema = dict(target_schema)
-    if type(schema.get("count")) is not int or schema["count"] != 1 or schema.get("source_exclusion") is not True:
-        return False
-    numeric = set(schema).intersection({"mana_value", "mana_value_min", "mana_value_max"})
-    if numeric:
-        if len(numeric) != 1 or schema.get("categories") != ["spell"]:
-            return False
-        value = schema.pop(next(iter(numeric)))
-        if type(value) is not int or value < 0:
-            return False
-    if "color_count_min" in schema and type(schema["color_count_min"]) is not int:
-        return False
-    return schema in _TARGETED_COUNTER_SCHEMAS
+    return native_stack_counter_schema_closed(target_schema, _TARGETED_COUNTER_SCHEMAS)
 
 
 def targeted_counter_node_capabilities(

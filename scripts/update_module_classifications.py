@@ -181,6 +181,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         return 'domain'
     if relative == 'quorune/block_as_though_model.py':return 'domain'
     if relative == 'quorune/event_damage_source_model.py':return 'domain'
+    if relative in {"quorune/attack_recipient_model.py", "quorune/triggered_token_movement_model.py"}:
+        return "domain"
     if relative == 'quorune/fixed_hand_putback_model.py':return 'domain'
     if relative == 'quorune/hand_library_redraw_model.py':return 'domain'
     if relative == 'quorune/battlefield_mana_value_query.py':return 'domain'
@@ -898,6 +900,10 @@ def _owner(relative: str, layer: str) -> str:
     if relative == 'quorune/upkeep_hand_difference_model.py':return 'semantic_effect_execution'
     if relative == 'quorune/block_as_though_model.py':return 'combat'
     if relative == 'quorune/event_damage_source_model.py':return 'damage'
+    if relative == "quorune/attack_recipient_model.py":
+        return "combat"
+    if relative == "quorune/triggered_token_movement_model.py":
+        return "zones_and_object_identity"
     if relative == 'quorune/fixed_hand_putback_model.py':return 'zones_and_object_identity'
     if relative == 'quorune/hand_library_redraw_model.py':return 'zones_and_object_identity'
     if relative == 'quorune/battlefield_mana_value_query.py':return 'object_query'
@@ -1676,6 +1682,7 @@ def build_classifications() -> dict[str, Any]:
                             "counter_names.py",
                             "counter_removal.py",
                             "counter_state.py",
+                            "controller_public_counter_amount.py",
                             "rad_counter_model.py",
                             "rad_counters.py",
                             "cumulative_upkeep.py",

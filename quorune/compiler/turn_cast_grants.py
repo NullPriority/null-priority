@@ -65,6 +65,8 @@ def _spell_predicate(subject):
 
 def turn_cast_grant_handler(text):
     material = ' '.join(text.strip().split())
+    from ..rules.graveyard_three_cast import template as three_other_template
+    if three_other := three_other_template(material): return three_other
     if _GRANTED_ESCAPE.fullmatch(material):
         return "source-granted-escape-v1", granted_escape_descriptor(), (GRANTED_ESCAPE_CAPABILITY,)
     if _GRANTED_RETRACE.fullmatch(material):

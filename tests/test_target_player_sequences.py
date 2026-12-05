@@ -165,7 +165,14 @@ class TargetPlayerSequenceModelTests(unittest.TestCase):
         self.assertFalse(binding["strict"], binding)
         self.assertIn("capability:undeclared_runtime_dependency:" + HALF_LIBRARY_DRAW_CAPABILITY, binding["blockers"])
 
-        with patch.object(compiler, "_half_library_draw_life_sequence", return_value=None):
+        compile_sequence = compiler.native.compile_fixed_player_sequence
+
+        def omit_half_library(normalized, *args):
+            if normalized == HALF_LIBRARY_DRAW:
+                return None
+            return compile_sequence(normalized, *args)
+
+        with patch.object(compiler.native, "compile_fixed_player_sequence", side_effect=omit_half_library):
             omitted = compile_oracle_card(card, capability_registry=registry, capability_profile=profile)
         self.assertNotEqual("exact", omitted.status)
 
@@ -187,16 +194,19 @@ class TargetPlayerSequenceModelTests(unittest.TestCase):
     def test_omitting_the_shared_target_is_killed(self):
         from unittest.mock import patch
         from quorune.compiler import target_player_sequences as owner
-        original=owner._leaf
+        original = owner.fixed_mill_effect_template
+
         def omit(text):
-            value=original(text)
-            if value is None:return None
-            return value[0],tuple({**effect,'player':'$controller'} if effect.get('op')=='mill' else effect for effect in value[1]),value[2],value[3]
+            value = original(text)
+            if value is None:
+                return None
+            return replace(value, effect={**value.effect, "player": "$controller"})
         def witness():
             compiled=owner.fixed_target_player_sequence_template('Target player mills two cards, draws two cards, and loses 2 life.')
             self.assertEqual('$target.0',compiled[1][0]['player'])
         witness()
-        with patch.object(owner,'_leaf',side_effect=omit),self.assertRaises(AssertionError):witness()
+        with patch.object(owner, "fixed_mill_effect_template", side_effect=omit), self.assertRaises(AssertionError):
+            witness()
 
 
 import json,tempfile
@@ -532,3 +542,85 @@ class OrderedOpponentSacrificeDiscardTests(InheritedNativeFixture, unittest.Test
         with patch("quorune.compiler.target_player_sequences.opponent_sacrifice_discard_trigger_result", return_value=None):
             self.assertTrue(compile_oracle_card(record, capability_registry=self.registry,
                                                 capability_profile=profile).material_residuals)
+
+
+class FixedPairDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Harbor Concord Speaker"
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name)
+        fixture = path / "fixed-pair-draw.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1, "rulings": [], "cards": [{
+                "oracle_id": "00000000-0000-4000-8000-000000003421",
+                "name": cls.SOURCE, "mana_cost": "{1}{U}", "cmc": 2,
+                "type_line": "Creature — Advisor", "colors": ["U"], "color_identity": ["U"],
+                "power": "2", "toughness": "3", "layout": "normal", "keywords": [],
+                "oracle_text": "{1}: Two target players each draw a card.",
+                "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            }],
+        }), encoding="utf-8")
+        database = path / "fixed-pair-draw.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Private draw for a fixed pair", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_fixed_pair_draw_rejects_wrong_size_and_visits_survivors_in_apnap_order(self):
+        import json
+
+        from quorune.record import authoritative_state_hash
+
+        for loses_target in (False, True):
+            with self.subTest(loses_target=loses_target):
+                game = self.session(34210 + int(loses_target))
+                source = self.add(game.engine, self.SOURCE, ref="concord-speaker")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 1})
+                self.checkpoint(game)
+                tops = {
+                    seat: game.state.cards[game.state.players[seat].zones["library"][-1]].ref
+                    for seat in ("B", "D")
+                }
+                action = f"activate:{source.ref}:ab1"
+                before = authoritative_state_hash(game.state)
+                for actor, players in (("A", ["B"]), ("A", ["D", "D"]), ("C", ["D", "B"])):
+                    denied = game.act("pilot:" + actor, {
+                        "action_id": action, "targets": {"target_0": players}, "pay": "auto",
+                    })
+                    self.assertFalse(denied.ok, denied.summary)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                accepted = game.act("pilot:A", {
+                    "action_id": action, "targets": {"target_0": ["D", "B"]}, "pay": "auto",
+                })
+                self.assertTrue(accepted.ok, accepted.summary)
+                if loses_target:
+                    self.priority(game, "B")
+                    departed = game.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
+                    self.assertTrue(departed.ok, departed.summary)
+                    self.assertFalse(game.state.players["B"].in_game)
+                start = len(game.state.events)
+                self.assertIsNone(self.resolve(game))
+                expected = ["D"] if loses_target else ["B", "D"]
+                self.assertEqual(expected, [event.actor for event in game.state.events[start:] if event.code == "card.draw"])
+                for recipient in expected:
+                    for viewer in "ABCD":
+                        if not game.state.players[viewer].in_game:
+                            continue
+                        packet = json.dumps(game.packet("pilot:" + viewer, full=True))
+                        self.assertEqual(viewer == recipient, tops[recipient] in packet)
+                self.replay(game, load=True)

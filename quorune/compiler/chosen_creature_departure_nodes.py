@@ -58,3 +58,15 @@ def linked_creature_trigger_node(*, phase, node_id, line, span, capability_regis
         capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
         capability_fingerprint=closure.fingerprint if closure else None,
     )
+
+
+def source_linked_exile_node(*, phase, node_id, line, material_line, span, oracle_id, face_id,
+                             capability_registry, capability_profile, residuals):
+    from .borg_assimilation import node as borg_assimilation_node
+
+    context = dict(node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+                   capability_profile=capability_profile, residuals=residuals)
+    result = borg_assimilation_node(material_line=material_line, oracle_id=oracle_id, face_id=face_id, **context)
+    if result is None and phase:
+        return linked_creature_trigger_node(phase=phase, **context)
+    return result

@@ -36,6 +36,11 @@ def validate_damage_event_source_state(event):
         or event.source_zone != "battlefield" or "creature" not in event.source_types
     ):
         raise DamageError("Token status requires the sealed combat creature")
+    if event.source_combat_power is not None and (
+        type(event.source_combat_power) is not int or not event.combat
+        or event.source_zone != "battlefield" or "creature" not in event.source_types
+    ):
+        raise DamageError("Combat power requires a sealed battlefield creature")
     identities = event.source_physical_commander_identities
     if identities is not None:
         if not isinstance(identities, PhysicalCommanderDamageIdentities):
@@ -55,6 +60,11 @@ def damage_source_state_from_context(payload):
             if type(value) is not bool:
                 raise DamageError("Committed combat source facts must be exact booleans")
             fields[field] = value
+    if "source_combat_power" in payload:
+        power = payload["source_combat_power"]
+        if type(power) is not int:
+            raise DamageError("Committed combat power must be an exact effective characteristic")
+        fields["source_combat_power"] = power
     return fields
 
 

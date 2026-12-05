@@ -1,42 +1,68 @@
-"""Closed scalar reads of an exact committed cast spell's public mana value."""
+"""Adapt native receipts for exact committed cast quantities."""
 
-from collections.abc import Mapping
-import math
+import _quorune_rules_native as _native
 
+from .public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY, PublicCharacteristicAggregateSpec
 from .query_effect_amount_model import PublicQueryAmountError
-from .scalar_effect_amount_model import ScalarAmountOrigin,scalar_amount_specs,SCALAR_AMOUNT_CAPABILITY,SCALAR_AMOUNT_MECHANIC
-
-CAST_MANA_VALUE_CAPABILITY='quantity_expression.cast_spell_mana_value'
-CAST_MANA_VALUE_MECHANIC='cast-spell-mana-value-amount'
+from .scalar_effect_amount_model import ScalarAmountOrigin, scalar_amount_specs, SCALAR_AMOUNT_CAPABILITY, SCALAR_AMOUNT_MECHANIC
 
 
-def cast_mana_value_amount_dependencies(effects,mechanics):
-    selected=[spec for spec in scalar_amount_specs(effects) if spec.origin is ScalarAmountOrigin.CAST_SPELL_MANA_VALUE]
-    if not selected:
-        if CAST_MANA_VALUE_MECHANIC in mechanics:raise ValueError('Cast mana-value marker lacks its represented scalar')
-        return ()
-    if not {SCALAR_AMOUNT_MECHANIC,CAST_MANA_VALUE_MECHANIC}<=set(mechanics):raise ValueError('Cast spell values require their complete scalar owner')
-    return (CAST_MANA_VALUE_CAPABILITY,SCALAR_AMOUNT_CAPABILITY)
+CAST_MANA_VALUE_CAPABILITY = "quantity_expression.cast_spell_mana_value"
+CAST_MANA_VALUE_MECHANIC = "cast-spell-mana-value-amount"
+CAST_LOCKED_AMOUNT_FIELD = _native.CAST_LOCKED_AMOUNT_FIELD
+CAST_LOCKED_COPY_FIELD = _native.CAST_LOCKED_COPY_FIELD
+CAST_LOCKED_RESULT_FIELD = _native.CAST_LOCKED_RESULT_FIELD
+CAST_LOCKED_TEMPLATE = _native.CAST_LOCKED_TEMPLATE
+CAST_LOCKED_MECHANICS = ("cr-121-drawing-a-card", "cr-119-life")
+
+
+def _mana_dependencies(effects, mechanics, event, *, runtime):
+    return _native.cast_mana_value_dependencies_native(
+        effects, mechanics, event, runtime, scalar_amount_specs, ScalarAmountOrigin.CAST_SPELL_MANA_VALUE,
+        SCALAR_AMOUNT_MECHANIC, CAST_MANA_VALUE_MECHANIC, SCALAR_AMOUNT_CAPABILITY, CAST_MANA_VALUE_CAPABILITY,
+    )
+
+
+def cast_mana_value_amount_dependencies(effects, mechanics):
+    return _mana_dependencies(effects, mechanics, None, runtime=False)
 
 
 def cast_mana_value_runtime_dependencies(program):
-    selected=any(spec.origin is ScalarAmountOrigin.CAST_SPELL_MANA_VALUE for spec in scalar_amount_specs(program.effects))
-    if not selected:
-        if CAST_MANA_VALUE_MECHANIC in program.coverage:raise ValueError('Cast mana-value marker lacks its represented scalar')
-        return ()
-    if program.event!='spell.cast':raise ValueError('Cast spell mana-value scalars require their normalized cast occurrence')
-    return (CAST_MANA_VALUE_CAPABILITY,SCALAR_AMOUNT_CAPABILITY)
+    return _mana_dependencies(program.effects, program.coverage, program.event, runtime=True)
 
 
 def committed_cast_mana_value_facts(item):
-    outer=item.context
-    context=outer.get('event_context',outer) if isinstance(outer,Mapping) else None
-    if not isinstance(context,Mapping) or outer.get('event')!='spell.cast':raise PublicQueryAmountError('Cast spell information requires its original cast event')
-    if type(context.get('schema_version')) is not int or context['schema_version'] not in {3,4,5,6,7,8}:
-        raise PublicQueryAmountError('Cast spell mana value requires complete normalized cast facts')
-    keys=('logical_object_id','stack','player')
-    if any(type(context.get(key)) is not str or not context[key] for key in keys):raise PublicQueryAmountError('Cast spell identity is unavailable')
-    amount=context.get('mana_value')
-    if type(amount) not in {int,float} or amount<0 or type(amount) is float and (not math.isfinite(amount) or not amount.is_integer()):
-        raise PublicQueryAmountError('Cast spell mana value must be a known nonnegative integer')
-    return {**{key:context[key] for key in keys},'mana_value':int(amount)}
+    return _native.committed_cast_mana_value_native(item, PublicQueryAmountError)
+
+
+def inherited_cast_locked_copy_fields(context):
+    if CAST_LOCKED_AMOUNT_FIELD not in context and CAST_LOCKED_COPY_FIELD not in context:
+        return {}
+    return _native.cast_locked_copy_fields_native(context)
+
+
+def _cast_locked_aggregate():
+    return PublicCharacteristicAggregateSpec("power", "maximum", "source_controller", CONTROLLED_CREATURES_POWER_QUERY)
+
+
+def cast_locked_draw_life_effects(aggregate, multiplier):
+    return _native.cast_locked_scoped_result_pair(aggregate, _cast_locked_aggregate(), multiplier)
+
+
+def decode_cast_locked_result(effects):
+    aggregate, multiplier = _native.decode_cast_locked_result_pair(effects)
+    return PublicCharacteristicAggregateSpec.from_dict(aggregate), multiplier
+
+
+def cast_locked_node_dependencies(*, effects, target_schema, mechanic_ids):
+    from .resolution_conditions import PUBLIC_SELF_REPLACEMENT_CAPABILITY, RESOLUTION_CONDITION_CAPABILITY
+
+    base = (PUBLIC_SELF_REPLACEMENT_CAPABILITY, RESOLUTION_CONDITION_CAPABILITY,
+            "zone.draw.library_to_hand", "life.change.effect")
+    try:
+        return _native.cast_locked_node_dependencies_native(
+            effects, target_schema, mechanic_ids, PublicCharacteristicAggregateSpec.from_dict,
+            _cast_locked_aggregate, base, *CAST_LOCKED_MECHANICS,
+        ) or ()
+    except (TypeError, ValueError, KeyError):
+        return ()

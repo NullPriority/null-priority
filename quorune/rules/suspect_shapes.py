@@ -2,11 +2,13 @@
 
 from collections.abc import Mapping
 
+from _quorune_rules_native import native_harness_price_kind
+
 from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
 from ..suspect_model import SUSPECT_CAPABILITY, SUSPECT_MECHANIC, SUSPECT_OPERATION
 from ..permanent_designations import (
     HARNESS_CAPABILITY, HARNESS_OPERATION, INFINITY_SOURCE_FIELD, INFINITY_UPKEEP_CAPABILITY,
-    harness_effect,
+    INFINITY_END_STEP_BLINK_CAPABILITY, harness_effect,
 )
 from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_COVERAGE
 from ..replacement.immutable import thaw_value
@@ -89,29 +91,52 @@ def harness_activation_capabilities(effects, target_schema, active_zone, cost_sc
 
     predicate = replace(controlled_permanent_predicate(), types_all=("creature",))
     choice = CostChoice(EXILE_ONE_FROM_BATTLEFIELD_COST, count=1, zone="battlefield", predicate=predicate.to_dict())
-    price = {
-        "mana": {**dict.fromkeys("WUBRGC", 0), "B": 1, "GENERIC": 6},
-        "tap_source": True, "untap_source": False, "discard_source": False,
-        "sacrifice_source": False, "exile_source": False, "life_payment": 0, "energy_payment": 0,
-        "loyalty_delta": None, "source_counter_removal_cost": None,
-        "complex_symbols": [], "choices": [choice.compact()], "uncompiled_costs": [],
-    }
-    if not isinstance(cost_schema, Mapping):
-        return ()
-    typed_price = {key: thaw_value(value) for key, value in cost_schema.items() if key != "text"}
-    if (active_zone != "battlefield" or target_schema is not None
-            or stable_json(typed_price) != stable_json(price)
+    if (not isinstance(cost_schema, Mapping) or active_zone != "battlefield" or target_schema is not None
             or thaw_value(effects) != [harness_effect()]):
         return ()
-    return (HARNESS_CAPABILITY, "activation.selected_zone_change.fixed", "zone.change.destination_replacement")
+    price = {key: thaw_value(value) for key, value in cost_schema.items() if key != "text"}
+    kind = native_harness_price_kind(price, stable_json(price.get("choices")), stable_json([choice.compact()]))
+    if kind == "mana_tap":
+        return (HARNESS_CAPABILITY, "activation.tap_untap_cost.haste")
+    if kind == "mana_tap_exile_creature":
+        return (HARNESS_CAPABILITY, "activation.selected_zone_change.fixed", "zone.change.destination_replacement")
+    return ()
 
 
-def infinity_upkeep_condition():
+def _infinity_schedule_condition(step):
     return {"all": [
-        {"field": "step", "op": "eq", "value": "upkeep"},
+        {"field": "step", "op": "eq", "value": step},
         {"field": "player", "op": "eq", "value": "$source.controller"},
         {"field": INFINITY_SOURCE_FIELD, "op": "truthy", "value": True},
     ]}
+
+
+def infinity_upkeep_condition():
+    return _infinity_schedule_condition("upkeep")
+
+
+def infinity_end_step_condition():
+    return _infinity_schedule_condition("end_step")
+
+
+def infinity_end_step_blink_capabilities(effects, target_schema):
+    from ..linked_exile_return_model import LinkedExileReturnSpec
+    from .linked_exile_return_shapes import linked_exile_return_node_capabilities
+
+    target = {"zones": ["battlefield"], "categories": ["permanent"], "types_none": ["land"],
+              "controller_relation": "you", "source_exclusion": True, "up_to": 1}
+    if stable_json(thaw_value(target_schema)) != stable_json(target) or len(effects) != 2:
+        return ()
+    expected = LinkedExileReturnSpec(timing="immediate", controller="owner").to_dict()
+    if any(stable_json(thaw_value(effect.get("spec"))) != stable_json(expected) for effect in effects):
+        return ()
+    required = linked_exile_return_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=("linked-exile-return", "cr-115-targets"),
+    )
+    if not required:
+        return ()
+    return (*required, INFINITY_END_STEP_BLINK_CAPABILITY, "trigger.effect.fixed_event",
+            "trigger.placement.apnap", "target.revalidate_resolution")
 
 
 def infinity_upkeep_reanimation_capabilities(effects, target_schema):
@@ -143,13 +168,23 @@ def _mentions_infinity(condition):
 def harness_infinity_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
-    if _mentions_infinity(program.event_condition) or INFINITY_UPKEEP_CAPABILITY in program.capability_dependencies:
-        required = infinity_upkeep_reanimation_capabilities(program.effects, program.target_schema)
+    declared = set(program.capability_dependencies)
+    infinity = {INFINITY_UPKEEP_CAPABILITY, INFINITY_END_STEP_BLINK_CAPABILITY}
+    if _mentions_infinity(program.event_condition) or infinity & declared:
+        condition = stable_json(thaw_value(program.event_condition))
+        if condition == stable_json(infinity_upkeep_condition()):
+            variant = INFINITY_UPKEEP_CAPABILITY
+            required = infinity_upkeep_reanimation_capabilities(program.effects, program.target_schema)
+        elif condition == stable_json(infinity_end_step_condition()):
+            variant = INFINITY_END_STEP_BLINK_CAPABILITY
+            required = infinity_end_step_blink_capabilities(program.effects, program.target_schema)
+        else:
+            raise ValueError("Infinity requires its exact original harnessed step")
         if (not required or program.event != "step.begin" or program.active_zone != "battlefield"
                 or program.handlers or program.trigger_limit is not None or program.cost_schema is not None
-                or stable_json(thaw_value(program.event_condition)) != stable_json(infinity_upkeep_condition())
+                or (declared & infinity) - {variant}
                 or FIXED_PUBLIC_STATE_INTERVENING_COVERAGE in program.coverage):
-            raise ValueError("Infinity requires the complete harnessed own-upkeep trigger and original target result")
+            raise ValueError("Infinity requires the complete harnessed trigger and original target result")
         return required
     if (HARNESS_CAPABILITY not in program.capability_dependencies
             and not any(effect.get("op") == HARNESS_OPERATION for effect in nested_effects((program.effects, program.handlers)))):

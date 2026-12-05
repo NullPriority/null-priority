@@ -11,7 +11,7 @@ class SetCardDesignationIntent:
     object_ref: str
     designation: Literal[
         "chosen_name", "chosen_creature_type", "chosen_color", "chosen_faction",
-        "chosen_jeskai_temur_faction", "last_noted_mana_type", "chosen_basic_land_type", "chosen_number",
+        "chosen_jeskai_temur_faction", "chosen_temur_sultai_faction", "last_noted_mana_type", "chosen_basic_land_type", "chosen_number",
     ]
     value: str
     actor: str
@@ -26,6 +26,7 @@ class SetCardDesignationIntent:
             "chosen_color",
             "chosen_faction",
             "chosen_jeskai_temur_faction",
+            "chosen_temur_sultai_faction",
             "chosen_basic_land_type",
             "chosen_number",
             "last_noted_mana_type",
@@ -67,9 +68,10 @@ class SetCardDesignationIntent:
             kind = (EntryDesignationKind.NUMBER_ONE_TO_TEN if self.designation == "chosen_number"
                     else EntryDesignationKind.BASIC_LAND_TYPE)
             validate_designation(kind, self.value)
-        if self.designation in {"chosen_faction", "chosen_jeskai_temur_faction"}:
+        if self.designation in {"chosen_faction", "chosen_jeskai_temur_faction", "chosen_temur_sultai_faction"}:
             from ..entry_designations import EntryDesignationKind, validate_designation
 
             kind = (EntryDesignationKind.FACTION if self.designation == "chosen_faction"
+                    else EntryDesignationKind.TEMUR_SULTAI_FACTION if self.designation == "chosen_temur_sultai_faction"
                     else EntryDesignationKind.JESKAI_TEMUR_FACTION)
             validate_designation(kind, self.value)

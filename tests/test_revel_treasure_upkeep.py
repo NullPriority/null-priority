@@ -192,3 +192,82 @@ class RevelTreasureUpkeepTests(InheritedNativeFixture, unittest.TestCase):
 
         with patch.object(FixedPublicStateConditionSpec, "matches", at_nine), self.assertRaises(AssertionError):
             self.test_revel_excludes_other_artifacts_other_seats_and_nine_threshold()
+
+
+class OpposingMonarchUpkeepTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
+    next_upkeep = RevelTreasureUpkeepTests.next_upkeep
+
+    @classmethod
+    def setUpClass(cls):
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        data = read_card_fixture(original)
+        base = next(row for row in data["cards"] if row["name"] == "Generic Bound Body")
+        cards = [
+            {**base, "oracle_id": "00000000-0000-4000-8000-000000012242", "name": "Wharf Delegate",
+             "oracle_text": "At the beginning of your upkeep, if an opponent is the monarch, create a 2/2 blue Scout creature token."},
+            {**base, "oracle_id": "00000000-0000-4000-8000-000000012243", "name": "Sudden Proclamation",
+             "type_line": "Instant", "power": None, "toughness": None, "mana_cost": "{0}", "cmc": 0,
+             "oracle_text": "You become the monarch."},
+        ]
+        synthetic = folder / "opponent-monarch-original.json"
+        synthetic.write_text(json.dumps({**data, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = folder / "opponent-monarch.sqlite3"
+        build_fixture_database([original, synthetic], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original opposing monarchy", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _begin_upkeep(self, seed, holder):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Wharf Delegate")
+        crown = self.add(game.engine, "Sudden Proclamation", zone="hand")
+        game.state.monarch = holder
+        self.assert_closed(game, source)
+        self.assert_closed(game, crown)
+        self.next_upkeep(game, "A")
+        return game, source, crown
+
+    def _original_monarch_requirement(self, holder, expected):
+        game, source, _ = self._begin_upkeep(122421, holder)
+        self.assertEqual(expected, self.trigger_count(game, source), "An opposing active holder must exist at the original upkeep")
+        self.resolve(game)
+        tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(expected, len(tokens))
+        if tokens:
+            card, = tokens
+            data = game.engine._effective_card_data(card)
+            self.assertEqual(("A", "2", "2"), (card.controller, data["power"], data["toughness"]))
+            self.assertEqual({"U"}, set(data["colors"]))
+        self.replay(game, load=True)
+
+    def test_upkeep_token_requires_opposing_holder_and_exact_controller(self):
+        self._original_monarch_requirement(None, 0)
+        self._original_monarch_requirement("A", 0)
+        self._original_monarch_requirement("C", 1)
+
+    def test_upkeep_token_rechecks_public_holder_after_response_and_replay(self):
+        game, source, crown = self._begin_upkeep(122422, "C")
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast_for(game, "A", crown)
+        self.resolve_top(game)
+        self.assertEqual("A", game.state.monarch)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertFalse(any(card.is_token and card.zone == "battlefield" for card in game.state.cards.values()))
+        self.replay(game, load=True)
+
+    def test_treating_no_monarchy_as_opposing_holder_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self._original_monarch_requirement(None, 0)
+        original = native.opposing_active_monarch
+        with patch.object(native, "opposing_active_monarch", side_effect=lambda controller, monarch, active:
+                          monarch is None or original(controller, monarch, active)):
+            with self.assertRaisesRegex(AssertionError, "An opposing active holder must exist"):
+                self._original_monarch_requirement(None, 0)

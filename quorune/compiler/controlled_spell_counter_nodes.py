@@ -52,7 +52,10 @@ def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechan
 
 def fixed_typed_or_controlled_spell_counter_trigger_node(*, material_line, binding, **kwargs):
     from .increment_nodes import paid_cast_power_counter_node
+    from .source_counter_cast_binding import source_threshold_cast_counter_node
 
+    if threshold_counter := source_threshold_cast_counter_node(material_line=material_line, **kwargs):
+        return threshold_counter
     match = _TRIGGER.fullmatch(material_line) if binding is None else None
     if match is not None:
         return _controlled_spell_counter_node(match, **kwargs)

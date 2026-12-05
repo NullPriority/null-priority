@@ -496,3 +496,128 @@ class ExternalEntryCounterTests(unittest.TestCase):
         before=bad.to_dict()
         with self.assertRaises(ValueError):apply(bad,'bad-extra',AddAffectedObjectCounter('+1/+1',1,'A','giver'))
         self.assertEqual(before,bad.to_dict())
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class DeathCountExternalEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
+    GUARD = 'Moorland Mourning Bell'
+    CREATURE = 'Marchland Scout'
+    BORROW = 'Draw a Watchman Away'
+    WIPE = 'Off the Boardwalk'
+    TOKEN = 'Call a River Scout'
+    TEXT = ('Nontoken creatures you control enter with an additional +1/+1 counter on them '
+            'for each creature that died under your control this turn.')
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index,name,kind,text,keywords=()):
+            creature = kind.startswith('Creature')
+            return {**base['cards'][0],'oracle_id':f'00000000-0000-4000-8000-{995213+index:012d}',
+                    'name':name,'type_line':kind,'oracle_text':text,'mana_cost':'{W}','cmc':1,
+                    'colors':['W'],'color_identity':['W'],'power':'2' if creature else None,
+                    'toughness':'4' if creature else None,'keywords':list(keywords)}
+
+        added = [row(0,cls.GUARD,'Enchantment',cls.TEXT),row(1,cls.CREATURE,'Creature — Scout','Flash',('Flash',)),
+                 row(2,cls.BORROW,'Instant','Gain control of target creature until end of turn.'),
+                 row(3,cls.WIPE,'Sorcery','Destroy all creatures.'),
+                 row(4,cls.TOKEN,'Instant','Create a 1/1 white Scout creature token.')]
+        fixture = folder/'original-nontoken-death-count-entry.json'
+        fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*added],'rulings':[]}),encoding='utf-8')
+        path = folder/'original-nontoken-death-count-entry.sqlite3'
+        build_fixture_database([fixture],path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Original death-count entrant counters',
+                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+
+    def test_exact_death_amount_cannot_borrow_prior_fixed_nontoken_or_stat_handlers(self):
+        from copy import deepcopy
+        from quorune.compiler.external_entry_counters import external_entry_counter_handler
+        from quorune.external_entry_counter_model import EXTERNAL_DEATH_COUNT_AMOUNT
+        from quorune.semantic_runtime.external_entry_counters import ExternalDeathCountEntryCounterHandler, ExternalNontokenEntryCounterHandler
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        _, bound, _ = external_entry_counter_handler(self.TEXT,source_name=self.GUARD)
+        handler = ExternalDeathCountEntryCounterHandler()
+        self.assertEqual(EXTERNAL_DEATH_COUNT_AMOUNT,handler.validate(bound).amount_source)
+        legacy = ExternalNontokenEntryCounterHandler()
+        with self.assertRaises(SemanticNodeError):
+            legacy.validate(bound|{'handler_id':legacy.handler_id,'schema_version':legacy.schema_version})
+        bad = deepcopy(bound)
+        bad['entry_counter']['amount_source'] = 'fixed_one'
+        with self.assertRaises(SemanticNodeError):
+            handler.validate(bad)
+        for phrase in (self.TEXT.replace('Nontoken creatures','Creatures'),self.TEXT.replace('your control',"an opponent's control"),
+                       self.TEXT.replace('died','was sacrificed')):
+            self.assertIsNone(external_entry_counter_handler(phrase,source_name=self.GUARD))
+
+    def _count_case(self, legacy, *, replay=True):
+        game = self.session(935213+int(legacy))
+        guard = self.add(game.engine,self.GUARD,ref='death-count-replacement-source')
+        own = self.add(game.engine,self.CREATURE,ref='own-card-death')
+        invited = self.add(game.engine,self.CREATURE,seat='B',ref='borrowed-death')
+        enemy = self.add(game.engine,self.CREATURE,seat='C',ref='foreign-death')
+        token_ref, = game.engine.create_token('A',name='Silt Runner',characteristics={
+            'type_line':'Token Creature — Scout','colors':['W'],'power':'1','toughness':'3',
+        })
+        token = next(card for card in game.state.cards.values() if card.ref==token_ref)
+        borrow = self.add(game.engine,self.BORROW,zone='hand')
+        wipe = self.add(game.engine,self.WIPE,zone='hand')
+        entrant = self.add(game.engine,self.CREATURE,zone='hand',ref='own-nontoken-entrant')
+        enemy_entrant = self.add(game.engine,self.CREATURE,seat='B',zone='hand',ref='foreign-nontoken-entrant')
+        make = self.add(game.engine,self.TOKEN,zone='hand')
+        for card in (guard,borrow,wipe,entrant,enemy_entrant,make):
+            self.assert_closed(game,card)
+        if legacy:
+            game.state.turn_history.permanent_death_history_version = None
+            game.state.turn_history.death_name_history_version = None
+        self.prepare(game,mana={'W':5})
+        game.state.players['B'].mana_pool['W'] = 1
+        self.checkpoint(game)
+        self.cast(game,'A',borrow,[invited.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual('A',game.state.cards[invited.object_id].controller)
+        self.cast(game,'A',wipe)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual('graveyard',game.state.cards[own.object_id].zone)
+        self.assertEqual('graveyard',game.state.cards[enemy.object_id].zone)
+        self.assertEqual('outside',game.state.cards[token.object_id].zone)
+        self.assertEqual('B',game.state.cards[invited.object_id].owner)
+        if replay:
+            game = self.replay(game,load=True)
+        self.cast(game,'A',entrant)
+        self.assertIsNone(self.resolve(game))
+        expected = 0 if legacy else 3
+        self.assertEqual(expected,game.state.cards[entrant.object_id].counters.get('+1/+1',0),
+                         'own nontoken entry must use the committed controller-specific death count')
+        self.cast(game,'B',enemy_entrant)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0,game.state.cards[enemy_entrant.object_id].counters.get('+1/+1',0))
+        self.cast(game,'A',make)
+        self.assertIsNone(self.resolve(game))
+        fresh, = [card for card in game.state.cards.values() if card.is_token and card.zone=='battlefield']
+        self.assertEqual(0,fresh.counters.get('+1/+1',0))
+        if replay:
+            self.replay(game,load=True)
+
+    def test_simultaneous_deaths_count_borrowed_and_token_creatures_for_only_own_nontoken_entry(self):
+        for legacy in (False,True):
+            with self.subTest(legacy=legacy):
+                self._count_case(legacy)
+
+    def test_mutating_the_committed_death_quantity_is_killed(self):
+        from unittest.mock import patch
+        from quorune.rules import external_entry_counters as owner
+
+        with patch.object(owner,'native_external_entry_source_amount',return_value=7):
+            with self.assertRaisesRegex(AssertionError,'committed controller-specific death count'):
+                self._count_case(False,replay=False)

@@ -21,7 +21,7 @@ from ..zone_trigger_events import ZoneTransitionKind
 
 def commit_resolved_zone_movement(
     host, card, effect, *, destination, reason, transition_kind,
-    discard_origin=None, putting_player=None,
+    discard_origin=None, putting_player=None, actor=None,
 ):
     """Apply a resolved movement through the ordinary zone transition owner."""
     if transition_kind is ZoneTransitionKind.SACRIFICE:
@@ -29,9 +29,21 @@ def commit_resolved_zone_movement(
 
         if sacrifice_is_prohibited(host.state, card):
             return None
-    return host.move_card(
+    cause = None
+    move = host.move_card
+    if actor is not None and card.zone == "battlefield" and (destination == "exile" or transition_kind is ZoneTransitionKind.SACRIFICE):
+        from ..semantic_runtime.triggered_token_movement import denies_triggered_token_move, protected_move_cause_from_effect
+        from ..zone_transitions import ZoneTransitionOwner
+
+        cause = protected_move_cause_from_effect(host, effect, actor)
+        if denies_triggered_token_move(host, card, destination, transition_kind, cause):
+            return None
+        if cause is not None:
+            move = ZoneTransitionOwner(host).move_card
+    return move(
         card.object_id,
         destination,
+        **({"triggered_movement_cause": cause} if cause is not None else {}),
         **({"discard_effect_origin": discard_origin} if discard_origin is not None else {}),
         **({"putting_player": putting_player} if putting_player is not None else {}),
         controller=effect.get("controller"),
@@ -346,7 +358,7 @@ def _apply_move_if_in_zone(
         return None
     destination = str(effect.get("destination") or "graveyard")
     moved = commit_resolved_zone_movement(
-        host, card, effect, destination=destination, reason=reason,
+        host, card, effect, destination=destination, reason=reason, actor=actor,
         transition_kind=(ZoneTransitionKind.SACRIFICE if effect.get("transition_kind") == "sacrifice"
                          else ZoneTransitionKind.ORDINARY),
     )

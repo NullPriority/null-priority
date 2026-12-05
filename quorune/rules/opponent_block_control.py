@@ -1,0 +1,235 @@
+"""Temporary opponent blocking requirement and delegated chooser identity."""
+from collections.abc import Mapping
+from _quorune_rules_native import native_opponent_block_control,native_latest_block_controller
+from ..combat_constraints import DeclarationRequirement
+from ..errors import GameRuleError
+from ..replacement.immutable import FrozenMap, immutable_fingerprint
+
+CAPABILITY='combat.block.opponent_requirement_controller_choice'
+MECHANIC='opponent-block-requirement-and-choice'
+OPERATION='grant_opponent_block_control_this_turn'
+RULES='opponent_block_control_rules_v1'
+BLOCK_PAYMENT_EVENTS = "_delegated_blocker_mana_events"
+DEPENDENCIES=(CAPABILITY,'activation.mana_cost.fixed_complex')
+
+
+def effect():return {'op':OPERATION,'schema_version':1,'player':'$controller'}
+
+
+def template(text):
+    if not native_opponent_block_control(' '.join(text.split())):return None
+    return 'opponent-forced-block-controller-choice-v1',(effect(),),None,(MECHANIC,)
+
+
+def node_capabilities(effects,target_schema,mechanics):
+    if target_schema is not None or len(effects)!=1 or MECHANIC not in mechanics or FrozenMap(effects[0])!=FrozenMap(effect()):return ()
+    return DEPENDENCIES
+
+
+def runtime_dependencies(program):
+    if CAPABILITY not in getattr(program,'capability_dependencies',()) and not any(e.get('op')==OPERATION for e in program.effects):return ()
+    if ((program.event,program.active_zone)!=('activate','battlefield') or not program.ability_id.startswith('ability:')
+            or len(program.effects)!=1 or FrozenMap(program.effects[0])!=FrozenMap(effect())
+            or program.target_schema is not None or program.cost_schema is None or len(program.handlers)!=1
+            or program.event_condition is not None or program.trigger_limit is not None or MECHANIC not in program.coverage):
+        raise ValueError('Opponent block control requires its original untargeted battlefield activation')
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+    ability=ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    from ..compiler.activated_costs import activated_ability_cost
+    if FrozenMap(activated_ability_cost(ability))!=FrozenMap(program.cost_schema):
+        raise ValueError('Opponent block control activation schema differs from its catalog')
+    if (ability.cost_text.casefold()!='{3}{r/w}{r/w}' or not native_opponent_block_control(' '.join(ability.effect_text.split()))
+            or ability.builtin_semantic_key!=program.key or not ability.compiled_cost or ability.mana_ability
+            or ability.zones!=('battlefield',) or ability.target_schema is not None
+            or ability.tap_source or ability.untap_source or ability.sacrifice_source or ability.discard_source
+            or ability.exile_source or ability.life_payment or ability.energy_payment or ability.choices or ability.uncompiled_costs):
+        raise ValueError('Opponent block control changed its original hybrid activation price')
+    return DEPENDENCIES
+
+
+def apply(host,effect,*,actor,reason):
+    source=effect.get('_runtime_source')
+    stack=source.get('stack_ref') if isinstance(source,Mapping) else None
+    item=next((i for i in host.state.stack if i.ref==stack),None)
+    program=host.semantics.get(item.semantic_key) if item is not None else None
+    fields={key:value for key,value in effect.items() if key not in {'_runtime_source','reason'}}
+    if (FrozenMap(fields)!=FrozenMap({**effect_template_resolved(actor)}) or item is None
+            or item.kind!='activated_ability' or item.controller!=actor or item.context.get('currently_resolving') is not True
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not runtime_dependencies(program) or not set(DEPENDENCIES)<=set(program.capability_dependencies)):
+        raise GameRuleError('Opponent block control requires its original resolving activation')
+    timestamp=host._next_zone_timestamp()
+    for seat in host.active_seats:
+        if seat==actor:continue
+        stats=host.state.players[seat].stats;rows=list(stats.get(RULES) or ())
+        rows.append({'schema_version':1,'turn_sequence':host.state.turn_sequence,'chooser':actor,'timestamp':timestamp})
+        stats[RULES]=rows
+    host._log(actor,'combat.block_control',f'{actor} controls opponents’ blocker assignments this turn.',
+              {'player':actor,'reason':reason},changed_players=list(host.active_seats))
+
+
+def effect_template_resolved(actor):return {'op':OPERATION,'schema_version':1,'player':actor}
+
+
+def current_rules(state,defender):
+    player=state.players.get(defender)
+    if player is None or not player.in_game:return ()
+    raw=player.stats.get(RULES,())
+    if not isinstance(raw,(list,tuple)):raise GameRuleError('Opponent block rule history is malformed')
+    result=[]
+    for value in raw:
+        if (not isinstance(value,Mapping) or set(value)!={'schema_version','turn_sequence','chooser','timestamp'}
+                or type(value['schema_version']) is not int or value['schema_version']!=1
+                or type(value['turn_sequence']) is not int or value['turn_sequence']<0
+                or type(value['timestamp']) is not int or value['timestamp']<0
+                or type(value['chooser']) is not str or not value['chooser']):
+            raise GameRuleError('Opponent block rule identity is malformed')
+        if value['turn_sequence']==state.turn_sequence:result.append(value)
+    return tuple(result)
+
+
+def chooser(state,defender):
+    rows=current_rules(state,defender)
+    index=native_latest_block_controller([(row['timestamp'],row['chooser'] in state.active_seats()) for row in rows])
+    return rows[index]['chooser'] if index is not None else defender
+
+
+def required_blockers(host,blockers_by_ref,domains):
+    result=[]
+    for ref,card in blockers_by_ref.items():
+        if not domains.get(ref):continue
+        for rule in current_rules(host.state,card.controller):
+            if rule['chooser'] not in host.active_seats:continue
+            result.append(DeclarationRequirement(requirement_id=f"block:{ref}:opponent-control:{rule['timestamp']}",
+                kind='choose',variable=ref,label='This creature blocks this combat if able.'))
+    return result
+
+
+def issue_block_payment(host,*,defender,chooser,blocks,requirements,selected_costs):
+    if defender==chooser or not sum(requirements.values()):
+        raise GameRuleError('Delegated block payment requires a distinct payer and positive cost')
+    host.permissions.issue(kind='combat.block_payment',role='pilot',actors=[defender],allowed_actions=['choose'],
+        payload_by_actor={defender:{'chooser':chooser,'defender':defender,'blocks':blocks,
+            'costs':[cost.to_dict() for cost in selected_costs],
+            'requirements':{key:value for key,value in requirements.items() if value},
+            'payable':host._cost_is_affordable(defender,requirements,spend_context='combat_declaration'),
+            'payment':{'default':'auto','manual_fields':['mana','payment'],'spend_context':'combat_declaration'}}},
+        continuation={'schema_version':1,'defender':defender,'chooser':chooser,'blocks':blocks,
+                      'turn_sequence':host.state.turn_sequence,'blocker_cursor':host.state.combat.blocker_cursor})
+
+
+def complete_block_payment(host,decision):
+    frame=decision.continuation
+    required={'schema_version','defender','chooser','blocks','turn_sequence','blocker_cursor'}
+    if (not isinstance(frame,Mapping) or set(frame)!=required or type(frame['schema_version']) is not int
+            or frame['schema_version']!=1 or type(frame['turn_sequence']) is not int
+            or frame['turn_sequence']!=host.state.turn_sequence
+            or type(frame['blocker_cursor']) is not int or frame['blocker_cursor']!=host.state.combat.blocker_cursor
+            or decision.actors!=[frame['defender']] or chooser(host.state,frame['defender'])!=frame['chooser']
+            or not isinstance(frame['blocks'],Mapping)):
+        raise GameRuleError('Delegated block payment lost its exact original defender and assignment')
+    response=decision.responses[frame['defender']]
+    if type(response.get('pay')) is not bool:raise GameRuleError('Choose whether to pay the blocker costs')
+    if response['pay'] is False:
+        if set(response)-{'action','action_id','choice_schema','pay'}:
+            raise GameRuleError('Declining block payment cannot spend mana')
+        host._issue_next_blocker();return
+    from ..mana_payment_continuations import execute_mana_choice_capable_priority_action
+    payload={**{key:value for key,value in response.items() if key not in {'action','action_id','choice_schema','pay'}},
+             '_delegated_blocker_frame':dict(frame)}
+    execute_mana_choice_capable_priority_action(host,seat=frame['defender'],action='combat_block_payment',
+        response=payload,payment_id=f"combat-block:{frame['turn_sequence']}:{frame['blocker_cursor']}:{frame['defender']}",
+        trusted_resume=True)
+
+
+def _current_block_cost_events(batch, seat):
+    from ..semantic_runtime.zone_life_followup import zone_life_is_pending
+
+    if zone_life_is_pending(batch):
+        return batch.events
+    result = []
+    for event in batch.events:
+        payload = event.payload
+        if event.kind == "counter.place" and payload.get("placing_player") == seat:
+            result.append(event)
+        elif event.kind == "zone.change" and event.affected_object is not None:
+            ref = payload.get("object_ref")
+            if (event.affected_object.controller == seat and payload.get("origin") == "battlefield"
+                    and payload.get("destination") in {"graveyard", "exile"}
+                    and type(ref) is str and ref and event.event_id.startswith("zone.change:")
+                    and event.event_id.endswith(":" + ref)):
+                result.append(event)
+    if not result or len(result) != len(batch.events):
+        raise ValueError("Delegated block payment needs its actual mana-source replacements")
+    return tuple(result)
+
+
+def block_payment_mana_event_id(event, response):
+    from ..mana_mode_effects import mana_sacrifice_payment_event_id
+
+    if event.kind != "zone.change":
+        return event.event_id
+    payment_id = response.get("_mana_payment_id")
+    ref = event.payload.get("object_ref")
+    if type(payment_id) is not str or not payment_id or type(ref) is not str or not ref:
+        raise ValueError("Delegated block sacrifice lost its mana payment or source")
+    return mana_sacrifice_payment_event_id(payment_id, ref)
+
+
+def seal_block_payment_events(batch, response, seat):
+    """Retain only immutable events produced by the actual defender's payment."""
+    events = _current_block_cost_events(batch, seat)
+    existing = response.get(BLOCK_PAYMENT_EVENTS, {})
+    if not isinstance(existing, Mapping):
+        raise ValueError("Delegated block mana replacement receipts are malformed")
+    return {**existing, **{
+        block_payment_mana_event_id(event, response): immutable_fingerprint(event.to_dict()) for event in events
+    }}
+
+
+def block_payment_prior_event_ids(response):
+    from ..replacement.model import ReplacementEffectError
+
+    receipts = response.get(BLOCK_PAYMENT_EVENTS, {})
+    journal = response.get("_mana_replacement_selections") or {}
+    if (not isinstance(receipts, Mapping) or not isinstance(journal, Mapping)
+            or any(type(key) is not str or not key or type(value) is not str or len(value) != 64
+                   or any(char not in "0123456789abcdef" for char in value) for key, value in receipts.items())):
+        raise ReplacementEffectError("Delegated block mana replacement receipts are malformed")
+    return set(receipts).intersection(journal)
+
+
+def block_payment_cost_event_ids(batch, response, seat):
+    from ..replacement.model import ReplacementEffectError
+
+    try:
+        events = _current_block_cost_events(batch, seat)
+        receipts = response.get(BLOCK_PAYMENT_EVENTS)
+        journal = response.get("_mana_replacement_selections") or {}
+        if not isinstance(receipts, Mapping) or not isinstance(journal, Mapping):
+            raise ValueError("Delegated block mana replacement receipts are malformed")
+        current = {
+            block_payment_mana_event_id(event, response): immutable_fingerprint(event.to_dict()) for event in events
+        }
+        if (any(receipts.get(key) != proof for key, proof in current.items())
+                or set(receipts) - set(current) - set(journal)
+                or any(type(value) is not str or len(value) != 64
+                       or any(char not in "0123456789abcdef" for char in value) for value in receipts.values())):
+            raise ValueError("Delegated block payment lost a committed mana-source replacement")
+    except ValueError as exc:
+        raise ReplacementEffectError(str(exc)) from exc
+    return set(receipts)
+
+
+def commit_accepted_block_payment(host,seat,response):
+    from types import SimpleNamespace
+    frame=response.get('_delegated_blocker_frame')
+    if (not isinstance(frame,Mapping) or set(frame)!={'schema_version','defender','chooser','blocks','turn_sequence','blocker_cursor'}
+            or frame['schema_version']!=1 or type(frame['schema_version']) is not int or frame['defender']!=seat
+            or frame['turn_sequence']!=host.state.turn_sequence or frame['blocker_cursor']!=host.state.combat.blocker_cursor
+            or chooser(host.state,seat)!=frame['chooser'] or not isinstance(frame['blocks'],Mapping)):
+        raise GameRuleError('The accepted blocker payment changed its original frame')
+    payment = {key: value for key, value in response.items()
+               if key not in {"_delegated_blocker_frame", BLOCK_PAYMENT_EVENTS}}
+    synthetic=SimpleNamespace(actors=[seat],responses={seat:{**payment,'blocks':dict(frame['blocks'])}},continuation={})
+    host._complete_blockers(synthetic)

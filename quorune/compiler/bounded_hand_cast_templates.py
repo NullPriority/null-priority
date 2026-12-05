@@ -3,16 +3,18 @@ from __future__ import annotations
 """Optional hand spell casts with the printed mana-value restrictions."""
 
 from . import regex_working_set as re
+from ..native_rules import native
 from ..bounded_hand_cast_model import (
     BOUNDED_HAND_CAST_MECHANIC, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
     SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION, damaged_player_hand_cast_effect, legendary_wizard_hand_cast_effect,
-    announced_x_hand_cast_effect,
+    announced_x_hand_cast_effect, own_combat_hand_cast_effect,
 )
 from ..mana_value_limit import ManaValueLimitSpec
 from ..replacement.immutable import FrozenMap
 
 
 LEGENDARY_WIZARD_HAND_CAST_TEMPLATE = "legendary-wizard-bounded-hand-free-cast-v1"
+OWN_COMBAT_HAND_CAST_TEMPLATE = "own-hand-cast-after-source-combat-damage-v1"
 _ANNOUNCED_X_DAMAGE_AND_CAST = re.compile(
     r"(?P<damage>.+? deals X damage to any target\.) You may cast a spell with mana value X or less "
     r"from your hand without paying its mana cost\.", re.I,
@@ -63,6 +65,19 @@ def damaged_player_hand_cast_trigger_result(binding, body):
         return None
     return (
         "damaged-player-inspected-hand-cast-v1", (damaged_player_hand_cast_effect(),),
+        None, (BOUNDED_HAND_CAST_MECHANIC,),
+    ), True
+
+
+def own_combat_hand_cast_trigger_result(binding, body):
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            or body != binding.body
+            or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION
+            or not native.own_combat_free_cast_result(body)):
+        return None
+    return (
+        OWN_COMBAT_HAND_CAST_TEMPLATE, (own_combat_hand_cast_effect(),),
         None, (BOUNDED_HAND_CAST_MECHANIC,),
     ), True
 

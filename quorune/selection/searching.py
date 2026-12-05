@@ -37,7 +37,7 @@ from ..library_search_model import (
     semantic_search_maximum as _semantic_search_maximum,
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
     decode_fixed_tapped_battlefield_search,
-    SEARCH_ALTERNATIVES, SEARCH_SUBTYPES, is_counted_library_search, is_subtype_graveyard_search,
+    SEARCH_ALTERNATIVES, SEARCH_SUBTYPES, EMPTY_SHARED_COLOR_SEARCH_FIELD, EMPTY_SOURCE_POWER_SEARCH_FIELD, is_counted_library_search, is_subtype_graveyard_search,
     is_ordered_creature_graveyard_search,
 )
 from ..rules.library_search_rules import library_search_constraint, library_search_object_ids, semantic_search_public_minimum
@@ -533,6 +533,8 @@ class HiddenSearchOwnerMixin:
 
     @staticmethod
     def _search_leaf_matches(row, record, query: ObjectQuerySpec, selector: Mapping[str, Any]) -> bool:
+        if EMPTY_SHARED_COLOR_SEARCH_FIELD in selector or EMPTY_SOURCE_POWER_SEARCH_FIELD in selector:
+            return False
         return search_leaf_matches(row, record, query, selector)
 
     def _search_candidate_matches(

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from ..native_rules import native
 from .main_phase_combat_model import (
-    ATTACK_UNTAP_CAPABILITY, ATTACK_UNTAP_FIELD, CONTROLLED_ATTACKERS_CAPABILITY,
+    ATTACK_UNTAP_CAPABILITY, ATTACK_UNTAP_FIELD, CONTROLLED_ATTACKERS_CAPABILITY, ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY,
     IMMEDIATE_COMBAT_CAPABILITY, MAIN_COMBAT_CAPABILITY, MAIN_COMBAT_FIELD,
     MainPhaseCombatInstruction, main_phase_combat_instruction,
 )
@@ -19,6 +20,11 @@ _ATTACKER_UNTAP_DEPENDENCIES = (
 )
 IMMEDIATE_COMBAT_DEPENDENCIES = (IMMEDIATE_COMBAT_CAPABILITY, *_ATTACKER_UNTAP_DEPENDENCIES)
 CONTROLLED_ATTACKERS_DEPENDENCIES = (CONTROLLED_ATTACKERS_CAPABILITY, *_ATTACKER_UNTAP_DEPENDENCIES)
+ENTRY_NEXT_ATTACK_UNTAP_DEPENDENCIES = (
+    ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY, "permanent.tap_state.fixed_set", "trigger.delayed.fixed_object_action",
+    "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.event.normalized_public_action",
+    "trigger.placement.apnap",
+)
 
 
 def main_phase_combat_payload_dependencies(effect):
@@ -28,6 +34,8 @@ def main_phase_combat_payload_dependencies(effect):
             return IMMEDIATE_COMBAT_DEPENDENCIES
         if instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS:
             return CONTROLLED_ATTACKERS_DEPENDENCIES
+        if instruction is MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP:
+            return ENTRY_NEXT_ATTACK_UNTAP_DEPENDENCIES
         return DEPENDENCIES
     if ATTACK_UNTAP_FIELD in effect:
         raise ValueError("Turn-attacker untap is only executable as the actual delayed result")
@@ -50,9 +58,15 @@ def main_phase_combat_program_dependencies(program):
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
     required = main_phase_combat_node_capabilities(program.effects, program.target_schema, program.cost_schema)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.event_condition is not None or program.handlers):
-        raise ValueError("The main-phase combat schedule requires its complete untargeted spell")
+    entry = ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY in required if required else False
+    if not required or not native.original_main_phase_combat_program(program, entry):
+        raise ValueError("The main-phase combat schedule requires its complete untargeted instruction")
+    if entry:
+        from ..extra_combat_model import main_phase_extra_combat_condition
+        from ..replacement.immutable import FrozenMap
+
+        if FrozenMap(program.event_condition or {}) != FrozenMap(main_phase_extra_combat_condition()):
+            raise ValueError("The entry combat schedule requires its original intervening own-main condition")
     return required
 
 

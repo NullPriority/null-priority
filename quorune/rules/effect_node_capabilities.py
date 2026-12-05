@@ -121,8 +121,8 @@ from .apnap_type_return import type_return_node_capabilities
 from .prior_qualified_cast_copy import prior_cast_copy_node_capabilities
 
 from .magecraft_rummage_ordinal import magecraft_ordinal_node_capabilities
-
-from .magecraft_rummage_ordinal import magecraft_ordinal_node_capabilities
+from .contract_aura_token import node_capabilities as contract_aura_node_capabilities
+from .player_graveyard_selected_shuffle import node_capabilities as player_graveyard_shuffle_capabilities
 
 _TURN_SCHEDULE_NODE_RESOLVERS = (
     source_counter_mill_node_capabilities,
@@ -132,7 +132,8 @@ _TURN_SCHEDULE_NODE_RESOLVERS = (
     type_return_node_capabilities,
     prior_cast_copy_node_capabilities,
     magecraft_ordinal_node_capabilities,
-    magecraft_ordinal_node_capabilities,
+    contract_aura_node_capabilities,
+    player_graveyard_shuffle_capabilities,
     fixed_end_turn_node_capabilities,
     fixed_extra_turn_node_capabilities,
     fixed_next_turn_control_node_capabilities,
@@ -335,11 +336,14 @@ def effect_node_capabilities(
     from .paid_vehicle_equipment_search import node_capabilities as paid_equipment_search_capabilities
     from .replacing_linked_exile import node_capabilities as replacing_linked_exile_capabilities
     from .linked_power_toughness_exile import node_capabilities as linked_characteristic_exile_capabilities
+    from ..cast_event_amounts import cast_locked_node_dependencies
+    from .relative_exile_protection import relative_exile_protection_node_capabilities
 
     resolvers = (*_effect_node_resolvers(), counter_allocation_capabilities, creature_draw_wipe_capabilities,
                  attack_token_damage_capabilities, upkeep_subtype_capabilities, artifact_animation_capabilities,
                  vehicle_dwarf_equipment_capabilities, paid_equipment_search_capabilities,
-                 replacing_linked_exile_capabilities, linked_characteristic_exile_capabilities)
+                 replacing_linked_exile_capabilities, linked_characteristic_exile_capabilities, cast_locked_node_dependencies,
+                 relative_exile_protection_node_capabilities)
     try:
         dependencies: set[str] = set(attachment_information_capabilities(effects))
     except AttachmentReferenceError:

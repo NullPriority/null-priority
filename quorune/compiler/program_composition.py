@@ -414,7 +414,12 @@ def _source_admission_context(nodes, ir):
         set(node.mechanics).intersection((ENCHANTED_DEPARTURE_RETURN_MECHANIC, REATTACHMENT_MECHANIC))
         for node in nodes
     )
-    requires_declared_source = (face_up_requires_complete_source or copy_requires_complete_source
+    from ..cast_event_amounts import CAST_LOCKED_TEMPLATE, cast_locked_node_dependencies
+
+    cast_locked = any(node.template_id == CAST_LOCKED_TEMPLATE and cast_locked_node_dependencies(
+        effects=node.effects, target_schema=node.target_schema, mechanic_ids=node.mechanics,
+    ) for node in nodes)
+    requires_declared_source = (face_up_requires_complete_source or copy_requires_complete_source or cast_locked
                                 or discard_exile_requires_complete_source
                                 or attached_departure_requires_complete_source
                                 or cast_replacement_requires_complete_source

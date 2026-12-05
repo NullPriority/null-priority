@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from . import regex_working_set as re
+from ..native_rules import native
 
 from ..emblem_program_model import CompiledEmblemSpec, EmblemAbilityProgram, EMBLEM_CHILD_COVERAGE, EMBLEM_PROGRAM_CAPABILITY
 from ..emblem_program_model import EMBLEM_LAND_MANA_CAPABILITY, EMBLEM_LAND_MANA_COVERAGE, EMBLEM_THEN_LAND_SEARCH_MECHANIC
@@ -19,9 +20,20 @@ from .ir_model import OracleNode
 
 def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_mechanics):
     residuals = []
+    from ..semantic_runtime.command_storm_grants import (
+        COMMAND_STORM_CAPABILITY, COMMAND_STORM_COVERAGE, COMMAND_STORM_EVENT, command_storm_descriptor,
+    )
+
+    command_storm = native.parse_command_storm_grant(" ".join(body.casefold().split()))
     command_cast = command_graveyard_cast_grant_handler(body)
     command_step = _command_emblem_step_template(body)
-    if command_step is not None:
+    if command_storm:
+        template = StaticRuntimeTemplate(
+            compiled=("command-controlled-spell-storm-v1", command_storm_descriptor(), COMMAND_STORM_CAPABILITY),
+            kind="static_ability", event=COMMAND_STORM_EVENT, runtime_coverage=(COMMAND_STORM_COVERAGE,),
+            dependency_reason="A command Storm grant requires its exact spell-type and command authority",
+        )
+    elif command_step is not None:
         template = command_step
     elif command_cast is None:
         template = static_runtime_template(body, source_name='Emblem', source_damageable=False, source_permanent=False)
@@ -42,7 +54,9 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
             dependency_reason=template.dependency_reason, capability_registry=registry,
             capability_profile=profile, residuals=residuals)
     else:
-        child = _cast_target_control_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)
+        from .tyvar_elf_emblem import child as elf_emblem_child
+        child = elf_emblem_child(body,node_id=node_id,span=span,registry=registry,profile=profile)
+        child = child or _cast_target_control_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)
         child = child or _artifact_graveyard_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)
         child = child or _artifact_animation_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)
         child = child or fixed_typed_event_effect_trigger_node(node_id=node_id, line=body, material_line=body,
@@ -277,6 +291,20 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
     if following is not None:
         compiled = ("emblem-then-tapped-land-type-search-v1", (*compiled[1], *continuation[1]), None,
                     (EMBLEM_THEN_LAND_SEARCH_MECHANIC, *continuation[3]))
+    draw_prefix = None
+    draw_then_emblem = None
+    from ..semantic_runtime.command_storm_grants import COMMAND_STORM_CAPABILITY
+
+    if following is None and any(COMMAND_STORM_CAPABILITY in child.capability_dependencies for child in children):
+        from .draw_templates import fixed_draw_effect_template
+        from ..emblem_program_model import DRAW_THEN_EMBLEM_MECHANIC
+
+        prefix = material_line[:match.start()].rsplit(":", 1)[-1].strip()
+        draw = fixed_draw_effect_template(prefix) if prefix else None
+        if draw is not None and draw[2] is None and len(draw[1]) == 1 and native.fixed_controller_draw_before_emblem(draw[1][0]):
+            draw_prefix = " ".join(prefix.split())
+            draw_then_emblem = ("draw-then-compiled-emblem-v1", (*draw[1], *compiled[1]), None,
+                                (DRAW_THEN_EMBLEM_MECHANIC, *draw[3]))
     quoted_instruction = " ".join(instruction.split()).rstrip(". ")
     bare_instruction = " ".join(instruction.replace(match["quote"], "").split()).rstrip(". ")
     quote_shell = re.sub(r'"[^"]+"', "", instruction)
@@ -284,7 +312,10 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
     def outer_effect(original):
         def compile_body(text, **kwargs):
             normalized = " ".join(text.split()).rstrip(". ")
-            if normalized in {quoted_instruction, bare_instruction, shell_instruction}:
+            articles = {quoted_instruction, bare_instruction, shell_instruction}
+            if draw_then_emblem is not None and normalized in {f"{draw_prefix} {article}" for article in articles}:
+                return draw_then_emblem
+            if normalized in articles:
                 return compiled
             return original(text, **kwargs)
         return compile_body

@@ -978,3 +978,96 @@ class TezzeretArtifactResultTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertIn("flying", game.engine._combat_keywords(current))
                     self.assertNotIn("robot", game.engine._effective_type_parts(current)[1])
                 self.replay(game, load=True)
+
+
+class CommandStormEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        stock = read_card_fixture(original)
+        body = next(row for row in stock["cards"] if row["name"] == "Generic Bound Body")
+        spell = {**body, "type_line": "Instant", "mana_cost": "{0}", "cmc": 0, "power": None, "toughness": None}
+        cards = [
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012264", "name": "Harbor Cartographer",
+             "type_line": "Legendary Planeswalker — Cartographer", "loyalty": "3", "power": None, "toughness": None,
+             "oracle_text": '-2: Draw two cards. You get an emblem with "Instant and sorcery spells you cast have storm."'},
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000012265", "name": "Needle Map", "oracle_text": "You gain 1 life."},
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000012266", "name": "Tethered Gale",
+             "oracle_text": "Storm\nYou gain 1 life.", "keywords": ["Storm"]},
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000012267", "name": "Wind Plate",
+             "type_line": "Artifact", "oracle_text": ""},
+        ]
+        fixture = folder / "command-storm-original.json"
+        fixture.write_text(json.dumps({**stock, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "command-storm.sqlite3"
+        build_fixture_database([original, fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original command Storm", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _storm_game(self):
+        from quorune.storm import STORM_SEMANTIC_KEY
+
+        game = self.session(122641)
+        engine = game.engine
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(engine, "Harbor Cartographer")
+        source.counters["loyalty"] = 3
+        foreign = self.add(engine, "Needle Map", seat="B", zone="hand")
+        artifact = self.add(engine, "Wind Plate", zone="hand")
+        natural = self.add(engine, "Tethered Gale", zone="hand")
+        for card in (source, foreign, artifact, natural):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        before = len(game.state.events)
+        self.assertIsNone(self.resolve(game))
+        codes = [event.code for event in game.state.events[before:]]
+        self.assertEqual(["card.draw", "card.draw", "emblem.create"], [code for code in codes if code in {"card.draw", "emblem.create"}])
+        emblem, = [card for card in game.state.cards.values() if card.object_kind == "emblem"]
+        self.assertEqual(("A", "command"), (emblem.controller, emblem.zone))
+        self.cast_for(game, "B", foreign)
+        self.assertFalse(any(row.semantic_key == STORM_SEMANTIC_KEY for row in game.state.stack))
+        self.resolve(game)
+        self.cast_for(game, "A", artifact)
+        self.assertFalse(any(row.semantic_key == STORM_SEMANTIC_KEY for row in game.state.stack),
+                         "A noninstant artifact must not get a command Storm instance")
+        self.resolve(game)
+        return game, natural
+
+    def test_command_storm_adds_one_instance_to_existing_printed_storm_and_replays(self):
+        from quorune.storm import STORM_SEMANTIC_KEY
+
+        game, natural = self._storm_game()
+        start = game.state.players["A"].life
+        self.cast_for(game, "A", natural)
+        decision = game.state.pending_decision
+        self.assertEqual(("trigger.order", ["A"]), (decision.kind, list(decision.actors)))
+        batch, = [group for queue in game.state.pending_trigger_batches for group in queue.groups if group.controller == "A"]
+        items = [item for item in batch.items if item.get("semantic_key") == STORM_SEMANTIC_KEY]
+        self.assertEqual(2, len(items))
+        self.assertTrue(all(item["context"]["copy_count"] == 2 for item in items))
+        self.assertEqual([1, 2], [item["context"]["storm_instance"] for item in items])
+        result = game.act("pilot:A", {"action_id": "order", "triggers": [item.ref for item in items]})
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(start + 5, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_ignoring_the_storm_spell_type_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self._storm_game()
+        with patch.object(native, "qualifies_for_command_storm", return_value=True):
+            with self.assertRaisesRegex(AssertionError, "A noninstant artifact must not get"):
+                self._storm_game()

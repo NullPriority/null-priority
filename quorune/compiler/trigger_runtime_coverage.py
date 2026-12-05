@@ -29,9 +29,18 @@ from ..spell_history_transform_model import SPELL_HISTORY_TRANSFORM_COVERAGE
 
 def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..event_player_result_values import DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE
+    from ..rules.landfall_plains_return import LANDFALL_DAMAGE_MANA_TEMPLATE
     from ..rules.milled_creature_land_to_hand import MILL_ATTACK_LAND_TEMPLATE
+    from ..rules.first_main_named_copy import TEMPLATE as FIRST_MAIN_NAMED_COPY
+    from ..rules.owned_subtype_turn_death import CAPABILITY as OWNED_SUBTYPE_DEATH_DRAW
+    from .bounded_hand_cast_templates import OWN_COMBAT_HAND_CAST_TEMPLATE
 
-    if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE}:
+    if OWNED_SUBTYPE_DEATH_DRAW in binding.public_capabilities:
+        return True
+    if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE,
+                    FIRST_MAIN_NAMED_COPY, "end-step-poison-private-exile-v1",
+                    "protected-target-counter-unless-pay-v2", LANDFALL_DAMAGE_MANA_TEMPLATE,
+                    OWN_COMBAT_HAND_CAST_TEMPLATE}:
         return True
     from .impulse_access_templates import UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE
 
@@ -47,7 +56,9 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..rules.event_damage_sources import PAIRED_RECEIVING_DAMAGE_RESULT, TARGETED_RECEIVING_DAMAGE_RESULT
     from ..rules.counter_placement_blocking import COUNTER_PLACEMENT_BLOCKING_TEMPLATE
     from ..rules.counter_recipient_control import COUNTER_RECIPIENT_CONTROL_TEMPLATE
-    from ..rules.entrant_power_branch import ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, ENTRANT_STAT_GAP_LIFE_TEMPLATE
+    from ..rules.entrant_power_branch import (
+        ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, ENTRANT_STAT_GAP_LIFE_TEMPLATE,
+    )
     from ..rules.source_power_opponent_damage import SOURCE_POWER_OPPONENT_DAMAGE_TEMPLATE
     from ..rules.exile_origin_creature_counters import TEMPLATE as EXILE_ORIGIN_COUNTER_TEMPLATE
     from ..power_sacrifice_model import (
@@ -64,7 +75,8 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..rules.target_creature_power_results import TARGET_POWER_HASTE_TEMPLATE
     from ..rules.temporary_occurrence_copy import NAMED_LEGENDARY_OCCURRENCE_COPY_TEMPLATE
 
-    return template in {ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, ENTRANT_STAT_GAP_LIFE_TEMPLATE, TARGET_POWER_HASTE_TEMPLATE} or required and (
+    return template in {ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, ENTRANT_GREATEST_POWER_DRAW_TEMPLATE,
+                        ENTRANT_STAT_GAP_LIFE_TEMPLATE, TARGET_POWER_HASTE_TEMPLATE} or required and (
         template in FIXED_SOURCE_COMBAT_GROWTH_TEMPLATE_IDS
         or binding.variant == "source_dealt_damage" and template == "fixed-source-creature-fight-v1"
         or binding.variant == "fixed_entry_return_requirement"
@@ -90,6 +102,8 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
 
 def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant, aggregated_zone_variant, ability_word_public_event_variants, public_event_variants, counter_event_variants, one_or_more_variants, multi_event_variants, effect_mechanics=(), result_template_id=None) -> tuple[str, ...]:
     values: list[str] = []
+    if result_template_id == "equipped-first-combat-phase-extra-combat-v1":
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     from ..rules.entry_and_death_characteristics import NONHAND_ENTRY_PUMP_COVERAGE, NONHAND_ENTRY_PUMP_VARIANT
 
     from ..rules.event_damage_sources import GOADED_ATTACK_VARIANT
@@ -225,6 +239,12 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     if MAIN_PHASE_EXTRA_COMBAT_CAPABILITY in binding.public_capabilities:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", MAIN_PHASE_EXTRA_COMBAT_MECHANIC))
+    from ..rules.main_phase_combat_model import ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY
+
+    from ..rules.monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY
+
+    if {ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY, OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY}.intersection(binding.public_capabilities):
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     if binding.public_state_condition is not None:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, 'intervening_condition', FIXED_PUBLIC_STATE_INTERVENING_COVERAGE))
         if binding.event.value == "step.begin" and binding.variant == "your upkeep":

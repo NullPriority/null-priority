@@ -256,13 +256,14 @@ def _begin_attack_event_discovery(engine, event, trigger_batch):
     """Discover declaration observers and collect sources for individual attack events."""
     from .rules.attack_declaration_mana import dispatch_player_attack_declaration
     from .rules.attacking_card_entry import graveyard_attacking_entry_sources
+    from .rules.main_phase_combat_runtime import append_entry_next_attack_untap
 
     battlefield = tuple(engine._semantic_event_sources(zones={"battlefield"}))
     sources = (*battlefield, *graveyard_attacking_entry_sources(engine, event.active_player))
     declaration_refs = dispatch_player_attack_declaration(
         engine, event, receivers=battlefield, trigger_batch=trigger_batch,
     )
-    return sources, declaration_refs
+    return sources, (*declaration_refs, *append_entry_next_attack_untap(engine, event, trigger_batch))
 
 
 def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:

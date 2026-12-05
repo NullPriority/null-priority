@@ -26,7 +26,7 @@ from ..library_search_model import (
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
     PRIVATE_SEARCH_RANDOM_DISCARD_VERSION,
     DRAGON_GRAVEYARD_COPY_SEARCH_VERSION,
-    SEARCH_ALTERNATIVES,
+    SEARCH_ALTERNATIVES, EMPTY_SHARED_COLOR_SEARCH_FIELD, EMPTY_SOURCE_POWER_SEARCH_FIELD,
     is_bargain_search_effect, is_up_to_two_forest_search,
     AnyNumberCreatureSubtypeSearch, AnyNumberTappedLandTypeSearch, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
     CreatureSubsetManaValueSearch,
@@ -57,7 +57,8 @@ def semantic_search_selector_is_restrictive(selector: Mapping[str, Any]) -> bool
         selector.get(key)
         for key in (
             "types", "types_any", "subtypes", "subtypes_any", "supertypes", "colors", "colors_any",
-            "names", "mana_value", "mana_value_total", "predicate", SEARCH_ALTERNATIVES,
+            "names", "mana_value", "mana_value_total", "predicate", SEARCH_ALTERNATIVES, EMPTY_SHARED_COLOR_SEARCH_FIELD,
+            EMPTY_SOURCE_POWER_SEARCH_FIELD,
         )
     )
 

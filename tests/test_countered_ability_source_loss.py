@@ -15,6 +15,7 @@ from quorune.continuous_effect_state import ResolutionEffectSource, active_resol
 from quorune.control_effects import prepare_tracked_source_presence_duration
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.source_continuity import SourceContinuityHistory
 from quorune.stack_counter import COUNTERED_ABILITY_SOURCE_LOSS_FIELD
@@ -224,4 +225,132 @@ class CounteredAbilitySourceLossTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(self.suppression(game, god))
         self.assertIn("indestructible", game.engine._combat_keywords(self.current(game, god)))
         self.assertTrue(any(event.code == "stack.counter" for event in game.state.events))
+        self.replay(game, load=True)
+
+
+MIXED_STACK_NAME = "Sever the Thread"
+MIXED_STACK_TEXT = "Counter target instant spell, sorcery spell, or triggered ability."
+
+
+class TypedMixedCounterTests(InheritedNativeFixture, unittest.TestCase):
+    INSTANT = "Fleeting Rest"
+    SORCERY = "Measured Rest"
+    TRIGGER = "Moorline Lookout"
+    ORDINARY = "Silent Lookout"
+    ACTIVATOR = "Reading Stand"
+    RESPONSE = "Interdict the Gesture"
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+
+        def row(number, name, type_line, color, text):
+            creature = type_line.startswith("Creature")
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name, "type_line": type_line, "oracle_text": text, "mana_cost": "{" + color + "}",
+                    "cmc": 1, "colors": [color], "color_identity": [color], "power": "2" if creature else None,
+                    "toughness": "3" if creature else None, "keywords": []}
+
+        additions = [row(99231, MIXED_STACK_NAME, "Instant", "U", MIXED_STACK_TEXT),
+                     row(99232, cls.INSTANT, "Instant", "W", "You gain 2 life."),
+                     row(99233, cls.SORCERY, "Sorcery", "W", "You gain 2 life."),
+                     row(99234, cls.TRIGGER, "Creature — Scout", "W", "When this creature enters, you gain 2 life."),
+                     row(99235, cls.ORDINARY, "Creature — Scout", "W", ""),
+                     row(99236, cls.ACTIVATOR, "Artifact", "W", "{T}: Draw a card."),
+                     row(99237, cls.RESPONSE, "Instant", "U", "Counter target spell.")]
+        fixture = directory / "mixed-counter.json"
+        fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
+        database = directory / "mixed-counter.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original mixed stack counter", [DeckEntry(commander, 1, "commander"),
+                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def test_exact_mixed_stack_shape_requires_existing_counter_authority(self):
+        source = self.db.lookup(MIXED_STACK_NAME, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        exact = compile_oracle_card(source, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        node, = exact.faces[0].nodes
+        self.assertEqual({"zones": ["stack"], "categories": ["spell", "ability"], "source_exclusion": True,
+                          "count": 1, "predicate": "instant_sorcery_or_triggered_ability"}, node.target_schema)
+        self.assertEqual({"op": "counter_stack_target", "stack": "$target.0"}, node.effects[0])
+        self.assertTrue({"stack.counter.effect", "target.revalidate_resolution"} <= set(node.capability_dependencies))
+        for text in (MIXED_STACK_TEXT.replace("triggered ability", "mana ability"),
+                     MIXED_STACK_TEXT.removesuffix(".") + " with mana value 2."):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=text), **options).status)
+
+    def _prepare_counter(self, variant, target_name):
+        game = self.session(933259 + variant)
+        counter = self.add(game.engine, MIXED_STACK_NAME, zone="hand")
+        source = self.add(game.engine, target_name, zone="battlefield" if target_name == self.ACTIVATOR else "hand", seat="B")
+        game.state.players["A"].mana_pool["U"] = 1
+        self.prepare(game, actor="B", active="B", mana={"W": 1})
+        for card in (counter, source):
+            self.assert_closed(game, card)
+        self.checkpoint(game)
+        if target_name == self.ACTIVATOR:
+            result = game.act("pilot:B", {"action_id": f"activate:{source.ref}:ab1", "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+        else:
+            self.cast(game, "B", source)
+            if target_name == self.TRIGGER:
+                self.resolve_top(game)
+        self.priority(game, "A")
+        self.assertTrue(game.state.stack)
+        return game, counter, game.state.stack[-1].ref
+
+    def test_announcement_distinguishes_both_spell_types_and_triggered_from_other_stack_objects(self):
+        legal = (self.INSTANT, self.SORCERY, self.TRIGGER)
+        for index, source in enumerate((*legal, self.ORDINARY, self.ACTIVATOR)):
+            with self.subTest(source=source):
+                game, counter, stack = self._prepare_counter(index, source)
+                command = {"action_id": "cast:" + counter.ref, "targets": [stack], "pay": "auto"}
+                baseline = authoritative_state_hash(game.state)
+                if source not in legal:
+                    self.assertFalse(game.act("pilot:A", command).ok)
+                    self.assertEqual(baseline, authoritative_state_hash(game.state))
+                    continue
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offered, = (row for row in actions if row["id"] == command["action_id"])
+                self.assertIn(stack, offered["target_schema"]["legal_refs"])
+                self.assertFalse(game.act("pilot:C", command).ok)
+                self.assertEqual(baseline, authoritative_state_hash(game.state))
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(40, game.state.players["B"].life)
+                self.assertEqual("graveyard", game.state.cards[counter.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_resolution_does_not_retarget_when_the_original_stack_incarnation_leaves(self):
+        game = self.session(933265)
+        counter = self.add(game.engine, MIXED_STACK_NAME, zone="hand")
+        first = self.add(game.engine, self.INSTANT, seat="B", zone="hand", ref="counter-unselected-spell")
+        chosen = self.add(game.engine, self.INSTANT, seat="B", zone="hand", ref="counter-selected-spell")
+        response = self.add(game.engine, self.RESPONSE, seat="C", zone="hand")
+        game.state.players["A"].mana_pool["U"] = 1
+        game.state.players["C"].mana_pool["U"] = 1
+        self.prepare(game, actor="B", active="B", mana={"W": 2})
+        for spell in (counter, first, response):
+            self.assert_closed(game, spell)
+        self.checkpoint(game)
+        self.cast(game, "B", first)
+        self.cast(game, "B", chosen)
+        selected = game.state.stack[-1].ref
+        self.cast(game, "A", counter, [selected])
+        self.cast(game, "C", response, [selected])
+        self.resolve_top(game)
+        self.assertFalse(any(item.ref == selected for item in game.state.stack))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(42, game.state.players["B"].life)
         self.replay(game, load=True)

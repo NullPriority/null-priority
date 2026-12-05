@@ -47,6 +47,11 @@ def unowned_replacement_node(*,node_id,line,material_line,span,source_name,
     if not _REPLACEMENT_MARKERS.search(material_line):
         if not _REPLACEMENT_MARKERS.search(line) or _balanced_reminder_delimiters(line):
             return None
+    if spell:
+        from .mythos_keep_types import mythos_template
+
+        if mythos_template(material_line) is not None:
+            return None
     if spell and material_line.casefold().startswith(("choose a creature or planeswalker you control.",
                                                       "choose target creature you control.")):
         from .controller_damage_redirection import (

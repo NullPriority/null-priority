@@ -1448,12 +1448,10 @@ def fixed_typed_event_effect_trigger_node(
             effect_template=effect_template,
         )
     template, effects, target_schema, body_mechanics = compiled
-    from ..rules.bounded_hand_cast import EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE
+    from .attack_event_results import refine_equipped_first_combat_binding
+    from .event_outcome_templates import refine_combat_damage_outcome_binding
 
-    if template == EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE:
-        from ..replacement.immutable import thaw_value
-
-        binding = replace(binding, public_condition=thaw_value(EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE))
+    binding, combat_dealer_ability = refine_combat_damage_outcome_binding(refine_equipped_first_combat_binding(binding, template), template)
     if (
         template is None
         or (
@@ -1514,7 +1512,8 @@ def fixed_typed_event_effect_trigger_node(
         runtime_coverage=(
             *_event_runtime_coverage(
                 binding, effect_mechanics=body_mechanics, result_template_id=template,
-                current_ability=departure_result is not None or fixed_typed_result_requires_current_ability(binding, template, requires_current_ability),
+                current_ability=(departure_result is not None or combat_dealer_ability
+                                 or fixed_typed_result_requires_current_ability(binding, template, requires_current_ability)),
             ),
             *((GROUPED_GRAVEYARD_DEPARTURE_COVERAGE,) if departure_result is not None else ()),
             *((SCHEDULED_PLAYER_DEPARTURE_COVERAGE,) if SCHEDULED_PLAYER_MECHANIC in body_mechanics else ()),

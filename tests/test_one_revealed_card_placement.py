@@ -169,3 +169,168 @@ class OneRevealedCardPlacementTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(card.object_id, game.state.players["A"].zones["library"][0])
                 self.assertEqual([card.printed_name], self.reveals(game))
                 self.replay(game)
+
+
+SCRY_DRAW_NAME = "Ternwater Periscope"
+SCRY_DRAW_TEXT = (
+    "{2}: Scry two, then reveal the top card of your library. If it's a land card, "
+    "put it onto the battlefield tapped. Otherwise, draw a card."
+)
+SCRY_DRAW_CAPABILITY = "library.top.scry_revealed_land_or_draw"
+
+
+class ScryLandOrDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
+    NONLAND = "Glazed Weathervane"
+    DREDGER = "Mire Salvager"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+
+        def row(number, name, types, text, keywords=()):
+            creature = types.startswith("Creature")
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name, "type_line": types, "oracle_text": text, "mana_cost": "{2}", "cmc": 2,
+                    "colors": [], "color_identity": [], "power": "1" if creature else None,
+                    "toughness": "3" if creature else None, "keywords": list(keywords)}
+
+        additions = [row(99221, SCRY_DRAW_NAME, "Artifact", SCRY_DRAW_TEXT),
+                     row(99222, cls.NONLAND, "Artifact", ""),
+                     row(99223, cls.DREDGER, "Creature — Scout", "Dredge 2", ("Dredge",))]
+        fixture = directory / "scry-land-draw.json"
+        fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
+        database = directory / "scry-land-draw.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original scry and public reveal", [DeckEntry(commander, 1, "commander"),
+                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def test_ordered_scry_and_exact_tapped_entry_are_closed(self):
+        from dataclasses import replace
+        from quorune.oracle_ir import compile_oracle_card
+
+        source = self.db.lookup(SCRY_DRAW_NAME, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        compiled = compile_oracle_card(source, **options)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertEqual("activate", node.event)
+        scry, reveal = node.effects
+        self.assertEqual("scry", scry["op"])
+        self.assertEqual(3, reveal["schema_version"])
+        self.assertEqual("draw", reveal["fallback"])
+        self.assertIn(SCRY_DRAW_CAPABILITY, node.capability_dependencies)
+        for text in (SCRY_DRAW_TEXT.replace("onto the battlefield tapped", "onto the battlefield untapped"),
+                     SCRY_DRAW_TEXT.replace("a land card", "a card with power 2"),
+                     SCRY_DRAW_TEXT.replace("your library", "an opponent's library")):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=text), **options).status)
+
+    def _begin(self, game, source):
+        self.prepare(game, mana={"C": 2})
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        accepted = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab1", "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        return self.resolve(game)
+
+    @staticmethod
+    def _events(game, code):
+        return [event for event in game.state.events if event.code == code]
+
+    def _choose(self, game, top, bottom):
+        action = {"action_id": "choose", "cards": {"top": list(top), "bottom": list(bottom)}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", action).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", action)
+        self.assertTrue(result.ok, result.summary)
+        return self.resolve(game)
+
+    def test_private_scry_then_current_land_taps_or_nonland_really_draws(self):
+        cases = (("Generic Bound Plains", self.NONLAND, "battlefield"), (self.NONLAND, "Generic Bound Plains", "hand"))
+        for index, (selected, avoided, expected_zone) in enumerate(cases):
+            with self.subTest(zone=expected_zone):
+                game = self.session(933211 + index)
+                source = self.add(game.engine, SCRY_DRAW_NAME)
+                chosen = self.add(game.engine, selected, zone="library", ref="periscope-after-order")
+                covered = self.add(game.engine, avoided, zone="library", ref="periscope-before-order")
+                pending = self._begin(game, source)
+                self.assertEqual("semantic.choice", pending.kind)
+                self.assertFalse(self._events(game, "library.top.reveal"))
+                opposing = json.dumps(game.packet("pilot:B", full=True))
+                self.assertNotIn(chosen.ref, opposing)
+                self.assertNotIn(covered.ref, opposing)
+                game = self.replay(game, load=True)
+                count = len(self._events(game, "card.draw"))
+                self.assertIsNone(self._choose(game, [chosen.ref], [covered.ref]))
+                current = game.state.cards[chosen.object_id]
+                self.assertEqual((expected_zone, expected_zone == "battlefield"), (current.zone, current.tapped))
+                self.assertEqual(covered.object_id, game.state.players["A"].zones["library"][0])
+                reveal, = self._events(game, "library.top.reveal")
+                self.assertEqual(selected, reveal.details["card"])
+                self.assertEqual(int(expected_zone == "hand"), len(self._events(game, "card.draw")) - count)
+                self.replay(game, load=True)
+
+    def test_nonland_draw_reaches_the_normal_replacement_and_survives_replay(self):
+        game = self.session(933213)
+        source = self.add(game.engine, SCRY_DRAW_NAME)
+        dredger = self.add(game.engine, self.DREDGER, zone="graveyard")
+        top = self.add(game.engine, self.NONLAND, zone="library", ref="periscope-dredged-top")
+        self.assert_closed(game, dredger)
+        pending = self._begin(game, source)
+        refs = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["legal_refs"]
+        ordered = [top.ref, *[ref for ref in refs if ref != top.ref]]
+        pending = self._choose(game, ordered, [])
+        self.assertEqual(("draw.replacement", ["A"]), (pending.kind, pending.actors))
+        self.assertEqual(top.object_id, game.state.players["A"].zones["library"][-1])
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "choice": dredger.ref})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[dredger.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[top.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_empty_library_still_attempts_draw_and_loses_normally(self):
+        game = self.session(933214)
+        source = self.add(game.engine, SCRY_DRAW_NAME)
+        for object_id in tuple(game.state.players["A"].zones["library"]):
+            game.engine.move_card(object_id, "exile", log=False, semantic_events=False)
+        self.assertIsNone(self._begin(game, source))
+        self.assertFalse(self._events(game, "library.top.reveal"))
+        self.assertEqual(1, len(self._events(game, "card.draw.empty")), "empty library still has one attempted draw")
+        self.assertFalse(game.state.players["A"].in_game)
+        self.replay(game, load=True)
+
+    def test_withholding_draw_variant_keeps_the_previous_land_or_hand_descriptor(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        source = self.db.lookup(SCRY_DRAW_NAME, fuzzy=False)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != SCRY_DRAW_CAPABILITY]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        blocked = compile_oracle_card(source, capability_registry=withheld, capability_profile="commander_review")
+        self.assertNotEqual("exact", blocked.status)
+        self.assertIn("capability:missing:" + SCRY_DRAW_CAPABILITY,
+                      {reason for residual in blocked.material_residuals for reason in residual.blockers})
+        legacy = OneRevealedCardPlacement("land", False, "hand")
+        self.assertEqual(2, legacy.effect()["schema_version"])
+        self.assertNotIn(SCRY_DRAW_CAPABILITY, legacy.capabilities)
+        with self.assertRaises(ValueError):
+            OneRevealedCardPlacement.from_effect({**legacy.effect(), "schema_version": 3})
+
+    def test_mutation_skipping_the_empty_draw_is_killed(self):
+        from unittest.mock import patch
+
+        import _quorune_rules_native as native
+
+        with patch.object(native, "revealed_top_requires_draw", return_value=False):
+            with self.assertRaisesRegex(AssertionError, "empty library still has one attempted draw"):
+                self.test_empty_library_still_attempts_draw_and_loses_normally()

@@ -683,6 +683,13 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
 
     if GRAVEYARD_CAST_MECHANIC not in mechanic_ids:
         return ()
+    from .subtype_graveyard_play import FIELD as SUBTYPE_PLAY, subtype_play_node_dependencies
+
+    if effects and SUBTYPE_PLAY in effects[0]:
+        try:
+            return subtype_play_node_dependencies(effects, target_schema)
+        except (TypeError, ValueError, KeyError):
+            return ()
     if effects and is_bounded_graveyard_cast(effects[-1]):
         try:
             validate_graveyard_cast_effect(effects[-1])
@@ -727,6 +734,10 @@ def targeted_graveyard_cast_runtime_dependencies(program):
         is_bounded_graveyard_cast,
     )
     from .effect_shape_walkers import contains_nested_key
+    from .subtype_graveyard_play import subtype_play_program_dependencies
+
+    if subtype_play := subtype_play_program_dependencies(program):
+        return subtype_play
 
     effects = tuple(effect for effect in program.effects if effect.get("op") == GRAVEYARD_CAST_OPERATION)
     marked_paid = (FIRST_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
@@ -889,6 +900,10 @@ def public_graveyard_return_target_spec(schema: Mapping[str, Any]) -> PublicGrav
 
 
 def targeted_graveyard_return_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .death_toughness_return import PREDICATE, death_toughness_node_capabilities
+
+    if isinstance(target_schema, Mapping) and target_schema.get("predicate") == PREDICATE:
+        return death_toughness_node_capabilities(effects, target_schema, mechanic_ids)
     if isinstance(target_schema, Mapping) and "source_exclusion" in target_schema:
         from .source_excluding_graveyard_returns import source_excluding_graveyard_return_node_capabilities
 

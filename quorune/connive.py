@@ -94,6 +94,13 @@ def connive_trigger_departure_context(host, source, program):
 
 def capture_connive_source_departure(host, card):
     """Retain CR 701.50b's controller before the source leaves its incarnation."""
+    from .rules.convoked_connive import preserve_convoker_departure
+
+    from .rules.connive_type_facts import capture_departure
+
+    capture_departure(host, card)
+    for item in host.state.stack:
+        preserve_convoker_departure(item, card)
     items=list(host.state.stack)
     for batch in host.state.pending_trigger_batches:
         for group in batch.get('groups',()):items.extend(group.get('items',()))
@@ -141,6 +148,8 @@ def bind_connive_instruction(host,item,effect):
         if card.zone!='battlefield' or card.phased_out:
             raise ValueError('Connive recipient must be a current phased-in permanent')
         retained=ConnivingObject(card.object_id,card.logical_object_id,card.ref,card.controller)
+    from .rules.connive_type_facts import begin as begin_connive_type_snapshot
+    begin_connive_type_snapshot(host,item,retained,card)
     if effect['player']!=retained.controller:
         raise ValueError('Connive controller binding differs from current or retained controller')
     return {**dict(effect),'_connive_stage':'draw','_conniver':retained.to_dict()}

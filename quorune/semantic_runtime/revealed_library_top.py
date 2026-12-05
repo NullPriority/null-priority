@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from _quorune_rules_native import revealed_entry_tapped
+
 from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelectionObjectIdentity
 from ..rules.one_revealed_card_placement import ENTER_REVEALED_TOP_OPERATION
 from ..rules.revealed_library_top import REVEAL_TOP_CAPABILITY, REVEAL_TOP_OPERATION, RevealedLibraryTopSpec
@@ -42,15 +44,8 @@ class EnterRevealedLibraryTopHandler:
     capability_dependencies: tuple[str, ...] = ("library.select.battlefield_controller",)
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
-        required = {"op", "player", "revealed_card"}
-        if (
-            context.source is None
-            or not required <= set(effect)
-            or set(effect) - required - {WARP_OWNER_BINDING, "_aura_target_ref", "_replacement_selections"}
-            or effect["op"] != self.operation
-        ):
-            raise SemanticNodeError("Revealed-card entry requires its resolving controller and reveal")
         try:
+            tapped = revealed_entry_tapped(effect, context.source is not None, self.operation, WARP_OWNER_BINDING)
             player = context.actor
             if WARP_OWNER_BINDING in effect:
                 player = bound_shuffle_reveal_owner(
@@ -67,6 +62,7 @@ class EnterRevealedLibraryTopHandler:
                 remainder_destination="library_bottom",
                 remainder_order="chosen",
                 selected_destination="battlefield",
+                entry_tapped=tapped,
             )
             intent = LibrarySelectionIntent(
                 actor=player,

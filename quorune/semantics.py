@@ -228,9 +228,15 @@ def _is_supported_effect_operation(operation: str, *, program: SemanticProgram) 
         or operation in default_semantic_choice_registry().operations
     ):
         return True
+    from .rules.legendary_hand_reveal import supports_legendary_hand_reveal_operation
     from .rules.linked_death_token_copy import supports_linked_death_token_copy_operation
+    from .rules import contract_aura_token, postcombat_damage_life_draw, sorcerer_class_cast_damage
 
-    return supports_linked_death_token_copy_operation(program, operation)
+    return (supports_legendary_hand_reveal_operation(program, operation)
+            or supports_linked_death_token_copy_operation(program, operation)
+            or any(operation == owner.OPERATION and owner.is_closed(program) for owner in (
+                contract_aura_token, postcombat_damage_life_draw, sorcerer_class_cast_damage,
+            )))
 
 
 def _validate_program_event_subscriptions(

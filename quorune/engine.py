@@ -3031,11 +3031,13 @@ class CommanderEngine(
         spend_context: str | None = None,
         snow_required: int = 0,
         preserve_source_id: str | None = None,
+        life_budget: int | None = None,
     ) -> bool:
         from .cost_payments import cost_is_affordable
 
         return cost_is_affordable(self, seat, requirements, exclude_sources=exclude_sources,
-            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id)
+            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id,
+            life_budget=life_budget)
 
 
     @staticmethod
@@ -5748,14 +5750,17 @@ class CommanderEngine(
             for blocker, options in problem.domains.items()
         }
         from .banding_model import projected_attack_bands
+        from .rules.opponent_block_control import chooser as block_control_chooser
+        block_chooser=block_control_chooser(self.state,defender)
         bands = projected_attack_bands(self.state.combat, self.state.cards)
         self.permissions.issue(
             kind="combat.blockers",
             role="pilot",
-            actors=[defender],
+            actors=[block_chooser],
             allowed_actions=["block"],
             payload_by_actor={
-                defender: {
+                block_chooser: {
+                    **({'defender':defender} if block_chooser!=defender else {}),
                     "attackers": attackers,
                     "blockers": blockers,
                     "legal_blocks": legal_blocks,
@@ -5772,11 +5777,17 @@ class CommanderEngine(
                     },
                 }
             },
+            **({'continuation':{'delegated_blocker_defender':defender}} if block_chooser!=defender else {}),
         )
 
     def _complete_blockers(self, decision: Any) -> None:
-        defender = decision.actors[0]
-        response = decision.responses[defender]
+        block_chooser = decision.actors[0]
+        defender = decision.continuation.get('delegated_blocker_defender',block_chooser)
+        response = decision.responses[block_chooser]
+        if defender!=block_chooser:
+            from .rules.opponent_block_control import chooser as block_control_chooser
+            if block_control_chooser(self.state,defender)!=block_chooser:
+                raise GameRuleError('The delegated blocker chooser changed')
         from .rules.block_declaration import validate_block_assignments, committed_block_mapping
         with characteristic_read_frame(self):
             chosen, canonical = validate_block_assignments(
@@ -5795,6 +5806,11 @@ class CommanderEngine(
             canonical,
             payer=defender,
         )
+        if defender!=block_chooser and sum(requirements.values()):
+            from .rules.opponent_block_control import issue_block_payment
+            issue_block_payment(self,defender=defender,chooser=block_chooser,blocks=canonical,
+                                requirements=requirements,selected_costs=selected_costs)
+            return
         spent = normalize_mana_bundle(None)
         activations: list[dict[str, Any]] = []
         if sum(requirements.values()):

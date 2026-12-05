@@ -143,27 +143,55 @@ def _spell_cast_count_life_result(binding, body):
     return None
 
 
+def attacking_death_binding(material_line, *, spec, card_name):
+    from _quorune_rules_native import native_attacking_death_binding
+    from ..permanent_event_state_model import STATE_QUALIFIED_ZONE_CAPABILITY
+    from ..rules.death_controller_opponents import attacking_death_condition
+    from .fixed_numbers import fixed_number
+    from .public_event_binding_spec import public_event_source_subject
+    from .qualified_zone_event_bindings import QUALIFIED_ZONE_CAPABILITY, QUALIFIED_ZONE_VARIANT
+
+    body = native_attacking_death_binding(material_line, card_name, re, public_event_source_subject, fixed_number)
+    if body is None:
+        return None
+    return spec("creature.dies", QUALIFIED_ZONE_VARIANT, body,
+                "fixed-counter-public-zone-trigger-v1", "trigger-event-normalized-zone-change",
+                condition=attacking_death_condition(),
+                capabilities=(QUALIFIED_ZONE_CAPABILITY, STATE_QUALIFIED_ZONE_CAPABILITY))
+
+
+def _bound_attacking_death_result(binding, body, *, card_name):
+    from _quorune_rules_native import native_attacking_death_result
+    from ..rules.death_controller_opponents import ATTACKING_DEATH_BRANCH_TEMPLATE, attacking_death_condition
+    from .fixed_numbers import fixed_number
+    from .public_event_binding_spec import public_event_source_subject
+    from .qualified_zone_event_bindings import QUALIFIED_ZONE_VARIANT
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("creature.dies", QUALIFIED_ZONE_VARIANT, "battlefield")
+            or binding.event_condition != attacking_death_condition() or body != binding.body):
+        return None
+    effect = native_attacking_death_result(body, card_name, re, public_event_source_subject, fixed_number)
+    if effect is None:
+        return None
+    return (ATTACKING_DEATH_BRANCH_TEMPLATE, (effect,), None, (EVENT_PLAYER_RESULT_MECHANIC,)), False
+
+
 def _death_controller_opponents_result(binding, body):
+    from _quorune_rules_native import native_death_opponents_amounts
     from ..rules.death_controller_opponents import death_opponent_effects, death_opponents_condition_is_closed
-    from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+    from .fixed_numbers import fixed_number
 
     if ((binding.event.value, binding.variant, binding.active_zone)
             != ("creature.dies", "qualified_public_zone_query", "battlefield")
             or not death_opponents_condition_is_closed(binding.event_condition)):
         return None
-    match = re.fullmatch(
-        rf"each of its controller['’]s opponents draws (?P<draw>{FIXED_COUNT_PATTERN}) "
-        r"(?P<cards>cards?) and gains (?P<life>[1-9][0-9]*) life\.",
-        body, re.IGNORECASE,
-    )
-    if match is None:
-        return None
-    draw = fixed_number(match["draw"])
-    if draw < 1 or (match["cards"].casefold() == "card") != (draw == 1):
+    amounts = native_death_opponents_amounts(body, re, fixed_number)
+    if amounts is None:
         return None
     return (
         "fixed-death-controller-opponents-draw-life-v1",
-        death_opponent_effects(draw, int(match["life"])), None,
+        death_opponent_effects(*amounts), None,
         (EVENT_PLAYER_RESULT_MECHANIC,),
     ), False
 
@@ -206,6 +234,9 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
         control = recipient_control_effect(card="$source.zone_object", controller=damage_dealer_controller_reference())
         return ("damage-dealer-controls-source-land-v1", (control,), None,
                 (RECIPIENT_CONTROL_MECHANIC, "cr-611-continuous-effects")), False
+    attacking_death = _bound_attacking_death_result(binding, body, card_name=card_name)
+    if attacking_death is not None:
+        return attacking_death
     death_opponents = _death_controller_opponents_result(binding, body)
     if death_opponents is not None:
         return death_opponents

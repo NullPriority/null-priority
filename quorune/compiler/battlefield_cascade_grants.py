@@ -3,12 +3,13 @@ from __future__ import annotations
 """Lower closed battlefield Cascade grants without parsing spells at runtime."""
 
 from . import regex_working_set as re
+from ..native_rules import native
 
 from ..object_predicate import ObjectQuerySpec
-from ..public_history_query_model import SPELL_ORIGIN_HISTORY_CAPABILITY
+from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY, SPELL_ORIGIN_HISTORY_CAPABILITY
 from ..semantic_runtime.battlefield_cascade_grants import (
     BattlefieldCascadeGrantHandler, BattlefieldCascadeGrantSpec, ConditionalStackCascadeHandler,
-    FIRST_EXILE_CASCADE_CAPABILITY, FIRST_TREASURE_CASCADE_CAPABILITY,
+    FIRST_EXILE_CASCADE_CAPABILITY, FIRST_TREASURE_CASCADE_CAPABILITY, FIRST_CAST_CASCADE_CAPABILITY,
 )
 from .cast_cost_modifier_templates import fixed_spell_predicate
 
@@ -53,6 +54,12 @@ def conditional_stack_cascade_handler(text: str, *, source_name: str):
 
 
 def _first_cast_cascade_grant(text):
+    if native.ordinary_first_cast_cascade_text(text):
+        return (
+            "first-controller-cast-cascade-grant-v1",
+            BattlefieldCascadeGrantSpec(ObjectQuerySpec(), first_cast=True),
+            (FIRST_CAST_CASCADE_CAPABILITY, PUBLIC_HISTORY_QUERY_CAPABILITY),
+        )
     if text == "the first spell you cast from exile each turn has cascade":
         return (
             "first-exile-cast-cascade-grant-v1",

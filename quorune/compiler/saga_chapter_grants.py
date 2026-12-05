@@ -3,9 +3,13 @@ from __future__ import annotations
 """Lower a Saga chapter's fixed, quoted self-grant and its activation."""
 
 from dataclasses import replace
+from _quorune_rules_native import native_saga_grant_quote
 
 from ..read_ahead import saga_chapter_line
-from ..rules.saga_chapter_grants import SAGA_CHAPTER_GRANT_MECHANIC, saga_chapter_grant_effect
+from ..rules.saga_chapter_grants import (
+    SAGA_CHAPTER_GRANT_MECHANIC, SAGA_CHAPTER_COMBAT_LOSS_GRANT_VERSION, saga_chapter_grant_effect,
+    saga_combat_loss_child_is_closed,
+)
 from . import regex_working_set as re
 from .attached_granted_ability_nodes import attached_granted_ability_plan, compile_early_material_nodes
 from .ir_model import SourceSpan
@@ -13,7 +17,6 @@ from .saga_chapter_nodes import ordinary_saga_chapter_nodes
 from .typed_token_ability_nodes import typed_token_ability_nodes
 
 
-_SELF_GRANT = re.compile(r'This Saga gains "(?P<activation>[^"\n]+)"\.?', re.IGNORECASE)
 _TOKEN_QUOTE = re.compile(r"(?P<activation>.+\btoken with) '(?P<ability>[^'\n]+)'", re.IGNORECASE)
 
 
@@ -40,17 +43,20 @@ def _saga_token_chapter_plan(chapter, values):
 def saga_chapter_grant(
     body, *, record, face_id, node_id, line, span, type_line, printed_card_types,
     compile_inner, trigger_node, grant_effect_templates, trusted_mechanics,
-    capability_registry, capability_profile,
+    capability_registry, capability_profile, chapters=(),
 ):
-    match = _SELF_GRANT.fullmatch(body)
-    if match is None:
+    parsed = native_saga_grant_quote(body, re)
+    if parsed is None:
         return None
-    printed_activation = match["activation"]
+    version, printed_activation = parsed
+    combat_grant = version == SAGA_CHAPTER_COMBAT_LOSS_GRANT_VERSION
+    if combat_grant and (len(chapters) != 1 or "creature" not in printed_card_types):
+        return None
     activation = printed_activation
     token_quote = _TOKEN_QUOTE.fullmatch(activation)
     if token_quote is not None:
         activation = f'{token_quote["activation"]} "{token_quote["ability"]}".'
-    if re.fullmatch(r'(?:\{[1-9]\d*\}, )?\{T\}: .+', activation) is None:
+    if not combat_grant and re.fullmatch(r'(?:\{[1-9]\d*\}, )?\{T\}: .+', activation) is None:
         return None
 
     offset = line.find(printed_activation)
@@ -69,7 +75,7 @@ def saga_chapter_grant(
             capability_profile=capability_profile, residuals=residuals,
             effect_template=effect_template, trigger_effect_template=trigger_effect_template,
         )
-        if activation_node is None or residuals:
+        if activation_node is None or residuals or (combat_grant and not saga_combat_loss_child_is_closed(activation_node)):
             return None
         token_children = ()
     else:
@@ -98,12 +104,13 @@ def saga_chapter_grant(
             "value": {**fragment["value"], "effect_text": printed_activation.partition(": ")[2]},
         }
     try:
-        effect = saga_chapter_grant_effect(fragment)
+        effect = saga_chapter_grant_effect(fragment, version=version)
     except ValueError:
         return None
     child = replace(activation_node, kind=plan.node_kind, text=printed_activation, active_zone="battlefield")
+    template = "fixed-saga-chapter-combat-loss-grant-v3" if combat_grant else "fixed-saga-chapter-activation-grant-v1"
     return (
-        ("fixed-saga-chapter-activation-grant-v1", (effect,), None, (SAGA_CHAPTER_GRANT_MECHANIC,)),
+        (template, (effect,), None, (SAGA_CHAPTER_GRANT_MECHANIC,)),
         (child, *token_children),
         activation_node.capability_dependencies,
     )
@@ -148,7 +155,7 @@ def compile_early_material_nodes_with_saga_grants(*, type_line: str, **values):
         printed_card_types=values["printed_card_types"], compile_inner=values["compile_inner"],
         trigger_node=values["trigger_node"], grant_effect_templates=values["grant_effect_templates"],
         trusted_mechanics=values["trusted_mechanics"], capability_registry=values["capability_registry"],
-        capability_profile=values["capability_profile"],
+        capability_profile=values["capability_profile"], chapters=chapter.chapters,
     )
     if grant is None:
         grant = _saga_token_chapter_plan(chapter, values)

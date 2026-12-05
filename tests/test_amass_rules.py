@@ -668,5 +668,115 @@ class AmassRuntimeTests(unittest.TestCase):
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        base = read_card_fixture(original)
+        body = next(row for row in base["cards"] if row["name"] == "Generic Bound Body")
+        cards = [
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012277", "name": "Fenbridge Plotter",
+             "oracle_text": "Whenever you cast a noncreature spell, amass Goblins X, where X is that spell’s mana value."},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012278", "name": "Rations for Tomorrow",
+             "type_line": "Instant", "mana_cost": "{0}", "cmc": 0, "power": None, "toughness": None,
+             "oracle_text": "Draw a card.", "keywords": []},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012279", "name": "Harbor Host",
+             "type_line": "Creature — Soldier Army", "power": "2", "toughness": "2", "oracle_text": "", "keywords": []},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012280", "name": "Stocked Cart",
+             "type_line": "Artifact", "mana_cost": "{2}", "cmc": 2, "power": None, "toughness": None,
+             "oracle_text": "", "keywords": []},
+        ]
+        fixture = folder / "committed-cast-amass-original.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        db = folder / "committed-cast-amass.sqlite3"
+        build_fixture_database([original, fixture], db)
+        cls.db = CardDatabase(db)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original cast amount to Amass", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _cast_amount_game(self, seed, *, army=False, zero=True):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Fenbridge Plotter")
+        card = self.add(game.engine, "Rations for Tomorrow" if zero else "Stocked Cart", zone="hand")
+        existing = self.add(game.engine, "Harbor Host") if army else None
+        self.assert_closed(game, source)
+        self.prepare(game, mana={} if zero else {"C": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", card)
+        self.assertEqual(1, self.trigger_count(game, source))
+        return game, source, existing
+
+    def test_committed_zero_creates_a_zero_army_and_adds_existing_army_subtype(self):
+        for existing in (False, True):
+            game, source, army = self._cast_amount_game(122771 + existing, army=existing)
+            self.resolve_top(game)
+            if existing:
+                current = game.state.cards[army.object_id]
+                self.assertNotIn("+1/+1", current.counters)
+                types = game.engine._effective_card_data(current)["type_line"].casefold()
+                self.assertTrue(all(name in types for name in ("soldier", "army", "goblin")))
+            else:
+                codes = [event.code for event in game.state.events]
+                self.assertIn("token.create", codes, "Amass zero must still create the absent Army")
+                self.assertIn("keyword_action.amass.completed", codes)
+                self.assertFalse(any(card.is_token and card.zone == "battlefield" and "Army" in card.printed_name
+                                     for card in game.state.cards.values()), "The created zero Army must die at stabilization")
+            self.resolve(game)
+            self.replay(game, load=True)
+
+    def test_committed_positive_amass_and_forged_cast_receipt_denial(self):
+        from copy import deepcopy
+        from quorune.errors import GameRuleError
+        from quorune.rules.amass_capability_shapes import CAST_AMASS_RECEIPT, bind_cast_amass_amount
+        from quorune.stack_resolution import arbiter_resolution_effects
+
+        game, source, _ = self._cast_amount_game(122773, zero=False)
+        trigger, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+        program = game.engine.semantics.get(trigger.semantic_key)
+        forged = deepcopy(trigger)
+        forged.context["currently_resolving"] = True
+        forged.context["event_context"]["mana_value"] = 7
+        with self.assertRaisesRegex(ValueError, "original committed noncreature cast"):
+            bind_cast_amass_amount(game.engine, forged, program.effects[0])
+        with self.assertRaises(ValueError):
+            FixedAmassSpec("Goblin", 0)
+        for material in (program.effects[0], {"op": "amass", "subtype": "Goblin", "amount": 0,
+                CAST_AMASS_RECEIPT: {"schema_version": 1, "trigger": trigger.ref, "actor": "A",
+                    "cast_stack": trigger.context["stack"], "cast_identity": trigger.context["logical_object_id"], "amount": 1}}):
+            with self.assertRaises(GameRuleError):
+                arbiter_resolution_effects([material])
+        self.resolve_top(game)
+        army, = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(("A", 2), (army.controller, army.counters["+1/+1"]))
+        self.resolve(game)
+        self.replay(game, load=True)
+
+    def test_ignoring_the_zero_cast_amount_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self.test_committed_zero_creates_a_zero_army_and_adds_existing_army_subtype()
+        original = native.cast_amass_receipt
+
+        def replace_zero_with_one(cast, item):
+            actual = original(cast, item)
+            return {**actual, "amount": 1} if actual["amount"] == 0 else actual
+
+        with patch.object(native, "cast_amass_receipt", side_effect=replace_zero_with_one):
+            with self.assertRaisesRegex(AssertionError, "zero Army must die"):
+                self.test_committed_zero_creates_a_zero_army_and_adds_existing_army_subtype()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,12 +13,18 @@ pub struct FundingMode {
     pub price: Option<(Pool, i64)>,
 }
 
+pub(crate) struct LifeBudget<'a> {
+    pub initial: i64,
+    pub debits: &'a [Vec<i64>],
+}
+
 struct Search<'a> {
     groups: &'a [Vec<FundingMode>],
+    life_debits: Option<&'a [Vec<i64>]>,
     capacities: Vec<Pool>,
     fixed_with_reserve: Pool,
     generic: i64,
-    failed: HashSet<(u128, Pool)>,
+    failed: HashSet<(u128, Pool, Option<i64>)>,
     visits: usize,
 }
 
@@ -38,6 +44,7 @@ impl Search<'_> {
         &mut self,
         remaining: u128,
         pool: Pool,
+        life: Option<i64>,
         steps: &mut Vec<OrderedStep>,
     ) -> Option<Option<Pool>> {
         self.visits += 1;
@@ -47,7 +54,7 @@ impl Search<'_> {
         if self.payable(pool) {
             return Some(Some(pool));
         }
-        let key = (remaining, pool);
+        let key = (remaining, pool, life);
         if self.failed.contains(&key) {
             return Some(None);
         }
@@ -67,6 +74,16 @@ impl Search<'_> {
                     continue;
                 }
                 for (mode_index, mode) in modes.iter().enumerate() {
+                    let next_life = match (life, self.life_debits) {
+                        (Some(available), Some(debits)) => {
+                            let debit = debits[index][mode_index];
+                            if debit > available {
+                                continue;
+                            }
+                            Some(available - debit)
+                        }
+                        _ => None,
+                    };
                     let (fixed_price, generic_price) = mode.price.unwrap_or(([0; 6], 0));
                     for payment in ManaPaymentBundles::new(pool, fixed_price, generic_price) {
                         let mut next = pool;
@@ -75,7 +92,9 @@ impl Search<'_> {
                                 (pool[color] - payment[color]).checked_add(mode.gain[color])?;
                         }
                         steps.push((index, mode_index, payment));
-                        if let Some(final_pool) = self.visit(remaining ^ bit, next, steps)? {
+                        if let Some(final_pool) =
+                            self.visit(remaining ^ bit, next, next_life, steps)?
+                        {
                             return Some(Some(final_pool));
                         }
                         steps.pop();
@@ -95,7 +114,7 @@ pub fn ordered_unrestricted(
     generic: i64,
     reserve: Pool,
 ) -> Option<(bool, Vec<OrderedStep>, Pool)> {
-    ordered_unrestricted_excluding(groups, initial, fixed, generic, reserve, 0)
+    ordered_unrestricted_excluding(groups, initial, fixed, generic, reserve, 0, None)
 }
 
 pub(crate) fn ordered_unrestricted_excluding(
@@ -105,6 +124,7 @@ pub(crate) fn ordered_unrestricted_excluding(
     generic: i64,
     reserve: Pool,
     excluded: u128,
+    life_budget: Option<LifeBudget<'_>>,
 ) -> Option<(bool, Vec<OrderedStep>, Pool)> {
     if groups.len() > SOURCE_LIMIT
         || generic < 0
@@ -122,6 +142,16 @@ pub(crate) fn ordered_unrestricted_excluding(
     {
         return None;
     }
+    if let Some(budget) = &life_budget {
+        if budget.initial < 0
+            || budget.debits.len() != groups.len()
+            || budget.debits.iter().zip(groups).any(|(debits, modes)| {
+                debits.len() != modes.len() || debits.iter().any(|&debit| debit < 0)
+            })
+        {
+            return None;
+        }
+    }
     let mut fixed_with_reserve = fixed;
     for (required, additional) in fixed_with_reserve.iter_mut().zip(reserve) {
         *required = required.checked_add(additional)?;
@@ -136,6 +166,7 @@ pub(crate) fn ordered_unrestricted_excluding(
         .collect();
     let mut search = Search {
         groups,
+        life_debits: life_budget.as_ref().map(|budget| budget.debits),
         capacities,
         fixed_with_reserve,
         generic,
@@ -144,7 +175,12 @@ pub(crate) fn ordered_unrestricted_excluding(
     };
     let mut steps = Vec::new();
     let remaining = ((1u128 << groups.len()) - 1) & !excluded;
-    let result = search.visit(remaining, initial, &mut steps)?;
+    let result = search.visit(
+        remaining,
+        initial,
+        life_budget.map(|budget| budget.initial),
+        &mut steps,
+    )?;
     Some((result.is_some(), steps, result.unwrap_or(initial)))
 }
 
@@ -174,6 +210,39 @@ mod tests {
         assert_eq!(
             ordered_unrestricted(&groups, [0; 6], green, 0, [0; 6]),
             Some((false, Vec::new(), [0; 6]))
+        );
+    }
+
+    #[test]
+    fn matching_pool_and_sources_do_not_merge_paths_with_different_life() {
+        let white = [1, 0, 0, 0, 0, 0];
+        let green = [0, 0, 0, 0, 1, 0];
+        let free_mana = || FundingMode {
+            gain: white,
+            price: None,
+        };
+        let groups = [
+            vec![free_mana(), free_mana()],
+            vec![FundingMode {
+                gain: green,
+                price: Some((white, 0)),
+            }],
+        ];
+        let debits = [vec![2, 0], vec![2]];
+        assert_eq!(
+            ordered_unrestricted_excluding(
+                &groups,
+                [0; 6],
+                green,
+                0,
+                [0; 6],
+                0,
+                Some(LifeBudget {
+                    initial: 2,
+                    debits: &debits
+                }),
+            ),
+            Some((true, vec![(0, 1, [0; 6]), (1, 0, white)], green))
         );
     }
 }

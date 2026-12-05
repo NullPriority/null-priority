@@ -12,6 +12,7 @@ from ..rules.faction_trigger_model import CountFactionDraw, FACTION_DRAW_OBSERVE
 from ..rules.opponent_draw_result import ObserveOpponentDraw, OPPONENT_DRAW_OBSERVER_FIELD
 from ..rules.opponent_draw_followup import CountDistinctOpponentDraw, DISTINCT_DRAW_OBSERVER
 from ..fractional_quantity_model import HalfQuantitySpec
+from ..native_rules import native
 from ..query_effect_amount_model import OPPONENT_HAND_MILL_KIND, OpponentHandMillCount
 from ..selected_graveyard_mill_count import SELECTED_GRAVEYARD_MILL_KIND, SelectedGraveyardMillCount
 from ..target_cardinality import ordered_selected_players
@@ -210,6 +211,18 @@ def _mill_followup(effect, count, context):
 
     try:
         result = effect["followup"]
+        from ..rules.scoped_committed_mill import lower_scoped_committed_mill, uses_scoped_committed_mill
+
+        from ..rules.sphinx_attack_mill_cast import FIELD as SPHINX_MILL_FIELD, SphinxMillFollowup
+
+        if isinstance(result, Mapping) and SPHINX_MILL_FIELD in result:
+            if (set(result) != {SPHINX_MILL_FIELD} or type(result[SPHINX_MILL_FIELD]) is not int
+                    or result[SPHINX_MILL_FIELD] != 1 or effect.get("scope") != "all_active_players"
+                    or type(count) is not int or count < 1 or context.source is None):
+                raise ValueError("Sphinx Mill requires its original all-player batch and declaration count")
+            return SphinxMillFollowup(context.source.stack_ref, count)
+        if uses_scoped_committed_mill(effect):
+            return lower_scoped_committed_mill(effect, context)
         if uses_combat_creature_mill(effect):
             if (set(effect) - {"_replacement_selections", "reason"} != {"op", "player", "count", "followup"}
                     or effect["player"] != context.actor or type(count) is not int or count < 1
@@ -301,6 +314,7 @@ class DrawEachPlayerHandler:
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
         observers = ()
+        selected_observer = False
         observer_fields = {FACTION_DRAW_OBSERVER_FIELD, DISTINCT_DRAW_OBSERVER}.intersection(effect)
         if observer_fields:
             if len(observer_fields) != 1:
@@ -311,9 +325,13 @@ class DrawEachPlayerHandler:
                 observer = observer_type.from_dict(effect[field])
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
-            if (observer.controller != context.actor or effect.get("scope") != "controller_opponents"
-                    or _count(effect) != 1 or effect.get("private") is not True):
-                raise SemanticNodeError("The observer requires its original private opponent draw")
+            selected_observer = isinstance(observer, CountDistinctOpponentDraw) and observer.selected
+            try:
+                native.validate_draw_batch_observer(
+                    effect, context.actor, observer, context.source, selected_observer, _count(effect) == 1,
+                )
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
             observers = (observer,)
         if OPPONENT_DRAW_OBSERVER_FIELD in effect:
             try:
@@ -342,10 +360,10 @@ class DrawEachPlayerHandler:
             controller = context.query.require_known_seat(context.actor)
             players = tuple(seat for seat in context.query.apnap_order if shared or seat != controller)
         else:
-            if "controller_count" in effect:
-                raise SemanticNodeError("A controller draw count requires the shared recipient scope")
-            if "players" in effect and set(effect) - {"op", "players", "count", "private", "reason"}:
-                raise SemanticNodeError("Selected draw recipients conflict with another scope")
+            try:
+                native.validate_selected_player_draw_fields(effect, DISTINCT_DRAW_OBSERVER if selected_observer else None)
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
             players = _selected_players(effect, context) if "players" in effect else context.query.apnap_order
         node = DrawEachPlayerNode(
             count=_count(effect),

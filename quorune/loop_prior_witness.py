@@ -8,6 +8,7 @@ from .characteristic_read_frames import characteristic_read_frame
 from .death_history_names import DEATH_RULES_NAMES_FIELD, capture_departure_rules_names
 from .loop_shortcut import _actions, _at_boundary
 from .loop_turn_fact_program import LoopTurnFactProgram, prior_native_cycle
+from .shared_creature_type_model import canonical_creature_types
 
 if TYPE_CHECKING:
     from .loop_shortcut import _Pattern
@@ -72,13 +73,17 @@ def current_witness_facts_match(session: CommanderSession, pattern: _Pattern, wi
     expected_types = ((), *([plain_types] * 6), (), (), *([full_types] * 3), plain_types,
                       *([full_feeder] * 3), (), full_types)
     expected_amounts = (1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1)
+    history = state.turn_history
+    expected_subtypes = {2: tuple(sorted(moving_subtypes))}
+    if getattr(history, "entry_creature_subtype_history_version", None) == 1:
+        expected_subtypes[12] = canonical_creature_types(moving_subtypes)
     for index, row in enumerate(witness.witness):
         if (row.types != expected_types[index] or row.amount != expected_amounts[index]
                 or row.actor != (None if index in {8, 16} else pattern.proposer)
                 or row.origin != ("battlefield" if index == 1 else None)
                 or row.token != (False if index in {2, 12} else None)
                 or row.rules_names != (names if index == 2 else None)
-                or row.creature_subtypes != (tuple(sorted(moving_subtypes)) if index == 2 else None)
+                or row.creature_subtypes != expected_subtypes.get(index)
                 or row.spell_colors is not None or row.treasure_mana_spent is not None):
             return False
     return True

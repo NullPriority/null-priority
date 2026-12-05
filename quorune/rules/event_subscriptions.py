@@ -27,6 +27,7 @@ from ..face_up_effect_model import (
     FACE_DOWN_ENTRY_CAPABILITY, FACE_DOWN_ENTRY_FIELD,
     TURN_FACE_UP_ACTOR_CAPABILITY, TURN_FACE_UP_ACTOR_FIELD, TURN_FACE_UP_EVENT,
 )
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from ..util import stable_json
 from ..scheduled_player import (
@@ -175,6 +176,14 @@ DRAW_EXCEPT_FIRST_OWN_STEP_EVENT = "card.draw_except_first_draw_step"
 PHYSICAL_CARD_PLAY_TEMPLATE = "fixed-physical-card-play-trigger-v1"
 PHYSICAL_EXILE_PLAY_TREASURE_TEMPLATE = "fixed-physical-exile-play-treasure-v1"
 PLAYED_LAND_REFERENCE_FIELD = "played_land_reference"
+LEGENDARY_PLAY_DRAW_LIFE_CAPABILITY = "trigger.subscription.controlled_legendary_land_or_spell"
+LEGENDARY_LAND_PLAY_FIELD = "committed_legendary_land_play"
+LEGENDARY_PLAY_DRAW_LIFE_TEMPLATE = "fixed-counter-legendary-land-play-or-cast-draw-loss-v1"
+LEGENDARY_PLAY_DRAW_LIFE_DEPENDENCIES = (
+    LEGENDARY_PLAY_DRAW_LIFE_CAPABILITY, "trigger.event.normalized_public_action", "trigger.event.normalized_spell_cast",
+    "trigger.subscription.fixed_multi_event", "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "resolution.effect_sequence.fixed_controller", "zone.draw.library_to_hand", "life.change.effect",
+)
 OTHER_LAND_PLAY_SACRIFICE_TEMPLATE = "fixed-other-land-play-source-sacrifice-v1"
 OTHER_LAND_PLAY_SACRIFICE_CAPABILITY = "trigger.event.other_land_play_source_sacrifice"
 COMBAT_PARTICIPANT_DAMAGE_VARIANT = "creature_attacks_or_blocks_damage"
@@ -272,6 +281,45 @@ def _contains_physical_card_fact(value: Any) -> bool:
     if isinstance(value, (list, tuple)):
         return any(_contains_physical_card_fact(child) for child in value)
     return False
+
+
+def legendary_land_or_cast_condition():
+    return fixed_event_subscription_condition((
+        FixedEventSubscription(LAND_PLAY_EVENT, {"all": [
+            {"field": "player", "op": "eq", "value": "$source.controller"},
+            {"field": LEGENDARY_LAND_PLAY_FIELD, "op": "eq", "value": True},
+        ]}),
+        FixedEventSubscription("spell.cast", {"all": [
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": "supertypes", "op": "contains_any", "value": ["legendary"]},
+        ]}),
+    ))
+
+
+def legendary_play_draw_life_dependencies(program):
+    if (LEGENDARY_PLAY_DRAW_LIFE_CAPABILITY not in program.capability_dependencies
+            and not native.legendary_play_mentions_leaf(program.event_condition, LEGENDARY_LAND_PLAY_FIELD)):
+        return ()
+    if (stable_json(program.event_condition) != stable_json(legendary_land_or_cast_condition())
+            or not native.closed_legendary_play_draw_life(program)):
+        raise EventSubscriptionError("Legendary play and cast require their original two subscriptions and ordered controller draw/loss")
+    return LEGENDARY_PLAY_DRAW_LIFE_DEPENDENCIES
+
+
+def committed_legendary_land_play(host, condition, source, context):
+    from ..errors import GameRuleError
+
+    reference = native.legendary_land_ref(condition, context, LEGENDARY_LAND_PLAY_FIELD,
+                                          PLAYED_LAND_REFERENCE_FIELD, source.controller)
+    if reference is None:
+        return False
+    try:
+        played = host._resolve_object(source.controller, reference, zones={"battlefield"})
+    except GameRuleError:
+        return False
+    characteristics = host._effective_card_data(played)
+    types, _subtypes, supertypes = host._type_parts(str(characteristics.get("type_line") or ""))
+    return native.committed_legendary_land_type(types, supertypes)
 
 
 def physical_card_play_runtime_dependencies(program) -> tuple[str, ...]:
@@ -517,7 +565,16 @@ def graveyard_creature_transition_damage_effect() -> dict[str, Any]:
 
 def graveyard_creature_transition_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    from .grouped_graveyard_departure import COVERAGE, grouped_graveyard_departure_program_dependencies
+    from .grouped_graveyard_departure import (
+        COVERAGE, DEPARTURE_DRAW_COVERAGE, DEPARTURE_DRAW_TEMPLATE,
+        grouped_graveyard_departure_program_dependencies, own_turn_departure_draw_dependencies,
+    )
+
+    if (DEPARTURE_DRAW_COVERAGE in program.coverage
+            or program.provenance.get("template_id") == DEPARTURE_DRAW_TEMPLATE):
+        if subscriptions is not None:
+            raise EventSubscriptionError("Own-turn graveyard departure draw requires one grouped subscription")
+        return own_turn_departure_draw_dependencies(program, GRAVEYARD_DEPARTURE_LOOKBACK_EVENT)
 
     from .modal_selection import uses_distinct_turn_graveyard_modes
 
@@ -1038,6 +1095,14 @@ def _land_entry_intervening_recheck(host, program, context, controller):
 
 def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
     """Recheck a condition whose source occurrence carries the relevant facts."""
+    from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_CAPABILITY
+    from .attack_batches import recheck_equipped_first_combat_phase
+
+    if EQUIPPED_FIRST_COMBAT_CAPABILITY in program.capability_dependencies:
+        try:
+            return recheck_equipped_first_combat_phase(host, program, context)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     from .unpaid_creature_entry import GRAVEYARD_COPY_CAPABILITY, graveyard_copy_members
 
     if GRAVEYARD_COPY_CAPABILITY in program.capability_dependencies:
@@ -1113,6 +1178,16 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
         from ..extra_combat_model import MAIN_PHASE_EXTRA_COMBAT_MECHANIC, own_main_phase_for_combat
         from .effect_node_capabilities import main_phase_extra_combat_program_dependencies
 
+        from .monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY, recheck_opponent_monarch_upkeep
+
+        if OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY in program.capability_dependencies:
+            return recheck_opponent_monarch_upkeep(host, program, context, controller)
+        from .main_phase_combat_model import ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY
+
+        if ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY in program.capability_dependencies:
+            from .main_phase_combat_runtime import recheck_entry_main_phase_combat
+
+            return recheck_entry_main_phase_combat(host, program, context, controller, source_object_id)
         if MAIN_PHASE_EXTRA_COMBAT_MECHANIC in program.coverage:
             if context.get("event") != "land.enter" or not main_phase_extra_combat_program_dependencies(program):
                 raise ValueError("Main-phase combat recheck lost its original landfall trigger")

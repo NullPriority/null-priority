@@ -1102,6 +1102,8 @@ class GameConfig:
     trace_level: str = "standard"
     priority_special_actions_version: int | None = 1
     identical_trigger_order_version: int | None = 1
+    token_attack_history_version: int | None = 1
+    connive_occurrence_type_version: int | None = 1
 
     def effective_profile(self, player_count: int) -> str:
         if self.profile != "auto":
@@ -1126,7 +1128,8 @@ class GameConfig:
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)
-        for field_name in ("priority_special_actions_version", "identical_trigger_order_version"):
+        for field_name in ("priority_special_actions_version", "identical_trigger_order_version",
+                           "token_attack_history_version", "connive_occurrence_type_version"):
             if result[field_name] is None:
                 result.pop(field_name)
         return result
@@ -1136,6 +1139,8 @@ class GameConfig:
         version_errors = {
             "priority_special_actions_version": "Unsupported priority special actions version",
             "identical_trigger_order_version": "Unsupported identical trigger order version",
+            "token_attack_history_version": "Unsupported token attack history version",
+            "connive_occurrence_type_version": "Unsupported Connive occurrence type version",
         }
         for field_name, error in version_errors.items():
             if field_name in data and (type(data[field_name]) is not int or data[field_name] != 1):

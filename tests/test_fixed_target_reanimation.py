@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from copy import deepcopy
+from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -12,6 +13,7 @@ from common import ROOT, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import CommanderSession
 from quorune.carddb import CardDatabase, CardRecord
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.reanimation_templates import (
     FIXED_TARGET_REANIMATION_CAPABILITY,
     FIXED_TARGET_REANIMATION_MECHANIC,
@@ -1369,3 +1371,101 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
                 self.assertEqual("battlefield", session.state.cards[target.object_id].zone)
                 self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
                 self.replay(session, load=True)
+
+
+class OwnEndStepLifeGainManaTargetTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Evening Cairn"
+    SMALL = "Patient Creek Scout"
+    HIGH = "Stonepath Marshal"
+    GAIN = "Make a Welcome"
+    MATERIAL = (
+        "At the beginning of your end step, if you gained life this turn, return up to one target "
+        "creature card with mana value X or less from your graveyard to the battlefield, "
+        "where X is the amount of life you gained this turn."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        basics = "Generic Bound Plains"
+        cards = [row for row in base["cards"] if row["name"] in {commander, basics}]
+
+        def row(index, name, kind, cost="{W}", cmc=1, text="", stats=(None, None)):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{922500 + index:012d}",
+                    "name": name, "type_line": kind, "oracle_text": text, "mana_cost": cost, "cmc": cmc,
+                    "colors": ["W"], "color_identity": ["W"], "power": stats[0], "toughness": stats[1], "keywords": []}
+
+        cards.extend((
+            row(0, cls.SOURCE, "Artifact", text=cls.MATERIAL),
+            row(1, cls.SMALL, "Creature — Scout", stats=("1", "2")),
+            row(2, cls.HIGH, "Creature — Soldier", "{2}{W}", 3, stats=("2", "4")),
+            row(3, cls.GAIN, "Instant", text="You gain 1 life."),
+        ))
+        fixture = folder / "original-end-step-life-gain-target.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "original-end-step-life-gain-target.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Independent life-bounded mana targets", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(basics, 30),
+        ], [commander])
+
+    def test_exact_own_end_step_reanimation_requires_its_live_target_and_intervening_condition(self):
+        from unittest.mock import patch
+        from quorune.rules.life_gained_target_reanimation import (
+            CAPABILITY, end_step_life_gained_condition, life_gained_reanimation_schema,
+        )
+
+        record = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        result = compile_oracle_card(record, **options)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        self.assertEqual(end_step_life_gained_condition(), node.event_condition)
+        self.assertEqual(life_gained_reanimation_schema(), node.target_schema)
+        self.assertIn(CAPABILITY, node.capability_dependencies)
+        with patch("quorune.compiler.life_gained_target_reanimation.native_life_gained_reanimation_body", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+        wrong = replace(record, oracle_text=self.MATERIAL.replace("life you gained", "life you lost"))
+        self.assertNotEqual("exact", compile_oracle_card(wrong, **options).status)
+
+    def test_life_gained_prefix_limits_available_bodies_and_supports_decline_and_replay(self):
+        for gain_count, take_high in ((0, False), (1, False), (3, True)):
+            with self.subTest(gain_count=gain_count):
+                game = self.session(922500 + gain_count)
+                source = self.add(game.engine, self.SOURCE, ref="independent-life-mana-target-source")
+                small = self.add(game.engine, self.SMALL, zone="graveyard", ref="first-life-value-target")
+                high = self.add(game.engine, self.HIGH, zone="graveyard", ref="third-life-value-target")
+                foreign = self.add(game.engine, self.SMALL, zone="graveyard", seat="B", ref="not-actors-graveyard")
+                spells = [self.add(game.engine, self.GAIN, zone="hand", ref=f"committed-life-gain-{i}")
+                          for i in range(gain_count)]
+                for card in (source, *spells):
+                    self.assert_closed(game, card)
+                self.prepare(game, mana={"W": gain_count})
+                self.checkpoint(game)
+                for spell in spells:
+                    self.cast(game, "A", spell)
+                    self.assertIsNone(self.resolve(game))
+                self.until(game, lambda current: current.state.step == "end_step" and current.state.pending_decision is not None)
+                if gain_count:
+                    schema = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+                    group, = schema["groups"]
+                    self.assertEqual((0, 1), (group["min"], group["max"]))
+                    expected_refs = {small.ref} | ({high.ref} if take_high else set())
+                    self.assertEqual(expected_refs, set(group["legal_refs"]))
+                    self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [foreign.ref]}).ok)
+                    game = self.replay(game, load=True)
+                    self.target(game, "A", [high.ref] if take_high else [])
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                    self.assertEqual(0, self.trigger_count(game, source))
+                self.assertEqual("battlefield" if take_high else "graveyard", game.state.cards[high.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[small.object_id].zone)
+                self.replay(game, load=True)

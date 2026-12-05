@@ -597,8 +597,13 @@ def current_temporary_play_permission(state, seat, card):
     if isinstance(permission, Mapping) and temporary_play_permission_is_current(state, seat, card, permission):
         return permission
     from .rules.loyalty_graveyard_cast import current_loyalty_graveyard_cast_permission
+    from .rules.scoped_committed_mill import committed_milled_play_permission
 
-    return current_loyalty_graveyard_cast_permission(state, seat, card)
+    from .rules.token_attack_play import current_permission as current_token_attack_permission
+
+    return (current_token_attack_permission(state, seat, card)
+            or current_loyalty_graveyard_cast_permission(state, seat, card)
+            or committed_milled_play_permission(state, seat, card))
 
 
 def is_chosen_exile_play_permission(permission):

@@ -65,9 +65,9 @@ class DeckDefinition:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def total_cards(self, *, include_sideboard: bool = False) -> int:
-        boards = {"mainboard", "commander", "companion"}
+        boards = {"mainboard", "commander"}
         if include_sideboard:
-            boards.add("sideboard")
+            boards.update({"sideboard", "companion"})
         return sum(entry.quantity for entry in self.entries if entry.board in boards)
 
     def expanded(self, boards: Iterable[str] = ("mainboard", "commander")) -> list[str]:
@@ -650,6 +650,11 @@ class DeckLoader:
             identity: set[str] = set()
             for commander_name in deck.commanders:
                 identity.update(self.card_db.lookup(commander_name).color_identity)
+            for entry in deck.entries:
+                if entry.board == 'companion':
+                    companion_identity=set(self.card_db.lookup(entry.name).color_identity)
+                    if not companion_identity.issubset(identity):
+                        issues.append(f'Color identity warning: companion {entry.name} is outside commander identity {sorted(identity)}')
             for name in counts:
                 card_identity = set(records[name].color_identity)
                 if not card_identity.issubset(identity):

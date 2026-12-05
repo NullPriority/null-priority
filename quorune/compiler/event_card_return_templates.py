@@ -298,6 +298,22 @@ def entry_creature_pump_binding(material_line, *, card_name=None):
     from .fixed_public_event_trigger_bindings import _spec
     from ..rules.entry_and_death_characteristics import CREATURE_ENTRY_PUMP_VARIANT, creature_entry_pump_condition
 
+    from ..rules.entrant_power_branch import (
+        ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT,
+        entrant_source_power_counter_condition,
+    )
+
+    entry = re.fullmatch(r"Whenever another creature you control enters, (?P<body>.+)", material_line, re.I)
+    if entry is not None and card_name:
+        from _quorune_rules_native import native_entrant_power_counter_text
+
+        source_ref = SourceReferenceSpec(card_name)
+        names = tuple(name for name in (source_ref.full_name, source_ref.shortened_name) if name)
+        if native_entrant_power_counter_text(entry["body"], names, re):
+            return _spec("creature.enter", ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT, entry["body"],
+                         ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, "trigger-event-normalized-zone-change",
+                         condition=entrant_source_power_counter_condition())
+
     pump = re.fullmatch(r"Whenever another creature you control enters, (?P<body>it gets \+[1-9][0-9]*/\+0 "
                         r"and gains haste until end of turn\.)", material_line, re.I)
     if pump is not None:
@@ -361,6 +377,13 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
         DEATH_ENCHANTMENT_RETURN_VARIANT, DEATH_ENCHANTMENT_RETURN_MECHANIC, death_enchantment_return_effect,
     )
 
+    from ..rules.entrant_power_branch import (
+        ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT, entrant_source_power_counter_effect,
+    )
+
+    if binding.variant == ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT and body == binding.body:
+        return (binding.template_id, (entrant_source_power_counter_effect(),), None,
+                ("fixed-resolution-public-condition", "cr-122-counters"))
     if binding.variant in {CREATURE_ENTRY_PUMP_VARIANT, NONHAND_ENTRY_PUMP_VARIANT} and body == binding.body:
         power = int(re.search(r"\+([1-9][0-9]*)/\+0", body)[1])
         return (binding.template_id, (creature_entry_pump_effect(power),), None, (CREATURE_ENTRY_PUMP_MECHANIC,))

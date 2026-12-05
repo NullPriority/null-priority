@@ -158,13 +158,29 @@ def _payment_mana_sources(discovered, exclude_sources, preserve_source_id):
     return sources
 
 
-def _plan_funding(host, seat, sources, spend_context):
-    if not any(mode.price or mode.triggered_mana for source in sources for mode in source.modes):
+def _plan_funding(host, seat, sources, spend_context, *, life_budget=None):
+    if life_budget is None and not any(mode.price or mode.triggered_mana for source in sources for mode in source.modes):
         return None
     from .mana_planning import ManaPlanFunding
     from .mana_provenance import PlanningManaPool
 
-    return ManaPlanFunding(PlanningManaPool.capture(host.state.players[seat]), host._mana_restriction_allows, spend_context)
+    payment_loss = None
+    if life_budget is not None:
+        from functools import cache
+
+        from .life_state import available_life_for_payment
+        from .semantic_runtime.life_replacements import loss_multiplier_payment
+
+        life_budget = min(life_budget, max(0, available_life_for_payment(host, seat)))
+
+        @cache
+        def payment_loss(amount):
+            return loss_multiplier_payment(host, seat, amount)[0]
+
+    return ManaPlanFunding(
+        PlanningManaPool.capture(host.state.players[seat]), host._mana_restriction_allows,
+        spend_context, life_budget, payment_loss,
+    )
 
 
 def _activate_payment_sources(host, seat, activations, response, spend_context, preserve_source_id, *,
@@ -353,16 +369,19 @@ def cost_is_affordable(
     host, seat: str, requirements: Mapping[str,int], *, exclude_sources: set[str] | None=None,
     spend_context: str | None=None, snow_required: int=0,
     preserve_source_id: str | None = None, public_hand_mana_bound: bool = False,
+    life_budget: int | None = None,
 ) -> bool:
     return _cost_is_affordable(
         host, seat, requirements, exclude_sources=exclude_sources, spend_context=spend_context,
         snow_required=snow_required, preserve_source_id=preserve_source_id,
         public_hand_mana_bound=public_hand_mana_bound,
+        life_budget=life_budget,
         discover=lambda: host.available_mana_sources(seat, spend_context=spend_context),
     )
 
 
 def cost_affordability_quote(host, seat, *, spend_context):
+    """Quote mana costs with an optional remaining budget for life paid to sources."""
     """Discover legal sources once within a fixed, read-only payment view."""
 
     cached = None
@@ -396,14 +415,14 @@ def cost_affordability_quote(host, seat, *, spend_context):
         return None if fixed_sources is None else fixed_sources.payable(demand, pool, excluded)
 
     def can_pay(
-        requirements, *, exclude_sources=None, snow_required=0,
+        requirements, life_budget=None, *, exclude_sources=None, snow_required=0,
         preserve_source_id=None, public_hand_mana_bound=False,
     ):
         return _cost_is_affordable(
             host, seat, requirements, discover=discover, spend_context=spend_context,
             exclude_sources=exclude_sources, snow_required=snow_required,
             preserve_source_id=preserve_source_id, public_hand_mana_bound=public_hand_mana_bound,
-            prepared_quote=prepared_quote,
+            prepared_quote=prepared_quote, life_budget=life_budget,
         )
 
     return can_pay
@@ -439,8 +458,10 @@ def _prepare_unit_quote(sources):
 def _cost_is_affordable(
     host, seat, requirements, *, discover, spend_context, exclude_sources=None,
     snow_required=0, preserve_source_id=None, public_hand_mana_bound=False,
-    prepared_quote=None,
+    prepared_quote=None, life_budget=None,
 ):
+    if life_budget is not None and (type(life_budget) is not int or life_budget < 0):
+        return False
     spending_policy = current_mana_spending_policy(host, seat, spend_context)
     demand = {key: int(requirements.get(key, 0)) for key in ("GENERIC", "W", "U", "B", "R", "G", "C")}
     pool = host._spendable_mana_pool(seat, spend_context)
@@ -479,10 +500,14 @@ def _cost_is_affordable(
         # Feasibility can use the greatest selectable amount. The payment
         # planner still requires the pilot's explicit refs before any reveal.
         sources = _affordability_mana_sources(host, seat, sources, public_hand_mana_bound=public_hand_mana_bound)
+        funding = (
+            _plan_funding(host, seat, sources, spend_context) if life_budget is None
+            else _plan_funding(host, seat, sources, spend_context, life_budget=life_budget)
+        )
         auto_plan_payment(
             demand, sources, starting_pool=pool, starting_snow_pool=snow_pool,
             snow_required=snow_required, spending_policy=spending_policy,
-            funding=_plan_funding(host, seat, sources, spend_context),
+            funding=funding,
         )
         return True
     except ManaPlanError:

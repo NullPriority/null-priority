@@ -975,6 +975,11 @@ def _target_condition(
 def _additive_damage_handler(
     text: str,
 ) -> tuple[str, dict[str, Any], str] | None:
+    from _quorune_rules_native import native_source_counter_damage_descriptor
+    from ..counter_names import normalized_counter_name
+
+    if counter := native_source_counter_damage_descriptor(text, re, normalized_counter_name):
+        return ("damage-quantity-source-counter-bonus-static-v1", counter, "damage.replacement.static_quantity")
     match = _DAMAGE_ADDITIVE_REPLACEMENT.fullmatch(text)
     if match is None:
         return None
@@ -1184,6 +1189,10 @@ def static_damage_handler(
     ability_word = _ABILITY_WORD.match(text)
     if text.casefold().startswith('max speed'):return None
     normalized = ability_word.group("body") if ability_word else text
+    from ..rules.source_qualified_damage_double import source_qualified_double_template
+
+    if qualified := source_qualified_double_template(normalized):
+        return qualified
     special_prevention = _special_static_prevention_handler(normalized)
     if special_prevention is not None:
         return special_prevention

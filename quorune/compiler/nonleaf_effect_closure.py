@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Closed special effect shapes sharing generated-program promotion."""
 
+from ..rules.opponent_total_free_cast import runtime_dependencies as opponent_total_free_cast_dependencies
 from ..rules.self_return_capability_shapes import fixed_self_return_node_capabilities
 
 
@@ -33,14 +34,32 @@ def _is_closed_variable_library_selection_program(program):
     return bool(required) and required.issubset(program.capability_dependencies)
 
 
+def _is_closed_typed_combat_or_loyalty_result(program):
+    from ..rules.mythos_keep_types import runtime_dependencies as mythos_dependencies
+    from ..rules.narset_discard_reflexive import runtime_dependencies as discard_dependencies
+    from ..rules.narset_loyalty_mana import runtime_dependencies as loyalty_mana_dependencies
+    from ..rules.opponent_block_control import runtime_dependencies as block_dependencies
+
+    for resolver in (block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies):
+        try:
+            required = resolver(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        if required:
+            return set(required) <= set(program.capability_dependencies)
+    return False
+
+
 def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
     from ..extra_combat_model import is_closed_main_combat_spell
     from ..rules.event_damage_sources import is_closed_combat_damage_other_opponents_program
     from ..rules.commander_entry_counter_riders import FIELD as COMMANDER_COUNTER_RIDERS, program_dependencies
     from ..rules.linked_loyalty_emblem import is_closed_linked_loyalty_emblem_program
+    from ..rules.attacker_cadet import is_closed_cadet_activation
 
-    if is_closed_linked_loyalty_emblem_program(program):
+    if (_is_closed_typed_combat_or_loyalty_result(program) or is_closed_linked_loyalty_emblem_program(program)
+            or is_closed_cadet_activation(program)):
         return True
 
     if any(COMMANDER_COUNTER_RIDERS in effect for effect in program.effects):
@@ -70,8 +89,6 @@ def direct_effect_program_is_closed(program):
     from ..rules.main_phase_combats import is_closed_main_phase_combat_program
     if is_closed_main_phase_combat_program(program):
         return True
-    from ..rules.gift_card_spells import is_closed_gift_card_spell
-    from ..rules.gift_fish_spells import is_closed_gift_fish_spell
     from ..rules.paid_entrant_artifact_copy import is_closed_paid_entrant_artifact_copy_program
     from ..rules.paid_sacrifice_copy import is_closed_paid_sacrifice_copy_program
     from ..rules.ordered_source_owner_hand_entry import is_closed_ordered_source_owner_hand_entry
@@ -100,6 +117,9 @@ def direct_effect_program_is_closed(program):
     from ..rules.repeated_apnap_payment import payment_round_program_dependencies
 
     try:
+        required = opponent_total_free_cast_dependencies(program)
+        if required:
+            return set(required) <= set(program.capability_dependencies)
         if (opponent_land_search_program_dependencies(program)
                 or payment_round_program_dependencies(program)
                 or created_token_fight_program_dependencies(program)):
@@ -120,7 +140,20 @@ def direct_effect_program_is_closed(program):
     from ..rules.resolved_graveyard_creature_cast import is_closed_graveyard_creature_grant_program
     from ..rules.opponents_graveyards_exile_cast import is_closed_exile_pool_program
     from ..rules.paid_artifact_library_search import is_closed_paid_artifact_search_program
+    from ..rules.borg_assimilation import is_closed as is_closed_borg_assimilation
+    from ..rules.bounded_stack_copy import is_closed as is_closed_bounded_stack_copy
+    from ..rules.announced_damage_draw import is_closed as is_closed_announced_damage_draw
+    from ..rules.contract_aura_token import is_closed as is_closed_contract_aura
+    from ..rules.damage_discard_sacrifice import is_closed as is_closed_damage_discard_sacrifice
+    from ..rules.sorcerer_class_cast_damage import is_closed as is_closed_sorcerer_class_damage
+    from ..rules.discarded_creature_zombie_copy import is_closed as is_closed_discarded_creature_copy
+    from ..rules.mixed_owner_library_choice import is_closed as is_closed_mixed_owner_library
+    from ..rules.mixed_target_ordered_results import is_closed as is_closed_mixed_target_results
+    from ..rules.postcombat_damage_life_draw import is_closed as is_closed_postcombat_damage_life_draw
+    from ..rules.karazikar_attacks import is_closed as is_closed_karazikar_attack
     from ..rules.loyalty_attachment import is_closed_loyalty_attachment_program
+    from ..rules.tyvar_elf_emblem import is_closed as is_closed_elf_emblem
+    from ..rules.tyvar_elf_loyalty import is_closed as is_closed_elf_plus
     from ..rules.enchantment_loyalty_results import is_closed_enchantment_loyalty_program
     from ..rules.loyalty_stun import is_closed_announced_stun_program
     from ..rules.surveil_nonland_return import is_closed_recovery_surveil_program
@@ -129,7 +162,14 @@ def direct_effect_program_is_closed(program):
     from ..rules.qualified_library_cast import is_closed_qualified_library_cast_program
     if (is_closed_paid_artifact_search_program(program) or is_closed_paid_creature_search_program(program)
             or is_closed_x_zone_search_program(program) or is_closed_loyalty_attachment_program(program)
+            or is_closed_borg_assimilation(program) or is_closed_bounded_stack_copy(program)
+            or is_closed_announced_damage_draw(program) or is_closed_sorcerer_class_damage(program)
+            or is_closed_discarded_creature_copy(program) or is_closed_mixed_owner_library(program)
+            or is_closed_postcombat_damage_life_draw(program) or is_closed_karazikar_attack(program)
+            or is_closed_contract_aura(program) or is_closed_damage_discard_sacrifice(program)
+            or is_closed_mixed_target_results(program)
             or is_closed_qualified_library_cast_program(program)
+            or is_closed_elf_emblem(program) or is_closed_elf_plus(program)
             or is_closed_enchantment_loyalty_program(program)
             or is_closed_announced_stun_program(program) or is_closed_recovery_surveil_program(program)
             or is_closed_grouped_loyalty_program(program)):
@@ -261,6 +301,8 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
 
         body = cipher_ordinary_body(program)
         return body is not None and recursive_is_closed(body)
+    from ..rules.ultimatum_search import is_closed_program as closed_ultimatum_search
+    if closed_ultimatum_search(program):return True
     from ..rules.spell_self_exile import TERMINAL_SPELL_MOVE_MECHANICS
     from .spell_self_exile import closed_terminal_spell_move_program
     from .declared_effect_amounts import closed_additional_cost_x_result
@@ -291,10 +333,12 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
     from ..rules.paid_vehicle_equipment_search import is_closed_paid_equipment_search_program
     from ..rules.replacing_linked_exile import is_closed_replacing_exile_program
     from ..rules.linked_power_toughness_exile import is_closed_program as is_closed_linked_characteristic_exile
+    from ..rules.relative_exile_protection import is_closed_relative_exile_protection_program
     from ..rules.linked_entry_vehicle_copy import is_closed_program as is_closed_linked_vehicle_copy
     if (is_closed_chosen_keyword_removal_program(program) or is_closed_targeted_graveyard_exile_program(program)
             or is_closed_paid_equipment_search_program(program) or is_closed_replacing_exile_program(program)
-            or is_closed_linked_characteristic_exile(program) or is_closed_linked_vehicle_copy(program)):
+            or is_closed_linked_characteristic_exile(program) or is_closed_linked_vehicle_copy(program)
+            or is_closed_relative_exile_protection_program(program)):
         return True
     from ..rules.event_player_modifiers import is_closed_event_player_modifier_program
     if is_closed_event_player_modifier_program(program):return True
@@ -422,8 +466,14 @@ def source_and_selection_recognizers():
     from ..rules.library_result_capability_shapes import is_closed_target_permanent_shuffle_reveal_program
     from ..rules.token_mill_repeat import is_closed_token_mill_repeat_program
     from ..rules.library_bottom_results import is_closed_library_bottom_result_program
+    from ..rules.exile_distributed_copy import is_closed_distributed_exile_copy_program
     from ..rules.per_player_target_sets import is_closed_per_player_target_program
     from ..emblem_program_model import is_closed_compiled_emblem_program
+    from ..rules.ring_capability_shapes import is_closed_ring_color_search_program
+    from ..rules.convoked_connive import is_closed_convoked_connive_program
+    from ..rules.counter_power_tax import is_closed_counter_power_tax_program
+    from ..rules.sacrifice_lesser_return import DEPENDENCIES as SACRIFICE_RETURN_DEPENDENCIES, original_sacrifice_return_program
+    from ..rules.source_power_legendary_search import is_closed_source_power_legendary_search_program
     from ..rules.untargeted_untap_shapes import is_closed_fixed_land_untap_choice_program
     from ..rules.equipment_unattach_protection import is_closed_equipment_unattach_protection_program
     from ..rules.delayed_land_untap import is_closed_delayed_land_untap_program
@@ -458,7 +508,14 @@ def source_and_selection_recognizers():
         is_closed_token_mill_repeat_program,
         is_closed_library_bottom_result_program,
         is_closed_per_player_target_program,
+        is_closed_distributed_exile_copy_program,
         is_closed_compiled_emblem_program,
+        is_closed_ring_color_search_program,
+        is_closed_convoked_connive_program,
+        is_closed_counter_power_tax_program,
+        is_closed_source_power_legendary_search_program,
+        lambda program: set(SACRIFICE_RETURN_DEPENDENCIES) <= set(program.capability_dependencies)
+        and original_sacrifice_return_program(program),
         is_closed_fixed_land_untap_choice_program,
         is_closed_equipment_unattach_protection_program,
         is_closed_delayed_land_untap_program,

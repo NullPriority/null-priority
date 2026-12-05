@@ -33,6 +33,11 @@ COMBAT_PLAYER_LAND_TAP_FIELD = "combat_player_land_tap_version"
 COMBAT_DAMAGE_PLAYER_REFERENCE = "$context.target"
 
 
+MISSING_COLOR_SET_FIELD = "missing_color_version"
+MISSING_COLOR_SET_CAPABILITY = "permanent.destroy.creatures_missing_a_color"
+MISSING_COLOR_SET_MECHANIC = "fixed-destruction-creatures-missing-a-color"
+
+
 _SET_FIELDS = frozenset(
     {"controller_relation", "target_controller", "exclude_source", "query"}
 )
@@ -55,6 +60,7 @@ class AffectedPermanentSetSpec:
     target_controller: str | None = None
     exclude_source: bool = False
     mana_value_filter: ManaValueFilter | None = None
+    missing_color_version: int | None = None
 
     def __post_init__(self) -> None:
         if self.mana_value_filter is not None and not isinstance(self.mana_value_filter,ManaValueFilter):
@@ -87,6 +93,13 @@ class AffectedPermanentSetSpec:
             raise AffectedPermanentSetError(
                 "Affected permanent sets use the typed source exclusion"
             )
+        if self.missing_color_version is not None and (
+            type(self.missing_color_version) is not int or self.missing_color_version != 1
+            or self.query != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+            or self.controller_relation is not PermanentControllerRelation.ANY
+            or self.target_controller is not None or self.exclude_source or self.mana_value_filter is not None
+        ):
+            raise AffectedPermanentSetError("Color-deficiency destruction requires the exact unqualified creature set")
         if type(self.exclude_source) is not bool:
             raise AffectedPermanentSetError(
                 "Affected permanent source exclusion must be boolean"
@@ -112,6 +125,7 @@ class AffectedPermanentSetSpec:
             "exclude_source": self.exclude_source,
             "query": self.query.canonical_dict(),
             **({'mana_value_filter':self.mana_value_filter.to_dict()} if self.mana_value_filter is not None else {}),
+            **({MISSING_COLOR_SET_FIELD: self.missing_color_version} if self.missing_color_version is not None else {}),
         }
 
     @classmethod
@@ -125,7 +139,9 @@ class AffectedPermanentSetSpec:
                 return CombatDamagedControllerDestructionSpec.from_dict(value)
             from .attachment_destruction_model import AttachmentDestructionSetSpec
             return AttachmentDestructionSetSpec.from_dict(value)
-        if not isinstance(value, Mapping) or frozenset(value) != _SET_FIELDS | ({'mana_value_filter'} if 'mana_value_filter' in value else set()):
+        optional = {"mana_value_filter", MISSING_COLOR_SET_FIELD}
+        if (not isinstance(value, Mapping) or frozenset(value) - optional != _SET_FIELDS
+                or MISSING_COLOR_SET_FIELD in value and value[MISSING_COLOR_SET_FIELD] is None):
             raise AffectedPermanentSetError(
                 "Affected permanent set fields are incomplete or unknown"
             )
@@ -138,6 +154,7 @@ class AffectedPermanentSetSpec:
                 target_controller=value["target_controller"],
                 exclude_source=value["exclude_source"],
                 mana_value_filter=ManaValueFilter.from_dict(value['mana_value_filter']) if 'mana_value_filter' in value else None,
+                missing_color_version=value.get(MISSING_COLOR_SET_FIELD),
             )
         except (
             KeyError,
@@ -423,6 +440,10 @@ def select_affected_permanents(
         try:spec.mana_value_filter.resolved_value
         except ValueError as exc:raise AffectedPermanentSetError(str(exc)) from exc
     selected = query_objects(tuple(rows), spec.query)
+    if spec.missing_color_version is not None:
+        from _quorune_rules_native import native_creature_missing_a_color
+
+        selected = tuple(row for row in selected if native_creature_missing_a_color(row.colors))
     from .attachment_destruction_model import AttachmentDestructionSetSpec, select_attachment_destruction_rows
     if isinstance(spec, AttachmentDestructionSetSpec):
         selected = select_attachment_destruction_rows(selected, spec, actor=actor)

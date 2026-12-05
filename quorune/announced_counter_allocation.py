@@ -127,6 +127,11 @@ def bind_announced_counter_allocation(effect, item):
 def validate_bound_counter_shares(
     shares, *, refs, counter_name, amount, maximum_targets, resolution_allocation_version=None,
 ):
+    if type(resolution_allocation_version) is int and resolution_allocation_version == 2:
+        from .rules.current_base_power_counters import validate_current_base_power_shares
+
+        return validate_current_base_power_shares(shares, refs=refs, counter_name=counter_name,
+            amount=amount, maximum_targets=maximum_targets, version=resolution_allocation_version)
     if resolution_allocation_version is not None:
         from .rules.reanimation_counter_allocation import validate_resolution_counter_allocation
 

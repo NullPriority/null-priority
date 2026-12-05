@@ -130,6 +130,12 @@ def fixed_homogeneous_target_set_node_capabilities(
     target_schema: Mapping[str, Any] | None,
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
+    from .graveyard_attached_return import FIELD as GRAVEYARD_ATTACHMENT_ENTRY
+
+    if any(GRAVEYARD_ATTACHMENT_ENTRY in effect for effect in effects):
+        from .graveyard_attached_return import attached_graveyard_return_node_capabilities
+
+        return attached_graveyard_return_node_capabilities(effects, target_schema, tuple(mechanic_ids))
     if any('target_roles' in effect for effect in effects):
         from .compound_target_sets import compound_target_set_node_capabilities
         return compound_target_set_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
@@ -322,6 +328,10 @@ def announced_target_set_node_capabilities(
     if ANNOUNCED_TARGET_SET_MECHANIC not in mechanics or len(effects) != 1:
         return ()
     effect = effects[0]
+    from ..token_copy_recipes import announced_permanent_copy_node_capabilities
+
+    if effect.get("op") == "create_token_batch" and "copy_batch" in effect:
+        return announced_permanent_copy_node_capabilities(effects, target_schema, mechanics)
     from .announced_x_damage_sets import SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD, scaled_announced_target_damage_node_capabilities
 
     if SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD in effect:
@@ -357,8 +367,11 @@ def announced_target_set_node_capabilities(
 
 def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
     """Require the new authority even if a producer omits its annotation."""
+    from ..token_copy_recipes import announced_permanent_copy_runtime_dependencies
     from .reanimation_followup import uses_returned_creature_counters
 
+    if permanent_copies := announced_permanent_copy_runtime_dependencies(program):
+        return permanent_copies
     if any(uses_returned_creature_counters(effect) for effect in program.effects):
         from ..compiler.reanimation_templates import FIXED_TARGET_REANIMATION_MECHANIC, FIXED_TARGET_REANIMATION_SET_MECHANIC
 
@@ -390,6 +403,10 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
         from .any_number_target_shapes import any_number_target_node_capabilities
         from .monarch_selected_player_mill import monarch_selected_player_mill_runtime_dependencies
 
+        from .graveyard_attached_return import attached_graveyard_return_program_dependencies
+
+        if attached_return := attached_graveyard_return_program_dependencies(program):
+            return attached_return
         if monarch_mill := monarch_selected_player_mill_runtime_dependencies(program):
             return monarch_mill
         owned=any_number_target_node_capabilities(effects=program.effects,target_schema=schema,mechanic_ids=program.coverage)

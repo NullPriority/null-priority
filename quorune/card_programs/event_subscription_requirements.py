@@ -8,6 +8,20 @@ from ..rules.event_subscriptions import (
 )
 
 
+def _hand_cast_event_requirements(program):
+    from ..rules.bounded_hand_cast import (
+        damaged_player_hand_cast_runtime_dependencies, equipped_damage_hand_cast_runtime_dependencies,
+        legendary_wizard_hand_cast_runtime_dependencies, own_combat_hand_cast_runtime_dependencies,
+    )
+
+    return (
+        *legendary_wizard_hand_cast_runtime_dependencies(program),
+        *damaged_player_hand_cast_runtime_dependencies(program),
+        *own_combat_hand_cast_runtime_dependencies(program),
+        *equipped_damage_hand_cast_runtime_dependencies(program),
+    )
+
+
 def _event_subscription_runtime_requirements(program):
     """Validate normalized subscriptions and their shared intervening condition."""
     from ..rules.transform_capability_shapes import PERMANENT_TRANSFORM_CAPABILITY_ID
@@ -25,20 +39,18 @@ def _event_subscription_runtime_requirements(program):
         opponent_attack_draw_cast_runtime_dependencies,
         greatest_artifact_upkeep_runtime_dependencies,
         older_source_end_step_return_dependencies,
-        physical_card_play_runtime_dependencies,
+        physical_card_play_runtime_dependencies, legendary_play_draw_life_dependencies,
     )
     from ..rules.attached_greatest_power_condition import attached_greatest_power_runtime_dependencies
     from ..rules.attached_temporary_control import attached_temporary_control_runtime_dependencies
     from ..rules.announced_x_damage_hand_cast import announced_x_damage_hand_cast_program_dependencies
-    from ..rules.bounded_hand_cast import (
-        damaged_player_hand_cast_runtime_dependencies, equipped_damage_hand_cast_runtime_dependencies,
-        legendary_wizard_hand_cast_runtime_dependencies,
-    )
     from ..rules.source_upkeep_handoff import source_control_or_conversion_runtime_dependencies
+    from ..rules.library_creature_arrival import owned_land_arrival_program_dependencies
     from ..rules.entrant_name_absence import entrant_name_absence_runtime_dependencies
     from ..rules.defended_attack_draw import defended_attack_draw_runtime_dependencies
     from ..rules.attack_batches import other_attack_draw_program_dependencies
     from ..rules.monarch_transition import monarch_became_runtime_dependencies
+    from ..rules.monarch_capability_shapes import opponent_monarch_upkeep_dependencies
     from ..combat_entry_activations import ninjutsu_activation_trigger_dependencies
     from ..rules.creature_ability_activation import creature_ability_activation_runtime_dependencies, loyalty_activation_token_runtime_dependencies
     from ..rules.gift_occurrence import gift_observer_runtime_dependencies
@@ -51,7 +63,9 @@ def _event_subscription_runtime_requirements(program):
     from ..rules.source_power_opponent_damage import source_power_opponent_damage_program_dependencies
     from ..rules.target_announcements import source_attack_or_spell_target_runtime_dependencies
     from ..rules.exile_origin_creature_counters import exile_origin_counter_runtime_dependencies
-    from ..rules.event_player_result_shapes import opponent_creature_entry_loss_runtime_dependencies
+    from ..rules.event_player_result_shapes import (
+        noncombat_opponent_draw_dependencies, opponent_creature_entry_loss_runtime_dependencies,
+    )
     try:
         required.update(draw_step_settlement_program_dependencies(program))
     except (TypeError, ValueError) as exc:
@@ -70,6 +84,7 @@ def _event_subscription_runtime_requirements(program):
         required.update(counter_placement_event_dependencies(program, subscriptions))
         required.update(counter_threshold_runtime_dependencies(program, subscriptions))
         required.update(player_result_runtime_dependencies(program, subscriptions))
+        required.update(noncombat_opponent_draw_dependencies(program))
         required.update(spell_cast_event_runtime_dependencies(program, subscriptions))
         from ..rules.opponent_library_shuffle import opponent_shuffle_runtime_dependencies
 
@@ -78,7 +93,12 @@ def _event_subscription_runtime_requirements(program):
         required.update(opponent_shuffle_runtime_dependencies(program))
         required.update(opponent_library_search_runtime_dependencies(program))
         required.update(physical_card_play_runtime_dependencies(program))
+        required.update(legendary_play_draw_life_dependencies(program))
         required.update(graveyard_creature_transition_runtime_dependencies(program, subscriptions))
+        from ..rules.sacrifice_lesser_return import program_dependencies as sacrifice_lesser_return_dependencies
+
+        required.update(sacrifice_lesser_return_dependencies(program))
+        required.update(owned_land_arrival_program_dependencies(program))
         required.update(opponent_attack_draw_cast_runtime_dependencies(program, subscriptions))
         from ..rules.opposing_end_step_advantage import opposing_end_step_runtime_dependencies
         required.update(opposing_end_step_runtime_dependencies(program))
@@ -91,16 +111,15 @@ def _event_subscription_runtime_requirements(program):
         required.update(main_phase_extra_combat_program_dependencies(program))
         required.update(attached_greatest_power_runtime_dependencies(program))
         required.update(attached_temporary_control_runtime_dependencies(program))
-        required.update(legendary_wizard_hand_cast_runtime_dependencies(program))
         required.update(announced_x_damage_hand_cast_program_dependencies(program))
         required.update(source_control_or_conversion_runtime_dependencies(program))
-        required.update(damaged_player_hand_cast_runtime_dependencies(program))
-        required.update(equipped_damage_hand_cast_runtime_dependencies(program))
+        required.update(_hand_cast_event_requirements(program))
         required.update(entrant_name_absence_runtime_dependencies(program))
         defended_attack_draw = defended_attack_draw_runtime_dependencies(program)
         required.update(defended_attack_draw)
         required.update(other_attack_draw_program_dependencies(program))
         required.update(monarch_became_runtime_dependencies(program))
+        required.update(opponent_monarch_upkeep_dependencies(program))
         required.update(ninjutsu_activation_trigger_dependencies(program, subscriptions))
         required.update(creature_ability_activation_runtime_dependencies(program, subscriptions))
         required.update(loyalty_activation_token_runtime_dependencies(program, subscriptions))
@@ -163,6 +182,12 @@ def _event_subscription_runtime_requirements(program):
 
 def _normalized_event_condition_requirements(program, required, blockers):
     """Bind immediate event facts and subscriptions before their result queries."""
+    from ..rules.saga_lore_reward import saga_lore_reward_program_dependencies
+
+    try:
+        required.update(saga_lore_reward_program_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_saga_lore_reward:invalid:{exc}")
     from ..rules.chosen_color_events import chosen_color_cast_dependencies
     required.update(chosen_color_cast_dependencies(program))
     from ..rules.chosen_type_events import chosen_type_event_dependencies
@@ -181,3 +206,37 @@ def _normalized_event_condition_requirements(program, required, blockers):
     required.update(crime_fact_dependencies((program.handlers,program.event_condition,program.effects,program.cost_schema)))
     subscriptions,subscription_blockers=_event_subscription_runtime_requirements(program)
     required.update(subscriptions);blockers.update(subscription_blockers)
+
+def collect_bound_result_runtime_requirements(program, required, blockers):
+    """Bind exact source and event-backed result contracts."""
+    from ..rules.hand_graveyard_land_entry import runtime_dependencies as hand_graveyard_land_dependencies
+    from ..rules.squirrel_token_copy import runtime_dependencies as squirrel_copy_dependencies
+    from ..rules.yojimbo_target import runtime_dependencies as mixed_tapped_exile_dependencies
+    from ..rules.opponent_power_treasure import runtime_dependencies as opponent_power_treasure_dependencies
+    from ..rules.monarch_combat_creatures import runtime_dependencies as monarch_combat_dependencies
+    from ..rules.graveyard_entry_counters import runtime_dependencies as graveyard_entry_counter_dependencies
+    from ..rules.controlled_connive_trigger import runtime_dependencies as controlled_connive_dependencies
+    from ..rules.borg_assimilation import runtime_dependencies as borg_assimilation_dependencies
+    from ..rules.death_or_exile import runtime_dependencies as death_or_exile_dependencies
+    from ..rules.tyvar_elf_loyalty import runtime_dependencies as elf_plus_dependencies
+    from ..rules.tyvar_elf_emblem import runtime_dependencies as elf_emblem_dependencies
+    from ..rules.attacker_cadet import runtime_dependencies as attacker_cadet_dependencies
+
+    for resolve, name in (
+        (hand_graveyard_land_dependencies, "hand_graveyard_land"),
+        (squirrel_copy_dependencies, "squirrel_token_copy"),
+        (mixed_tapped_exile_dependencies, "mixed_tapped_exile"),
+        (opponent_power_treasure_dependencies, "opponent_power_treasure"),
+        (monarch_combat_dependencies, 'monarch_combat_creatures'),
+        (graveyard_entry_counter_dependencies, 'graveyard_entry_counters'),
+        (controlled_connive_dependencies, 'controlled_connive_trigger'),
+        (borg_assimilation_dependencies, "borg_assimilation"),
+        (death_or_exile_dependencies, 'death_or_exile'),
+        (elf_plus_dependencies, "elf_plus"),
+        (elf_emblem_dependencies, "elf_emblem"),
+        (attacker_cadet_dependencies, 'attacker_cadet'),
+    ):
+        try:
+            required.update(resolve(program))
+        except (ValueError, TypeError) as exc:
+            blockers.add(f"runtime_{name}:invalid:{exc}")

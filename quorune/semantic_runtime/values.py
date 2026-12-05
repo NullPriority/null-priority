@@ -341,6 +341,10 @@ def _resolve_stack_counter_followup(host, value, item):
 
     source = host.state.cards.get(item.card_object_id or "")
     try:
+        from ..rules.counter_paid_wizard import is_paid_wizard_counter, bind_paid_wizard_counter
+
+        if is_paid_wizard_counter(value):
+            return bind_paid_wizard_counter(host, item, value, lambda operand: resolve_semantic_value(host, operand, item))
         if value["op"] == "resolve_stack_counter_name_scan":
             from ..rules.stack_counter_name_scan import bind_counter_name_scan
 
@@ -507,6 +511,10 @@ def _resolve_counted_source_result(host, value, item):
 
 
 def _resolve_effect_mapping(host, value, item):
+    from ..rules.relative_exile_protection import FIELD as RELATIVE_EXILE_FIELD, bind_relative_exile_protection
+
+    if RELATIVE_EXILE_FIELD in value:
+        return bind_relative_exile_protection(host, item, value)
     from ..rules.cycling_activation_x import TOKEN_FIELD, bind_cycling_x_token
 
     from ..rules.depleted_pilot_tokens import FIELD as DEPLETED_PILOT_FIELD, bind_depleted_pilot_tokens
@@ -583,7 +591,7 @@ def _resolve_effect_mapping(host, value, item):
 
         try:
             return bind_target_announcement_payment(
-                host, value, resolve=lambda operand: resolve_semantic_value(host, operand, item),
+                host, value, item=item, resolve=lambda operand: resolve_semantic_value(host, operand, item),
             )
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
@@ -831,6 +839,17 @@ def resolve_semantic_value(host: SemanticValueHost, value: Any, item: Any) -> An
             return resolve_experience_amount(host, value, item)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules import opponent_power_treasure
+
+    if opponent_power_treasure.uses(value):
+        try:
+            return opponent_power_treasure.resolve(host, value, item)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.squirrel_token_copy import uses as uses_squirrel_copy, resolve as resolve_squirrel_copy
+    if uses_squirrel_copy(value):
+        try:return resolve_squirrel_copy(host,value,item)
+        except (TypeError, ValueError) as exc:raise SemanticNodeError(str(exc)) from exc
     from ..rules.selected_opponent_creature_tokens import (
         resolve_opponent_creature_token_count, uses_opponent_creature_token_count,
     )

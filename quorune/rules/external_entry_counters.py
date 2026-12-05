@@ -2,6 +2,8 @@ from __future__ import annotations
 
 """Narrow current-source capture for an external entry-counter replacement."""
 
+from _quorune_rules_native import native_external_entry_source_amount
+
 from ..external_entry_counter_model import (
     EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER, ExternalEntryCounterSpec, ExternalEntryCounterSourceSnapshot,
 )
@@ -12,9 +14,7 @@ def snapshot_external_entry_counter_source(host,source,descriptor):
     spec=ExternalEntryCounterSpec.from_dict(descriptor['entry_counter'])
     if source.zone!='battlefield' or source.phased_out:
         raise ValueError('External entry-counter source is not currently phased in on the battlefield')
-    if spec.amount_source=='fixed_one':amount=1
-    elif spec.amount_source=='source_plus_one_counters':amount=source.counters.get('+1/+1',0)
-    else:amount=host._numeric_stat(source.object_id,'power' if spec.amount_source=='source_power' else 'toughness')
+    amount = native_external_entry_source_amount(host, source, spec.amount_source)
     chosen = (chosen_type_event_value(source)
               if descriptor.get("handler_id") == EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER else None)
     return ExternalEntryCounterSourceSnapshot(

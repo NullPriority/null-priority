@@ -33,6 +33,13 @@ def _validate_shared_replacement_occurrence(effect, operations, decline_operatio
         except (ValueError, TypeError) as exc:
             raise ReplacementEffectError(str(exc)) from exc
         return
+    from ..rules.token_definition_alternatives import matches_token_definition_replacement_scope
+
+    try:
+        if matches_token_definition_replacement_scope(effect, operations, decline_operations):
+            return
+    except (TypeError, ValueError, KeyError) as exc:
+        raise ReplacementEffectError(str(exc)) from exc
     if effect.occurrence_id is None:
         return
     if (type(effect.occurrence_id) is not str or not effect.occurrence_id

@@ -462,3 +462,112 @@ class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         for card in (foreign, unrelated):
             self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
         self.replay(game, load=True)
+
+
+class OwnedLandArrivalGroupNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        import tempfile
+        from pathlib import Path
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        contents = read_card_fixture(original)
+        body = next(row for row in contents["cards"] if row["name"] == "Generic Bound Body")
+        proxy = {**body, "type_line": "Sorcery", "mana_cost": "{0}", "cmc": 0, "power": None, "toughness": None}
+        marker = read_card_fixture(ROOT / "tests/fixtures/controller-graveyard-arrival-optional-quest-counter-cards.json")
+        exile = next(row for row in marker["cards"] if row["name"] == "Rest in Peace")
+        cards = [exile,
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012203", "name": "Wharf Compostkeeper",
+             "oracle_text": "Whenever one or more land cards are put into your graveyard from anywhere, draw a card."},
+            {**proxy, "oracle_id": "00000000-0000-4000-8000-000000012204", "name": "Stormed Causeway",
+             "oracle_text": "Destroy all lands."},
+            {**proxy, "oracle_id": "00000000-0000-4000-8000-000000012205", "name": "Two Lines Down",
+             "oracle_text": "Mill two cards."},
+            {**proxy, "oracle_id": "00000000-0000-4000-8000-000000012206", "name": "One Line Down",
+             "oracle_text": "Mill a card."},
+        ]
+        fixture = folder / "owned-land-arrival-original.json"
+        fixture.write_text(json.dumps({**contents, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "owned-land-arrival.sqlite3"
+        build_fixture_database([original, fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Physical land arrivals", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _batch_game(self, *, diverted=False):
+        game = self.session(122031 + diverted)
+        game.state.config.semantic_policy = "trusted_only"
+        a = self.add(game.engine, "Wharf Compostkeeper", ref="compost-A")
+        b = self.add(game.engine, "Wharf Compostkeeper", seat="B", ref="compost-B")
+        first = self.add(game.engine, "Generic Bound Plains", ref="compost-owned-1")
+        second = self.add(game.engine, "Generic Bound Plains", ref="compost-owned-2")
+        foreign = self.add(game.engine, "Generic Bound Plains", seat="B", ref="compost-foreign")
+        game.engine.change_control(second.object_id, "B", reason="fixture")
+        spell = self.add(game.engine, "Stormed Causeway", zone="hand")
+        if diverted:
+            exile = self.add(game.engine, "Rest in Peace", seat="C")
+            self.assert_closed(game, exile)
+        for source in (a, b, spell):
+            self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        self.resolve_top(game)
+        return game, (a, b), (first, second, foreign)
+
+    def test_land_arrival_groups_follow_physical_owners_and_actual_replacements(self):
+        for diverted in (False, True):
+            with self.subTest(diverted=diverted):
+                game, (a, b), lands = self._batch_game(diverted=diverted)
+                expected = "exile" if diverted else "graveyard"
+                self.assertTrue(all(game.state.cards[land.object_id].zone == expected for land in lands))
+                for source in (a, b):
+                    self.assertEqual(int(not diverted), self.trigger_count(game, source))
+                before = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
+                self.resolve(game)
+                self.assertEqual({seat: count + int(not diverted and seat in "AB") for seat, count in before.items()},
+                                 {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"})
+                self.replay(game, load=True)
+
+    def test_two_committed_mills_use_distinct_groups_and_replay(self):
+        import json
+
+        game = self.session(122033)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Wharf Compostkeeper")
+        large = self.add(game.engine, "Two Lines Down", zone="hand")
+        small = self.add(game.engine, "One Line Down", zone="hand")
+        for card in (source, large, small):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        for spell, number in ((large, 2), (small, 1)):
+            self.cast(game, "A", spell)
+            self.resolve_top(game)
+            self.assertEqual(1, self.trigger_count(game, source), "One movement group should create one draw instruction")
+            occurrence, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+            self.assertEqual(number, len(occurrence.context["owned_land_arrivals"]))
+            hands = set(game.state.players["A"].zones["hand"])
+            self.resolve(game)
+            drawn, = set(game.state.players["A"].zones["hand"]) - hands
+            self.assertNotIn(game.state.cards[drawn].ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game, load=True)
+
+    def test_omitting_owned_land_arrival_dispatch_mutation_is_killed(self):
+        from unittest.mock import patch
+        from quorune.rules import library_creature_arrival
+
+        self.test_two_committed_mills_use_distinct_groups_and_replay()
+        with patch.object(library_creature_arrival, "dispatch_grouped_owned_land_arrivals", return_value=None):
+            with self.assertRaisesRegex(AssertionError, "One movement group should create one draw instruction"):
+                self.test_two_committed_mills_use_distinct_groups_and_replay()

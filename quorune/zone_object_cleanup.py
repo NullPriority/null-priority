@@ -89,6 +89,7 @@ def resolve_zone_object_cleanup_group(
             "Grouped zone-object cleanup replacements must be an array"
         )
     from .semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
+    from .semantic_runtime.triggered_token_movement import protected_move_cause_from_effect
 
     try:
         intent = MoveObjectsSimultaneouslyIntent(
@@ -100,6 +101,7 @@ def resolve_zone_object_cleanup_group(
             transition_kind=ZoneTransitionKind.ORDINARY if copy_exile else ZoneTransitionKind.SACRIFICE,
             controlled_only=not copy_exile,
             replacement_selections=tuple(raw_selections),
+            triggered_movement_cause=protected_move_cause_from_effect(host, effect, actor),
         )
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc

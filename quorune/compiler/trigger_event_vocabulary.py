@@ -97,6 +97,7 @@ class FixedCounterTriggerEvent(str, Enum):
     OWNED_ZONE_EXILE = OWNED_ZONE_EXILE_EVENT
     LIBRARY_CREATURE_ARRIVAL = "card.library_creature_graveyard_arrival.v1"
     LIBRARY_LAND_ARRIVAL = "card.library_land_graveyard_arrival.v1"
+    ANY_ORIGIN_LAND_ARRIVAL = "card.owned_land_graveyard_arrival.v1"
     CARD_LEAVE_GRAVEYARD = "card.leave_graveyard"
     CARD_LEAVE_GRAVEYARD_LOOKBACK = GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
     CARD_ENTER_GRAVEYARD = 'card.enter_graveyard'
@@ -104,6 +105,7 @@ class FixedCounterTriggerEvent(str, Enum):
     CARD_DISCARDED = "card.discarded"
     CARD_DISCARDED_BATCH = DISCARD_BATCH_EVENT
     TARGET_ANNOUNCED = 'object.became_target'
+    PROTECTED_TARGET_ANNOUNCED = 'object.became_player_or_permanent_target.v1'
     PERMANENT_PHASE_IN = PHASE_IN_EVENT
     PERMANENT_LEAVE = "permanent.leave"
     OPPONENT_LIBRARY_SHUFFLE = "library.shuffled"

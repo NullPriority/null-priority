@@ -15,8 +15,10 @@ from .committed_quantity_followups import (
 )
 from .effect_shape_walkers import nested_effects
 from .committed_sacrifice_permanent_return import (
-    CAPABILITY as SACRIFICE_PERMANENT_RETURN_CAPABILITY, COMMIT_VERSION as GROUPED_RETURN_COMMIT_VERSION,
+    CAPABILITY as SACRIFICE_PERMANENT_RETURN_CAPABILITY,
     CREATURE as EACH_PLAYER_CREATURE_QUERY, DOMAIN as EACH_PLAYER_CREATURE,
+    CREATURE_OR_PLANESWALKER, GROUPED_RETURN_COMMIT_VERSIONS, HAND_CAPABILITY, HAND_CHOICE_VERSION, HAND_DOMAIN,
+    grouped_return_commit_version,
     controller_sacrifice_ref, is_permanent_return_recipe, sacrifice_then_permanent_return_effect,
     validate_permanent_return_recipe,
 )
@@ -59,6 +61,7 @@ _PREDICATES = {
     "mountains": ObjectQuerySpec(zones=_SCOPE, types_all=("land",), subtypes_all=("mountain",)),
     "creatures": ObjectQuerySpec(zones=_SCOPE, types_all=("creature",)),
     EACH_PLAYER_CREATURE: EACH_PLAYER_CREATURE_QUERY,
+    HAND_DOMAIN: CREATURE_OR_PLANESWALKER,
 }
 _SELF_ENTRY_DOMAINS = {"other_permanents", "artifact_enchantment_token"}
 _COLORLESS_RECIPE = FrozenMap({"op": "mana", "player": "$controller", "color": "C", "amount": 1})
@@ -76,7 +79,7 @@ def any_number_sacrifice_count(count):
 
 def _result_version(followup):
     if is_permanent_return_recipe(followup):
-        return GROUPED_RETURN_COMMIT_VERSION
+        return grouped_return_commit_version(followup)
     return {
         "mana": 2, "damage": 3, PRIVATE_HAND_COLLECTION_OPERATION: 4, "search": 5, GRAVEYARD_RETURN_CHOICE: 5,
     }.get(followup["op"], 1)
@@ -138,11 +141,12 @@ def any_number_sacrifice_parts(effect, *, actor="$controller", excluded="$source
     domain = marker["domain"]
     followup = any_number_sacrifice_followup(marker["followup"], actor=actor)
     if is_permanent_return_recipe(followup):
+        to_hand = followup["selection"]["schema_version"] == HAND_CHOICE_VERSION
         if (type(effect.get("count")) is not int or type(marker["schema_version"]) is not int
-                or FrozenMap(effect) != FrozenMap(sacrifice_then_permanent_return_effect(actor=actor))):
+                or FrozenMap(effect) != FrozenMap(sacrifice_then_permanent_return_effect(actor=actor, to_hand=to_hand))):
             raise ValueError("Each player must retain one exact creature choice and the original optional return")
         return domain, followup
-    if domain == EACH_PLAYER_CREATURE:
+    if domain in {EACH_PLAYER_CREATURE, HAND_DOMAIN}:
         raise ValueError("The each-player creature sacrifice needs its own complete result")
     if followup["op"] == PRIVATE_HAND_COLLECTION_OPERATION:
         if (domain != "creatures" or type(effect.get("count")) is not int or effect["count"] != 1
@@ -206,9 +210,10 @@ def any_number_sacrifice_commit_parts(payload, refs, *, actor):
     expected = {"schema_version", "followup", "selected_incarnations"}
     if version == 3:
         expected.add("target")
-    if version == GROUPED_RETURN_COMMIT_VERSION:
+    if version in GROUPED_RETURN_COMMIT_VERSIONS:
         expected.add("controller_choice")
-    if version not in (1, 2, 3, 4, 5, GROUPED_RETURN_COMMIT_VERSION) or set(payload) != expected or version == 4 and len(refs) != 1:
+    if (version not in ({1, 2, 3, 4, 5} | GROUPED_RETURN_COMMIT_VERSIONS)
+            or set(payload) != expected or version == 4 and len(refs) != 1):
         raise ValueError("Committed any-number sacrifices require their exact revision and follow-up")
     selected = payload["selected_incarnations"]
     if (not refs or not isinstance(selected, Mapping) or set(selected) != set(refs)
@@ -223,7 +228,7 @@ def any_number_sacrifice_commit_parts(payload, refs, *, actor):
     if version != _result_version(canonical):
         raise ValueError("Committed sacrifice result requires its explicit payload revision")
     target = committed_sacrifice_damage_target(payload["target"]) if version == 3 else None
-    if version == GROUPED_RETURN_COMMIT_VERSION:
+    if version in GROUPED_RETURN_COMMIT_VERSIONS:
         target = payload["controller_choice"]
         if target is not None and (type(target) is not str or target not in selected):
             raise ValueError("The returning player must retain their exact selected creature")
@@ -298,6 +303,9 @@ def any_number_sacrifice_capabilities(effect, target_schema):
     if is_permanent_return_recipe(result):
         if target_schema is not None:
             raise ValueError("The group sacrifice and later permanent choice are untargeted")
+        if result["selection"]["schema_version"] == HAND_CHOICE_VERSION:
+            return (HAND_CAPABILITY, "choice.affected_player.fixed_sacrifice", GRAVEYARD_RETURN_CHOICE_CAPABILITY,
+                    "zone.move.fixed_public_set", "zone.change.destination_replacement")
         return (SACRIFICE_PERMANENT_RETURN_CAPABILITY, "choice.affected_player.fixed_sacrifice",
                 GRAVEYARD_RETURN_CHOICE_CAPABILITY, "zone.move.fixed_public_set",
                 "zone.change.destination_replacement", "attachment.aura.typed_restriction")
@@ -339,7 +347,7 @@ def any_number_sacrifice_runtime_dependencies(program):
         ANY_NUMBER_SACRIFICE_CAPABILITY, COMMITTED_LAND_SACRIFICE_MANA_CAPABILITY, COMMITTED_SACRIFICE_DAMAGE_CAPABILITY,
         COMMITTED_LAND_SEARCH_CAPABILITY,
         SACRIFICE_BOUND_CREATURE_SEARCH_CAPABILITY,
-        COMMITTED_GRAVEYARD_RETURN_CAPABILITY, SACRIFICE_PERMANENT_RETURN_CAPABILITY,
+        COMMITTED_GRAVEYARD_RETURN_CAPABILITY, SACRIFICE_PERMANENT_RETURN_CAPABILITY, HAND_CAPABILITY,
     }
     if COMMITTED_SACRIFICE_HAND_ENTRY_CAPABILITY in program.capability_dependencies:
         if ((program.event, program.active_zone) != ("resolve", "stack")

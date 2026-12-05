@@ -171,6 +171,9 @@ def discover_effect_template(text,*,source_name='',cast_x_available=False,forbid
         private_play = controller_private_top_play_template(text)
         if private_play is not None:
             return private_play
+    from ..rules.opponent_total_free_cast import template as opponent_total_template
+    if opponent_total := opponent_total_template(text):
+        return opponent_total
     total_mana = _total_mana_exile_template(text)
     if total_mana is not None:return total_mana
     fixed_top = _fixed_top_exile_template(text, source_name=source_name, event=context.get("event"))

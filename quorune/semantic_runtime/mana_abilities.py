@@ -257,7 +257,11 @@ class LandPlayActivatedManaHandler:
 
 @lru_cache(maxsize=1)
 def default_fixed_mana_ability_registry() -> FixedManaAbilityRegistry:
+    from .exile_creature_value_mana import ExileCreatureValueManaHandler
+    from .token_tap_mana import TokenTapManaHandler
     registry = FixedManaAbilityRegistry((
+        TokenTapManaHandler(),
+        ExileCreatureValueManaHandler(),
         FixedActivatedManaAbilityHandler(),
         FixedManaResultAbilityHandler(),
         FixedManaSelectedCostAbilityHandler(),

@@ -32,6 +32,7 @@ from ..rules.token_creation_reflexive import EMPOWER_JACE_FIELD, EMPOWER_JACE_CA
 from .token_creation_intents import complete_empower_jace, prepare_empower_jace
 from ..rules.loyalty_spell_results import LOYALTY_IMPULSE_CHOICE_FIELD, LOYALTY_IMPULSE_CANDIDATES_FIELD
 from .chosen_counter_removal import complete_loyalty_impulse_choice, prepare_loyalty_impulse_choice
+from ..rules.saga_lore_reward import FIELD as SAGA_LORE_REWARD_FIELD, OFFERED as SAGA_LORE_REWARD_OFFERED
 from ..rules.owned_commander_amount import OWNED_COMMANDER_AMOUNT_FIELD
 from .owned_commander_amount import (
     CANDIDATES_FIELD as COMMANDER_AMOUNT_CANDIDATES, complete_owned_commander_amount, prepare_owned_commander_amount,
@@ -64,7 +65,7 @@ from ..rules.permanent_resolution_choices import (
     COUNTER_KEYWORDS_VERSION, controlled_counter_keywords_results,
     CONTROLLED_CREATURE_PROTECTION_FIELD, controlled_creature_protection_dependencies,
     controlled_creature_protection_result,
-    SPARE_PERMANENT_FIELD, SPARE_PERMANENT_TYPES, validate_spare_permanent_destruction_choice,
+    SPARE_PERMANENT_FIELD, spare_destruction_scope,
 )
 from ..semantic_runtime.intents import (
     CreateTokenIntent,
@@ -173,6 +174,7 @@ class PublicObjectChoiceHandler:
         "_maximum",
         "_stack_label",
         CONTROLLED_RETURN_FIELD, LOYALTY_IMPULSE_CHOICE_FIELD, LOYALTY_IMPULSE_CANDIDATES_FIELD,
+        SAGA_LORE_REWARD_FIELD, SAGA_LORE_REWARD_OFFERED,
         EMPOWER_JACE_FIELD, EMPOWER_JACE_CANDIDATES_FIELD,
         DAMAGE_REDIRECTION_CHOICE,
         "_damage_redirection_incarnations",
@@ -288,6 +290,10 @@ class PublicObjectChoiceHandler:
         if DISTINCT_SACRIFICE_FIELD in effect:
             from .distinct_sacrifices import prepare_distinct_sacrifices
             return prepare_distinct_sacrifices(effect, context)
+        if SAGA_LORE_REWARD_FIELD in effect:
+            from .saga_lore_reward import prepare_saga_lore_reward
+
+            return prepare_saga_lore_reward(effect, context)
         if LOYALTY_IMPULSE_CHOICE_FIELD in effect:
             return prepare_loyalty_impulse_choice(effect, context)
         if EMPOWER_JACE_FIELD in effect:
@@ -433,6 +439,10 @@ class PublicObjectChoiceHandler:
         if DISTINCT_SACRIFICE_FIELD in effect:
             from .distinct_sacrifices import complete_distinct_sacrifices
             return complete_distinct_sacrifices(continuation, response, query)
+        if SAGA_LORE_REWARD_FIELD in effect:
+            from .saga_lore_reward import complete_saga_lore_reward
+
+            return complete_saga_lore_reward(continuation, response, query)
         if LOYALTY_IMPULSE_CHOICE_FIELD in effect:
             return complete_loyalty_impulse_choice(continuation, response, query)
         if EMPOWER_JACE_FIELD in effect:
@@ -525,10 +535,10 @@ def _complete_announced_linked_copy(continuation, response, query):
     ),))
 
 
-def _spare_choice_rows(query):
+def _spare_choice_rows(query, kinds):
     return tuple(row for ref in query.choice_candidate_refs()
                  if (row := query.object(ref, zones=("battlefield",))) is not None
-                 and not row.phased_out and not set(SPARE_PERMANENT_TYPES).isdisjoint(row.types))
+                 and not row.phased_out and not set(kinds).isdisjoint(row.types))
 
 
 def _validate_spare_permanent(effect, query, stack_ref, actor):
@@ -537,22 +547,22 @@ def _validate_spare_permanent(effect, query, stack_ref, actor):
             or actor not in query.active_seats):
         raise SemanticChoiceError("Only the resolving spell's controller may choose a permanent to spare")
     try:
-        validate_spare_permanent_destruction_choice(effect)
+        return spare_destruction_scope(effect)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
 
 
 def _prepare_spared_permanent(effect, context):
-    _validate_spare_permanent(effect, context.query, context.stack_ref, context.actor)
-    rows = _spare_choice_rows(context.query)
+    minimum, kinds = _validate_spare_permanent(effect, context.query, context.stack_ref, context.actor)
+    rows = _spare_choice_rows(context.query, kinds)
     if not rows:
         return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No eligible creature or planeswalker"))
+            auto_continue=AutoContinue(reason="No eligible creature or planeswalker" if minimum else "No eligible creature"))
     return SemanticChoicePreparation(
         request=SemanticChoiceRequest(
             prompt=effect["prompt"],
             choice=ObjectChoice(field_name="objects", legal_refs=tuple(row.ref for row in rows),
-                                zones=("battlefield",), minimum=1, maximum=1),
+                                zones=("battlefield",), minimum=minimum, maximum=1),
             public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
                                       "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
         ),
@@ -571,19 +581,22 @@ def _complete_spared_permanent(continuation, response, query):
     offered = effect.get("_spare_offered_incarnations")
     transient = {"_choice_actor", "_spare_offered_incarnations", "_stack_label"}
     instruction = FrozenMap({key: value for key, value in effect.items() if key not in transient})
-    _validate_spare_permanent(instruction, query, continuation.stack_ref, actor)
+    minimum, kinds = _validate_spare_permanent(instruction, query, continuation.stack_ref, actor)
     selected = response.get("objects", ())
-    if (not isinstance(selected, (list, tuple)) or len(selected) != 1 or type(selected[0]) is not str
-            or not isinstance(offered, Mapping) or selected[0] not in offered):
-        raise SemanticChoiceError("Choose one originally offered creature or planeswalker")
-    row = next((candidate for candidate in _spare_choice_rows(query) if candidate.ref == selected[0]), None)
-    if row is None or row.logical_object_id != offered[row.ref]:
-        raise SemanticChoiceError("The permanent to spare changed since the choice was offered")
-    spec = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_any=SPARE_PERMANENT_TYPES))
-    reason = str(effect["_stack_label"])
+    if (not isinstance(selected, (list, tuple)) or not minimum <= len(selected) <= 1
+            or not isinstance(offered, Mapping)
+            or any(type(ref) is not str or ref not in offered for ref in selected)):
+        raise SemanticChoiceError("Choose one originally offered creature or planeswalker" if minimum
+                                  else "Choose up to one originally offered creature")
+    exclusion = None
+    if selected:
+        row = next((candidate for candidate in _spare_choice_rows(query, kinds) if candidate.ref == selected[0]), None)
+        if row is None or row.logical_object_id != offered[row.ref]:
+            raise SemanticChoiceError("The permanent to spare changed since the choice was offered")
+        exclusion = OrderedIncarnationExclusion(((row.object_id, row.logical_object_id),))
+    spec = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_any=tuple(kinds)))
     return SemanticChoiceCompletion(intents=(DestroyPermanentSetIntent(
-        actor=actor, reason=reason, spec=spec,
-        ordered_exclusion=OrderedIncarnationExclusion(((row.object_id, row.logical_object_id),)),
+        actor=actor, reason=str(effect["_stack_label"]), spec=spec, ordered_exclusion=exclusion,
     ),))
 
 

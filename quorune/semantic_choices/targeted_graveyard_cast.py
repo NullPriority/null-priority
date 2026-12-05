@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..cast_timing import type_line_has_card_type
 from ..errors import GameRuleError, StateInvariantError
@@ -20,6 +20,7 @@ from ..rules.casting.assist_frame import AssistCastFrame
 from ..rules.casting.resolving_assist import decode_resolving_assist_choice, resolving_assist_scope
 from ..rules.graveyard_card_targets import targeted_graveyard_cast_runtime_dependencies
 from ..rules.resolving_cast_payments import commit_resolving_cast
+from ..rules.subtype_graveyard_play import FIELD as SUBTYPE_PLAY, subtype_play_program_dependencies
 from ..selection.target_query import target_identity_matches_snapshot
 from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_FIELDS, GRAVEYARD_CAST_OPERATION,
@@ -62,6 +63,11 @@ def _live_target(host, *, item, actor, effect):
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or not any(row == {**effect, "card": "$target.0", "player": "$controller"} for row in program.effects)):
         raise GameRuleError("The current program does not authorize this graveyard cast")
+    if SUBTYPE_PLAY in effect:
+        effective = host._effective_card_data(card)
+        if (not subtype_play_program_dependencies(program)
+                or effect[SUBTYPE_PLAY] not in host._type_parts(effective["type_line"])[1]):
+            raise GameRuleError("The original graveyard card no longer has its required subtype")
     return card
 
 
@@ -78,9 +84,14 @@ def _option_pairs(host, *, actor, card, effect):
     if record is None:
         return ()
     options = []
+    subtype_play = SUBTYPE_PLAY in effect
+    if subtype_play:
+        from ..rules.land_play_permissions import resolving_land_play_options
+
+        options.extend((option, option) for option in resolving_land_play_options(host, actor, card, origin="graveyard"))
     for face in host._cast_faces(record, required_face=None):
         face_name = face.get("name") if face else None
-        if not first_paid and not _instant_or_sorcery(face.get("type_line", "") if face else record.type_line):
+        if not first_paid and not subtype_play and not _instant_or_sorcery(face.get("type_line", "") if face else record.type_line):
             continue
         with (resolving_assist_scope(host, actor, card) if any_type else nullcontext()), (
             resolving_graveyard_mana_permission(host, actor, card) if any_type else nullcontext()
@@ -168,6 +179,29 @@ def _bounded_cast_after_choice(host, *, item, actor, effect, intent):
     return selected[0][2], tuple((public, option) for public, option, _ in selected)
 
 
+def resolving_subtype_land_response(host, actor, intent):
+    effect = thaw_value(intent.effect)
+    if SUBTYPE_PLAY not in effect:
+        raise GameRuleError("The graveyard land play lacks its original subtype authority")
+    item = next((row for row in host.state.stack if row.ref == intent.stack_ref), None)
+    card = _live_target(host, item=item, actor=actor, effect=effect)
+    pairs = _option_pairs(host, actor=actor, card=card, effect=effect)
+    response = intent.response
+    if (card.logical_object_id != intent.logical_object_id
+            or graveyard_cast_options_fingerprint(public for public, _ in pairs) != intent.options_fingerprint
+            or set(response) - {"action_id", "cost_option", "card", "from", "face", "targets", "modes", "auto_pay", "pay"}
+            or response.get("from", "graveyard") != "graveyard" or response.get("card", card.ref) != card.ref
+            or response.get("targets") not in (None, (), []) or response.get("modes") not in (None, (), [])
+            or response.get("auto_pay") not in (None, True) or response.get("pay") not in (None, "auto")):
+        raise GameRuleError("The sealed graveyard land play changed its current target, options or entry response")
+    land = next((option for public, option in pairs if option.get("kind") == "land"
+                 and public["id"] == response.get("cost_option") and response.get("face") in (None, option["face"])), None)
+    if land is None:
+        raise GameRuleError("Choose one currently authorized graveyard land face")
+    return {"card": card.ref, "from": "graveyard", "face": land["face"], "pay_life": land["pay_life"],
+            "_entry_replacement_selections": [thaw_value(value) for value in intent.replacement_selections]}
+
+
 def execute_targeted_graveyard_cast(host, intent, *, assist_choice=None, assist_frame=None, assist_preview=False):
     actor = intent.effect["player"]
     item = next((row for row in host.state.stack if row.ref == intent.stack_ref), None)
@@ -194,6 +228,10 @@ def execute_targeted_graveyard_cast(host, intent, *, assist_choice=None, assist_
                                     or not paid and response["x"] != 0)):
         raise GameRuleError("Select one current graveyard cast option and a legal X value")
     option = matches[0]
+    if SUBTYPE_PLAY in effect and option.get("kind") == "land":
+        response.pop("choice_schema", None)
+        host._play_land(actor, {}, resolving=replace(intent, response=FrozenMap({**response, "cost_option": option["id"]})))
+        return
     response.update(card=card.ref, cost_option=option["id"], auto_pay=True)
     response["from"] = "graveyard"
     if option["face"] is not None:
@@ -274,7 +312,7 @@ class TargetedGraveyardCastChoiceHandler:
     capability_dependencies: tuple[str, ...] = (GRAVEYARD_CAST_CAPABILITY,)
     continuation_fields: tuple[str, ...] = ("player", "card", "owner_relation", "exile_on_graveyard",
                                             GRAVEYARD_CAST_MAXIMUM, FIRST_PAID_GRAVEYARD_CAST_FIELD,
-                                            ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, *_CONTINUATION_FIELDS)
+                                            ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, SUBTYPE_PLAY, *_CONTINUATION_FIELDS)
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "card", "cast_options", "legal_actions.choice_schema")
     mutation_path: tuple[str, ...] = ("GraveyardCastIntent", "commit_resolving_cast")
@@ -299,6 +337,7 @@ class TargetedGraveyardCastChoiceHandler:
             request=SemanticChoiceRequest(
                 prompt=("Cast the targeted card and pay its costs?" if (
                     first_paid_graveyard_cast(effect) or any_type_paid_graveyard_cast(effect))
+                        else "Play the targeted card without paying its mana cost?" if SUBTYPE_PLAY in effect
                         else "Cast the targeted card without paying its mana cost?"),
                 choice=CastOrDeclineChoice(options), public_context=FrozenMap({
                     "stack": context.stack_ref, "operation": self.operation, "card": card.ref, "cast_options": options,
@@ -318,6 +357,8 @@ class TargetedGraveyardCastChoiceHandler:
             expected = expected | {FIRST_PAID_GRAVEYARD_CAST_FIELD}
         if not bounded and any_type_paid_graveyard_cast(effect):
             expected = expected | {ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD}
+        if not bounded and SUBTYPE_PLAY in effect:
+            expected = expected | {SUBTYPE_PLAY}
         if set(effect) != expected:
             raise SemanticChoiceError("The graveyard cast continuation fields changed")
         try:

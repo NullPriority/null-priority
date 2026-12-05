@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, advance_fixture_turn, keep_all, make_session, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.cast_lifecycles import (
     FIXED_CAST_LIFECYCLE_CONTEXT_FIELD,
@@ -1038,5 +1039,382 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         )
 
 
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class ControllerPlotCostReductionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        specs = [
+            ("Shale Broker", "Creature — Human Scout", "{2}", 2, [], "2", "4",
+             "Plotting cards from your hand costs {1} less.", []),
+            ("Uncharted Rampart", "Creature — Ox", "{4}{R}", 5, ["R"], "4", "4", "Plot {2}{R}", ["Plot"]),
+            ("Veiled Survey", "Sorcery", "{3}{U}", 4, ["U"], None, None,
+             "Draw a card.\nForetell {U}", ["Foretell"]),
+        ]
+        records = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                   "source": "Original Plot special-action reduction fixtures", "rulings": [],
+                   "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{124100 + index:012d}", "name": name, "mana_cost": mana,
+             "cmc": value, "type_line": type_line, "oracle_text": oracle_text, "colors": colors,
+             "color_identity": colors, "power": power, "toughness": toughness, "layout": "normal",
+             "keywords": keywords, "legalities": {"commander": "legal"}}
+            for index, (name, type_line, mana, value, colors, power, toughness, oracle_text, keywords)
+            in enumerate(specs)]}
+        fixture = folder / "plot-special-price.json"
+        fixture.write_text(json.dumps(records), encoding="utf-8")
+        db_path = folder / "plot-special-price.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original Plot price", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _quote(self, *, copies, only_colorless=False):
+        from quorune.rules.staged_cast_lifecycles import build_staged_cast_offer
+
+        game = self.session(124100 + copies)
+        game.state.config.semantic_policy = "trusted_only"
+        for index in range(copies):
+            provider = self.add(game.engine, "Shale Broker", ref=f"own-plot-provider-{index}")
+            self.assert_closed(game, provider)
+        other = self.add(game.engine, "Shale Broker", seat="B", ref="opposing-plot-provider")
+        self.assert_closed(game, other)
+        plot = self.add(game.engine, "Uncharted Rampart", zone="hand")
+        foretell = self.add(game.engine, "Veiled Survey", zone="hand")
+        self.assert_closed(game, plot)
+        self.assert_closed(game, foretell)
+        mana = {"C": 5, "R": 0 if only_colorless else 1}
+        self.prepare(game, mana=mana)
+        self.checkpoint(game)
+        if only_colorless:
+            self.assertIsNone(build_staged_cast_offer(game.engine, "A", plot))
+            return
+        plot_offer = build_staged_cast_offer(game.engine, "A", plot).to_dict()
+        foretell_offer = build_staged_cast_offer(game.engine, "A", foretell).to_dict()
+        normal = self.action(game, "A", plot)
+        base_option, = [option for option in normal["cost_options"] if option["id"] == "normal"]
+        self.assertEqual(4, base_option["requirements"]["GENERIC"])
+        self.assertEqual(2 - copies, plot_offer["requirements"]["GENERIC"])
+        self.assertEqual(1, plot_offer["requirements"]["R"])
+        self.assertEqual(2, foretell_offer["requirements"]["GENERIC"])
+        result = game.act("pilot:A", {"action_id": plot_offer["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        current = game.state.cards[plot.object_id]
+        self.assertEqual(("exile", False), (current.zone, current.face_down))
+        self.assertEqual(3 + copies, game.state.players["A"].mana_pool["C"])
+        self.assertEqual(0, game.state.players["A"].mana_pool.get("R", 0))
+        self.assertFalse(any(row.card_object_id == current.object_id for row in game.state.stack))
+        self.replay(game, load=True)
+
+    def test_own_active_plot_reducers_stack_only_on_generic_special_action_price(self):
+        for copies in (0, 1, 2):
+            with self.subTest(copies=copies):
+                self._quote(copies=copies)
+        self._quote(copies=2, only_colorless=True)
+
+    def test_native_plot_price_mutation_does_not_survive_normal_offer_and_commit_witness(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.plot_cost_reduction import CAPABILITY, native
+
+        self._quote(copies=1)
+        game = self.session(124111)
+        provider = self.add(game.engine, "Shale Broker")
+        self.assert_closed(game, provider)
+        program, = game.engine.semantics.programs_for_oracle(provider.oracle_id)
+        retained = tuple(c for c in program.capability_dependencies if c != CAPABILITY)
+        omitted = replace(program, capability_dependencies=retained,
+            capability_closure=self.registry.closure(retained, profile="commander_review").to_dict() if retained else None)
+        self.assertFalse(bind_semantic_program_runtime(
+            omitted, capability_registry=self.registry, profile="commander_review")["strict"])
+        with patch.object(native, "reduce_plot_generic_requirement", side_effect=lambda requirement, grants: requirement):
+            with self.assertRaises(AssertionError):
+                self._quote(copies=1)
+
 if __name__ == "__main__":
     unittest.main()
+
+
+LOCKED_DRAW_NAME = "Gauge the Tide"
+LOCKED_DRAW_BODY = (
+    "Draw X cards, where X is the greatest power among creatures you controlled as you cast this spell. "
+    "If this spell was cast from exile, you gain 3 times X life."
+)
+
+
+class CastLockedNativeTests(InheritedNativeFixture, unittest.TestCase):
+    TALL = "Hilltop Surveyor"
+    SHORT = "Lowland Surveyor"
+    FUEL = "Departing Beacon"
+    REMOVE = "Erase the Marker"
+    CAST_COPY = "Recover an Impression"
+    STACK_COPY = "Echo the Gauge"
+    RESERVE = "Gauge Reserve"
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+
+        def row(number, name, type_line, cost, cmc, colors, rules, power=None, keywords=()):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name, "type_line": type_line, "mana_cost": cost, "cmc": cmc,
+                    "oracle_text": rules, "power": None if power is None else str(power),
+                    "toughness": None if power is None else "4", "colors": list(colors),
+                    "color_identity": list(colors), "keywords": list(keywords)}
+
+        additions = [
+            row(99201, LOCKED_DRAW_NAME, "Instant", "{2}{U}", 3, "U", LOCKED_DRAW_BODY + "\nForetell {U}", keywords=("Foretell",)),
+            row(99202, cls.TALL, "Creature — Scout", "{W}", 1, "W", "", 4),
+            row(99203, cls.SHORT, "Creature — Scout", "{W}", 1, "W", "", 3),
+            row(99204, cls.FUEL, "Creature — Scout", "{W}", 1, "W", "{T}, Sacrifice this creature: Add one mana of any type.", 6),
+            row(99205, cls.REMOVE, "Instant", "{W}", 1, "W", "Destroy target creature."),
+            row(99206, cls.CAST_COPY, "Sorcery", "{U}", 1, "U", "Exile target instant or sorcery card from a graveyard. "
+                "Copy that card. You may cast the copy without paying its mana cost."),
+            row(99207, cls.STACK_COPY, "Instant", "{U}", 1, "U",
+                "Copy target instant or sorcery spell. You may choose new targets for the copy."),
+            {**row(99208, cls.RESERVE, "Land", "", 0, "", "{T}: Add {U}."), "color_identity": ["U"]},
+        ]
+        fixture = directory / "cast-locked-gauge.json"
+        fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
+        database = directory / "cast-locked-gauge.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original cast-locked maximum", [DeckEntry(commander, 1, "commander"),
+                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def test_capture_samples_after_sacrificial_mana_payment(self):
+        from quorune.cast_event_amounts import CAST_LOCKED_AMOUNT_FIELD
+
+        game = self.session(9332961)
+        spell = self.add(game.engine, LOCKED_DRAW_NAME, zone="hand")
+        fuel = self.add(game.engine, self.FUEL)
+        witness = self.add(game.engine, self.SHORT)
+        fuel.acquired_control_turn_count = -1
+        self.prepare(game, mana={"C": 2})
+        for card in (spell, fuel):
+            self.assert_closed(game, card)
+        self.checkpoint(game)
+        self.assertEqual(6, game.engine._numeric_stat(fuel.object_id, "power"))
+        self.cast(game, "A", spell)
+        self.assertEqual("graveyard", game.state.cards[fuel.object_id].zone)
+        receipt = game.state.stack[-1].context[CAST_LOCKED_AMOUNT_FIELD]
+        self.assertEqual((3, "hand"), (receipt["amount"], receipt["origin"]))
+        self.assertEqual(3, game.engine._numeric_stat(witness.object_id, "power"))
+        hand = len(game.state.players["A"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand + 3, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(40, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_stack_copy_keeps_locked_amount_but_only_original_actual_exile_cast_gains_life(self):
+        from quorune.cast_event_amounts import CAST_LOCKED_AMOUNT_FIELD, CAST_LOCKED_COPY_FIELD
+
+        game = self.session(9332962)
+        spell = self.add(game.engine, LOCKED_DRAW_NAME, zone="hand")
+        tall = self.add(game.engine, self.TALL)
+        self.add(game.engine, self.SHORT)
+        remove = self.add(game.engine, self.REMOVE, seat="B", zone="hand")
+        copy_spell = self.add(game.engine, self.STACK_COPY, seat="B", zone="hand")
+        self.add(game.engine, "Generic Bound Plains", seat="B", ref="gauge-copy-white-source")
+        self.add(game.engine, self.RESERVE, seat="B", ref="gauge-copy-blue-source")
+        self.prepare(game, mana={"C": 2, "U": 1})
+        for card in (spell, remove, copy_spell):
+            self.assert_closed(game, card)
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        stage, = (row for row in actions if row.get("action") == "stage_cast_lifecycle" and row.get("card") == spell.ref)
+        accepted = game.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        game = self.replay(game, load=True)
+        advance_fixture_turn(game.engine)
+        self.prepare(game, mana={"U": 1})
+        self.checkpoint(game)
+        accepted = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "cost_option": "foretell", "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        original = game.state.stack[-1]
+        self.assertEqual(4, original.context[CAST_LOCKED_AMOUNT_FIELD]["amount"])
+        self.cast(game, "B", remove, [tall.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[tall.object_id].zone)
+        self.cast(game, "B", copy_spell, [original.ref])
+        self.resolve_top(game)
+        current = game.state.stack[-1]
+        self.assertEqual("spell_copy", current.kind)
+        self.assertEqual(original.ref, current.context[CAST_LOCKED_COPY_FIELD])
+        self.assertEqual(original.context[CAST_LOCKED_AMOUNT_FIELD], current.context[CAST_LOCKED_AMOUNT_FIELD])
+        hand = {seat: len(game.state.players[seat].zones["hand"]) for seat in "AB"}
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({seat: amount + 4 for seat, amount in hand.items()},
+                         {seat: len(game.state.players[seat].zones["hand"]) for seat in "AB"})
+        self.assertEqual((52, 40), tuple(game.state.players[seat].life for seat in "AB"))
+        self.replay(game, load=True)
+
+    def test_a_fresh_cast_of_a_card_copy_captures_its_own_exile_cast_facts(self):
+        from quorune.cast_event_amounts import CAST_LOCKED_AMOUNT_FIELD, CAST_LOCKED_COPY_FIELD
+
+        game = self.session(9332963)
+        original = self.add(game.engine, LOCKED_DRAW_NAME, zone="graveyard")
+        copy_maker = self.add(game.engine, self.CAST_COPY, zone="hand")
+        self.add(game.engine, self.SHORT)
+        self.prepare(game, mana={"U": 1})
+        for card in (original, copy_maker):
+            self.assert_closed(game, card)
+        self.checkpoint(game)
+        self.cast(game, "A", copy_maker, [original.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        option, = context["cast_options"]
+        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "cast",
+                                         "cast": {"cost_option": option["id"], "targets": []}})
+        self.assertTrue(accepted.ok, accepted.summary)
+        item = next(item for item in game.state.stack if CAST_LOCKED_AMOUNT_FIELD in item.context)
+        card = game.state.cards[item.card_object_id]
+        self.assertEqual("spell", item.kind)
+        self.assertTrue(card.is_card_copy)
+        self.assertNotEqual(original.object_id, card.object_id)
+        self.assertNotIn(CAST_LOCKED_COPY_FIELD, item.context)
+        fact = item.context[CAST_LOCKED_AMOUNT_FIELD]
+        self.assertEqual((item.ref, card.logical_object_id, 3, "exile"),
+                         tuple(fact[key] for key in ("original_stack", "original_object", "amount", "origin")))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(49, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_missing_cast_receipt_and_missing_copy_root_fail_closed(self):
+        from types import SimpleNamespace
+
+        from _quorune_rules_native import bind_cast_locked_amount_native, cast_locked_copy_fields_native
+        from quorune.cast_event_amounts import CAST_LOCKED_COPY_FIELD
+
+        with self.assertRaisesRegex(ValueError, "complete committed facts"):
+            bind_cast_locked_amount_native(SimpleNamespace(context={}), None, (), {"op": "draw"})
+        with self.assertRaisesRegex(ValueError, "original receipt"):
+            cast_locked_copy_fields_native({CAST_LOCKED_COPY_FIELD: "S1"})
+
+
+class OwnTurnGraveyardDepartureDrawTests(InheritedNativeFixture, unittest.TestCase):
+    OBSERVER = 'Marsh Ledger Keeper'
+    FLASHBACK = 'Second Passage'
+    SWEEP = 'Clean the Silt Basin'
+    TEXT = ('Whenever one or more cards leave your graveyard during your turn, draw a card. '
+            'This ability triggers only once each turn.')
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        base = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index, name, kind, text, **extra):
+            return {**base['cards'][0], 'oracle_id': f'00000000-0000-4000-8000-{994291 + index:012d}',
+                    'name': name, 'type_line': kind, 'oracle_text': text, 'mana_cost': '{W}', 'cmc': 1,
+                    'colors': ['W'], 'color_identity': ['W'], 'power': None, 'toughness': None, 'keywords': [], **extra}
+
+        cards = [row(0, cls.OBSERVER, 'Enchantment', cls.TEXT),
+                 row(1, cls.FLASHBACK, 'Instant', 'You gain 1 life.\nFlashback {W}', keywords=['Flashback']),
+                 row(2, cls.SWEEP, 'Instant', "Exile target player's graveyard.")]
+        fixture = directory / 'original-graveyard-departure.json'
+        fixture.write_text(json.dumps({**base, 'cards': [*base['cards'][:2], *cards], 'rulings': []}), encoding='utf-8')
+        path = directory / 'original-graveyard-departure.sqlite3'
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Original grouped own-turn graveyard draw',
+                                  [DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], [commander])
+
+    def _compile_closed_scope(self):
+        from quorune.rules import grouped_graveyard_departure as model
+        from quorune.rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
+
+        row = self.db.lookup(self.OBSERVER, fuzzy=False)
+        options = {'capability_registry': self.registry, 'capability_profile':'commander_review'}
+        ir = compile_oracle_card(row, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(model.DEPARTURE_DRAW_COVERAGE, node.runtime_coverage)
+        self.assertEqual(GRAVEYARD_DEPARTURE_LOOKBACK_EVENT, node.event)
+        self.assertEqual({'schema_version':1,'kind':'once_per_turn'}, node.trigger_limit)
+        for text in (self.TEXT.replace('your graveyard', "an opponent's graveyard"),
+                     self.TEXT.replace(' during your turn', ''), self.TEXT.replace('draw a card', 'draw two cards')):
+            with self.subTest(text=text):
+                other = compile_oracle_card(replace(row, oracle_text=text), **options)
+                self.assertFalse(any(model.DEPARTURE_DRAW_COVERAGE in n.runtime_coverage
+                                     for face in other.faces for n in face.nodes))
+
+    def test_compiler_keeps_the_once_use_exactly_on_own_turn_and_own_zone(self):
+        self._compile_closed_scope()
+
+    def test_mutating_the_closed_departure_lowering_is_killed(self):
+        from unittest.mock import patch
+
+        with patch('_quorune_rules_native.native_own_turn_graveyard_departure_draw', return_value=None):
+            with self.assertRaises(AssertionError):
+                self._compile_closed_scope()
+
+    def _cast_flashback(self, game, card):
+        self.priority(game, 'A')
+        offered = self.action(game, 'A', card)
+        option, = [choice for choice in offered['cost_options'] if choice['id'].startswith('flashback')]
+        result = game.act('pilot:A', {'action_id':offered['id'], 'cost_option':option['id'], 'pay':'auto'})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual('stack', game.state.cards[card.object_id].zone)
+
+    def _departure_case(self, *, cast_first):
+        game = self.session(934291 + int(cast_first))
+        observer = self.add(game.engine, self.OBSERVER, ref='graveyard-draw-owner')
+        foreign = self.add(game.engine, self.OBSERVER, seat='B', ref='graveyard-draw-other-turn')
+        flashback = self.add(game.engine, self.FLASHBACK, zone='graveyard', ref='committed-noncreature-departure')
+        sweeps = [self.add(game.engine, self.SWEEP, zone='hand', ref=f'graveyard-sweep-{i}') for i in range(2)]
+        for i in range(3):
+            self.add(game.engine, 'Generic Bound Plains', zone='graveyard', ref=f'own-gY-{i}')
+        self.add(game.engine, 'Generic Bound Plains', seat='B', zone='graveyard', ref='foreign-gY')
+        for card in (observer, foreign, flashback, *sweeps):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={'W': 5})
+        self.checkpoint(game)
+        self.cast(game, 'A', sweeps[0], ['B'])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, self.trigger_count(game, observer))
+        self.assertEqual(0, self.trigger_count(game, foreign))
+        if cast_first:
+            previous = len(game.state.players['A'].zones['hand'])
+            self._cast_flashback(game, flashback)
+            self.assertEqual(1, self.trigger_count(game, observer))
+            self.assertEqual('cast', game.state.stack[-1].context.get('cause'))
+            game = self.replay(game, load=True)
+            self.resolve_top(game)
+            self.assertEqual('stack', game.state.cards[flashback.object_id].zone)
+            self.assertEqual(previous + 1, len(game.state.players['A'].zones['hand']))
+            self.assertIsNone(self.resolve(game))
+        self.cast(game, 'A', sweeps[1], ['A'])
+        hand = len(game.state.players['A'].zones['hand'])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand + (0 if cast_first else 1), len(game.state.players['A'].zones['hand']),
+                         'a grouped move uses one draw and does not refresh a spent trigger')
+        self.assertEqual(0, self.trigger_count(game, foreign))
+        self.replay(game, load=True)
+
+    def test_actual_nonsingular_departure_or_cast_uses_one_private_draw_in_the_turn(self):
+        for cast_first in (False, True):
+            with self.subTest(cast_first=cast_first):
+                self._departure_case(cast_first=cast_first)

@@ -657,6 +657,230 @@ class MainPhaseCombatNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIn(f"capability:undeclared_runtime_dependency:{missing}", bound["blockers"])
 
 
+
+class SourceEntryMainCombatAndNextAttackTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = FIXTURES / "bound-effect-program-cards.json"
+        document = read_card_fixture(original)
+        base = next(row for row in document["cards"] if row["name"] == "Generic Bound Body")
+        card = {**base, "oracle_id": "00000000-0000-4000-8000-000000012218", "name": "Signal the Harbor",
+                "type_line": "Enchantment", "power": None, "toughness": None, "mana_cost": "{0}", "cmc": 0,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flash"], "oracle_text": (
+                    "Flash\nWhenever Signal the Harbor enters, if it’s your main phase, there is an additional combat phase after this phase, "
+                    "followed by an additional main phase. When you next attack this turn, untap each creature you control."
+                )}
+        fixture = folder / "source-entry-main-combat-original.json"
+        fixture.write_text(json.dumps({**document, "cards": [card], "rulings": []}), encoding="utf-8")
+        path = folder / "source-entry-main-combat.sqlite3"
+        build_fixture_database([original, fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Harbor combat", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _entry_game(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        engine = game.engine
+        source = self.add(engine, "Signal the Harbor", zone="hand")
+        attackers = tuple(self.add(engine, "Grizzly Bears", ref=f"harbor-attacker-{number}") for number in (1, 2))
+        idle = self.add(engine, "Generic Bound Body", ref="harbor-idle")
+        opposing = self.add(engine, "Generic Bound Body", seat="B", ref="harbor-opposing")
+        for attacker in attackers:
+            attacker.acquired_control_turn_count = -1
+        idle.tapped = opposing.tapped = True
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"U": 1})
+        self.checkpoint(game)
+        return game, source, attackers, idle, opposing
+
+    def test_entry_combat_and_once_only_next_declared_attack_survive_replay(self):
+        from quorune.rules.main_phase_combat_model import ENTRY_NEXT_ATTACK_EVENT
+
+        game, source, attackers, idle, opposing = self._entry_game(122181)
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(game.state.main_phase_combat_schedule)
+        self.resolve_top(game)
+        self.assertEqual(("combat", "postcombat_main"), game.state.main_phase_combat_schedule.pending)
+        delayed, = [trigger for trigger in game.state.delayed_triggers if trigger.event_kind == ENTRY_NEXT_ATTACK_EVENT]
+        self.assertEqual(("A", True, game.state.turn_sequence), (delayed.controller, delayed.once, delayed.expires_turn_sequence))
+        self.assertTrue(delayed.active)
+        self.assertTrue(game.state.cards[idle.object_id].tapped)
+        game = self.replay(game, load=True)
+        self.attack(game, [(attacker, "C") for attacker in attackers])
+        results = [item for item in game.state.stack if item.context.get("delayed_trigger_ref") == delayed.ref]
+        self.assertEqual(1, len(results))
+        self.assertTrue(all(game.state.cards[card.object_id].tapped for card in (*attackers, idle, opposing)))
+        self.resolve_top(game)
+        self.assertTrue(all(not game.state.cards[card.object_id].tapped for card in (*attackers, idle)))
+        self.assertTrue(game.state.cards[opposing.object_id].tapped)
+        self.assertFalse(next(row for row in game.state.delayed_triggers if row.ref == delayed.ref).active)
+        self.replay(game, load=True)
+
+    def test_entry_combat_rejects_off_main_creation_and_failed_resolution_recheck(self):
+        from quorune.rules.main_phase_combat_model import ENTRY_NEXT_ATTACK_EVENT
+
+        game, source, *_ = self._entry_game(122182)
+        self.until(game, lambda current: current.state.step == "beginning_combat"
+                   and current.state.pending_decision is not None and current.state.pending_decision.kind == "priority")
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual(0, self.trigger_count(game, source), "Outside own main cannot create an intervening entry occurrence")
+        self.assertIsNone(game.state.main_phase_combat_schedule)
+        self.assertFalse(any(row.event_kind == ENTRY_NEXT_ATTACK_EVENT for row in game.state.delayed_triggers))
+        self.replay(game, load=True)
+
+        game, source, *_ = self._entry_game(122183)
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        # Independently stage the narrow resolution boundary with an existing
+        # occurrence. Freeze it before the next actual priority command.
+        game.state.phase = "combat"
+        game.state.step = "beginning_combat"
+        self.checkpoint(game)
+        self.resolve_top(game)
+        self.assertIsNone(game.state.main_phase_combat_schedule)
+        self.assertFalse(any(row.event_kind == ENTRY_NEXT_ATTACK_EVENT for row in game.state.delayed_triggers))
+        self.replay(game, load=True)
+
+    def test_entry_combat_condition_omission_mutation_is_killed(self):
+        self.test_entry_combat_rejects_off_main_creation_and_failed_resolution_recheck()
+        with patch("quorune.extra_combat_model.own_main_phase_for_combat", return_value=True):
+            with self.assertRaisesRegex(AssertionError, "Outside own main cannot create"):
+                self.test_entry_combat_rejects_off_main_creation_and_failed_resolution_recheck()
+
+
+
+class AffectedPlayerDamageMultiplierNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = FIXTURES / "bound-effect-program-cards.json"
+        stock = read_card_fixture(original)
+        body = next(row for row in stock["cards"] if row["name"] == "Generic Bound Body")
+        options = read_card_fixture(FIXTURES / "activated-self-transform-cards.json")
+        transfer, = [row for row in options["cards"] if row["name"] == "Act of Treason"]
+        cards = [transfer,
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012276", "name": "Wharf Pilot",
+             "toughness": "2",
+             "oracle_text": "When Wharf Pilot deals combat damage to a player, until your next turn, if a source would deal damage to that player or a permanent that player controls, it deals double that damage instead."},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012287", "name": "Granite Lookout",
+             "power": "0", "toughness": "8", "oracle_text": ""},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012288", "name": "Pier Needle",
+             "type_line": "Instant", "mana_cost": "{0}", "cmc": 0, "power": None, "toughness": None,
+             "oracle_text": "Pier Needle deals 2 damage to any target."},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012289", "name": "Storm Basin",
+             "type_line": "Land", "mana_cost": "", "cmc": 0, "power": None, "toughness": None,
+             "oracle_text": "{T}: Add {R}.", "produced_mana": ["R"]},
+        ]
+        staged = folder / "affected-damage-original.json"
+        staged.write_text(json.dumps({**stock, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "affected-damage.sqlite3"
+        build_fixture_database([original, staged], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original damage recipient scope", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _scope_game(self):
+        game = self.session(122761)
+        game.state.config.semantic_policy = "trusted_only"
+        engine = game.engine
+        pilot = self.add(engine, "Wharf Pilot")
+        pilot.acquired_control_turn_count = -1
+        borrowed = self.add(engine, "Granite Lookout", seat="C", ref="owned-C-controlled-B")
+        transferred = self.add(engine, "Granite Lookout", seat="B", ref="owned-B-transferred-A")
+        engine.change_control(borrowed.object_id, "B", reason="fixture")
+        take = self.add(engine, "Act of Treason", zone="hand")
+        for index in range(3):
+            self.add(engine, "Storm Basin", ref=f"postcombat-payment-{index}")
+        hit_borrowed = self.add(engine, "Pier Needle", seat="C", zone="hand", ref="needle-borrowed")
+        hit_transferred = self.add(engine, "Pier Needle", seat="C", zone="hand", ref="needle-transferred")
+        hit_player = self.add(engine, "Pier Needle", seat="C", zone="hand", ref="needle-player")
+        remove_pilot = self.add(engine, "Pier Needle", seat="C", zone="hand", ref="remove-originating-pilot")
+        for card in (pilot, take, hit_borrowed):
+            self.assert_closed(game, card)
+        for seat in "BCD":
+            hand = game.state.players[seat].zones["hand"]
+            while len(hand) > 6:
+                engine.move_card(hand[0], "library", log=False, semantic_events=False)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(pilot, "B")])
+        self.until(game, lambda current: self.trigger_count(current, pilot) == 1)
+        source, = [item for item in game.state.stack if item.source_object_id == pilot.object_id]
+        self.assertEqual(["B"], [source.context["target"]])
+        self.resolve_top(game)
+        return game, pilot, borrowed, transferred, take, hit_borrowed, hit_transferred, hit_player, remove_pilot
+
+    def test_affected_player_damage_follows_live_control_and_replays(self):
+        game, pilot, borrowed, transferred, take, hit_borrowed, hit_transferred, hit_player, remove_pilot = self._scope_game()
+        row, = [effect for effect in game.state.continuous_effects if getattr(effect, "recipient_player", None) == "B"]
+        self.assertEqual(3, row.to_dict()["schema_version"])
+        self.assertEqual("A", row.expires_on_next_turn_of)
+        game = self.replay(game, load=True)
+        self.cast_for(game, "C", remove_pilot, [pilot.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[pilot.object_id].zone)
+        self.cast_for(game, "C", hit_borrowed, [borrowed.ref])
+        self.resolve_top(game)
+        self.assertEqual(("C", "B", 4), (game.state.cards[borrowed.object_id].owner,
+            game.state.cards[borrowed.object_id].controller, game.state.cards[borrowed.object_id].marked_damage))
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.cast_for(game, "A", take, [transferred.ref])
+        self.resolve_top(game)
+        self.assertEqual("A", game.state.cards[transferred.object_id].controller)
+        self.cast_for(game, "C", hit_transferred, [transferred.ref])
+        self.resolve_top(game)
+        self.assertEqual(2, game.state.cards[transferred.object_id].marked_damage,
+                         "A permanent controlled by another player must leave the affected scope")
+        before = game.state.players["B"].life
+        self.cast_for(game, "C", hit_player, ["B"])
+        self.resolve_top(game)
+        self.assertEqual(before - 4, game.state.players["B"].life)
+        for seat in ("B", "C", "D", "A"):
+            sequence = game.state.turn_sequence
+            self.until(game, lambda current: current.state.turn_sequence > sequence)
+            self.assertEqual(seat, game.state.active_player)
+            active = any(getattr(effect, "recipient_player", None) == "B" for effect in game.state.continuous_effects)
+            self.assertEqual(seat != "A", active)
+        self.replay(game, load=True)
+
+    def test_affected_player_wire_and_scope_mutation_are_closed(self):
+        from dataclasses import replace
+        from quorune.target_combat_damage_multiplier_model import ResolvedTargetCombatDamageMultiplier
+        from quorune.semantic_runtime import target_combat_damage_multiplier as owner
+
+        self.test_affected_player_damage_follows_live_control_and_replays()
+        game, *_ = self._scope_game()
+        row, = [effect for effect in game.state.continuous_effects if getattr(effect, "recipient_player", None) == "B"]
+        value = row.to_dict()
+        self.assertEqual(row, ResolvedTargetCombatDamageMultiplier.from_dict(value))
+        for invalid in ({**value, "schema_version": True}, {**value, "target": "wrong"}, {**value, "recipient_player": "$target"}):
+            with self.assertRaises(ValueError):
+                ResolvedTargetCombatDamageMultiplier.from_dict(invalid)
+        original = owner._received_player_multiplier
+
+        def ignore_live_controller(effect):
+            result = original(effect)
+            return replace(result, conditions={key: condition for key, condition in result.conditions.items() if key != "target_controller"})
+
+        with patch.object(owner, "_received_player_multiplier", side_effect=ignore_live_controller):
+            with self.assertRaisesRegex(AssertionError, "A permanent controlled by another player must leave"):
+                self.test_affected_player_damage_follows_live_control_and_replays()
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -994,3 +1218,152 @@ class MoraugNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(any(event.code == "step.begin" and event.step == "beginning_combat"
                              and event.turn_sequence == turn for event in game.state.events))
         self.replay(game, load=True)
+
+
+class EquippedFirstCombatPhaseTests(InheritedNativeFixture, unittest.TestCase):
+    GLOVE = 'Skiff Pilot Bracer'
+    CREATURE = 'Sailcloth Scout'
+    MOVE = 'Shift the Harness'
+    RETREAT = 'Bring the Boat Home'
+    EXTRA = 'Second Crossing'
+    TEXT = ('Whenever equipped creature attacks, if it’s the first combat phase of the turn, untap it. '
+            'After this phase, there is an additional combat phase.\nEquip {1}')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index,name,kind,text):
+            creature = kind.startswith('Creature')
+            return {**base['cards'][0],'oracle_id':f'00000000-0000-4000-8000-{994228+index:012d}',
+                    'name':name,'type_line':kind,'oracle_text':text,'mana_cost':'{W}','cmc':1,
+                    'colors':['W'],'color_identity':['W'],'power':'2' if creature else None,
+                    'toughness':'4' if creature else None,'keywords':[]}
+
+        cards = [row(0,cls.GLOVE,'Artifact — Equipment',cls.TEXT),row(1,cls.CREATURE,'Creature — Scout',''),
+                 row(2,cls.MOVE,'Instant','Attach target Equipment to target creature.'),
+                 row(3,cls.RETREAT,'Instant',"Return target creature to its owner's hand."),
+                 row(4,cls.EXTRA,'Sorcery','Untap target creature. After this main phase, there is an additional combat phase '
+                                          'followed by an additional main phase.')]
+        fixture = folder/'original-equipped-first-combat.json'
+        fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*cards],'rulings':[]}),encoding='utf-8')
+        path = folder/'original-equipped-first-combat.sqlite3'
+        build_fixture_database([fixture],path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Independent first actual combat Equipment',
+                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+
+    def test_sparse_combat_ordinal_round_trips_without_defaulting_legacy_to_first(self):
+        from types import SimpleNamespace
+        from quorune.turn_history_model import TurnHistory
+        from quorune.turn_history import record_begun_combat_phase,reset_turn_history
+        from quorune.extra_combat_model import first_combat_phase_holds
+
+        legacy = TurnHistory(turn_sequence=4)
+        raw = legacy.to_dict()
+        self.assertNotIn('combat_phase_history_version',raw)
+        self.assertNotIn('combat_phases_begun',raw)
+        self.assertEqual(raw,TurnHistory.from_dict(raw).to_dict())
+        state = SimpleNamespace(turn_sequence=4,phase='combat',turn_history=legacy)
+        record_begun_combat_phase(state)
+        self.assertFalse(first_combat_phase_holds(state))
+        state.turn_history = TurnHistory(turn_sequence=4,combat_phase_history_version=1,combat_phases_begun=0)
+        record_begun_combat_phase(state)
+        self.assertTrue(first_combat_phase_holds(state))
+        record_begun_combat_phase(state)
+        self.assertFalse(first_combat_phase_holds(state))
+        encoded = state.turn_history.to_dict()
+        self.assertEqual(encoded,TurnHistory.from_dict(encoded).to_dict())
+        self.assertEqual(0,reset_turn_history(state.turn_history,5).combat_phases_begun)
+        for malformed in (raw|{'combat_phases_begun':0},raw|{'combat_phase_history_version':1},
+                          encoded|{'combat_phases_begun':True},encoded|{'combat_phase_history_version':None}):
+            with self.assertRaises(ValueError):
+                TurnHistory.from_dict(malformed)
+
+    def _compile_scope(self):
+        from dataclasses import replace
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.extra_combat_model import EQUIPPED_FIRST_COMBAT_CAPABILITY,EQUIPPED_FIRST_COMBAT_VERSION
+
+        record = self.db.lookup(self.GLOVE,fuzzy=False)
+        options = {'capability_registry':self.registry,'capability_profile':PROFILE}
+        resolved = compile_oracle_card(record,**options)
+        self.assertEqual('exact',resolved.status,resolved.material_residuals)
+        node, = [node for node in resolved.faces[0].nodes if node.event=='creature.attacks']
+        self.assertIn('intervening_condition',node.runtime_coverage)
+        self.assertIn(EQUIPPED_FIRST_COMBAT_CAPABILITY,node.capability_dependencies)
+        self.assertEqual(EQUIPPED_FIRST_COMBAT_VERSION,node.effects[0][EXTRA_COMBAT_FOLLOWUP_FIELD]['schema_version'])
+        for other in (self.TEXT.replace('first combat phase','first attack'),
+                      self.TEXT.replace('equipped creature','a creature you control'),
+                      self.TEXT.replace('untap it','untap every creature you control')):
+            with self.subTest(text=other):
+                compiled = compile_oracle_card(replace(record,oracle_text=other),**options)
+                self.assertFalse(any(EQUIPPED_FIRST_COMBAT_CAPABILITY in candidate.capability_dependencies
+                                     for face in compiled.faces for candidate in face.nodes))
+        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != EQUIPPED_FIRST_COMBAT_CAPABILITY]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        denied = compile_oracle_card(record,**(options|{'capability_registry':withheld}))
+        self.assertNotEqual('exact',denied.status)
+
+    def test_phase_result_is_a_closed_intervening_attack_trigger(self):
+        self._compile_scope()
+
+    def test_mutating_the_native_first_phase_match_is_killed(self):
+        with patch('_quorune_rules_native.native_equipped_combat_phase_text',return_value=False):
+            with self.assertRaises(AssertionError):
+                self._compile_scope()
+
+    def _case(self,case):
+        from quorune.attachments import attach_objects
+
+        game = self.session(934228)
+        source = self.add(game.engine,self.GLOVE,seat='B' if case=='foreign' else 'A',ref='first-combat-bracer')
+        attacker = self.add(game.engine,self.CREATURE,ref='first-combat-original-attacker')
+        reserve = self.add(game.engine,self.CREATURE,ref='replacement-equipped-object')
+        attacker.acquired_control_turn_count = -1
+        move = self.add(game.engine,self.MOVE,zone='hand')
+        away = self.add(game.engine,self.RETREAT,seat='B',zone='hand')
+        extra = self.add(game.engine,self.EXTRA,zone='hand')
+        for seat in ('A','B'):
+            self.add(game.engine,'Generic Bound Plains',seat=seat,ref=f'first-combat-mana-{seat}')
+        attach_objects(game.state.cards,source,attacker,source_timestamp=source.zone_timestamp,players=game.state.players)
+        for card in (source,move,away,extra):
+            self.assert_closed(game,card)
+        self.prepare(game,mana={'W':1})
+        self.checkpoint(game)
+        if case == 'empty-first':
+            self.cast(game,'A',extra,[attacker.ref])
+            self.assertIsNone(self.resolve(game))
+            self.attack(game,[])
+            self.assertEqual(1,game.state.turn_history.combat_phases_begun)
+        self.attack(game,[(attacker,'B')])
+        self.assertEqual(2 if case=='empty-first' else 1,game.state.turn_history.combat_phases_begun)
+        self.assertEqual(0 if case=='empty-first' else 1,self.trigger_count(game,source))
+        self.assertTrue(game.state.cards[attacker.object_id].tapped)
+        if case == 'moved':
+            self.cast(game,'A',move,[source.ref,reserve.ref])
+            self.resolve_top(game)
+            self.assertEqual(reserve.object_id,game.state.cards[source.object_id].attached_to)
+        elif case == 'departed':
+            self.cast(game,'B',away,[attacker.ref])
+            self.resolve_top(game)
+            self.assertEqual('hand',game.state.cards[attacker.object_id].zone)
+        prior = game.state.extra_combat_phases
+        game = self.replay(game,load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(prior if case=='empty-first' else prior+1,game.state.extra_combat_phases)
+        if case != 'departed':
+            self.assertIs(case=='empty-first',game.state.cards[attacker.object_id].tapped)
+        self.assertFalse(game.state.cards[reserve.object_id].tapped)
+        self.replay(game,load=True)
+
+    def test_actual_empty_phase_consumes_first_combat_and_original_attacker_stays_bound(self):
+        for case in ('empty-first','moved','departed','foreign'):
+            with self.subTest(case=case):
+                self._case(case)

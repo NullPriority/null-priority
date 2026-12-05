@@ -25,6 +25,9 @@ def _instruction(effect):
 
 
 def apply_each_opponent_top_exile(host, effect, *, actor, operation, reason):
+    from .rules.poison_private_exile import VERSION as POISON_PRIVATE_VERSION, apply_poison_private_exile
+    if effect.get('schema_version') == POISON_PRIVATE_VERSION:
+        return apply_poison_private_exile(host, effect, actor=actor, reason=reason)
     del operation
     try:
         grant_play = validate_each_opponent_top_exile(_instruction(effect), actor=actor)

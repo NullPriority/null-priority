@@ -172,7 +172,7 @@ class ActionOffer:
         "turn_face_up",
         "suspend",
         "stage_cast_lifecycle",
-        "unlock_room",
+        "unlock_room", "companion_to_hand",
         "concede",
         "mana_undo",
     ]
@@ -192,7 +192,7 @@ class ActionOffer:
             "turn_face_up",
             "suspend",
             "stage_cast_lifecycle",
-            "unlock_room",
+            "unlock_room", "companion_to_hand",
             "concede",
             "mana_undo",
         }:

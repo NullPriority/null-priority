@@ -110,6 +110,10 @@ class SemanticChoiceCoordinationMixin:
         revealed_top_id = revealed_creature_top_id(self, actor, choice_effect)
         from ..rules.target_library_inspection import scoped_target_library_inspection_refs
         from ..sacrifice_prohibition_model import sacrifice_is_prohibited
+        from ..semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause, denies_triggered_token_move
+        from ..zone_trigger_events import ZoneTransitionKind
+
+        sacrifice_cause = capture_triggered_token_move_cause(self, stack_item, actor)
         inspected_library_refs = set(scoped_target_library_inspection_refs(self, actor, choice_effect))
         for refs in scoped_opponent_shuffle_library(self, stack_item, actor, choice_effect).values():
             inspected_library_refs.update(refs)
@@ -170,7 +174,7 @@ class SemanticChoiceCoordinationMixin:
                 effective = {}
             elif card.object_id == revealed_top_id:
                 effective = revealed_top_effective_data(self, card)
-            elif card.zone == "hand" and choice_effect.get("op") in {"put_card_from_hand", PRIVATE_HAND_COLLECTION_OPERATION}:
+            elif card.zone == "hand" and choice_effect.get("op") in {"put_card_from_hand", "choose_hand_or_graveyard_land_entry", PRIVATE_HAND_COLLECTION_OPERATION}:
                 effective = private_hand_entry_characteristics(self, card)
             elif card.zone == "library":
                 effective = read_library_choice_facts(self, card, _LIBRARY_CHOICE_FIELDS)
@@ -183,7 +187,8 @@ class SemanticChoiceCoordinationMixin:
                 card,
                 effective,
                 type_parts=(types, subtypes, supertypes),
-                sacrifice_prohibited=sacrifice_is_prohibited(self.state, card),
+                sacrifice_prohibited=(sacrifice_is_prohibited(self.state, card) or denies_triggered_token_move(
+                    self, card, "graveyard", ZoneTransitionKind.SACRIFICE, sacrifice_cause, types=types)),
                 public_rules_names=(public_object_rules_names(card, effective, self.card_record(card))
                     if return_names and card.zone == "graveyard" and card.owner == actor else ()),
                 known_to_actor=not private_exile_mask and (
@@ -629,6 +634,13 @@ class SemanticChoiceCoordinationMixin:
         effect: Mapping[str, Any],
         object_rows: tuple[ChoiceObjectView, ...],
     ) -> frozenset[str]:
+        if effect.get('op')=='ward_counter_unless_pay':
+            from ..trigger_participation import WardSpec
+            from ..rules.ward_waterbend import payable as waterbend_ward_payable
+            spec=WardSpec.from_dict(effect.get('ward_spec'))
+            if spec.waterbend_cost is not None:
+                key=SnapshotSemanticChoiceQuery._cost_key(actor,{'GENERIC':spec.waterbend_cost})
+                return frozenset((key,)) if waterbend_ward_payable(self,actor,spec.waterbend_cost) else frozenset()
         if effect.get('op')=='extort' and effect.get('stage')=='pay':
             return frozenset(SnapshotSemanticChoiceQuery._cost_key(actor,{color:1}) for color in ('W','B') if self._cost_is_affordable(actor,{color:1}))
         if (effect.get('op') == 'offer_optional_mana_payment' and effect.get('schema_version') == 2
@@ -712,6 +724,17 @@ class SemanticChoiceCoordinationMixin:
         from ..discover_model import EXILE_CAST_CHOICE_OPERATIONS
         from ..resolving_cast_budget_model import OPERATION as BUDGETED_RESOLVING_CAST
         from ..rules.named_card_copy import cast_options as named_copy_cast_options, uses_named_copy
+        from ..rules.sphinx_attack_mill_cast import OFFER as SPHINX_MILL_OFFER, cast_options as sphinx_cast_options
+        if effect.get('op')==SPHINX_MILL_OFFER:
+            return sphinx_cast_options(self,item=stack_item,actor=actor,effect=effect)
+
+        from ..rules.first_cast_reveal import OPERATION as FIRST_REVEAL, options as first_reveal_options
+        from ..rules.ultimatum_search import OPERATION as ULTIMATUM_SEARCH, options as ultimatum_options
+
+        if effect.get("op") == FIRST_REVEAL and "revealed" in effect:
+            return first_reveal_options(self, item=stack_item, actor=actor, effect=effect)
+        if effect.get("op") == ULTIMATUM_SEARCH and effect.get("stage") == "cast":
+            return ultimatum_options(self, item=stack_item, actor=actor, effect=effect)
 
         if uses_named_copy(effect) and effect.get("stage") == "offer":
             from .named_card_copy import offer_copy_ref
@@ -824,6 +847,23 @@ class SemanticChoiceCoordinationMixin:
         from ..rules.named_cast_win import uses_named_cast_win
 
         condition_facts = {}
+        from ..rules.attachment_reassignment import OPERATION, MECHANIC, attachment_reassignment_snapshot
+        from ..rules.countered_death_land import (
+            OPERATION as DEATH_LAND, MECHANIC as DEATH_LAND_MECHANIC, countered_death_land_snapshot,
+        )
+        from ..rules.current_base_power_counters import (
+            OPERATION as BASE_POWER, MECHANIC as BASE_POWER_MECHANIC, current_base_power_snapshot,
+        )
+
+        bound_choices = {
+            OPERATION: (MECHANIC, attachment_reassignment_snapshot),
+            DEATH_LAND: (DEATH_LAND_MECHANIC, countered_death_land_snapshot),
+            BASE_POWER: (BASE_POWER_MECHANIC, current_base_power_snapshot),
+        }
+        if choice := bound_choices.get(choice_effect.get("op")):
+            mechanic, snapshot = choice
+            condition_facts[mechanic] = snapshot(self, actor, stack_item)
+            return condition_facts
         from ..rules.combat_point_counters import uses_attack_counter_hand_win, uses_point_game_loss
 
         from ..rules.attack_trigger_copy import uses_quest_copy
@@ -893,6 +933,11 @@ class SemanticChoiceCoordinationMixin:
 
         search_permissions = optional_search_permissions(self, actor, choice_effect)
         search_refs = {}
+        from ..rules.ultimatum_search import OPERATION as ULTIMATUM_SEARCH
+        if choice_effect.get('op')==ULTIMATUM_SEARCH and choice_effect.get('stage') in (None,'search'):
+            search_permissions[actor]=not library_search_constraint(self,actor).prohibited
+            search_refs[actor]=tuple(self.state.cards[oid].ref for oid in library_search_object_ids(self,actor,'library')) if search_permissions[actor] else ()
+            return search_permissions,search_refs
         if is_paid_equipment_search(choice_effect):
             search_permissions[actor] = not library_search_constraint(self, actor).prohibited
             scope = library_search_object_ids(self, actor, "library")
@@ -1119,21 +1164,15 @@ class SemanticChoiceCoordinationMixin:
             ),
         )
 
-    def _begin_registered_semantic_choice(
-        self,
-        *,
-        item: StackItem,
-        effect: Mapping[str, Any],
-        remaining: Sequence[Mapping[str, Any]],
-        destination: str | None,
-        note: str,
-        instruction_pointer: int,
-    ) -> None:
-        registry = default_semantic_choice_registry()
+    def _bind_registered_semantic_choice(self, item, effect):
         try:
             from ..rules.opponent_event_mana_payment import bind_event_player_payment_choice
             from ..rules.gravestorm import bind_gravestorm_instruction
             bind_event_player_payment_choice(item, effect)
+            from ..rules.scoped_committed_mill import OWNED_LAND_CHOICE_FIELD, bind_owned_land_mill_choice
+
+            if OWNED_LAND_CHOICE_FIELD in effect:
+                bind_owned_land_mill_choice(self, item, effect)
             from ..rules.optional_source_damage import require_optional_source_damage_choice
             require_optional_source_damage_choice(self, item, effect)
             from ..rules.target_land_type import require_controlled_land_type_choice
@@ -1151,6 +1190,8 @@ class SemanticChoiceCoordinationMixin:
             from ..rules.unpaid_creature_entry import bind_graveyard_copy_choice
 
             effect = bind_graveyard_copy_choice(self, item, effect)
+            from ..rules.combat_enchantment_copy import bind_choice as bind_combat_enchantment_copy
+            effect = bind_combat_enchantment_copy(self, item, effect)
             effect = bind_gravestorm_instruction(self,item,effect)
             if effect.get('op') == RECRUIT_OPERATION:
                 effect = bind_recruit_instruction(item, effect, self.semantics.get(item.semantic_key))
@@ -1173,6 +1214,20 @@ class SemanticChoiceCoordinationMixin:
             effect, payer = bind_mana_contribution_draw(self, item, effect)
         except (ValueError, TypeError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
+        return effect, payer
+
+    def _begin_registered_semantic_choice(
+        self,
+        *,
+        item: StackItem,
+        effect: Mapping[str, Any],
+        remaining: Sequence[Mapping[str, Any]],
+        destination: str | None,
+        note: str,
+        instruction_pointer: int,
+    ) -> None:
+        registry = default_semantic_choice_registry()
+        effect, payer = self._bind_registered_semantic_choice(item, effect)
         handler = registry.handler_for_operation(str(effect.get("op") or ""))
         seat = payer or (item.controller if uses_private_opponent_library_cast_selection(effect)
                          else str(effect.get("player") or item.controller))
@@ -1328,6 +1383,10 @@ class SemanticChoiceCoordinationMixin:
                 from ..rules.optional_entry_tap_proliferate import require_entry_tap_proliferate
                 require_entry_tap_proliferate(self, item, continuation.effect, resuming_actor=seat)
                 bind_event_player_payment_choice(item, continuation.effect, resuming_actor=seat)
+                from ..rules.scoped_committed_mill import OWNED_LAND_CHOICE_FIELD, bind_owned_land_mill_choice
+
+                if OWNED_LAND_CHOICE_FIELD in continuation.effect:
+                    bind_owned_land_mill_choice(self, item, continuation.effect, resuming_actor=seat)
             except (ValueError, TypeError, KeyError) as exc:
                 raise GameRuleError(str(exc)) from exc
             from ..rules.collective_source_damage import bind_collective_source_damage

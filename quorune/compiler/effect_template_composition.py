@@ -134,6 +134,10 @@ def _spell_only_result(text: str, compile_atomic: EffectCompiler, compile_paymen
 
 
 def _whole_contextual_effect_template(text, *, card_name, cast_x_available):
+    from .convoked_connive import convoked_connive_template
+
+    if payment_connive := convoked_connive_template(text):
+        return payment_connive
     from ..temporary_graveyard_escape import targeted_escape_template
     from .targeted_graveyard_cast_templates import graveyard_flashback_set_template, targeted_graveyard_flashback_template
     from .opponents_graveyards_exile_cast import opponents_graveyards_exile_cast_template
@@ -226,6 +230,11 @@ def reviewed_contextual_effect_template(
     **source_context: Any,
 ) -> CompiledEffectTemplate:
     """Bind source context before composing the same closed leaf owners."""
+    if source_context.get("source_is_permanent"):
+        from ..rules.opponent_nonland_permission import template as opponent_nonland_template
+
+        if scan := opponent_nonland_template(text):
+            return scan
     # These instructions own the complete resolving operation.
     from .reanimation_templates import returned_creature_counters_template
 

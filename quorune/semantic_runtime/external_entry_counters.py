@@ -9,6 +9,7 @@ from ..external_entry_counter_model import (
     EXTERNAL_ENTRY_COUNTER_CAPABILITY, EXTERNAL_ENTRY_COUNTER_HANDLER,
     ExternalEntryCounterSpec, ExternalEntryCounterSourceSnapshot,
     EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY, EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER,
+    EXTERNAL_DEATH_COUNT_AMOUNT, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER,
 )
 from ..replacement import ReplacementClass,ReplacementEffect
 from ..replacement.operations import AddAffectedObjectCounter,GrantAffectedObjectSubtype
@@ -30,8 +31,13 @@ class ExternalEntryCounterHandler:
         if (descriptor['handler_id']!=self.handler_id or type(descriptor['schema_version']) is not int
                 or descriptor['schema_version']!=self.schema_version or descriptor['event']!=self.event):
             raise SemanticNodeError('External entry-counter handler identity, version or event changed')
-        try:return ExternalEntryCounterSpec.from_dict(descriptor['entry_counter'])
-        except (TypeError,ValueError) as exc:raise SemanticNodeError(str(exc)) from exc
+        try:
+            spec = ExternalEntryCounterSpec.from_dict(descriptor['entry_counter'])
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if (spec.amount_source == EXTERNAL_DEATH_COUNT_AMOUNT) != (self.handler_id == EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER):
+            raise SemanticNodeError("Turn death-count entry counters require their exact amount handler")
+        return spec
 
     def _spec_with_source(self, spec, source_context):
         return spec
@@ -102,4 +108,23 @@ class ExternalNontokenEntryCounterHandler(ExternalEntryCounterHandler):
             self, descriptor, source_ref=source_ref, source_controller=source_controller,
             component_id=component_id, source_context=source_context,
         )
+        return replace(effect, conditions={**effect.conditions, "object_kind": {"eq": "card"}})
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalDeathCountEntryCounterHandler(ExternalEntryCounterHandler):
+    handler_id: str = EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER
+    schema_version: int = 4
+    capability_dependencies: tuple[str, ...] = (
+        EXTERNAL_ENTRY_COUNTER_CAPABILITY, "counter.placement.quantity_replacement",
+        EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_CAPABILITY,
+    )
+
+    def source_replacement_effect(self, descriptor, *, source_ref, source_controller, component_id, source_context):
+        effect = ExternalEntryCounterHandler.source_replacement_effect(
+            self, descriptor, source_ref=source_ref, source_controller=source_controller,
+            component_id=component_id, source_context=source_context,
+        )
+        if effect is None:
+            return None
         return replace(effect, conditions={**effect.conditions, "object_kind": {"eq": "card"}})

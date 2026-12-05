@@ -18,6 +18,7 @@ from ..rules.recruit import is_closed_recruit_program
 from ..rules.endure_shapes import is_closed_fixed_endure_program
 from ..rules.blight_shapes import is_closed_fixed_blight_program
 from ..rules.goad_capability_shapes import is_closed_fixed_goad_program
+from ..rules.attachment_reassignment import is_closed_attachment_reassignment_program
 from ..rules.exploit_capability_shapes import is_closed_exploit_instruction_program
 from ..rules.created_token_counter_shapes import is_closed_created_token_counter_program
 from ..rules.token_creation_reflexive import is_closed_empower_jace_program, is_closed_token_creation_reflexive_program
@@ -36,6 +37,9 @@ from ..rules.milled_permanent_battlefield import is_closed_milled_permanent_batt
 from ..rules.hand_entry_followup import is_closed_hand_land_entry_draw_repeat_program
 from ..rules.ordered_type_sacrifice import is_closed_ordered_type_sacrifice_program
 from ..rules.sacrifice_battlefield_return import is_closed_sacrifice_return_program
+from ..rules.combat_recipient_goad import is_closed_combat_recipient_goad_program
+from ..rules.countered_death_land import is_closed_countered_death_land_program
+from ..rules.current_base_power_counters import is_closed_current_base_power_program
 from ..rules.counter_marked_keep import is_closed_keep_counter_program
 from ..rules.targeted_discard_spell_copy import is_closed_targeted_discard_copy_program
 from ..rules.named_card_copy import is_closed_named_copy_program
@@ -147,6 +151,29 @@ def is_closed_fixed_instruction_program(program):
 
 def _is_closed_typed_instruction_family(program):
     """Check independently owned instruction shapes with their existing precedence."""
+    from ..rules.sacrifice_lesser_return import CAPABILITY as SACRIFICE_RETURN, original_sacrifice_return_program
+    from ..rules.opponent_land_prefix import CAPABILITY as OPPONENT_PREFIX, opponent_land_prefix_dependencies
+    from ..rules.convoked_connive import CAPABILITY as CONVOKED_CONNIVE, program_dependencies as convoked_connive_dependencies
+
+    from ..rules.sacrifice_source_power import (
+        CAPABILITY as SOURCE_POWER_SACRIFICE, sacrifice_source_power_dependencies,
+    )
+
+    from ..rules.departing_attacking_token import CAPABILITY as DEPARTING_TOKEN, departing_attacking_token_dependencies
+    from ..rules.first_tap_untap import CAPABILITY as FIRST_TAP_UNTAP, first_tap_untap_dependencies
+    from ..rules.legendary_hand_reveal import CAPABILITY as LEGENDARY_HAND_REVEAL, legendary_hand_reveal_dependencies
+    from ..rules.opposing_token_copy import CAPABILITY as OPPOSING_TOKEN_COPY, opposing_token_copy_dependencies
+
+    for capability, closes in ((SOURCE_POWER_SACRIFICE, sacrifice_source_power_dependencies),
+            (DEPARTING_TOKEN, departing_attacking_token_dependencies), (FIRST_TAP_UNTAP, first_tap_untap_dependencies),
+            (LEGENDARY_HAND_REVEAL, legendary_hand_reveal_dependencies), (OPPOSING_TOKEN_COPY, opposing_token_copy_dependencies),
+            (SACRIFICE_RETURN, original_sacrifice_return_program),
+            (OPPONENT_PREFIX, opponent_land_prefix_dependencies), (CONVOKED_CONNIVE, convoked_connive_dependencies)):
+        if capability in program.capability_dependencies:
+            try:
+                return bool(closes(program))
+            except (TypeError, ValueError, KeyError):
+                return False
     from ..rules.departing_x_reflexive import is_closed_program as is_closed_departure_x_program
     from ..rules.name_stickers import is_closed_program as is_closed_name_sticker_program
     from ..resolving_cast_budget_model import is_closed_body as is_closed_budgeted_cast_body
@@ -240,7 +267,8 @@ def _is_closed_typed_instruction_family(program):
         is_closed_milled_permanent_battlefield_program,
         is_closed_hand_land_entry_draw_repeat_program,
         is_closed_ordered_type_sacrifice_program,
-        is_closed_sacrifice_return_program,
+        is_closed_sacrifice_return_program, is_closed_combat_recipient_goad_program,
+        is_closed_countered_death_land_program, is_closed_current_base_power_program,
         is_closed_keep_counter_program,
         is_closed_permanent_action_prohibition_program,
         is_closed_variable_library_selection_program,
@@ -252,6 +280,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_private_land_hand_program,
         is_closed_type_return_program,
         is_closed_fixed_extra_turn_program, is_closed_fixed_connive_program, is_closed_fixed_goad_program,
+        is_closed_attachment_reassignment_program,
         is_closed_scheduled_turn_skip_program, is_closed_recruit_program,
         is_closed_earthbend_program,
         is_closed_permanent_designation_program,

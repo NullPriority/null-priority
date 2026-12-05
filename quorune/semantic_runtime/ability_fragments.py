@@ -54,13 +54,10 @@ from ..trigger_participation import TriggerMultiplierSpec, WardSpec, WARD_MANA_A
 from ..trigger_participation_query_model import DUNGEON_ROOM_MULTIPLIER_COMPONENT
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
-from .player_target_protection import ControllerTurnPlayerHexproofHandler, PlayerTargetProtectionHandler
 from .venture_limit import VentureLimitHandler
 from .target_restrictions import TargetRestrictionHandler
 from .target_requirements import FlagbearerTargetRequirementHandler
 from .graveyard_copy_keyword import GraveyardCopyKeywordHandler
-from .player_speed import StartEnginesHandler
-from .city_blessing import AscendStaticHandler
 from .prototype import PrototypeAbilityHandler
 from .mutate import MutateAbilityHandler
 from .fuse import FuseAbilityHandler
@@ -1513,6 +1510,7 @@ class AbilityFragmentRegistry(
 @lru_cache(maxsize=1)
 def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .crew_abilities import crew_toughness_fragment_handlers
+    from .player_ability_fragments import designation_handlers, player_protection_handlers
     from .ward_experience_fragment import ward_fragment_handlers
 
     from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler, FixedCreatureSubtypeDefinitionHandler
@@ -1523,6 +1521,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .block_as_though import source_owned_blocking_fragment_handlers
     from .commander_cast_copies import CommanderCastCopyHandler
     from .counter_permissions import CounterProhibitionAbilityFragmentHandler
+    from .triggered_token_movement import TriggeredTokenMovementAbilityHandler
     from ..rules.activation.battlefield_grants import (
         BattlefieldCreatureActivationGrantHandler, GraveyardCreatureActivationGrantHandler,
         OpponentCreatureActivationGrantHandler,
@@ -1538,6 +1537,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             CounterMaximumAbilityFragmentHandler(),
             LegendRuleExemptionAbilityFragmentHandler(),
             CounterProhibitionAbilityFragmentHandler(),
+            TriggeredTokenMovementAbilityHandler(),
             DeclarationCostAbilityFragmentHandler(),
             DefenderPermissionAbilityFragmentHandler(),
             BlockCapacityAbilityFragmentHandler(),
@@ -1586,14 +1586,12 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             MeleeAbilityFragmentHandler(),
             MentorAbilityFragmentHandler(),
             ProtectionAbilityFragmentHandler(),
-            PlayerTargetProtectionHandler(),
-            ControllerTurnPlayerHexproofHandler(),
+            *player_protection_handlers(),
             VentureLimitHandler(),
             TargetRestrictionHandler(),
             FlagbearerTargetRequirementHandler(),
             GraveyardCopyKeywordHandler(),
-            StartEnginesHandler(),
-            AscendStaticHandler(),
+            *designation_handlers(),
             PartnerWithAbilityFragmentHandler(),
             ProwessAbilityFragmentHandler(),
             RenownAbilityFragmentHandler(),

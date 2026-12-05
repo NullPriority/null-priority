@@ -173,7 +173,7 @@ EFFECT_FAMILY_CONTRACTS = (
         operations=frozenset(
             {"grant_declaration_restriction_until_end_of_turn", "require_blocking_this_combat", "detain_permanents",
              "restrict_permanent_actions_until_next_turn", "commit_apnap_counter_attack_truce",
-             "schedule_chosen_attack_turn"}
+             "schedule_chosen_attack_turn", "grant_opponent_block_control_this_turn"}
         ),
     ),
     EffectFamilyContract(

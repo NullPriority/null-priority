@@ -1,6 +1,8 @@
-"""Compute direct noncombat damage excess from committed recipient facts."""
+"""Read current recipient facts and compute excess from committed damage."""
 
 from dataclasses import dataclass
+
+from _quorune_rules_native import committed_lethal_excess, committed_permanent_damage_totals
 
 from .errors import GameRuleError
 from .object_predicate import ObjectQuerySpec
@@ -23,31 +25,20 @@ class RecipientExcessDamage:
 
 def committed_recipient_excess(host, events):
     """Read the post-prevention, pre-damage state for each finalized recipient."""
-    groups = {}
-    for event in events:
-        if event.target_kind == "permanent" and event.dealt_amount:
-            groups.setdefault((event.target_object_id, event.target_logical_object_id), []).append(event)
     results = []
-    for (object_id, logical_id), rows in groups.items():
+    for object_id, logical_id, dealt, has_deathtouch in committed_permanent_damage_totals(events):
         card = host.state.cards.get(object_id)
         if card is None or card.zone != "battlefield" or card.logical_object_id != logical_id:
             raise ValueError("Committed damage excess lost its original recipient")
         data = host._effective_card_data(card)
         types, _, _ = host._type_parts(str(data.get("type_line") or ""))
-        thresholds = []
+        creature = None
         if "creature" in types:
-            remaining = max(0, host._numeric_stat(object_id, "toughness") - card.marked_damage)
-            if card.deathtouch_damage:
-                remaining = 0
-            elif any("deathtouch" in row.source_keywords for row in rows):
-                remaining = min(remaining, 1)
-            thresholds.append(remaining)
-        if "planeswalker" in types:
-            thresholds.append(card.counters.get("loyalty", 0))
-        if "battle" in types:
-            thresholds.append(card.counters.get("defense", 0))
-        if thresholds:
-            amount = max(0, sum(row.dealt_amount for row in rows) - min(thresholds))
+            creature = (host._numeric_stat(object_id, "toughness"), card.marked_damage, card.deathtouch_damage)
+        loyalty = card.counters.get("loyalty", 0) if "planeswalker" in types else None
+        defense = card.counters.get("defense", 0) if "battle" in types else None
+        amount = committed_lethal_excess(dealt, creature, loyalty, defense, has_deathtouch)
+        if amount is not None:
             results.append(RecipientExcessDamage(object_id, logical_id, amount))
     return tuple(results)
 

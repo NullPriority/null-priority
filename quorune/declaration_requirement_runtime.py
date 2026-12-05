@@ -123,7 +123,8 @@ def typed_blocker_requirements(
     error_type: type[Exception],
     domains: Mapping[str, Sequence[str]] | None = None,
 ) -> list[DeclarationRequirement]:
-    result: list[DeclarationRequirement] = []
+    from .rules.opponent_block_control import required_blockers
+    result: list[DeclarationRequirement] = required_blockers(host,blockers_by_ref,domains or {})
     for requirement in host.state.combat.blocking_requirements:
         attacker=host.state.cards.get(requirement.attacker.object_id)
         blocker=host.state.cards.get(requirement.blocker.object_id)

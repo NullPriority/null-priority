@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from ..native_rules import native
 from .effect_shape_walkers import contains_nested_key
 
 
@@ -20,21 +21,24 @@ class CountDistinctOpponentDraw:
 
     stack_ref: str
     controller: str
+    selected: bool = False
 
     def __post_init__(self):
-        for value in (self.stack_ref, self.controller):
-            if type(value) is not str or not value or value.startswith("$"):
-                raise ValueError("An opponent draw observer requires a resolved stack and controller")
+        if not native.valid_distinct_draw_observer(self.stack_ref, self.controller, self.selected):
+            raise ValueError("An opponent draw observer requires a resolved stack and controller")
 
     def to_dict(self):
-        return {"action": DISTINCT_DRAW_ACTION, "stack_ref": self.stack_ref, "controller": self.controller}
+        data = {"action": DISTINCT_DRAW_ACTION, "stack_ref": self.stack_ref, "controller": self.controller}
+        if self.selected:
+            data["schema_version"] = 2
+        return data
 
     @classmethod
     def from_dict(cls, value):
-        if (not isinstance(value, Mapping) or set(value) != {"action", "stack_ref", "controller"}
-                or value["action"] != DISTINCT_DRAW_ACTION):
+        selected = native.distinct_draw_observer_variant(value, DISTINCT_DRAW_ACTION)
+        if selected is None:
             raise ValueError("An opponent draw observer requires exact typed fields")
-        return cls(value["stack_ref"], value["controller"])
+        return cls(value["stack_ref"], value["controller"], selected)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,31 +50,31 @@ class DistinctOpponentDrawReceipt:
     drawers: tuple[str, ...] = ()
 
     def __post_init__(self):
-        for seats in (self.opponents, self.drawers):
-            if (not isinstance(seats, tuple) or any(type(seat) is not str or not seat for seat in seats)
-                    or seats != tuple(sorted(set(seats))) or self.observer.controller in seats):
-                raise ValueError("The opponent draw receipt requires sorted distinct opposing seats")
-        if not set(self.drawers).issubset(self.opponents):
-            raise ValueError("The draw receipt contains a drawer outside the original opponents")
+        if not (isinstance(self.opponents, tuple) and isinstance(self.drawers, tuple)
+                and native.valid_distinct_draw_receipt_seats(
+                    self.opponents, self.drawers, self.observer.controller, self.observer.selected,
+                )):
+            raise ValueError("The draw receipt requires sorted distinct authorized seats and only their drawers")
 
     def with_drawer(self, seat):
-        if seat not in self.opponents or seat in self.drawers:
-            return self
-        return replace(self, drawers=tuple(sorted((*self.drawers, seat))))
+        updated = native.distinct_draw_receipt_add(self.opponents, self.drawers, seat)
+        return self if updated is None else replace(self, drawers=tuple(updated))
 
     def to_dict(self):
-        return {**self.observer.to_dict(), "schema_version": 1,
-                "opponents": list(self.opponents), "drawers": list(self.drawers)}
+        key = "participants" if self.observer.selected else "opponents"
+        return {**self.observer.to_dict(), "schema_version": 2 if self.observer.selected else 1,
+                key: list(self.opponents), "drawers": list(self.drawers)}
 
     @classmethod
     def from_dict(cls, value, observer):
-        identity = {**observer.to_dict(), "schema_version": 1}
-        if (not isinstance(value, Mapping) or set(value) != {*identity, "opponents", "drawers"}
+        key = "participants" if observer.selected else "opponents"
+        identity = {**observer.to_dict(), "schema_version": 2 if observer.selected else 1}
+        if (not isinstance(value, Mapping) or set(value) != {*identity, key, "drawers"}
                 or type(value["schema_version"]) is not int
-                or any(value[key] != expected for key, expected in identity.items())
-                or not isinstance(value["opponents"], list) or not isinstance(value["drawers"], list)):
+                or any(value[field] != expected for field, expected in identity.items())
+                or not isinstance(value[key], list) or not isinstance(value["drawers"], list)):
             raise ValueError("The receipt must match its exact opponent draw observer")
-        return cls(observer, tuple(value["opponents"]), tuple(value["drawers"]))
+        return cls(observer, tuple(value[key]), tuple(value["drawers"]))
 
 
 def distinct_opponent_draw_effects():

@@ -1,18 +1,25 @@
 """Complete library alternatives retain public predicates and sealed cast choices."""
 from dataclasses import replace
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import ROOT
 import test_recipient_control as recipients
 import test_opponent_greater_metrics as searches
 import test_fixed_creature_power_damage as compiler_controls
 import bargain_fixture as bargain_controls
 from inherited_composition_fixture import InheritedNativeFixture
+from quorune.carddb import CardDatabase
 from quorune.compiler.procedure_variants import literal_procedure_variant
 from quorune.declared_cost_conditions import DeclaredCastCostCondition
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, _reviewed_effect_template
+from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from scripts.build_test_database import build_fixture_database
 
 PILGRIMAGE = 'Search your library for up to two basic Forest cards, reveal those cards, and put one onto the battlefield tapped and the rest into your hand. Then shuffle.\nSpell mastery — If there are two or more instant and/or sorcery cards in your graveyard, search your library for up to three basic Forest cards instead of two.'
 FARSIGHT = 'Look at the top four cards of your library. If this spell was bargained, look at the top eight cards of your library instead. Put two of them into your hand and the rest on the bottom of your library in a random order.'
@@ -218,3 +225,106 @@ class ProcedureVariantNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.farsight(True)
         with patch.object(DeclaredCastCostCondition, 'matches', return_value=False):
             with self.assertRaisesRegex(AssertionError, 'bargain-procedure-look-count'):self.farsight(True)
+
+
+PUBLIC_TAKE_NAME = "Revision Hours"
+PUBLIC_TAKE_TEXT = (
+    "Look at the top four cards of your library. Put one of them into your hand and the rest on the bottom "
+    "of your library in any order. If there is an instant card and a sorcery card in your graveyard, instead "
+    "put two of those cards into your hand and the rest on the bottom of your library in any order."
+)
+
+
+class PublicTakeOverrideCompilerTests(unittest.TestCase):
+    def test_private_take_override_retains_look_and_order_in_both_branches(self):
+        registry = load_default_capability_registry()
+        source = replace(compiler_controls.card_record(PUBLIC_TAKE_TEXT), name=PUBLIC_TAKE_NAME)
+        options = {"capability_registry": registry, "capability_profile": "commander_review"}
+        compiled = compile_oracle_card(source, **options)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertEqual((0, len(PUBLIC_TAKE_TEXT)), (node.span.start, node.span.end))
+        wrapper, = node.effects
+        self.assertEqual("apply_if_public_condition", wrapper["op"])
+        self.assertEqual((2, 1), (wrapper["effects"][0]["maximum"], wrapper["otherwise_effects"][0]["maximum"]))
+        for effect in (*wrapper["effects"], *wrapper["otherwise_effects"]):
+            self.assertEqual((4, "library_bottom", "chosen", False),
+                             tuple(effect[key] for key in ("look_count", "remainder_destination", "remainder_order", "public_reveal")))
+        self.assertIn("resolution.effect.fixed_public_self_replacement", node.capability_dependencies)
+        for text in (
+            PUBLIC_TAKE_TEXT.replace("an instant card and a sorcery card", "an instant card or a sorcery card"),
+            PUBLIC_TAKE_TEXT.replace("two of those cards", "one of those cards"),
+            PUBLIC_TAKE_TEXT.removesuffix("any order.") + "a random order.",
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=text), **options).status)
+
+
+class PublicTakeOverrideNativeTests(InheritedNativeFixture, unittest.TestCase):
+    INSTANT = "Evidence Ping"
+    SORCERY = "Evidence Survey"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+
+        def spell(number, name, type_line, text):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name, "type_line": type_line, "oracle_text": text, "mana_cost": "{U}", "cmc": 1,
+                    "colors": ["U"], "color_identity": ["U"], "power": None, "toughness": None, "keywords": []}
+
+        additions = [spell(99191, PUBLIC_TAKE_NAME, "Sorcery", PUBLIC_TAKE_TEXT),
+                     spell(99192, cls.INSTANT, "Instant", "Draw a card."),
+                     spell(99193, cls.SORCERY, "Sorcery", "Draw a card.")]
+        fixture = directory / "procedure-take-override.json"
+        fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
+        database = directory / "procedure-take-override.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original public take override", [DeckEntry(commander, 1, "commander"),
+                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def test_controller_graveyard_selects_one_private_partition_with_replay(self):
+        for upgraded in (False, True):
+            with self.subTest(upgraded=upgraded):
+                game = self.session(933221 + int(upgraded))
+                spell = self.add(game.engine, PUBLIC_TAKE_NAME, zone="hand")
+                self.add(game.engine, self.INSTANT, zone="graveyard")
+                self.add(game.engine, self.SORCERY, seat="B", zone="graveyard", ref="foreign-sorcery")
+                if upgraded:
+                    self.add(game.engine, self.SORCERY, zone="graveyard", ref="own-sorcery")
+                top = [self.add(game.engine, "Generic Bound Plains", zone="library", ref=f"procedure-private-{i}")
+                       for i in range(4)]
+                objects = {card.ref: card.object_id for card in top}
+                self.prepare(game, mana={"U": 1})
+                self.assert_closed(game, spell)
+                self.checkpoint(game)
+                self.cast(game, "A", spell)
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                packet = game.packet("pilot:A", full=True)["decision"]
+                refs = [row["id"] for row in packet["ctx"]["objects"]]
+                self.assertEqual(set(objects), set(refs))
+                for actor in "BCD":
+                    view = json.dumps(game.packet(f"pilot:{actor}", full=True))
+                    self.assertTrue(all(ref not in view for ref in refs))
+                hand_count = 2 if upgraded else 1
+                selected = refs[:hand_count]
+                lower = list(reversed(refs[hand_count:]))
+                command = {"action_id": "choose", "cards": {"hand": selected, "bottom": lower}}
+                wrong_count = {"action_id": "choose", "cards": {"hand": selected[:-1], "bottom": lower + selected[-1:]}}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:B", command).ok)
+                self.assertFalse(game.act("pilot:A", wrong_count).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(all(game.state.cards[objects[ref]].zone == "hand" for ref in selected))
+                self.assertEqual([objects[ref] for ref in lower], game.state.players["A"].zones["library"][:len(lower)])
+                self.assertTrue(all(ref not in json.dumps(game.packet("pilot:B", full=True)) for ref in refs))
+                self.replay(game, load=True)

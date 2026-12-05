@@ -170,6 +170,25 @@ def _finish_preparation(
                           simultaneous_actors=preparation.request.simultaneous_actors)
 
 
+def _begin_automatic_copy_batch(host, continuation, actor, preparation, intents):
+    from ..selection.prepared_spell_copy_batch import begin_prepared_spell_copy_batch, begin_repeated_spell_copy_batch
+
+    if not intents:
+        return begin_repeated_spell_copy_batch(host, actor, continuation, preparation)
+    from ..semantic_runtime.intents import CopyStackItemIntent
+    from .model import SemanticChoiceCompletion
+
+    if not all(isinstance(intent, CopyStackItemIntent) for intent in intents):
+        return False
+    item = next((row for row in host.state.stack if row.ref == continuation.stack_ref), None)
+    if item is None:
+        return False
+    completion = SemanticChoiceCompletion(
+        intents=intents, prepend_effects=preparation.auto_continue.resolved_effects({}),
+    )
+    return begin_prepared_spell_copy_batch(host, item, continuation, actor, {}, completion)
+
+
 def continue_semantic_preparation(
     host: SemanticPreparationCoordinationHost,
     *,
@@ -186,7 +205,10 @@ def continue_semantic_preparation(
 ) -> bool:
     """Commit preparation intents, suspending before replaceable mutation."""
 
-    intents = tuple(preparation.preparation_intents)
+    from ..semantic_runtime.triggered_token_movement import seal_triggered_token_move_intents
+
+    parent = next((row for row in host.state.stack if row.ref == continuation.stack_ref), None)
+    intents = seal_triggered_token_move_intents(host, parent, preparation.preparation_intents)
     if type(start_index) is not int or start_index < 0 or start_index > len(intents):
         raise SemanticChoiceError("Semantic preparation intent index is invalid")
     expected = None
@@ -202,23 +224,9 @@ def continue_semantic_preparation(
             raise SemanticChoiceError(
                 "Semantic preparation intent disappeared before replacement resume"
             )
-    if intents and start_index == 0 and preparation.request is None and preparation.auto_continue is not None:
-        from ..semantic_runtime.intents import CopyStackItemIntent
-        from ..selection.prepared_spell_copy_batch import begin_prepared_spell_copy_batch
-        from .model import SemanticChoiceCompletion
-
-        if all(isinstance(intent, CopyStackItemIntent) for intent in intents):
-            item = next((row for row in host.state.stack if row.ref == continuation.stack_ref), None)
-            completion = SemanticChoiceCompletion(
-                intents=intents, prepend_effects=preparation.auto_continue.resolved_effects({}),
-            )
-            if item is not None and begin_prepared_spell_copy_batch(host, item, continuation, actor, {}, completion):
-                return False
-    if not intents and start_index == 0 and preparation.request is None and preparation.auto_continue is not None:
-        from ..selection.prepared_spell_copy_batch import begin_repeated_spell_copy_batch
-
-        if begin_repeated_spell_copy_batch(host, actor, continuation, preparation):
-            return False
+    if (start_index == 0 and preparation.request is None and preparation.auto_continue is not None
+            and _begin_automatic_copy_batch(host, continuation, actor, preparation, intents)):
+        return False
     committed_results={}
     for index in range(start_index, len(intents)):
         intent = intents[index]
@@ -274,8 +282,16 @@ def continue_semantic_preparation(
         except GraveyardArrivalChoiceRequired as required:
             from ..semantic_runtime.library_selection_intent import LibrarySelectionIntent
             from ..semantic_runtime.revealed_remainder_intent import RevealedRemainderMoveIntent
-            if isinstance(intent, RevealedRemainderMoveIntent):
-                from .announced_permanent_reveal import prepare_revealed_remainder_order as prepare_order
+            from ..semantic_runtime.opponent_land_prefix_intent import OpponentLandPrefixMoveIntent
+            if isinstance(intent, OpponentLandPrefixMoveIntent):
+                from .opponent_land_prefix import prepare_opponent_prefix_order as prepare_order
+            elif isinstance(intent, RevealedRemainderMoveIntent):
+                from ..rules.cast_x_reveal_creatures import OPERATION as CAST_X_REVEAL
+
+                if continuation.effect.get("op") == CAST_X_REVEAL:
+                    from .cast_x_reveal_creatures import prepare_cast_x_graveyard_order as prepare_order
+                else:
+                    from .announced_permanent_reveal import prepare_revealed_remainder_order as prepare_order
             elif isinstance(intent, LibrarySelectionIntent):
                 from ..private_opponent_library_cast_model import uses_damage_library_cast_selection
                 from .damage_library_cast_order import prepare_damage_library_graveyard_order

@@ -415,7 +415,9 @@ def optional_player_controlled_target_groups(plan: TargetPlan) -> tuple[tuple[st
         if left in groups and right in groups
         and (groups[left].zones, groups[left].categories) == (("player",), ("player",))
         and (groups[left].min_targets, groups[left].max_targets) == (1, 1)
-        and (groups[right].zones, groups[right].categories) == (("battlefield",), ("permanent",))
+        and ((groups[right].zones, groups[right].categories) == (("battlefield",), ("permanent",))
+             or ((groups[right].zones, groups[right].categories) == (("graveyard",), ("card",))
+                 and groups[right].predicate == "target_player_graveyard_cards_v1"))
         and groups[right].min_targets == 0
     )
 
@@ -472,6 +474,9 @@ def validate_grouped_target_assignment(
             continue
         if not left or not right:
             raise GameRuleError("Related target groups must both contain a target")
+        right_spec=next(group for group in plan.groups if group.group_id==right_group)
+        if right_spec.predicate=="target_player_graveyard_cards_v1" and any(snapshot(ref).get("owner") != left[0] for ref in right):
+            raise GameRuleError("Selected cards must belong to the targeted player graveyard")
         if copy_targets is not None and all(
             ref in copy_targets.retained_groups.get(group, ())
             for group, refs in ((left_group, left), (right_group, right)) for ref in refs

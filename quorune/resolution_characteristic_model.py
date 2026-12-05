@@ -659,11 +659,16 @@ class ChosenCreatureTypeResult(str, Enum):
     NONMATCHING_CREATURE_RETURN = "nonmatching_creature_return"
     OWN_GRAVEYARD_CREATURE_RETURN = "own_graveyard_creature_return"
     REVEAL_UNTIL_ENTRY = "reveal_until_entry"
+    OTHER_CONTROLLED_PERMANENT_PROTECTION = "other_controlled_permanent_protection"
+
+    @property
+    def schema_version(self):
+        return 2 if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION else 1
 
     def choice_effect(self) -> dict[str, Any]:
         return {
             "op": "choose_creature_type",
-            CHOSEN_CREATURE_TYPE_RESULT_FIELD: {"schema_version": 1, "result": self.value},
+            CHOSEN_CREATURE_TYPE_RESULT_FIELD: {"schema_version": self.schema_version, "result": self.value},
         }
 
     @classmethod
@@ -679,11 +684,13 @@ class ChosenCreatureTypeResult(str, Enum):
             not isinstance(result, Mapping)
             or set(result) != {"schema_version", "result"}
             or type(result["schema_version"]) is not int
-            or result["schema_version"] != 1
             or type(result["result"]) is not str
         ):
             raise ValueError("Chosen creature type result has a closed versioned outcome")
-        return cls(result["result"])
+        scope = cls(result["result"])
+        if result["schema_version"] != scope.schema_version:
+            raise ValueError("Chosen creature type result has a closed versioned outcome")
+        return scope
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
@@ -698,6 +705,13 @@ class ChosenCreatureTypeResult(str, Enum):
             from .rules.chosen_type_library_entry import CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY
             return (CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY, "library.select.reveal_until_controller",
                     "library.select.battlefield_controller", "library.shuffle.fixed_controller")
+        if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION:
+            return (
+                CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY,
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Hexproof"],
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Indestructible"],
+            )
         result = {
             self.CONTROLLED_PERMANENT_DRAW: "zone.draw.library_to_hand",
             self.NONMATCHING_CREATURE_STATS: "continuous.resolution.fixed_characteristics_until_end_of_turn",
@@ -705,11 +719,14 @@ class ChosenCreatureTypeResult(str, Enum):
         }[self]
         return CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY, result
 
-    def battlefield_query(self, subtype: str, *, actor: str) -> ObjectQuerySpec:
+    def battlefield_query(self, subtype: str, *, actor: str, exclude_source: str | None = None) -> ObjectQuerySpec:
         if self in {self.REVEAL_UNTIL_ENTRY, self.OWN_GRAVEYARD_CREATURE_RETURN}:
             raise ValueError("This chosen creature type applies outside the battlefield")
         if type(subtype) is not str or subtype not in CREATURE_SUBTYPES:
             raise ValueError("Chosen creature type result requires one canonical creature type")
+        if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION:
+            return ObjectQuerySpec(zones=("battlefield",), controller=actor, subtypes_all=(subtype,),
+                                   exclude_ref=exclude_source)
         if self is self.CONTROLLED_PERMANENT_DRAW:
             return ObjectQuerySpec(zones=("battlefield",), controller=actor, subtypes_all=(subtype,))
         return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), excluded_subtypes=(subtype,))

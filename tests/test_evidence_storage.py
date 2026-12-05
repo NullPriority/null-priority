@@ -40,7 +40,7 @@ class EvidenceStorageTests(unittest.TestCase):
         self.assertEqual(stored, pack_evidence_document(stored))
         self.assertEqual(evidence_document_text(value), evidence_document_text(stored))
 
-    def test_reference_lines_preserve_nested_json_types_unicode_and_escaping(self):
+    def test_group_lines_preserve_nested_json_types_unicode_and_escaping(self):
         value = self.document()
         value['declarations'][0]['metadata'] = {
             'nested': [None, True, 1, 1.0, {'quoted': '"é"\nnext\\line'}],
@@ -56,9 +56,8 @@ class EvidenceStorageTests(unittest.TestCase):
         self.assertEqual(canonical(value), canonical(decoded))
         lines = {line.strip().removesuffix(',') for line in text.splitlines()}
         for group in stored['groups']:
-            for reference in group['references']:
-                self.assertIn(json.dumps(reference, ensure_ascii=False,
-                    separators=(',', ':')), lines)
+            self.assertIn(json.dumps(group, ensure_ascii=False, sort_keys=True,
+                separators=(',', ':')), lines)
         decoded['declarations'][0]['metadata']['nested'][-1]['quoted'] = 'changed'
         self.assertEqual(before, value)
         self.assertEqual(stored, json.loads(text))

@@ -71,6 +71,11 @@ def fixed_public_history_condition(text, *, source_pattern=None):
     qualified = qualified_creature_death_exclusion(text)
     if qualified is not None:return qualified
     text=' '.join(text.strip().rstrip('.').casefold().replace('’',"'").split())
+    from _quorune_rules_native import native_eowyn_human_entry_condition
+    if native_eowyn_human_entry_condition(text):
+        from ..rules.human_entry_history import query as human_entry_query
+        return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
+            amount=1,schema_version=8,history_query=human_entry_query())
     placement = _counter_placement_condition(text, source_pattern=source_pattern)
     if placement is not None:
         return placement

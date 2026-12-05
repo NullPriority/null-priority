@@ -27,6 +27,8 @@ from .counted_entry_counters import (
     ENTRY_COUNTER_TRANSFER_OPERATIONS, ChosenTransferEntryCounters, apply_counted_entry_counters,
     apply_transferred_entry_counters,
 )
+from ..rules.token_definition_alternatives import ChooseReplacementTokenDefinition
+
 from .operations import (
     AmplifyEntryOperation,
     OpenTributeEntryChoice,
@@ -79,7 +81,7 @@ _LIFE_LOSS_DIRECTION = "loss"
 
 _SET_FIELDS = {
     "damage": {"amount", "prevented", "prevented_by", "target"},
-    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD},
+    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD},
     "token.create": {"quantity", "created_types", "created_subtypes"},
     "counter.place": {"amount"},
     "counter.add": {"amount", "quantity"},
@@ -874,6 +876,22 @@ def _validate_optional_entry_rad_choice(payload, accepted, effect_id):
         raise ReplacementEffectError("The rad choice requires the original entering land and controller")
 
 
+def _apply_token_definition_operation(event, payload, operation, entry_scope):
+    from ..rules.token_definition_alternatives import apply_selected_token_definition
+
+    if isinstance(operation, ChooseReplacementTokenDefinition):
+        try:
+            apply_selected_token_definition(event, payload, operation)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+        return entry_scope
+    if isinstance(operation, ReplaceCreatureTokenDefinition):
+        _apply_creature_token_definition(event, payload, operation)
+        return
+    _apply_predefined_artifact_token_set(event, payload, operation)
+    return entry_scope
+
+
 def _apply_operation(
     event: ReplaceableEvent,
     payload: dict[str, Any],
@@ -895,11 +913,12 @@ def _apply_operation(
             payload[EPOCH_FIELD]=payload.get(EPOCH_FIELD,0)+1
         if operation.field == ENTRY_RAD_CHOICE_FIELD:
             _validate_optional_entry_rad_choice(payload, operation.value, effect_id)
-        if operation.field in {"entry_chosen_faction", "entry_chosen_jeskai_temur_faction"}:
+        if operation.field in {"entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction"}:
             from ..entry_designations import ENTRY_DESIGNATION_HANDLER_ID, EntryDesignationKind, validate_designation
 
             try:
                 kind = (EntryDesignationKind.FACTION if operation.field == "entry_chosen_faction"
+                        else EntryDesignationKind.TEMUR_SULTAI_FACTION if operation.field == "entry_chosen_temur_sultai_faction"
                         else EntryDesignationKind.JESKAI_TEMUR_FACTION)
                 faction = validate_designation(kind, operation.value)
                 component = f"{ENTRY_DESIGNATION_HANDLER_ID}:{payload['object_ref']}:"
@@ -1001,12 +1020,8 @@ def _apply_operation(
     if isinstance(operation, MultiplyTokenCreation):
         _apply_token_multiplier(event, payload, operation)
         return entry_scope
-    if isinstance(operation, ReplaceCreatureTokenDefinition):
-        _apply_creature_token_definition(event, payload, operation)
-        return
-    if isinstance(operation, ReplacePredefinedArtifactTokenSet):
-        _apply_predefined_artifact_token_set(event, payload, operation)
-        return entry_scope
+    if isinstance(operation, (ChooseReplacementTokenDefinition, ReplaceCreatureTokenDefinition, ReplacePredefinedArtifactTokenSet)):
+        return _apply_token_definition_operation(event, payload, operation, entry_scope)
     if isinstance(operation, ReserveZoneChange):
         if event.kind != "zone.change" or entry_scope is None:
             raise ReplacementEffectError(

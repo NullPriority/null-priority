@@ -276,6 +276,10 @@ def is_closed_affected_player_sacrifice_program(program: Any) -> bool:
 
 
 def _specialized_sacrifice_node_capabilities(effect, target_schema):
+    from .targeted_greatest_mana_sacrifice import VERSION as TARGET_MANA_VERSION, node_capabilities
+    marker=effect.get(GREATEST_POWER_SACRIFICE_FIELD)
+    if isinstance(marker,Mapping) and marker.get('schema_version') == TARGET_MANA_VERSION:
+        return node_capabilities(effect,target_schema)
     from .shared_type_sacrifice import SHARED_TYPE_SACRIFICE, shared_type_sacrifice_node_capabilities
 
     if SHARED_TYPE_SACRIFICE in effect:

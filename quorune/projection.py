@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from .semantic_runtime.player_designation_projection import is_public_companion, public_player_designations
 from .announced_counter_allocation import public_target_allocation_shares
 from .carddb import CardDatabase
 from .characteristic_evaluation import evaluate_card_characteristics
@@ -229,7 +230,7 @@ class StateProjector:
         )
 
     def _card_visible(self, card: CardInstance, principal: str) -> bool:
-        if principal in {"analyst", "admin"}:
+        if principal in {"analyst", "admin"} or is_public_companion(self.state, card):
             return True
         if card.zone == "exile" and card.face_down:
             return bool(self._view_seats_for(principal) & face_down_exile_viewers(self.state, card))
@@ -1011,8 +1012,7 @@ class StateProjector:
             if p.dungeon_journey is not None:
                 summary["dungeon_journey"] = p.dungeon_journey.to_dict()
             generic_counters = _generic_player_counter_rows(p)
-            from .city_blessing_model import player_has_citys_blessing
-            if player_has_citys_blessing(p):summary['citys_blessing']=True
+            summary.update(public_player_designations(p, self.state.cards, self._card_visible, self._obj, principal))
             if generic_counters:
                 summary[PLAYER_COUNTERS_FIELD] = generic_counters
             commander_damage = _commander_damage_rows(

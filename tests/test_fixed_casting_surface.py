@@ -327,7 +327,8 @@ class FixedCastingSurfaceCompilerTests(unittest.TestCase):
     def test_cast_lifecycle_open_costs_and_other_families_remain_residual(self):
         cases = (
             ("Dash {X}{R}", "Dash"),
-            ("Warp {W/U}", "Warp"),
+            ("Warp {W/P}", "Warp"),
+            ("Warp {2/U}", "Warp"),
             ("Buyback—Sacrifice an untapped land.", "Buyback"),
             ("Retrace—Discard two lands.", "Retrace"),
         )

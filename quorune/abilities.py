@@ -852,9 +852,9 @@ def _ability_zones(
     *,
     line: str,
     cost_text: str,
-    effect_text: str,
     keyword_prefix: str | None,
     keywords: Iterable[str],
+    discard_source: bool,
 ) -> tuple[str, ...]:
     lower_line = line.casefold()
     lower_cost = cost_text.casefold()
@@ -863,9 +863,7 @@ def _ability_zones(
 
     if prefix == "channel" or ("channel" in keyword_set and lower_line.startswith("channel")):
         return ("hand",)
-    if prefix in {"cycling", "forecast"}:
-        return ("hand",)
-    if "discard this card" in lower_cost and (prefix or "channel" in keyword_set):
+    if discard_source or prefix in {"cycling", "forecast"}:
         return ("hand",)
     from .fixed_mana_abilities import HAND_EXILE_MANA_COSTS
 
@@ -1251,6 +1249,10 @@ def _source_counter_removal_cost(
 
 
 def _cost_choice(lower: str) -> CostChoice | None:
+    from _quorune_rules_native import native_legendary_graveyard_exile_cost
+    if native_legendary_graveyard_exile_cost(lower):
+        from .rules.legendary_graveyard_turn_play import cost_choice
+        return cost_choice()
     sacrifice = _SACRIFICE_CHOICE.match(lower)
     if sacrifice:
         return CostChoice(
@@ -1444,9 +1446,9 @@ def _parse_activated_line(
             zones=_ability_zones(
                 line=line,
                 cost_text=actual_cost,
-                effect_text=effect_text,
                 keyword_prefix=keyword_override or keyword_prefix,
                 keywords=keywords,
+                discard_source=cost.discard_source,
             ),
             mana=cost.mana,
             complex_symbols=cost.complex_symbols,

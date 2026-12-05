@@ -3,22 +3,23 @@ from __future__ import annotations
 """Closed source and controlled-creature target occurrence subscriptions."""
 
 from . import regex_working_set as re
+from _quorune_rules_native import native_target_tax_text
 
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..rules.stack_controller_payment_shapes import (
     controlled_sliver_opponent_target_announcement_condition,
     target_announcement_payment_condition_is_closed,
 )
-from ..rules.target_announcements import TARGET_ANNOUNCEMENT_CAPABILITY, TARGET_ANNOUNCEMENT_EVENT
+from ..rules.target_announcements import (
+    PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY, PROTECTED_TARGET_ANNOUNCEMENT_EVENT,
+    TARGET_ANNOUNCEMENT_CAPABILITY, TARGET_ANNOUNCEMENT_EVENT, protected_target_announcement_condition,
+)
 from .fixed_public_event_trigger_bindings import _spec
 
 
 _TRIGGER = re.compile(
     r'^(?:When|Whenever) (?P<subject>.+?) becomes the target of a '
     r'(?P<kind>spell or ability|spell|ability)(?P<opponent> an opponent controls)?, (?P<body>.+)$', re.I,
-)
-_FIXED_COUNTER_PAYMENT = re.compile(
-    r'counter that spell or ability unless its controller pays \{2\}\.?', re.I,
 )
 
 
@@ -46,15 +47,16 @@ def target_announcement_bound_result(binding, body: str, *, card_name: str):
 
     if phase_out := spell_target_occurrence_phase_out_result(binding, body):
         return phase_out
+    protected = binding.event.value == PROTECTED_TARGET_ANNOUNCEMENT_EVENT
     if (binding.variant in {'source_target_announcement', 'public_target_announcement'}
-            and _FIXED_COUNTER_PAYMENT.fullmatch(body)
-            and target_announcement_payment_condition_is_closed(binding.public_condition)):
+            and native_target_tax_text(body, re) == (1 if protected else 2)
+            and target_announcement_payment_condition_is_closed(binding.public_condition, protected=protected)):
         from ..rules.stack_controller_payment_cost import (
             STACK_CONTROLLER_PAYMENT_MECHANIC, target_announcement_counter_payment_effect,
         )
         return (
-            'target-announcement-counter-unless-pay-v1',
-            (target_announcement_counter_payment_effect(),),
+            'protected-target-counter-unless-pay-v2' if protected else 'target-announcement-counter-unless-pay-v1',
+            (target_announcement_counter_payment_effect(protected=protected),),
             None,
             ('counter', STACK_CONTROLLER_PAYMENT_MECHANIC),
         )
@@ -74,9 +76,17 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
     if match is None:
         return None
     subject = match['subject'].casefold()
+    if subject == 'you or a permanent you control':
+        if (match['kind'].casefold() != 'spell or ability' or not match['opponent']
+                or native_target_tax_text(match['body'], re) != 1):
+            return None
+        return _spec(PROTECTED_TARGET_ANNOUNCEMENT_EVENT, 'public_target_announcement', match['body'],
+                     'fixed-counter-protected-target-announcement-v2', 'trigger-event-normalized-target-announcement',
+                     condition=protected_target_announcement_condition(),
+                     capabilities=(TARGET_ANNOUNCEMENT_CAPABILITY, PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY))
     if subject == 'a sliver creature you control':
         if (match['kind'].casefold() != 'spell or ability' or not match['opponent']
-                or not _FIXED_COUNTER_PAYMENT.fullmatch(match['body'])):
+                or native_target_tax_text(match['body'], re) != 2):
             return None
         return _target_announcement_spec(
             match['body'], condition=controlled_sliver_opponent_target_announcement_condition(),

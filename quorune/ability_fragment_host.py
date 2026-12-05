@@ -31,6 +31,9 @@ class AbilityFragmentHostMixin:
         from .face_down_copy import current_face_down_copy_values
         status_values=current_face_down_copy_values(self,card)
         if status_values is not None:return status_values
+        from .rules.first_main_named_copy import latest_named_copy_values
+        if named_copy := latest_named_copy_values(self,card):
+            return named_copy
         if card.permanent_composition is not None:
             from .composition_characteristics import composition_values_for_copy
 

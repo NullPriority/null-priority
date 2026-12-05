@@ -19,11 +19,11 @@ def closed_protected_cost(cost):
         isinstance(cost, DeclarationCostTemplate)
         and cost.declarations == ("attack",)
         and cost.scope == "source_controller"
-        and cost.includes_planeswalkers
         and cost.source_condition is None
         and len(cost.mana) == 1
         and cost.mana[0][0] == "GENERIC"
-        and cost.template_id == "source-controller-fixed-mana-attack-tax-player-planeswalker-v1"
+        and ((cost.includes_planeswalkers and cost.template_id == "source-controller-fixed-mana-attack-tax-player-planeswalker-v1")
+             or (not cost.includes_planeswalkers and cost.template_id == "source-controller-fixed-mana-attack-tax-player-v1"))
     )
 
 

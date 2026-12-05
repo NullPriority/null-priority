@@ -152,6 +152,35 @@
     {"fixture_card": "Disfigure"},
     {"fixture_card": "Planar Incision"},
     {
+      "oracle_id": "b175e826-09e8-4fae-9f2e-b902f95b282d",
+      "name": "The Mind Stone",
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Artifact — Infinity Stone",
+      "oracle_text": "Indestructible\n{T}: Add {W}.\n{5}{W}, {T}: Harness The Mind Stone. (Once harnessed, its ∞ ability is active.)\n∞ — At the beginning of your end step, exile up to one other target nonland permanent you control, then return that card to the battlefield under its owner's control.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Indestructible"
+      ],
+      "produced_mana": [
+        "W"
+      ],
+      "layout": "normal",
+      "released_at": "2026-06-26",
+      "cmc": 2.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
       "oracle_id": "92cfba68-12f6-4f97-9187-0f6a39656a0f",
       "name": "The Soul Stone",
       "mana_cost": "{1}{B}",

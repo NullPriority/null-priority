@@ -58,8 +58,8 @@ from ..rules.graveyard_cast_costs import paid_graveyard_runtime_dependencies
 from .descriptor_requirements import typed_result_amount_runtime_dependencies
 from .event_subscription_requirements import _normalized_event_condition_requirements
 from .zone_result_runtime_requirements import (
-    _zone_move_runtime_requirements, stack_spell_target_counter_runtime_dependencies,
-    target_death_return_runtime_dependencies,
+    _zone_move_runtime_requirements, collect_additional_zone_runtime_requirements, stack_spell_target_counter_runtime_dependencies,
+    is_closed_target_death_return_program, target_death_return_runtime_dependencies,
 )
 
 
@@ -83,18 +83,6 @@ def nonmana_equip_runtime_dependencies(program):
                 and set(ability.target_schema) - {'zones', 'categories', 'controller', 'creature', 'count'})
             required.add(FIXED_RESTRICTED_EQUIP_CAPABILITY if restricted else 'attachment.equip.fixed_mana')
     return tuple(sorted(required))
-
-
-def is_closed_target_death_return_program(program) -> bool:
-    from ..delayed_object_model import TARGET_DEATH_BATTLEFIELD_CAPABILITY, TARGET_DEATH_RETURN_CAPABILITY
-
-    if not {TARGET_DEATH_BATTLEFIELD_CAPABILITY, TARGET_DEATH_RETURN_CAPABILITY}.intersection(program.capability_dependencies):
-        return False
-    try:
-        required = target_death_return_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
 def _affected_player_choice_runtime_requirements(program):
@@ -255,14 +243,14 @@ def _target_shape_runtime_requirements(program, required, blockers):
         required.update(announced_x_modal_runtime_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_announced_x_modal:invalid:{exc}")
-    try:
-        required.update(extended_fixed_target_sequence_runtime_dependencies(program))
-    except (TypeError, ValueError, KeyError) as exc:
-        blockers.add(f"runtime_extended_fixed_target_sequence:invalid:{exc}")
-    try:
-        required.update(controller_graveyard_mana_program_dependencies(program))
-    except (TypeError, ValueError, KeyError) as exc:
-        blockers.add(f"runtime_controller_graveyard_mana_target:invalid:{exc}")
+    for resolve, label in (
+        (extended_fixed_target_sequence_runtime_dependencies, "extended_fixed_target_sequence"),
+        (controller_graveyard_mana_program_dependencies, "controller_graveyard_mana_target"),
+    ):
+        try:
+            required.update(resolve(program))
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"runtime_{label}:invalid:{exc}")
 
     try:
         required.update(target_power_damage_cohort_program_dependencies(program))
@@ -436,6 +424,7 @@ def _event_query_runtime_requirements(program):
     from ..rules.graveyard_exile_type_outcomes import graveyard_exile_type_outcome_runtime_dependencies
     from ..rules.linked_death_exile_life import death_exile_return_runtime_dependencies
     from ..rules.target_player_sequences import target_player_sequence_runtime_dependencies
+    from ..rules.convoked_connive import program_dependencies as convoked_connive_program_dependencies
     from ..rules.stack_controller_payment_shapes import stack_controller_payment_scope_dependencies
     from ..rules.fixed_effect_payment_shapes import fixed_payment_event_player_runtime_dependencies
     from ..rules.artifact_search_exchange import artifact_search_exchange_program_dependencies
@@ -508,6 +497,7 @@ def _event_query_runtime_requirements(program):
         (graveyard_exile_type_outcome_runtime_dependencies,program,'graveyard_exile_type_outcomes'),
         (death_exile_return_runtime_dependencies,program,'linked_death_exile_return'),
         (target_player_sequence_runtime_dependencies,program,'target_player_sequence'),
+        (convoked_connive_program_dependencies,program,'convoked_connive'),
         (stack_controller_payment_scope_dependencies,program,'stack_controller_payment_scope'),
         (fixed_payment_event_player_runtime_dependencies,program,'payment_event_player'),
         (artifact_search_exchange_program_dependencies,program,'artifact_search_exchange'),
@@ -994,6 +984,9 @@ def _controller_turn_player_and_source_hexproof_runtime_dependencies(program):
 
 def _declaration_rule_runtime_requirements(program, required, blockers):
     """Aggregate independent declaration owners without changing their diagnostics."""
+    from .event_subscription_requirements import collect_bound_result_runtime_requirements
+
+    collect_bound_result_runtime_requirements(program, required, blockers)
     from ..declaration_condition_runtime import defending_player_rad_block_dependencies
     from ..rules.attack_counter_unblockable import attack_counter_unblockable_runtime_dependencies
     from ..rules.counter_placement_blocking import counter_placement_blocking_program_dependencies
@@ -1027,9 +1020,11 @@ def _declaration_rule_runtime_requirements(program, required, blockers):
     from ..rules.controlled_arrival_proliferate import controlled_arrival_proliferate_program_dependencies
     from ..rules.captured_draw_keyword_grant import captured_draw_keyword_grant_program_dependencies
     from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_runtime_dependencies
+    from .turn_result_requirements import turn_result_runtime_resolvers
     from ..rules.opponent_blight import opponent_blight_program_dependencies
 
     for resolver, label in (
+        *turn_result_runtime_resolvers(),
         (defending_player_rad_block_dependencies, "defending_player_rad_block"),
         (source_block_pair_runtime_dependencies, 'source_block_pair'),
         (source_controlled_block_program_dependencies, 'source_controlled_block'),
@@ -1472,6 +1467,7 @@ def _collect_dynamic_runtime_requirements(program):
         if fused is not None and 'fused_spell_resolution' in program.coverage:return fused
     except (TypeError,ValueError) as exc:return {'casting.method.fuse'},{f'runtime_fuse:invalid:{exc}'}
     required,blockers=_event_query_runtime_requirements(program)
+    collect_additional_zone_runtime_requirements(program, required, blockers)
     from ..rules.cast_hand_refill import program_dependencies as cast_hand_refill_dependencies
     from ..rules.matching_discard_counter import program_dependencies as matching_discard_counter_dependencies
 
@@ -1516,6 +1512,8 @@ def _collect_dynamic_runtime_requirements(program):
     try:required.update(nonmana_buyback_runtime_dependencies(program))
     except (ValueError,TypeError) as exc:blockers.add(f'runtime_nonmana_buyback:invalid:{exc}')
     _declaration_rule_runtime_requirements(program, required, blockers)
+    from .independent_seat_runtime_requirements import independent_seat_runtime_requirements
+    independent_seat_runtime_requirements(program, required, blockers)
     from ..rules.occurrence_object_results import collect_occurrence_runtime_requirements
 
     collect_occurrence_runtime_requirements(program, required, blockers)

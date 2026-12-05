@@ -50,11 +50,8 @@ def harness_effect_template(text, *, source_name):
 
 def infinity_upkeep_reanimation_node(*, node_id, line, material_line, span,
         capability_registry, capability_profile, residuals):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..permanent_designations import INFINITY_UPKEEP_MECHANIC
     from ..rules.suspect_shapes import infinity_upkeep_condition, infinity_upkeep_reanimation_capabilities
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
     from .reanimation_templates import fixed_target_reanimation_effect_template
 
     prefix = "∞ — at the beginning of your upkeep, "
@@ -67,19 +64,59 @@ def infinity_upkeep_reanimation_node(*, node_id, line, material_line, span,
     required = infinity_upkeep_reanimation_capabilities(effects, target_schema)
     if not required:
         return None
+    return _infinity_trigger_node(
+        node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals, required=required,
+        template="infinity-harnessed-upkeep-reanimate-v1", effects=effects, target_schema=target_schema,
+        condition=infinity_upkeep_condition(), mechanics=(*mechanics, INFINITY_UPKEEP_MECHANIC),
+    )
+
+
+def infinity_end_step_blink_node(*, node_id, line, material_line, span, capability_registry,
+                                 capability_profile, residuals, card_name):
+    from _quorune_rules_native import native_infinity_end_step_blink_matches
+    from ..permanent_designations import INFINITY_END_STEP_BLINK_MECHANIC
+    from ..rules.suspect_shapes import infinity_end_step_blink_capabilities, infinity_end_step_condition
+    from .linked_exile_return_templates import linked_exile_return_effect_template
+
+    normalized = " ".join(material_line.split()).replace("’", "'")
+    if not native_infinity_end_step_blink_matches(normalized):
+        return None
+    _, body = normalized.split(", ", 1)
+    parsed = linked_exile_return_effect_template(body, card_name=card_name, source_is_permanent=True)
+    if parsed is None:
+        return None
+    _, effects, target_schema, mechanics = parsed
+    required = infinity_end_step_blink_capabilities(effects, target_schema)
+    if not required:
+        return None
+    return _infinity_trigger_node(
+        node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals, required=required,
+        template="infinity-harnessed-end-step-blink-v1", effects=effects, target_schema=target_schema,
+        condition=infinity_end_step_condition(), mechanics=(*mechanics, INFINITY_END_STEP_BLINK_MECHANIC),
+    )
+
+
+def _infinity_trigger_node(*, node_id, line, span, capability_registry, capability_profile,
+                           residuals, required, template, effects, target_schema, condition, mechanics):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
     gate = explicit_capabilities_gate(required, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
     residual_ids = (append_residual(
         residuals, kind="dependency_contract", text=line, span=span,
-        reason="Infinity requires its trusted designation, grant, and reanimation owners", blockers=gate.blockers,
+        reason="Infinity requires its trusted designation, trigger, and result owners", blockers=gate.blockers,
     ),) if gate.blockers else ()
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="step.begin", lowerable=True, exact=not gate.blockers,
-        template_id="infinity-harnessed-upkeep-reanimate-v1", effects=effects,
-        target_schema=target_schema, event_condition=infinity_upkeep_condition(),
+        template_id=template, effects=effects,
+        target_schema=target_schema, event_condition=condition,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        mechanics=(*mechanics, INFINITY_UPKEEP_MECHANIC), residual_ids=residual_ids,
+        mechanics=mechanics, residual_ids=residual_ids,
         capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable if gate.closure else (),
         capability_profile=gate.closure.profile if gate.closure else None,
         capability_fingerprint=gate.closure.fingerprint if gate.closure else None,

@@ -33,14 +33,21 @@ from .discover import DiscoverScanHandler, QUALIFIED_SCAN_HANDLERS
 from .stack_counter_name_scan import STACK_COUNTER_NAME_SCAN_HANDLERS
 from .discover_cast import DiscoverCastChoiceHandler
 from .fixed_top_exile import FIXED_TOP_EXILE_HANDLERS
+from .opponent_total_free_cast import OpponentTotalFreeCastHandler
 from .hideaway_play import HideawayPlayChoiceHandler
 from .exile_until_same_name import REPEATED_LIBRARY_EXILE_HANDLERS
 from .variable_library_selection import VariableLibrarySelectionHandler
 from .public_library_piles import PublicLibraryPilesHandler
 from .reveal_until_library_selection import RevealUntilLibrarySelectionHandler
+from .opponent_land_prefix import OpponentLandPrefixChoiceHandler
 from .one_revealed_card_placement import ONE_REVEALED_CARD_PLACEMENT_HANDLERS
 from .revealed_creature_statistics import RevealedCreatureStatisticsHandler
 from .extort import ExtortChoiceHandler
+from .cast_x_reveal_creatures import CastXCreatureRevealHandler
+from .damage_discard_sacrifice import DamageDiscardSacrificeHandler
+from .loot_spell_discard_life import LootSpellDiscardLifeChoice
+from .mixed_target_ordered_results import MixedTargetOrderedResultsChoice
+from .player_graveyard_selected_shuffle import PlayerGraveyardSelectedShuffleChoice
 from .mana_contribution_draw import ManaContributionDrawHandler
 from .secret_number import SecretNumberExtremesHandler
 from .announced_permanent_reveal import AnnouncedPermanentRevealHandler
@@ -50,9 +57,16 @@ from .fame_fortune import FameFortuneChoiceHandler
 from .target_controller_library_reveal import TargetControllerLibraryRevealHandler
 from .actual_life_transfer import ActualLifeTransferHandler
 from .artifact_exchange import ARTIFACT_EXCHANGE_CHOICE_HANDLERS
+from .discarded_creature_zombie_copy import DiscardedCreatureZombieCopyHandler
+from .mixed_owner_library import MixedOwnerLibraryChoiceHandler
+from .karazikar_attacks import AttackerControllerDrawLoseHandler
+from .borg_assimilation import BorgAssimilationChoiceHandler
+from .monarch_combat_creatures import MonarchDamageTapStunHandler
+from .tyvar_elf_loyalty import OptionalElfCounterUntapHandler
 from .temporary_copy_subject import TemporaryCopySubjectChoiceHandler
 from .temporary_occurrence_copy import TemporaryOccurrenceCopyChoiceHandler
 from .object_selection import OBJECT_SELECTION_HANDLERS
+from .hand_graveyard_land import HandGraveyardLandChoiceHandler
 from .hand_entry_collections import PrivateHandCollectionHandler
 from .cast_x_search_choice import CastXZoneSearchChoiceHandler
 from .named_zone_search import NamedZoneSearchChoiceHandler
@@ -65,6 +79,12 @@ from .fixed_top_order import FIXED_TOP_ORDER_HANDLERS
 from .owner_library_position_choice import OwnerLibraryPositionChoiceHandler
 from .targeted_graveyard_cast import TargetedGraveyardCastChoiceHandler
 from .discarded_card_cast import DiscardedCardCastChoiceHandler
+from .sphinx_mill_cast import SphinxMilledCastChoice
+from .first_cast_reveal import FirstCastRevealHandler
+from .narset_discard_reflexive import NarsetDiscardChoice
+from .token_attack_play import TokenAttackExileHandler
+from .ultimatum_search import UltimatumSearchChoice
+from .florian_top_selection import FlorianTopSelectionHandler
 from .graveyard_copy_cast import GRAVEYARD_COPY_HANDLERS
 from .untargeted_untap import FixedLandUntapChoiceHandler
 from .tap_attack_result import TapAttackResultChoiceHandler
@@ -118,6 +138,7 @@ from .fixed_attacking_tokens import FixedAttackingTokenDestinationHandler
 from .targeted_attack_die_copy import TargetedAttackDieCopyHandler
 from .hand_inspection import HAND_INSPECTION_CHOICE_HANDLERS
 from .connive import FixedConniveChoiceHandler
+from .convoked_connive import ConvokedConniveChoiceHandler
 from .recruit import FixedRecruitChoiceHandler
 from .exploit import ExploitChoiceHandler
 from .soulbond import SoulbondPairChoiceHandler
@@ -160,6 +181,36 @@ def _nonland_exile_handlers():
             replay_fixture='first-nonland-exile-and-optional-cast',
         ),
     )
+
+
+def _native_battlefield_choices():
+    from ..rules.attachment_reassignment import AttachmentReassignmentHandler
+    from ..rules.countered_death_land import CounteredDeathLandHandler
+    from ..rules.current_base_power_counters import CurrentBasePowerCounterHandler
+
+    return AttachmentReassignmentHandler(), CounteredDeathLandHandler(), CurrentBasePowerCounterHandler()
+
+
+_LINKED_SELECTION_HANDLERS = (
+    DiscardedCardCastChoiceHandler(), SphinxMilledCastChoice(), FirstCastRevealHandler(),
+    NarsetDiscardChoice(), TokenAttackExileHandler(), UltimatumSearchChoice(), FlorianTopSelectionHandler(),
+)
+
+
+_SOURCE_RESULT_HANDLERS = (
+    BorgAssimilationChoiceHandler,
+    MonarchDamageTapStunHandler,
+    OptionalElfCounterUntapHandler,
+    HandGraveyardLandChoiceHandler,
+    DiscardedCreatureZombieCopyHandler,
+    MixedOwnerLibraryChoiceHandler,
+    AttackerControllerDrawLoseHandler,
+    CastXCreatureRevealHandler,
+    DamageDiscardSacrificeHandler,
+    LootSpellDiscardLifeChoice,
+    MixedTargetOrderedResultsChoice,
+    PlayerGraveyardSelectedShuffleChoice,
+)
 
 
 @lru_cache(maxsize=1)
@@ -220,13 +271,15 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *QUALIFIED_SCAN_HANDLERS,
             *STACK_COUNTER_NAME_SCAN_HANDLERS,
             *FIXED_TOP_EXILE_HANDLERS,
+            OpponentTotalFreeCastHandler(),
             HideawayPlayChoiceHandler(),
             *REPEATED_LIBRARY_EXILE_HANDLERS,
             VariableLibrarySelectionHandler(),
-            RevealUntilLibrarySelectionHandler(),
+            RevealUntilLibrarySelectionHandler(), OpponentLandPrefixChoiceHandler(),
             *ONE_REVEALED_CARD_PLACEMENT_HANDLERS,
             RevealedCreatureStatisticsHandler(),
             *ARTIFACT_EXCHANGE_CHOICE_HANDLERS,
+            *(handler() for handler in _SOURCE_RESULT_HANDLERS),
             ArtifactSearchExchangeChoiceHandler(),
             LibraryCreatureArrivalChoiceHandler(),
             LibraryLandArrivalReturnHandler(),
@@ -243,7 +296,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *FIXED_TOP_ORDER_HANDLERS,
             OwnerLibraryPositionChoiceHandler(),
             TargetedGraveyardCastChoiceHandler(),
-            DiscardedCardCastChoiceHandler(),
+            *_LINKED_SELECTION_HANDLERS,
             *GRAVEYARD_COPY_HANDLERS,
             *LINKED_COPY_HANDLERS,
             FixedLandUntapChoiceHandler(),
@@ -256,6 +309,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             DwarfEquipmentChoiceHandler(),
             PaidVehicleEquipmentSearchHandler(),
             OtherCreatureStatCounterSetHandler(),
+            *_native_battlefield_choices(),
             CapturedDrawKeywordGrantHandler(),
             CapturedCounterKeywordGrantHandler(),
             *SCRY_CHOICE_HANDLERS,
@@ -301,7 +355,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             MiracleCastChoiceHandler(),
             *ATTACKING_TOKEN_CHOICE_HANDLERS,
             *HAND_INSPECTION_CHOICE_HANDLERS,
-            FixedConniveChoiceHandler(), FixedRecruitChoiceHandler(),
+            FixedConniveChoiceHandler(), ConvokedConniveChoiceHandler(), FixedRecruitChoiceHandler(),
             ExploitChoiceHandler(),
             SoulbondPairChoiceHandler(),
             RingTemptationChoiceHandler(),

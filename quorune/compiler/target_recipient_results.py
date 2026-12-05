@@ -88,29 +88,21 @@ def _target_owner_shuffle_draw_template(text, *, compile_component):
         program._effects, program._target_schema, program.mechanic_ids)
 
 
-_TARGET_DESTRUCTION_MANA_TOKENS = re.compile(
-    r"Destroy target (?P<kind>artifact|enchantment)\.(?P<regeneration> It can['’]t be regenerated\.)? "
-    r"Create X (?P<definition>[^.,]+) creature tokens, where X is that (?P=kind)['’]s mana value\.",
-    re.I,
-)
-
-
 def target_destruction_mana_token_template(text, *, compile_component):
-    match = _TARGET_DESTRUCTION_MANA_TOKENS.fullmatch(" ".join(text.split()))
-    if match is None:
-        return None
+    from _quorune_rules_native import native_target_mana_value_token_grammar
+
     from ..rules.target_destruction_mana_value_tokens import (
         TARGET_DESTRUCTION_MANA_TOKEN_AMOUNT, target_destruction_mana_token_node_capabilities,
     )
     from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
 
-    kind = match["kind"].casefold()
-    prefix = f"Destroy target {kind}."
-    if match["regeneration"]:
-        prefix += " It can't be regenerated."
+    parts = native_target_mana_value_token_grammar(" ".join(text.split()), re)
+    if parts is None:
+        return None
+    prefix, definition = parts
     destruction = compile_component(prefix)
     token_id, token_effects, token_schema, token_mechanics = compile_component(
-        "Create a " + match["definition"] + " creature token.",
+        "Create a " + definition + " creature token.",
     )
     if destruction[0] is None or destruction[2] is None or token_id is None or token_schema is not None or len(token_effects) != 1:
         return None

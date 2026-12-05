@@ -252,6 +252,10 @@ def fixed_top_exile_dependencies(effect):
     if effect.get("op") != FIXED_TOP_EXILE_OPERATION:
         return ()
     scope = validate_fixed_top_exile(effect)
+    from .rules import opponent_nonland_permission as targeted_nonland
+
+    if scope == targeted_nonland.SCOPE:
+        return targeted_nonland.DEPENDENCIES
     if scope == LAND_EXILE_RETURN_SCOPE:
         return (FIXED_TOP_EXILE_CAPABILITY, LAND_EXILE_RETURN_CAPABILITY, "target.revalidate_resolution")
     if scope == TARGETED_EXILE_LAND_ENTRY_SCOPE:

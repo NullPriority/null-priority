@@ -64,6 +64,7 @@ def exile_spell_copy_grant_nodes(*, record, face_id, node_id, line, material_lin
     return (decorated, *children)
 
 def typed_token_or_exile_copy_nodes(**arguments):
+    from .contract_aura_token import contract_token_nodes
     from .typed_token_ability_nodes import typed_token_ability_nodes
 
-    return exile_spell_copy_grant_nodes(**arguments) or typed_token_ability_nodes(**arguments)
+    return contract_token_nodes(**arguments) or exile_spell_copy_grant_nodes(**arguments) or typed_token_ability_nodes(**arguments)

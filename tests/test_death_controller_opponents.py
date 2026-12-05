@@ -289,3 +289,110 @@ class BountyBoardNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(hands[seat] + gained, len(player.zones["hand"]))
             self.assertEqual(lives[seat] + 2 * gained, player.life)
         self.replay(session, load=True)
+
+
+class AttackingDepartureBranchTests(InheritedNativeFixture, unittest.TestCase):
+    OBSERVER = 'Brass Signal Captain'
+    RUNNER = 'Dune Courier'
+    REMOVE = 'Fall from the Rungs'
+    TEXT = ('Whenever another creature you control dies, draw two cards if that creature was attacking. '
+            'Otherwise, this creature deals 3 damage to each opponent.')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        source = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index, name, body, *, creature):
+            return {**source['cards'][0], 'oracle_id': f'00000000-0000-4000-8000-{993209 + index:012d}',
+                    'name': name, 'oracle_text': body, 'type_line': 'Creature — Scout' if creature else 'Instant',
+                    'mana_cost': '{W}', 'cmc': 1, 'colors': ['W'], 'color_identity': ['W'], 'keywords': [],
+                    'power': '2' if creature else None, 'toughness': '3' if creature else None}
+
+        added = [row(0, cls.OBSERVER, cls.TEXT, creature=True), row(1, cls.RUNNER, '', creature=True),
+                 row(2, cls.REMOVE, 'Destroy target creature.', creature=False)]
+        path = directory / 'original-departure-cards.json'
+        path.write_text(json.dumps({**source, 'cards': [*source['cards'][:2], *added], 'rulings': []}), encoding='utf-8')
+        database = directory / 'original-departure.sqlite3'
+        build_fixture_database([path], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Branch on the committed departure',
+                                  [DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
+                                  [commander])
+
+    def test_closed_attacking_departure_registration_and_neighbor_denial(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.death_controller_opponents import ATTACKING_DEATH_BRANCH_CAPABILITY
+        from quorune.stack_resolution import arbiter_resolution_effects
+        from quorune.errors import GameRuleError
+
+        source = self.db.lookup(self.OBSERVER, fuzzy=False)
+        options = {'capability_registry': self.registry, 'capability_profile': PROFILE}
+        exact = compile_oracle_card(source, **options)
+        self.assertEqual('exact', exact.status, exact.material_residuals)
+        node, = exact.faces[0].nodes
+        self.assertIn(ATTACKING_DEATH_BRANCH_CAPABILITY, node.capability_dependencies)
+        self.assertEqual('creature.dies', node.event)
+        self.assertEqual(3, node.effects[0]['attacking_death_branch']['otherwise']['amount'])
+        with self.assertRaisesRegex(GameRuleError, 'original registered trigger'):
+            arbiter_resolution_effects([node.effects[0]])
+        for body in (self.TEXT.replace('another creature', 'a creature'),
+                     self.TEXT.replace('you control', 'an opponent controls'),
+                     self.TEXT.replace('was attacking', 'had attacked this turn'),
+                     self.TEXT.replace('this creature deals', 'that creature deals')):
+            with self.subTest(body=body):
+                changed = replace(source, oracle_text=body)
+                self.assertNotEqual('exact', compile_oracle_card(changed, **options).status)
+        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != ATTACKING_DEATH_BRANCH_CAPABILITY]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        blocked = compile_oracle_card(source, **(options | {'capability_registry': withheld}))
+        self.assertNotEqual('exact', blocked.status)
+        self.assertIn('capability:missing:' + ATTACKING_DEATH_BRANCH_CAPABILITY,
+                      {reason for item in blocked.material_residuals for reason in item.blockers})
+
+    def _kill_case(self, subject, *, load=False):
+        game = self.session(933209)
+        source = self.add(game.engine, self.OBSERVER, ref='branch-observer')
+        runner = self.add(game.engine, self.RUNNER, ref='branch-attacking')
+        runner.acquired_control_turn_count = -1
+        idle = self.add(game.engine, self.RUNNER, ref='branch-idle')
+        foreign = self.add(game.engine, self.RUNNER, seat='C', ref='branch-foreign')
+        spell = self.add(game.engine, self.REMOVE, seat='B', zone='hand')
+        for card in (source, spell):
+            self.assert_closed(game, card)
+        self.add(game.engine, 'Generic Bound Plains', seat='B', ref='branch-removal-mana')
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(runner, 'B')])
+        victims = {'attacker': runner, 'idle': idle, 'foreign': foreign, 'observer': source}
+        hands = {seat: len(p.zones['hand']) for seat, p in game.state.players.items()}
+        life = {seat: p.life for seat, p in game.state.players.items()}
+        self.cast(game, 'B', spell, [victims[subject].ref])
+        self.resolve_top(game)
+        rewarded = subject in {'attacker', 'idle'}
+        self.assertEqual(int(rewarded), self.trigger_count(game, source))
+        if load:
+            game = self.replay(game, load=True)
+        if rewarded:
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual(hands['A'] + (2 if subject == 'attacker' else 0), len(game.state.players['A'].zones['hand']),
+                         'the draw branch must use the committed attacking flag')
+        for seat in ('A', 'B', 'C', 'D'):
+            self.assertEqual(life[seat] - (3 if subject == 'idle' and seat != 'A' else 0), game.state.players[seat].life)
+        if load:
+            self.replay(game, load=True)
+
+    def test_both_branches_use_committed_attacking_state_and_exact_other_controller(self):
+        for subject in ('attacker', 'idle', 'foreign', 'observer'):
+            with self.subTest(subject=subject):
+                self._kill_case(subject, load=True)
+
+    def test_mutating_the_committed_attacking_result_changes_native_outcome(self):
+        with patch('quorune.rules.death_controller_opponents._sealed_attacking_death', return_value=False):
+            with self.assertRaisesRegex(AssertionError, 'draw branch must use'):
+                self._kill_case('attacker')

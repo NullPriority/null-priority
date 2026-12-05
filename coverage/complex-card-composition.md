@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "fcad3b434879c7e043fa900874f0a1b1b49986234aa22ff3f41f12ef2d98eb12"
+verified: "bac523046a9ca2c7e7a512e0b6420bbffc634684b43e8e78858bf0d0076010ba"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -22,7 +22,8 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Emet-Selch, Unsundered // Hades, Sorcerer of Eld | 213 | 32 | 6 | 6 | 6 | 13 | `blocked` |
 | Sheoldred // The True Scriptures | 213 | 49 | 5 | 6 | 0 | 4 | `exact` |
 | Urabrask // The Great Work | 213 | 37 | 6 | 6 | 8 | 4 | `blocked` |
-| The Kami War // O-Kagachi Made Manifest | 207 | 44 | 6 | 6 | 0 | 6 | `exact` |
+| Sorcerer Class | 208 | 41 | 4 | 9 | 0 | 10 | `exact` |
+| The Kami War // O-Kagachi Made Manifest | 207 | 44 | 6 | 6 | 0 | 6 | `blocked` |
 | Blacksmith's Talent | 206 | 35 | 5 | 10 | 1 | 8 | `blocked` |
 | Toggo, Goblin Weaponsmith | 205 | 36 | 6 | 5 | 0 | 11 | `exact` |
 | Gwen Stacy // Ghost-Spider | 203 | 38 | 5 | 5 | 5 | 13 | `blocked` |
@@ -62,5 +63,4 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Commodore Guff | 182 | 38 | 6 | 5 | 0 | 1 | `exact` |
 | Kumano Faces Kakkazan // Etching of Kumano | 182 | 23 | 7 | 5 | 6 | 6 | `blocked` |
 | Tergrid, God of Fright // Tergrid's Lantern | 182 | 34 | 5 | 4 | 0 | 15 | `exact` |
-| Diviner's Wand | 181 | 37 | 4 | 5 | 0 | 6 | `exact` |
 | Animate Dead | 118 | 18 | 4 | 4 | 0 | 5 | `exact` |

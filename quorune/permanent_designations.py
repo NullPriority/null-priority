@@ -16,6 +16,8 @@ HARNESS_OPERATION = "harness"
 HARNESS_MECHANIC = "fixed-self-harness"
 INFINITY_UPKEEP_CAPABILITY = "trigger.ability.infinity_harnessed_upkeep_reanimation"
 INFINITY_UPKEEP_MECHANIC = "infinity-harnessed-upkeep-reanimation"
+INFINITY_END_STEP_BLINK_CAPABILITY = "trigger.ability.infinity_harnessed_end_step_blink"
+INFINITY_END_STEP_BLINK_MECHANIC = "infinity-harnessed-end-step-blink"
 INFINITY_SOURCE_FIELD = "infinity_source_harnessed"
 
 

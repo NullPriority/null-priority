@@ -372,6 +372,7 @@
       "quorune/rules/composition_face_up.py": "detached hypothetical face-up composition and current source-bound price queries through an immutable characteristic state view; no live membership, status, clocks, projection or authority mutation",
       "quorune/rules/composition_faces.py": "read-only physical face preparation from pinned card/token definitions; updates detached snapshot data only and supplies no live face, count, timestamp or casting authority",
       "quorune/rules/composition_merge.py": "immutable merge preparation from exact current scopes; delegates physical commitment to ZoneTransitionOwner and supplies no casting permission",
+      "quorune/rules/controller_public_counter_amount.py": "read-only original attack receipt and current public player counter query. The existing land animation owner commits the result.",
       "quorune/rules/defender_declaration.py": "read-only trusted current-face declaration component and completed characteristic condition query",
       "quorune/rules/defender_permission_effect.py": "typed read-only selected creature and incarnation snapshot delegating temporary layer-six permission commitment to the canonical continuous-effect journal",
       "quorune/rules/defending_artifact_damage.py": "Read the retained attack occurrence, defender and public artifact count before ordinary damage resolution.",

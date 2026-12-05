@@ -1599,3 +1599,35 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NamedSourceDamageModifierShapeTests(unittest.TestCase):
+    TEXT = ('If a source you control would deal damage to an opponent or a permanent an opponent controls, '
+            'that source deals that much damage plus an amount equal to the number of charge counters '
+            'on this permanent instead.')
+
+    def test_named_counter_descriptor_requires_the_exact_active_source_scope(self):
+        from quorune.compiler.damage_templates import static_damage_handler
+
+        template, descriptor, owner = static_damage_handler(self.TEXT)
+        self.assertEqual('damage.replacement.static_quantity', owner)
+        self.assertEqual('damage-quantity-source-counter-bonus-static-v1', template)
+        handler = DamageQuantityReplacementV2Handler()
+        self.assertEqual('charge', handler.validate(descriptor).source_counter)
+        current = DamageReplacementSourceContext('observer', 'A', source_counters={'charge': 3, 'time': 6})
+        bound, = handler.lower(descriptor, current)
+        self.assertIn('amount', bound.conditions)
+        self.assertEqual((), handler.lower(descriptor, DamageReplacementSourceContext('observer', 'A',
+                                                                                      source_counters={'time': 6})))
+        self.assertIsNone(static_damage_handler(self.TEXT.replace('on this permanent', 'on that source')))
+        for change in (descriptor | {'condition': descriptor['condition'] | {'target_controller_relation': 'any'}},
+                       descriptor | {'condition': descriptor['condition'] | {'exclude_source_ref': 0}},
+                       descriptor | {'modification': descriptor['modification'] | {'multiplier': 2}},
+                       descriptor | {'schema_version': 2.0},
+                       descriptor | {'modification': {'multiplier': 1, 'additional': {'kind': 'unsealed',
+                                                                                    'name': 'charge', 'schema_version': 1}}}):
+            with self.subTest(change=change), self.assertRaises(SemanticNodeError):
+                handler.validate(change)
+        for counters in (None, {'charge': True}, {'charge': -1}):
+            with self.subTest(counters=counters), self.assertRaises(SemanticNodeError):
+                handler.lower(descriptor, DamageReplacementSourceContext('observer', 'A', source_counters=counters))

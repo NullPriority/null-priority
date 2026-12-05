@@ -30,6 +30,11 @@ def fixed_source_entry_or_step_trigger_node(**kwargs: Any) -> OracleNode | None:
         name: value for name, value in kwargs.items()
         if name not in {"effect_template", "trusted_mechanics"}
     }
+    from ..rules.graveyard_attached_return import attached_graveyard_return_compiler_node
+
+    attached_graveyard = attached_graveyard_return_compiler_node(**fixed_args)
+    if attached_graveyard is not None:
+        return attached_graveyard
     from .scheduled_player_triggers import main_phase_opponent_mana_node
 
     main_phase_mana = main_phase_opponent_mana_node(**fixed_args)

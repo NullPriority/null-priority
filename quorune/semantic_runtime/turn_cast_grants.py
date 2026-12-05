@@ -89,7 +89,10 @@ def turn_cast_rider_handlers():
 
 
 def qualified_turn_grant_handlers():
+    from ..rules.turn_cast_grant_model import TURN_CAST_THREE_EXILE_HANDLER, TURN_CAST_THREE_EXILE_CAPABILITY
     return (
+        TurnCastGrantHandler(handler_id=TURN_CAST_THREE_EXILE_HANDLER, family=TURN_CAST_THREE_EXILE_CAPABILITY,
+            capability_dependencies=(TURN_CAST_GRANT_CAPABILITY, TURN_CAST_THREE_EXILE_CAPABILITY, "casting.additional_cost.zone_change.fixed_exile")),
         TurnCastGrantHandler(handler_id=TURN_CAST_RETRACE_HANDLER, family=TURN_CAST_RETRACE_CAPABILITY,
             rule_references=("113.6", "118.8", "400.7", "601.2b", "601.2f", "601.2h", "702.81a"),
             capability_dependencies=TURN_CAST_RETRACE_DEPENDENCIES),

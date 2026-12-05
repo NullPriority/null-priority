@@ -875,9 +875,13 @@ fn evaluate_mask(
                         .iter()
                         .any(|kind| matches!(kind.as_str(), "creature" | "kindred"))
                     {
-                        categories[1].retain(|term| {
-                            !vocab.creature_subtypes.contains(&normalized_subtype(term))
-                        });
+                        let borg_entry = *op == SET_CREATURE_SUBTYPES && words.len() == 1 && words[0].eq_ignore_ascii_case("borg");
+                        if borg_entry {
+                            let other_types: Vec<String> = row.1.iter().filter(|kind| !matches!(kind.as_str(), "creature" | "kindred")).cloned().collect();
+                            categories[1].retain(|term| correlated(term, &other_types, vocab));
+                        } else {
+                            categories[1].retain(|term| !vocab.creature_subtypes.contains(&normalized_subtype(term)));
+                        }
                         if *op == SET_CREATURE_SUBTYPE_SET {
                             if words.first()? == "all" {
                                 categories[1]

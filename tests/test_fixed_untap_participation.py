@@ -519,3 +519,117 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class OriginalFirstTapUntapTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        specs = [
+            ("Patient Hosekeeper", "Creature — Human Scout", "2", "4",
+             "Whenever a creature you control becomes tapped during your turn, if it's the first time "
+             "that creature has become tapped this turn, untap it."),
+            ("Island Dayworker", "Creature — Human", "1", "2", "{T}: Add {G}."),
+            ("Let the Mill Rest", "Instant", None, None, "Untap target creature."),
+        ]
+        data = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                "source": "Original tap history and late independent observer", "rulings": [],
+                "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{125201 + i:012d}", "name": name, "mana_cost": "{0}", "cmc": 0,
+             "type_line": type_line, "oracle_text": oracle_text, "colors": [], "color_identity": [],
+             "power": power, "toughness": toughness, "layout": "normal", "keywords": [], "legalities": {"commander": "legal"}}
+            for i, (name, type_line, power, toughness, oracle_text) in enumerate(specs)]}
+        fixture = folder / "first-tap-history.json"
+        fixture.write_text(json.dumps(data), encoding="utf-8")
+        path = folder / "first-tap-history.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original first committed tap", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _tap(self, game, worker):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [choice for choice in actions if choice["id"].startswith(f"activate:{worker.ref}:")]
+        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+
+    def _observe_exact_turn(self, *, first_while_absent):
+        from quorune.rules.first_tap_untap import HISTORY
+
+        game = self.session(125200 + first_while_absent)
+        game.state.config.semantic_policy = "trusted_only"
+        provider = self.add(game.engine, "Patient Hosekeeper", zone="hand" if first_while_absent else "battlefield")
+        worker = self.add(game.engine, "Island Dayworker")
+        manual = self.add(game.engine, "Let the Mill Rest", zone="hand")
+        worker.acquired_control_turn_count = -1
+        for row in (provider, worker, manual):
+            self.assert_closed(game, row)
+        self.prepare(game)
+        self.checkpoint(game)
+        self._tap(game, worker)
+        self.assertEqual(0 if first_while_absent else 1, self.trigger_count(game, provider))
+        if first_while_absent:
+            self.cast_for(game, "A", provider)
+            self.resolve_top(game)
+            self.cast_for(game, "A", manual, [worker.ref])
+            self.resolve_top(game)
+        else:
+            self.resolve_top(game)
+        self.assertFalse(game.state.cards[worker.object_id].tapped)
+        game = self.replay(game, load=True)
+        self._tap(game, worker)
+        self.assertEqual(0, self.trigger_count(game, provider))
+        self.assertTrue(game.state.cards[worker.object_id].tapped)
+        matches = [row for row in game.state.turn_history.events
+                   if row.kind == HISTORY and row.object_incarnation == worker.logical_object_id]
+        self.assertEqual(1, len(matches))
+        self.replay(game, load=True)
+
+    def test_first_actual_tap_is_retained_even_before_the_observer_enters(self):
+        for absent in (False, True):
+            with self.subTest(absent=absent):
+                self._observe_exact_turn(first_while_absent=absent)
+
+    def test_losing_first_tap_fact_is_detected_on_actual_mana_activation(self):
+        from unittest.mock import patch
+        from quorune.rules import first_tap_untap as owner
+
+        self._observe_exact_turn(first_while_absent=False)
+        with patch.object(owner, "capture_first_tap", return_value={}):
+            with self.assertRaises(AssertionError):
+                self._observe_exact_turn(first_while_absent=False)
+
+    def test_first_tap_untap_scope_requires_independent_authority(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        specifications = [('Patient Hosekeeper', 'trigger.result.first_own_turn_tap_untap')]
+        for index, (name, capability) in enumerate(specifications):
+            with self.subTest(name=name):
+                game = self.session(125890 + index)
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                            if capability in p.capability_dependencies]
+                retained = tuple(c for c in program.capability_dependencies if c != capability)
+                without = replace(program, capability_dependencies=retained,
+                    capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
+                self.assertFalse(bind_semantic_program_runtime(
+                    without, capability_registry=self.registry, profile="commander_review")["strict"])

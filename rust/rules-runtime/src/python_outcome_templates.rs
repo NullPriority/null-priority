@@ -1,0 +1,229 @@
+//! Closed printed prevention and outcome templates.
+
+use pyo3::prelude::*;
+use pyo3::types::PyBool;
+
+use crate::python_scalar_bridge::{
+    Optional, Value, attr, call, fields, optional, string, truth, tuple, values,
+};
+
+const REGEX: &str = "quorune.compiler.regex_working_set";
+const PREVENTION: &str = "quorune.damage_prevention_permission";
+
+fn matches<'py>(py: Python<'py>, pattern: &str, text: &str) -> Optional<'py> {
+    Ok(optional(call(
+        py,
+        REGEX,
+        "fullmatch",
+        (pattern, text, attr(py, REGEX, "I")?),
+        None,
+    )?))
+}
+
+fn normalize(py: Python<'_>, text: &str) -> PyResult<String> {
+    string(py, " ")
+        .call_method1("join", (string(py, text).call_method0("split")?,))?
+        .extract()
+}
+
+fn simple<'py>(name: Value<'py>, effects: &[Value<'py>]) -> PyResult<Value<'py>> {
+    let py = name.py();
+    tuple(
+        py,
+        &[
+            name,
+            tuple(py, effects)?,
+            py.None().into_bound(py),
+            tuple(py, &[])?,
+        ],
+    )
+}
+
+#[pyclass]
+pub(crate) struct OutcomeTemplates;
+
+#[pymethods]
+impl OutcomeTemplates {
+    #[staticmethod]
+    fn static_damage_unpreventability_handler<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
+        let raw: String = string(py, text).call_method0("strip")?.extract()?;
+        let frames = [
+            (r"Damage can't be prevented\.?", "global"),
+            (r"Combat damage can['’]t be prevented\.?", "all_combat"),
+            (
+                r"Damage (?:that would be )?dealt by this creature can't be prevented\.?",
+                "self",
+            ),
+            (
+                r"Combat damage (?:that would be )?dealt by creatures you control can't be prevented\.?",
+                "controller_creatures_combat",
+            ),
+        ];
+        for (pattern, scope) in frames {
+            if matches(py, pattern, &raw)?.is_none() {
+                continue;
+            }
+            let spec = call(
+                py,
+                PREVENTION,
+                "StaticUnpreventableDamageSpec",
+                (scope,),
+                None,
+            )?;
+            let rule = fields!(py, "handler_id" => attr(py, PREVENTION, "UNPREVENTABLE_HANDLER")?, "schema_version" => 1,
+                "event" => attr(py, PREVENTION, "UNPREVENTABLE_EVENT")?, "rule" => spec.call_method0("to_dict")?);
+            return Ok(Some(tuple(
+                py,
+                &[
+                    string(py, &format!("static-unpreventable-damage-{scope}-v1")),
+                    rule.into_any(),
+                    spec.getattr("capability_dependencies")?,
+                ],
+            )?));
+        }
+        Ok(None)
+    }
+    #[staticmethod]
+    fn turn_damage_prevention_template<'py>(
+        py: Python<'py>,
+        text: &str,
+        name: &Value<'py>,
+        permanent: &Value<'py>,
+    ) -> Optional<'py> {
+        if !permanent.is(&PyBool::new(py, false)) {
+            return Ok(None);
+        }
+        let normalized = normalize(py, text)?;
+        if matches(py, concat!(r"You win the game if you control a land of each basic land type ",
+            r"and a creature of each color\.?"), &normalized)?.is_some()
+            || matches(py, concat!(r"If you control a land of every basic land type and a creature of every color, ",
+                r"you win the game\.?"), &normalized)?.is_some() {
+            let owner = "quorune.rules.upkeep_game_win";
+            return Ok(Some(simple(attr(py, owner, "COLLECTIVE_RESOLUTION_WIN_TEMPLATE")?,
+                &[call(py, owner, "collective_resolution_win_effect", (), None)?])?));
+        }
+        if matches(py, concat!(r"You can['’]t lose the game this turn and your opponents can['’]t win the game this turn\. ",
+            r"Until end of turn, damage that would reduce your life total to less than 1 reduces it to 1 instead\.?"), &normalized)?.is_some() {
+            let owner = "quorune.rules.turn_match_outcome_protection";
+            return Ok(Some(simple(attr(py, owner, "TURN_OUTCOME_TEMPLATE")?,
+                &[call(py, owner, "turn_match_outcome_protection", (), None)?])?));
+        }
+        if matches(py, r"Damage can't be prevented this turn\.?", &normalized)?.is_some() {
+            return Ok(Some(simple(
+                string(py, "damage-turn-prevention-prohibition-v1"),
+                &[call(
+                    py,
+                    PREVENTION,
+                    "temporary_damage_prevention_prohibition",
+                    (),
+                    None,
+                )?],
+            )?));
+        }
+        let Some(matched) = matches(
+            py,
+            r"Players can't gain life this turn\. Damage can't be prevented this turn\. (?P<damage>.+)",
+            &normalized,
+        )?
+        else {
+            return Ok(None);
+        };
+        let snipped = call(
+            py,
+            REGEX,
+            "subn",
+            (
+                r" \(Shield counters don't prevent this damage as they're removed\.\)$",
+                "",
+                matched.get_item("damage")?,
+            ),
+            Some(&fields!(py, "flags" => attr(py, REGEX, "I")?)),
+        )?;
+        let damage = "quorune.compiler.damage_templates";
+        let parsed = call(
+            py,
+            damage,
+            "fixed_damage_effect_template",
+            (snipped.get_item(0)?,),
+            Some(&fields!(py, "card_name" => name)),
+        )?;
+        if parsed.is_none() || !parsed.getattr("target_spec")?.is_none() {
+            return Ok(None);
+        }
+        let recipient = parsed.getattr("recipient")?;
+        let kinds = attr(py, damage, "FixedDamageRecipient")?;
+        let any = kinds.getattr("ANY_TARGET")?;
+        let pw = kinds.getattr("PLAYER_OR_PLANESWALKER")?;
+        if (!recipient.is(&any) && !recipient.is(&pw))
+            || (truth(&snipped.get_item(1)?)? && !recipient.is(&any))
+        {
+            return Ok(None);
+        }
+        let mut effects = vec![
+            call(
+                py,
+                "quorune.life_gain_permission",
+                "temporary_life_gain_effect",
+                ("any",),
+                None,
+            )?,
+            call(
+                py,
+                PREVENTION,
+                "temporary_damage_prevention_prohibition",
+                (),
+                None,
+            )?,
+        ];
+        effects.extend(values(&parsed.getattr("effects")?)?);
+        let mut mechanics = values(&parsed.getattr("mechanics")?)?;
+        mechanics.push(string(py, "cr-119-life"));
+        Ok(Some(tuple(
+            py,
+            &[
+                string(py, "damage-turn-life-and-prevention-prohibition-v1"),
+                tuple(py, &effects)?,
+                parsed.getattr("target_schema")?,
+                tuple(py, &mechanics)?,
+            ],
+        )?))
+    }
+    #[staticmethod]
+    fn turn_received_damage_watch_template<'py>(
+        py: Python<'py>,
+        text: &str,
+        permanent: &Value<'py>,
+    ) -> Optional<'py> {
+        if !permanent.is(&PyBool::new(py, false)) {
+            return Ok(None);
+        }
+        let body = concat!(
+            r"Choose target creature[.] Whenever that creature is dealt damage this turn, ",
+            r"it deals that much damage to each other creature and each player[.]"
+        );
+        if matches(py, body, &normalize(py, text)?)?.is_none() {
+            return Ok(None);
+        }
+        let owner = "quorune.rules.received_damage_watch";
+        let mechanics = [
+            "cr-115-targets",
+            "cr-120-damage",
+            "cr-603-handling-triggered-abilities",
+        ];
+        Ok(Some(tuple(
+            py,
+            &[
+                attr(py, owner, "WATCHED_DAMAGE_TEMPLATE")?,
+                tuple(py, &[call(py, owner, "watched_damage_schedule", (), None)?])?,
+                call(py, owner, "watched_damage_target_schema", (), None)?,
+                tuple(
+                    py,
+                    &mechanics
+                        .iter()
+                        .map(|word| string(py, word))
+                        .collect::<Vec<_>>(),
+                )?,
+            ],
+        )?))
+    }
+}

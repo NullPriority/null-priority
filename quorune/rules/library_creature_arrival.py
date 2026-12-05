@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..zone_trigger_events import sealed_public_characteristic_facts
 from .effect_shape_walkers import nested_effects
@@ -21,6 +22,12 @@ LAND_OPERATION = "return_grouped_library_lands_tapped"
 LAND_MECHANIC = "grouped-library-land-arrival-return"
 LAND_CAPABILITY = "trigger.event.owned_library_land_arrival_group"
 LAND_DEPENDENCIES = (LAND_CAPABILITY, *DEPENDENCIES[1:])
+ANY_ORIGIN_LAND_EVENT = "card.owned_land_graveyard_arrival.v1"
+ANY_ORIGIN_LAND_CAPABILITY = "trigger.event.owned_land_graveyard_arrival_group"
+ANY_ORIGIN_LAND_DEPENDENCIES = (
+    ANY_ORIGIN_LAND_CAPABILITY, "trigger.event.normalized_zone_change", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "zone.draw.library_to_hand",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +94,27 @@ def arrival_program_dependencies(program):
     return owned
 
 
+def owned_land_arrival_program_dependencies(program):
+    if program.event != ANY_ORIGIN_LAND_EVENT and ANY_ORIGIN_LAND_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (not native.owned_land_graveyard_draw_program(program, ANY_ORIGIN_LAND_EVENT)
+            or FrozenMap(program.event_condition or {}) != FrozenMap(arrival_condition())):
+        raise ValueError("Owned land arrival needs its exact group owner and fixed controller draw")
+    return ANY_ORIGIN_LAND_DEPENDENCIES
+
+
+def dispatch_grouped_owned_land_arrivals(host, occurrences, *, trigger_batch):
+    from .event_subscriptions import event_has_capability_subscriber
+
+    if not event_has_capability_subscriber(host, ANY_ORIGIN_LAND_EVENT, ANY_ORIGIN_LAND_CAPABILITY):
+        return
+    groups = native.grouped_physical_graveyard_arrivals(occurrences, sealed_public_characteristic_facts, None, "land")
+    for owner in host.apnap_order():
+        if group := groups.get(owner):
+            host._dispatch_semantic_event(ANY_ORIGIN_LAND_EVENT, {"owner": owner, "owned_land_arrivals": group},
+                                         trigger_batch=trigger_batch)
+
+
 def dispatch_grouped_library_arrivals(host, occurrences, *, trigger_batch):
     dispatch_grouped_library_creature_arrivals(host, occurrences, trigger_batch=trigger_batch)
     _dispatch_grouped_library_arrival(host, occurrences, LAND_RETURN, trigger_batch=trigger_batch)
@@ -99,19 +127,11 @@ def dispatch_grouped_library_creature_arrivals(host, occurrences, *, trigger_bat
 def _dispatch_grouped_library_arrival(host, occurrences, family, *, trigger_batch):
     from .event_subscriptions import event_has_capability_subscriber
 
-    groups = {}
-    for occurrence in occurrences:
-        if (occurrence.origin != "library" or occurrence.destination != "graveyard"
-                or not occurrence.card_object or occurrence.token):
-            continue
-        types = sealed_public_characteristic_facts(occurrence.current_characteristics)["types"]
-        if family.card_type in types:
-            groups.setdefault(occurrence.owner, []).append({
-                "ref": occurrence.card_ref, "logical_id": occurrence.current_logical_object_id,
-                "counter": occurrence.zone_change_counter,
-            })
-    if not groups or not event_has_capability_subscriber(host, family.event, family.dependencies[0]):
+    if not event_has_capability_subscriber(host, family.event, family.dependencies[0]):
         return
+    groups = native.grouped_physical_graveyard_arrivals(
+        occurrences, sealed_public_characteristic_facts, "library", family.card_type,
+    )
     for owner in host.apnap_order():
         if group := groups.get(owner):
             host._dispatch_semantic_event(

@@ -594,15 +594,15 @@ def _pay_object_and_mana_costs(
     elif vehicle_cost:
         payer_protection = {"preserve_source_id": source.object_id}
     if has_mana_payment:
+        from ..class_level_restricted_mana import class_level_context
+        base_context=draw_spend_context(host,source,ability,ability_mana_spend_context(
+            str(host._effective_card_data(source).get("type_line") or ""),
+            source_zone=source_zone,source_type_line=source_type_line,activation_id=ability.ability_id,payer=proposal.seat))
         mana_payment = host._pay_for_cost(
             proposal.seat,
             requirements,
             mana_response,
-            spend_context=draw_spend_context(host, source, ability, ability_mana_spend_context(
-                str(host._effective_card_data(source).get("type_line") or ""),
-                source_zone=source_zone, source_type_line=source_type_line,
-                activation_id=ability.ability_id, payer=proposal.seat,
-            )),
+            spend_context=class_level_context(host,source,ability,base_context),
             snow_required=snow_required,
             **payer_protection,
         )
@@ -621,6 +621,11 @@ def _pay_object_and_mana_costs(
 
 def _pay_selected_object_costs(host, proposal, source, ability, response):
     seat = proposal.seat
+    from ..exile_creature_value_mana import is_ability as is_exile_creature_mana, pay as pay_exile_creature_mana
+
+    if is_exile_creature_mana(ability):
+        payment = thaw_json(proposal.details).get("exile_creature_mana_payment")
+        return pay_exile_creature_mana(host, seat, source, ability, response, payment)
     from .announced_selected_zone_cost import announced_selected_zone_cost_choice, pay_announced_selected_zone_cost
 
     if choice := announced_selected_zone_cost_choice(ability):
@@ -1088,6 +1093,24 @@ def _log_committed_activation(host, proposal, source, item, ability, *, origin,
     )
 
 
+def _activation_source_and_mana_information(
+    host, proposal, source, ability, response, source_incarnation, paid_objects, paid_cost_fact,
+):
+    from ...public_quantity_mana_runtime import capture_mana_source_information
+    from ..exile_creature_value_mana import committed_information, is_ability as is_exile_creature_mana
+
+    selected_creature_mana = is_exile_creature_mana(ability)
+    if selected_creature_mana:
+        receipt = thaw_json(proposal.details)["exile_creature_mana_payment"]
+        information = committed_information(host, receipt, paid_objects)
+    else:
+        information = capture_mana_source_information(
+            host, proposal.seat, source, ability, paid_objects=paid_objects, paid_cost_fact=paid_cost_fact,
+        )
+    origin = _commit_source_cost(host, source, ability, response, actor=proposal.seat, source_incarnation=source_incarnation)
+    return ("battlefield" if selected_creature_mana else origin), information
+
+
 def _commit_activation_costs_and_stack(
     host: ActivationCommitHost,
     proposal: ActivationProposal,
@@ -1159,12 +1182,8 @@ def _commit_activation_costs_and_stack(
     paid_objects, activations, spent, special_cost_context = commit_activation_payments(
         host, proposal, source, ability, response, mana_option,
     )
-    from ...public_quantity_mana_runtime import capture_mana_source_information
-    mana_source_information = capture_mana_source_information(
-        host, proposal.seat, source, ability, paid_objects=paid_objects, paid_cost_fact=special_cost_context,
-    )
-    origin = _commit_source_cost(
-        host, source, ability, response, actor=proposal.seat, source_incarnation=source_logical_object_id,
+    origin, mana_source_information = _activation_source_and_mana_information(
+        host, proposal, source, ability, response, source_logical_object_id, paid_objects, special_cost_context,
     )
     retain_committed_self_activation_form(source, linked_exile_context)
     record_planeswalker_loyalty_payment(host, proposal.seat, loyalty_payment)

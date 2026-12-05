@@ -1,11 +1,15 @@
 """Validate one group trigger that creates a token before distributing counters."""
 
 from collections.abc import Mapping
+from _quorune_rules_native import (
+    native_creature_graveyard_departure_condition as grouped_graveyard_departure_condition,
+    native_grouped_graveyard_counter_subtype, native_validate_graveyard_departure_draw,
+)
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..counter_placement_sets import controlled_counter_subtype_subjects
 from ..creature_subtypes import canonical_creature_subtype
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from .counter_placement_capability_shapes import fixed_counter_placement_set_node_capabilities
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
 
@@ -14,35 +18,23 @@ VARIANT = "one_or_more_controller_creature_cards_leave_graveyard"
 TOKEN_MECHANIC, COUNTER_MECHANIC = ("cr-111-tokens", "cr-122-counters")
 
 
-def grouped_graveyard_departure_condition() -> dict:
-    return {"all": [
-        {"field": "owner", "op": "eq", "value": "$source.controller"},
-        {"field": "types", "op": "contains_any", "value": ["creature"]},
-    ]}
+DEPARTURE_DRAW_COVERAGE = "own_turn_grouped_graveyard_departure_draw"
+DEPARTURE_DRAW_TEMPLATE = "fixed-own-turn-graveyard-departure-draw-v1"
+DEPARTURE_DRAW_DEPENDENCIES = (
+    "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+    "trigger.usage.once_per_turn", "zone.draw.library_to_hand",
+)
 
 
 def token_then_subtype_counter_dependencies(effects, *, target_schema=None):
     """Recognize two ordered, untargeted operations on one fixed subtype."""
     if target_schema is not None or len(effects) != 2:
         return ()
+    raw_subtype = native_grouped_graveyard_counter_subtype(thaw_value(freeze_value(effects)))
+    subtype = canonical_creature_subtype(raw_subtype) if raw_subtype is not None else None
+    if subtype is None:
+        return ()
     token, counter = effects
-    if not isinstance(token, Mapping) or not isinstance(counter, Mapping):
-        return ()
-    characteristics = token.get("characteristics")
-    if not isinstance(characteristics, Mapping) or set(characteristics) != {
-        "type_line", "literal_token_name_version", "colors", "power", "toughness",
-    }:
-        return ()
-    type_line = characteristics.get("type_line")
-    if type(type_line) is not str or not type_line.startswith("Token Creature — "):
-        return ()
-    subtype = canonical_creature_subtype(type_line.removeprefix("Token Creature — "))
-    if subtype is None or type(token.get("quantity")) is not int or token["quantity"] != 1:
-        return ()
-    if token.get("controller") != "$controller":
-        return ()
-    if type(counter.get("amount")) is not int or counter.get("counter") != "+1/+1":
-        return ()
     affected = counter.get("set")
     if not isinstance(affected, Mapping) or FrozenMap(affected) != FrozenMap(controlled_counter_subtype_subjects(subtype).to_dict()):
         return ()
@@ -67,3 +59,15 @@ def grouped_graveyard_departure_program_dependencies(program, *, event):
     ):
         raise ValueError("Grouped graveyard departures require one closed token and counter sequence")
     return (*required, "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+
+
+def own_turn_departure_draw_dependencies(program, event):
+    needed_coverage = {CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch", DEPARTURE_DRAW_COVERAGE}
+    if (program.active_zone != "battlefield" or program.event != event or not needed_coverage <= set(program.coverage)
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or len(program.effects) != 1 or "intervening_condition" in program.coverage):
+        raise ValueError("Graveyard departure draw needs its original grouped, untargeted public trigger")
+    native_validate_graveyard_departure_draw(
+        thaw_value(program.event_condition), thaw_value(program.effects[0]), thaw_value(program.trigger_limit),
+    )
+    return DEPARTURE_DRAW_DEPENDENCIES

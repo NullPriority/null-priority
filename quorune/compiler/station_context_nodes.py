@@ -44,9 +44,16 @@ def station_source_context(record, material_rows):
     box = _CREATURE_BOX.findall(station[0])
     power = toughness = None
     if record.power is not None or record.toughness is not None:
+        # The pinned export may omit the reminder text while retaining the printed
+        # Spacecraft stat box. A single threshold leaves its placement unambiguous.
+        from ..characteristic_evaluation import type_parts
+
+        _, subtypes, _ = type_parts(record.type_line)
+        bare_box = (not box and station[0].casefold() == "station"
+                    and len(headers) == 1 and "spacecraft" in subtypes)
         if (not isinstance(record.power, str) or not record.power.isdigit()
                 or not isinstance(record.toughness, str) or not record.toughness.isdigit()
-                or box != [str(minimums[-1])]):
+                or (not bare_box and box != [str(minimums[-1])])):
             return material_rows, None
         power, toughness = int(record.power), int(record.toughness)
     elif box:

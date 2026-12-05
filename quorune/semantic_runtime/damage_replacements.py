@@ -2,6 +2,9 @@ from __future__ import annotations
 from ..entry_copy import copiable_oracle_id
 
 from dataclasses import dataclass, field, replace
+from _quorune_rules_native import native_decode_damage_quantity, native_source_counter_damage_amount
+from ..counter_names import normalized_counter_name
+from ..replacement.immutable import freeze_value, thaw_value
 from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -88,6 +91,7 @@ class DamageQuantityReplacementNode:
     condition: DamageReplacementCondition
     multiplier: int
     additional: int
+    source_counter: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +133,9 @@ class DamageReplacementSourceContext:
     source_identity: tuple[str, str, int] | None = None
     source_tapped: bool | None = None
     linked_player: str | None = None
+    qualified_damage_entry_ids: tuple[str, ...] = ()
+    qualified_damage_chosen_subtype: str | None = None
+    source_counters: Mapping[str, int] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not self.source_ref or not self.source_controller:
@@ -374,46 +381,25 @@ class DamageQuantityReplacementHandler:
         "damage.replacement.static_quantity",
     )
 
-    def validate(
-        self, descriptor: Mapping[str, Any]
-    ) -> DamageQuantityReplacementNode:
-        _validate_envelope(descriptor, handler_id=self.handler_id)
+    def validate(self, descriptor: Mapping[str, Any]) -> DamageQuantityReplacementNode:
+        _validate_envelope(descriptor, handler_id=self.handler_id, schema_version=self.schema_version)
         modification = descriptor["modification"]
         if not isinstance(modification, Mapping):
-            raise SemanticNodeError(
-                "Damage quantity modification must be an object"
+            raise SemanticNodeError("Damage quantity modification must be an object")
+        exact_fields(modification, {"multiplier", "additional"}, field="damage quantity modification")
+        condition = descriptor["condition"]
+        try:
+            multiplier, additional, counter = native_decode_damage_quantity(
+                thaw_value(freeze_value(modification)), descriptor["schema_version"],
+                thaw_value(freeze_value(condition)) if self.schema_version == 2 else None,
+                self.handler_id, self.schema_version, normalized_counter_name,
             )
-        exact_fields(
-            modification,
-            {"multiplier", "additional"},
-            field="damage quantity modification",
-        )
-        multiplier = modification["multiplier"]
-        additional = modification["additional"]
-        if type(multiplier) is not int or multiplier < 1:
-            raise SemanticNodeError(
-                "Damage multiplier must be a positive integer"
-            )
-        if type(additional) is not int or additional < 0:
-            raise SemanticNodeError(
-                "Additional damage must be a nonnegative integer"
-            )
-        if multiplier == 1 and additional == 0:
-            raise SemanticNodeError(
-                "A damage replacement must change the amount"
-            )
-        return DamageQuantityReplacementNode(
-            condition=_condition(descriptor["condition"]),
-            multiplier=multiplier,
-            additional=additional,
-        )
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        parse = _condition_v2 if self.schema_version == 2 else _condition
+        return DamageQuantityReplacementNode(parse(condition), multiplier, additional, source_counter=counter)
 
-    def replacement_effect(
-        self,
-        descriptor: Mapping[str, Any],
-        context: DamageReplacementSourceContext,
-    ) -> ReplacementEffect:
-        node = self.validate(descriptor)
+    def _replacement_for_node(self, node, context) -> ReplacementEffect:
         component_id = context.component_id or (
             f"{node.multiplier}x+{node.additional}"
         )
@@ -428,6 +414,9 @@ class DamageQuantityReplacementHandler:
             operations=amount_modifier_operations(node.multiplier, node.additional),
             label=f"{context.source_ref}: change damage amount",
         )
+
+    def replacement_effect(self, descriptor, context) -> ReplacementEffect:
+        return self._replacement_for_node(self.validate(descriptor), context)
 
     def lower(
         self,
@@ -505,44 +494,36 @@ class LinkedPlayerDamageQuantityHandler(DamageQuantityReplacementHandler):
 
 @dataclass(frozen=True, slots=True)
 class DamageQuantityReplacementV2Handler(DamageQuantityReplacementHandler):
-    """Fixed additive damage with typed color, OR-type, and self exclusions."""
+    """Typed additive damage with fixed and active-source counter amounts."""
 
     handler_id: str = _QUANTITY_V2_HANDLER_ID
     schema_version: int = 2
 
-    def validate(
-        self, descriptor: Mapping[str, Any]
-    ) -> DamageQuantityReplacementNode:
-        _validate_envelope(
-            descriptor,
-            handler_id=self.handler_id,
-            schema_version=self.schema_version,
+    def _bind_current_quantity(self, descriptor, context):
+        node = self.validate(descriptor)
+        if node.source_counter is None:
+            return node
+        try:
+            count = native_source_counter_damage_amount(node.source_counter, context.source_counters)
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return replace(node, additional=count) if count is not None else None
+
+    def replacement_effect(self, descriptor, context) -> ReplacementEffect:
+        node = self._bind_current_quantity(descriptor, context)
+        if node is None:
+            raise SemanticNodeError("A zero source counter bonus does not modify damage")
+        return self._source_counter_effect(node, context)
+
+    def _source_counter_effect(self, node, context):
+        effect = self._replacement_for_node(node, context)
+        return effect if node.source_counter is None else replace(
+            effect, conditions={**effect.conditions, "amount": {"not_in": [0]}},
         )
-        modification = descriptor["modification"]
-        if not isinstance(modification, Mapping):
-            raise SemanticNodeError(
-                "Damage quantity modification must be an object"
-            )
-        exact_fields(
-            modification,
-            {"multiplier", "additional"},
-            field="damage quantity modification",
-        )
-        multiplier = modification["multiplier"]
-        additional = modification["additional"]
-        if type(multiplier) is not int or multiplier < 1:
-            raise SemanticNodeError(
-                "Damage multiplier must be a positive integer"
-            )
-        if type(additional) is not int or additional < 1:
-            raise SemanticNodeError(
-                "V2 additive damage must be a positive integer"
-            )
-        return DamageQuantityReplacementNode(
-            condition=_condition_v2(descriptor["condition"]),
-            multiplier=multiplier,
-            additional=additional,
-        )
+
+    def lower(self, descriptor, context) -> tuple[ReplacementEffect, ...]:
+        node = self._bind_current_quantity(descriptor, context)
+        return (self._source_counter_effect(node, context),) if node is not None else ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1119,11 +1100,13 @@ class DamageReplacementRegistry(
 @lru_cache(maxsize=1)
 def default_damage_replacement_registry() -> DamageReplacementRegistry:
     from .damage_permissions import StaticUnpreventableDamageHandler
+    from ..rules.source_qualified_damage_double import SourceQualifiedDamageDoubleHandler
     registry = DamageReplacementRegistry(
         (
             DamageQuantityReplacementHandler(),
             DamageQuantityReplacementV2Handler(),
             RedOrArtifactDamageBonusHandler(),
+            SourceQualifiedDamageDoubleHandler(),
             LinkedPlayerDamageQuantityHandler(),
             FixedDamagePreventionHandler(),
             FixedDamagePreventionV2Handler(),
@@ -1172,7 +1155,12 @@ def collect_damage_replacement_effects(
     )
     registry = default_damage_replacement_registry()
     effects: list[ReplacementEffect] = []
+    qualified_entry_ids = None
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.source_qualified_damage_double import (
+        HANDLER as QUALIFIED_DAMAGE_HANDLER, current_committed_entry_incarnations,
+        current_replacement_chosen_subtype, requires_committed_entry_incarnations,
+    )
     from .current_ability_components import program_has_current_ability_fragments
 
     for source in candidates:
@@ -1200,6 +1188,14 @@ def collect_damage_replacement_effects(
             ):
                 continue
             for descriptor_index, descriptor in enumerate(program.handlers):
+                source_entries, chosen_source_subtype = (), None
+                if descriptor.get("handler_id") == QUALIFIED_DAMAGE_HANDLER:
+                    if requires_committed_entry_incarnations(descriptor):
+                        if qualified_entry_ids is None:
+                            qualified_entry_ids = current_committed_entry_incarnations(host.state)
+                        source_entries = qualified_entry_ids
+                    else:
+                        chosen_source_subtype = current_replacement_chosen_subtype(source)
                 linked_player = None
                 if descriptor.get("handler_id") == LINKED_PLAYER_DAMAGE_HANDLER_ID:
                     from ..rules.linked_entry_opponent import current_linked_entry_player
@@ -1262,6 +1258,10 @@ def collect_damage_replacement_effects(
                             active_player=host.state.active_player,
                             source_tapped=getattr(source, "tapped", None),
                             linked_player=linked_player,
+                            qualified_damage_entry_ids=source_entries,
+                            qualified_damage_chosen_subtype=chosen_source_subtype,
+                            source_counters=(source.counters
+                                if active_zone == "battlefield" and descriptor.get("handler_id") == _QUANTITY_V2_HANDLER_ID else None),
                             source_identity=(source.object_id, source.logical_object_id,
                                 source.counters.get('+1/+1', 0))
                                 if descriptor.get('handler_id') in {COUNTER_PREVENTION_HANDLER, STATIC_INCARNATION_PREVENTION_HANDLER} else None,

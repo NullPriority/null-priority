@@ -241,6 +241,7 @@ class DamageEvent:
     source_had_any_counter: bool | None = None
     source_power_above_base: bool | None = None
     source_is_creature_token: bool | None = None
+    source_combat_power: int | None = None
 
     def __post_init__(self) -> None:
         validate_damage_event_source_state(self)
@@ -291,6 +292,7 @@ class DamageEvent:
                 is_creature_token=self.source_is_creature_token),
             **({'source_physical_commander_identities':self.source_physical_commander_identities.to_dict()}
                if self.source_physical_commander_identities is not None else {}),
+            **({"source_combat_power": self.source_combat_power} if self.source_combat_power is not None else {}),
             # ``card`` is the established self-event identity field used by
             # ``damage.dealt.self`` programs.
             "card": self.source,
@@ -818,7 +820,9 @@ def prepare_damage_batch(
         host, nonzero, effects, scoped_redirection_ids=scoped_redirection_ids,
     )
     effects = (*effects, *_protection_prevention_effects(host, protection_proposals))
-    events = tuple(proposal.event() for proposal in nonzero)
+    from .rules.first_combat_outcomes import seal_combat_source_power
+
+    events = tuple(seal_combat_source_power(host, proposal.event()) for proposal in nonzero)
     if effects:
         damage_progress = advance_replacement_batch(
             ReplacementEventBatch(
@@ -1449,8 +1453,8 @@ def _collect_damage_result_triggers(
     trigger_batch: list[Any],
 ) -> None:
     from .counter_placement_events import dispatch_counter_placement_occurrences
-    from .rules.controlled_subtype_damage_batch import dispatch_controlled_subtype_damage_batches
-    dispatch_controlled_subtype_damage_batches(host, result, sources=trigger_sources,
+    from .rules.first_combat_outcomes import collect_grouped_combat_damage
+    collect_grouped_combat_damage(host, result, sources=trigger_sources,
         source_zones=trigger_source_zones, trigger_batch=trigger_batch)
     trigger_batch.extend(result.ring_trigger_items)
     dispatch_counter_placement_occurrences(host,result.counter_occurrences,trigger_batch=trigger_batch)

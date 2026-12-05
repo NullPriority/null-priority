@@ -44,6 +44,12 @@ class ExilePermanentHandler:
                 raise SemanticNodeError(str(exc)) from exc
             intent_type = SelfLinkedPermanentExileIntent
             options = {"linked_source": source, "linked_pair": pair}
+        from ..rules.exile_distributed_copy import MARKER, ExileDistributedCopyIntent
+        if MARKER in effect:
+            if options or type(effect[MARKER]) is not int or effect[MARKER] != 1 or context.source is None:
+                raise SemanticNodeError('Exile copies require their original resolving spell')
+            intent_type = ExileDistributedCopyIntent
+            options = {'stack_ref': context.source.stack_ref}
         fields = validate_direct_target_effect(
             effect,
             context,
@@ -51,7 +57,7 @@ class ExilePermanentHandler:
             reference_field="card",
             family_label="Permanent-exile",
             allow_replacement_selections=True,
-            additional_allowed_fields=(LINKED_SELF_ACTIVATION_RECEIPT,) if options else (),
+            additional_allowed_fields=(MARKER,) if MARKER in effect else (LINKED_SELF_ACTIVATION_RECEIPT,) if options else (),
         )
         return IntentPlan(
             operation=self.operation,

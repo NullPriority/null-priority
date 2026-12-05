@@ -65,6 +65,9 @@ def keyword_mechanics(
 
     known = {keyword.casefold() for keyword in card_keywords}
     if "companion" in known:
+        from ..rules.activated_companion import matches_keyword as activated_companion_matches
+        if activated_companion_matches(text):
+            return ('companion',)
         from ..rules.commander_companion_roles import SINGLETON_COMPANION_CLAUSE
 
         if " ".join(text.split()).casefold() == SINGLETON_COMPANION_CLAUSE:

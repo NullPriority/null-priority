@@ -1,5 +1,5 @@
 """Closed future actions preserve their independently established object role."""
-from . import regex_working_set as re
+from ..native_rules import native
 from ..delayed_object_model import DELAYED_OBJECT_MECHANIC,SCHEDULE_OBJECT_ACTION
 from ..rules.source_references import SourceReferenceSpec
 from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT,DAMAGE_PERMANENT_OBJECT
@@ -10,11 +10,8 @@ def paid_source_owner_hand_template(ability, text, *, source_name, public_timing
             or ability.cost_text != "{2}{U}{U}" or ability.mana_ability or ability.sorcery_speed
             or ability.activation_conditions or ability.activation_limit is not None):
         return None
-    match = re.fullmatch(
-        r"Return (?P<source>.+?) to its owner['’]s hand at the beginning of the next end step\.",
-        text.strip(), re.I,
-    )
-    if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
+    subject = native.delayed_owner_hand_subject(text.strip())
+    if subject is None or not SourceReferenceSpec(source_name).matches(subject):
         return None
     from ..delayed_object_model import delayed_source_owner_hand_effect
 
@@ -29,26 +26,12 @@ def target_death_return_activation_template(ability, text):
     if (ability.mana_ability or ability.zones != ("battlefield",)
             or ability.sorcery_speed or ability.activation_conditions):
         return None
-    body = " ".join(text.split())
-    battlefield = ability.sacrifice_source and re.fullmatch(
-        r"When target creature is put into your graveyard this turn, return that card to the battlefield\.",
-        body, re.I,
-    )
-    if battlefield:
-        return (
-            "target-creature-death-return-battlefield-v1", (target_death_return_effect(battlefield=True),),
-            target_death_return_target_schema(battlefield=True), TARGET_DEATH_RETURN_MECHANICS,
-        )
-    if re.fullmatch(
-        r"Choose target creature with a counter on it\. "
-        r"When that creature dies this turn, return that card to its owner['’]s hand\.",
-        body, re.I,
-    ):
-        return (
-            "target-counter-creature-death-return-v1", (target_death_return_effect(),),
-            target_death_return_target_schema(), TARGET_DEATH_RETURN_MECHANICS,
-        )
-    return None
+    battlefield = native.delayed_target_death_activation(" ".join(text.split()), ability.sacrifice_source)
+    if battlefield is None:
+        return None
+    template = "target-creature-death-return-battlefield-v1" if battlefield else "target-counter-creature-death-return-v1"
+    return (template, (target_death_return_effect(battlefield=battlefield),),
+            target_death_return_target_schema(battlefield=battlefield), TARGET_DEATH_RETURN_MECHANICS)
 
 
 def target_death_return_activation_gate(
@@ -79,10 +62,9 @@ DELAYED_SOURCE_CONVERT_TEMPLATE = "combat-damage-player-delayed-source-convert-v
 
 
 def _delayed_source_convert_result(binding, body):
-    if (body != binding.body or (binding.event.value, binding.variant, binding.active_zone)
-            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
-            or binding.public_state_condition is not None
-            or " ".join(body.split()).casefold() != "convert it at end of combat."):
+    if (body != binding.body or binding.public_state_condition is not None
+            or native.delayed_fixed_source_action(binding.event.value, binding.variant,
+                                                  " ".join(body.split()).casefold()) != "convert"):
         return None
     from ..delayed_object_model import delayed_source_convert_effect
 
@@ -96,9 +78,7 @@ def delayed_object_result(binding,body,*,card_name):
         return conversion
     if returned := small_creature_delayed_return_template(binding, body, card_name=card_name):
         return returned, False
-    if (binding.event.value == "creature.attacks"
-            and binding.variant == "public_attack_a_creature_you_control"
-            and re.fullmatch(r"it phases out at end of combat\.?", body.strip(), re.I)):
+    if native.delayed_fixed_source_action(binding.event.value, binding.variant, body.strip().casefold()) == "phase-out":
         from ..delayed_object_model import controlled_attacker_delayed_phase_out_effect
 
         return (("controlled-attacker-delayed-phase-out-v1", (controlled_attacker_delayed_phase_out_effect(),),
@@ -106,32 +86,26 @@ def delayed_object_result(binding,body,*,card_name):
 
     counter=_delayed_source_counter_result(binding,body,card_name=card_name)
     if counter is not None:return counter
-    match=re.fullmatch(r'(?P<action>Destroy|Sacrifice) (?P<subject>.+?) (?P<time>at end of combat|at the beginning of the next end step)\.',body,re.I)
-    if match is None:
-        match=re.fullmatch(r"(?P<action>Return) (?P<subject>.+?) to its owner's hand (?P<time>at end of combat|at the beginning of the next end step)\.(?: \(Return it only if it's on the battlefield\.\))?",body,re.I)
-    if match is None:return None
-    subject=match['subject'].casefold()
-    if subject=='that creature' and binding.variant=='source_block_pair_counterpart':reference='$event.block_counterpart'
-    elif subject=='that creature' and binding.variant==DAMAGE_PERMANENT_VARIANT:reference=DAMAGE_PERMANENT_OBJECT
-    elif (subject in {'this creature','this permanent','this artifact','this enchantment','this land'}
-            or SourceReferenceSpec(card_name).matches(match['subject'])):reference='$source.zone_object'
-    elif subject in {'it','him','her'} and (binding.event.value.endswith('.self') or binding.variant in {
-            'source_attacks','this_creature_blocks','this_creature_becomes_blocked','source_attacks_or_blocks',
-            'source_blocks_or_becomes_blocked'}):reference='$source.zone_object'
-    else:return None
-    action=match['action'].casefold();action='bounce' if action=='return' else action
-    effect={'op':SCHEDULE_OBJECT_ACTION,'schema_version':1,'object':reference,'action':action,
-        'timing':'end_of_combat' if match['time'].casefold()=='at end of combat' else 'next_end_step'}
-    return ('fixed-delayed-object-action-v1',(effect,),None,(DELAYED_OBJECT_MECHANIC,)),False
+    parsed = native.delayed_object_action_text(body)
+    if parsed is None:
+        return None
+    action, subject, timing = parsed
+    role = native.delayed_object_reference(subject, binding.variant, binding.event.value,
+                                          SourceReferenceSpec(card_name).matches(subject), DAMAGE_PERMANENT_VARIANT)
+    if role is None:
+        return None
+    reference = {"event-block-counterpart": "$event.block_counterpart", "damage-recipient": DAMAGE_PERMANENT_OBJECT,
+                 "source": "$source.zone_object"}[role]
+    effect = {"op": SCHEDULE_OBJECT_ACTION, "schema_version": 1, "object": reference,
+              "action": action, "timing": timing}
+    return ("fixed-delayed-object-action-v1", (effect,), None, (DELAYED_OBJECT_MECHANIC,)), False
 
 
 def _delayed_source_counter_result(binding,body,*,card_name):
-    match=re.fullmatch(r'(?P<body>(?:Put|Remove) .+?) (?P<time>at end of combat|at the beginning of the next end step)\.',body,re.I)
-    if match is None:return None
-    text=match['body']+'.'
-    source_pronoun=binding.event.value.endswith('.self') or binding.variant in {
-        'source_attacks','this_creature_blocks','this_creature_becomes_blocked','source_attacks_or_blocks','source_blocks_or_becomes_blocked'}
-    if source_pronoun:text=re.sub(r'\b(on|from) (?:it|him|her)(?=\.)',r'\1 this permanent',text,flags=re.I)
+    parsed = native.delayed_counter_text(body, binding.event.value, binding.variant)
+    if parsed is None:
+        return None
+    text, timing = parsed
     from .counter_placement_templates import fixed_counter_placement_effect_template
     from .counter_removal_templates import fixed_source_counter_removal_effect_template
     placement=fixed_counter_placement_effect_template(text,card_name=card_name)
@@ -142,7 +116,7 @@ def _delayed_source_counter_result(binding,body,*,card_name):
     primitive=effects[0]
     effect={'op':SCHEDULE_OBJECT_ACTION,'schema_version':2,'object':'$source.zone_object',
         'action':primitive['op'],'counter':primitive['counter'],'amount':primitive['amount'],'source':'$source',
-        'timing':'end_of_combat' if match['time'].casefold()=='at end of combat' else 'next_end_step'}
+        'timing':timing}
     return ('fixed-delayed-source-counter-v2',(effect,),None,(DELAYED_OBJECT_MECHANIC,*mechanics)),False
 
 
@@ -156,17 +130,34 @@ def controlled_death_delayed_return_node(*, node_id, line, material_line, span, 
     from .dependency_gate import explicit_capabilities_gate
     from .ir_model import OracleNode, append_residual
 
-    match = re.fullmatch(
-        r"(?:When|Whenever) (?P<source>.+?) or another nontoken creature you control dies, "
-        r"return that card to the battlefield under your control at the beginning of the next end step\.",
-        material_line, re.I,
+    from ..rules.source_death_delayed_hand_return import (
+        MULTICOLOR_DEATH_HAND_DEPENDENCIES, MULTICOLOR_DEATH_HAND_TEMPLATE, multicolor_death_hand_condition,
+        OTHER_DEATH_HAND_DEPENDENCIES, other_death_hand_condition,
     )
-    if match is None:
+    from ..delayed_object_model import source_death_hand_return_effect
+
+    parsed = native.delayed_death_node_text(material_line)
+    if parsed is None:
         return None
-    subject = match["source"]
-    if subject.casefold() not in {"this creature", "this permanent"} and not SourceReferenceSpec(card_name).matches(subject):
-        return None
-    gate = explicit_capabilities_gate(CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES,
+    mode, subject = parsed
+    if mode == "other-multicolor-hand":
+        template = MULTICOLOR_DEATH_HAND_TEMPLATE
+        condition = multicolor_death_hand_condition()
+        effect = source_death_hand_return_effect()
+        dependencies = MULTICOLOR_DEATH_HAND_DEPENDENCIES
+    elif mode == "other-hand":
+        template = "other-controlled-death-owner-hand-next-end-step-v1"
+        condition = other_death_hand_condition()
+        effect = source_death_hand_return_effect()
+        dependencies = OTHER_DEATH_HAND_DEPENDENCIES
+    else:
+        if subject.casefold() not in {"this creature", "this permanent"} and not SourceReferenceSpec(card_name).matches(subject):
+            return None
+        template = "source-or-controlled-death-delayed-return-v1"
+        condition = controlled_death_delayed_return_condition()
+        effect = controlled_death_delayed_return_effect()
+        dependencies = CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES
+    gate = explicit_capabilities_gate(dependencies,
         capability_registry=capability_registry, capability_profile=capability_profile)
     residual_ids = (append_residual(
         residuals, kind="dependency_contract", text=line, span=span,
@@ -176,9 +167,9 @@ def controlled_death_delayed_return_node(*, node_id, line, material_line, span, 
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=CONTROLLED_DEATH_DELAYED_RETURN_EVENT, lowerable=True, exact=not gate.blockers,
-        template_id="source-or-controlled-death-delayed-return-v1",
-        effects=(controlled_death_delayed_return_effect(),), target_schema=None,
-        event_condition=controlled_death_delayed_return_condition(),
+        template_id=template,
+        effects=(effect,), target_schema=None,
+        event_condition=condition,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=(DELAYED_OBJECT_MECHANIC, "cr-603-handling-triggered-abilities"),
         residual_ids=residual_ids, capability_dependencies=gate.capabilities,

@@ -233,4 +233,6 @@ def resume_composition_order(host,intent):
             default_reason=item.label,seats=host.seats,active_seats=host.active_seats,apnap_order=host.apnap_order(),
             source=semantic_source_context(item,host.state.cards,instruction_pointer=frame['instruction_pointer']))
         if plan is None:return host.apply_effect(dict(intent.original_effect),actor=item.controller,as_cost=False)
-        return execute_intent_plan(host,plan)
+        from .semantic_runtime.triggered_token_movement import seal_triggered_token_move_intents
+
+        return execute_intent_plan(host, replace(plan, intents=seal_triggered_token_move_intents(host, item, plan.intents)))

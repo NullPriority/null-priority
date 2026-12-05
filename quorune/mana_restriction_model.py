@@ -24,7 +24,7 @@ def _token(value: str) -> str:
 
 
 def _spend_clause_is_supported(kind: str, axis: str) -> bool:
-    if kind == ROOM_UNLOCK_SPEND_KIND:
+    if kind in {ROOM_UNLOCK_SPEND_KIND, 'class_level'}:
         return axis == "any"
     return kind in {"spell", "ability"} and axis in _CLAUSE_AXES
 
@@ -52,6 +52,8 @@ def canonical_mana_spend_restriction(
         f"{ROOM_UNLOCK_SPEND_KIND}.any=*", "spell.subtypes_any=room",
     }:
         raise ValueError("Room unlock mana requires its complete Room casting restriction")
+    if any(value.startswith('class_level.') for value in normalized) and set(normalized)!={'class_level.any=*','spell.types_any=instant,sorcery'}:
+        raise ValueError('Class-level mana requires its exact instant/sorcery cast restriction')
     return _RESTRICTION_PREFIX + "|" + "|".join(sorted(normalized))
 
 

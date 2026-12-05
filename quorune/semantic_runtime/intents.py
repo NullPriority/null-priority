@@ -7,6 +7,7 @@ from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..chosen_counter_removal_model import RemoveCounterBatchIntent
 from ..counter_removal import LoyaltyRemovalForImpulseIntent, RemoveAllCountersIntent
+from ..rules.saga_lore_reward import SagaLoreRewardIntent
 from ..resolving_cast_budget_model import ResolveBudgetedCastIntent
 from ..stack_spell_copy_model import PermanentSpellCopySpec
 
@@ -83,6 +84,7 @@ from ..rules.controlled_destruction_source_counters import ControlledDestruction
 from ..rules.revealed_library_top import RevealedLibraryTopSpec
 from ..public_zone_moves import PublicZoneMoveSetSpec
 from ..drawing.model import DrawCardsIntent
+from ..native_rules import native
 from ..announced_damage import AllocatedDamageRecipient
 from ..fixed_damage_set_model import FixedDamageSetSpec, dealt_life_gain_group_is_closed
 from ..damage_death_exile_model import DamageDeathExileScope
@@ -104,6 +106,7 @@ from .composition_intent import CompositionIntent,ResumeCompositionOrderIntent
 from .context import SemanticSourceContext
 
 if TYPE_CHECKING:
+    from ..triggered_token_movement_model import TriggeredTokenMovementCause
     from ..stack_counter import CounterActivationProhibition
 from .madness_intent import MadnessChoiceIntent
 from .miracle_intent import MiracleCastChoiceIntent
@@ -418,6 +421,7 @@ class ExilePermanentIntent:
     object_ref: str
     reason: str
     replacement_selections: tuple[str | FrozenMap, ...] = ()
+    triggered_movement_cause: TriggeredTokenMovementCause | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not all((self.actor, self.object_ref, self.reason)):
@@ -998,6 +1002,7 @@ class PlaceCountersOnSetIntent:
     paired_loyalty_source: tuple[str, str] | None = None
     source_and_subtype_identity: tuple[str, str] | None = None
     declared_attack_members: tuple[tuple[str, str], ...] | None = None
+    paired_loyalty_includes_source: bool = False
 
     def __post_init__(self) -> None:
         normalized = (
@@ -1005,31 +1010,10 @@ class PlaceCountersOnSetIntent:
             if type(self.counter_name) is str
             else ""
         )
-        if any(
-            type(value) is not str or not value
-            for value in (self.actor, normalized, self.reason)
-        ):
-            raise ValueError(
-                "Counter-set intents require actor, counter, and reason"
-            )
+        native.validate_counter_set_actor_and_reason(self.actor, normalized, self.reason)
         if not isinstance(self.spec, AffectedPermanentSetSpec):
-            raise ValueError(
-                "Counter-set intents require a typed affected set"
-            )
-        if self.amount != "existing_named_counter_count" and (type(self.amount) is not int or self.amount <= 0):
-            raise ValueError(
-                "Counter-set intent amount must be a positive exact integer"
-            )
-        if self.source_ref is not None and (
-            type(self.source_ref) is not str or not self.source_ref
-        ):
-            raise ValueError(
-                "Counter-set intent source must be a nonempty reference"
-            )
-        if self.spec.exclude_source and self.source_ref is None:
-            raise ValueError(
-                "Source-excluding counter sets require a source"
-            )
+            raise ValueError("Counter-set intents require a typed affected set")
+        native.validate_counter_set_price_and_source(self.amount, self.source_ref, self.spec.exclude_source)
         members = validate_counter_set_recipient_authority(self, normalized)
         object.__setattr__(self, "declared_attack_members", members)
         object.__setattr__(self, "counter_name", normalized)
@@ -1552,6 +1536,7 @@ SemanticIntent: TypeAlias = (
     | RemoveCountersIntent
     | RemoveCounterBatchIntent
     | LoyaltyRemovalForImpulseIntent
+    | SagaLoreRewardIntent
     | CounterMovementIntent
     | RemoveAllCountersIntent
     | PlaceCounterBatchIntent

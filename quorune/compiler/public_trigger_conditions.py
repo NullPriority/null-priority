@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from . import regex_working_set as re
+from ..native_rules import native
 
 from ..continuous_conditions import (
     GREATEST_CREATURE_POWER_FACTS, FixedPublicStateConditionKind, FixedPublicStateConditionSpec,
@@ -491,6 +492,46 @@ def _defended_attack_draw_binding(match):
     return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
 
 
+def _opponent_monarch_upkeep_binding(match, *, card_name, compile_binding):
+    from .token_templates import fixed_token_creation_effect_template
+    from ..rules.monarch_capability_shapes import (
+        OPPONENT_MONARCH_UPKEEP_DEPENDENCIES, opponent_monarch_upkeep_condition,
+    )
+
+    if not native.matches_opponent_monarch_upkeep(match["prefix"].casefold(), match["condition"].casefold()):
+        return None
+    token = fixed_token_creation_effect_template(match["body"])
+    if token is None or token.target_schema is not None or not native.single_ordinary_monarch_creature_token(token.effect):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or (base.event.value, base.active_zone, base.variant) != ("step.begin", "battlefield", "your upkeep"):
+        return None
+    return replace(base, public_condition=opponent_monarch_upkeep_condition(),
+                   public_mechanic="trigger-event-normalized-public-action",
+                   public_template_id="fixed-counter-opponent-monarch-upkeep-token-v1",
+                   public_capabilities=(*base.public_capabilities, *OPPONENT_MONARCH_UPKEEP_DEPENDENCIES))
+
+
+def _main_phase_source_entry_attack_binding(match, *, card_name, compile_binding, compile_source_binding):
+    from ..extra_combat_model import main_phase_extra_combat_condition
+    from ..rules.main_phase_combat_model import ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY, MainPhaseCombatInstruction
+
+    body = f"If {match['condition']}, {match['body']}"
+    phase = native.main_phase_combat_material_version(" ".join(body.casefold().replace("’", "'").split()))
+    if phase != MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP.value:
+        return None
+    unconditional = f"{match['prefix']}, {match['body']}"
+    base = compile_binding(unconditional, card_name=card_name) or compile_source_binding(unconditional, card_name=card_name)
+    if base is None or (base.event.value, base.active_zone) not in {
+        ("permanent.enter.self", "battlefield"), ("enchantment.enter.self", "battlefield"),
+    }:
+        return None
+    return replace(base, body=body, public_condition=main_phase_extra_combat_condition(),
+                   public_mechanic="trigger-event-normalized-zone-change",
+                   public_template_id="fixed-counter-own-main-entry-combat-and-next-attack-v1",
+                   public_capabilities=(*base.public_capabilities, ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY))
+
+
 def _main_phase_landfall_combat_binding(match, *, card_name, compile_binding):
     from ..extra_combat_model import MAIN_PHASE_EXTRA_COMBAT_CAPABILITY, main_phase_extra_combat_condition
 
@@ -656,6 +697,10 @@ def _controller_end_step_hand_refill_binding(match, *, card_name, compile_bindin
 
 
 def bind_public_intervening_trigger(match, *, card_name, compile_binding, compile_source_binding):
+    from .attack_event_results import equipped_first_combat_intervening_binding
+
+    if equipped := equipped_first_combat_intervening_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return equipped
     if refill := _controller_end_step_hand_refill_binding(match, card_name=card_name, compile_binding=compile_binding):
         return refill
     if loyalty_absence := _loyalty_absence_binding(match):
@@ -668,6 +713,12 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return _public_trigger_binding(match.string, card_name=card_name)
     if off_turn := _opponent_off_turn_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
         return off_turn
+    if opposing_monarch := _opponent_monarch_upkeep_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return opposing_monarch
+    if entry_combat := _main_phase_source_entry_attack_binding(
+        match, card_name=card_name, compile_binding=compile_binding, compile_source_binding=compile_source_binding,
+    ):
+        return entry_combat
     if land_combat := _main_phase_landfall_combat_binding(match, card_name=card_name, compile_binding=compile_binding):
         return land_combat
     if death := _self_death_return_intervening_binding(match, card_name=card_name):

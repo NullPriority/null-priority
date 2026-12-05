@@ -26,8 +26,12 @@ from .rules.linked_exile_copy_cast import (
 
 def resolving_exile_library_refs(host, *, actor, effect):
     """Expose the bounded supplied identities solely to the server's scan snapshot."""
-    from .rules.elected_nonland_exile import NONLAND_BATCH_SCOPES
+    from .rules.elected_nonland_exile import NONLAND_BATCH_SCOPES, SCAN_FIELD
+    from .rules import opponent_nonland_permission as targeted_nonland
 
+    from .rules.opponent_total_free_cast import SCOPE as OPPONENT_TOTAL_SCOPE, scan_library_refs
+    if effect.get('scope') == OPPONENT_TOTAL_SCOPE:
+        return scan_library_refs(host,actor=actor,value=effect)
     operation = effect.get('op')
     if operation == FIXED_TOP_EXILE_OPERATION:
         scope = validate_fixed_top_exile(effect, resolved=True)
@@ -35,8 +39,13 @@ def resolving_exile_library_refs(host, *, actor, effect):
             raise StateInvariantError("The fixed top exile controller changed")
         supplied = {"cast_event_library", LAND_EXILE_RETURN_SCOPE, TARGETED_EXILE_LAND_ENTRY_SCOPE,
                     OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE}
-        owners = host.active_seats if scope in ("each_library", *NONLAND_BATCH_SCOPES) else (
-            (effect["supplier"],) if scope in supplied else ())
+        if scope == targeted_nonland.SCOPE:
+            instruction = effect["instruction"] if SCAN_FIELD in effect else effect
+            targeted_nonland.require_scan_source(host, instruction)
+            owners = (instruction["supplier"],)
+        else:
+            owners = host.active_seats if scope in ("each_library", *NONLAND_BATCH_SCOPES) else (
+                (effect["supplier"],) if scope in supplied else ())
         count = effect["count"] if scope in {
             TARGETED_EXILE_LAND_ENTRY_SCOPE, OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE,
         } else 1

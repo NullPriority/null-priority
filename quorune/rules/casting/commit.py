@@ -1141,6 +1141,8 @@ def _revalidate_fixed_lifecycle_contract(
     cast_view = prospective_cast_card(host, card, proposal.face)
     try:
         revalidate_retrace_grant_use(host, proposal.seat, cast_view, selected_option, origin=proposal.origin)
+        from ..graveyard_three_cast import revalidate as revalidate_three_other_grant
+        revalidate_three_other_grant(host, proposal.seat, cast_view, selected_option, origin=proposal.origin)
     except ValueError as exc:
         raise CastProposalError(str(exc), reason='stale_retrace_grant_contract') from exc
     try:
@@ -1187,6 +1189,8 @@ def _revalidate_fixed_lifecycle_contract(
     option_id = str(underlying_cast_cost_option_id(selected_option) or "")
     if proposed.kind is FixedCastLifecycleKind.AFTERMATH:valid_id=True
     elif proposed.kind is FixedCastLifecycleKind.RETRACE:valid_id=option_id=='retrace'
+    elif hybrid_colors := proposed.hybrid_warp_colors():
+        valid_id = option_id in {f"warp:{color}" for color in hybrid_colors}
     else:valid_id=option_id==proposed.kind.value
     if not valid_id and proposed.kind is FixedCastLifecycleKind.BUYBACK:
         from .global_alternatives import is_battlefield_optional_cost_option
@@ -1392,6 +1396,9 @@ def _finish_cast_event_dispatch(
     host, proposal, card, item, program, costs, *, prior_spell_count,
     prior_controller_spell_count, payment_triggers, mana_allocations, graveyard_departure,
 ):
+    from .spell_context import capture_cast_locked_amount
+
+    capture_cast_locked_amount(host, program, item, card)
     _dispatch_cast_events(
         host, proposal, card, item, program, costs,
         prior_spell_count=prior_spell_count,
@@ -1505,7 +1512,10 @@ def _commit_cast_costs_and_stack(
     )
     from .post_mana_checks import revalidate_resources_after_mana
     revalidate_resources_after_mana(host, proposal, card, selected_option, details)
-    _commit_tap_costs(host, proposal, card)
+    from ..convoked_connive import committed_convoker_context
+
+    committed_taps = _commit_tap_costs(host, proposal, card)
+    convoked_connive_context = committed_convoker_context(program, selected_option, committed_taps, proposal.seat)
     _pay_cast_choice_life_costs(host, proposal, card, selected_option)
     with blight_cast_replacement_scope(blight_payment):
         costs = _commit_additional_costs(
@@ -1529,6 +1539,7 @@ def _commit_cast_costs_and_stack(
         prepared_item.mana_spent_counts=item.mana_spent_counts
         prepared_item.context=item.context
         item=prepared_item
+    item.context.update(convoked_connive_context)
     item.x_value = selected_option.get("announced_target_x",
         selected_option.get("announced_additional_x", response.get("x")))
     commit_reveal_additional_costs(host,proposal,card,item,selected_option)

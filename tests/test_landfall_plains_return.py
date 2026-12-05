@@ -262,3 +262,145 @@ class LandfallPlainsReturnTests(InheritedNativeFixture, unittest.TestCase):
         withheld.mark_evidence_verified(validate_capability_evidence_index(index, registry=withheld))
         partial = compile_oracle_card(card, capability_registry=withheld, capability_profile=profile)
         self.assertEqual([True, False], [node.exact for node in partial.faces[0].nodes])
+
+
+class LandEntryDamageManaNativeTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = 'Tidegate Observer'
+    ISLAND = 'Sheltered Channel'
+    PLAINS = 'Open Tidelands'
+    BOUNCE = 'Close the Landing'
+    SILENCE = 'Mute the Bell'
+    DOUBLE = 'Doubled Resonance'
+    ADD = 'Resonant Bell'
+    TEXT = ('Whenever a land you control enters, this creature deals 2 damage to each opponent. '
+            'If that land is an Island, add {R}.')
+    play_land = LandfallPlainsReturnTests.play_land
+    receive = LandfallPlainsReturnTests.receive
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index, name, kind, text):
+            creature = kind.startswith('Creature')
+            land = kind.startswith('Basic Land')
+            return {**base['cards'][0], 'oracle_id':f'00000000-0000-4000-8000-{994269 + index:012d}',
+                    'name':name,'type_line':kind,'oracle_text':text,'mana_cost':'' if land else '{W}',
+                    'cmc':0 if land else 1,'colors':[] if land else ['W'],'color_identity':[] if land else ['W'],
+                    'power':'2' if creature else None,'toughness':'4' if creature else None,'keywords':[]}
+
+        rows = [row(0,cls.SOURCE,'Creature — Scout',cls.TEXT), row(1,cls.ISLAND,'Basic Land — Island',''),
+                row(2,cls.PLAINS,'Basic Land — Plains',''),
+                row(3,cls.BOUNCE,'Instant',"Return target permanent to its owner's hand."),
+                row(4,cls.SILENCE,'Instant','Until end of turn, target creature loses all abilities and has base power and toughness 0/1.'),
+                row(5,cls.DOUBLE,'Enchantment','If a source you control would deal damage to a permanent or player, '
+                                             'it deals double that damage to that permanent or player instead.'),
+                row(6,cls.ADD,'Enchantment','If a source you control would deal damage to an opponent or a permanent '
+                   'an opponent controls, it deals that much damage plus 1 to that permanent or player instead.')]
+        fixture = folder / 'original-land-damage-and-mana.json'
+        fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*rows],'rulings':[]}),encoding='utf-8')
+        path = folder / 'original-land-damage-and-mana.sqlite3'
+        build_fixture_database([fixture],path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Original continuous land observation after damage',
+                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+
+    def test_exact_order_and_withdrawn_scope_keep_whole_trigger_closed(self):
+        from quorune.rules.landfall_plains_return import LANDFALL_DAMAGE_MANA_CAPABILITY
+
+        record = self.db.lookup(self.SOURCE,fuzzy=False)
+        options = {'capability_registry':self.registry,'capability_profile':'commander_review'}
+        shaped = compile_oracle_card(record,**options)
+        self.assertEqual('exact',shaped.status,shaped.material_residuals)
+        node, = shaped.faces[0].nodes
+        self.assertEqual(('damage_each_opponent','mana'),tuple(effect['op'] for effect in node.effects))
+        self.assertIn(LANDFALL_DAMAGE_MANA_CAPABILITY,node.capability_dependencies)
+        for text in (self.TEXT.replace('this creature deals','that land deals'),
+                     self.TEXT.replace('a land you control','a land an opponent controls'),
+                     self.TEXT.replace('that land is an Island','you control an Island')):
+            with self.subTest(text=text):
+                other = compile_oracle_card(replace(record,oracle_text=text),**options)
+                self.assertFalse(any(LANDFALL_DAMAGE_MANA_CAPABILITY in n.capability_dependencies
+                                     for face in other.faces for n in face.nodes))
+        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities'] = [row for row in raw['capabilities'] if row['id'] != LANDFALL_DAMAGE_MANA_CAPABILITY]
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        denied = compile_oracle_card(record,**(options|{'capability_registry':withdrawn}))
+        self.assertNotEqual('exact',denied.status)
+
+    def _land_case(self, case, *, replay=True):
+        from quorune.rules.entry_type_return import LANDFALL_MANA_CONTEXT, bind_landfall_damage_mana
+
+        game = self.session(934269)
+        source = self.add(game.engine,self.SOURCE,ref='land-damage-source')
+        land_name = self.PLAINS if case == 'false' else self.ISLAND
+        land = self.add(game.engine,land_name,zone='hand',ref='land-damage-entrant')
+        bounce = self.add(game.engine,self.BOUNCE,seat='B',zone='hand')
+        silence = self.add(game.engine,self.SILENCE,seat='B',zone='hand')
+        guards = [source,bounce,silence]
+        if case == 'replacement':
+            guards.extend([self.add(game.engine,self.DOUBLE),self.add(game.engine,self.ADD)])
+        for card in guards:
+            self.assert_closed(game,card)
+        self.prepare(game)
+        game.state.players['B'].mana_pool['W'] = 2
+        self.checkpoint(game)
+        if case == 'silenced':
+            self.cast(game,'B',silence,[source.ref])
+            self.assertIsNone(self.resolve(game))
+        self.play_land(game,land)
+        self.assertEqual(0 if case == 'silenced' else 1,self.trigger_count(game,source))
+        baseline = {seat:player.life for seat,player in game.state.players.items()}
+        if case != 'silenced':
+            top = game.state.stack[-1]
+            program = game.engine.semantics.get(top.semantic_key)
+            sample = replace(top,context={key:value for key,value in top.context.items() if key != LANDFALL_MANA_CONTEXT}
+                             | {'currently_resolving':True})
+            with self.assertRaisesRegex(ValueError,'original subtype observation'):
+                bind_landfall_damage_mana(game.engine,sample,program.effects[1])
+        if case == 'departure':
+            self.cast(game,'B',bounce,[land.ref])
+            self.resolve_top(game)
+            observation = game.state.stack[-1].context[LANDFALL_MANA_CONTEXT]
+            self.assertIs(observation['last_known_matches'],True)
+            self.assertEqual('hand',game.state.cards[land.object_id].zone)
+        if replay:
+            game = self.replay(game,load=True)
+        if case == 'replacement':
+            for turn in range(12):
+                decision = self.resolve(game)
+                if decision is None:
+                    self.assertGreater(turn,0)
+                    break
+                self.assertEqual('replacement.order',decision.kind)
+                self.assertEqual(0,game.state.players['A'].mana_pool.get('R',0))
+                principal = game.pending_principals()[0]
+                choice = game.packet(principal,full=True)['decision']['ctx']['options'][0]['id']
+                applied = game.act(principal,{'action_id':'choose','choices':{'replacement':choice}})
+                self.assertTrue(applied.ok,applied.summary)
+            else:
+                self.fail('the source damage did not complete')
+        else:
+            self.assertIsNone(self.resolve(game))
+        for seat in ('B','C','D'):
+            actual = baseline[seat]-game.state.players[seat].life
+            self.assertIn(actual, (5,6) if case == 'replacement' else (0,) if case == 'silenced' else (2,))
+        self.assertEqual(0 if case in {'false','silenced'} else 1,game.state.players['A'].mana_pool.get('R',0),
+                         'the conditional mana must use the original entrant only')
+        if replay:
+            self.replay(game,load=True)
+
+    def test_damage_is_mandatory_and_mana_uses_live_or_departing_land_after_choices(self):
+        for case in ('true','false','departure','replacement','silenced'):
+            with self.subTest(case=case):
+                self._land_case(case)
+
+    def test_mutating_the_land_subtype_is_killed(self):
+        with patch('quorune.rules.entry_type_return._battlefield_land_has_subtype',return_value=False):
+            with self.assertRaisesRegex(AssertionError,'conditional mana must use'):
+                self._land_case('true',replay=False)

@@ -173,6 +173,8 @@ def _ward_dependency_gate(
     from ..rules.blight_model import BLIGHT_CAPABILITY
 
     ward_capabilities = tuple(spec.capability_id for spec in specs if spec is not None)
+    if any(spec is not None and spec.waterbend_cost is not None for spec in specs):
+        ward_capabilities = (*ward_capabilities, "cost.waterbend.fixed")
     if any(spec is not None and spec.blight_amount is not None for spec in specs):
         ward_capabilities = (*ward_capabilities, BLIGHT_CAPABILITY)
     ward_gate = explicit_capabilities_gate(

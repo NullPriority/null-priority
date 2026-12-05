@@ -71,6 +71,7 @@ def ward_fragment_handlers():
         WardSacrificeAbilityFragmentHandler,
     )
     from .ward_blight_fragment import WardBlightAbilityFragmentHandler
+    from ..rules.ward_waterbend import WardWaterbendAbilityFragmentHandler
 
     return (
         WardAbilityFragmentHandler(),
@@ -79,4 +80,5 @@ def ward_fragment_handlers():
         WardNonmanaAbilityFragmentHandler(),
         WardSacrificeAbilityFragmentHandler(),
         WardBlightAbilityFragmentHandler(),
+        WardWaterbendAbilityFragmentHandler(),
     )

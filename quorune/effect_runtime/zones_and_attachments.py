@@ -77,9 +77,14 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     op = operation
     if op == "move":
         from ..rules.selected_commander_entry import FIELD, apply_selected_commander_entry
+        from ..rules.mixed_owner_library_choice import MOVE_FIELD
 
         if FIELD in effect:
             return apply_selected_commander_entry(host, effect, actor=actor, reason=reason)
+        if MOVE_FIELD in effect:
+            from .mixed_owner_library import apply as apply_mixed_owner_library
+
+            return apply_mixed_owner_library(host, effect, actor=actor, operation=op, reason=reason)
     if op == "exile" and {PAIR, PAIR_FIELD, NONLAND_PAIR}.intersection(effect):
         from .linked_hand_mana import apply_linked_hand_imprint
 
@@ -167,7 +172,7 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
     moved = commit_resolved_zone_movement(
-        host, card, effect, destination=destination, reason=reason, discard_origin=discard_origin,
+        host, card, effect, destination=destination, reason=reason, discard_origin=discard_origin, actor=actor,
         putting_player=actor if destination == "battlefield" and card.zone != "battlefield" else None,
         transition_kind=(ZoneTransitionKind.DISCARD if op == "discard" else ZoneTransitionKind.SACRIFICE
                          if op == "sacrifice" else ZoneTransitionKind.ORDINARY),
@@ -452,6 +457,10 @@ def _resolution_attachment_is_legal(host, effect, attachment, target, *, kind, a
 
 def _apply_attach_instruction(host, effect, *, actor, operation, reason):
     from ..manifest import MANIFEST_ATTACHMENT_RESULT
+    from ..rules.attachment_reassignment import COMMIT_FIELD as REASSIGN_COMMIT, commit_attachment_reassignment
+
+    if REASSIGN_COMMIT in effect:
+        return commit_attachment_reassignment(host, effect, actor=actor, reason=reason)
     from ..rules.controlled_attachment_batch import COMMIT_FIELD
 
     from ..rules.vehicle_dwarf_equipment import COMMIT_FIELD as DWARF_EQUIPMENT_RESULT, apply_equipment_result
@@ -1115,6 +1124,10 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.relative_exile_protection import FIELD as RELATIVE_EXILE_FIELD, apply_relative_exile_protection
+
+    if RELATIVE_EXILE_FIELD in effect:
+        return apply_relative_exile_protection(host, effect, actor=actor)
     from ..rules.entry_death_shrink import FIELD as ENTRY_DEATH_SHRINK_FIELD, apply_entry_death_shrink
 
     if ENTRY_DEATH_SHRINK_FIELD in effect:

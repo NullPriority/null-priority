@@ -98,6 +98,10 @@ def _early_activation_result(ability, text, *, source_name, public_timing):
     from .commander_entry_counter_riders import commander_entry_counter_activation
     from .experience_results import experience_defined_token_activation, experience_watched_death_activation
 
+    from .tap_mill_turn_play import tap_mill_play_template
+
+    if mill := tap_mill_play_template(ability, text, public_timing=public_timing):
+        return mill
     if graveyard := activated_owned_graveyard_turn_play_template(ability, text, public_timing=public_timing):
         return graveyard
     if commander_counters := commander_entry_counter_activation(ability, text, public_timing=public_timing):
@@ -359,6 +363,15 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
     from .depleted_pilot_tokens import depleted_pilot_token_result
     from ..rules.linked_entry_vehicle_copy import compile_result as compile_linked_entry_vehicle_copy
 
+    from .source_power_legendary_search import source_power_legendary_search
+    from .subtype_graveyard_play import subtype_graveyard_play
+
+    scoped_search = source_power_legendary_search(ability, text, source_name=source_name)
+    if scoped_search is not None:
+        return scoped_search
+    if graveyard_play := subtype_graveyard_play(ability, text):
+        return graveyard_play
+
     return (reviewed_target_artifact_animation(text) or depleted_pilot_token_result(text)
         or compile_linked_entry_vehicle_copy(ability, text, public_timing=public_timing)
         or counter_artifact_hand_cast_template(text, source_name=source_name)
@@ -455,9 +468,17 @@ def _combat_damaged_controller_destruction_gate(**scope):
 def activation_result_dependency_gate(**scope):
     """Resolve explicit activation result gates that inspect the original price."""
     from .owned_graveyard_turn_play import activated_owned_graveyard_turn_play_gate
+    from .tap_mill_turn_play import tap_mill_play_activation_gate
 
+    if tap_mill := tap_mill_play_activation_gate(**scope):
+        return tap_mill
     if graveyard := activated_owned_graveyard_turn_play_gate(**scope):
         return graveyard
+    from .source_power_legendary_search import source_power_legendary_search_gate
+    from .subtype_graveyard_play import subtype_graveyard_play_gate
+
+    if scoped := source_power_legendary_search_gate(**scope) or subtype_graveyard_play_gate(**scope):
+        return scoped
     from .selected_untap_gate import selected_untap_win_gate
     from .target_artifact_animation import target_artifact_animation_gate
     from .bounded_hand_cast_templates import counter_artifact_hand_cast_activation_gate

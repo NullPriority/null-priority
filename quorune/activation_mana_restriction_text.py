@@ -25,6 +25,8 @@ def _mana_spend_restriction(effect_text: str) -> str | None:
         )
     if marker not in lower or lower.count(marker) != 1:
         return None
+    from .rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,native_sorcerer_mana_restriction
+    if native_sorcerer_mana_restriction(lower[lower.rfind(marker):]):return CLASS_LEVEL_RESTRICTION
     body = lower.rsplit(marker, 1)[1].rstrip(".")
     legacy = legacy_mana_spend_restriction_for_tail(marker, body)
     if legacy is not None:

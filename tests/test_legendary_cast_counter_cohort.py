@@ -137,3 +137,122 @@ class LegendaryCastCounterCohortTests(InheritedNativeFixture, unittest.TestCase)
                     self.assertFalse({'vigilance', 'menace'} & set(game.engine._combat_keywords(
                         game.state.cards[creature.object_id])))
                 self.replay(game)
+
+
+class OriginalCastColorCounterTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        records = {
+            "schema_version": 1,
+            "fixture_kind": "public_exact-list_card_data",
+            "source": "Original stack color and counter interactions",
+            "rulings": [],
+        }
+        specs = [
+            ("Loomsmith", "Artifact Creature — Golem", "{5}", 5, [], "2", "5",
+             "Whenever you cast a spell, put a +1/+1 counter on Loomsmith for each of that spell's colors."),
+            ("Fading Lantern", "Artifact", "{2}", 2, [], None, None, ""),
+            ("Dawn and Dusk", "Instant", "{W}{B}", 2, ["W", "B"], None, None, "Draw a card."),
+            ("Cerulean Wash", "Instant", "{U}", 1, ["U"], None, None,
+             "Target spell or permanent becomes blue until end of turn."),
+            ("Extinguish the Beacon", "Instant", "{U}", 1, ["U"], None, None, "Counter target spell."),
+        ]
+        records["cards"] = [
+            {"oracle_id": f"00000000-0000-4000-8000-{123800 + index:012d}", "name": name,
+             "mana_cost": mana, "cmc": value, "type_line": type_line, "oracle_text": oracle_text,
+             "colors": colors, "color_identity": colors, "power": power, "toughness": toughness,
+             "layout": "normal", "keywords": [], "legalities": {"commander": "legal"}}
+            for index, (name, type_line, mana, value, colors, power, toughness, oracle_text) in enumerate(specs)
+        ]
+        fixture = folder / "original-cast-color.json"
+        fixture.write_text(json.dumps(records), encoding="utf-8")
+        path = folder / "original-cast-color.sqlite3"
+        build_fixture_database([original, fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original spell colors", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _original_changes_color(self, *, countered):
+        game = self.session(123800 + countered)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Loomsmith")
+        original = self.add(game.engine, "Dawn and Dusk", zone="hand")
+        wash = self.add(game.engine, "Cerulean Wash", seat="B", zone="hand")
+        counter = self.add(game.engine, "Extinguish the Beacon", seat="C", zone="hand")
+        for card in (source, original, wash, counter):
+            self.assert_closed(game, card)
+        game.state.players["B"].mana_pool["U"] = 1
+        game.state.players["C"].mana_pool["U"] = 1
+        self.prepare(game, mana={"W": 1, "B": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", original)
+        original_item, = [item for item in game.state.stack if item.kind == "spell"]
+        observer, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+        self.assertEqual({"W", "B"}, set(observer.context["colors"]))
+        self.cast_for(game, "B", wash, [original_item.ref])
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual(["U"], game.engine._effective_card_data(game.state.cards[original.object_id])["colors"])
+        if countered:
+            self.cast_for(game, "C", counter, [original_item.ref])
+            self.resolve_top(game)
+            self.assertEqual("graveyard", game.state.cards[original.object_id].zone)
+            observer, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+            self.assertEqual(["U"], observer.context["last_known_cast_spell_colors"])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(1, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        self.replay(game, load=True)
+
+    def test_live_and_departed_spell_use_its_actual_current_colors(self):
+        for countered in (False, True):
+            with self.subTest(countered=countered):
+                self._original_changes_color(countered=countered)
+
+    def test_colorless_cast_triggers_but_colored_payment_places_no_counters(self):
+        game = self.session(123802)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Loomsmith")
+        colorless = self.add(game.engine, "Fading Lantern", zone="hand")
+        self.assert_closed(game, source)
+        self.assert_closed(game, colorless)
+        self.prepare(game, mana={"W": 1, "B": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", colorless)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.assertEqual(0, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[colorless.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_mutation_using_cast_time_colors_breaks_departure_behavior(self):
+        from quorune.rules import cast_spell_color_counters as owner
+
+        self._original_changes_color(countered=True)
+        game = self.session(123804)
+        source = self.add(game.engine, "Loomsmith")
+        self.assert_closed(game, source)
+        original, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        retained = tuple(cap for cap in original.capability_dependencies if cap != owner.CAPABILITY)
+        omitted = replace(original, capability_dependencies=retained,
+            capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            omitted, capability_registry=self.registry, profile="commander_review")["strict"])
+
+        def incorrect(host, frames, departing):
+            correct = owner_departures(host, frames, departing)
+            return {ref: ["W", "B"] for ref in correct}
+
+        owner_departures = owner.departure_color_updates
+        with patch.object(owner, "departure_color_updates", side_effect=incorrect):
+            with self.assertRaises(AssertionError):
+                self._original_changes_color(countered=True)

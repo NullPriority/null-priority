@@ -9,7 +9,12 @@ from .commander_companion_nodes import commander_companion_role_node
 
 def face_keyword_node(**values):
     if values["mechanics"] == ("companion",):
-        return commander_companion_role_node(**values)
+        from .activated_companion import activated_companion_node
+        return activated_companion_node(**values) or commander_companion_role_node(**values)
+    if values["mechanics"] == ("storied",):
+        from .enduring_story import storied_keyword_node
+
+        return storied_keyword_node(**values)
     if values['mechanics']==('ascend',):return ascend_keyword_node(**values)
     if values["mechanics"] == ("living metal",):
         return living_metal_keyword_node(**{

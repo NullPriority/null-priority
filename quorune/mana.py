@@ -891,6 +891,9 @@ def auto_plan_payment(
         spending_policy=spending_policy,
         prefer_lower_life_cost=prefer_lower_life_cost,
     )
+    if (best is not None and funding is not None and funding.life_budget is not None
+            and sum(funding.life_debit(mode) for _, mode in best) > funding.life_budget):
+        best = None
     if best is None:
         if funding is None:
             raise ManaPlanError("No conservative mana plan can satisfy the declared cost")

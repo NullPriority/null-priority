@@ -679,7 +679,10 @@ def self_spell_cost_reduction_handler(
 ) -> CastCostModifierTemplate | None:
     """Lower one source-pinned reduction for the spell carrying this line."""
 
+    from _quorune_rules_native import native_graveyard_type_cost_clause
+
     normalized = _without_ability_word(text)
+    normalized = native_graveyard_type_cost_clause(normalized) or normalized
     pair=re.fullmatch(r'This spell costs (?P<first>\{[1-9][0-9]*\}) less to cast if (?P<condition>.+?)\. '
         r'It also costs (?P<second>\{[1-9][0-9]*\}) less to cast if (?P<other>.+?)\.',normalized,re.I)
     if pair is not None:
