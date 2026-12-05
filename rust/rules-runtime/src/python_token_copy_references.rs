@@ -473,11 +473,16 @@ fn reference_identity<'py>(
     if origin.eq(attr(py, RECIPE, "GRAVEYARD_TARGET_TOKEN_COPY_ORIGIN")?)? {
         return graveyard_target(host, item, index);
     }
-    let targets = item.getattr("targets")?;
+    let uses_target = origin.eq("target")?;
+    let targets = if uses_target {
+        item.getattr("targets")?
+    } else {
+        none(py)
+    };
     let selected = if index.is_none() {
         None
     } else {
-        if !origin.eq("target")? {
+        if !uses_target {
             return Err(invalid(py, "Copy target index is invalid"));
         }
         Some(target_index(index, &targets)?)
@@ -553,7 +558,7 @@ fn reference_identity<'py>(
             return identity_tuple(&card, "battlefield");
         }
     }
-    if origin.eq("target")? && (targets.len()? == 1 || selected.is_some()) {
+    if uses_target && (targets.len()? == 1 || selected.is_some()) {
         let reference = targets.get_item(selected.unwrap_or(0))?;
         let target = target_fact(&context, &reference)?;
         let card = card_by_ref(&cards, &reference)?;
