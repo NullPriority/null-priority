@@ -61,10 +61,10 @@ class LocalPublicActivationCompilerTests(unittest.TestCase):
     def test_increases_precede_colored_reductions_and_both_minimum_orders_remain_legal(self):
         condition = FixedPublicStateConditionSpec(Kind.CONTROLLER_DRAW_COUNT_AT_LEAST, amount=3)
         adjustment = AbilityLocalPublicManaAdjustment(FrozenMap({'GENERIC':4,'B':1}), 'reduce', condition=condition)
-        ability = SimpleNamespace(
-            mana={'GENERIC': 4, 'B': 1}, announced_x_symbols=None, announced_x_minimum=None,
-            announced_energy_reanimation=None, loyalty_x=False,
-            generic_reduction_per_legendary_creature=0, ability_local_mana_reduction=adjustment,
+        ability = ActivatedAbility(
+            ability_id="fixture", line_index=0, oracle_line="Fixture activation",
+            cost_text="{4}{B}", effect_text="Fixture effect", zones=("battlefield",),
+            mana={'GENERIC': 4, 'B': 1}, ability_local_mana_reduction=adjustment,
         )
         modifiers = (FixedActivationCostModifierSpec(2, subject_relation='any'),
             FixedActivationCostModifierSpec(-3, subject_relation='any', minimum_mana=1))
@@ -72,7 +72,7 @@ class LocalPublicActivationCompilerTests(unittest.TestCase):
             prices, _, _ = _ordinary_prices(None, 'A', SimpleNamespace(controller='A'), ability, modifiers)
             self.assertEqual({0,1}, {p.requirements['GENERIC'] for p in prices})
             self.assertEqual({0}, {p.requirements['B'] for p in prices})
-            ability.mana = {'GENERIC':5,'U':2}
+            ability = replace(ability, mana={'GENERIC': 5, 'U': 2}, cost_text="{5}{U}{U}")
             prices, _, _ = _ordinary_prices(None, 'A', SimpleNamespace(controller='A'), ability, ())
             self.assertEqual((0,2,0), tuple(prices[0].requirements[k] for k in ('GENERIC','U','B')))
 
