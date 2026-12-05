@@ -457,20 +457,23 @@ class DetachedLibraryEvaluation:
     fields: dict[str, Any]
 
 
-def memoized_characteristic_read(host, key, read, *, identity=None, library_fields=None):
+def memoized_characteristic_read(host, key, read, *, identity=None, library_fields=None, immutable=False):
+    """Reuse reads in one frame. Only owners of immutable values may share their results."""
     frame = _FRAME.get()
     if frame is not None and frame.host is host:
-        return _read_in_frame(frame, key, read, identity, retain=True, library_fields=library_fields)
+        return _read_in_frame(frame, key, read, identity, retain=True,
+                              library_fields=library_fields, immutable=immutable)
     with characteristic_read_frame(host) as frame:
-        return _read_in_frame(frame, key, read, identity, retain=False, library_fields=library_fields)
+        return _read_in_frame(frame, key, read, identity, retain=False,
+                              library_fields=library_fields, immutable=immutable)
 
 
-def _read_in_frame(frame, key, read, identity, *, retain, library_fields=None):
+def _read_in_frame(frame, key, read, identity, *, retain, library_fields=None, immutable=False):
     if identity is not None:
         frame.identities[id(identity)] = identity
     cached = frame.values.get(key, _CHARACTERISTIC_READ_MISS)
     if cached is not _CHARACTERISTIC_READ_MISS:
-        return _copy_root_read(cached)
+        return cached if immutable else _copy_root_read(cached)
     # An in-progress read retains its existing recursion/error behavior;
     # no provisional value becomes authority for another query.
     if key in frame.active:
@@ -492,7 +495,7 @@ def _read_in_frame(frame, key, read, identity, *, retain, library_fields=None):
                         frame.values[key] = value
                     return selected, None
         if retain:
-            frame.values[key] = _copy_root_read(value)
+            frame.values[key] = value if immutable else _copy_root_read(value)
         return value
     finally:
         frame.active.remove(key)

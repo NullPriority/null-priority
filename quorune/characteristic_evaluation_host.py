@@ -12,7 +12,6 @@ from .characteristic_read_frames import (
 from .continuous_stat_operations import has_expiring_stat_effect
 
 import copy
-from dataclasses import dataclass
 from functools import partial
 from inspect import getattr_static
 from types import MappingProxyType, MethodType
@@ -82,24 +81,6 @@ def _registered_static_component(semantics, oracle_id, presence):
     if key is not None:
         presence[key] = found
     return found
-
-@dataclass(frozen=True, slots=True)
-class _StaticComponentKeySnapshot:
-    by_object: Mapping[str, tuple[str, ...]]
-
-    def __deepcopy__(self, _memo):
-        # The read-only mapping contains only string keys and tuples of strings.
-        return self
-
-
-@dataclass(frozen=True, slots=True)
-class _BattlefieldProgramEffectSnapshot:
-    effects: tuple[ContinuousEffect, ...]
-
-    def __deepcopy__(self, _memo):
-        # The typed plan and its operation payloads are immutable.
-        return self
-
 
 _STATIC_COMPONENT_PRESENCE_OPERATIONS = frozenset(
     {
@@ -617,14 +598,14 @@ class CharacteristicEvaluationHostMixin:
             self.state, self.state.cards[object_id])) for object_id, values in fragments.items()}
 
     def _effective_static_component_key_map(self) -> Mapping[str, tuple[str, ...]]:
-        snapshot = memoized_characteristic_read(
+        return memoized_characteristic_read(
             self,
             ("static-component-keys",),
-            lambda: _StaticComponentKeySnapshot(MappingProxyType(
+            lambda: MappingProxyType(
                 self._static_keys_from_fragment_map(self._effective_static_component_fragment_map()),
-            )),
+            ),
+            immutable=True,
         )
-        return snapshot.by_object
 
     def _granted_characteristic_occurrences(self, source, fragments, keys):
         from .rules.granted_characteristic_shapes import granted_characteristic_occurrences
@@ -957,9 +938,9 @@ class CharacteristicEvaluationHostMixin:
     ) -> tuple[ContinuousEffect, ...]:
         """Collect board-wide effects once per layer in the current read frame."""
 
-        def collect() -> _BattlefieldProgramEffectSnapshot:
+        def collect() -> tuple[ContinuousEffect, ...]:
             fragments = self._effective_static_component_fragment_map() if keys is not None else None
-            effects = collect_card_program_continuous_effects(
+            return collect_card_program_continuous_effects(
                 self.state,
                 self.semantics,
                 self.semantic_program_is_current_trusted,
@@ -998,12 +979,10 @@ class CharacteristicEvaluationHostMixin:
                 ),
             )
 
-            return _BattlefieldProgramEffectSnapshot(effects)
-
-        snapshot = memoized_characteristic_read(
+        return memoized_characteristic_read(
             self, ("battlefield-program-characteristics", maximum_layer, enforce_static_components), collect,
+            immutable=True,
         )
-        return snapshot.effects
 
     def _read_live_compiled_base(self, card: CardInstance, *, printed_entry_characteristics: bool = False):
         boundary = getattr(self.state, "characteristic_query_boundary_version", None)
