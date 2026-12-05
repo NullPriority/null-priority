@@ -29,8 +29,8 @@ class NeyithC10Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c288_pinned_original_and_distinct_native_grammar_mutations(self):
         record=self.db.lookup('Neyith of the Dire Hunt',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
         self.assertEqual('exact',compile_oracle_card(record,**opts).status)
-        for name in ('quorune.compiler.fight_block_group_draw.native_fight_or_block_draw_text',
-                     'quorune.compiler.hybrid_combat_payment.native_hybrid_combat_payment_text'):
+        for name in ('_quorune_rules_native.native_fight_or_block_draw_text',
+                     '_quorune_rules_native.native_hybrid_combat_payment_text'):
             with patch(name,return_value=False):self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
 
     def test_c288_payment_targets_before_choice_and_pays_one_hybrid_alternative(self):

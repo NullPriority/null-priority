@@ -29,7 +29,7 @@ class ZackFairC10Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c289_original_exact_grammar_and_authority_mutation(self):
         record=self.db.lookup('Zack Fair',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
         self.assertEqual('exact',compile_oracle_card(record,**opts).status)
-        with patch('quorune.rules.sacrificed_source_inheritance.native_sacrificed_equipment_result_source',return_value=None):
+        with patch('_quorune_rules_native.native_sacrificed_equipment_result_source',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
 
     def test_c289_actual_sacrifice_retains_every_counter_and_original_equipment(self):

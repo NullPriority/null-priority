@@ -12,6 +12,13 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 class SatsukiC10Tests(InheritedNativeFixture,unittest.TestCase):
+    def test_native_saga_modes_keep_target_and_exact_bounds(self):
+        from quorune.rules.optional_saga_death_returns import effect, schema, matches_schema
+        self.assertEqual('bounce', effect(1)['op'])
+        self.assertEqual(['graveyard'], schema(2)['zones'])
+        with self.assertRaises(ValueError):
+            schema(3)
+        self.assertFalse(matches_schema({'optional_saga_death_modes_version': True}))
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)

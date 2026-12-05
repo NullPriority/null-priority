@@ -76,6 +76,16 @@ pub(super) fn dict_copy<'py>(value: &Value<'py>) -> PyResult<Bound<'py, PyDict>>
         .cast_into::<PyDict>()?)
 }
 
+pub(super) fn frozen_map<'py>(value: &Value<'py>) -> PyResult<Value<'py>> {
+    call(
+        value.py(),
+        "quorune.replacement.immutable",
+        "FrozenMap",
+        (value,),
+        None,
+    )
+}
+
 pub(super) fn exact_fields(value: &Value<'_>, fields: &[&str]) -> PyResult<bool> {
     if value.len()? != fields.len() {
         return Ok(false);

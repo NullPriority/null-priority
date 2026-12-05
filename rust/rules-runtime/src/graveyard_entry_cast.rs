@@ -1,5 +1,10 @@
+use crate::python_scalar_bridge::{Value, attr, call, fields, frozen_map, get, map, truth};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyModule;
+use pyo3::types::{PyDict, PyModule, PyTuple};
+
+const ENTRY_OWNER: &str = "quorune.rules.graveyard_entry_counters";
+const FIRST_ENTRY: &str = "controlled_graveyard_creature_entry_first_v1";
 
 #[pyfunction]
 fn native_graveyard_creature_entry_counter(text: &str) -> Option<String> {
@@ -10,6 +15,98 @@ fn native_graveyard_creature_entry_counter(text: &str) -> Option<String> {
         return None;
     }
     Some(source.to_owned())
+}
+
+#[pyclass(module = "_quorune_rules_native")]
+pub(super) struct GraveyardEntryCounters;
+
+#[pymethods]
+impl GraveyardEntryCounters {
+    #[staticmethod]
+    fn condition(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+        Ok(fields!(py, "field" => FIRST_ENTRY, "op" => "eq", "value" => true))
+    }
+
+    #[staticmethod]
+    fn effect(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+        Ok(
+            fields!(py, "op" => "place_counters", "card" => "$source.zone_object",
+            "counter" => "+1/+1", "amount" => 2, "source" => "$source"),
+        )
+    }
+
+    #[staticmethod]
+    fn condition_actual(
+        value: &Value<'_>,
+        context: &Value<'_>,
+        source: &Value<'_>,
+    ) -> PyResult<bool> {
+        let py = value.py();
+        if !map(value)? || !frozen_map(value)?.eq(frozen_map(Self::condition(py)?.as_any())?)? {
+            return Err(PyValueError::new_err(
+                "Graveyard-origin entry condition changed",
+            ));
+        }
+        let members = call(
+            py,
+            "quorune.rules.unpaid_creature_entry",
+            "graveyard_copy_members",
+            (context,),
+            Some(
+                &fields!(py, "controller" => source.getattr("controller")?, "excluded_id" => "__no_source_exclusion__"),
+            ),
+        )?;
+        Ok(truth(&members)?
+            && members
+                .get_item(0)?
+                .get_item("identity")?
+                .eq(get(context, "card_object_identity")?)?)
+    }
+
+    #[staticmethod]
+    fn runtime_dependencies<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
+        let py = program.py();
+        let condition = program.getattr("event_condition")?;
+        let declared = call(
+            py,
+            "builtins",
+            "getattr",
+            (program, "capability_dependencies", PyTuple::empty(py)),
+            None,
+        )?;
+        if !declared.contains(attr(py, ENTRY_OWNER, "CAPABILITY")?)?
+            && !(map(&condition)? && get(&condition, "field")?.eq(FIRST_ENTRY)?)
+        {
+            return Ok(PyTuple::empty(py).into_any());
+        }
+        let effects = program.getattr("effects")?;
+        if !program.getattr("event")?.eq("permanent.enter")?
+            || !program.getattr("active_zone")?.eq("battlefield")?
+            || !truth(
+                &program
+                    .getattr("ability_id")?
+                    .call_method1("startswith", ("trigger:",))?,
+            )?
+            || !map(&condition)?
+            || !frozen_map(&condition)?.eq(frozen_map(Self::condition(py)?.as_any())?)?
+            || effects.len()? != 1
+            || !frozen_map(&effects.get_item(0)?)?.eq(frozen_map(Self::effect(py)?.as_any())?)?
+            || !program.getattr("target_schema")?.is_none()
+            || !program.getattr("cost_schema")?.is_none()
+            || truth(&program.getattr("handlers")?)?
+            || !program.getattr("trigger_limit")?.is_none()
+            || !program.getattr("coverage")?.contains(attr(
+                py,
+                "quorune.ability_fragments",
+                "CURRENT_ABILITY_FRAGMENT_COVERAGE",
+            )?)?
+        {
+            return Err(PyValueError::new_err(
+                "Graveyard-origin batch requires its original controlled creature entry and source counters",
+            ));
+        }
+        attr(py, ENTRY_OWNER, "DEPENDENCIES")
+    }
 }
 
 #[pyfunction]
@@ -97,6 +194,7 @@ fn native_collect_cost_references(groups: Vec<Vec<String>>) -> Vec<String> {
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<GraveyardEntryCounters>()?;
     module.add_function(wrap_pyfunction!(
         native_graveyard_creature_entry_counter,
         module

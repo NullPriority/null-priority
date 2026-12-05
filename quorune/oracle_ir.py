@@ -1015,6 +1015,14 @@ def _activated_or_fixed_event_trigger_node(
             card_name=card_name, capability_registry=capability_registry, capability_profile=capability_profile,
             residuals=residuals):
         return observer
+    from .compiler.color_cast_land_counter import color_cast_land_counter_node
+
+    color_land = color_cast_land_counter_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    if color_land is not None:
+        return color_land
     from .compiler.trigger_limit_nodes import limited_trigger_node
     from .compiler.state_trigger_nodes import public_state_trigger_node
     state_trigger=public_state_trigger_node(node_id=node_id,line=line,material_line=material_line,span=span,

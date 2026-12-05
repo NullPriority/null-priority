@@ -12,6 +12,16 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 class HeiBaiC10Tests(InheritedNativeFixture,unittest.TestCase):
+    def test_reveal_native_response_rejects_changed_stack_and_malformed_selection(self):
+        from types import SimpleNamespace
+        from _quorune_rules_native import c10_shrine_response_valid
+        effect = {'op': 'reveal_until_optional_shrine_entry', 'schema_version': 1, 'player': 'P',
+                  '_stack_ref': 'S', '_selected': {'ref': 'R', 'identity': 'L'}}
+        continuation = SimpleNamespace(stack_ref='S')
+        self.assertTrue(c10_shrine_response_valid(effect, {'cards': ['R']}, continuation, ['R']))
+        self.assertFalse(c10_shrine_response_valid(effect, {'cards': ['R']},
+            SimpleNamespace(stack_ref='OTHER'), ['R']))
+        self.assertFalse(c10_shrine_response_valid(effect, {'cards': [1]}, continuation, [1]))
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)

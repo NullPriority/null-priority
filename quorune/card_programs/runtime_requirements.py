@@ -144,9 +144,11 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.owned_graveyard_turn_play import graveyard_turn_play_runtime_dependencies
     from ..zone_devour import devour_entry_result_runtime_dependencies
     from ..semantic_runtime.self_entry_counters import entry_counter_transfer_runtime_dependencies
+    from ..rules.color_cast_land_counter import runtime_dependencies as color_cast_land_counter_dependencies
 
     required, blockers = set(), set()
     for resolver, label in (
+        (color_cast_land_counter_dependencies, "color_cast_land_counter"),
         (source_excluded_sacrifice_runtime_dependencies, "source_exclusion"),
         (other_player_sacrifice_runtime_dependencies, "other_player_sacrifice"),
         (most_lands_attack_sacrifice_runtime_dependencies, "most_lands_attack_sacrifice"),

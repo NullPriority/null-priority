@@ -6,6 +6,8 @@ pub mod battlefield;
 #[cfg(feature = "python")]
 mod borg_assimilation;
 #[cfg(feature = "python")]
+mod c10_port_c;
+#[cfg(feature = "python")]
 mod c10_turn_history;
 #[cfg(feature = "python")]
 mod c8_turn_results;
@@ -110,9 +112,23 @@ mod poison_private_exile;
 #[cfg(feature = "python")]
 mod protected_target_tax;
 #[cfg(feature = "python")]
+mod python_c10_bounty;
+#[cfg(feature = "python")]
+mod python_c10_defensive;
+#[cfg(feature = "python")]
+mod python_c10_neyith;
+#[cfg(feature = "python")]
+mod python_c10_port_a;
+#[cfg(feature = "python")]
+mod python_c10_zack;
+#[cfg(feature = "python")]
+mod python_color_cast_land_counter;
+#[cfg(feature = "python")]
 mod python_mana_value_exile;
 #[cfg(feature = "python")]
 mod python_resolution_choice_wires;
+#[cfg(feature = "python")]
+mod python_temur_sultai_faction;
 #[cfg(feature = "python")]
 mod saga_combat_loss_grant;
 #[cfg(feature = "python")]
@@ -556,6 +572,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     python_resolution_choice_wires::register(module)?;
     c9_reveal_partition::register(module)?;
     c10_turn_history::register(module)?;
+    python_c10_port_a::register(module)?;
+    c10_port_c::register(module)?;
+    python_temur_sultai_faction::register(module)?;
+    module.add_class::<python_c10_bounty::C10Bounty>()?;
+    module.add_class::<python_c10_defensive::C10Defensive>()?;
+    module.add_class::<python_c10_neyith::C10Neyith>()?;
+    module.add_class::<python_c10_zack::C10Zack>()?;
+    python_color_cast_land_counter::register(module)?;
     revealed_land_or_draw::register(module)?;
     mixed_stack_counter_target::register(module)?;
     module.add("STATE_BASED_ABI", 1)?;

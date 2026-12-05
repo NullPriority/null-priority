@@ -35,8 +35,8 @@ class ShayCormacC10Tests(InheritedNativeFixture,unittest.TestCase):
         ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
         death, = (node for node in ir.faces[0].nodes if node.event == 'creature.dies')
         self.assertIn('trigger.event.counter_qualified_zone_change', death.capability_dependencies)
-        for owner in ('quorune.rules.opponent_defensive_removal.native_remove_defensive_opponents_text',
-                      'quorune.rules.bounty_target_and_death.native_opponent_target_bounty_text'):
+        for owner in ('_quorune_rules_native.native_remove_defensive_opponents_text',
+                      '_quorune_rules_native.native_opponent_target_bounty_text'):
             with patch(owner,return_value=None):self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
 
     def test_c286_defenses_removed_then_bounty_and_death_counters_commit(self):

@@ -4789,6 +4789,21 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/compiler/color_cast_land_counter.py",
+      "layer": "semantics",
+      "owning_subsystem": "oracle_compiler",
+      "allowed_dependency_layers": [
+        "adapter",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/compiler/color_retaining_copy.py",
       "layer": "semantics",
       "owning_subsystem": "oracle_compiler",
@@ -29559,6 +29574,20 @@
       "card_specificity_policy": "generic_no_growth",
       "visibility_sensitivity": "authoritative_internal",
       "replay_participation": "authoritative"
+    },
+    {
+      "file": "quorune/rules/color_cast_land_counter.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
     },
     {
       "file": "quorune/rules/color_retaining_copy.py",
@@ -55694,5 +55723,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "675c414ef6198c69b5767745fae1078ea4ab22272a0575c261375fd5cd6d7bc2"
+  "fingerprint": "16d84f6119893d389f87d299280e52f66881c7d5634f785f2a7e17ffe9ac4cc1"
 }

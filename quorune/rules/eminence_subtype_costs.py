@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 
 from _quorune_rules_native import native_eminence_other_subtype_applies, native_eminence_subtype_descriptor
+from _quorune_rules_native import (native_port_c10_eminence_metadata,native_port_c10_eminence_descriptor,
+    native_port_c10_eminence_parent,native_port_c10_eminence_header,native_port_c10_eminence_source)
 
 from ..ability_fragments import StaticComponentSpec
 from ..cast_cost_modifiers import CastCostAffectedController, PublicCastCostModifierSpec
@@ -23,15 +25,14 @@ class EminenceSubtypeCostHandler:
 
     @property
     def handler_id(self):
-        return f'modification.cast-cost.command-or-battlefield-{self.subtype}.v1'
+        return native_port_c10_eminence_metadata(self.subtype)[0]
 
     @property
     def template(self):
-        return f'command-or-battlefield-other-{self.subtype}-cost-v1'
+        return native_port_c10_eminence_metadata(self.subtype)[1]
 
     def descriptor(self):
-        return {'handler_id': self.handler_id, 'schema_version': 1, 'event': EVENT,
-                'subtype': self.subtype, 'amount': 1}
+        return native_port_c10_eminence_descriptor(self.subtype)
 
     def validate(self, value):
         if not native_eminence_subtype_descriptor(value, self.handler_id, self.subtype):
@@ -59,31 +60,24 @@ def compiler_component(text, *, card_name):
 
 
 def runtime_dependencies(program):
-    markers = tuple(value for value in program.handlers if value.get('handler_id') in HANDLERS)
-    template = getattr(program, 'provenance', {}).get('template_id')
-    known_template = any(template == handler.template for handler in HANDLERS.values())
-    if not markers and not known_template and CAPABILITY not in program.capability_dependencies:
-        return ()
-    if (len(markers) != 1 or (program.event, program.active_zone) != (EVENT, 'all')
-            or len(program.handlers) != 1 or program.effects or program.event_condition is not None
-            or program.target_schema is not None or program.cost_schema is not None):
+    state=native_port_c10_eminence_parent(program)
+    if state==0:return ()
+    if state<0:
         raise ValueError('Eminence subtype reduction requires its exact command-or-battlefield static component')
-    marker, = markers
+    marker, = program.handlers
     HANDLERS[marker['handler_id']].validate(marker)
     return (CAPABILITY,)
 
 
 def active_reductions(host, seat, card, row, *, face_down_method):
-    if seat not in host.active_seats or face_down_method is not None:
+    if not native_port_c10_eminence_header(seat,list(host.active_seats),face_down_method is not None,row):
         return ()
     subtypes = list(row.subtypes)
-    if not {subtype.casefold() for subtype in subtypes}.intersection(('sphinx', 'dragon')):
-        return ()
     found = []
     for zone in ('command', 'battlefield'):
         for object_id in host.state.players[seat].zones[zone]:
             source = host.state.cards[object_id]
-            if source.zone != zone or source.controller != seat or source.phased_out:
+            if not native_port_c10_eminence_source(source,zone,seat):
                 continue
             if zone == 'battlefield':
                 programs = (host.semantics.get(fragment.semantic_key)

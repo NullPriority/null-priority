@@ -1,5 +1,5 @@
 """Original Sphinx Eminence compiler adapter."""
-from _quorune_rules_native import native_eminence_sphinx_cost_body
+from _quorune_rules_native import native_eminence_sphinx_cost_body,native_port_c10_eminence_component
 
 from .eminence_subtype_costs import CAPABILITY, EVENT, EminenceSubtypeCostHandler, runtime_dependencies
 from .source_references import SourceReferenceSpec
@@ -23,6 +23,4 @@ def descriptor():
 
 def compiler_component(text, *, card_name):
     subject = native_eminence_sphinx_cost_body(' '.join(text.split()))
-    if subject is None or not SourceReferenceSpec(card_name).matches(subject):
-        return None
-    return TEMPLATE, descriptor(), (CAPABILITY,)
+    return native_port_c10_eminence_component(subject,card_name,'sphinx',SourceReferenceSpec,descriptor)

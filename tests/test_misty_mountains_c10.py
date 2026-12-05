@@ -12,6 +12,15 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 class MistyMountainsC10Tests(InheritedNativeFixture,unittest.TestCase):
+    def test_native_treasure_reward_preserves_dragon_and_closed_node(self):
+        from quorune.rules.saga_treasure_sacrifice import dragon, effects, node_capabilities, decode_intent, MECHANIC
+        self.assertEqual('6', dragon()['characteristics']['power'])
+        self.assertTrue(node_capabilities(effects=effects(), target_schema=None, mechanic_ids=(MECHANIC,)))
+        self.assertFalse(node_capabilities(effects=effects(), target_schema={}, mechanic_ids=(MECHANIC,)))
+        identity = {'actor': 'P', 'stack_ref': 'S', 'source_object_id': 'O', 'source_identity': 'L'}
+        self.assertEqual(identity, decode_intent(identity))
+        with self.assertRaises(ValueError):
+            decode_intent(dict(identity, extra=True))
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
