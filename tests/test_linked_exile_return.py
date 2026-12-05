@@ -265,7 +265,7 @@ class LinkedExileReturnRuntimeContractTests(unittest.TestCase):
 
     def host(self):
         card = SimpleNamespace(object_id="object", ref="OBJECT", logical_object_id="object@1", zone="battlefield", owner="B", controller="A", phased_out=False, is_token=False, is_spell_copy=False)
-        item = SimpleNamespace(ref="STACK", context={})
+        item = SimpleNamespace(ref="STACK", stack_id="stack:fixture", kind="spell", controller="A", context={})
         host = SimpleNamespace(state=SimpleNamespace(cards={"object":card}, stack=[item], turn_sequence=1, event_sequence=1), active_seats=("A", "B", "C", "D"))
         host._resolve_object = lambda actor, ref, zones: card if card.ref == ref and card.zone in zones else self.fail("Invalid generic fixture reference")
         return host, card, item
