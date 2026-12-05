@@ -438,10 +438,14 @@ def read_compiled_characteristics(host, card, selection, default=None):
     return fields if type(selection) is tuple else fields.get(selection, default)
 
 
-def read_characteristic_fields(host, card, fields, **options):
+def read_characteristic_fields(host, card, fields, *, _retain_activated_models=False, **options):
     """Detach related fields together so aliases share the same copy memo."""
     frame = _FRAME.get()
     if frame is not None and frame.host is host:
+        if _retain_activated_models:
+            typed = getattr(host, "_typed_activation_characteristics", None)
+            if typed is not None:
+                return typed(card, fields, **options)
         select = getattr(host, "_effective_card_selection", None)
         if select is not None:
             return select(card, fields, **options)

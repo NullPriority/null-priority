@@ -29,7 +29,7 @@ from .ability_fragments import (
     canonical_ability_fragment_dicts,
     canonical_ability_fragments,
 )
-from .abilities import compiled_activation_models, read_compiled_activated_ability
+from .abilities import compiled_activation_models, read_compiled_activated_ability, snapshot_activation_models
 from .characteristic_read_frames import (
     DetachedLibraryEvaluation, _copy_root_read, copy_characteristic_base, copy_detached_library_base,
 )
@@ -750,16 +750,16 @@ def _render_characteristics(
     return result
 
 
-def _normalized_unlayered_characteristics(result):
+def _normalized_unlayered_characteristics(result, *, _retain_activated_models=False):
     """Normalize an isolated base snapshot when no layer evaluation is needed."""
     result["executable_oracle_text"] = str(
         result.get("executable_oracle_text",result.get("oracle_text") or "") or ""
     )
     result["keywords"] = unique_preserving_order(list(result.get("keywords") or []))
     result["ability_fragments"] = canonical_ability_fragment_dicts(result.get("ability_fragments", ()))
-    result["activated_abilities"] = [
-        ability.to_dict() for ability in _activation_models(result.get("activated_abilities", ()))
-    ]
+    result["activated_abilities"] = snapshot_activation_models(
+        _activation_models(result.get("activated_abilities", ())), retain=_retain_activated_models,
+    )
     return result
 
 
@@ -908,6 +908,7 @@ def evaluate_card_characteristics(
     dependency_order_version: int | None = CONTINUOUS_DEPENDENCY_ORDER_VERSION,
     temporary_pt: dict[str, int | None] | None = None,
     _retain_unlayered_library: bool = False,
+    _retain_activated_models: bool = False,
 ) -> dict[str, Any] | DetachedLibraryEvaluation:
     """Evaluate one object's declarative CR 613 characteristic state.
 
@@ -969,7 +970,10 @@ def evaluate_card_characteristics(
     if not layered:
         if include_base_power:
             result["base_power"] = _numeric(result.get("power"))
-        result = _normalized_unlayered_characteristics(result)
+        if _retain_activated_models:
+            result = _normalized_unlayered_characteristics(result, _retain_activated_models=True)
+        else:
+            result = _normalized_unlayered_characteristics(result)
         if owned is not None and card.zone == "library" and not card.annotations:
             return DetachedLibraryEvaluation(result)
         return result
@@ -1024,6 +1028,7 @@ def evaluate_card_characteristics(
         effects,
         context=context,
         track_temporary_pt=temporary_pt is not None,
+        _retain_activated_models=_retain_activated_models,
     )
     if temporary_pt is not None and evaluated.temporary_pt is not None:
         temporary_pt.update(zip(("p", "q"), evaluated.temporary_pt))

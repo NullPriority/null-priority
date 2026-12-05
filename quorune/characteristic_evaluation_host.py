@@ -304,6 +304,7 @@ class CharacteristicEvaluationHostMixin:
         _enforce_static_component_applicability: bool = True,
         temporary_pt: dict[str, int | None] | None = None,
         _retain_unlayered_library: bool = False,
+        _retain_activated_models: bool = False,
     ) -> dict[str, Any] | DetachedLibraryEvaluation:
         """Delegate CR 613 evaluation to its rules-owned subsystem."""
 
@@ -334,8 +335,12 @@ class CharacteristicEvaluationHostMixin:
             and any(uses_live_type_dependencies(effect) for effect in runtime_effects)
             else None
         )
-        evaluate = (partial(evaluate_card_characteristics, _retain_unlayered_library=True)
-                    if _retain_unlayered_library else evaluate_card_characteristics)
+        evaluate = evaluate_card_characteristics
+        if _retain_unlayered_library or _retain_activated_models:
+            evaluate = partial(
+                evaluate, _retain_unlayered_library=_retain_unlayered_library,
+                _retain_activated_models=_retain_activated_models,
+            )
         evaluated = evaluate(
             card,
             base,
@@ -910,15 +915,24 @@ class CharacteristicEvaluationHostMixin:
         return self._effective_card_evaluation(value, **options)[0]
 
     def _effective_card_selection(
-        self, value, selection: str | tuple[str, ...], default=None, **options: Any,
+        self, value, selection: str | tuple[str, ...], default=None, *,
+        _retain_activated_models: bool = False, **options: Any,
     ) -> Any:
         data = self._effective_card_data
         evaluation = self._effective_card_evaluation
         if (getattr(data, "__func__", None) is _STANDARD_EFFECTIVE_CARD_DATA
                 and getattr(evaluation, "__func__", None) is _STANDARD_EFFECTIVE_CARD_EVALUATION):
-            return evaluation(value, _selection=(selection, default), **options)
+            return evaluation(
+                value, _selection=(selection, default), _retain_activated_models=_retain_activated_models, **options,
+            )
         result = data(value, **options)
         return result if type(selection) is tuple else result.get(selection, default)
+
+    def _typed_activation_characteristics(self, card, fields, **options):
+        select = self._effective_card_selection
+        if _stock_bound_read(select, _STANDARD_EFFECTIVE_CARD_SELECTION):
+            return select(card, fields, _retain_activated_models=True, **options)
+        return select(card, fields, **options)
 
     def _effective_card_evaluation(
         self,
@@ -931,17 +945,25 @@ class CharacteristicEvaluationHostMixin:
         _enforce_static_component_applicability: bool = True,
         _selection: tuple[str | tuple[str, ...], Any] | None = None,
         _library_fields: tuple[str, ...] | None = None,
+        _retain_activated_models: bool = False,
     ) -> Any:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
         key = ('card', id(card), printed_entry_characteristics, ignore_face_down,
             maximum_layer, include_base_power, _enforce_static_component_applicability)
         if _selection is not None:
-            cached = cached_characteristic_selection(self, key, *_selection)
+            selection, default = _selection
+            cached = cached_characteristic_selection(self, key, selection, default)
             if cached is not CHARACTERISTIC_SELECTION_MISS:
-                return cached
+                return cached if _retain_activated_models else _compiled_base_wire(cached, selection)
+
         def read():
             evaluate = self._read_effective_card_data
-            if _library_fields is not None:
+            if _stock_bound_read(evaluate, _STANDARD_READ_EFFECTIVE_CARD_DATA):
+                evaluate = partial(
+                    evaluate, _retain_unlayered_library=_library_fields is not None,
+                    _retain_activated_models=True,
+                )
+            elif _library_fields is not None:
                 evaluate = partial(evaluate, _retain_unlayered_library=True)
             return evaluate(
                 card, printed_entry_characteristics=printed_entry_characteristics,
@@ -953,9 +975,10 @@ class CharacteristicEvaluationHostMixin:
                    partial(memoized_characteristic_read, library_fields=_library_fields))
         result = memoize(self, key, read, identity=card)
         if _selection is None:
-            return result
+            return result if _retain_activated_models else (_compiled_base_wire(result[0], None), result[1])
         selection, default = _selection
-        return result[0] if type(selection) is tuple else result[0].get(selection, default)
+        selected = result[0] if type(selection) is tuple else result[0].get(selection, default)
+        return selected if _retain_activated_models else _compiled_base_wire(selected, selection)
 
     def _battlefield_program_characteristic_effects(
         self, *, maximum_layer: Layer | None, enforce_static_components: bool,
@@ -1027,7 +1050,7 @@ class CharacteristicEvaluationHostMixin:
         self, value: str | CardInstance, *, printed_entry_characteristics: bool = False,
         ignore_face_down: bool = False, maximum_layer: Layer | None = None,
         include_base_power: bool = False, _enforce_static_component_applicability: bool = True,
-        _retain_unlayered_library: bool = False,
+        _retain_unlayered_library: bool = False, _retain_activated_models: bool = False,
     ) -> tuple[dict[str, Any], dict[str, int | None] | None] | DetachedLibraryEvaluation:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
         read = self._read_live_compiled_base
@@ -1107,7 +1130,12 @@ class CharacteristicEvaluationHostMixin:
                 or evaluate_card_characteristics is not _STOCK_LAYER_EVALUATOR
                 or evaluate_card_characteristics.__code__ is not _STOCK_LAYER_EVALUATOR_CODE):
             base = _compiled_base_wire(base, None)
-        if _retain_unlayered_library:
+            _retain_activated_models = False
+        if _retain_activated_models:
+            apply_layers = partial(
+                apply_layers, _retain_unlayered_library=_retain_unlayered_library, _retain_activated_models=True,
+            )
+        elif _retain_unlayered_library:
             apply_layers = partial(apply_layers, _retain_unlayered_library=True)
         base = apply_layers(
             card,
@@ -1172,6 +1200,14 @@ _STANDARD_COMPILED_CHARACTERISTICS = (
 _STANDARD_LAYER_ANNOTATIONS = (
     CharacteristicEvaluationHostMixin._apply_layered_characteristic_annotations,
     CharacteristicEvaluationHostMixin._apply_layered_characteristic_annotations.__code__,
+)
+_STANDARD_EFFECTIVE_CARD_SELECTION = (
+    CharacteristicEvaluationHostMixin._effective_card_selection,
+    CharacteristicEvaluationHostMixin._effective_card_selection.__code__,
+)
+_STANDARD_READ_EFFECTIVE_CARD_DATA = (
+    CharacteristicEvaluationHostMixin._read_effective_card_data,
+    CharacteristicEvaluationHostMixin._read_effective_card_data.__code__,
 )
 _STANDARD_EFFECTIVE_CARD_DATA = CharacteristicEvaluationHostMixin._effective_card_data
 _STANDARD_EFFECTIVE_CARD_EVALUATION = CharacteristicEvaluationHostMixin._effective_card_evaluation

@@ -582,6 +582,15 @@ def activation_wire(value):
     return [ability.to_dict() for ability in models] if models is not None else value
 
 
+def snapshot_activation_models(abilities, *, retain=False):
+    """Materialize ordered wire values, or keep exact typed rows for an internal read."""
+    if retain and _COMPILED_ACTIVATION_MODELS is not None:
+        abilities = tuple(abilities)
+        if abilities and all(type(ability) is ActivatedAbility for ability in abilities):
+            return _COMPILED_ACTIVATION_MODELS(abilities)
+    return [ability.to_dict() for ability in abilities]
+
+
 def read_compiled_activated_ability(value: Mapping[str, Any]) -> ActivatedAbility:
     """Reuse immutable ordinary descriptors during one verified read scope."""
     decode = ActivatedAbility.from_dict

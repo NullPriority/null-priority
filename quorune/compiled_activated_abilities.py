@@ -5,7 +5,7 @@ from __future__ import annotations
 from operator import attrgetter
 from typing import Any, Mapping, Protocol
 
-from .abilities import ActivatedAbility
+from .abilities import ActivatedAbility, snapshot_activation_models
 from .defined_token_faces import DEFINED_TOKEN_FACES_FIELD, defined_token_characteristic_values, defined_token_current_characteristics
 from .card_programs.admission import (
     descriptor_requires_complete_card_program,
@@ -21,7 +21,6 @@ from .semantic_runtime.activated_abilities import (
 
 
 _SORT_KEYS = (attrgetter("key"), attrgetter("line_index", "ability_id"))
-_COMPILED_ACTIVATION_MODELS = getattr(native, "CompiledActivationModels", None)
 
 
 
@@ -116,10 +115,7 @@ def compiled_activated_ability_dicts(
 ) -> Any:
     try:
         abilities = compiled_activated_abilities(host, card, record=record)
-        if (_retain_models and abilities and _COMPILED_ACTIVATION_MODELS is not None
-                and type(abilities) is tuple and all(type(ability) is ActivatedAbility for ability in abilities)):
-            return _COMPILED_ACTIVATION_MODELS(abilities)
-        return [ability.to_dict() for ability in abilities]
+        return snapshot_activation_models(abilities, retain=_retain_models)
     except ValueError as exc:
         if error_type is None:
             raise

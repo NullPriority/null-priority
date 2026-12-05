@@ -1464,6 +1464,11 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             self.assertEqual(expected, host._read_compiled_base(card)["activated_abilities"])
             self.assertEqual(expected, evaluate_card_characteristics(card, internal)["activated_abilities"])
             self.assertIs(ability, compiled_activation_models(internal["activated_abilities"])[0])
+            layered = evaluate_card_characteristics(card, internal, _retain_activated_models=True)
+            self.assertEqual((ability,), compiled_activation_models(layered["activated_abilities"]))
+            from quorune.rules.activation.query import current_activation_catalog
+
+            self.assertEqual((ability,), current_activation_catalog(host, card, layered))
 
     def test_battlefield_discovery_is_lazy_and_preserves_copy_provenance(self):
         from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD

@@ -32,7 +32,7 @@ from .ability_fragments import (
     canonical_ability_fragments,
     toxic_specs,
 )
-from .abilities import ActivatedAbility
+from .abilities import ActivatedAbility, snapshot_activation_models
 from .replacement.immutable import thaw_value
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .intrinsic_land_abilities import intrinsic_land_mana_abilities
@@ -81,7 +81,9 @@ class CharacteristicState:
     )
     _copied_static_tracking: bool = field(default=False,init=False,repr=False,compare=False)
 
-    def snapshot(self, *, _ordered_categories=None, _ordered_prohibited=None) -> dict[str, Any]:
+    def snapshot(
+        self, *, _ordered_categories=None, _ordered_prohibited=None, _retain_activated_models=False,
+    ) -> dict[str, Any]:
         if _ordered_categories is None:
             card_types, subtypes, supertypes, colors = map(
                 sorted, (self.card_types, self.subtypes, self.supertypes, self.colors),
@@ -101,9 +103,9 @@ class CharacteristicState:
             "colors": colors,
             "abilities": list(self.abilities),
             "ability_fragments": canonical_ability_fragment_dicts(self.ability_fragments),
-            "activated_abilities": [
-                ability.to_dict() for ability in self.activated_abilities
-            ],
+            "activated_abilities": snapshot_activation_models(
+                self.activated_abilities, retain=_retain_activated_models,
+            ),
             "power": self.power,
             "toughness": self.toughness,
             "loyalty": self.loyalty,
@@ -626,6 +628,7 @@ def evaluate_continuous_effects(
     context: Mapping[str, Any] | None = None,
     type_order=None,
     track_temporary_pt: bool = False,
+    _retain_activated_models: bool = False,
 ) -> ContinuousEvaluation:
     # Reusing a state must rebuild derived abilities at the layer boundary.
     # Remove only descriptors this evaluator actually created, preserving the
@@ -658,6 +661,7 @@ def evaluate_continuous_effects(
         native_result = evaluate_static_layers(
             base, present, context, inapplicable, track_temporary_pt=track_temporary_pt,
             type_order=type_order if type_order is not None else context.get("type_order"),
+            _retain_activated_models=_retain_activated_models,
         )
         if native_result is not None:
             return native_result
@@ -766,7 +770,7 @@ def evaluate_continuous_effects(
             base.toughness - stat_baseline[1] if base.toughness is not None and stat_baseline[1] is not None else None,
         )
     return ContinuousEvaluation(
-        characteristics=base.snapshot(),
+        characteristics=base.snapshot(_retain_activated_models=_retain_activated_models),
         applied_effects=tuple(applied),
         dependency_cycles=tuple(cycles),
         inapplicable_effects=tuple(inapplicable),

@@ -5,7 +5,7 @@ from hashlib import sha256
 from typing import Any, Protocol
 
 from ..activation_counter_cost import SourceCounterRemovalCost
-from ...abilities import ActivatedAbility, CostChoice, read_compiled_activated_ability
+from ...abilities import ActivatedAbility, CostChoice, compiled_activation_models, read_compiled_activated_ability
 from ...activation_condition_model import (
     PUBLIC_ACTIVATION_CAPABILITY, PublicActivationTiming, public_activation_program_timing,
 )
@@ -49,6 +49,7 @@ def activated_abilities(
     data = read_characteristic_fields(
         host, card,
         ("activated_abilities", "ability_fragments", "keywords", "name", "executable_oracle_text", "oracle_text"),
+        _retain_activated_models=True,
     )
     base = current_activation_catalog(host, card, data, allow_historical=True)
     return (*base, *battlefield_creature_activated_abilities(host, card, data))
@@ -57,14 +58,16 @@ def activated_abilities(
 def current_activation_catalog(host, card, data, *, allow_historical=False):
     """Read the local ability catalog without recursing through battlefield donor effects."""
     raw_abilities = data.get("activated_abilities", ())
-    if not isinstance(raw_abilities, (list, tuple)):
-        raise ValueError("activated_abilities must be an array")
-    abilities = [
-        value
-        if isinstance(value, ActivatedAbility)
-        else read_compiled_activated_ability(value)
-        for value in raw_abilities
-    ]
+    models = compiled_activation_models(raw_abilities)
+    if models is not None:
+        abilities = list(models)
+    else:
+        if not isinstance(raw_abilities, (list, tuple)):
+            raise ValueError("activated_abilities must be an array")
+        abilities = [
+            value if isinstance(value, ActivatedAbility) else read_compiled_activated_ability(value)
+            for value in raw_abilities
+        ]
     if (
         not abilities
         and allow_historical

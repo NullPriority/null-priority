@@ -172,6 +172,7 @@ def _lower(effects, presorted=False):
 
 def _evaluate_prepared(
     base, present, context, inapplicable, *, track_temporary_pt, fixed_cycles=None, prepared=None,
+    _retain_activated_models=False,
 ):
     """Return a complete detached evaluation or let the Python owner continue."""
     from .continuous_effect_model import CONTINUOUS_DEPENDENCY_ORDER_FIELD, CONTINUOUS_DEPENDENCY_ORDER_VERSION
@@ -242,7 +243,10 @@ def _evaluate_prepared(
     if existing is not base.activated_abilities or intrinsic:
         base.activated_abilities[:] = [*existing, *intrinsic]
     return ContinuousEvaluation(
-        characteristics=base.snapshot(_ordered_categories=categories, _ordered_prohibited=prohibited),
+        characteristics=base.snapshot(
+            _ordered_categories=categories, _ordered_prohibited=prohibited,
+            _retain_activated_models=_retain_activated_models,
+        ),
         applied_effects=used,
         dependency_cycles=tuple(fixed_cycles) if fixed_cycles is not None else cycles,
         inapplicable_effects=tuple(inapplicable) + skipped,
@@ -251,16 +255,21 @@ def _evaluate_prepared(
     )
 
 
-def evaluate_static_layers(base, present, context, inapplicable, *, track_temporary_pt, type_order=None):
+def evaluate_static_layers(
+    base, present, context, inapplicable, *, track_temporary_pt, type_order=None, _retain_activated_models=False,
+):
     from .continuous_effects import CharacteristicState, ContinuousEvaluation, evaluate_continuous_effects
 
     if type_order is not None:
         if type(type_order) is not TypeEffectOrder or any(effect.layer is Layer.COPY for effect in present):
             return None
-        return _evaluate_fixed_type_order(base, present, context, inapplicable, track_temporary_pt, type_order)
+        return _evaluate_fixed_type_order(
+            base, present, context, inapplicable, track_temporary_pt, type_order, _retain_activated_models,
+        )
     if not any(effect.layer is Layer.COPY for effect in present):
         return _evaluate_prepared(
             base, present, context, inapplicable, track_temporary_pt=track_temporary_pt,
+            _retain_activated_models=_retain_activated_models,
         )
     if type(base) is not CharacteristicState or not _CODES:
         return None
@@ -285,7 +294,10 @@ def evaluate_static_layers(base, present, context, inapplicable, *, track_tempor
         ability for ability in work.activated_abilities if not any(ability is item for item in previous)
     ]
     work._intrinsic_mana_abilities = ()
-    remaining = _evaluate_prepared(work, tail, context, (), track_temporary_pt=track_temporary_pt, prepared=prepared)
+    remaining = _evaluate_prepared(
+        work, tail, context, (), track_temporary_pt=track_temporary_pt, prepared=prepared,
+        _retain_activated_models=_retain_activated_models,
+    )
     if remaining is None:
         return None
     temporary = remaining.temporary_pt
@@ -305,7 +317,9 @@ def evaluate_static_layers(base, present, context, inapplicable, *, track_tempor
     )
 
 
-def _evaluate_fixed_type_order(base, present, context, inapplicable, track_temporary_pt, type_order):
+def _evaluate_fixed_type_order(
+    base, present, context, inapplicable, track_temporary_pt, type_order, _retain_activated_models,
+):
     from .continuous_effect_model import CONTINUOUS_DEPENDENCY_ORDER_FIELD, CONTINUOUS_DEPENDENCY_ORDER_VERSION
     from .continuous_effects import _validate_recipient_scope_plan, order_continuous_effects
 
@@ -318,4 +332,5 @@ def _evaluate_fixed_type_order(base, present, context, inapplicable, track_tempo
     prepared = tuple(effects_with_live_type_recipient_scopes(ordered, present, base, context, cycles, type_order))
     return _evaluate_prepared(
         base, prepared, context, inapplicable, track_temporary_pt=track_temporary_pt, fixed_cycles=cycles,
+        _retain_activated_models=_retain_activated_models,
     )
