@@ -908,7 +908,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const zones = targetZones(view);
   const detachedTraceItem = stack.find((item) => asRecord(item).id === detachedTraceStackId);
   const detachedStack = asRecord(detachedTraceItem
-    ?? stack.find((item) => asRecord(item).id === detachedStackFocus) ?? defaultStackSource);
+    ?? stack.find((item) => asRecord(item).id === detachedStackFocus) ?? stack[0]);
   const detachedTraceOrigin = asRecord(asRecord(asRecord(detachedTraceItem).trace).source).ref;
   const detachedTargets = asList(detachedStack.targets).map(String);
   const detachedCards = opponents.filter(([seat]) => detached.has(seat)).flatMap(([, player]) => {
