@@ -552,11 +552,18 @@ def _has_query_characteristic_input(
     return False
 
 
-def _intrinsic_quantity_fragments_after_abilities(state,effects,*,context):
+def _intrinsic_quantity_fragments_after_abilities(state, effects, *, context):
     """Separate source ability applicability from the quantity's layer-5 reads."""
-    through_abilities=evaluate_continuous_effects(copy.deepcopy(state),
-        (effect for effect in effects if effect.layer<=Layer.ABILITY),context=context)
-    return canonical_ability_fragments(through_abilities.characteristics.get('ability_fragments',()))
+    if effects:
+        through_abilities = evaluate_continuous_effects(
+            copy.deepcopy(state),
+            (effect for effect in effects if effect.layer <= Layer.ABILITY),
+            context=context,
+        )
+        fragments = through_abilities.characteristics.get("ability_fragments", ())
+    else:
+        fragments = canonical_ability_fragment_dicts(state.ability_fragments)
+    return canonical_ability_fragments(fragments)
 
 
 def _query_characteristic_effects(

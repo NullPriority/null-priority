@@ -161,6 +161,12 @@ def _uses_stock_static_catalog(host):
     )
 
 
+def _stock_printed_fragment_catalog_is_empty(semantics, source, record):
+    return is_normal_printing(record, source.oracle_id) and stock_static_catalog_is_empty(
+        semantics, source, source.oracle_id,
+    )
+
+
 _PLAIN_TOKEN_COPY_FIELDS = frozenset({
     "name", "mana_cost", "mana_value", "type_line", "oracle_text", "executable_oracle_text",
     "colors", "power", "toughness", "loyalty", "defense", "keywords", "produced_mana",
@@ -546,8 +552,7 @@ class CharacteristicEvaluationHostMixin:
                     record = self.card_record(source)
                     # No relevant compiled program can supply a printed fragment.
                     # The already-proven trigger-only effects cannot add one.
-                    if (is_normal_printing(record, source.oracle_id)
-                            and stock_static_catalog_is_empty(self.semantics, source, source.oracle_id)):
+                    if _stock_printed_fragment_catalog_is_empty(self.semantics, source, record):
                         result[object_id] = ()
                         continue
                 base = self._read_compiled_base(source)

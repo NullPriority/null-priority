@@ -164,6 +164,27 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         host._read_compiled_base.assert_not_called()
         host._battlefield_program_characteristic_effects.assert_not_called()
 
+    def test_state_observer_keeps_annotations_that_can_change_ability_presence(self):
+        from quorune import native_observer_interest as owner
+        from quorune.loyalty_usage import LOYALTY_TURN_MARKER_FIELD
+        from quorune.model import CardInstance
+        from quorune.semantics import SemanticRegistry
+
+        source = CardInstance(object_id="object", ref="public", oracle_id="plain-source",
+                              printed_name="Synthetic", owner="A", controller="A", zone="battlefield")
+        source.annotations.update({"loyalty_initialized": True, LOYALTY_TURN_MARKER_FIELD: 2})
+        host = SimpleNamespace(
+            semantics=SemanticRegistry(include_builtin_packs=False),
+            state=SimpleNamespace(continuous_effects=()),
+            _read_compiled_base=lambda _source: {},
+            _battlefield_program_characteristic_effects=lambda **_options: (),
+            _effective_static_component_key_map=lambda: {},
+        )
+        with characteristic_read_frame(host):
+            self.assertTrue(owner.can_skip_state_observer(host, source))
+            source.annotations["granted_ability_fragments"] = []
+            self.assertFalse(owner.can_skip_state_observer(host, source))
+
     def test_live_tap_discovery_keeps_positive_observers_and_custom_readers(self):
         import sys
 

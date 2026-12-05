@@ -18,6 +18,7 @@ from .characteristic_read_frames import (
 from .copiable_program_source import COPIABLE_ORACLE_FIELD
 from .continuous_effect_state import active_resolution_effects
 from .entry_copy import copiable_oracle_id
+from .loyalty_usage import LOYALTY_TURN_MARKER_FIELD
 from .model import CardInstance
 from .native_rules import native
 from .semantics import SemanticProgram, SemanticRegistry, has_stock_slots
@@ -25,6 +26,7 @@ from .state_trigger_model import STATE_TRIGGER_EVENT
 
 
 _STANDARD_ORACLE_CANDIDATES = SemanticRegistry._oracle_candidates
+_LOYALTY_HISTORY_FIELDS = frozenset({"loyalty_initialized", LOYALTY_TURN_MARKER_FIELD})
 _TAP_PROOF_CARD_FIELDS = (
     "zone", "object_kind", "oracle_id", "is_token", "face_down", "phased_out",
     "active_face", "shared_type_doors", "permanent_composition", "attached_to",
@@ -138,6 +140,14 @@ def _ambient_observer_effects(host):
 
 def _ambient_requires_read(host):
     return any(_effect_requires_read(effect) for effect in _ambient_observer_effects(host))
+
+
+def _stock_state_catalog_reader(host):
+    from .characteristic_evaluation_host import _stock_printed_fragment_catalog_is_empty, _uses_stock_static_catalog
+
+    if getattr(native, "stock_static_catalog_is_empty", None) is not None and _uses_stock_static_catalog(host):
+        return _stock_printed_fragment_catalog_is_empty
+    return None
 
 
 def _stock_tap_observer_readers(host, registry):
@@ -257,27 +267,40 @@ def can_skip_live_tap_observer(host, source, event):
 def can_skip_state_observer(host, source):
     """Prove that a plain battlefield object cannot observe this state event."""
     if (native is None or type(source) is not CardInstance or type(host.semantics) is not SemanticRegistry
-            or source.zone != "battlefield" or source.object_kind != "card" or source.annotations or source.temporary_keywords
+            or source.zone != "battlefield" or source.object_kind != "card" or source.temporary_keywords
             or source.face_down or source.phased_out or source.active_face is not None
             or source.shared_type_doors is not None or source.permanent_composition is not None
             or not callable(getattr(host, "_battlefield_program_characteristic_effects", None))
             or not callable(getattr(host, "_read_compiled_base", None))
             or host.semantics.runtime_handler_compatibility_enabled):
         return False
+    annotations = source.annotations
+    if type(annotations) is not dict or any(
+        type(field) is not str or field not in _LOYALTY_HISTORY_FIELDS for field in annotations
+    ):
+        return False
     try:
-        identity = host.semantics._oracle_lookup_identity
+        registry = host.semantics
+        identity = registry._oracle_lookup_identity
         prepared = memoized_characteristic_read(
             host, ("state-observer-registered", identity),
-            lambda: _StateObserverInterest(read_pinned_state_interest(host.semantics, _program_interest)),
+            lambda: _StateObserverInterest(read_pinned_state_interest(registry, _program_interest)),
         )
         if type(source.oracle_id) is str and prepared.interest.contains(source.oracle_id):
             return False
-        base = read_compiled_characteristics(host, source, ("ability_fragments", COPIABLE_ORACLE_FIELD))
-        fragments = canonical_ability_fragments(base.get("ability_fragments", ()))
-        if any(_fragment_requires_read(fragment) for fragment in fragments):
-            return False
-        if prepared.interest.contains(copiable_oracle_id(source, base)):
-            return False
+        read_empty_catalog = None if annotations else memoized_characteristic_read(
+            host, ("state-observer-stock-readers", identity), lambda: _stock_state_catalog_reader(host),
+            immutable=True,
+        )
+        if not (read_empty_catalog is not None
+                and native.plain_static_component_source(source)
+                and read_empty_catalog(registry, source, host.card_record(source))):
+            base = read_compiled_characteristics(host, source, ("ability_fragments", COPIABLE_ORACLE_FIELD))
+            fragments = canonical_ability_fragments(base.get("ability_fragments", ()))
+            if any(_fragment_requires_read(fragment) for fragment in fragments):
+                return False
+            if prepared.interest.contains(copiable_oracle_id(source, base)):
+                return False
         if memoized_characteristic_read(
             host, ("state-observer-ambient", identity), lambda: _ambient_requires_read(host),
         ):
