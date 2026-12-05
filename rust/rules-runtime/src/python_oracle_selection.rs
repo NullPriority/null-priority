@@ -1,6 +1,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
-use pyo3::{exceptions::PyAttributeError, intern};
+use pyo3::{exceptions::PyAttributeError, ffi, intern};
+use std::ptr;
 
 use crate::python_static_presence::is_static_program;
 
@@ -105,6 +106,24 @@ pub fn select_scoped_oracle_programs<'py>(
     Ok(select_oracle_programs(&candidates, oracle_id, active_zone, event, handler_key)?.into_any())
 }
 
+fn context_value<'py>(reader: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let py = reader.py();
+    // SAFETY: The bound reader is live on this attached Python thread.
+    if unsafe { ffi::PyContextVar_CheckExact(reader.as_ptr()) } != 0 {
+        let mut value = ptr::null_mut();
+        // SAFETY: The reader is a ContextVar. An unset variable without a
+        // default falls through to get() so it keeps its LookupError.
+        if unsafe { ffi::PyContextVar_Get(reader.as_ptr(), ptr::null_mut(), &mut value) } < 0 {
+            return Err(PyErr::fetch(py));
+        }
+        if !value.is_null() {
+            // SAFETY: PyContextVar_Get returns a new reference here.
+            return Ok(unsafe { Bound::from_owned_ptr(py, value) });
+        }
+    }
+    reader.call_method0(intern!(py, "get"))
+}
+
 pub(crate) fn scoped_candidates<'py>(
     registry: &Bound<'py, PyAny>,
     oracle_id: &Bound<'py, PyAny>,
@@ -120,7 +139,7 @@ pub(crate) fn scoped_candidates<'py>(
     if !oracle_id.is_exact_instance_of::<PyString>() {
         return values();
     }
-    let batch = readers.get_item(1)?.call_method0(intern!(py, "get"))?;
+    let batch = context_value(&readers.get_item(1)?)?;
     let mut grouping_batch = py.None().into_bound(py);
     let (cache, identity) =
         if !batch.is_none() && batch.getattr(intern!(py, "registry"))?.is(registry) {
@@ -154,7 +173,7 @@ pub(crate) fn scoped_candidates<'py>(
             }
             (cache, identity)
         } else {
-            let frame = readers.get_item(0)?.call_method0(intern!(py, "get"))?;
+            let frame = context_value(&readers.get_item(0)?)?;
             if frame.is_none() {
                 return values();
             }

@@ -721,6 +721,34 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             registry.remove(first.key)
             self.assertEqual([], registry.programs_for_oracle("moved"))
 
+    def test_native_oracle_context_preserves_absent_and_custom_getters(self):
+        from contextvars import ContextVar
+        from unittest.mock import Mock
+
+        from quorune.native_rules import native
+        from quorune.semantics import SemanticRegistry
+
+        registry = SemanticRegistry(include_builtin_packs=False)
+        frame = ContextVar("fixture_oracle_frame", default=None)
+        batch = ContextVar("fixture_oracle_batch")
+
+        def lookup(reader):
+            return native.select_scoped_oracle_programs(
+                registry, "fixture", None, None, None, (frame, reader),
+            )
+
+        with self.assertRaises(LookupError):
+            lookup(batch)
+        token = batch.set(None)
+        try:
+            self.assertEqual([], lookup(batch))
+        finally:
+            batch.reset(token)
+        custom = Mock()
+        custom.get.return_value = None
+        self.assertEqual([], lookup(custom))
+        custom.get.assert_called_once_with()
+
     def test_runtime_oracle_selection_preserves_host_lookup_and_borrowed_reader(self):
         from quorune.semantics import SemanticProgram, SemanticRegistry
 
