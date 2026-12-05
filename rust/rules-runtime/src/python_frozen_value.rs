@@ -1,6 +1,7 @@
 use crate::python_recursion::RecursiveCall;
 use pyo3::exceptions::PyValueError;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
+use pyo3::types::iter::{BoundDictIterator, BoundTupleIterator};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyIterator, PyList, PyString, PyTuple, PyType};
 use pyo3::{intern, prelude::*};
 
 #[pyfunction]
@@ -8,17 +9,109 @@ pub fn thaw_frozen_value<'py>(
     value: &Bound<'py, PyAny>,
     frozen_map: &Bound<'py, PyType>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let mut parents = Vec::new();
+    let result = thaw_with_parents(value, frozen_map, &mut parents);
+    // Release logical recursion guards in child-first order on errors.
+    while parents.pop().is_some() {}
+    result
+}
+
+type ThawChild<'py> = (Option<Bound<'py, PyAny>>, Bound<'py, PyAny>);
+
+enum ThawCursor<'py> {
+    Dict(BoundDictIterator<'py>),
+    Tuple(BoundTupleIterator<'py>),
+    Items(Bound<'py, PyIterator>),
+    Sequence(Bound<'py, PyIterator>),
+}
+
+struct ThawFrame<'py> {
+    cursor: ThawCursor<'py>,
+    output: Bound<'py, PyAny>,
+    _depth: RecursiveCall<'py>,
+}
+
+impl<'py> ThawFrame<'py> {
+    fn next(&mut self) -> PyResult<Option<ThawChild<'py>>> {
+        match &mut self.cursor {
+            ThawCursor::Dict(entries) => Ok(entries.next().map(|(key, item)| (Some(key), item))),
+            ThawCursor::Tuple(items) => Ok(items.next().map(|item| (None, item))),
+            ThawCursor::Sequence(items) => Ok(items.next().transpose()?.map(|item| (None, item))),
+            ThawCursor::Items(items) => {
+                let Some(pair) = items.next().transpose()? else {
+                    return Ok(None);
+                };
+                let mut pair = pair.try_iter()?;
+                let key = pair.next().transpose()?.ok_or_else(|| too_short(0))?;
+                let value = pair.next().transpose()?.ok_or_else(|| too_short(1))?;
+                if pair.next().transpose()?.is_some() {
+                    return Err(PyValueError::new_err(
+                        "too many values to unpack (expected 2)",
+                    ));
+                }
+                Ok(Some((Some(key), value)))
+            }
+        }
+    }
+
+    fn append(&self, key: Option<Bound<'py, PyAny>>, value: Bound<'py, PyAny>) -> PyResult<()> {
+        match key {
+            Some(key) => self.output.cast_exact::<PyDict>()?.set_item(key, value),
+            None => self.output.cast_exact::<PyList>()?.append(value),
+        }
+    }
+}
+
+enum ThawNode<'py> {
+    Ready(Bound<'py, PyAny>),
+    Open(ThawFrame<'py>),
+}
+
+fn thaw_with_parents<'py>(
+    root: &Bound<'py, PyAny>,
+    frozen_map: &Bound<'py, PyType>,
+    parents: &mut Vec<(ThawFrame<'py>, Option<Bound<'py, PyAny>>)>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let mut value = root.clone();
+    'thaw: loop {
+        let mut ready = match open_thaw_node(&value, frozen_map)? {
+            ThawNode::Ready(ready) => ready,
+            ThawNode::Open(mut frame) => {
+                if let Some((key, child)) = frame.next()? {
+                    parents.push((frame, key));
+                    value = child;
+                    continue;
+                }
+                frame.output
+            }
+        };
+        while let Some((parent, key)) = parents.last_mut() {
+            parent.append(key.take(), ready)?;
+            if let Some((next_key, child)) = parent.next()? {
+                *key = next_key;
+                value = child;
+                continue 'thaw;
+            }
+            ready = parents
+                .pop()
+                .expect("the completed thaw frame is on the stack")
+                .0
+                .output;
+        }
+        return Ok(ready);
+    }
+}
+
+fn open_thaw_node<'py>(
+    value: &Bound<'py, PyAny>,
+    frozen_map: &Bound<'py, PyType>,
+) -> PyResult<ThawNode<'py>> {
     let py = value.py();
-    if value.is_none()
-        || value.is_exact_instance_of::<PyString>()
-        || value.is_exact_instance_of::<PyInt>()
-        || value.is_exact_instance_of::<PyBool>()
-        || value.is_exact_instance_of::<PyFloat>()
-    {
-        return Ok(value.clone());
+    if exact_json_atom(value) {
+        return Ok(ThawNode::Ready(value.clone()));
     }
     if value.get_type().is(frozen_map) {
-        let _guard = RecursiveCall::enter(py, c" while thawing an immutable value")?;
+        let depth = RecursiveCall::enter(py, c" while thawing an immutable value")?;
         let lookup = value
             .getattr(intern!(py, "_lookup"))?
             .cast_into::<PyDict>()?;
@@ -27,45 +120,39 @@ pub fn thaw_frozen_value<'py>(
                 key.is_exact_instance_of::<PyString>() && exact_json_atom(&value)
             })
         {
-            return Ok(lookup.copy()?.into_any());
+            return Ok(ThawNode::Ready(lookup.copy()?.into_any()));
         }
-        let result = PyDict::new(py);
-        for (key, item) in lookup.iter() {
-            result.set_item(key, thaw_frozen_value(&item, frozen_map)?)?;
-        }
-        return Ok(result.into_any());
+        return Ok(ThawNode::Open(ThawFrame {
+            cursor: ThawCursor::Dict(lookup.iter()),
+            output: PyDict::new(py).into_any(),
+            _depth: depth,
+        }));
     }
     if value.is_instance_of::<PyTuple>() {
-        let _guard = RecursiveCall::enter(py, c" while thawing an immutable value")?;
-        let result = PyList::empty(py);
-        if let Ok(tuple) = value.cast_exact::<PyTuple>() {
-            for item in tuple.iter() {
-                result.append(thaw_frozen_value(&item, frozen_map)?)?;
+        let depth = RecursiveCall::enter(py, c" while thawing an immutable value")?;
+        let cursor = if let Ok(tuple) = value.cast_exact::<PyTuple>() {
+            if tuple.iter_borrowed().all(|item| exact_json_atom(&item)) {
+                return Ok(ThawNode::Ready(PyList::new(py, tuple.iter())?.into_any()));
             }
+            ThawCursor::Tuple(tuple.iter())
         } else {
-            for item in value.try_iter()? {
-                result.append(thaw_frozen_value(&item?, frozen_map)?)?;
-            }
-        }
-        return Ok(result.into_any());
+            ThawCursor::Sequence(value.try_iter()?)
+        };
+        return Ok(ThawNode::Open(ThawFrame {
+            cursor,
+            output: PyList::empty(py).into_any(),
+            _depth: depth,
+        }));
     }
     if value.is_instance(frozen_map)? {
-        let _guard = RecursiveCall::enter(py, c" while thawing an immutable value")?;
-        let result = PyDict::new(py);
-        for pair in value.call_method0(intern!(py, "items"))?.try_iter()? {
-            let mut pair = pair?.try_iter()?;
-            let key = pair.next().transpose()?.ok_or_else(|| too_short(0))?;
-            let item = pair.next().transpose()?.ok_or_else(|| too_short(1))?;
-            if pair.next().transpose()?.is_some() {
-                return Err(PyValueError::new_err(
-                    "too many values to unpack (expected 2)",
-                ));
-            }
-            result.set_item(key, thaw_frozen_value(&item, frozen_map)?)?;
-        }
-        return Ok(result.into_any());
+        let depth = RecursiveCall::enter(py, c" while thawing an immutable value")?;
+        return Ok(ThawNode::Open(ThawFrame {
+            cursor: ThawCursor::Items(value.call_method0(intern!(py, "items"))?.try_iter()?),
+            output: PyDict::new(py).into_any(),
+            _depth: depth,
+        }));
     }
-    Ok(value.clone())
+    Ok(ThawNode::Ready(value.clone()))
 }
 
 fn too_short(count: u8) -> PyErr {

@@ -127,7 +127,7 @@ class ReplacementImmutabilityTests(unittest.TestCase):
 
         mixed = (CustomMap({"value": 1}), CustomTuple(("original",)))
         self.assertEqual([{"value": "overridden"}, ["custom"]], immutable.thaw_value(mixed))
-        depth = 110
+        depth = 260
         nested = "leaf"
         for _ in range(depth):
             nested = (nested,)
