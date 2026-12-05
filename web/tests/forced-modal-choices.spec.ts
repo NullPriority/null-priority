@@ -119,6 +119,9 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       rewind = proposal;
       stream!.send(JSON.stringify({ type: "lifecycle", game: lifecycle() }));
     },
+    waitForRewind() {
+      stream!.send(JSON.stringify({ type: "rewind_waiting" }));
+    },
     restoreRewind(proposal: RewindProposalState) {
       rewind = proposal;
       revision = proposal.target.revision - 1;
@@ -677,6 +680,16 @@ test("recovers a missing rewind proposal and keeps the vote reachable from the p
   await page.getByTestId("paused-banner").getByRole("button", { name: "Review rewind vote" }).click();
   await dialog.getByRole("button", { name: "Approve rewind" }).click();
   await expect.poll(() => fixture.rewindVotes).toEqual([{ proposal_id: proposal.id, approve: true }]);
+});
+
+test("a fresh connection explains a rewind while awaiting the restored table", async ({ page }) => {
+  const fixture = await table(page, {}, "B");
+  fixture.waitForRewind();
+  await expect(page.getByRole("status").filter({ hasText: "Verifying the saved match" })).toBeVisible();
+  await fixture.publish(null, "paused", [], [], [{ id: "B25", n: "Island", t: "Basic Land — Island" }]);
+  await expect(page.getByTestId("player-B").locator('[data-card-ref="B25"]')).toBeVisible();
+  await expect(page.getByTestId("game-status")).toHaveText("Paused");
+  expect(fixture.commands).toHaveLength(0);
 });
 
 test("a completed rewind automatically returns the watching player to their paused seat", async ({ page }) => {

@@ -349,8 +349,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           stream.close();
           return;
         }
-        if (message.type === "spectator_delay_waiting") {
-          setConnection("DELAYED_WAITING");
+        if (message.type === "spectator_delay_waiting" || message.type === "rewind_waiting") {
+          setConnection(message.type === "rewind_waiting" ? "REWIND_WAITING" : "DELAYED_WAITING");
           setNotice("");
           return;
         }
@@ -406,7 +406,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       .catch((caught) => {
         if (stopped) return;
         if (caught instanceof ApiError && caught.status === 425) {
-          if (!viewRef.current) setConnection("DELAYED_WAITING");
+          if (!viewRef.current) setConnection((current) => current === "REWIND_WAITING" ? current : "DELAYED_WAITING");
           return;
         }
         setNotice(caught instanceof Error ? caught.message : String(caught));
@@ -714,8 +714,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       <div className="error-banner" role="alert">{notice || "This match is unavailable."}</div>
       <button type="button" onClick={onExit}>Return to lobby</button>
     </main>;
-    if (connection === "DELAYED_WAITING") return <main className="loading-screen">
-      <div className="spinner" /><p role="status">Waiting for the delayed spectator view.</p>
+    if (connection === "REWIND_WAITING" || connection === "DELAYED_WAITING") return <main className="loading-screen">
+      <div className="spinner" /><p role="status">{connection === "REWIND_WAITING"
+        ? "Verifying the saved match and restoring the rewind point. The match will stay paused." : "Waiting for the delayed spectator view."}</p>
       <button type="button" onClick={onExit}>Return to lobby</button>
     </main>;
     return <main className="loading-screen"><div className="spinner" /><p>Opening your projected table…</p>{notice && <div className="error-banner">{notice}</div>}</main>;

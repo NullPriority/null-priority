@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 import json
 from pathlib import Path
 from typing import Any
 
 from .carddb import CardDatabase
+from .engine import CommanderEngine
 from .record import (
     ENGINE_VERSION,
     RECORD_SCHEMA_VERSION,
@@ -15,12 +17,15 @@ from .record import (
     _read_jsonl,
     _restore_replay_engine,
     database_fingerprint,
+    event_from_record,
     read_initial_checkpoint,
-    replay_record,
+    verify_record_integrity,
     semantics_fingerprint,
     verified_replay_inputs,
 )
+from .record_rewind_checkpoints import carry_rewind_checkpoints, newest_rewind_checkpoint
 from .rules.evidence import _capability_validation_snapshot
+from .semantics import SemanticRegistry
 from .session import CommanderSession, _state_projector
 
 
@@ -66,6 +71,34 @@ def rewind_boundaries(directory: Path, *, offset: int = 0, limit: int = 60) -> l
     return list(reversed(result))[offset:offset + limit]
 
 
+def _restore_boundary(
+    original: Path, database: CardDatabase, manifest: Mapping[str, Any], semantics: SemanticRegistry,
+    commands: Sequence[Mapping[str, Any]], prefix: int,
+) -> tuple[CommanderEngine, str]:
+    cached = newest_rewind_checkpoint(original, commands, prefix, lambda: _read_jsonl(original / "opportunities.jsonl"))
+    if cached is None:
+        initial = read_initial_checkpoint(original / "initial-checkpoint.json.gz")
+        command_index, state = 0, initial["state"]
+        events = []
+    else:
+        command_index, state = cached
+        events = [
+            event_from_record(row) for row in _read_jsonl(original / "events.jsonl")
+            if row["id"] <= state["event_sequence"]
+        ]
+    engine = _restore_replay_engine(database, state, semantics, manifest)
+    if cached is not None:
+        engine.state.events = events
+        if command_index == prefix:
+            return engine, commands[prefix]["before_state_hash"]
+    _, state_hash = _apply_replay_commands(
+        engine, commands[command_index:prefix], semantics, verify=True,
+        capability_profile=str(manifest["format"]["review_profile"]),
+        require_runtime_provenance=manifest.get("runtime_trust") is not None,
+    )
+    return engine, state_hash
+
+
 @_capability_validation_snapshot()
 def public_resolution_labels(original: Path, database: CardDatabase, target: dict[str, Any]) -> list[str]:
     """Resolve display names through the historical spectator projection."""
@@ -73,15 +106,10 @@ def public_resolution_labels(original: Path, database: CardDatabase, target: dic
         original, semantics_path=None, record_schema=RECORD_SCHEMA_VERSION,
         engine_version=ENGINE_VERSION, fingerprint_semantics=semantics_fingerprint,
     )
-    initial = read_initial_checkpoint(original / "initial-checkpoint.json.gz")
-    engine = _restore_replay_engine(database, initial["state"], semantics, manifest)
+    commands = _read_jsonl(original / "commands.jsonl")
     prefix = int(target["command"])
-    _apply_replay_commands(
-        engine, _read_jsonl(original / "commands.jsonl")[:prefix], semantics, verify=True,
-        capability_profile=str(manifest["format"]["review_profile"]),
-        require_runtime_provenance=manifest.get("runtime_trust") is not None,
-    )
-    if engine.state.revision != target["revision"]:
+    engine, state_hash = _restore_boundary(original, database, manifest, semantics, commands, prefix)
+    if engine.state.revision != target["revision"] or state_hash != commands[prefix]["before_state_hash"]:
         raise ValueError("The selected resolution moved")
     labels = {item["id"]: item.get("label") for item in _state_projector(database, engine)._snapshot("spectator")["stack"]}
     return [str(labels.get(ref) or "Spell or ability")[:160] for ref in target["resolved_refs"]]
@@ -101,16 +129,11 @@ def prepare_rewind(
     current = CommanderSession.load(database, original, verify_rules=True)
     if current.state.revision != source_revision:
         raise ValueError("The saved game changed after the rewind was proposed")
-    initial = read_initial_checkpoint(original / "initial-checkpoint.json.gz")
-    engine = _restore_replay_engine(database, initial["state"], semantics, manifest)
     commands = _read_jsonl(original / "commands.jsonl")
     prefix = int(target["command"])
     if not 0 <= prefix < len(commands):
         raise ValueError("The rewind target is outside the verified record")
-    _, state_hash = _apply_replay_commands(
-        engine, commands[:prefix], semantics, verify=True,
-        capability_profile=str(manifest["format"]["review_profile"]), require_runtime_provenance=manifest.get("runtime_trust") is not None,
-    )
+    engine, state_hash = _restore_boundary(original, database, manifest, semantics, commands, prefix)
     if (engine.state.revision != target["revision"] or engine.state.turn_sequence != target["turn"]
             or engine.state.step != target["step"] or state_hash != commands[prefix]["before_state_hash"]):
         raise ValueError("The replay did not reach the proposed decision boundary")
@@ -128,7 +151,9 @@ def prepare_rewind(
                        commands=commands[:prefix], decisions=decisions, plans={}, arena_metadata={})
     restored.pause({"kind": "administrative_stop", "label": "Match rewound by a unanimous vote"})
     restored.save(prepared)
-    proof = replay_record(prepared, database)
-    if not proof["ok"] or proof["final_state_hash"] != state_hash:
+    proof = verify_record_integrity(prepared, database, replay=False)
+    persisted = json.loads((prepared / "manifest.json").read_bytes())
+    if not proof["ok"] or persisted["final_state_hash"] != state_hash:
         raise ValueError("The rewound record failed exact verification")
+    carry_rewind_checkpoints(original, prepared, commands[:prefix])
     return [row["client_command_id"] for row in commands[prefix:] if row.get("client_command_id")]

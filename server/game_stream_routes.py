@@ -83,11 +83,13 @@ async def _serve_live_game_stream(
     resident: bool,
     tab_id: str | None,
     selected_protocol: str | None,
+    accepted: bool,
 ) -> None:
     game_id, membership = access.game_id, access.membership
     principal = "spectator" if membership["spectator"] else f"pilot:{membership['seat']}"
     cursor_key = f"network:{principal}:{uuid.uuid4().hex}"
-    await websocket.accept(subprotocol=selected_protocol)
+    if not accepted:
+        await websocket.accept(subprotocol=selected_protocol)
     reconnect = BrowserGameReconnect(
         runtime.game_reconnects, runtime.store, game_id, access.guest_id, membership["seat"], tab_id,
     )
@@ -185,24 +187,34 @@ def register_game_stream_routes(app: FastAPI, *, allowed_origins: tuple[str, ...
             return
         token, tab_id, selected_protocol = _stream_credentials(websocket)
         resident = game_id in runtime.resident_commands
+        accepted = False
         try:
             guest = runtime.store.authenticate(token)
             guest_id = guest["guest_id"]
             membership = runtime.store.game_membership(game_id, guest_id)
             delayed = runtime.spectator_delay.requires_delayed_delivery(game_id, guest_id, membership)
+            if not delayed and not resident and (runtime.rewinds.public_state(game_id) or {}).get("status") == "applying":
+                await websocket.accept(subprotocol=selected_protocol)
+                accepted = True
+                await websocket.send_json({"type": "rewind_waiting"})
             actor = None if delayed or resident else await runtime.actor(game_id)
+        except WebSocketDisconnect:
+            return
         except GameRulesBuildRequired as exc:
-            await websocket.accept(subprotocol=selected_protocol)
+            if not accepted:
+                await websocket.accept(subprotocol=selected_protocol)
             await websocket.send_json({"type": "terminal", **exc.detail})
             await websocket.close(code=4409, reason="Saved rules build required")
             return
         except (GameActorUnavailable, GameActorClosed):
-            await websocket.accept(subprotocol=selected_protocol)
+            if not accepted:
+                await websocket.accept(subprotocol=selected_protocol)
             await websocket.close(code=1013, reason="Match recovery")
             return
         except (StoreForbidden, StoreNotFound, KeyError, ValueError):
             # Accept once so stale and unauthorized clients receive a terminal message.
-            await websocket.accept(subprotocol=selected_protocol)
+            if not accepted:
+                await websocket.accept(subprotocol=selected_protocol)
             await _close_stream_access_lost(websocket)
             return
         access = _StreamAccess(runtime.store, game_id, token, guest_id, membership)
@@ -214,5 +226,5 @@ def register_game_stream_routes(app: FastAPI, *, allowed_origins: tuple[str, ...
             return
         await _serve_live_game_stream(
             websocket, runtime, access, actor=actor, resident=resident,
-            tab_id=tab_id, selected_protocol=selected_protocol,
+            tab_id=tab_id, selected_protocol=selected_protocol, accepted=accepted,
         )

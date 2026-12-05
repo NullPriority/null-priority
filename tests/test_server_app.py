@@ -4536,11 +4536,43 @@ class ServerApplicationTests(unittest.TestCase):
         options = self.client.get(base + "/rewind", headers=first).json()
         self.assertEqual(["A"], [voter["seat"] for voter in options["voters"]])
         target = next(row for row in options["targets"] if row["seat"] == "B" and row["action"] == "concede")
-        response = self.client.post(base + "/rewind", headers=first, json={
-            "revision": options["revision"], "command": target["command"],
-        })
-        self.assertEqual(200, response.status_code, response.text)
-        self.assertEqual("applying", response.json()["proposal"]["status"])
+        from server import game_rewinds
+
+        prepare_rewind = game_rewinds.prepare_rewind
+        replay_started, release_replay = Event(), Event()
+
+        def wait_before_replay(*args, **kwargs):
+            replay_started.set()
+            if not release_replay.wait(15):
+                raise AssertionError("The stream did not report that rewind was waiting")
+            return prepare_rewind(*args, **kwargs)
+
+        with (
+            patch.object(game_rewinds, "prepare_rewind", side_effect=wait_before_replay),
+            patch("quorune.record_rewind._apply_replay_commands", side_effect=AssertionError("Replayed a saved rewind point")) as replay_commands,
+        ):
+            try:
+                response = self.client.post(base + "/rewind", headers=first, json={
+                    "revision": options["revision"], "command": target["command"],
+                })
+                self.assertEqual(200, response.status_code, response.text)
+                self.assertEqual("applying", response.json()["proposal"]["status"])
+                self.assertTrue(replay_started.wait(10))
+                self.set_existing_cookie(COOKIE_NAME, tokens[1])
+                with self.client.websocket_connect(base + "/stream", headers={"origin": "http://testserver"}) as stream:
+                    self.assertEqual({"type": "rewind_waiting"}, stream.receive_json())
+                    release_replay.set()
+                    restored_stream = stream.receive_json()
+                self.client.cookies.clear()
+                self.assertEqual("projection", restored_stream["type"])
+                self.assertEqual("pilot:B", restored_stream["packet"]["principal"])
+                self.assertEqual(target["revision"], restored_stream["game"]["state_revision"])
+            finally:
+                release_replay.set()
+        replay_commands.assert_not_called()
+        with CardDatabase(self.settings.card_db) as database:
+            replayed = replay_record(self.settings.game_root / game_id, database, verify=True)
+        self.assertTrue(replayed["ok"], replayed)
 
         deadline = time.monotonic() + 30
         while True:

@@ -946,6 +946,64 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
 
 
 class RewindBoundaryPresentationTests(unittest.TestCase):
+    def test_retained_checkpoints_use_only_the_durable_timeline_and_valid_state(self):
+        from types import SimpleNamespace
+
+        from quorune.record_checkpoint import RECORD_SCHEMA_VERSION, authoritative_state_hash
+        from quorune.record_rewind_checkpoints import carry_rewind_checkpoints, newest_rewind_checkpoint, retain_rewind_checkpoint
+
+        def append_record(path, commands, revision, opportunities, *, turn=1, previous_turn=1):
+            state = {"revision": revision, "event_sequence": revision, "action_opportunities": opportunities}
+            digest = authoritative_state_hash(state)
+            commands.append({
+                "before_state_hash": commands[-1]["after_state_hash"] if commands else "0" * 64,
+                "after_state_hash": digest,
+                "client_receipt": {"state_revision": revision},
+            })
+            checkpoint = {
+                "schema_version": RECORD_SCHEMA_VERSION, "state_hash": digest,
+                "state": {key: value for key, value in state.items() if key != "action_opportunities"},
+                "opportunity_journal_rows": len(opportunities),
+            }
+            parts = [json.dumps(checkpoint).encode("utf-8")]
+            path.mkdir(parents=True, exist_ok=True)
+            current = path / "checkpoint.json"
+            replacement = path / "checkpoint.tmp"
+            replacement.write_bytes(parts[0])
+            replacement.replace(current)
+            retain_rewind_checkpoint(
+                path, SimpleNamespace(revision=revision, turn_sequence=turn, phase="ending", step="end_step"),
+                digest, parts, commands,
+                [{"turn": previous_turn, "phase": "postcombat_main", "step": "main"}],
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            original = Path(directory) / "original"
+            restored = Path(directory) / "restored"
+            opportunities = [{"id": 1}, {"id": 2}]
+            commands = []
+            append_record(original, commands, 1, opportunities[:1])
+            append_record(original, commands, 2, opportunities)
+            commands.append({"before_state_hash": commands[-1]["after_state_hash"]})
+
+            index, state = newest_rewind_checkpoint(original, commands, 2, lambda: opportunities)
+            self.assertEqual((2, opportunities), (index, state["action_opportunities"]))
+            carry_rewind_checkpoints(original, restored, commands[:1])
+            index, state = newest_rewind_checkpoint(restored, commands, 2, lambda: opportunities)
+            self.assertEqual((1, opportunities[:1]), (index, state["action_opportunities"]))
+
+            cache = original / "rewind-checkpoints"
+            newest = next(cache.glob("2-*.json.gz"))
+            newest.write_bytes(b"corrupt snapshot")
+            next((cache / "recent").glob("*/2-*.json")).write_bytes(b"corrupt snapshot")
+            fallback, _ = newest_rewind_checkpoint(original, commands, 2, lambda: opportunities)
+            self.assertEqual(1, fallback)
+
+            commands.pop()
+            append_record(original, commands, 3, opportunities, turn=4, previous_turn=3)
+            self.assertFalse((cache / "recent" / "1").exists())
+            self.assertEqual(1, newest_rewind_checkpoint(original, commands, 2, lambda: opportunities)[0])
+
     def test_rewind_boundary_names_public_casts_only(self):
         from quorune.record_rewind import rewind_boundaries
 

@@ -17,6 +17,7 @@ from .engine import CommanderEngine
 from .model import Event, FinalizedEvent, GameState
 from .native_rules import native as _native
 from . import record_state_provenance
+from .record_rewind_checkpoints import retain_rewind_checkpoint
 from .record_checkpoint import (
     VerifiedJournalWriter,
     RECORD_SCHEMA_VERSION,
@@ -714,7 +715,6 @@ def write_record(
                         prior_replay[field]
                     )
     _atomic_checkpoint(directory / "checkpoint.json", checkpoint_parts)
-    del checkpoint_parts
     command_path = directory / "commands.jsonl"
     if command_writer is None:
         _atomic_jsonl(command_path, commands)
@@ -788,6 +788,8 @@ def write_record(
         writer(manifest_path, manifest, _prior_manifest=_prior_manifest)
     else:
         writer(manifest_path, manifest)
+    if replay_mode == "command_replay" and manifest["status"] in {"in_progress", "paused"}:
+        retain_rewind_checkpoint(directory, state, state_hash, checkpoint_parts, commands, decisions)
     return manifest
 
 
