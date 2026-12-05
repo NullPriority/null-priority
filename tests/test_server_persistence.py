@@ -20,7 +20,257 @@ from quorune.record_checkpoint import VerifiedJournalWriter, _atomic_jsonl
 from quorune.review_artifacts import write_review_artifacts
 
 
+class SemanticSnapshotInputsTests(unittest.TestCase):
+    @staticmethod
+    def shared_program():
+        from quorune.card_programs.model import CardProgram, CardProgramFace
+        from quorune.semantics import SemanticProgram
+
+        ability = SemanticProgram(key="fixture:spell", label="Snapshot witness", oracle_id="fixture",
+            provenance={"modes": {"z": {"steps": [1]}, "a": {"steps": [2]}}})
+        card = CardProgram.create(
+            compiler_version="snapshot-fixture", oracle_id="fixture", card_name=None,
+            faces=(CardProgramFace("front", None, None, "1" * 64),),
+            oracle_source_hash="2" * 64, rulings_source_hash="3" * 64, abilities=(ability,),
+        )
+        return ability, card
+
+    def test_native_snapshot_preserves_exact_ordered_key_and_live_nested_mutation(self):
+        import marshal
+        from quorune import semantics
+
+        native = semantics._NATIVE_SEMANTIC_SNAPSHOT_ROWS
+        if native is None:
+            self.skipTest("native semantic snapshot preparation is unavailable")
+        ability, card = self.shared_program()
+        programs, cards = [(ability.key, ability)], [card]
+        seen = []
+
+        def compare(programs, cards, layouts):
+            rows = native(programs, cards, layouts)
+            self.assertEqual(
+                marshal.dumps(semantics._ordered_snapshot_rows(programs, cards, layouts), 2),
+                marshal.dumps(rows, 2),
+            )
+            seen.append(rows)
+            return rows
+
+        with mock.patch.object(semantics, "_NATIVE_SEMANTIC_SNAPSHOT_ROWS", compare):
+            before = semantics._record_snapshot_inputs(programs, cards)
+            modes = ability.provenance["modes"]
+            modes["z"] = modes.pop("z")
+            reordered = semantics._record_snapshot_inputs(programs, cards)
+            modes["z"]["steps"].append(7)
+            edited = semantics._record_snapshot_inputs(programs, cards)
+        self.assertEqual(3, len(seen))
+        self.assertEqual(3, len({before, reordered, edited}))
+        with mock.patch.object(semantics, "_NATIVE_SEMANTIC_SNAPSHOT_ROWS", None):
+            self.assertEqual(edited, semantics._record_snapshot_inputs(programs, cards))
+
+    def test_native_snapshot_declines_custom_field_and_iterable_hooks(self):
+        from quorune import semantics
+
+        native = semantics._NATIVE_SEMANTIC_SNAPSHOT_ROWS
+        if native is None:
+            self.skipTest("native semantic snapshot preparation is unavailable")
+        ability, card = self.shared_program()
+        programs, cards = [(ability.key, ability)], [card]
+        original_notes = semantics.SemanticProgram.notes
+        accesses = []
+
+        def observed_notes(program):
+            accesses.append(program.key)
+            return original_notes.__get__(program, type(program))
+
+        with mock.patch.object(semantics, "_NATIVE_SEMANTIC_SNAPSHOT_ROWS", wraps=native) as prepare:
+            with mock.patch.object(semantics.SemanticProgram, "notes", property(observed_notes)):
+                self.assertIsNotNone(semantics._record_snapshot_inputs(programs, cards))
+            prepare.assert_not_called()
+        self.assertEqual([ability.key, ability.key], accesses)
+
+        class ObservedAbilities(tuple):
+            def __iter__(self):
+                accesses.append("abilities")
+                return super().__iter__()
+
+        object.__setattr__(card, "abilities", ObservedAbilities(card.abilities))
+        self.assertIsNotNone(semantics._record_snapshot_inputs(programs, cards))
+        self.assertEqual([ability.key, ability.key, "abilities"], accesses)
+
+
 class VerifiedJournalWriterTests(unittest.TestCase):
+    def test_small_sealed_journal_rewrites_reuse_canonical_row_bytes(self):
+        from hashlib import sha256
+        import os
+        from quorune.native_rules import native
+        from quorune.sealed_journal import SealedJournal
+
+        writer = VerifiedJournalWriter()
+        rows = SealedJournal([{"sequence": 1, "name": "café\n☂"}])
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "commands.jsonl"
+            with mock.patch.object(native, "canonical_sealed_bytes", wraps=native.canonical_sealed_bytes) as encode:
+                writer.write(journal, rows)
+                rows.append({"sequence": 2, "values": [False, 1, -0.0]})
+                writer.write(journal, rows)
+                digest = _atomic_jsonl(journal, rows, seal=True)
+            self.assertEqual(2, encode.call_count)
+            expected = "".join(
+                json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + os.linesep
+                for row in rows
+            ).encode("utf-8")
+            self.assertEqual(expected, journal.read_bytes())
+            self.assertEqual(sha256(expected).hexdigest(), digest)
+
+    def test_owned_atomic_journal_borrows_cached_rows_and_keeps_the_live_tail(self):
+        import os
+        from quorune import record_checkpoint as checkpoint
+        from quorune.sealed_journal import SealedJournal
+
+        pack = checkpoint._PACK_CACHED_JOURNAL_PREFIX
+        if pack is None:
+            self.skipTest("Cached journal packet extension is not installed")
+        seen = []
+
+        class UnsealedRow(dict):
+            def items(self):
+                seen.append("unsealed")
+                return super().items()
+
+        rows = SealedJournal([{"value": "café\n☂"}])
+        cached = rows[0].canonical_bytes()
+        rows.extend((rows[0], {"value": [False, 1, -0.0]}, UnsealedRow(value="legacy")))
+        expected = (cached, cached, b'{"value":[false,1,-0.0]}', b'{"value":"legacy"}')
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "commands.jsonl"
+            for newline in ("\n", "\r\n"):
+                with self.subTest(newline=newline):
+                    seen.clear()
+                    with (
+                        checkpoint.recoverable_journal_appends(directory),
+                        mock.patch.object(os, "linesep", newline),
+                        mock.patch.object(checkpoint, "_PACK_CACHED_JOURNAL_PREFIX", wraps=pack) as observe,
+                    ):
+                        _atomic_jsonl(path, rows)
+                    observe.assert_called_once()
+                    separator = newline.encode("ascii")
+                    self.assertEqual(path.read_bytes(), separator.join(expected) + separator)
+                    self.assertEqual(seen, ["unsealed"])
+
+    def test_cached_journal_packet_assembly_bounds_prefix_bytes_and_rows(self):
+        from quorune import record_checkpoint as checkpoint
+        from quorune.sealed_journal import SealedJournal
+
+        pack = checkpoint._PACK_CACHED_JOURNAL_PREFIX
+        if pack is None:
+            self.skipTest("Cached journal packet extension is not installed")
+        small = SealedJournal([{"value": "small"}])[0]
+        large = SealedJournal([{"value": "x" * (256 * 1024)}])[0]
+        small_wire = small.canonical_bytes() + b"\n"
+        large.canonical_bytes()
+        layout = checkpoint._JOURNAL_SEQUENCE_LAYOUTS, checkpoint._JOURNAL_ROW_LAYOUT
+        self.assertEqual(pack(SealedJournal([small, small]), b"\n", *layout),
+                         (small_wire * 2, 2, True))
+        self.assertEqual(pack(SealedJournal([small] * 257), b"\n", *layout),
+                         (small_wire * 256, 256, False))
+        self.assertEqual(pack(SealedJournal([small, large, small]), b"\n", *layout),
+                         (small_wire, 1, False))
+        self.assertIsNone(pack(SealedJournal([large, small]), b"\n", *layout))
+
+    def test_atomic_journal_cached_prefix_preserves_encoder_and_slot_callbacks(self):
+        from quorune import record_checkpoint as checkpoint
+        from quorune.sealed_journal import SealedJournal, SealedJournalRow
+
+        rows = SealedJournal({"sequence": i} for i in range(2))
+        expected = b"".join(row.canonical_bytes() + checkpoint.os.linesep.encode("ascii") for row in rows)
+        encoded_slot = vars(SealedJournalRow)["_encoded"]
+        journal_encoder = checkpoint._journal_encoder
+        calls = []
+
+        def observe_encoder():
+            calls.append("encoder")
+            return journal_encoder()
+
+        def observe_slot(row):
+            calls.append(row["sequence"])
+            return encoded_slot.__get__(row)
+
+        def observe_iteration(journal):
+            calls.append("iterator")
+            return list.__iter__(journal)
+
+        original_bytes = SealedJournalRow.canonical_bytes
+
+        def observe_canonical_bytes(row):
+            calls.append(row["sequence"])
+            return original_bytes(row)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "commands.jsonl"
+            for owner, name, method, expected_calls in (
+                (SealedJournalRow, "_encoded", property(observe_slot), ["encoder", 0, 1]),
+                (SealedJournalRow, "canonical_bytes", observe_canonical_bytes, ["encoder", 0, 1]),
+                (SealedJournal, "__iter__", observe_iteration, ["encoder", "iterator"]),
+            ):
+                with self.subTest(method=name):
+                    calls.clear()
+                    with (
+                        checkpoint.recoverable_journal_appends(directory),
+                        mock.patch.object(checkpoint, "_journal_encoder", observe_encoder),
+                        mock.patch.object(owner, name, method),
+                    ):
+                        _atomic_jsonl(path, rows)
+                    self.assertEqual(path.read_bytes(), expected)
+                    self.assertEqual(calls, expected_calls)
+
+    def test_atomic_journal_does_not_pass_stock_options_to_custom_packet_writer(self):
+        from quorune import record_checkpoint as checkpoint
+        from quorune.sealed_journal import SealedJournal
+
+        rows = SealedJournal([{"sequence": 1}])
+        calls = []
+
+        def custom_packets(actual):
+            calls.append(actual)
+            yield b'{"sequence":1}\r\n'
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "commands.jsonl"
+            with (
+                checkpoint.recoverable_journal_appends(directory),
+                mock.patch.object(checkpoint, "_journal_packets", custom_packets),
+            ):
+                _atomic_jsonl(path, rows)
+            self.assertEqual(path.read_bytes(), b'{"sequence":1}\r\n')
+        self.assertEqual(len(calls), 1)
+        self.assertIs(calls[0], rows)
+
+    def test_cached_atomic_journal_failure_keeps_committed_bytes(self):
+        from quorune import record_checkpoint as checkpoint
+        from quorune.persistence import _record_save_transaction
+        from quorune.sealed_journal import SealedJournal
+
+        rows = SealedJournal([{"sequence": 1}])
+        rows[0].canonical_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / "commands.jsonl"
+            (directory / "manifest.json").write_text(json.dumps({"game_id": directory.name}), encoding="utf-8")
+            (directory / "checkpoint.json").write_text("{}", encoding="utf-8")
+            _atomic_jsonl(path, rows)
+            committed = path.read_bytes()
+            rows.append({"sequence": 2})
+            with self.assertRaisesRegex(OSError, "after replacement"):
+                with _record_save_transaction(directory):
+                    _atomic_jsonl(path, rows)
+                    self.assertTrue(path.read_bytes().startswith(committed))
+                    self.assertGreater(len(path.read_bytes()), len(committed))
+                    raise OSError("after replacement")
+            self.assertEqual(path.read_bytes(), committed)
+
     def test_unchanged_verified_journal_skips_writes_and_repairs_missing_file(self):
         from quorune.sealed_journal import SealedJournal
 
@@ -153,7 +403,8 @@ class VerifiedJournalWriterTests(unittest.TestCase):
 
     def test_finalized_events_reuse_the_filtered_projection_until_trace_changes(self):
         from quorune.model import Event, EventJournal
-        from quorune.record import event_for_trace
+        from quorune.record import _event_for_record, event_for_trace
+        from quorune.sealed_journal import SealedJournal, SealedJournalRow
 
         def event(number, code="effect.damage"):
             return Event(number, 1, 1, "A", "main", "main", "A", code, "Event")
@@ -162,7 +413,7 @@ class VerifiedJournalWriterTests(unittest.TestCase):
         writer = VerifiedJournalWriter()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "events.jsonl"
-            standard = mock.Mock(side_effect=lambda row: event_for_trace(row, "standard"))
+            standard = mock.Mock(side_effect=lambda row: _event_for_record(row, "standard"))
             writer.write_events(path, events, "standard", standard)
             standard.reset_mock()
             events.append(event(129, "decision.response"))
@@ -170,10 +421,17 @@ class VerifiedJournalWriterTests(unittest.TestCase):
             latest.details["order"] = ("first", "second")
             events.append(latest)
             self.assertTrue(events.shareable)
-            writer.write_events(path, events, "standard", standard)
+            projected = _event_for_record(events[-1], "standard")
+            self.assertIs(type(projected), SealedJournalRow)
+            self.assertIs(projected["details"], events[-1].details)
+            self.assertEqual(event_for_trace(latest, "standard"), projected)
+            self.assertIs(type(_event_for_record(latest, "standard")), dict)
+            with mock.patch.object(SealedJournal, "_seal_entry", wraps=SealedJournal._seal_entry) as seal:
+                writer.write_events(path, events, "standard", standard)
+            seal.assert_not_called()
             self.assertEqual([129, 130], [call.args[0].event_id for call in standard.call_args_list])
             self.assertEqual(129, len(path.read_bytes().splitlines()))
-            debug = mock.Mock(side_effect=lambda row: event_for_trace(row, "debug"))
+            debug = mock.Mock(side_effect=lambda row: _event_for_record(row, "debug"))
             writer.write_events(path, events, "debug", debug)
             self.assertEqual(130, debug.call_count)
             self.assertEqual(130, len(path.read_bytes().splitlines()))
@@ -532,6 +790,47 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(recovered.session.record_status, {"created", "in_progress"})
             self.assertEqual(before, {path.name: path.read_bytes() for path in directory.iterdir() if path.is_file()})
             self.assertFalse((directory / storage._SAVE_RECOVERY_DIRECTORY).exists())
+
+    async def test_prior_manifest_projection_rechecks_bytes_restored_after_a_late_save_failure(self):
+        from quorune import record
+
+        session = self.make_session(33010)
+        with tempfile.TemporaryDirectory() as temporary:
+            persistence = DirectoryGamePersistence(Path(temporary) / "games")
+            service = GameService(session)
+            persistence.save(service)
+            persistence.save(service)
+            directory = persistence.game_directory(session.state.game_id)
+            manifest = directory / "manifest.json"
+            if session._prior_manifest_snapshot._attested is None:
+                self.skipTest("stock native manifest attestation is unavailable")
+            with mock.patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                persistence.save(service)
+            decode.assert_not_called()
+
+            committed = {file.name: file.read_bytes() for file in directory.iterdir() if file.is_file()}
+            session.pause({"kind": "administrative_stop", "label": "Projection rollback witness"})
+            write_text = Path.write_text
+
+            def fail_after_manifest(path, content, *args, **kwargs):
+                if path == directory / "cursors.json":
+                    self.assertNotEqual(committed[manifest.name], manifest.read_bytes())
+                    raise OSError("Interrupted after attesting the new manifest")
+                return write_text(path, content, *args, **kwargs)
+
+            with mock.patch.object(Path, "write_text", fail_after_manifest), self.assertRaisesRegex(
+                OSError, "Interrupted after attesting",
+            ):
+                persistence.save(service)
+            self.assertEqual(committed, {file.name: file.read_bytes() for file in directory.iterdir() if file.is_file()})
+
+            session.resume()
+            with mock.patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                persistence.save(service)
+            decode.assert_called_once_with(manifest, committed[manifest.name])
+            with mock.patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                persistence.save(service)
+            decode.assert_not_called()
 
     async def test_incomplete_recovery_backup_leaves_current_record_alone(self):
         from quorune import persistence as storage

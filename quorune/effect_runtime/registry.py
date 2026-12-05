@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Any, Callable, Mapping
 
 from ..errors import GameRuleError
@@ -13,6 +14,7 @@ from . import (
     state_and_permissions,
     zones_and_attachments,
 )
+from .owned_dispatch import apply_owned_effect
 
 
 EffectFunction = Callable[..., Any]
@@ -22,60 +24,32 @@ EffectFunction = Callable[..., Any]
 class EffectFamily:
     family_id: str
     operations: frozenset[str]
-    apply: EffectFunction
+    owner: ModuleType
+    apply: EffectFunction | None = None
 
 
-FAMILIES = (
+FAMILIES = tuple(
     EffectFamily(
-        "state-and-permissions.v1",
-        state_and_permissions.OPERATIONS,
-        state_and_permissions.apply_effect,
-    ),
-    EffectFamily(
-        "zones-and-attachments.v1",
-        zones_and_attachments.OPERATIONS,
-        zones_and_attachments.apply_effect,
-    ),
-    EffectFamily(
-        "damage-modifiers.v1",
-        damage_modifiers.OPERATIONS,
-        damage_modifiers.apply_effect,
-    ),
-    EffectFamily(
-        "declaration-effects.v1",
-        declaration_effects.OPERATIONS,
-        declaration_effects.apply_effect,
-    ),
-    EffectFamily(
-        "damage-life-and-turns.v1",
-        damage_life_and_turns.OPERATIONS,
-        damage_life_and_turns.apply_effect,
-    ),
-    EffectFamily(
-        "life-effects.v2",
-        life_effects.OPERATIONS,
-        life_effects.apply_effect,
-    ),
-    EffectFamily(
-        "objects-stack-and-tokens.v1",
-        objects_stack_and_tokens.OPERATIONS,
-        objects_stack_and_tokens.apply_effect,
-    ),
+        family_id,
+        owner.OPERATIONS,
+        owner,
+        owner.apply_effect if owner is objects_stack_and_tokens else None,
+    )
+    for family_id, owner in (
+        ("state-and-permissions.v1", state_and_permissions),
+        ("zones-and-attachments.v1", zones_and_attachments),
+        ("damage-modifiers.v1", damage_modifiers),
+        ("declaration-effects.v1", declaration_effects),
+        ("damage-life-and-turns.v1", damage_life_and_turns),
+        ("life-effects.v2", life_effects),
+        ("objects-stack-and-tokens.v1", objects_stack_and_tokens),
+    )
 )
 
 
 _BY_OPERATION: dict[str, EffectFamily] = {}
-_FAMILY_MODULES = (
-    state_and_permissions,
-    zones_and_attachments,
-    damage_modifiers,
-    declaration_effects,
-    damage_life_and_turns,
-    life_effects,
-    objects_stack_and_tokens,
-)
-for family, module in zip(FAMILIES, _FAMILY_MODULES, strict=True):
-    handler_operations = frozenset(module.HANDLERS)
+for family in FAMILIES:
+    handler_operations = frozenset(family.owner.HANDLERS)
     if handler_operations != family.operations:
         missing = sorted(family.operations - handler_operations)
         undeclared = sorted(handler_operations - family.operations)
@@ -102,13 +76,9 @@ def dispatch_effect(
     family = _BY_OPERATION.get(operation)
     if family is None:
         raise GameRuleError(f"Unsupported effect operation {operation!r}")
-    return family.apply(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+    if family.apply is not None and operation == objects_stack_and_tokens.VERSIONED_CHARACTERISTIC_OPERATION:
+        return family.apply(host, effect, actor=actor, operation=operation, reason=reason)
+    return apply_owned_effect(family.owner.HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)
 
 
 def effect_family_inventory() -> tuple[dict[str, Any], ...]:

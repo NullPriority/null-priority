@@ -15,7 +15,7 @@ from ..activation_cost_modifiers import (
 )
 from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from ..replacement.immutable import thaw_value
-from ..util import is_exact_json_value, stable_json
+from ..util import rules_descriptor_cache_key
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
 
@@ -472,8 +472,11 @@ def activated_abilities_from_descriptors(
     registry = default_activated_ability_catalog_registry()
     abilities: list[ActivatedAbility] = []
     for descriptor in descriptors:
-        if descriptor.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID and is_exact_json_value(descriptor):
-            abilities.extend(_decode_catalog_activation(stable_json(descriptor)))
+        if (
+            descriptor.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+            and (key := rules_descriptor_cache_key(descriptor)) is not None
+        ):
+            abilities.extend(_decode_catalog_activation(key))
         else:
             abilities.extend(registry.lower_registered((descriptor,), None))
     return tuple(abilities)

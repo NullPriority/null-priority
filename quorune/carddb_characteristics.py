@@ -26,6 +26,10 @@ def _custom_object_characteristics(card: CardInstance) -> Mapping[str, Any]:
     return values
 
 
+def is_normal_printing(record: Any, oracle_id: str) -> bool:
+    return type(record) is CardRecord and record.layout == "normal" and not record.faces and record.oracle_id == oracle_id
+
+
 def separate_custom_display_text(
     card: CardInstance,
     characteristics: Mapping[str, Any],
@@ -39,6 +43,8 @@ def separate_custom_display_text(
         or card.annotations.get("copy_overrides")
         or {}
     )
+    if type(custom) is dict and not custom:
+        return result
     from .rules.copied_flip_faces import current_flip_copy_values
     custom = current_flip_copy_values(card, custom)
     from .entry_copy import COPIABLE_ORACLE_FIELD, COPIABLE_FACE_FIELD

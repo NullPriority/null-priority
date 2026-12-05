@@ -183,10 +183,14 @@ def _effect_node_resolvers():
     from .attack_event_results import attack_event_characteristic_capabilities
     from .crew_capability_shapes import vehicle_animation_node_capabilities
     from .controller_end_step_hand_refill import node_capabilities as end_step_refill_capabilities
+    from .optional_entry_tap_proliferate import entry_tap_proliferate_capabilities
+    from .resolved_land_name import node_capabilities as resolving_land_name_capabilities
 
     return (
         devour_entry_result_node_capabilities,
         end_step_refill_capabilities,
+        entry_tap_proliferate_capabilities,
+        resolving_land_name_capabilities,
         colored_hand_reveal_node_capabilities,
         library_result_node_capabilities,
         reanimation_entry_counter_node_capabilities,

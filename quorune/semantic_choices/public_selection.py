@@ -11,6 +11,10 @@ from ..counter_placement_targets import (
     controlled_creature_counter_choice_dependencies,
 )
 from ..linked_exile_return_model import is_selected_conditional_exile
+from ..rules.linked_exile_copy import (
+    ANNOUNCED_LINKED_COPY_AMOUNT, ANNOUNCED_LINKED_COPY_CANDIDATES, LINKED_EXILE_COPY_VERSION,
+    announced_linked_copy_choice_snapshot, announced_linked_copy_commit, uses_announced_linked_exile_copy,
+)
 from ..rules.chosen_creature_departure import CHOSEN_CREATURE_CANDIDATES, LINKED_CREATURE_FIELD
 from ..rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
 from .linked_loyalty_exile import (
@@ -58,9 +62,13 @@ from ..rules.targeted_return_spell_copy import LAND_PAYMENT_FIELD
 from .targeted_discard_spell_copy import complete_targeted_discard_copy, prepare_targeted_discard_copy
 from ..rules.permanent_resolution_choices import (
     COUNTER_KEYWORDS_VERSION, controlled_counter_keywords_results,
+    CONTROLLED_CREATURE_PROTECTION_FIELD, controlled_creature_protection_dependencies,
+    controlled_creature_protection_result,
+    SPARE_PERMANENT_FIELD, SPARE_PERMANENT_TYPES, validate_spare_permanent_destruction_choice,
 )
 from ..semantic_runtime.intents import (
     CreateTokenIntent,
+    DestroyPermanentSetIntent,
     LifeChangeIntent,
     MoveObjectsSimultaneouslyIntent,
     PayManaCostIntent,
@@ -84,11 +92,15 @@ from .model import (
 )
 
 
-def _controlled_counter_choice_snapshot(effect, rows, *, resolved_player=None):
-    if CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD not in effect:
+def _controlled_creature_choice_snapshot(effect, rows, *, resolved_player=None):
+    protection = CONTROLLED_CREATURE_PROTECTION_FIELD in effect
+    if not protection and CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD not in effect:
         return {}
     try:
-        controlled_creature_counter_choice_dependencies(effect, resolved_player=resolved_player)
+        if protection:
+            controlled_creature_protection_dependencies(effect)
+        else:
+            controlled_creature_counter_choice_dependencies(effect, resolved_player=resolved_player)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     return {CONTROLLED_CREATURE_COUNTER_SNAPSHOTS: {
@@ -103,8 +115,9 @@ def _validate_opponent_counter_actor(query, stack_ref, player):
         raise SemanticChoiceError("The counter recipient choice belongs to the announced opponent")
 
 
-def _check_controlled_counter_choice(effect, rows, actor):
-    if CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD not in effect:
+def _check_controlled_creature_choice(effect, rows, actor):
+    if (CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD not in effect
+            and CONTROLLED_CREATURE_PROTECTION_FIELD not in effect):
         return
     snapshots = effect.get(CONTROLLED_CREATURE_COUNTER_SNAPSHOTS)
     if len(rows) != 1 or not isinstance(snapshots, Mapping):
@@ -169,6 +182,9 @@ class PublicObjectChoiceHandler:
         OWNED_COMMANDER_AMOUNT_FIELD, COMMANDER_AMOUNT_CANDIDATES,
         MILLED_PERMANENT_CHOICE_FIELD,
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD,
+        CONTROLLED_CREATURE_PROTECTION_FIELD,
+        SPARE_PERMANENT_FIELD, "_spare_offered_incarnations",
+        LINKED_EXILE_COPY_VERSION, "ability_pair", ANNOUNCED_LINKED_COPY_AMOUNT, ANNOUNCED_LINKED_COPY_CANDIDATES,
         CONTROLLED_CREATURE_COUNTER_SNAPSHOTS,
         GREATEST_POWER_DESTRUCTION_FIELD,
         GREATEST_POWER_DESTRUCTION_OFFER,
@@ -289,23 +305,13 @@ class PublicObjectChoiceHandler:
         if CONTROLLED_RETURN_FIELD in effect:
             from .controlled_return import prepare_controlled_return
             return prepare_controlled_return(effect, context)
-        refs = _public_choice_candidates(effect, context.query)
-        redirection_incarnations = _damage_redirection_incarnations(effect, refs, context)
-        if redirection_incarnations is not None:
-            refs = tuple(redirection_incarnations)
-        opponent = effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPPONENT_CREATURE_COUNTER_CHOICE_VERSION
-        if opponent:
-            _validate_opponent_counter_actor(context.query, context.stack_ref, effect.get("player"))
-            if effect.get("player") != context.actor:
-                raise SemanticChoiceError("The opponent counter choice actor changed")
-            refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "deathtouch", 1))
-        if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:
-            refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "vigilance", 1))
-        if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
-            refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "+1/+1", 2))
-        resolved_player = context.actor if opponent else None
+        if SPARE_PERMANENT_FIELD in effect:
+            return _prepare_spared_permanent(effect, context)
+        if uses_announced_linked_exile_copy(effect):
+            return _prepare_announced_linked_copy(effect, context)
+        refs, redirection_incarnations, resolved_player = _eligible_public_choice_refs(effect, context)
         if not refs:
-            _controlled_counter_choice_snapshot(effect, (), resolved_player=resolved_player)
+            _controlled_creature_choice_snapshot(effect, (), resolved_player=resolved_player)
             return SemanticChoicePreparation(
                 request=None,
                 continuation_effect=FrozenMap(effect),
@@ -361,7 +367,7 @@ class PublicObjectChoiceHandler:
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
-                    **_controlled_counter_choice_snapshot(effect, rows, resolved_player=resolved_player),
+                    **_controlled_creature_choice_snapshot(effect, rows, resolved_player=resolved_player),
                     "_choice_actor": context.actor,
                     "_legal_refs": refs,
                     "_minimum": minimum,
@@ -444,7 +450,141 @@ class PublicObjectChoiceHandler:
         if CONTROLLED_RETURN_FIELD in effect:
             from .controlled_return import complete_controlled_return
             return complete_controlled_return(continuation, response, query)
+        if SPARE_PERMANENT_FIELD in effect:
+            return _complete_spared_permanent(continuation, response, query)
+        if uses_announced_linked_exile_copy(effect):
+            return _complete_announced_linked_copy(continuation, response, query)
         return _complete_selected_public_objects(query, continuation, response, effect)
+
+
+def _eligible_public_choice_refs(effect, context):
+    """Apply the recipient scope and retain the corresponding resolution facts."""
+    refs = _public_choice_candidates(effect, context.query)
+    redirection_incarnations = _damage_redirection_incarnations(effect, refs, context)
+    if redirection_incarnations is not None:
+        refs = tuple(redirection_incarnations)
+    opponent = effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPPONENT_CREATURE_COUNTER_CHOICE_VERSION
+    if opponent:
+        _validate_opponent_counter_actor(context.query, context.stack_ref, effect.get("player"))
+        if effect.get("player") != context.actor:
+            raise SemanticChoiceError("The opponent counter choice actor changed")
+        refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "deathtouch", 1))
+    if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:
+        refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "vigilance", 1))
+    if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
+        refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "+1/+1", 2))
+    resolved_player = context.actor if opponent else None
+    return refs, redirection_incarnations, resolved_player
+
+
+def _announced_linked_copy_rows(effect, query):
+    try:
+        amount, eligible = announced_linked_copy_choice_snapshot(effect)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    matches = []
+    for identity in eligible:
+        row = query.object(identity.ref, zones=("exile",))
+        if (row is not None and row.object_id == identity.object_id and row.logical_object_id == identity.logical_object_id
+                and "creature" in row.types and row.mana_value == amount):
+            matches.append((identity, row))
+    return amount, tuple(matches)
+
+
+def _prepare_announced_linked_copy(effect, context):
+    if context.actor != context.stack_controller or context.actor not in context.query.active_seats:
+        raise SemanticChoiceError("Only the resolving controller chooses the linked copy")
+    _amount, candidates = _announced_linked_copy_rows(effect, context.query)
+    if not candidates:
+        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+            auto_continue=AutoContinue(reason="No linked creature card has the paid mana value"))
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(prompt="Choose a linked creature card to copy.",
+            choice=ObjectChoice(field_name="objects", zones=("exile",), minimum=1, maximum=1,
+                                legal_refs=tuple(row.ref for _, row in candidates)),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
+                "objects": [{"id": row.ref, "name": row.printed_name} for _, row in candidates]})),
+        continuation_effect=FrozenMap(effect),
+    )
+
+
+def _complete_announced_linked_copy(continuation, response, query):
+    stack = query.stack_object(continuation.stack_ref)
+    if (stack is None or stack.kind != "activated_ability" or stack.controller != continuation.semantic_frame.controller
+            or stack.controller not in query.active_seats):
+        raise SemanticChoiceError("The original linked copy activation is no longer resolving")
+    amount, candidates = _announced_linked_copy_rows(continuation.effect, query)
+    selection = response.get("objects", ())
+    if not isinstance(selection, (list, tuple)) or len(selection) != 1 or type(selection[0]) is not str:
+        raise SemanticChoiceError("Choose one current linked creature card at the paid mana value")
+    identity = next((identity for identity, row in candidates if row.ref == selection[0]), None)
+    if identity is None:
+        raise SemanticChoiceError("The chosen card is not a current linked copy candidate")
+    return SemanticChoiceCompletion(prepend_effects=(FrozenMap(
+        announced_linked_copy_commit(continuation.effect, identity, amount),
+    ),))
+
+
+def _spare_choice_rows(query):
+    return tuple(row for ref in query.choice_candidate_refs()
+                 if (row := query.object(ref, zones=("battlefield",))) is not None
+                 and not row.phased_out and not set(SPARE_PERMANENT_TYPES).isdisjoint(row.types))
+
+
+def _validate_spare_permanent(effect, query, stack_ref, actor):
+    stack = query.stack_object(stack_ref)
+    if (stack is None or stack.kind not in {"spell", "spell_copy"} or stack.controller != actor
+            or actor not in query.active_seats):
+        raise SemanticChoiceError("Only the resolving spell's controller may choose a permanent to spare")
+    try:
+        validate_spare_permanent_destruction_choice(effect)
+    except (TypeError, ValueError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+
+
+def _prepare_spared_permanent(effect, context):
+    _validate_spare_permanent(effect, context.query, context.stack_ref, context.actor)
+    rows = _spare_choice_rows(context.query)
+    if not rows:
+        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+            auto_continue=AutoContinue(reason="No eligible creature or planeswalker"))
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt=effect["prompt"],
+            choice=ObjectChoice(field_name="objects", legal_refs=tuple(row.ref for row in rows),
+                                zones=("battlefield",), minimum=1, maximum=1),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
+                                      "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
+        ),
+        continuation_effect=FrozenMap({**effect, "_choice_actor": context.actor, "_stack_label": context.stack_label,
+            "_spare_offered_incarnations": {row.ref: row.logical_object_id for row in rows}}),
+    )
+
+
+def _complete_spared_permanent(continuation, response, query):
+    from ..affected_permanents import AffectedPermanentSetSpec
+    from ..object_predicate import ObjectQuerySpec
+    from ..ordered_incarnation_exclusion import OrderedIncarnationExclusion
+
+    effect = continuation.effect
+    actor = effect.get("_choice_actor")
+    offered = effect.get("_spare_offered_incarnations")
+    transient = {"_choice_actor", "_spare_offered_incarnations", "_stack_label"}
+    instruction = FrozenMap({key: value for key, value in effect.items() if key not in transient})
+    _validate_spare_permanent(instruction, query, continuation.stack_ref, actor)
+    selected = response.get("objects", ())
+    if (not isinstance(selected, (list, tuple)) or len(selected) != 1 or type(selected[0]) is not str
+            or not isinstance(offered, Mapping) or selected[0] not in offered):
+        raise SemanticChoiceError("Choose one originally offered creature or planeswalker")
+    row = next((candidate for candidate in _spare_choice_rows(query) if candidate.ref == selected[0]), None)
+    if row is None or row.logical_object_id != offered[row.ref]:
+        raise SemanticChoiceError("The permanent to spare changed since the choice was offered")
+    spec = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_any=SPARE_PERMANENT_TYPES))
+    reason = str(effect["_stack_label"])
+    return SemanticChoiceCompletion(intents=(DestroyPermanentSetIntent(
+        actor=actor, reason=reason, spec=spec,
+        ordered_exclusion=OrderedIncarnationExclusion(((row.object_id, row.logical_object_id),)),
+    ),))
 
 
 def _complete_selected_public_objects(query, continuation, response, effect) -> SemanticChoiceCompletion:
@@ -466,7 +606,7 @@ def _complete_selected_public_objects(query, continuation, response, effect) -> 
     if any(row is None for row in rows):
         raise SemanticChoiceError("A selected public object is unavailable")
     actor = str(effect["_choice_actor"])
-    _check_controlled_counter_choice(effect, rows, actor)
+    _check_controlled_creature_choice(effect, rows, actor)
     _check_opponent_counter_completion(effect, continuation, query, actor, selected)
     label = str(effect["_stack_label"])
     from ..rules.die_damage_table import die_damage_spare_followup
@@ -607,7 +747,8 @@ def _owned_public_object_followup(continuation, query, actor, selected, rows):
     if DAMAGE_REDIRECTION_CHOICE in effect:
         return _damage_redirection_followup(continuation, query, actor, rows)
     version = effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD)
-    if version not in {COUNTER_KEYWORDS_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
+    protection = CONTROLLED_CREATURE_PROTECTION_FIELD in effect
+    if not protection and version not in {COUNTER_KEYWORDS_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
                        CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION}:
         return ()
     stack = query.stack_object(continuation.stack_ref)
@@ -615,10 +756,12 @@ def _owned_public_object_followup(continuation, query, actor, selected, rows):
         raise SemanticChoiceError("The resolving controller must choose one controlled creature")
     transient = {"_choice_actor", "_legal_refs", "_minimum", "_maximum", "_stack_label",
                  CONTROLLED_CREATURE_COUNTER_SNAPSHOTS}
+    instruction = FrozenMap({key: value for key, value in effect.items() if key not in transient})
     try:
-        controlled_creature_counter_choice_dependencies(
-            FrozenMap({key: value for key, value in effect.items() if key not in transient}),
-        )
+        if protection:
+            controlled_creature_protection_dependencies(instruction)
+            return (controlled_creature_protection_result(selected[0]),)
+        controlled_creature_counter_choice_dependencies(instruction)
     except (ValueError, TypeError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     if version == CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:

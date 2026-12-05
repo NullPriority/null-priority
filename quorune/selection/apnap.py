@@ -755,7 +755,7 @@ class ApnapChoiceOwnerMixin:
                 *restriction,
                 *self._sacrifice_discard_followup(state, player_order, actor),
                 *shared_sacrifice_followup(self, effect, actor=actor, selected=selected_refs, declining=declining),
-                *selected_discard_draw_followup(self, item, effect, selected_refs),
+                *selected_discard_draw_followup(self, item, effect, selected_refs, player_order),
                 *zero_land_sacrifice_search(self, item, effect, selected_refs),
                 *zero_sacrifice_search_effects(self, effect, actor, selected_refs),
                 *(dict(item) for item in resume.get("effects", [])),

@@ -19,6 +19,8 @@ from .source_tap_effect import SOURCE_TAP_MODIFIER_VERSION, split_source_tap_eff
 from .source_block_defender_model import SOURCE_BLOCK_DEFENDER_VERSION, SourceBlockDefenderSpec
 from .type_subtype_vocabulary import CARD_TYPE_SUBTYPES
 from .target_land_type_model import FIXED_TARGET_LAND_TYPE_VERSION, FixedTargetLandTypeSpec
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 PERMANENT_CHARACTERISTIC_MECHANIC = "fixed-source-characteristics-until-end-of-turn"
@@ -48,6 +50,7 @@ LOYALTY_TARGET_LAND_ANIMATION_VERSION = 38
 INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION = 39
 TARGET_PLAYER_CREATURE_OVERWRITE_VERSION = 31
 TARGET_CREATURE_ABILITY_LOSS_VERSION = 32
+ALL_CREATURE_ABILITY_LOSS_VERSION = 40
 NEXT_TURN_TARGET_LAND_ANIMATION_VERSION = 33
 NEXT_TURN_TARGET_LAND_ANIMATION_MECHANIC = "untap-retaining-land-animation-next-turn"
 NEXT_TURN_TARGET_LAND_ANIMATION_CAPABILITY = "continuous.resolution.untap_land_animation_next_turn"
@@ -70,6 +73,7 @@ FIXED_CHARACTERISTIC_INSTRUCTION_VERSIONS = frozenset({
     DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, TARGET_CARD_TYPE_ADDITION_VERSION,
     INDEFINITE_TARGET_LAND_ANIMATION_VERSION, FIXED_TARGET_LAND_TYPE_VERSION,
     TARGET_PLAYER_CREATURE_OVERWRITE_VERSION, TARGET_CREATURE_ABILITY_LOSS_VERSION,
+    ALL_CREATURE_ABILITY_LOSS_VERSION,
     NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, LOYALTY_TARGET_LAND_ANIMATION_VERSION,
     COUNTED_TARGET_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_ARTIFACT_ANIMATION_VERSION,
     GRANTED_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
@@ -561,6 +565,10 @@ class FixedResolutionSubtypeSettingSpec:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is FixedResolutionSubtypeSettingSpec:
+            native = _generated_decode("decode_fixed_resolution_subtype_setting_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"subtype"}:
             raise ValueError("The creature subtype setting is malformed")
         return cls(value["subtype"])
@@ -582,6 +590,10 @@ class TargetPlayerCreatureOverwriteSpec:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is TargetPlayerCreatureOverwriteSpec:
+            native = _generated_decode("decode_target_player_creature_overwrite_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"form"}:
             raise ValueError("Player creature overwrite fields are closed")
         return cls(value["form"])
@@ -610,6 +622,16 @@ class TargetCreatureAbilityLossSpec:
 
     def layer_operations(self):
         return ((Layer.ABILITY, "6", (ContinuousOperation("remove_all_abilities"),)),)
+
+
+def all_creature_ability_loss_effect():
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+    return {
+        "op": CHARACTERISTIC_OPERATION,
+        "schema_version": ALL_CREATURE_ABILITY_LOSS_VERSION,
+        "characteristics": TargetCreatureAbilityLossSpec().to_dict(),
+        "predicate": query.to_dict(),
+    }
 
 
 def target_creature_ability_loss_schema():
@@ -846,6 +868,10 @@ def fixed_resolution_characteristic_instruction(
         if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
             raise ValueError("Counted animation must use the original targeted land")
         return spec, card
+    if type(version) is int and version == ALL_CREATURE_ABILITY_LOSS_VERSION:
+        if thaw_value(value) != all_creature_ability_loss_effect():
+            raise ValueError("Ability loss requires the exact public creature set")
+        return TargetCreatureAbilityLossSpec(), ObjectQuerySpec.from_dict(value["predicate"])
     if type(version) is int and version == TARGET_CREATURE_ABILITY_LOSS_VERSION:
         if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
             raise ValueError("Ability loss needs one exact target instruction")

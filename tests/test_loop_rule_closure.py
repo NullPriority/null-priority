@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from quorune.loop_rule_closure import (
     Certainty, ClosedNumberRange, ImmutableSourceFacts, LoopOccurrenceDomain,
-    compile_snapshot_observers, evaluate_condition, observer_may_run,
+    compile_snapshot_observers, evaluate_condition, observer_may_run, possible_observer_events,
 )
 
 from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD
@@ -47,6 +47,29 @@ class LoopRuleClosureTests(unittest.TestCase):
         false = {"field": "combat", "op": "truthy", "value": True}
         self.assertIs(Certainty.UNKNOWN, evaluate_condition({"all": [opaque, false]}, self.domain, self.source))
         self.assertIs(Certainty.NO, evaluate_condition({"all": [false, opaque]}, self.domain, self.source))
+
+    def test_prepared_loop_subscriptions_match_legacy_domain_admission(self):
+        from quorune.rules.event_subscriptions import (
+            FixedEventSubscription, FixedEventSubscriptionSet, fixed_event_subscription_condition,
+        )
+
+        program = self.program("creature.dies", fixed_event_subscription_condition((
+            FixedEventSubscription("creature.dies", {"field": "controller", "op": "eq", "value": "$source.controller"}),
+            FixedEventSubscription("permanent.enter.self", None),
+        )))
+        domains = (
+            self.domain,
+            LoopOccurrenceDomain("permanent.enter", {"card": "A07"}, {}),
+            LoopOccurrenceDomain("permanent.enter", {"card": "D17"}, {}),
+            LoopOccurrenceDomain("home.other", {}, {}),
+        )
+        expected = tuple(domain.event for domain in domains
+                         if observer_may_run(program, self.source, "battlefield", domain))
+        with patch.object(FixedEventSubscriptionSet, "from_condition",
+                          wraps=FixedEventSubscriptionSet.from_condition) as decode:
+            self.assertEqual(expected, possible_observer_events(program, self.source, "battlefield", domains))
+            decode.assert_called_once()
+        self.assertEqual(("permanent.enter",), expected)
 
     def test_snapshot_catalog_reuses_printed_zone_but_retains_actual_grant_event(self):
         source = SimpleNamespace(zone="battlefield", object_id="loop-object")

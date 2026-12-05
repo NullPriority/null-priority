@@ -1135,25 +1135,3 @@ HANDLERS = {
     'return_transformed': _apply_return_transformed,
     'sacrifice_if_present': _apply_sacrifice_if_present,
 }
-
-
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(
-            f"Unsupported owned effect {operation!r}"
-        )
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )

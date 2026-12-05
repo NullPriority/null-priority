@@ -175,6 +175,7 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
     from .persistent_self_copy_trigger import is_closed_persistent_self_copy_trigger
     from .departure_counter_copy import DEPARTURE_COUNTER_COPY_CAPABILITY
     from ..fixed_counter_movement_model import OPTIONAL_COMBAT_ALL_COUNTER_MOVEMENT_CAPABILITY
+    from .resolved_land_name import TEMPLATE as RESOLVED_LAND_NAME_TEMPLATE
 
     from .modal_selection import has_distinct_turn_trigger_modes
 
@@ -183,6 +184,7 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
             or "source_entry_cast_intervening" in program.coverage
             or DECLARED_ATTACK_POWER_COVERAGE in program.coverage
             or program.provenance.get("template_id") == GRAVEYARD_AURA_ENTRY_TEMPLATE
+            or program.provenance.get("template_id") == RESOLVED_LAND_NAME_TEMPLATE
             or is_closed_retained_color_upkeep_program(program)
             or is_closed_persistent_self_copy_trigger(program)):
         return {"source_logical_object_id": source.logical_object_id}

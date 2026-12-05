@@ -3,6 +3,7 @@ import { api, type CatalogDeckCard, type DeckBoard, type DeckCardSummary, type D
 import { cardImageUrl, printingLabel } from "./CardSurface";
 import { DECK_ARTWORK_PANEL, type DeckArtworkRow } from "./DeckArtwork";
 import { DeckPrintingGallery } from "./DeckPrintingGallery";
+import { DeckCardArtwork, type SharedArtworkFace } from "./DeckCardArtwork";
 import { DeckCardSearch } from "./DeckCardSearch";
 import { ManaText } from "./ManaText";
 import { useArtworkPreload } from "./cardArtworkPreload";
@@ -103,13 +104,14 @@ function restoreSelectedRow(key: string | undefined, rows: EditableDeckEntry[]):
 
 export function DeckEditor({
   entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, rulesReviewRows, rulesFocus, onRulesFocused,
-  browseControls = false, selectionStorageKey,
+  browseControls = false, selectionStorageKey, sharedArtwork,
 }: {
   entries: EditableDeckEntry[];
   cardRefs: Record<string, string>;
   cardDetails?: Record<string, DeckCardSummary>;
   browseControls?: boolean;
   selectionStorageKey?: string;
+  sharedArtwork?: readonly SharedArtworkFace[];
   onChange?: (next: EditableDeckEntry[]) => void;
   onDiscover?: (card: CatalogDeckCard) => void;
   rowArtwork?: ReadonlyMap<number, DeckArtworkRow>;
@@ -155,11 +157,34 @@ export function DeckEditor({
   const lastRulesFocus = useRef<typeof rulesFocus>(undefined);
   const tagsHelp = useId();
   const details = useMemo(() => ({ ...cardDetails, ...knownDetails }), [cardDetails, knownDetails]);
+  const customArts = useMemo(() => {
+    const names = new Map<string, SharedArtworkFace>();
+    const oracles = new Map<string, SharedArtworkFace>();
+    const prefixes = new Map<string, string | null>();
+    for (const face of sharedArtwork ?? []) {
+      const prior = names.get(face.name);
+      if (!prior || (face.face ?? 0) < (prior.face ?? 0)) names.set(face.name, face);
+      if (face.oracle) {
+        const prefix = face.oracle.slice(0, 8);
+        const match = prefixes.get(prefix);
+        prefixes.set(prefix, match === undefined || match === face.oracle ? face.oracle : null);
+        const previous = oracles.get(face.oracle);
+        if (!previous || (face.face ?? 0) < (previous.face ?? 0)) oracles.set(face.oracle, face);
+      }
+    }
+    return entries.map((entry, index) => {
+      const privatePath = rowArtwork?.get(index)?.selectedImagePath;
+      if (privatePath) return { privatePath };
+      if (entry.token_oracle_id) return oracles.get(entry.token_oracle_id);
+      const oracle = prefixes.get(details[entry.name]?.cid ?? cardRefs[entry.name]);
+      return (oracle ? oracles.get(oracle) : undefined) ?? names.get(entry.name);
+    });
+  }, [entries, rowArtwork, sharedArtwork, details, cardRefs]);
   const gridArts = useMemo(() => browseControls
     ? entries.map((row) => deckTileArt(row, row.token_oracle_id?.slice(0, 8) ?? details[row.name]?.cid ?? cardRefs[row.name]))
     : [], [browseControls, entries, details, cardRefs]);
   useArtworkPreload(browseControls ? boardOrder.flatMap((section) => entries.flatMap((entry, index) =>
-    entry.board === section ? [gridArts[index]] : [])) : []);
+    entry.board === section && !customArts[index] ? [gridArts[index]] : [])) : []);
   const search = query.trim().toLocaleLowerCase();
   const tagGroups = useMemo(() => {
     const groups = new Map<string, string>();
@@ -457,20 +482,22 @@ export function DeckEditor({
           const artwork = rowArtwork?.get(index);
           const token = value.token_oracle_id ? tokenDetails.get(value.token_oracle_id) : undefined;
           const cardId = value.token_oracle_id?.slice(0, 8) ?? details[value.name]?.cid ?? cardRefs[value.name];
-          const tileArt = artworkGrid ? gridArts[index] : undefined;
+          const custom = customArts[index];
+          const tileArt = artworkGrid ? (custom ? deckTileArt(value, cardId, "normal") : gridArts[index]) : undefined;
           return <li key={index} className={onDiscover && !value.token_oracle_id ? "workspace-deck-row" : undefined}>
             <button type="button" className="deck-editor-row" data-deck-entry={index}
               aria-pressed={index === selected} onClick={() => select(index)}>
-              {artworkGrid && <span className="deck-editor-tile-art" aria-hidden="true">
-                {tileArt && <img key={tileArt} src={tileArt} alt="" loading="lazy" onError={(event) => {
-                  const element = event.currentTarget;
-                  if (element.dataset.triedFallback) element.hidden = true;
-                  else {
-                    element.dataset.triedFallback = "true";
-                    element.src = deckTileArt(value, cardId, "normal") ?? tileArt;
-                  }
-                }} />}
-              </span>}
+              {artworkGrid && <div className="deck-editor-tile-art" aria-hidden="true" data-custom-art={Boolean(custom) || undefined}>
+                <DeckCardArtwork source={custom} label={value.name} lazy fallback={tileArt &&
+                  <img key={tileArt} src={tileArt} alt="" loading="lazy" onError={(event) => {
+                    const element = event.currentTarget;
+                    if (element.dataset.triedFallback) element.hidden = true;
+                    else {
+                      element.dataset.triedFallback = "true";
+                      element.src = deckTileArt(value, cardId, "normal") ?? tileArt;
+                    }
+                  }} />} />
+              </div>}
               <span className="deck-editor-quantity" aria-label={String(value.quantity) + " copies"}>{value.quantity}</span>
               <span className="deck-editor-card-label">
                 <strong>{value.name || "New card"}</strong>
@@ -515,9 +542,9 @@ export function DeckEditor({
       {entry && <section className="deck-entry-editor" aria-label="Selected card">
         <div className="deck-editor-printing">
           <div className="deck-editor-art">
-            {image && image !== failedImage
+            <DeckCardArtwork source={customArts[selected]} label={entry.name} fallback={image && image !== failedImage
               ? <img key={image} src={image} alt={entry.name} onError={() => setFailedImage(image)} />
-              : <span>No card image available</span>}
+              : <span>No card image available</span>} />
           </div>
           <div className="deck-printing-controls">
             {(!onChange || tokenOracleId) && <h4 className="deck-public-card-name">{entry.name}</h4>}

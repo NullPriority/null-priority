@@ -601,6 +601,8 @@ def damage_death_exile_scope_is_closed(effect, target_schema) -> bool:
 
 
 def _announced_damage_capabilities(effect, target_schema, mechanics) -> tuple[str, ...]:
+    from .allocated_damage_riders import allocated_damage_rider_dependencies
+
     schema = dict(target_schema or {})
     if set(schema) != {"groups", DAMAGE_ALLOCATION_FIELD}:
         return ()
@@ -633,7 +635,11 @@ def _announced_damage_capabilities(effect, target_schema, mechanics) -> tuple[st
     base = _fixed_direct_damage_capabilities(direct, group, mechanics)
     if not base:
         return ()
-    return tuple(sorted({*base, *allocation_capabilities, "damage.batch.fixed_set", "target.revalidate_resolution"}))
+    try:
+        riders = allocated_damage_rider_dependencies(effect, group=group, max_targets=maximum)
+    except ValueError:
+        return ()
+    return tuple(sorted({*base, *allocation_capabilities, *riders, "damage.batch.fixed_set", "target.revalidate_resolution"}))
 
 
 def variable_damage_allocation_program_requirements(program) -> tuple[str, ...]:
@@ -641,7 +647,11 @@ def variable_damage_allocation_program_requirements(program) -> tuple[str, ...]:
     if (program.event != "resolve" or not program.ability_id.startswith("spell:")
             or len(program.effects) != 1 or variable_damage_allocation(schema) is None):
         raise ValueError("Variable damage allocation requires one complete cast-time spell result")
+    from ..announced_damage import ALLOCATED_DAMAGE_RIDERS_CAPABILITY
+
     required = _announced_damage_capabilities(program.effects[0], schema, program.coverage)
+    if ALLOCATED_DAMAGE_RIDERS_CAPABILITY in required and (program.active_zone != "stack" or program.handlers):
+        raise ValueError("Committed damage riders require their closed resolving spell frame")
     if not required:
         raise ValueError("Variable damage allocation requires matching effect and target totals")
     return required

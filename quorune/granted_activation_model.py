@@ -119,6 +119,20 @@ def normalize_granted_cost_choices(choices):
 def _mana_pairs(
     value: Mapping[str, Any] | Iterable[tuple[str, int]],
 ) -> tuple[tuple[str, int], ...]:
+    # Bound grants can carry the normalized tuple from an existing fragment.
+    # Keep it only when exact, ordered pairs already satisfy the wire rules.
+    if type(value) is tuple:
+        previous = ""
+        for pair in value:
+            if type(pair) is not tuple or len(pair) != 2:
+                break
+            key, amount = pair
+            if (type(key) is not str or key not in _MANA_KEYS or key <= previous
+                    or type(amount) is not int or amount <= 0):
+                break
+            previous = key
+        else:
+            return value
     items = value.items() if isinstance(value, Mapping) else value
     normalized: dict[str, int] = {}
     for raw_key, raw_amount in items:
@@ -156,6 +170,31 @@ _LOYALTY_CHILD_TEXT = {0: "proliferate", -12: "take an extra turn after this one
                        1: "add {r}", -1: "surveil 1", -3: "draw a card"}
 GRANTOR_REDIRECTION_CAPABILITY = "activation.grantor_only.finite_damage_redirect"
 _INCARNATION_BOUND_GRANT_VERSIONS = (GRANTED_UNEARTH_VERSION, GRANTED_NINJUTSU_VERSION)
+
+_REQUIRED_GRANT_FIELDS = frozenset({
+    "schema_version", "ability_id", "semantic_key", "cost_text", "effect_text",
+    "mana", "tap_source", "sorcery_speed", "mana_ability", "fixed_mana_outputs",
+})
+_EXTENDED_GRANT_FIELDS = _REQUIRED_GRANT_FIELDS | {
+    "untap_source", "sacrifice_source", "life_payment", "choices", "mana_spend_restriction",
+}
+_ANNOUNCED_X_GRANT_FIELDS = _REQUIRED_GRANT_FIELDS | {"announced_x_symbols"}
+_INCARNATION_BOUND_GRANT_FIELDS = _REQUIRED_GRANT_FIELDS | {"grant_incarnation"}
+_GRANTED_FIELDS_BY_VERSION = {
+    1: _REQUIRED_GRANT_FIELDS,
+    2: _EXTENDED_GRANT_FIELDS,
+    3: _EXTENDED_GRANT_FIELDS | {"crew_threshold"},
+    4: _EXTENDED_GRANT_FIELDS,
+    5: _EXTENDED_GRANT_FIELDS | {GRANTING_ATTACHMENT_PAYMENT_FIELD},
+    6: _REQUIRED_GRANT_FIELDS | {"source_counter_removal_cost"},
+    **dict.fromkeys(_ANNOUNCED_X_GRANT_VERSIONS, _ANNOUNCED_X_GRANT_FIELDS),
+    **dict.fromkeys(_INCARNATION_BOUND_GRANT_VERSIONS, _INCARNATION_BOUND_GRANT_FIELDS),
+    GRANTOR_REDIRECTION_VERSION: _REQUIRED_GRANT_FIELDS | {"activation_grantor"},
+    GRANTED_LOYALTY_VERSION: _REQUIRED_GRANT_FIELDS | {"loyalty_delta"},
+}
+# An unrecognized version with an otherwise valid envelope reaches the
+# existing typed version error after the same payload checks as older readers.
+_GRANTED_FIELD_SHAPES = frozenset(_GRANTED_FIELDS_BY_VERSION.values())
 
 
 def granted_loyalty_capability(delta):
@@ -196,10 +235,7 @@ class GrantedActivatedAbilitySpec:
     loyalty_delta: int | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {
-            1, 2, 3, 4, 5, 6, *_ANNOUNCED_X_GRANT_VERSIONS, *_INCARNATION_BOUND_GRANT_VERSIONS,
-            GRANTOR_REDIRECTION_VERSION, GRANTED_LOYALTY_VERSION,
-        }:
+        if type(self.schema_version) is not int or self.schema_version not in _GRANTED_FIELDS_BY_VERSION:
             raise AbilityFragmentError(
                 "Unsupported granted activated-ability schema version"
             )
@@ -439,55 +475,13 @@ class GrantedActivatedAbilitySpec:
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "GrantedActivatedAbilitySpec":
-        expected = {
-            "schema_version",
-            "ability_id",
-            "semantic_key",
-            "cost_text",
-            "effect_text",
-            "mana",
-            "tap_source",
-            "sorcery_speed",
-            "mana_ability",
-            "fixed_mana_outputs",
-        }
-        extended = {
-            *expected,
-            "untap_source",
-            "sacrifice_source",
-            "life_payment",
-            "choices",
-            "mana_spend_restriction",
-        }
-        crew_extended={*extended,'crew_threshold'}
-        attachment_extended = {*extended, GRANTING_ATTACHMENT_PAYMENT_FIELD}
-        source_counter_fields = {*expected, "source_counter_removal_cost"}
-        announced_x_fields = {*expected, "announced_x_symbols"}
-        incarnation_bound_fields = {*expected, "grant_incarnation"}
-        grantor_bound_fields = {*expected, "activation_grantor"}
-        loyalty_fields = {*expected, "loyalty_delta"}
-        if (
-            not isinstance(value, Mapping)
-            or type(value.get("schema_version")) is not int
-            or set(value) not in {frozenset(expected), frozenset(extended), frozenset(crew_extended),
-                                  frozenset(attachment_extended), frozenset(source_counter_fields), frozenset(announced_x_fields),
-                                  frozenset(incarnation_bound_fields), frozenset(grantor_bound_fields),
-                                  frozenset(loyalty_fields)}
-            or (value.get("schema_version") == 1 and set(value) != expected)
-            or (value.get("schema_version") == 2 and set(value) != extended)
-            or (value.get("schema_version") == 3 and set(value) != crew_extended)
-            or (value.get("schema_version") == 4 and set(value) != extended)
-            or (value.get("schema_version") == 5 and set(value) != attachment_extended)
-            or (value.get("schema_version") == 6 and set(value) != source_counter_fields)
-            or (value.get("schema_version") in _ANNOUNCED_X_GRANT_VERSIONS and set(value) != announced_x_fields)
-            or (value.get("schema_version") in _INCARNATION_BOUND_GRANT_VERSIONS
-                and set(value) != incarnation_bound_fields)
-            or (value.get("schema_version") == GRANTOR_REDIRECTION_VERSION and set(value) != grantor_bound_fields)
-            or (value.get("schema_version") == GRANTED_LOYALTY_VERSION and set(value) != loyalty_fields)
-        ):
-            raise AbilityFragmentError(
-                "Granted activated-ability fragments have a closed schema"
-            )
+        if not isinstance(value, Mapping) or type(version := value.get("schema_version")) is not int:
+            raise AbilityFragmentError("Granted activated-ability fragments have a closed schema")
+        fields = set(value)
+        expected = _GRANTED_FIELDS_BY_VERSION.get(version)
+        matches = fields == expected if expected is not None else fields in _GRANTED_FIELD_SHAPES
+        if not matches:
+            raise AbilityFragmentError("Granted activated-ability fragments have a closed schema")
         if not isinstance(value["mana"], Mapping):
             raise AbilityFragmentError(
                 "Granted activated-ability mana must be an object"

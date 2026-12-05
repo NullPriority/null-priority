@@ -547,6 +547,18 @@ def grant_void_counter_play_permission(host, effect, *, actor, reason):
     return card.ref
 
 
+def linked_emblem_play_source_for_view(state, seat, card):
+    """Look up the public physical object behind a proposed face."""
+    from .rules.linked_loyalty_emblem_play import EXILE_FIELD, current_linked_emblem_play_source
+
+    if card.zone != "exile" or EXILE_FIELD not in card.annotations:
+        return None
+    physical = state.cards.get(card.object_id)
+    if physical is None or physical.logical_object_id != card.logical_object_id:
+        return None
+    return current_linked_emblem_play_source(state, seat, physical)
+
+
 def temporary_play_permission_for_view(host, seat, card):
     """Check the spell face actually proposed or announced for a restricted grant."""
     permission = current_temporary_play_permission(host.state, seat, card)
@@ -554,8 +566,18 @@ def temporary_play_permission_for_view(host, seat, card):
         type_line = str(host._effective_card_data(card).get("type_line") or "")
         types, _, _ = host._type_parts(type_line)
         if not types.intersection(("instant", "sorcery")):
-            return None
-    return permission
+            permission = None
+    if linked_emblem_play_source_for_view(host.state, seat, card) is None:
+        return permission
+    if permission is None:
+        return {"player": seat, "zone": "exile", "without_mana_cost": False,
+                "allow_land": True, "allow_spell": True, "duration": "while_exiled"}
+    return {
+        **permission,
+        "allow_land": True,
+        "allow_spell": True,
+        "without_mana_cost": bool(permission.get("without_mana_cost") and permission.get("allow_spell", True)),
+    }
 
 
 def current_temporary_play_permission(state, seat, card):

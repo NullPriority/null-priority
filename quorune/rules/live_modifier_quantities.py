@@ -15,6 +15,13 @@ def current_player_life_total(host, seat):
     return max(0, player.life)
 
 
+def defining_experience_quantity(host, source):
+    from .experience_results import current_experience_counters
+
+    seat = source.controller if source.zone in {"battlefield", "stack"} else source.owner
+    return current_experience_counters(host.state, seat)
+
+
 def _is_transformed_permanent(host, card):
     if card.phased_out or card.face_down or card.permanent_composition is not None:
         return False

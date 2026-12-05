@@ -6,6 +6,8 @@ from .characteristic_fragments import CharacteristicQuantitySpec,CharacteristicQ
 from .query_effect_amount_model import PublicQueryAmountSpec,PublicQueryAmountError
 from .creature_subtypes import canonical_creature_subtype
 from .object_predicate import ObjectQuerySpec
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 PER_PLAYER_QUERY_LIFE_KIND='per_player_public_query_life_loss_amount'
 BOUND_PER_PLAYER_QUERY_LIFE_KIND='bound_per_player_public_query_life_loss_amount'
@@ -57,6 +59,10 @@ class PoisonCounterThresholdLifeLoss:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is PoisonCounterThresholdLifeLoss:
+            native = _generated_decode("decode_poison_counter_threshold_life_loss", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {'minimum_counters', 'life_loss'}:
             raise PublicQueryAmountError('Poison-qualified life loss has closed threshold and loss fields')
         return cls(value['minimum_counters'], value['life_loss'])

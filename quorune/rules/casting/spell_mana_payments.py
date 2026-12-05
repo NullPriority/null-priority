@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from ...characteristic_read_frames import characteristic_read_frame
+from ...characteristic_read_frames import memoized_characteristic_read
 from ...expend_model import EXPEND_CAPABILITY, SPELL_MANA_PAYMENT_EVENT, SpellManaPaymentEvent
 from ...mana_restrictions import bind_exiled_spell_mana_spending, granted_spell_mana_spend_context
 from ...turn_history import current_turn_history_events
@@ -75,7 +75,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
     from .source_placement import _CastAffordabilityHost
 
     read_host = host.original if isinstance(host, _CastAffordabilityHost) else host
-    with characteristic_read_frame(read_host):
+    def board_has_restricted_offer():
         return any(
             ability.mana_spend_restriction == CHOSEN_MONOCOLORED_RESTRICTION
             for oid in player.zones["battlefield"]
@@ -83,6 +83,10 @@ def _chosen_monocolored_mana_relevant(host, seat):
             if not card.phased_out and card.controller == seat
             for ability in host._activated_abilities(card)
         )
+
+    return memoized_characteristic_read(
+        read_host, ("chosen-monocolored-mana-source", seat), board_has_restricted_offer,
+    )
 
 
 def spell_payment_colors(host, seat, card, spend_context, *, face_down=False):

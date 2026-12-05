@@ -389,8 +389,26 @@ class TargetLibraryInspectionRuntimeTests(unittest.TestCase):
         self.assertEqual("graveyard",session.state.cards[source.object_id].zone)
         self.finish(session,{"choice":"continue"});self.assertEqual(a,len(session.state.players["A"].draw_history))
         session = self.replay(session,load=True)
+        expected, = self.top(session, "B", 1)
+        card = next(card for card in session.state.cards.values() if card.ref == expected)
+        authorized = session.packet("pilot:A", full=True)
+        self.assertEqual([expected], [row["id"] for row in authorized["state"]["players"]["B"]["known_top"]])
+        look, = [event for event in authorized["events"] if event["c"] == "library.look"]
+        self.assertIn(f"Only Seat A saw: {card.printed_name}.", look["s"])
+        self.assertNotIn("pub", look)
+        full_log = session.projector.event_page("pilot:A")["events"]
+        self.assertTrue(any(event["id"] == look["id"] and event["summary"] == look["s"] for event in full_log))
+        for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = session.packet(viewer, full=True)
+            self.assertNotIn("known_top", packet["state"]["players"]["B"])
+            self.assertFalse(any(event["id"] == look["id"] for event in packet["events"]))
+            self.assertFalse(any(event["id"] == look["id"] for event in session.projector.event_page(viewer)["events"]))
         self.advance(session,lambda current:current.state.active_player!="A" and len(current.state.players["A"].draw_history)==a+1)
-        self.assertEqual(b,len(session.state.players["B"].draw_history));self.replay(session,load=True)
+        self.assertEqual(b,len(session.state.players["B"].draw_history))
+        session = self.replay(session,load=True)
+        session.engine.shuffle_library("B")
+        self.assertNotIn("known_top", session.packet("pilot:A", full=True)["state"]["players"]["B"])
+        self.assertTrue(any(event["id"] == look["id"] for event in session.projector.event_page("pilot:A")["events"]))
 
     def test_player_hexproof_response_prevents_inspection_and_no_knowledge_leaks(self):
         session, source, cards, extras = self.world(297190,"Eye Spy",controls=(("Vedalken Orrery","B"),))

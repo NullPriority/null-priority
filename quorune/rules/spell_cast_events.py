@@ -7,6 +7,7 @@ from typing import Any, Iterable, Mapping
 
 from ..entry_designations import ENTRY_NUMBER_CAPABILITY
 from ..mana_value_limit import ManaValueLimitSpec
+from ..paired_kicker import PAIRED_KICKER_PAID_FIELD, PAID_PAIRED_KICKER_PRICES, PairedKickerPaid
 from ..spell_mana_counts import TREASURE_MANA_SPENT_FIELD
 from ..util import stable_json
 
@@ -128,11 +129,12 @@ class SpellCastEvent:
     schema_version: int = 2
     physical_card: bool | None = None
     treasure_mana_spent: int | None = None
+    paired_kicker_paid: PairedKickerPaid | None = None
 
     def __post_init__(self) -> None:
         if (
             type(self.schema_version) is not int
-            or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, 8}
+            or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9}
         ):
             raise SpellCastEventError(
                 "Unsupported normalized spell-cast event schema version"
@@ -150,21 +152,7 @@ class SpellCastEvent:
                 field,
                 _identity(getattr(self, field), field=field),
             )
-        if self.schema_version == 8:
-            if type(self.physical_card) is not bool:
-                raise SpellCastEventError("Version-eight cast events require a physical-card fact")
-        elif self.physical_card is not None:
-            raise SpellCastEventError("Prior cast events cannot carry a physical-card fact")
-        if self.schema_version in {7, 8}:
-            if type(self.mana_spent_total) is not int or self.mana_spent_total<0:
-                raise SpellCastEventError('Version-seven cast events require actual nonnegative paid mana')
-        elif self.mana_spent_total is not None:
-            raise SpellCastEventError('Legacy cast events cannot carry paid-mana facts')
-        if self.treasure_mana_spent is not None and (
-            self.mana_spent_total is None or type(self.treasure_mana_spent) is not int
-            or not 0 < self.treasure_mana_spent <= self.mana_spent_total
-        ):
-            raise SpellCastEventError("Treasure payment requires its positive share of actual cast mana")
+        self._validate_payment_facts()
         object.__setattr__(
             self,
             "types",
@@ -281,6 +269,28 @@ class SpellCastEvent:
             object.__setattr__(self, "creature_target_controllers", tuple(sorted(set(
                 _references(self.creature_target_controllers, field="creature target controllers")))))
 
+    def _validate_payment_facts(self) -> None:
+        if self.schema_version == 8 or self.schema_version == 9 and self.physical_card is not None:
+            if type(self.physical_card) is not bool:
+                raise SpellCastEventError("Cast physical-card facts must be boolean")
+        elif self.physical_card is not None:
+            raise SpellCastEventError("Prior cast events cannot carry a physical-card fact")
+        if self.schema_version == 9:
+            if not isinstance(self.paired_kicker_paid, PairedKickerPaid) or self.kicked is not True:
+                raise SpellCastEventError("Version-nine cast events require the actual paired Kicker payment")
+        elif self.paired_kicker_paid is not None:
+            raise SpellCastEventError("Prior cast events cannot carry paired Kicker payment")
+        if self.schema_version in {7, 8, 9}:
+            if type(self.mana_spent_total) is not int or self.mana_spent_total<0:
+                raise SpellCastEventError('Version-seven cast events require actual nonnegative paid mana')
+        elif self.mana_spent_total is not None:
+            raise SpellCastEventError('Legacy cast events cannot carry paid-mana facts')
+        if self.treasure_mana_spent is not None and (
+            self.mana_spent_total is None or type(self.treasure_mana_spent) is not int
+            or not 0 < self.treasure_mana_spent <= self.mana_spent_total
+        ):
+            raise SpellCastEventError("Treasure payment requires its positive share of actual cast mana")
+
     def to_context(self) -> dict[str, Any]:
         context = {
             "schema_version": self.schema_version,
@@ -294,7 +304,7 @@ class SpellCastEvent:
             "types": list(self.types),
             "stack": self.stack_ref,
         }
-        if self.schema_version in {2, 3, 4, 5, 6, 7, 8}:
+        if self.schema_version in {2, 3, 4, 5, 6, 7, 8, 9}:
             context.update(
                 {
                     "subtypes": list(self.subtypes),
@@ -302,7 +312,7 @@ class SpellCastEvent:
                     "colors": list(self.colors),
                 }
             )
-        if self.schema_version in {3, 4, 5, 6, 7, 8}:
+        if self.schema_version in {3, 4, 5, 6, 7, 8, 9}:
             context.update(
                 {
                     "mana_value": self.mana_value,
@@ -315,22 +325,25 @@ class SpellCastEvent:
                     "keywords": list(self.keywords or ()),
                     **(
                         {"phase": self.phase}
-                        if self.schema_version in {4, 5, 6, 7, 8}
+                        if self.schema_version in {4, 5, 6, 7, 8, 9}
                         else {}
                     ),
                     **(
                         {"targets": list(self.targets or ())}
-                        if self.schema_version in {5, 6, 7, 8}
+                        if self.schema_version in {5, 6, 7, 8, 9}
                         else {}
                     ),
                 }
             )
-        if self.schema_version in {6,7, 8}:
+        if self.schema_version in {6,7, 8, 9}:
             context["creature_target_controllers"] = list(self.creature_target_controllers or ())
-        if self.schema_version in {7, 8}:
+        if self.schema_version in {7, 8, 9}:
             context["mana_spent_total"] = self.mana_spent_total
-        if self.schema_version == 8:
+        if self.schema_version == 8 or self.schema_version == 9 and self.physical_card is not None:
             context["physical_card"] = self.physical_card
+        if self.schema_version == 9:
+            context[PAIRED_KICKER_PAID_FIELD] = self.paired_kicker_paid.to_dict()
+            context[PAID_PAIRED_KICKER_PRICES] = list(self.paired_kicker_paid.selected_prices)
         if self.treasure_mana_spent is not None:
             context[TREASURE_MANA_SPENT_FIELD] = self.treasure_mana_spent
         return context
@@ -354,9 +367,9 @@ class SpellCastEvent:
             "types",
             "stack",
         }
-        if version in {2, 3, 4, 5, 6, 7, 8}:
+        if version in {2, 3, 4, 5, 6, 7, 8, 9}:
             expected.update({"subtypes", "supertypes", "colors"})
-        if version in {3, 4, 5, 6, 7, 8}:
+        if version in {3, 4, 5, 6, 7, 8, 9}:
             expected.update(
                 {
                     "mana_value",
@@ -369,21 +382,23 @@ class SpellCastEvent:
                     "keywords",
                 }
             )
-            if version in {4, 5, 6, 7, 8}:
+            if version in {4, 5, 6, 7, 8, 9}:
                 expected.add("phase")
-            if version in {5, 6, 7, 8}:
+            if version in {5, 6, 7, 8, 9}:
                 expected.add("targets")
         elif version not in {1, 2}:
             raise SpellCastEventError(
                 "Unsupported normalized spell-cast event schema version"
             )
-        if version in {6,7, 8}:
+        if version in {6,7, 8, 9}:
             expected.add("creature_target_controllers")
-        if version in {7, 8}:
+        if version in {7, 8, 9}:
             expected.add("mana_spent_total")
-        if version == 8:
+        if version == 8 or version == 9 and value.get("physical_card") is not None:
             expected.add("physical_card")
-        if version in {7, 8} and value.get(TREASURE_MANA_SPENT_FIELD) is not None:
+        if version == 9:
+            expected.update({PAIRED_KICKER_PAID_FIELD, PAID_PAIRED_KICKER_PRICES})
+        if version in {7, 8, 9} and value.get(TREASURE_MANA_SPENT_FIELD) is not None:
             expected.add(TREASURE_MANA_SPENT_FIELD)
         if set(value) != expected:
             raise SpellCastEventError(
@@ -410,8 +425,18 @@ class SpellCastEvent:
             raise SpellCastEventError(
                 "Spell-cast characteristics must be arrays"
             )
+        paired = None
+        if version == 9:
+            try:
+                paired = PairedKickerPaid.from_dict(value[PAIRED_KICKER_PAID_FIELD])
+            except ValueError as exc:
+                raise SpellCastEventError(str(exc)) from exc
+            prices = value[PAID_PAIRED_KICKER_PRICES]
+            if not isinstance(prices, (list, tuple)) or tuple(prices) != paired.selected_prices:
+                raise SpellCastEventError("Derived paired Kicker prices disagree with actual payment")
         return cls(
             schema_version=version,
+            paired_kicker_paid=paired,
             card_ref=value["card"],
             object_id=value["object_id"],
             logical_object_id=value["logical_object_id"],
@@ -431,17 +456,17 @@ class SpellCastEvent:
             has_adventure=value.get("has_adventure"),
             keywords=(
                 tuple(arrays["keywords"])
-                if version in {3, 4, 5, 6, 7, 8}
+                if version in {3, 4, 5, 6, 7, 8, 9}
                 else None
             ),
             phase=value.get("phase"),
-            creature_target_controllers=tuple(arrays["creature_target_controllers"]) if version in {6,7, 8} else None,
+            creature_target_controllers=tuple(arrays["creature_target_controllers"]) if version in {6,7, 8, 9} else None,
             mana_spent_total=value.get('mana_spent_total'),
             physical_card=value.get("physical_card"),
             treasure_mana_spent=value.get(TREASURE_MANA_SPENT_FIELD),
             targets=(
                 tuple(arrays["targets"])
-                if version in {5, 6, 7, 8}
+                if version in {5, 6, 7, 8, 9}
                 else None
             ),
         )
@@ -782,12 +807,15 @@ def recheck_source_kicked_cast(context, source_object_id) -> bool:
 
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
     from .treasure_paid_cast import treasure_cast_dependencies
+    from .paired_kicker_triggers import paired_kicker_trigger_program_dependencies
     from .discover_capability_shapes import (
         CAST_CREATURE_DISCOVER_CAPABILITY, CAST_CREATURE_DISCOVER_MECHANIC, cast_creature_discover_dependencies,
     )
 
     if treasure := treasure_cast_dependencies(program, subscriptions):
         return treasure
+    if paired := paired_kicker_trigger_program_dependencies(program, subscriptions):
+        return paired
 
     condition = program.event_condition
     if (ENTRY_NUMBER_CAST_CAPABILITY in program.capability_dependencies

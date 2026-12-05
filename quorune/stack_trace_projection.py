@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import TypedDict
 
 from .mana import MANA_COLORS
@@ -144,3 +144,76 @@ def build_public_stack_traces(
         if trace:
             result[item.ref] = trace
     return result
+
+
+_PRIORITY_COUNTER_OPERATIONS = {"counter_stack", "counter_stack_target", "counter_unless_pay", "resolve_stack_counter_followup"}
+
+
+def _offered_counter_refs(action: Mapping) -> set[str]:
+    schemas = [action.get("target_schema")]
+    schemas.extend(option.get("target_schema") for option in action.get("cost_options", ())
+                   if isinstance(option, Mapping) and option.get("kind") not in {"cleave", "overload"})
+    refs: set[str] = set()
+    for schema in schemas:
+        if not isinstance(schema, Mapping) or schema.get("modes") or schema.get("mode_schemas"):
+            continue
+        groups = schema.get("groups")
+        if groups is not None and len(groups) != 1:
+            continue
+        group = groups[0] if groups else schema
+        if "spell" in group.get("categories", schema.get("categories", ())):
+            refs.update(ref for ref in group.get("legal_refs", ()) if isinstance(ref, str))
+    return refs
+
+
+def _offered_counter_source(host, action: Mapping, source):
+    from .rules.casting.proposal import _spell_semantic_key
+    from .rules.casting.face_queries import selected_cast_card_view
+    from .target_source import spell_targeting_source
+
+    if action.get("action") == "cast" and not action.get("cast_method"):
+        record = host.card_record(source)
+        if record is not None:
+            face = host._select_cast_face(record, action.get("face")) if record.faces else None
+            prospective = selected_cast_card_view(host, source, action.get("face"))
+            return host.semantics.get(_spell_semantic_key(record, face)), spell_targeting_source(host, prospective)
+    elif action.get("action") == "activate" and action.get("mana_ability") is not True:
+        ability = next((ability for ability in host._activated_abilities(source)
+                        if ability.ability_id == action.get("ability")), None)
+        if ability is not None:
+            return host.semantics.get(host._semantic_key_for_ability(source, ability)), None
+    return None, None
+
+
+def offered_counterable_spells(host, actions: Sequence[Mapping]) -> list[str]:
+    """List stack spells with a payable, typed counter offer in this pilot's priority window."""
+    from .stack_counter import stack_item_can_be_countered
+    from .target_source import current_turn_spell_source_protection_colors, spell_source_is_prohibited_by_color
+
+    candidates = [(action, refs) for action in actions if (refs := _offered_counter_refs(action))]
+    if not candidates:
+        return []
+    spells = {item.ref: item for item in host.state.stack
+              if item.kind in {"spell", "spell_copy"} and any(item.ref in refs for _, refs in candidates)
+              and stack_item_can_be_countered(host, item)}
+    if not spells:
+        return []
+    cards = {card.ref: card for card in host.state.cards.values()}
+    result: set[str] = set()
+    for action, refs in candidates:
+        payable_refs = refs.intersection(spells).difference(result)
+        source = cards.get(action.get("card") or action.get("source"))
+        if not payable_refs or source is None:
+            continue
+        program, prospective = _offered_counter_source(host, action, source)
+        if (program is None or not any(effect.get("op") in _PRIORITY_COUNTER_OPERATIONS
+                and effect.get("stack") == "$target.0" and "resolution_target_color" not in effect
+                and not any(key.startswith("counter_if_") for key in effect) for effect in program.effects)
+                or not host.semantic_program_is_current_trusted(program)):
+            continue
+        for ref in payable_refs:
+            stats = host.state.players[spells[ref].controller].stats
+            protected = current_turn_spell_source_protection_colors(stats, host.state.turn_sequence)
+            if prospective is None or not protected or not spell_source_is_prohibited_by_color(prospective, protected):
+                result.add(ref)
+    return [item.ref for item in reversed(host.state.stack) if item.ref in result]

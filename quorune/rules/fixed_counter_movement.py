@@ -9,7 +9,8 @@ from ..fixed_counter_movement_model import (
     FIXED_COUNTER_MOVEMENT_CAPABILITY, FIXED_COUNTER_MOVEMENT_OPERATION,
     OPTIONAL_CHOSEN_CONTROLLED_CREATURES, OPTIONAL_COMBAT_COUNTER_MOVEMENT_CAPABILITY,
     FixedCounterMovementSpec, OPTIONAL_COMBAT_ALL_COUNTER_MOVEMENT_CAPABILITY, SOURCE_COUNTER_MOVEMENT_CAPABILITY,
-    SOURCE_GIVES_COUNTERS_THEN_DRAW, SOURCE_HAS_COUNTERS, SOURCE_RECEIVES_MISSING_KINDS, TWO_DISTINCT_TARGETS,
+    SOURCE_GIVES_COUNTERS_THEN_DRAW, SOURCE_HAS_COUNTERS, SOURCE_ONE_TO_CREATURE,
+    SOURCE_RECEIVES_MISSING_KINDS, TWO_DISTINCT_TARGETS,
 )
 from ..replacement.immutable import FrozenMap
 from .cumulative_object_upkeep import CONTROLLER_UPKEEP
@@ -59,6 +60,9 @@ _CHOSEN_QUANTITIES_COST = FrozenMap({
 
 
 _SOURCE_MOVEMENT_COSTS = {
+    SOURCE_ONE_TO_CREATURE: FrozenMap({
+        **_CHOSEN_MOVE_COST, "text": "{T}", "mana": {**_CHOSEN_MOVE_COST["mana"], "GENERIC": 0},
+    }),
     SOURCE_RECEIVES_MISSING_KINDS: FrozenMap({
         **_CHOSEN_MOVE_COST, "text": "{T}", "mana": {**_CHOSEN_MOVE_COST["mana"], "GENERIC": 0},
     }),
@@ -72,7 +76,8 @@ def source_counter_movement_price_is_closed(ability, form):
     from ..compiler.activated_costs import activated_ability_cost
 
     return (
-        ability.zones == ("battlefield",) and not ability.mana_ability and not ability.sorcery_speed
+        ability.zones == ("battlefield",) and not ability.mana_ability
+        and ability.sorcery_speed == (form == SOURCE_ONE_TO_CREATURE)
         and not ability.activation_conditions and not ability.generic_reduction_per_legendary_creature
         and FrozenMap(activated_ability_cost(ability)) == _SOURCE_MOVEMENT_COSTS[form]
     )
@@ -131,7 +136,7 @@ def fixed_counter_movement_node_capabilities(*, effects, target_schema, mechanic
             return ()
         if FrozenMap(target_schema) != FrozenMap(fixed_counter_movement_target_schema(spec)):
             return ()
-        if spec.is_source_bound and FrozenMap(cost_schema or {}) != _SOURCE_MOVEMENT_COSTS[spec.form]:
+        if spec.form in _SOURCE_MOVEMENT_COSTS and FrozenMap(cost_schema or {}) != _SOURCE_MOVEMENT_COSTS[spec.form]:
             return ()
     except (KeyError, TypeError, ValueError):
         return ()
@@ -207,7 +212,7 @@ def fixed_counter_movement_program_dependencies(program):
             raise ValueError("Optional movement requires its exact original controller step")
     else:
         ability = _validate_activation_catalog(program)
-        if spec.is_source_bound:
+        if spec.form in _SOURCE_MOVEMENT_COSTS:
             expected_cost = _SOURCE_MOVEMENT_COSTS[spec.form]
             price_closed = source_counter_movement_price_is_closed(ability, spec.form)
         elif spec.chooses_counter_kind or spec.chooses_counter_quantities:

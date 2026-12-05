@@ -101,6 +101,359 @@ def card_record(
 
 
 class AbilityFragmentModelTests(unittest.TestCase):
+    def test_shared_fragment_codec_preserves_mapping_subclasses_and_error_chains(self):
+        from collections import UserDict
+        from quorune.counter_maximums import CounterMaximumError
+
+        class DerivedComponent(StaticComponentSpec):
+            pass
+
+        class Tag(str):
+            pass
+
+        original = StaticComponentSpec("fixture:scope")
+        copied = DerivedComponent("fixture:scope")
+        wrapper = UserDict({"kind": Tag("static_component"), "value": UserDict(original.to_dict())})
+        self.assertEqual(ability_fragment_to_dict(original), ability_fragment_to_dict(copied))
+        self.assertEqual(original, ability_fragment_from_dict(wrapper))
+
+        with self.assertRaises(AbilityFragmentError) as caught:
+            ability_fragment_from_dict({"kind": "counter_maximum", "value": {}})
+        self.assertIsInstance(caught.exception.__cause__, CounterMaximumError)
+
+    def test_native_static_batch_preserves_canonical_bytes_and_duplicate_order(self):
+        from unittest.mock import patch
+
+        from quorune import ability_fragments as owner
+        from quorune.static_component_scope import GRANTED_STATIC_CHARACTERISTIC_EVENT, GRANTED_STATIC_COST_EVENT
+
+        first = StaticComponentSpec('a\\"/é')
+        second = StaticComponentSpec('a\\"/é')
+        cost = StaticComponentSpec("cost", 2, GRANTED_STATIC_COST_EVENT)
+        low = StaticComponentSpec("grant", 3, GRANTED_STATIC_CHARACTERISTIC_EVENT, 2)
+        high = StaticComponentSpec("grant", 3, GRANTED_STATIC_CHARACTERISTIC_EVENT, 10)
+        default = StaticComponentSpec("grant", 3, GRANTED_STATIC_CHARACTERISTIC_EVENT)
+        combined = (first, wrapped(cost), wrapped(low), second, high, default)
+
+        with patch.object(owner._native, "canonical_ability_fragments",
+                          wraps=owner._native.canonical_ability_fragments) as batch:
+            actual = canonical_ability_fragments(combined)
+        batch.assert_called_once()
+        self.assertEqual((cost, high, low, default, first, second), actual)
+        self.assertIs(actual[-2], first)
+        self.assertIs(actual[-1], second)
+
+    def test_native_static_batch_defers_other_fragments_and_legacy_validation(self):
+        from quorune.static_component_scope import GRANTED_STATIC_CHARACTERISTIC_EVENT
+
+        wide = StaticComponentSpec("wide", 3, GRANTED_STATIC_CHARACTERISTIC_EVENT, 2**120)
+        surrogate = StaticComponentSpec("\ud800")
+        supplementary = StaticComponentSpec("\U0001f680")
+        typed = StaticComponentSpec("printed")
+        literal = wrapped(typed)
+        toxic = ToxicSpec(2)
+        values = (supplementary, toxic, literal, wide, surrogate)
+        self.assertEqual((wide, typed, surrogate, supplementary, toxic),
+                         canonical_ability_fragments(iter(values)))
+        with self.assertRaisesRegex(AbilityFragmentError, "exactly kind and value"):
+            canonical_ability_fragments(({**literal, "unexpected": None},))
+
+        class EventAlias:
+            def __eq__(self, other):
+                return other == GRANTED_STATIC_CHARACTERISTIC_EVENT
+
+        with self.assertRaisesRegex(TypeError, "not JSON serializable"):
+            canonical_ability_fragments((StaticComponentSpec("custom", 3, EventAlias()),))
+
+    def test_canonical_wire_reuses_stable_encodings_without_sharing_outputs(self):
+        import sys
+
+        from quorune.ability_fragments import canonical_ability_fragment_dicts
+
+        first = StaticComponentSpec("fixture:z")
+        second = StaticComponentSpec("fixture:a")
+        duplicate = StaticComponentSpec("fixture:a")
+        encoded = []
+        encoder = StaticComponentSpec.to_dict.__code__
+
+        def profile(frame, event, _):
+            if event == "call" and frame.f_code is encoder:
+                encoded.append(frame.f_locals["self"])
+
+        original_profile = sys.getprofile()
+        sys.setprofile(profile)
+        try:
+            result = canonical_ability_fragment_dicts((first, second, duplicate))
+        finally:
+            sys.setprofile(original_profile)
+        self.assertEqual([first, second, duplicate], encoded)
+        self.assertIs(encoded[2], duplicate)
+        self.assertEqual(
+            ["fixture:a", "fixture:a", "fixture:z"],
+            [row["value"]["semantic_key"] for row in result],
+        )
+        result[0]["value"]["semantic_key"] = "mutation"
+        self.assertEqual("fixture:a", result[1]["value"]["semantic_key"])
+        detached = canonical_ability_fragment_dicts((first, second, duplicate))
+        self.assertEqual("fixture:a", detached[0]["value"]["semantic_key"])
+
+    def test_canonical_wire_preserves_custom_encoder_order_and_deferred_errors(self):
+        from unittest.mock import patch
+
+        from quorune.ability_fragments import canonical_ability_fragment_dicts
+
+        calls = []
+        original = StaticComponentSpec.to_dict
+
+        def encoded(fragment):
+            key = fragment.semantic_key
+            calls.append(key)
+            return {**original(fragment), "semantic_key": f"{key}:{len(calls)}"}
+
+        class CustomComponent(StaticComponentSpec):
+            def to_dict(self):
+                return encoded(self)
+
+        plain = StaticComponentSpec("z")
+        custom = CustomComponent("a")
+        for values in ((CustomComponent("z"), custom), (plain, custom)):
+            with self.subTest(values=values):
+                calls.clear()
+                result = canonical_ability_fragment_dicts(values)
+                wanted = ["z", "a", "a", "z"] if type(values[0]) is CustomComponent else ["a", "a"]
+                self.assertEqual(wanted, calls)
+                self.assertEqual(
+                    ["a:3", "z:4"] if type(values[0]) is CustomComponent else ["a:2", "z"],
+                    [row["value"]["semantic_key"] for row in result],
+                )
+
+        with patch.object(StaticComponentSpec, "to_dict", encoded):
+            calls.clear()
+            values = (plain, StaticComponentSpec("a"))
+            result = canonical_ability_fragment_dicts(values)
+            self.assertEqual(["z", "a", "a", "z"], calls)
+            self.assertEqual(["a:3", "z:4"], [row["value"]["semantic_key"] for row in result])
+            calls.clear()
+            with self.assertRaisesRegex(AbilityFragmentError, "exactly kind and value"):
+                canonical_ability_fragment_dicts((plain, {"kind": "static_component"}))
+            self.assertEqual([], calls)
+
+    def test_canonical_static_parts_skip_flat_sorting_and_retain_scope_order(self):
+        import sys
+        from unittest.mock import patch
+
+        from quorune import ability_fragments as owner
+        from quorune.static_component_scope import StaticComponentApplicabilitySpec, StaticComponentScopeSpec
+
+        plain = StaticComponentSpec("fixture:parent")
+        child = StaticComponentSpec("fixture:child")
+        flat = (wrapped(child), plain, child)
+        encoder = StaticComponentSpec.to_dict.__code__
+        encodes = []
+
+        def profile(frame, event, _):
+            if event == "call" and frame.f_code is encoder:
+                encodes.append(frame.f_locals["self"])
+
+        original = sys.getprofile()
+        sys.setprofile(profile)
+        try:
+            keys, scopes = owner.static_component_parts(flat)
+        finally:
+            sys.setprofile(original)
+        self.assertEqual(({"fixture:parent", "fixture:child"}, ()), (keys, scopes))
+        if hasattr(owner._native, "canonical_static_component_parts"):
+            self.assertEqual([], encodes)
+
+        applicability = StaticComponentApplicabilitySpec("source_numeric_designation_at_least", "class_level", 2)
+        one = StaticComponentScopeSpec("fixture:parent", ("fixture:child",), (), applicability)
+        two = StaticComponentScopeSpec("fixture:child", (), ("Flying",))
+        mixed = (wrapped(two), *flat, one, wrapped(one))
+        reference = owner.static_component_parts_from_canonical(canonical_ability_fragments(mixed))
+        self.assertEqual(reference, owner.static_component_parts(mixed))
+        self.assertEqual(("fixture:child", "fixture:parent"), owner.declared_static_component_keys(iter(mixed)))
+        self.assertEqual(("fixture:parent",), owner.static_component_keys(mixed, source_designations={"class_level": 1}))
+        self.assertEqual(("fixture:child", "fixture:parent"), owner.static_component_keys(mixed, source_designations={"class_level": 2}))
+        with patch.object(owner._native, "canonical_static_component_parts", None, create=True):
+            self.assertEqual(reference, owner.static_component_parts(mixed))
+        with self.assertRaisesRegex(AbilityFragmentError, "exactly kind and value"):
+            owner.static_component_parts((*flat, {"kind": "static_component"}))
+
+    def test_in_place_encoder_changes_do_not_reuse_wire_or_skip_identity_validation(self):
+        from unittest.mock import patch
+
+        from quorune import ability_fragments as owner
+
+        def changed(fragment):
+            calls = globals()["_fragment_encoder_witness"]
+            calls.append(fragment.semantic_key)
+            return {"schema_version": 1, "semantic_key": f"{fragment.semantic_key}:{len(calls)}"}
+
+        rows = (StaticComponentSpec("z"), StaticComponentSpec("a"))
+        encoder = StaticComponentSpec.to_dict
+        original = encoder.__code__
+        with patch.object(owner, "_fragment_encoder_witness", [], create=True):
+            try:
+                encoder.__code__ = changed.__code__
+                self.assertEqual(({"a", "z"}, ()), owner.static_component_parts(rows))
+                self.assertEqual(["z", "a"], owner._fragment_encoder_witness)
+                owner._fragment_encoder_witness.clear()
+                if hasattr(owner._native, "canonical_static_component_parts"):
+                    projected = owner.canonical_ability_fragment_dicts(rows)
+                    self.assertEqual(["z", "a", "a", "z"], owner._fragment_encoder_witness)
+                    self.assertEqual(["a:3", "z:4"], [wire["value"]["semantic_key"] for wire in projected])
+            finally:
+                encoder.__code__ = original
+
+    def test_compiled_keyword_hint_keeps_scope_wire_and_populated_decoder_memos(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune import ability_fragments as owner, compiled_ability_fragments as compiled
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.static_component_scope import StaticComponentApplicabilitySpec, StaticComponentScopeSpec
+
+        printed = StaticComponentSpec("fixture:printed")
+        scope = StaticComponentScopeSpec("fixture:printed", (), ("Flying",),
+            StaticComponentApplicabilitySpec("source_numeric_designation_at_least", "class_level", 2))
+        def read(fragments):
+            with patch.object(compiled, "_collect_static_fragments", return_value=fragments):
+                return compiled.compiled_ability_fragment_dicts(object(), object(), record=object(), _keyword_hint=True)
+
+        self.assertEqual(([], True), read([]))
+        wire = owner.canonical_ability_fragment_dicts([printed, printed])
+        self.assertEqual((wire, owner._COMPILED_FRAGMENT_DICTS_WITH_HINT is not None), read([printed, printed]))
+        scoped, no_scope = read([scope, printed, printed])
+        self.assertEqual(owner.canonical_ability_fragment_dicts([scope, printed, printed]), scoped)
+        self.assertFalse(no_scope)
+        self.assertEqual(("Flying",), owner.static_keyword_scope_keywords(scoped))
+        with characteristic_read_frame(SimpleNamespace()):
+            self.assertEqual((), owner.static_keyword_scope_keywords(wire))
+            self.assertEqual((wire, False), read([printed, printed]))
+
+    def test_compiled_keyword_hint_restores_custom_decoder_and_malformed_wire_errors(self):
+        from unittest.mock import patch
+
+        from quorune import ability_fragments as owner, compiled_ability_fragments as compiled
+        from quorune.errors import GameRuleError
+        from quorune.static_component_scope import StaticComponentScopeSpec
+
+        printed = StaticComponentSpec("fixture:printed")
+        calls = []
+
+        def decode(cls, payload):
+            calls.append(payload)
+            return StaticComponentScopeSpec("fixture:printed", (), ("Vigilance",))
+
+        with (patch.object(compiled, "_collect_static_fragments", return_value=[printed]),
+              patch.object(StaticComponentSpec, "from_dict", classmethod(decode))):
+            wire, no_scope = compiled.compiled_ability_fragment_dicts(object(), object(), record=object(), _keyword_hint=True)
+            self.assertFalse(no_scope)
+            self.assertEqual(("Vigilance",), owner.static_keyword_scope_keywords(wire))
+            self.assertEqual([wire[0]["value"]], calls)
+        object.__setattr__(printed, "semantic_key", "fixture:printed\x1f")
+        with patch.object(compiled, "_collect_static_fragments", return_value=[printed]):
+            wire, no_scope = compiled.compiled_ability_fragment_dicts(
+                object(), object(), record=object(), error_type=GameRuleError, _keyword_hint=True,
+            )
+            self.assertFalse(no_scope)
+            with self.assertRaisesRegex(AbilityFragmentError, "semantic keys"):
+                owner.static_keyword_scope_keywords(wire)
+        with patch.object(compiled, "_collect_static_fragments", return_value=[{"kind": "static_component"}]):
+            with self.assertRaisesRegex(GameRuleError, "exactly kind and value"):
+                compiled.compiled_ability_fragment_dicts(
+                    object(), object(), record=object(), error_type=GameRuleError, _keyword_hint=True,
+                )
+
+    def test_compiled_keyword_hint_honors_injected_descriptor_reader(self):
+        from quorune import ability_fragments as owner
+        from quorune.static_component_scope import StaticComponentScopeSpec
+
+        printed = StaticComponentSpec("fixture:printed")
+        calls = []
+
+        def read(value, decode):
+            calls.append((value, decode))
+            return StaticComponentScopeSpec("fixture:printed", (), ("Flying",))
+
+        with owner.compiled_fragment_read_scope(read):
+            wire, no_scope = owner._compiled_fragment_wire_hint([printed])
+            self.assertFalse(no_scope)
+            self.assertEqual(("Flying",), owner.static_keyword_scope_keywords(wire))
+        self.assertEqual([(wire[0]["value"], StaticComponentSpec.from_dict)], calls)
+
+    def test_compiled_keyword_hint_preserves_dynamic_pinned_memo_selection(self):
+        from types import SimpleNamespace
+
+        from quorune import ability_fragments as owner
+        from quorune.characteristic_read_frames import characteristic_read_frame, pinned_oracle_program_reads
+
+        printed = StaticComponentSpec("fixture:printed")
+        registry = object()
+        calls = []
+
+        class DynamicHost:
+            @property
+            def semantics(self):
+                calls.append("semantics")
+                return registry
+
+        with pinned_oracle_program_reads(registry):
+            with characteristic_read_frame(SimpleNamespace(semantics=registry)):
+                wire, no_scope = owner._compiled_fragment_wire_hint([printed])
+                self.assertEqual(owner._COMPILED_FRAGMENT_DICTS_WITH_HINT is not None, no_scope)
+                self.assertEqual((), owner.static_keyword_scope_keywords(wire))
+                self.assertEqual((wire, False), owner._compiled_fragment_wire_hint([printed]))
+        with pinned_oracle_program_reads(registry), characteristic_read_frame(DynamicHost()):
+            self.assertEqual((wire, False), owner._compiled_fragment_wire_hint([printed]))
+            self.assertEqual([], calls)
+            self.assertEqual((), owner.static_keyword_scope_keywords(wire))
+            self.assertEqual(["semantics"], calls)
+
+    def test_compiled_base_keyword_scope_keeps_host_override(self):
+        from quorune.ability_fragment_host import AbilityFragmentHostMixin
+        from quorune.semantics import SemanticRegistry
+        from quorune.static_component_scope import StaticComponentScopeSpec
+
+        record = card_record("synthetic-override", type_line="Artifact", oracle_text="", keywords=("Flying", "Haste"))
+        card = CardInstance("override", "O1", record.oracle_id, record.name, "A", "A", "battlefield")
+        serialized = ability_fragment_to_dict(StaticComponentScopeSpec("fixture:printed", (), ("Flying",)))
+
+        class Host(AbilityFragmentHostMixin):
+            semantics = SemanticRegistry(include_builtin_packs=False)
+
+            def _compiled_ability_fragment_dicts(self, value, *, error_type, record):
+                self.called = (value, record, error_type)
+                return [serialized]
+
+        host = Host()
+        base = host._compiled_base_characteristics(card, record)
+        self.assertEqual((card, record, None), host.called)
+        self.assertEqual([serialized], base["ability_fragments"])
+        self.assertEqual(["Haste"], base["keywords"])
+
+    def test_compiled_base_keyword_scope_keeps_reader_bound_to_another_host(self):
+        from unittest.mock import patch
+
+        from quorune import compiled_ability_fragments as compiled
+        from quorune.ability_fragment_host import AbilityFragmentHostMixin
+        from quorune.semantics import SemanticRegistry
+        from quorune.static_component_scope import StaticComponentScopeSpec
+
+        record = card_record("synthetic-method", type_line="Artifact", oracle_text="", keywords=("Flying", "Haste"))
+        card = CardInstance("borrowed", "O1", record.oracle_id, record.name, "A", "A", "battlefield")
+        source = AbilityFragmentHostMixin()
+        class Host(AbilityFragmentHostMixin):
+            semantics = SemanticRegistry(include_builtin_packs=False)
+
+        host = Host()
+        host._compiled_ability_fragment_dicts = source._compiled_ability_fragment_dicts
+        scope = StaticComponentScopeSpec("fixture:printed", (), ("Flying",))
+        with patch.object(compiled, "_collect_static_fragments", return_value=[scope]) as collect:
+            base = host._compiled_base_characteristics(card, record)
+        collect.assert_called_once_with(source, card, face_name=None, record=record)
+        self.assertEqual(["Haste"], base["keywords"])
+
     def test_linked_graveyard_enchant_descriptor_is_closed_and_round_trips(
         self,
     ):

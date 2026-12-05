@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 if TYPE_CHECKING:
     from .ability_fragments import GrantedTriggeredAbilitySpec
@@ -33,6 +35,10 @@ class FixedStackSpellCopySpec:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is FixedStackSpellCopySpec:
+            native = _generated_decode("decode_fixed_stack_spell_copy_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {'schema_version', 'controlled_only'}:
             raise ValueError('Fixed spell-copy declaration fields are closed')
         return cls(**dict(value))

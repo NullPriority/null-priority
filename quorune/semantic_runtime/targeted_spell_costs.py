@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..characteristic_read_frames import read_characteristic_field
 
 """Captured battlefield taxes and selected-face intrinsic cost reductions."""
 
@@ -81,7 +82,7 @@ def targeted_spell_cost_sources(host,caster,*,card=None,spell_program=None):
                             or spec.caster_relation=='source_opponents' and source.controller==caster):continue
                     if spec.subject is TargetedCostSubject.SPELL_TARGET:
                         refs=tuple(candidate.ref for candidate in battlefield
-                            if 'creature' in host._type_parts(str(host._effective_card_data(candidate).get('type_line') or ''))[0])
+                            if 'creature' in host._type_parts(str(read_characteristic_field(host, candidate, 'type_line') or ''))[0])
                     else:refs=(source.ref,)
                     sources.append(TargetedSpellCostSource(source.ref,source.logical_object_id,source.controller,
                         f'{source.logical_object_id}:{program.key}:{index}',spec,refs))
@@ -90,7 +91,7 @@ def targeted_spell_cost_sources(host,caster,*,card=None,spell_program=None):
                 if spec.subject is TargetedCostSubject.SPELL_TARGET:continue
                 refs=(source.ref,) if spec.subject is TargetedCostSubject.SOURCE else tuple(card.ref for card in battlefield
                     if card.controller==source.controller and card.is_commander
-                    and 'creature' in host._type_parts(str(host._effective_card_data(card).get('type_line') or ''))[0])
+                    and 'creature' in host._type_parts(str(read_characteristic_field(host, card, 'type_line') or ''))[0])
                 sources.append(TargetedSpellCostSource(source.ref,source.logical_object_id,source.controller,f'{source.logical_object_id}:{program.key}:{index}',spec,refs))
     from ..rules.granted_static_costs import granted_static_cost_sources
     sources.extend(granted_static_cost_sources(host,caster,battlefield))

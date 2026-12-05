@@ -49,6 +49,8 @@ from quorune.trigger_participation import (
     TriggerMultiplierPredicate,
     TriggerMultiplierSpec,
     TriggerParticipationError,
+    WARD_EXPERIENCE_CAPABILITY,
+    WARD_EXPERIENCE_HANDLER_ID,
     WARD_MANA_AND_LIFE_CAPABILITY,
     WardSpec,
 )
@@ -1332,6 +1334,149 @@ class WardManaAndLifeNativeTests(unittest.TestCase):
                           {**spec.to_dict(), "schema_version": 1}):
             with self.subTest(malformed=malformed), self.assertRaises(TriggerParticipationError):
                 WardSpec.from_dict(malformed)
+
+
+class ExperienceWardNativeTests(unittest.TestCase):
+    ward_body = "Ward {X}, where X is the number of experience counters you have."
+    _accept = WardManaAndLifeNativeTests._accept
+    _advance = WardManaAndLifeNativeTests._advance
+    _denied = WardManaAndLifeNativeTests._denied
+
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.folder = Path(temporary.name)
+        source = (
+            ("Ivory Gate Keeper", "Creature — Construct", cls.ward_body, ["Ward"], {"power": "2", "toughness": "3"}),
+            ("Crack the Keystone", "Instant", "Destroy target creature.", [], {}),
+            ("Ivory, Gate Watcher", "Creature — Construct", "Ivory has " + cls.ward_body.lower(),
+             ["Ward"], {"power": "2", "toughness": "3"}),
+        )
+        rows = [
+            {"oracle_id": f"f8698837-bd38-4438-a577-f9051179{index:04d}", "name": name, "type_line": type_line,
+             "oracle_text": body, "keywords": keywords, "colors": [], "color_identity": [],
+             "mana_cost": "{0}", "cmc": 0, "layout": "normal", "legalities": {"commander": "legal"}, **stats}
+            for index, (name, type_line, body, keywords, stats) in enumerate(source, 1)
+        ]
+        fixture = cls.folder / "original-experience-ward.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": rows}), encoding="utf-8")
+        database = cls.folder / "original-experience-ward.sqlite3"
+        build_fixture_database(fixture, database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.printed_ward = cls.db.lookup(rows[0]["name"])
+        cls.answer = cls.db.lookup(rows[1]["name"])
+        cls.ward = cls.db.lookup(rows[2]["name"])
+        cls.registry = load_default_capability_registry()
+
+    def _game_with_waiting_ward(self, tag):
+        programs = SemanticRegistry(include_builtin_packs=False)
+        register_generated_programs(
+            self.db, programs, (self.ward, self.answer), capability_registry=self.registry,
+            capability_profile="commander_review", trust_level="provisional", promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True, promote_exact_effect_programs=True,
+            promote_exact_capability_declarations=True,
+        )
+        players = {seat: PlayerState(seat, seat) for seat in "ABC"}
+        players["A"].mana_pool["C"] = 3
+        players["A"].counters["experience"] = 9
+        players["C"].counters["experience"] = 7
+        players["A"].zones["hand"] = ["answer"]
+        players["B"].zones["battlefield"] = ["warded"]
+        cards = {
+            "warded": CardInstance("warded", "R1", self.ward.oracle_id, self.ward.name, "C", "B", "battlefield"),
+            "answer": CardInstance("answer", "R2", self.answer.oracle_id, self.answer.name, "A", "A", "hand"),
+        }
+        state = GameState(
+            game_id=f"original-experience-ward-{tag}",
+            config=GameConfig(auto_draw=False, auto_pass_empty_priority=False, semantic_policy="trusted_only",
+                              review_profile="commander_review"),
+            players=players, cards=cards, deck_names={}, commander_oracle_ids={}, turn_order=list(players),
+            current_turn=TurnEntry("original-turn", "A", False), active_player="A", last_normal_turn_player="A",
+            turn_sequence=1, started=True, phase="precombat_main", step="main",
+            phase_index=TURN_STEPS.index(("precombat_main", "main")),
+        )
+        engine = CommanderEngine(self.db, state, programs)
+        ward_program, = (program for program in programs.programs_for_oracle(self.ward.oracle_id)
+                         if WARD_EXPERIENCE_CAPABILITY in program.capability_dependencies)
+        self.assertTrue(engine.semantic_program_is_current_trusted(ward_program))
+        engine._grant_priority("A")
+        engine.pump()
+        game = CommanderSession(self.db, engine, StateProjector(self.db, state),
+                                initial_checkpoint=checkpoint_envelope(state))
+        self._accept(game, "A", {"action_id": "cast:R2", "pay": "auto", "targets": ["R1"]})
+        spell, trigger = state.stack
+        self.assertEqual(("builtin:ward", "B", "A", spell.ref),
+                         (trigger.semantic_key, trigger.controller, trigger.context["payer"], trigger.context["target_stack"]))
+        self.assertTrue(WardSpec.from_dict(trigger.context["ward_spec"]).experience_cost)
+        return game
+
+    def _quoted_cost(self, tag, count):
+        game = self._game_with_waiting_ward(tag)
+        # Set up an independent checkpoint with the same authenticated Ward
+        # occurrence and a different current counter count on its controller.
+        if count:
+            game.state.players["B"].counters["experience"] = count
+            game = CommanderSession(self.db, game.engine, StateProjector(self.db, game.state),
+                                    initial_checkpoint=checkpoint_envelope(game.state))
+        self._advance(game, lambda state: state.pending_decision.kind == "semantic.choice")
+        self.assertEqual(["pilot:A"], list(game.pending_principals()))
+        self.assertTrue(all(game.packet(f"pilot:{seat}", full=True)["decision"] is None for seat in "BC"))
+        quote = game.state.pending_decision.payload_by_actor["A"]["cost"]
+        self.assertEqual({"GENERIC": count}, quote, "Ward must use the original controller's current experience.")
+        return game
+
+    def test_experience_ward_uses_current_trigger_controller_and_replays_fixed_payment(self):
+        for count, pay in ((0, False), (2, True)):
+            with self.subTest(experience=count, pay=pay):
+                game = self._quoted_cost(str(count), count)
+                intent = {"action_id": "choose", "pay": pay, **({"plan": "auto"} if pay else {})}
+                self._denied(game, "B", intent)
+                self._accept(game, "A", intent)
+                self._advance(game, lambda state: not state.stack)
+                self.assertEqual("graveyard" if pay else "battlefield", game.state.cards["warded"].zone)
+                self.assertEqual(3 - (count if pay else 0), game.state.players["A"].mana_pool.get("C", 0))
+                path = self.folder / f"experience-ward-{count}"
+                game.save(path, include_review=False)
+                replayed = replay_record(path, self.db, verify=True)
+                self.assertEqual(authoritative_state_hash(game.state), replayed["final_state_hash"])
+
+    def test_experience_ward_wire_and_payment_mutation_are_closed(self):
+        from dataclasses import replace
+        from quorune.semantic_runtime.ability_fragments import default_ability_fragment_registry
+
+        ir = compile_oracle_card(self.printed_ward, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status)
+        node, = ir.faces[0].nodes
+        descriptor, = node.handlers
+        self.assertIn(WARD_EXPERIENCE_CAPABILITY, node.capability_dependencies)
+        self.assertEqual(WARD_EXPERIENCE_HANDLER_ID, descriptor["handler_id"])
+        self.assertTrue(default_ability_fragment_registry().lower_registered((descriptor,), None)[0].experience_cost)
+        for body in ("Ward {X}.", "Ward {X}, where X is the number of charge counters you have."):
+            self.assertNotEqual("exact", compile_oracle_card(
+                replace(self.ward, oracle_text=body), capability_registry=self.registry,
+                capability_profile="commander_review",
+            ).status)
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        registry = Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json"
+        without_authority = json.loads(registry.read_bytes())
+        without_authority["capabilities"] = [
+            row for row in without_authority["capabilities"] if row["id"] != WARD_EXPERIENCE_CAPABILITY
+        ]
+        rejected = compile_oracle_card(
+            self.ward, capability_registry=CapabilityRegistry(without_authority),
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", rejected.status)
+        spec = WardSpec(experience_cost=True)
+        for malformed in ({**spec.to_dict(), "experience_cost": 1}, {**spec.to_dict(), "generic_cost": 2}):
+            with self.assertRaises(TriggerParticipationError):
+                WardSpec.from_dict(malformed)
+        with patch("_quorune_rules_native.experience_ward_generic_price", return_value=0):
+            with self.assertRaisesRegex(AssertionError, "original controller's current experience"):
+                self._quoted_cost("mutated-quote", 2)
 
 
 if __name__ == "__main__":

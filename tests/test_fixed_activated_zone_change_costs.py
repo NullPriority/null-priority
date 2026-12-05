@@ -102,6 +102,79 @@ def focused_card_database(directory: str) -> CardDatabase:
     return CardDatabase(database)
 
 
+class ActivationCostChoiceWireTests(unittest.TestCase):
+    def test_expanded_and_compact_emit_ordered_detached_values(self):
+        from quorune import activation_cost_choice as wire
+        from quorune.compiler.activated_tap_costs import fixed_tap_activation_cost_choice
+
+        large = CostChoice("discard", count=2**95, zone="hand", card_type="creature", another=True)
+        tap = fixed_tap_activation_cost_choice("Tap an untapped legendary creature you control")
+        with mock.patch.object(wire, "_NATIVE_COST_CHOICE_WIRE", None):
+            expected = [(value.to_dict(), value.compact()) for value in (large, tap)]
+        actual = [(value.to_dict(), value.compact()) for value in (large, tap)]
+        self.assertEqual(json.dumps(expected), json.dumps(actual))
+        self.assertEqual(["kind", "count", "zone", "card_type", "another"], list(actual[0][0]))
+        self.assertEqual(["k", "n", "z", "t", "other"], list(actual[0][1]))
+        self.assertEqual(2**95, actual[0][1]["n"])
+        self.assertEqual(["k", "n", "z", "q", "tap_schema_version"], list(actual[1][1]))
+        actual[1][0]["predicate"]["types_all"].append("artifact")
+        self.assertEqual(expected[1][0], tap.to_dict())
+        self.assertEqual(expected[1][1], actual[1][1])
+
+    def test_custom_mapping_and_subclass_access_remain_authoritative(self):
+        from collections import UserDict
+
+        reads = []
+
+        class Input(UserDict):
+            def __getitem__(self, name):
+                reads.append(name)
+                return super().__getitem__(name)
+
+        properties = []
+
+        class Choice(CostChoice):
+            def __getattribute__(self, name):
+                if name in {"card_type", "another"}:
+                    properties.append(name)
+                return super().__getattribute__(name)
+
+        value = Choice.from_dict(Input(kind="discard", count=2, zone="hand", card_type="land", another=True))
+        self.assertIsInstance(value, Choice)
+        self.assertEqual(["kind", "count", "zone", "card_type", "another"], reads[:5])
+        properties.clear()
+        self.assertEqual({"k":"discard", "n":2, "z":"hand", "t":"land", "other":1}, value.compact())
+        self.assertEqual(["card_type", "card_type", "another"], properties)
+
+    def test_second_nested_value_resolves_the_live_thaw_owner(self):
+        from quorune import activation_cost_choice as wire
+        from quorune.sacrifice_union_model import (
+            colored_or_artifact_creature_sacrifice, controlled_permanent_predicate,
+        )
+
+        choice = CostChoice(
+            "sacrifice_one",
+            predicate=FrozenMap(controlled_permanent_predicate().to_dict()),
+            predicate_union=FrozenMap(colored_or_artifact_creature_sacrifice("U").to_dict()),
+        )
+        original = wire.thaw_value
+        calls = []
+
+        def union(value):
+            calls.append("union")
+            return original(value)
+
+        def predicate(value):
+            calls.append("predicate")
+            wire.thaw_value = union
+            return original(value)
+
+        expected = choice.to_dict()
+        with mock.patch.object(wire, "thaw_value", predicate):
+            self.assertEqual(expected, choice.to_dict())
+        self.assertEqual(["predicate", "union"], calls)
+
+
 class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

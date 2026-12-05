@@ -1,6 +1,7 @@
 import type { CommandEnvelope, CommandReceipt, JsonValue } from "./generated/protocol";
 import type { TableColors, TablePreferences } from "./tablePreferences";
 import type { TurnClockSnapshot } from "./TurnClock";
+import { nativeDisplayRule } from "./nativeBrowserRules.ts";
 
 export type TablePreferenceChanges = {
   preferences?: Partial<TablePreferences>;
@@ -126,7 +127,8 @@ export type ReplayClipPreview = {
 export type TableVisibility = "invite" | "public";
 export type GameOpenBlock = "game_rules_build_required" | "saved_game_unavailable";
 export function gameOpenBlockLabel(block: GameOpenBlock): string {
-  return block === "game_rules_build_required" ? "Original rules build required" : "Saved game unavailable";
+  return nativeDisplayRule("gameOpenBlockLabel", block)
+    ?? (block === "game_rules_build_required" ? "Original rules build required" : "Saved game unavailable");
 }
 export type PublicGame = {
   game_id: string;
@@ -512,7 +514,7 @@ export interface LoopResult {
 export type RewindTarget = {
   command: number; revision: number; turn: number; active_seat: string | null;
   phase: string; step: string; seat?: string; decision?: string; action?: string;
-  turn_start: boolean; resolved: string[];
+  turn_start: boolean; resolved: string[]; public_cast?: string;
 };
 export type RewindProposalState = {
   id: string; timeline_id?: string | null; status: "freezing" | "pending" | "applying" | "complete" | "declined" | "failed";
@@ -912,8 +914,8 @@ export const api = {
     }),
   start: (roomId: string, options: RoomStartOptions = {}) =>
     requestJson<{ game_id: string }>(`/api/v1/rooms/${roomId}/start`, "POST", options),
-  game: (gameId: string) =>
-    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}`),
+  game: (gameId: string, signal?: AbortSignal) =>
+    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}`, { cache: "no-store", signal }),
   leaveGameRoom: (gameId: string) =>
     request<{ left: boolean }>(`/api/v1/games/${encodeURIComponent(gameId)}/room-membership`, {
       method: "DELETE",

@@ -1202,7 +1202,7 @@ def _compiled_activated_effect(
     )
 
 
-def _compiled_activation_payload(ability, *, card_name, type_line, effect_template, public_timing):
+def _compiled_activation_payload(ability, *, card_name, type_line, effect_template, public_timing, source_line):
     from .activation_paid_sacrifice_results import compile_activation_result
     from .hand_or_top_reveal_activation import hand_or_top_reveal_activation
     from .revealed_hand_land_entry import compiled_activated_self_zone_move
@@ -1212,6 +1212,14 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
     if self_zone_move is not None:
         template, effects, mechanics = compiled_activated_self_zone_move(self_zone_move)
         return self_zone_move.ability, template, effects, None, mechanics, (self_zone_move_handler_descriptor(self_zone_move),)
+
+    from .experience_results import experience_defined_token_activation
+
+    printed_cost, colon, printed_result = source_line.partition(":")
+    if colon and printed_cost.strip() == ability.cost_text:
+        if experience_token := experience_defined_token_activation(ability, printed_result, public_timing=public_timing):
+            template, effects, targets, mechanics = experience_token
+            return ability, template, effects, targets, mechanics, ()
 
     material = _activated_effect_material(ability, source_name=card_name)
     from .token_creation_reflexive_templates import guarded_loyalty_token_damage
@@ -1290,7 +1298,7 @@ def activated_oracle_node(
     if color_set_mana is not None:
         return color_set_mana
     ability, template, effects, target_schema, mechanics, handlers = _compiled_activation_payload(
-        ability, card_name=card_name, type_line=type_line, effect_template=effect_template, public_timing=public_timing,
+        ability, card_name=card_name, type_line=type_line, effect_template=effect_template, public_timing=public_timing, source_line=line,
     )
     from .waterbend_costs import closed_waterbend_source_result
     template,effects,target_schema,mechanics=closed_waterbend_source_result(ability,(template,effects,target_schema,mechanics))

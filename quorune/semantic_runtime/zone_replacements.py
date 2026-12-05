@@ -72,6 +72,7 @@ from .entry_color_exclusion import ExcludedColorEntryDesignationHandler
 from .entry_copy import EntryCopyHandler, entry_copy_handler, entry_copy_replacement_effects
 from .entry_reveal import EntryRevealHandler,entry_reveal_replacement_effects
 from .day_night_entry import DayNightEntryHandler
+from .linked_loyalty_emblem_entry import LinkedLoyaltyEmblemEntryHandler
 from .entry_land_discard import EntryLandDiscardHandler, entry_land_discard_effects
 from .linked_graveyard_entry import LINKED_GRAVEYARD_ENTRY_HANDLERS
 from ..rules.amplify import AMPLIFY_HANDLER
@@ -488,6 +489,7 @@ def default_zone_change_replacement_registry(
             *LINKED_GRAVEYARD_ENTRY_HANDLERS,
             EntryRevealHandler(),
             DayNightEntryHandler(),
+            LinkedLoyaltyEmblemEntryHandler(),
             EntryLandDiscardHandler(),
             AmplifyEntryHandler(),
             DevourEntryHandler(),

@@ -1,7 +1,9 @@
 """CR 603.7 actions on an exact object incarnation in its required zone."""
 from collections.abc import Mapping
 from typing import Any
+from .continuous_effect_model import ContinuousObjectIdentity
 from .counter_names import normalized_counter_name
+from .replacement.immutable import FrozenMap
 from .damage_recipient_model import DAMAGE_PERMANENT_OBJECT,DAMAGE_PERMANENT_CAPABILITY
 
 DELAYED_OBJECT_CAPABILITY='trigger.delayed.fixed_object_action'
@@ -222,8 +224,35 @@ def _validate_sealed_death_instruction(effect, expected, *, compiled):
         raise ValueError("The materialized delayed death instruction changed")
 
 
+EXPERIENCE_DEATH_ACTION = "target_death_experience"
+EXPERIENCE_DEATH_VERSION = 15
+EXPERIENCE_DEATH_INSTRUCTION = FrozenMap({
+    "op": SCHEDULE_OBJECT_ACTION, "schema_version": EXPERIENCE_DEATH_VERSION, "object": "$target.0",
+    "action": EXPERIENCE_DEATH_ACTION, "timing": "if_target_dies_this_turn",
+})
+
+
+def uses_experience_death_schedule(effect):
+    return effect.get("op") == EXPERIENCE_DEATH_INSTRUCTION["op"] and (effect.get("action") == EXPERIENCE_DEATH_ACTION or effect.get("schema_version") == EXPERIENCE_DEATH_VERSION)
+
+
+def validate_experience_schedule(effect, *, compiled):
+    if (type(effect.get("schema_version")) is not int
+            or FrozenMap({**effect, "object": "$target.0"}) != EXPERIENCE_DEATH_INSTRUCTION):
+        raise ValueError("Experience death scheduling requires its original version and action")
+    if compiled:
+        if effect["object"] != "$target.0":
+            raise ValueError("Experience death scheduling requires its original target slot")
+    else:
+        ContinuousObjectIdentity.from_dict(effect["object"])
+
+
 def validate_delayed_object_instruction(effect,*,compiled=False):
     if not isinstance(effect,Mapping):raise ValueError('Delayed object instruction must be a mapping')
+
+    if uses_experience_death_schedule(effect):
+        validate_experience_schedule(effect, compiled=compiled)
+        return effect
     if uses_source_death_hand_return(effect):
         validate_source_death_hand_return(effect, compiled=compiled)
         return effect

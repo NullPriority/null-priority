@@ -1158,6 +1158,10 @@ def _event_runtime_coverage(binding: FixedCounterTriggerBinding, *, current_abil
 
 def _binding_effect_template(binding, body, *, card_name, effect_template):
     from .impulse_access_templates import upkeep_exile_type_tokens_trigger_result
+    from .named_counter_bounce import optional_creature_or_arcane_source_counter
+
+    if named_counter := optional_creature_or_arcane_source_counter(binding, body):
+        return named_counter, True
 
     if exile_tokens := upkeep_exile_type_tokens_trigger_result(binding, body):
         return exile_tokens, True
@@ -1208,6 +1212,30 @@ def _counter_binding_accepts_result(binding, body_mechanics, *, effects, target_
     )
 
 
+def _admitted_counter_trigger_result(binding, body, *, card_name, effect_template, optional):
+    compiled, requires_current_ability = _binding_effect_template(
+        binding, body, card_name=card_name, effect_template=effect_template,
+    )
+    template, effects, target_schema, body_mechanics = compiled
+    if any(e.get("op") == "look_top_shared_type_reveal" for e in effects):
+        return None
+    from ..rules.optional_counter_capability_shapes import optional_public_counter_event_dependencies
+    optional_public = (
+        optional_public_counter_event_dependencies(binding.event.value, binding.event_condition, body_mechanics, effects, target_schema)
+        if optional else ()
+    )
+    if optional_public is None:
+        return None
+    nested_counter_operations = _COUNTER_PLACEMENT_OPERATIONS.intersection(
+        _nested_operations(effects)
+    )
+    if template is None or not nested_counter_operations or not _counter_binding_accepts_result(
+        binding, body_mechanics, effects=effects, target_schema=target_schema,
+    ):
+        return None
+    return effects, target_schema, body_mechanics, requires_current_ability, optional_public
+
+
 def fixed_counter_event_trigger_node(
     *,
     node_id: str,
@@ -1229,6 +1257,15 @@ def fixed_counter_event_trigger_node(
 ) -> OracleNode | None:
     """Lower one exact fixed counter effect over a normalized event."""
 
+    if binding is None:
+        from .experience_results import experience_cast_trigger_node
+
+        experience = experience_cast_trigger_node(
+            node_id=node_id, line=line, material_line=material_line, span=span,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+        if experience is not None:
+            return experience
     binding = binding or fixed_counter_trigger_binding(material_line, card_name=card_name)
     if binding is None:
         return None
@@ -1243,26 +1280,12 @@ def fixed_counter_event_trigger_node(
         if optional_match is not None
         else binding.body
     )
-    compiled, requires_current_ability = _binding_effect_template(
-        binding, body, card_name=card_name, effect_template=effect_template,
+    admitted = _admitted_counter_trigger_result(
+        binding, body, card_name=card_name, effect_template=effect_template, optional=optional_match is not None,
     )
-    template, effects, target_schema, body_mechanics = compiled
-    if any(e.get("op") == "look_top_shared_type_reveal" for e in effects):
+    if admitted is None:
         return None
-    from ..rules.optional_counter_capability_shapes import optional_public_counter_event_dependencies
-    optional_public = (
-        optional_public_counter_event_dependencies(binding.event.value, binding.event_condition, body_mechanics, effects, target_schema)
-        if optional_match is not None else ()
-    )
-    if optional_public is None:
-        return None
-    nested_counter_operations = _COUNTER_PLACEMENT_OPERATIONS.intersection(
-        _nested_operations(effects)
-    )
-    if template is None or not nested_counter_operations or not _counter_binding_accepts_result(
-        binding, body_mechanics, effects=effects, target_schema=target_schema,
-    ):
-        return None
+    effects, target_schema, body_mechanics, requires_current_ability, optional_public = admitted
     if optional_match is not None:
         if (
             len(effects) != 1

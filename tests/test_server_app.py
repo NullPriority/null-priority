@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from contextlib import closing
+from io import BytesIO
 import json
 from pathlib import Path
 import shutil
@@ -40,6 +41,9 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         runtime = ServerRuntime.__new__(ServerRuntime)
         runtime._game_loads = {}
         runtime._invalid_recovery = set()
+        runtime._recovering_games = {}
+        runtime.resident_commands = ()
+        runtime._acquire_game_writer = lambda _: BytesIO()
         runtime.rewinds = SimpleNamespace(public_state=lambda _: None)
         runtime._prepared_loop_source = None
         runtime.persistence = None
@@ -1483,14 +1487,14 @@ class ServerApplicationTests(unittest.TestCase):
 
         from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
-        from server.deck_artwork_media import PortraitReading, clean_artwork_png
+        from server.deck_artwork_media import PortraitReading, clean_artwork_png, fit_generated_portrait
 
-        def png(width, height):
+        def png(width, height, color=b"\xd9\xb6\x60"):
             def chunk(kind, data):
                 return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
             return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
                     + chunk(b"tEXt", b"Artist\x00Owner-private metadata")
-                    + chunk(b"IDAT", zlib.compress((b"\x00" + b"\xd9\xb6\x60" * width) * height))
+                    + chunk(b"IDAT", zlib.compress((b"\x00" + color * width) * height))
                     + chunk(b"IEND", b""))
 
         canvas = png(50, 70)
@@ -1600,6 +1604,135 @@ class ServerApplicationTests(unittest.TestCase):
                          json={**revision, "approved": True, "image_sha256": digest,
                                "legibility_confirmed": True, "display_name": title}).status_code)
 
+
+        # Complete-card feedback uses the exact prior image, even when a draft needs text repair.
+        from server.deck_artwork_routes import CodexArtworkPairing
+        from server.codex_artwork_provider import CodexArtworkSettings
+
+        provider = Mock()
+        draft_bytes, revised_bytes = png(55, 77), png(60, 84, b"\xa3\x74\x50")
+        fitted_draft = fit_generated_portrait(draft_bytes)
+        fitted_revision = fit_generated_portrait(revised_bytes)
+        provider.edit_full_card.side_effect = [draft_bytes, revised_bytes, png(65, 91)]
+        self.settings = replace(self.settings, artwork_codex=(
+            CodexArtworkSettings(Path(self.temp.name) / "codex.exe"), CodexArtworkPairing(b"fixture"),
+        ))
+
+        def read_generated(body):
+            lines = (title, *transcript[1:]) if body == fitted_revision else ("Wrong title", *transcript[1:])
+            width, height = struct.unpack_from(">II", body, 16)
+            return PortraitReading(sha256(body).hexdigest(), (width, height), lines)
+
+        with patch("server.app.CodexArtworkProvider", return_value=provider), patch(
+            "server.deck_artwork_routes.windows_portrait_reader", return_value=read_generated,
+        ):
+            self.restart_client()
+        runtime = self.client.app.state.runtime
+        with runtime.store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)",
+                       ("a" * 32, "Artwork feedback owner", json.dumps(["deck.codex_artwork"])))
+            db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
+                       (owner["guest"]["guest_id"], "a" * 32))
+        self.assertTrue(self.client.get(endpoint, headers=auth).json()["full_card_editing_available"])
+
+        def edit_from(previous, previous_hash, feedback, **overrides):
+            return self.client.post(endpoint + "/candidates/feedback", headers=auth, json={
+                **key, "candidate": previous, "image_sha256": previous_hash, "feedback": feedback, **overrides,
+            })
+
+        self.assertEqual(409, edit_from(illustration, "0" * 64, "Keep the illustration.").status_code)
+        provider.edit_full_card.assert_not_called()
+        first = edit_from(illustration, digest, "Keep the illustration and add the card fields.",
+                          layout="overframe_title_band")
+        self.assertEqual(202, first.status_code, first.text)
+        self.assertIn("Overframe title band layout.", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("former level-star symbols", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("12 percent down the card", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("Type: [Land]", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("ITC Stone Serif Semibold-style small caps", provider.edit_full_card.call_args.kwargs["prompt"])
+        first_id = first.json()["candidate"]
+        first_path = endpoint + "/candidates/" + first_id
+        self.assertEqual({"status": "failed", "failure": "text_check_failed", "editable_draft": True},
+                         self.client.get(first_path + "/status", headers=auth).json())
+        first_image = self.client.get(first_path + "/image", headers=auth).json()
+        self.assertEqual(fitted_draft, base64.b64decode(first_image["png"]))
+        self.assertIn("63 × 88 mm print trim", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertEqual(409, self.client.put(first_path + "/review", headers=auth, json={
+            **revision, "approved": True, **review, "image_sha256": first_image["image_sha256"],
+        }).status_code)
+
+        second = edit_from(first_id, first_image["image_sha256"], "Correct the title only.")
+        self.assertEqual(202, second.status_code, second.text)
+        second_path = endpoint + "/candidates/" + second.json()["candidate"]
+        self.assertEqual({"status": "ready"}, self.client.get(second_path + "/status", headers=auth).json())
+        self.assertEqual([cleaned, fitted_draft],
+                         [call.kwargs["image"] for call in provider.edit_full_card.call_args_list])
+        self.assertIn("Correct the title only.", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("Canonical subtitle: Valakut Stoneforge", provider.edit_full_card.call_args.kwargs["prompt"])
+        second_image = self.client.get(second_path + "/image", headers=auth).json()
+        self.assertEqual(200, self.client.put(second_path + "/review", headers=auth, json={
+            **revision, "approved": True, **review, "image_sha256": second_image["image_sha256"],
+        }).status_code)
+
+        backing = edit_from(second.json()["candidate"], second_image["image_sha256"],
+                            "Retain all artwork and clear the print.", kind="illustration",
+                            layout="text_free_backing")
+        self.assertEqual(202, backing.status_code, backing.text)
+        backing_path = endpoint + "/candidates/" + backing.json()["candidate"]
+        self.assertEqual({"status": "ready"}, self.client.get(backing_path + "/status", headers=auth).json())
+        backing_image = self.client.get(backing_path + "/image", headers=auth).json()
+        self.assertNotIn("artwork_kind", backing_image["card"])
+        self.assertIn("text-free backing", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertEqual(fitted_revision, provider.edit_full_card.call_args.kwargs["image"])
+
+        uploaded = self.client.post(endpoint + "/candidates/import", headers=auth, json={
+            **key, "kind": "illustration", "display_name": title,
+            "overart_source": "printing", "png": base64.b64encode(canvas).decode("ascii"),
+        })
+        self.assertEqual(201, uploaded.status_code, uploaded.text)
+        original = uploaded.json()["candidate"]
+        provider.edit_full_card.side_effect = [png(500, 700), png(510, 714)]
+        patch_args = {"kind": "illustration", "layout": "yugioh_overart_blank", "display_name": title}
+        bad = edit_from(original, digest, "Extend the artwork.", overart_source="cropped", **patch_args)
+        self.assertEqual(409, bad.status_code, bad.text)
+        extended = edit_from(original, digest, "Pull the silhouette forward.", overart_source="printing", **patch_args)
+        self.assertEqual(202, extended.status_code, extended.text)
+        identifier = extended.json()["candidate"]
+        blank_path = endpoint + "/candidates/" + identifier
+        exact = self.client.get(blank_path + "/image", headers=auth).json()
+        self.assertEqual(title, exact["card"]["display_name"])
+        self.assertIn("subject itself must break the frame", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertEqual(cleaned, provider.edit_full_card.call_args.kwargs["image"])
+        rows = {row["id"]: row for row in self.client.get(endpoint, headers=auth).json()["candidates"]}
+        self.assertEqual("printing", rows[original]["overart_source"])
+        self.assertTrue(rows[identifier]["overart_blank"])
+        self.assertEqual(409, self.client.put(blank_path + "/review", headers=auth, json={
+            **revision, "approved": True, **review, "image_sha256": exact["image_sha256"],
+        }).status_code)
+        edited = edit_from(identifier, exact["image_sha256"], "Strengthen the foreground overlap.",
+                           overart_source="blank", overart_bleed=True, **patch_args)
+        self.assertEqual(202, edited.status_code, edited.text)
+        self.assertEqual(clean_artwork_png(png(500, 700)), provider.edit_full_card.call_args.kwargs["image"])
+        self.assertIn("110%", provider.edit_full_card.call_args.kwargs["prompt"])
+        extended_row = next(row for row in self.client.get(endpoint, headers=auth).json()["candidates"]
+                            if row["id"] == edited.json()["candidate"])
+        self.assertTrue(extended_row["overart_bleed"])
+
+        cropped = self.client.post(endpoint + "/candidates/import", headers=auth, json={
+            **key, "kind": "illustration", "display_name": title,
+            "overart_source": "cropped", "png": base64.b64encode(canvas).decode("ascii"),
+        })
+        self.assertEqual(201, cropped.status_code, cropped.text)
+        provider.edit_overart_with_template.return_value = png(500, 700)
+        templated = edit_from(cropped.json()["candidate"], digest, "Keep the cropped subject.",
+                              overart_source="cropped", **patch_args)
+        self.assertEqual(202, templated.status_code, templated.text)
+        template_inputs = provider.edit_overart_with_template.call_args.kwargs
+        self.assertEqual(template_inputs["image"], cleaned)
+        self.assertEqual((504, 704), struct.unpack_from(">II", clean_artwork_png(template_inputs["template"]), 16))
+        self.assertIn("second image is the reusable Amber Overframe layout", template_inputs["prompt"])
+        self.assertIn("uniformly about 25 percent", template_inputs["prompt"])
+
     def test_full_card_ocr_checks_names_prose_and_decimals_outside_symbol_positions(self):
         from quorune.carddb import PrintedCardFace
         from server.deck_artwork_media import _transcript_matches
@@ -1632,6 +1765,62 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertTrue(_transcript_matches(("Reaper King 3", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
         self.assertFalse(_transcript_matches(("Reaper King", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
         self.assertFalse(_transcript_matches(("Reaper King 4", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
+        self.assertTrue(_transcript_matches(("Reaper King 3", "O", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
+        self.assertTrue(_transcript_matches(("Reaper King", "3O", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
+        self.assertFalse(_transcript_matches(("Reaper King", "4O", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
+
+        long_name = "Blue-Eyes White Dragon, the White Phantom Beast"
+        alternate_lines = ("Blue-Eyes White Dragon,", "the White Phantom Beast")
+        expected = PrintedCardFace.from_view(vanilla)
+        lower = (vanilla["type_line"], "6/6")
+        for header in (
+            (*alternate_lines, "3O", "Reaper King"),
+            (*alternate_lines, "Reaper King 3O"),
+            (*alternate_lines, "Reaper King", "3O"),
+            (alternate_lines[0], "3O", alternate_lines[1], "Reaper King"),
+            ("Blue-Eyes White Dragon,", "the White Phantom Beast 3O", "Reaper King"),
+        ):
+            self.assertTrue(_transcript_matches((*header, *lower), expected, long_name))
+        for header in (
+            ("Blue-Eyes White Dragon,", "the Phantom Beast", "Reaper King 3O"),
+            (*alternate_lines, "Reaper Queen 3O"),
+            (*alternate_lines, "Reaper King 4O"),
+            (alternate_lines[0], "4O", alternate_lines[1], "Reaper King"),
+            (*alternate_lines, "Reaper King 3O", "3O"),
+        ):
+            self.assertFalse(_transcript_matches((*header, *lower), expected, long_name))
+
+        sliver = PrintedCardFace.from_view({**vanilla, "type_line": "Legendary Creature — Sliver"})
+        for printed in ("[Legendary Creature/Sliver]", "[LEGENDARY CREATURE / SLIVER]"):
+            self.assertTrue(_transcript_matches((*alternate_lines, "Reaper King 3O", printed, "6/6"),
+                                                sliver, long_name))
+        for printed in ("[Creature/Sliver]", "[Legendary Creature/Dragon]", "Legendary Creature/Sliver"):
+            self.assertFalse(_transcript_matches((*alternate_lines, "Reaper King 3O", printed, "6/6"),
+                                                 sliver, long_name))
+
+        isolated = PrintedCardFace.from_view({**vanilla, "mana_cost": "{2}",
+                                             "type_line": "Artifact Creature — Shapeshifter"})
+        scanned = ("Cyber Dragon", "Reaper King", "ARTIFACT CREATURE/SHAPESHIFTER]", "6/6")
+        self.assertFalse(_transcript_matches(scanned, isolated, "Cyber Dragon"))
+        self.assertTrue(_transcript_matches(scanned, isolated, "Cyber Dragon", review_isolated_mana=True))
+        for altered in (
+            ("Cyber Dragon", "Reaper King 3", *scanned[2:]),
+            ("Cyber Dragon", "Reaper King", "Creature/Shapeshifter]", "6/6"),
+            ("Cyber Dragon", "Reaper King", scanned[2], "6/7"),
+        ):
+            self.assertFalse(_transcript_matches(altered, isolated, "Cyber Dragon", review_isolated_mana=True))
+
+        colored = PrintedCardFace.from_view({**vanilla, "mana_cost": "{W}{U}{B}{R}{G}",
+                                            "type_line": "Legendary Creature — Sliver"})
+        self.assertTrue(_transcript_matches((*[line.upper() for line in alternate_lines], "OOOAOO", "REAPER KING",
+                                            "[LEGENDARY CREATURE/SLIVER]", "6/6"), colored, long_name))
+        self.assertFalse(_transcript_matches(("BLUE-EYES BLACK DRAGON,", "THE WHITE PHANTOM BEAST", "OOOAOO",
+                                              "REAPER KING", "[LEGENDARY CREATURE/SLIVER]", "6/6"), colored, long_name))
+        for cost in ("oooaeo", "OOOAOO"):
+            self.assertTrue(_transcript_matches((*alternate_lines, cost, "Reaper King",
+                                                "[Legendary Creature/Sliver]", "6/6"), colored, long_name))
+        self.assertFalse(_transcript_matches((*alternate_lines, "ooo3o", "Reaper King",
+                                             "[Legendary Creature/Sliver]", "6/6"), colored, long_name))
 
     def test_codex_artwork_requires_live_permission_before_generation_and_retry(self):
         import base64
@@ -1744,7 +1933,7 @@ class ServerApplicationTests(unittest.TestCase):
                        "QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE": str(code_file),
                        "QUORUNE_ARTWORK_OPENAI_API_KEY": "malformed\nignored in Codex mode"}
         settings, pairing = _codex_artwork_environment(environment)
-        self.assertEqual((binary, "gpt-6.2-sol"), (settings.binary, settings.model))
+        self.assertEqual((binary, None), (settings.binary, settings.model))
         self.assertIsNone(OpenAIArtworkSettings.from_environment(environment))
         self.assertNotIn(code, repr(pairing))
         from hashlib import sha256
@@ -4239,6 +4428,59 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertTrue((backup / "manifest.json").is_file())
         self.assertEqual(200, self.client.post(base + "/resume", headers=first, json={}).status_code)
 
+    def test_rewind_excludes_conceded_human_and_restores_their_paused_seat(self):
+        import time
+
+        game_id, tokens, _ = self.create_ready_game(first_player="B")
+        base = f"/api/v1/games/{game_id}"
+        first, second = (self.auth(token) for token in tokens[:2])
+        store = self.client.app.state.runtime.store
+
+        def observe(auth):
+            response = self.client.get(base + "/state?full=true", headers=auth)
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()
+
+        def submit(auth, action, key, choices):
+            packet = observe(auth)["packet"]
+            decision = packet["decision"]
+            response = self.client.post(base + "/commands", headers=auth, json={
+                "protocol_version": "3.0", "game_id": game_id, "command_id": key,
+                "decision_id": decision["id"], "action_id": action, "capability": decision["cap"],
+                "expected_view_revision": packet["view_revision"], "choices": choices,
+            })
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertTrue(response.json()["receipt"]["ok"], response.text)
+
+        for index in (1, 2, 3, 0):
+            submit(self.auth(tokens[index]), "keep", f"rewind-keep-{index}", {})
+        system_ids = [store.authenticate(token)["guest_id"] for token in tokens[2:]]
+        with store._connection(write=True) as connection:
+            connection.executemany("UPDATE guest_sessions SET is_system_account=1 WHERE guest_id=?",
+                                   ((guest_id,) for guest_id in system_ids))
+        submit(second, "concede", "rewind-concession", {"confirm_concede": True})
+        left = observe(second)
+        self.assertEqual("spectator", left["packet"]["principal"])
+        self.assertNotIn("B", left["game"]["active_seats"])
+        self.assertEqual(403, self.client.get(base + "/rewind", headers=second).status_code)
+        options = self.client.get(base + "/rewind", headers=first).json()
+        self.assertEqual(["A"], [voter["seat"] for voter in options["voters"]])
+        response = self.client.post(base + "/rewind", headers=first, json={"revision": options["revision"], "command": 0})
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("applying", response.json()["proposal"]["status"])
+
+        deadline = time.monotonic() + 30
+        while True:
+            restored = observe(second)
+            status = restored["game"]["rewind"]["status"]
+            if status in {"complete", "failed"} or time.monotonic() >= deadline:
+                break
+            time.sleep(.05)
+        self.assertEqual("complete", status, restored["game"])
+        self.assertEqual("paused", restored["game"]["status"])
+        self.assertEqual("pilot:B", restored["packet"]["principal"])
+        self.assertIn("B", restored["game"]["active_seats"])
+
     def test_ready_room_prepares_rules_off_loop_and_start_reuses_them(self):
         from quorune import session as session_module
 
@@ -5450,6 +5692,13 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, accepted_a.status_code, accepted_a.text)
         self.assertTrue(accepted_a.json()["receipt"]["ok"])
         revision_after_a = accepted_a.json()["receipt"]["state_revision"]
+
+        # A second runtime must refuse the game until the live actor drains.
+        with TestClient(create_app(self.settings)) as competing:
+            unavailable = competing.get(
+                f"/api/v1/games/{game_id}/state?full=true", headers=self.auth(tokens[1]),
+            )
+            self.assertEqual(503, unavailable.status_code, unavailable.text)
 
         before_restart = self.client.get(
             f"/api/v1/games/{game_id}/state?full=true",

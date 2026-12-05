@@ -1,0 +1,19 @@
+[package]
+name = "null-priority-game-api"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[dependencies]
+base64 = "=0.22.1"
+chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
+percent-encoding = "=2.3.2"
+quorune-rules-native = { path = "../rules-runtime", default-features = false }
+ring = "=0.17.14"
+rusqlite = { version = "=0.37.0", features = ["bundled"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { version = "=1.0.154", features = ["arbitrary_precision", "raw_value"] }
+subtle = "=2.6.1"
+tempfile = "=3.27.0"
+tiny_http = "=0.12.0"

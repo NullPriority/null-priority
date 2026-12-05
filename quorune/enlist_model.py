@@ -3,6 +3,8 @@ from __future__ import annotations
 """One printed CR 702.154 Enlist instance."""
 
 from dataclasses import dataclass
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 ENLIST_CAPABILITY='combat.attack.enlist'
 ENLIST_HANDLER='ability.static.enlist.v1'
@@ -19,5 +21,9 @@ class EnlistSpec:
 
     @classmethod
     def from_dict(cls,value):
+        if cls is EnlistSpec:
+            native = _generated_decode("decode_enlist_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,dict) or set(value)!={'schema_version'}:raise ValueError('Enlist has a closed schema')
         return cls(**value)

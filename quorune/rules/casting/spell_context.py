@@ -112,6 +112,8 @@ def require_paid_sacrifice_facts(costs, required):
 
 def declared_spell_context(proposal,details,selected_option,costs,*,provenance,lifecycle_context,
         method_spec,used_uncounterable,intrinsic_uncounterable,used_improvise,next_payments=()):
+    from ...paired_kicker import paired_kicker_stack_context
+
     return {
         **provenance,
         **({ANNOUNCED_DAMAGE_CONTEXT: copy.deepcopy(details[ANNOUNCED_DAMAGE_CONTEXT])}
@@ -119,6 +121,7 @@ def declared_spell_context(proposal,details,selected_option,costs,*,provenance,l
         **qualified_death_stack_context(selected_option),
         **paid_entry_copy_cast_context(selected_option),
         **multikicker_cast_context(selected_option),
+        **paired_kicker_stack_context(selected_option),
         **replicate_cast_context(selected_option),
         **conspire_cast_context(selected_option),
         **casualty_cast_context(selected_option),

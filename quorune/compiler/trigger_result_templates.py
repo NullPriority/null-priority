@@ -725,6 +725,18 @@ def _bound_battlefield_source_transition(binding, body, *, card_name):
     return None
 
 
+def _bound_step_blink_or_experience_result(binding, body):
+    if blink := _first_end_step_blink_result(binding, body):
+        return blink
+    from .experience_results import experience_graveyard_return_template, experience_scheduled_trigger_template
+
+    if experience_result := experience_scheduled_trigger_template(binding, body):
+        return experience_result, True
+    if experience_return := experience_graveyard_return_template(binding, body):
+        return experience_return, True
+    return None
+
+
 def binding_effect_template(binding, body: str, *, card_name: str, effect_template, _allow_payment: bool = True, source_counter_variants=(), _allow_optional: bool = True):
     from ..rules.controlled_attachment_batch import controlled_attachment_set_trigger_result
 
@@ -775,12 +787,8 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
 
     if ordinal := magecraft_rummage_ordinal_template(binding,body,card_name=card_name):
         return ordinal, False
-    if blink := _first_end_step_blink_result(binding, body):
-        return blink
-    from .experience_results import experience_graveyard_return_template
-
-    if experience_return := experience_graveyard_return_template(binding, body):
-        return experience_return, True
+    if step_result := _bound_step_blink_or_experience_result(binding, body):
+        return step_result
     if _allow_optional:
         equipped_return = _equipped_life_and_optional_graveyard_return(
             binding, body, compile_effect=lambda text: effect_template(text, card_name=card_name),
@@ -1212,9 +1220,13 @@ def accepts_counter_binding_result(
     binding, body_mechanics, *, effects, target_schema, noncounter_variants, public_action_variants,
 ):
     from ..discard_effect_origin import DISCARD_BATCH_EVENT
+    from ..rules.event_subscriptions import NONDEATH_EXPERIENCE_CAPABILITY
+    from ..rules.experience_attack_death import CAPABILITY as SUBTYPE_ATTACK_DEATH_EXPERIENCE, is_single_experience_reward
     from ..rules.source_counter_attacking_tokens import source_counter_attacking_tokens_node_capabilities
     from .room_bindings import OWN_DOOR_VARIANT
 
+    if {NONDEATH_EXPERIENCE_CAPABILITY, SUBTYPE_ATTACK_DEATH_EXPERIENCE}.intersection(binding.public_capabilities):
+        return is_single_experience_reward(effects, target_schema)
     if binding.event.value == DISCARD_BATCH_EVENT:
         from ..rules.discarded_card_exile import discard_batch_counter_capabilities
 
@@ -1492,9 +1504,34 @@ def _event_player_damage_result(binding, body, *, card_name, effect_template):
     return None
 
 
+def _source_pronoun_result(body, *, card_name):
+    from .explore_templates import single_explore_effect_template
+
+    explored = single_explore_effect_template(body, allow_source_pronoun=True)
+    if explored is not None:
+        return explored.compiled(), False
+    from .damage_templates import source_pronoun_damage_effect_template
+
+    damage = source_pronoun_damage_effect_template(body)
+    if damage is not None:
+        return damage.compiled(), False
+    from .connive_templates import fixed_connive_effect_template
+
+    connive = fixed_connive_effect_template(
+        body, source_name=card_name, source_is_permanent=True, allow_source_pronoun=True,
+    )
+    if connive is not None:
+        return connive, False
+    return None
+
+
 def _binding_result_template(binding, body: str, *, card_name: str, effect_template, _allow_payment: bool = True, source_counter_variants=(), _allow_optional: bool = True):
     from .target_artifact_animation import reviewed_target_artifact_animation
     from .replacing_linked_exile import replacing_linked_exile_result
+    from .discard_result_templates import attack_discard_shortfall_result
+
+    if discard_shortfall := attack_discard_shortfall_result(binding, body):
+        return discard_shortfall, False
 
     if (binding.event.value, binding.active_zone, binding.body) == ("step.begin", "battlefield", body):
         if artifact := reviewed_target_artifact_animation(body):
@@ -1568,16 +1605,8 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
     if fight is not None:
         return fight
     if source_pronoun or binding.variant in {'source_turned_face_up', 'source_enters_or_attacks'}:
-        from .explore_templates import single_explore_effect_template
-        explored = single_explore_effect_template(body, allow_source_pronoun=True)
-        if explored is not None:return explored.compiled(), False
-        from .damage_templates import source_pronoun_damage_effect_template
-        damage=source_pronoun_damage_effect_template(body)
-        if damage is not None:return damage.compiled(),False
-        from .connive_templates import fixed_connive_effect_template
-        connive = fixed_connive_effect_template(body, source_name=card_name, source_is_permanent=True,
-                                                allow_source_pronoun=True)
-        if connive is not None:return connive, False
+        if result := _source_pronoun_result(body, card_name=card_name):
+            return result
     if _allow_payment:
         from .optional_payment_templates import (
             binding_aware_mandatory_source_counter_followup, binding_aware_optional_mana_payment_template,

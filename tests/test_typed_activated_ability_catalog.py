@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from quorune.abilities import (
     ActivatedAbility,
@@ -32,6 +33,7 @@ from quorune.semantic_runtime.activated_abilities import (
     activated_abilities_from_descriptors,
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.shared_type_doors import SharedTypeDoors
 from quorune.standard_token_abilities import standard_token_characteristics
 
 
@@ -57,6 +59,115 @@ def record(name: str, oracle_text: str, *, type_line: str = "Artifact") -> CardR
         faces=(),
         raw={},
     )
+
+
+class CompiledActivationSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.record = replace(record("Synthetic Source", ""), faces=({"name": "Left"}, {"name": "Right"}))
+        self.registry = SemanticRegistry(include_builtin_packs=False)
+        self.host = SimpleNamespace(card_db=object(), card_record=lambda _card: self.record, semantics=self.registry)
+        self.card = SimpleNamespace(annotations={}, active_face="Left")
+        self.ability = parse_activated_abilities(card_name="Synthetic Source", oracle_text="{T}: Add {C}.")[0]
+
+    def program(self, key, *, face="front", carrier=False, ability=None, requires=False, **overrides):
+        fields = dict(
+            key=key, label=key, oracle_id=self.record.oracle_id, active_zone="battlefield", event="activate",
+            ability_id="ability:catalog:fixture" if carrier else "ability:fixture", provenance={"face_id": face},
+            handlers=[activated_ability_catalog_descriptor(
+                ability or replace(self.ability, ability_id=key), requires_complete_card_program=requires,
+            )],
+        )
+        return SemanticProgram(**(fields | overrides))
+
+    def test_current_candidates_run_checks_in_order_after_face_and_zone(self):
+        from quorune import compiled_activated_abilities as owner
+
+        for program in (
+            self.program("i-unpinned", oracle_id="another-source"),
+            self.program("h-complete", requires=True),
+            self.program("g-incomplete", requires=True),
+            self.program("f-inapplicable"),
+            self.program("e-stale"),
+            self.program("d-granted", provenance={"granted_only": True}),
+            self.program("c-wrong-zone", active_zone="stack"),
+            self.program("b-other-face", face="back"),
+            self.program("a-valid", face=" front "),
+        ):
+            self.registry.put(program)
+        calls = []
+
+        def mark(step, program, denied=None):
+            calls.append((step, program.key))
+            return program.key != denied
+
+        def lower(handlers):
+            calls.append(("lower", handlers[0]["ability"]["ability_id"]))
+            return activated_abilities_from_descriptors(handlers)
+
+        with patch.multiple(
+            owner,
+            program_source_is_current=lambda _db, program: mark("source", program, "e-stale"),
+            scoped_program_is_applicable=lambda _host, _card, program: mark("scope", program, "f-inapplicable"),
+            program_has_complete_card_program_admission=lambda program: mark("admission", program, "g-incomplete"),
+            activated_abilities_from_descriptors=lower,
+        ):
+            actual = compiled_activated_abilities(self.host, self.card)
+        self.assertEqual(["a-valid", "h-complete"], [ability.ability_id for ability in actual])
+        self.assertEqual([
+            ("source", "a-valid"), ("scope", "a-valid"), ("lower", "a-valid"),
+            ("source", "e-stale"),
+            ("source", "f-inapplicable"), ("scope", "f-inapplicable"),
+            ("source", "g-incomplete"), ("scope", "g-incomplete"), ("admission", "g-incomplete"),
+            ("source", "h-complete"), ("scope", "h-complete"), ("admission", "h-complete"), ("lower", "h-complete"),
+        ], calls)
+
+    def test_room_and_custom_reader_keep_live_selection_and_output_order(self):
+        from quorune import compiled_activated_abilities as owner
+
+        self.card.shared_type_doors = SharedTypeDoors(("Left", "Right"), ("Right",))
+        ability = replace(self.ability, ability_id="first", line_index=0)
+        programs = [self.program("a-last", face="back", ability=replace(ability, ability_id="last", line_index=3)),
+                    self.program("b-first", face="Right", ability=ability),
+                    self.program("c-locked", face="front"), self.program("d-room-face-is-exact", face=" back ")]
+        self.host.semantics = SimpleNamespace(programs_for_oracle=lambda _oracle, *, event: iter(programs))
+        with patch.multiple(owner, program_source_is_current=lambda *_: True,
+                            scoped_program_is_applicable=lambda *_: True):
+            self.assertEqual(["first", "last"], [a.ability_id for a in compiled_activated_abilities(self.host, self.card)])
+
+    def test_equal_definitions_keep_latest_carrier_and_conflicts_stop_later_reads(self):
+        from quorune import compiled_activated_abilities as owner
+
+        structural = replace(self.ability, oracle_line="Structural")
+        executable = replace(self.ability, oracle_line="Executable")
+        visited = []
+        candidates = [
+            self.program("e-later", ability=executable),
+            self.program("d-conflict", ability=structural),
+            self.program("c-executable", ability=executable),
+            self.program("b-equal-carrier", carrier=True, ability=structural),
+            self.program("a-initial", ability=structural),
+        ]
+        self.host.semantics = SimpleNamespace(programs_for_oracle=lambda _oracle, *, event: candidates)
+        with patch.multiple(owner, program_source_is_current=lambda _db, program: visited.append(program.key) or True,
+                            scoped_program_is_applicable=lambda *_: True):
+            with self.assertRaisesRegex(RuntimeError, f"Conflicting compiled ability {self.ability.ability_id}") as error:
+                owner.compiled_activated_ability_dicts(self.host, self.card, error_type=RuntimeError)
+            self.assertIsInstance(error.exception.__cause__, ValueError)
+            self.assertEqual(["a-initial", "b-equal-carrier", "c-executable", "d-conflict"], visited)
+            self.assertEqual("e-later", candidates[0].key)
+            candidates[:2] = [self.program("d-carrier-loses", carrier=True, ability=structural)]
+            self.assertEqual((executable,), compiled_activated_abilities(self.host, self.card))
+
+    def test_old_extension_can_read_custom_or_empty_catalogs(self):
+        from quorune import compiled_activated_abilities as owner
+
+        custom = SimpleNamespace(annotations={"token_characteristics": {"activated_abilities": [self.ability.to_dict()]}})
+        with patch.object(owner, "native", SimpleNamespace()):
+            self.assertEqual((self.ability,), compiled_activated_abilities(self.host, custom))
+            self.assertEqual((), compiled_activated_abilities(self.host, self.card))
+            self.registry.put(self.program("compiled"))
+            with self.assertRaisesRegex(RuntimeError, "Build the native rules extension"):
+                compiled_activated_abilities(self.host, self.card)
 
 
 class TypedActivatedAbilityCatalogTests(unittest.TestCase):

@@ -75,7 +75,10 @@ def copiable_oracle_id(card: Any, characteristics: Mapping[str, Any] | None = No
     """Resolve copied program provenance while retaining physical card identity."""
     values = characteristics
     if values is None:
-        values = (getattr(card, 'annotations', {}) or {}).get('copy_overrides')
+        values = getattr(card, "annotations", None) or None
+        if values is None:
+            return card.oracle_id
+        values = values.get("copy_overrides")
         if values is None:
             return card.oracle_id
         if isinstance(values,Mapping) and DEFINED_TOKEN_FACES_FIELD in values:

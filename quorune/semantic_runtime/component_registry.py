@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import KeysView
 import hashlib
 import json
 import re
@@ -160,6 +161,10 @@ class RuntimeComponentRegistry(Generic[ContextT, IntentT]):
             _describe_handler(self._handlers[handler_id])
             for handler_id in sorted(self._handlers)
         ]
+
+    @property
+    def handler_ids(self) -> KeysView[str]:
+        return self._handlers.keys()
 
     def describe(self, handler_id: str) -> dict[str, Any] | None:
         for registered_id in sorted(self._handlers):

@@ -26,7 +26,7 @@ function forcedModalKey(view: ProjectedView, action: LegalAction): string | unde
     || action.cost_options !== undefined || action.cost_summary !== undefined
     || !REQUIRED_MODAL_KINDS.has(decision.kind)) return undefined;
   const operation = decision.ctx.operation ?? "";
-  if (typeof operation !== "string" || /^(?:offer_|remora_tax$)/.test(operation)
+  if (typeof operation !== "string" || operation === "inspect_target_library" || /^(?:offer_|remora_tax$)/.test(operation)
     || /(?:^|_)(?:optional|cost|pay|payment|concede)(?:_|$)/.test(operation)
     || decision.ctx.optional === true || decision.ctx.may_decline === true || decision.ctx.entry_creature_types) return undefined;
   return JSON.stringify([gameId, view.principal, decision.id]);
@@ -97,6 +97,18 @@ function StandardDecision({
   const isCombat = isAttack || decision.kind === "combat.blockers";
   const field = form.fields[0];
   const operation = decision.ctx.operation;
+  const exileOptions = asList(field?.options);
+  const offeredExile = asRecord(exileOptions[0]);
+  const repeatedExile = operation === "offer_repeated_library_exile_card" && form.fields.length === 1
+    && field.name === "objects" && field.control === "refs" && field.minimum === 0 && field.maximum === 1
+    && exileOptions.length === 1 && typeof offeredExile.value === "string" && offeredExile.available !== false
+    ? offeredExile.value : undefined;
+  const exileCard = repeatedExile ? projectedChoiceCards(view).get(repeatedExile) : undefined;
+  const exileName = repeatedExile ? (exileCard ? cardName(exileCard) : String(offeredExile.label ?? "exiled card")) : "";
+  const inspectedCards = operation === "inspect_target_library" ? asList(decision.ctx.objects) : [];
+  const visibleInspectedCards = inspectedCards.length ? projectedChoiceCards(view) : undefined;
+  const inspectionAcknowledgment = inspectedCards.length > 0 && form.fields.length === 1 && field.name === "choice"
+    && asList(field.options).length === 1 && asRecord(asList(field.options)[0]).value === "continue";
   const isOptional = (operation === "offer_optional_effect" || operation === "offer_draw")
     && field?.name === "choice" && Array.isArray(field.options) && field.options.length > 0;
   const exactBoolean = asList(field?.legal_values).filter((value): value is boolean => typeof value === "boolean");
@@ -166,6 +178,10 @@ function StandardDecision({
   const isSearchWithoutSelection = decision.kind === "semantic.search"
     && Number(field?.minimum) === 0 && Array.isArray(values.search_cards) && values.search_cards.length === 0;
   function submitCurrentChoice() {
+    if (inspectionAcknowledgment) {
+      commit({ choice: "continue" });
+      return;
+    }
     if (isFetch && landEntryLife > 0) {
       setReviewLandEntry(true);
       return;
@@ -198,8 +214,19 @@ function StandardDecision({
       <CardTile value={land} view={view} compact showPrintedCost={false} />
     </div>}
     {!minimized && !checkingLandEntry && !isOptional && !binary && <div className="contextual-fields">
-      <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
-        onInspect={onInspect} onEndInspection={onEndInspection} />
+      {inspectedCards.length > 0 && <div className="inspected-library-cards" role="group" aria-label="Privately viewed library cards">
+        {inspectedCards.map((object) => {
+          const ref = String(asRecord(object).id ?? "");
+          const card = visibleInspectedCards?.get(ref);
+          return card ? <CardTile key={ref} value={card} view={view} highResolution showPrintedCost={false} />
+            : <strong key={ref}>{String(asRecord(object).name ?? "")}</strong>;
+        })}
+      </div>}
+      {exileCard && <div className="inspected-library-cards" aria-label="Exiled card">
+        <CardTile value={exileCard} view={view} highResolution showPrintedCost={false} />
+      </div>}
+      {!inspectionAcknowledgment && !repeatedExile && <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
+        onInspect={onInspect} onEndInspection={onEndInspection} />}
     </div>}
     {displayedErrors.length > 0 && <p className="choice-warning" role="alert">{displayedErrors.join(" ")}</p>}
     <footer>
@@ -228,9 +255,15 @@ function StandardDecision({
           onClick={() => commit({ ...values, entry_pay_life: false })}>Enter tapped</button>
         <button type="button" className="link-button" disabled={submitting} onClick={() => setReviewLandEntry(false)}>Choose another land</button>
       </>}
-      {!minimized && !checkingLandEntry && !isOptional && !binary && <button type="submit" data-testid="submit-choice" disabled={commitDisabled}>
+      {!minimized && repeatedExile && <>
+        <button type="button" disabled={commitDisabled || submitting} onClick={() => commit({ objects: [] })}>Continue exiling</button>
+        <button type="button" className="secondary-button" disabled={commitDisabled || submitting}
+          onClick={() => commit({ objects: [repeatedExile] })}>Take {exileName} and stop</button>
+      </>}
+      {!minimized && !checkingLandEntry && !isOptional && !binary && !repeatedExile && <button type="submit" data-testid="submit-choice" disabled={commitDisabled}>
         {submitting ? "Submitting…" : isCombat ? (isAttack ? "Confirm attackers" : Object.keys(asRecord(values.blocks)).length ? "Confirm blockers" : "Confirm no blockers")
-          : isFetch && !values.search_card ? "Find no land"
+          : inspectionAcknowledgment ? "Continue"
+            : isFetch && !values.search_card ? "Find no land"
             : isSearchWithoutSelection ? "Find no card"
               : decision.kind === "trigger.order" ? "Confirm order" : String(context.accept ?? form.submit_label ?? "Confirm selection")}
       </button>}

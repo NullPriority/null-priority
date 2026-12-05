@@ -75,6 +75,7 @@ type TablePreferenceValues = {
   autoMana: boolean;
   autoPass: boolean;
   holdNewStack: boolean;
+  holdCounterableSpells: boolean;
   holdGraveyard: boolean;
   passWithOptionalActivations: boolean;
   priorityStops: PriorityStop[];
@@ -121,6 +122,7 @@ export const DEFAULT_TABLE_PREFERENCES: Readonly<TablePreferences> = {
   autoMana: true,
   autoPass: true,
   holdNewStack: false,
+  holdCounterableSpells: false,
   holdGraveyard: false,
   passWithOptionalActivations: false,
   priorityStops: [],
@@ -212,6 +214,7 @@ function parseTablePreferenceValues(value: Record<string, unknown>): TablePrefer
     autoMana: typeof value.autoMana === "boolean" ? value.autoMana : DEFAULT_TABLE_PREFERENCES.autoMana,
     autoPass: typeof value.autoPass === "boolean" ? value.autoPass : DEFAULT_TABLE_PREFERENCES.autoPass,
     holdNewStack: typeof value.holdNewStack === "boolean" ? value.holdNewStack : DEFAULT_TABLE_PREFERENCES.holdNewStack,
+    holdCounterableSpells: value.holdCounterableSpells === true,
     holdGraveyard: value.holdGraveyard === true,
     passWithOptionalActivations: value.passWithOptionalActivations === true,
     priorityStops: priorityStops(value.priorityStops),

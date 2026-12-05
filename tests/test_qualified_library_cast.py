@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +18,85 @@ from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.qualified_library_cast import QualifiedLibraryCastSpec
+from scripts.build_test_database import build_fixture_database
+
+
+_SPENT_COLORS_SEARCH = (
+    "Search your library for a creature, instant, or sorcery card with mana value no greater than "
+    "the number of colors of mana spent to cast this spell, exile that card, then shuffle. "
+    "You may cast that card without paying its mana cost."
+)
+
+
+class SpentColorsLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "spent-colors.json"
+        sources = [ROOT / "tests/fixtures/source-attack-alone-cards.json",
+                   ROOT / "tests/fixtures/bound-effect-program-cards.json"]
+        support_names = {"Isamaru, Hound of Konda", "Generic Bound Plains"}
+        support = {row["name"]: row for source in sources for row in json.loads(source.read_bytes())["cards"]
+                   if row["name"] in support_names}
+        cards = [
+            {"oracle_id": "00000000-0000-4000-8000-000000001297", "name": "Festival of Signals",
+             "mana_cost": "{2}{W}", "cmc": 3, "type_line": "Sorcery", "oracle_text": _SPENT_COLORS_SEARCH},
+            {"oracle_id": "00000000-0000-4000-8000-000000001298", "name": "Map Courier",
+             "mana_cost": "{W}", "cmc": 1, "type_line": "Creature — Scout", "power": "1", "toughness": "2"},
+            {"oracle_id": "00000000-0000-4000-8000-000000001299", "name": "Map Colossus",
+             "mana_cost": "{2}{W}", "cmc": 3, "type_line": "Creature — Golem", "power": "4", "toughness": "4"},
+        ]
+        generic = {"layout": "normal", "oracle_text": "", "colors": ["W"], "color_identity": ["W"],
+                   "released_at": "2026-01-01", "legalities": {"commander": "legal"}}
+        fixture.write_text(json.dumps({"schema_version": 1,
+            "cards": [*support.values(), *({**generic, **row} for row in cards)], "rulings": []}), encoding="utf-8")
+        database = folder / "spent-colors.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Private survey", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], ["Isamaru, Hound of Konda"])
+
+    def test_paid_colors_library_window_exile_shuffle_and_optional_cast_replay(self):
+        for choice in ("cast", "decline", "fail_to_find"):
+            with self.subTest(choice=choice):
+                game = self.session(91297)
+                spell = self.add(game.engine, "Festival of Signals", zone="hand")
+                eligible = self.add(game.engine, "Map Courier", zone="library", ref="eligible-map-courier")
+                too_large = self.add(game.engine, "Map Colossus", zone="library", ref="private-map-colossus")
+                self.prepare(game, mana={"W": 1, "U": 1, "C": 1})
+                self.checkpoint(game)
+                self.cast(game, "A", spell)
+                self.assertEqual(("U", "W"), tuple(sorted(game.state.stack[-1].mana_colors_spent)))
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                packet = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertEqual({eligible.ref}, {entry["id"] for entry in packet["search_cards"]})
+                self.assertNotIn(eligible.ref, json.dumps(game.packet("pilot:B", full=True)))
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {"action_id": "choose", "card": too_large.ref}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                command = {"action_id": "choose"}
+                if choice != "fail_to_find":
+                    command["card"] = eligible.ref
+                with patch.object(game.engine, "shuffle_library", wraps=game.engine.shuffle_library) as shuffle:
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual(["A"], [call.args[0] for call in shuffle.call_args_list])
+                if choice == "fail_to_find":
+                    self.assertEqual("library", game.state.cards[eligible.object_id].zone)
+                else:
+                    self.assertEqual("exile", game.state.cards[eligible.object_id].zone)
+                    game = self.replay(game, load=True)
+                    command = {"action_id": "choose", "choice": choice}
+                    if choice == "cast":
+                        packet = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                        option, = packet["cast_options"]
+                        command["cast"] = {"card": eligible.ref, "cost_option": option["id"]}
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual("stack" if choice == "cast" else "exile", game.state.cards[eligible.object_id].zone)
+                self.replay(game, load=True)
 
 
 class QualifiedLibraryCastTests(InheritedNativeFixture, unittest.TestCase):

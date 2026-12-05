@@ -11,13 +11,14 @@ const groups = [
   { label: "Other actions", includes: ({ action }: LegalAction) => !["pass", "play_land", "cast", "activate"].includes(action) },
 ];
 
-export function PriorityActionMenu({ actions, window, disabled, manualMana, showMana, onToggleMana, onChoose }: {
+export function PriorityActionMenu({ actions, window, disabled, manualMana, showMana, onToggleMana, onChoose, onFirstMain }: {
   actions: LegalAction[];
   window: ActionWindow;
   disabled: boolean;
   manualMana: boolean;
   showMana: boolean;
   onToggleMana: () => void;
+  onFirstMain?: () => void;
   onChoose: (action: LegalAction, opener: HTMLButtonElement) => void;
 }) {
   const passes = actions.filter(({ action }) => action === "pass");
@@ -33,6 +34,8 @@ export function PriorityActionMenu({ actions, window, disabled, manualMana, show
   return <div className="priority-action-menu">
     {(passes.length > 0 || showMana) && <div className="priority-action-toolbar" role="group" aria-label="Priority controls">
       {passes.map(button)}
+      {passes.length > 0 && onFirstMain && <button type="button" className="action-button secondary-button"
+        disabled={disabled} onClick={onFirstMain} title="Pass priority until your first main phase">First main</button>}
       {showMana && <button type="button" className={`mana-toggle${manualMana ? " active" : ""}`}
         aria-pressed={manualMana} data-testid="manual-mana-toggle" onClick={onToggleMana}>
         {manualMana ? "Manual mana on" : "Manual mana"}

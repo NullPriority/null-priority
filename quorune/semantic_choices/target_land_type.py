@@ -1,7 +1,7 @@
 """The resolving controller chooses a public basic type for one original land."""
 from dataclasses import dataclass
 from ..target_land_type_model import (
-    TARGET_LAND_TYPE_OPERATION,TARGET_LAND_TYPE_CAPABILITY,
+    TARGET_LAND_TYPE_OPERATION,TARGET_LAND_TYPE_CAPABILITY, CONTROLLED_LAND_TYPE_CHOICE_VERSION,
     decode_target_land_type,target_land_type_choice_fields,target_land_type_options,TargetLandTypeSettingIntent,
 )
 from ..replacement.immutable import FrozenMap
@@ -37,15 +37,16 @@ class TargetLandTypeChoiceHandler:
         except (TypeError,ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
         if actor!=context.actor or actor!=context.stack_controller:
             raise SemanticChoiceError('The resolving controller chooses the basic land type')
-        target=_land(context.query,ref)
+        target = _land(context.query, ref) if ref is not None else None
         if effect['schema_version']==2 and target is not None and target.controller!=actor:
             raise SemanticChoiceError('The land must be controlled by the resolving player')
         source={'source_stack_ref':context.stack_ref,'source_object_id':context.source_object_id,
             'source_logical_object_id':context.source_logical_object_id,'source_card_ref':context.source_ref}
         local={**dict(effect),'_target_identity':{'object_id':target.object_id,'logical_object_id':target.logical_object_id} if target else None,
             '_source_context':source}
-        if target is None:
-            return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(local),auto_continue=AutoContinue(reason='The original land is unavailable'))
+        if target is None and effect['schema_version'] != CONTROLLED_LAND_TYPE_CHOICE_VERSION:
+            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(local),
+                                             auto_continue=AutoContinue(reason='The original land is unavailable'))
         return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Choose a basic land type.',
             choice=ScalarChoice(field_name='land_type',legal_values=target_land_type_options(effect)),
             public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation})),continuation_effect=FrozenMap(local))
@@ -63,6 +64,8 @@ class TargetLandTypeChoiceHandler:
         chosen=response.get('land_type')
         if type(chosen) is not str or chosen not in target_land_type_options(effect):
             raise SemanticChoiceError('Choose exactly one offered basic land type')
+        if effect['schema_version'] == CONTROLLED_LAND_TYPE_CHOICE_VERSION:
+            return _complete_controlled_land_type(continuation, effect, actor, chosen)
         identity=effect['_target_identity'];target=_land(query,ref)
         if identity is None or target is None:return SemanticChoiceCompletion()
         if (target.object_id,target.logical_object_id)!=(identity.get('object_id'),identity.get('logical_object_id')):
@@ -77,3 +80,21 @@ class TargetLandTypeChoiceHandler:
             actor if effect['schema_version']==2 else None)
         except (TypeError,ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
         return SemanticChoiceCompletion(intents=(intent,))
+
+
+def _complete_controlled_land_type(continuation, effect, actor, chosen):
+    source = effect['_source_context']
+    if (effect['_target_identity'] is not None
+            or set(source) != {'source_stack_ref', 'source_object_id', 'source_logical_object_id', 'source_card_ref'}
+            or source['source_stack_ref'] != continuation.stack_ref):
+        raise SemanticChoiceError('The controlled land instruction lost its original resolving source')
+    try:
+        intent = TargetLandTypeSettingIntent(
+            actor, None, None, None, chosen.casefold(), continuation.stack_ref,
+            'Resolve controlled basic land type choice', source['source_object_id'],
+            source['source_logical_object_id'], source['source_card_ref'],
+            required_controller=actor, controlled_land_set=True,
+        )
+    except (TypeError, ValueError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    return SemanticChoiceCompletion(intents=(intent,))

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-import copy
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -20,14 +19,17 @@ from .commander_cast_counts import commander_cast_count
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
 from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
+from .untargeted_untap_model import UNTARGETED_UNTAP_OPERATION
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
-    CardEventPresentation, activity_event_page, journaled_move_name, library_placement_presentation,
-    life_payment_summary, present_card_event, public_activity_identity,
+    CardEventPresentation, TargetActivity, activity_event_page, committed_damage_hits, journaled_move_name,
+    library_placement_presentation, life_payment_summary, present_card_event, public_activity_identity,
+    public_activity_target_label, public_damage_summary,
 )
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
 from .rules.face_characteristic_values import current_face_mana_value
+from .semantic_choices.exile_until_same_name import EXILE_UNTIL_SAME_NAME_OFFER_OPERATION
 from .model import (
     CardInstance,
     Event,
@@ -36,12 +38,23 @@ from .model import (
     PlayerState,
     PLAYER_COUNTERS_FIELD,
 )
+from .native_rules import native as _native
 from .object_query import exact_numeric_characteristic
-from .protocol import PROTOCOL_VERSION, json_patch, view_hash
+from .protocol import (
+    PROTOCOL_VERSION, detach_projection, projected_oracle_prefixes, snapshot_json_patch, view_hash,
+)
 from .stack_trace_projection import build_public_stack_traces
 from .turn_priority_model import upcoming_turn_player
 from .util import stable_json, truncate
 from .zone_object_state import face_down_exile_viewers
+
+
+_DISPLAY_FIELDS = (
+    ("name", "n", True), ("mana_cost", "m", True), ("mana_value", "mv", True),
+    ("type_line", "t", True), ("oracle_text", "o", True), ("power", "p", False),
+    ("toughness", "q", False), ("keywords", "k", False),
+)
+_NATIVE_MERGE_DISPLAY = getattr(_native, "merge_projected_card_display", None)
 
 
 def _commander_damage_rows(
@@ -139,11 +152,14 @@ class StateProjector:
         goading_players_resolver: Callable[[CardInstance], tuple[str, ...]] | None = None,
         stack_effects_resolver: Callable[[str], Sequence[Mapping[str, Any]]] | None = None,
         stack_program_resolver: Callable[[str], Any] | None = None,
+        counterable_spells_resolver: Callable[[Sequence[Mapping]], list[str]] | None = None,
         land_entry_life_resolver: Callable[[CardRecord], int] | None = None,
         unblockable_attackers_resolver: Callable[[Iterable[str]], tuple[str, ...]] | None = None,
     ):
         self.card_db = card_db
         self.state = state
+        self.activity_decisions: Callable[[], Sequence[Mapping]] = tuple
+        self._target_activity = TargetActivity()
         self._snapshot_epoch: object | None = None
         self._snapshot_identity: tuple[int, int, int] | None = None
         self._principal_snapshots: dict[str, tuple[dict[str, Any], str]] = {}
@@ -159,6 +175,7 @@ class StateProjector:
         self.goading_players_resolver = goading_players_resolver
         self.stack_effects_resolver = stack_effects_resolver
         self.stack_program_resolver = stack_program_resolver
+        self.counterable_spells_resolver = counterable_spells_resolver
         self.land_entry_life_resolver = land_entry_life_resolver
         self.unblockable_attackers_resolver = unblockable_attackers_resolver
 
@@ -326,17 +343,8 @@ class StateProjector:
                 "k": list(token.get("keywords") or []),
                 "colors": list(token.get("colors") or []),
             }
-        base = {
-            "name": data["n"],
-            "mana_cost": data["m"],
-            "mana_value": data["mv"],
-            "type_line": data["t"],
-            "oracle_text": data["o"],
-            "power": data["p"],
-            "toughness": data["q"],
-            "keywords": data["k"],
-            "colors": data.pop("colors", []),
-        }
+        printed_colors = data.pop("colors", [])
+        base = None
         if card.shared_type_doors is not None and not card.face_down:
             from .carddb_characteristics import base_card_characteristics
             from .card_program_faces import current_shared_type_doors
@@ -352,6 +360,9 @@ class StateProjector:
             else:
                 temporary_pt = None
         else:
+            if base is None:
+                base = {field: data[short] for field, short, _ in _DISPLAY_FIELDS}
+                base["colors"] = printed_colors
             effects = active_resolution_effects(self.state, card)
             temporary_pt = (
                 {} if card.zone == "battlefield" and not (card.face_down or card.phased_out)
@@ -366,18 +377,12 @@ class StateProjector:
             )
         if temporary_pt:
             data["temporary_pt"] = temporary_pt
+        if (base is None and _NATIVE_MERGE_DISPLAY is not None
+                and _NATIVE_MERGE_DISPLAY(data, evaluated, _DISPLAY_FIELDS)):
+            return data
         characteristic_override = any(
-            evaluated.get(field) != base.get(field)
-            for field in (
-                "name",
-                "mana_cost",
-                "mana_value",
-                "type_line",
-                "oracle_text",
-                "power",
-                "toughness",
-                "keywords",
-            )
+            evaluated.get(field) != (data.get(short) if base is None else base.get(field))
+            for field, short, _ in _DISPLAY_FIELDS
         )
         data.update(
             {
@@ -581,7 +586,7 @@ class StateProjector:
         if capability is None:
             return None
         actor_key = capability.actor or principal
-        context = copy.deepcopy(decision_context_for_capability(decision, capability))
+        context = detach_projection(decision_context_for_capability(decision, capability))
         if decision.kind == "combat.attackers" and "attack" in capability.allowed_actions:
             context["allows_empty_attack"] = captured_allows_empty_declaration(
                 context.get("declaration_constraints"),
@@ -638,7 +643,7 @@ class StateProjector:
         for raw_action in raw_actions:
             if not isinstance(raw_action, Mapping):
                 continue
-            action = copy.deepcopy(dict(raw_action))
+            action = detach_projection(dict(raw_action))
             action_id = action.get("id")
             if isinstance(action_id, str) and action_id in labels:
                 action["label"] = labels[action_id]
@@ -650,6 +655,9 @@ class StateProjector:
             if form is not None:
                 action["form"] = form
             legal_actions.append(action)
+        if decision.kind == "priority" and principal.startswith("pilot:") and self.counterable_spells_resolver:
+            if counterable := self.counterable_spells_resolver(legal_actions):
+                context["counterable_spells"] = counterable
         return {
             "cap": capability.token,
             "id": decision.decision_id,
@@ -664,6 +672,17 @@ class StateProjector:
     def _present_resolution_choice(self, decision, context, principal):
         """Describe the current effect and the cards offered to this principal."""
         operation = context.get("operation")
+        if decision.kind == "semantic.choice" and (decision.continuation.get("effect") or {}).get("op") == EXILE_UNTIL_SAME_NAME_OFFER_OPERATION:
+            context["operation"] = EXILE_UNTIL_SAME_NAME_OFFER_OPERATION
+            return
+        if decision.kind == "semantic.choice" and operation == UNTARGETED_UNTAP_OPERATION:
+            offered = {row["id"] for row in context.get("objects", ())}
+            context["land_ownership"] = {
+                card.ref: {"owner": card.owner, "controller": card.controller}
+                for card in self.state.cards.values()
+                if card.zone == "battlefield" and card.ref in offered
+            }
+            return
         is_search = decision.kind == "semantic.search" and operation == "search"
         is_fetch = decision.kind == "search.fetch"
         if not (is_search or is_fetch) and operation not in {"offer_optional_effect", "offer_draw", "scry"}:
@@ -881,6 +900,9 @@ class StateProjector:
                 row.update(public_target_allocation_shares(item))
                 if not stack and (scope := self._source_priority_yield(item, principal)) is not None:
                     row["source_priority_yield"] = scope
+                if (principal == f"pilot:{item.controller}" and item.kind == "activated_ability"
+                        and item.context.get("builtin") == "fetch_land" and not item.targets):
+                    row["fetch_search"] = True
             if card is not None:
                 row.update(
                     {
@@ -1080,7 +1102,7 @@ class StateProjector:
         if pending is not None and pending.kind == "cast.assist" and len(pending.actors) == 1:
             announcement = pending.payload_by_actor.get(pending.actors[0], {}).get("assist_public")
             if isinstance(announcement, Mapping):
-                snapshot["assist_cast"] = copy.deepcopy(dict(announcement))
+                snapshot["assist_cast"] = detach_projection(dict(announcement))
         own_seat = self.seat_for(principal)
         if (
             own_seat in view_seats
@@ -1088,27 +1110,13 @@ class StateProjector:
         ):
             explanations = self.action_explanation_resolver(own_seat)
             if explanations:
-                snapshot["action_explanations"] = copy.deepcopy(
+                snapshot["action_explanations"] = detach_projection(
                     dict(explanations)
                 )
         return snapshot
 
     def _visible_oracles(self, *views: Any) -> set[str]:
-        prefixes: set[str] = set()
-
-        def walk(value: Any) -> None:
-            if isinstance(value, dict):
-                cid = value.get("cid")
-                if cid:
-                    prefixes.add(str(cid))
-                for child in value.values():
-                    walk(child)
-            elif isinstance(value, list):
-                for child in value:
-                    walk(child)
-
-        for view in views:
-            walk(view)
+        prefixes = projected_oracle_prefixes(*views)
         if not prefixes:
             return set()
         found: set[str] = set()
@@ -1132,6 +1140,7 @@ class StateProjector:
                 "m": record.mana_cost,
                 "mv": record.mana_value,
                 "t": record.type_line,
+                "colors": list(record.colors),
                 "o": truncate(record.oracle_text.replace("\n", " / "), 520),
                 **({"p": record.power, "q": record.toughness} if record.power is not None else {}),
                 **({"k": list(record.keywords)} if record.keywords else {}),
@@ -1157,18 +1166,7 @@ class StateProjector:
             return {"cid": oracle_id[:8], "n": "Custom token"}
 
     def _cast_target_label(self, ref: str) -> str:
-        if ref in self.state.players:
-            return f"Seat {ref}"
-        for item in self.state.stack:
-            if ref == item.ref:
-                card = self.state.cards.get(item.card_object_id)
-                return "a face-down spell" if card is not None and card.face_down else item.label
-        for card in self.state.cards.values():
-            if ref == card.ref:
-                if public_activity_identity(self.state, card, self._card_visible(card, "spectator")):
-                    return card.printed_name
-                break
-        return "an object"
+        return public_activity_target_label(self.state, ref, self._event_public_source)
 
     def _event_summary(self, event: Event) -> str:
         if payment := life_payment_summary(event, self._event_public_source, self._effective):
@@ -1187,12 +1185,9 @@ class StateProjector:
                                  if row.code in mechanics and row.details.get("cast_stack") == stack_ref), None)
                 if mechanic:
                     summary += f" from {mechanic}"
-            if event.details.get("targets"):
-                targets = ", ".join(self._cast_target_label(ref) for ref in event.details["targets"][:8])
-                if len(event.details["targets"]) > 8:
-                    targets += f" and {len(event.details['targets']) - 8} more"
-                summary += f" targeting {targets}"
-            return summary + "."
+            return self._target_activity.targeted_summary(event, summary, self._cast_target_label)
+        if event.code in {"stack.activate", "stack.copy", "stack.trigger", "stack.retarget"} and event.details.get("targets"):
+            return self._target_activity.targeted_summary(event, event.summary.rstrip("."), self._cast_target_label)
         if event.code == "card.suspend" and type(event.details.get("card")) is str:
             card = self._cast_target_label(event.details["card"])
             counters = event.details.get("time_counters")
@@ -1214,16 +1209,24 @@ class StateProjector:
             if event.details.get("choice") == "command":
                 return f"{card} moved from {zone} to the command zone."
             return f"{card} stayed in {zone}."
+        if event.code == "state.objects_ceased":
+            return self._target_activity.ceased_summary(event, self._cast_target_label)
+        if event.code == "permanent.characteristics" and event.summary.startswith("Fixed characteristics changed "):
+            refs = [ref for ref in (event.details.get("objects") or ())[:4] if isinstance(ref, str)]
+            names = self._target_activity.labels(event, refs, self._cast_target_label)
+            if names and names != "an object":
+                duration = event.summary.removeprefix("Fixed characteristics changed ")
+                if duration == "until your next turn." and event.actor in self.state.players:
+                    duration = f"until Seat {event.actor}'s next turn."
+                return f"{names[:1].upper()}{names[1:]} changed characteristics {duration}"
         if event.code in {"zone.move", "permanent.destroyed", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
             return self._zone_event_summary(event)
         if event.code == "combat.attack":
             attack = self._attack_event_summary(event)
             if attack:
                 return attack
-        if event.code == "combat.damage":
-            damage = self._combat_event_summary(event)
-            if damage:
-                return damage
+        if event.code in {"combat.damage", "effect.damage"}:
+            return public_damage_summary(event, self._cast_target_label) or event.summary
         if event.code == "player.eliminated":
             return self._departure_event_summary(event)
         return event.summary
@@ -1231,7 +1234,7 @@ class StateProjector:
     def _zone_event_summary(self, event: Event) -> str:
         details = event.details
         ref = details.get("object")
-        name = self._cast_target_label(ref) if isinstance(ref, str) else "A card"
+        name = self._target_activity.label(event, ref, self._cast_target_label) if isinstance(ref, str) else "A card"
         zone_names = {"battlefield": "the battlefield", "graveyard": "the graveyard",
                       "library": "the library", "hand": "its owner's hand", "exile": "exile",
                       "command": "the command zone", "stack": "the stack"}
@@ -1276,7 +1279,7 @@ class StateProjector:
             cost = f" to cast {spell}" if spell != "an object" else " as a casting cost"
             return f"Sacrificed {name}{cost}."
         refs = [value for value in details.get("objects") or () if isinstance(value, str)]
-        names = [self._cast_target_label(value) for value in refs[:4]]
+        names = [self._target_activity.label(event, value, self._cast_target_label) for value in refs[:4]]
         if len(refs) > len(names):
             names.append(f"{len(refs) - len(names)} more permanents")
         if not names:
@@ -1285,6 +1288,14 @@ class StateProjector:
             source = self._event_effect_source(event)
             reason = f" while {source} resolved" if source else ""
             return f"Sacrificed {', '.join(names)}{reason}."
+        if len(refs) == 1 and refs[0] in (details.get("put_in_graveyard") or ()):
+            for next_event in self._subsequent_public_events(event):
+                if next_event.code == "state.objects_ceased" and any(
+                    isinstance(row, Mapping) and row.get("object") == refs[0] and row.get("zone") == "graveyard"
+                    for row in next_event.details.get("objects") or ()
+                ):
+                    subject = names[0] if names[0] != "an object" else "A token or copy"
+                    return f"{subject} went to the graveyard as a state-based action."
         # This aggregate historically reports proposed ordinary moves. Use
         # the per-object destruction event for the cause and actual destination.
         return f"State-based actions applied to {', '.join(names)}."
@@ -1329,9 +1340,8 @@ class StateProjector:
         if not self._event_visible(event, "spectator"):
             return []
         details = event.details
-        if event.code == "combat.damage":
-            refs = [ref for hit in (details.get("damage_events") or ())[:3] if isinstance(hit, Mapping)
-                    for ref in (hit.get("source"), hit.get("target"))]
+        if event.code in {"combat.damage", "effect.damage"}:
+            refs = [ref for source, target, _ in committed_damage_hits(event)[:3] for ref in (source, target)]
         elif event.code == "combat.attack":
             refs = [ref for pair in self._attack_targets(event) for ref in pair]
         elif event.code == "permanent.destroyed":
@@ -1404,25 +1414,6 @@ class StateProjector:
                 lost_to.append(f"taking {amount} commander damage{name}")
         return "Lost the game after " + "; ".join(lost_to) + "." if lost_to else event.summary
 
-    def _combat_event_summary(self, event: Event) -> str:
-        hits = []
-        for damage in event.details.get("damage_events") or ():
-            if not isinstance(damage, Mapping) or type(damage.get("amount")) is not int or damage["amount"] <= 0:
-                continue
-            attacker = damage.get("source")
-            receiver = damage.get("player") or damage.get("target")
-            if isinstance(attacker, str) and isinstance(receiver, str):
-                hits.append((attacker, receiver, damage["amount"]))
-        if not hits:
-            return ""
-        lines = [
-            f"{self._cast_target_label(source)} dealt {amount} combat damage to {self._cast_target_label(target)}"
-            for source, target, amount in hits[:3]
-        ]
-        if len(hits) > 3:
-            lines.append(f"{len(hits) - 3} more damage assignments")
-        return "; ".join(lines) + "."
-
     def _event_public_source(self, ref: str) -> CardInstance | None:
         item = next((row for row in self.state.stack if row.ref == ref), None)
         if item is not None:
@@ -1437,16 +1428,25 @@ class StateProjector:
                      if card.ref == ref and not card.face_down and public_activity_identity(self.state, card, self._card_visible(card, "spectator"))), None)
 
     def _event_presentation(self, event: Event, public: bool) -> CardEventPresentation:
-        return present_card_event(
+        return self._target_activity.selection(event, self._cast_target_label) or present_card_event(
             self.state, self.card_db, event, public=public, public_source=self._event_public_source, definition=self._definition,
         ) or CardEventPresentation(event.code, event.actor, self._event_summary(event), tuple(self._activity_cards(event)))
 
     def _activity_event_visible(self, event: Event, principal: str, seats=None) -> bool:
+        if event.code == "decision.response" and self._target_activity.has_selection(event):
+            return True
         if event.code == "library.scry" and library_placement_presentation(self.state, event) is not None:
             return True
         return self._event_visible(event, principal, seats)
 
+    def _refresh_target_activity(self) -> None:
+        self._target_activity.refresh(
+            self.state.events, self.activity_decisions(), self.state.cards,
+            is_public=lambda event: self._event_visible(event, "spectator"),
+        )
+
     def _events(self, principal: str, after: int) -> list[dict[str, Any]]:
+        self._refresh_target_activity()
         result = []
         replaced_moves: set[int] = set()
         seats = self._view_seats_for(principal, include_search_scope=False)
@@ -1471,7 +1471,8 @@ class StateProjector:
                 "s": row.summary,
                 **({"pub": True} if public else {}),
                 **({"replaces": row.public_move} if not public and row.public_move is not None else {}),
-                **({"d": details} if event.importance >= 3 and event.code not in {"library.scry", "library.surveil"} else {}),
+                **({"d": details} if event.importance >= 3 and row.code == event.code
+                    and event.code not in {"library.scry", "library.surveil"} else {}),
                 **({"cards": list(row.cards)} if row.cards else {}),
             })
             if len(result) == 24:
@@ -1494,6 +1495,7 @@ class StateProjector:
         state.
         """
 
+        self._refresh_target_activity()
         seats = None if principal in {"spectator", "analyst", "admin"} else self._view_seats_for(
             principal, include_search_scope=False,
         )
@@ -1518,7 +1520,7 @@ class StateProjector:
         if cached is None:
             # Snapshot fields can reference the game state. Cache a detached
             # view and keep packet and cursor copies independent of it.
-            snapshot = copy.deepcopy(self._snapshot(principal))
+            snapshot = detach_projection(self._snapshot(principal))
             cached = snapshot, view_hash(snapshot)
             if len(self._principal_snapshots) < 8:
                 self._principal_snapshots[principal] = cached
@@ -1545,26 +1547,19 @@ class StateProjector:
             cursor.observation_principal is not None and cursor.observation_principal != principal
         )
         full = force_full or principal_changed or cursor.snapshot is None or cursor.packet_no == 0
+        payload: dict[str, Any] = {
+            "v": PROTOCOL_VERSION,
+            "mode": "full" if full else "delta",
+            "principal": principal,
+            "base": None if full else cursor.view_hash,
+            "view": current_view_hash,
+        }
         if full:
-            payload: dict[str, Any] = {
-                "v": PROTOCOL_VERSION,
-                "mode": "full",
-                "principal": principal,
-                "base": None,
-                "view": current_view_hash,
-                "state": copy.deepcopy(snapshot),
-            }
+            payload["state"] = detach_projection(snapshot)
         else:
-            payload = {
-                "v": PROTOCOL_VERSION,
-                "mode": "delta",
-                "principal": principal,
-                "base": cursor.view_hash,
-                "view": current_view_hash,
-                "rev": snapshot["rev"],
-                "event": snapshot["event"],
-                "patch": [] if cached else json_patch(cursor.snapshot, snapshot),
-            }
+            payload["rev"] = snapshot["rev"]
+            payload["event"] = snapshot["event"]
+            payload["patch"] = [] if cached else snapshot_json_patch(cursor.snapshot, snapshot)
 
         # Decision capabilities are delivery metadata rather than persistent
         # view state. Repeat the live capability until it is consumed, and send
@@ -1585,7 +1580,7 @@ class StateProjector:
             payload["events"] = events
 
         if not cached:
-            cursor.snapshot = copy.deepcopy(snapshot)
+            cursor.snapshot = detach_projection(snapshot)
         cursor.observation_epoch = observation_epoch
         cursor.observation_principal = principal
         cursor.view_hash = current_view_hash

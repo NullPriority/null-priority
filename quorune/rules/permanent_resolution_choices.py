@@ -26,6 +26,42 @@ TYPE_DESTRUCTION_CAPABILITY = "permanent.destroy.chosen_type_set"
 TYPE_DESTRUCTION_TYPES = ("artifact", "enchantment")
 TYPE_DESTRUCTION_MECHANICS = ("destroy", "destroy-fixed-set")
 TYPE_DESTRUCTION_DEPENDENCIES = (TYPE_DESTRUCTION_CAPABILITY, "permanent.destroy.fixed_set")
+SPARE_PERMANENT_FIELD = "spare_creature_or_planeswalker_before_destruction"
+SPARE_PERMANENT_TYPES = ("creature", "planeswalker")
+SPARE_PERMANENT_MECHANICS = ("destroy", "destroy-fixed-set")
+CONTROLLED_CREATURE_PROTECTION_FIELD = "controlled_creature_protection_choice"
+CONTROLLED_CREATURE_PROTECTION_MECHANICS = ("cr-611-continuous-effects", "indestructible")
+CONTROLLED_CREATURE_PROTECTION_DEPENDENCIES = (
+    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+    "permanent.indestructible.ordinary",
+)
+
+
+def controlled_creature_protection_result(ref):
+    return {"op": "grant_keyword_until_end_of_turn", "card": ref, "keyword": "Indestructible"}
+
+
+def controlled_creature_protection_choice():
+    return {
+        "op": "choose_objects",
+        CONTROLLED_CREATURE_PROTECTION_FIELD: 1,
+        "selector": {"zones": ["battlefield"], "categories": ["permanent"],
+                     "types_all": ["creature"], "controller_relation": "you"},
+        "minimum": 1,
+        "maximum": 1,
+        "prompt": "Choose a creature you control to gain indestructible until end of turn.",
+        "then": [controlled_creature_protection_result("$selected.0")],
+    }
+
+
+def controlled_creature_protection_dependencies(value):
+    if CONTROLLED_CREATURE_PROTECTION_FIELD not in value:
+        return ()
+    data = thaw_value(value)
+    fields = ("minimum", "maximum", CONTROLLED_CREATURE_PROTECTION_FIELD)
+    if data != controlled_creature_protection_choice() or any(type(data[key]) is not int for key in fields):
+        raise ValueError("The controlled creature choice requires its exact temporary protection")
+    return CONTROLLED_CREATURE_PROTECTION_DEPENDENCIES
 
 
 def controlled_counter_keywords_choice():
@@ -89,6 +125,33 @@ def permanent_type_destruction_payload_dependencies(value):
     return TYPE_DESTRUCTION_DEPENDENCIES
 
 
+def spare_permanent_destruction_choice():
+    return {
+        "op": "choose_objects", SPARE_PERMANENT_FIELD: 1,
+        "selector": {"zones": ["battlefield"], "categories": ["permanent"],
+                     "types_any": list(SPARE_PERMANENT_TYPES)},
+        "minimum": 1, "maximum": 1,
+        "prompt": "Choose a creature or planeswalker to spare.",
+    }
+
+
+def validate_spare_permanent_destruction_choice(value):
+    if (thaw_value(value) != spare_permanent_destruction_choice()
+            or any(type(value[key]) is not int for key in (SPARE_PERMANENT_FIELD, "minimum", "maximum"))):
+        raise ValueError("The spell must choose one current creature or planeswalker before destruction")
+
+
+def _spare_permanent_capabilities(effects, target_schema, mechanics, cost_schema):
+    if (len(effects) != 1 or target_schema is not None or cost_schema is not None
+            or not set(SPARE_PERMANENT_MECHANICS) <= set(mechanics)):
+        return ()
+    try:
+        validate_spare_permanent_destruction_choice(effects[0])
+    except (TypeError, ValueError):
+        return ()
+    return ("permanent.destroy.fixed_set",)
+
+
 def token_then_vigilance_counter_dependencies(effects, target_schema, mechanics, cost_schema):
     from ..counter_placement_targets import controlled_creature_counter_choice_dependencies
     from .fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY
@@ -146,7 +209,17 @@ def permanent_resolution_choice_capabilities(*, effects, target_schema, mechanic
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD,
         CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
     )
+    if any(SPARE_PERMANENT_FIELD in effect for effect in effects):
+        return _spare_permanent_capabilities(effects, target_schema, mechanics, cost_schema)
 
+    if any(CONTROLLED_CREATURE_PROTECTION_FIELD in effect for effect in effects):
+        if (len(effects) != 1 or target_schema is not None or cost_schema is not None
+                or not set(CONTROLLED_CREATURE_PROTECTION_MECHANICS) <= set(mechanics)):
+            return ()
+        try:
+            return controlled_creature_protection_dependencies(effects[0])
+        except (TypeError, ValueError):
+            return ()
     if uses_token_then_vigilance_choice(effects):
         if effects[-1].get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) != CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:
             return ()

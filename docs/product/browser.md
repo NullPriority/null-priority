@@ -309,6 +309,107 @@ and choose **Generate with Codex**. The finished image opens in the candidate
 preview for review. On a server configured for API generation, the generation
 and retry buttons show that they use API credits.
 
+With Codex and complete-card verification enabled, first import your source
+as an **Illustration** and review its artwork. On that preview, enter the
+alternate title and a specific visual change, then choose **Compose complete
+card with Codex**. For the next pass, open that candidate and choose **Edit
+this complete card with Codex**. Codex edits the selected image. Each pass
+creates a candidate for the same canonical face and preserves the earlier
+image for comparison. A returned draft with a text mismatch remains visible
+for correction. Approval and artwork revisions require a verified candidate.
+An edit can request a bracketed type label such as **[Legendary Creature/Sliver]**.
+The verifier requires all type words and subtypes from the canonical face.
+
+When a source has an embossed Overframe title band, select **Overframe title
+band** under **Complete-card layout**. The preset gives the main title the band
+and puts the canonical subtitle and mana cost in the row beneath it. Set
+**Subtitle and mana row (% from top)** to set that row's target center. The
+default is 12%, as used for the White Phantom Beast proof. The preset asks
+Codex to retain a matching source title and its cap height, and it specifies
+the bracketed type, small caps, and compact rules style. The subtitle is
+printed directly over the existing artwork. Compose or edit
+with an authorized source image. Review the generated lettering and
+placement before approving the candidate.
+
+Use the YGOPRODeck card database link to look up a specific Yu-Gi-Oh!
+artwork. For a layout based on a printing, retain the authorized full-card
+source image and its variant. A cropped artwork image omits the original
+frame. Import the source JPG or PNG as an Illustration using **Original image**.
+
+To extend a standard printing into overart, open **Alternate artwork** for
+the destination MTG face. Choose **Yu-Gi-Oh! overart** as the image format,
+enter the alternate display name, and select the cropped illustration or
+full printing. Cropped illustration is the default. Enter a YGOPRODeck
+artwork ID to open the exact cropped image, save it once, and import the
+local JPG or PNG. Codex receives the cropped picture and the reusable
+Amber Overframe layout as separate references. Choose
+**Extend artwork into a blank with Codex** and describe what should come
+forward, such as a large recognizable part of the subject in front of a
+copper rail. The first pass asks for a uniform 25% foreground enlargement
+relative to a conventional fit in the picture window. Inspect the saved
+blank at card size. Use **Refine the overart
+blank** if the silhouette still reads as a framed picture.
+
+For a view beyond the card edge, open **Refine the overart blank** and use
+**Extend artwork 10% beyond trim**. Codex continues the existing subject and
+effects into the added area. The app places the lettering inside the print
+trim and keeps an expanded export alongside the trimmed card.
+
+On the blank, choose **Apply MTG lettering**. Quorune takes the mana, type,
+rules, and stats from the selected MTG face and puts those fields above the
+art, including the translucent underprint in the paper panel. The app
+suggests lettering positions from the blank's title strip, light paper,
+and dark divider. Open **Fit lettering to the blank** to fine-tune them.
+The gold title is left-aligned and vertically centered in the emboss. A soft
+bevel shades the contours of the letters. The MTG subtitle shares its left
+inset and fits between the emboss and the inner art border. Mana anchors to
+the right of that row. Quorune samples the artwork around the entire mana
+group and applies one muted, contrasting outline to all pips. The type and rules share a
+single left inset and use compact leading. When the paper panel has a clear
+divider with excess room below it, the divider and stats move down together.
+The title, subtitle, mana, and rules margins can each be adjusted.
+Use **Preserve the original picture** when a generated pass drifts from the
+source. Align the original cropped illustration to the blank as a separate
+layer and blend its outer edges into the extension.
+Download the blank, individual layers,
+or print proof. **Import for MTG text verification** creates a separate
+complete-card candidate for review when a local verifier is available.
+Reviewers confirm the visible mana and rules symbols before approval,
+including isolated numerals that the text reader may skip.
+
+If a render adds a block behind a subtitle, open **Restore artwork behind
+the subtitle** in its preview and select the matching source image. The
+app restores the source and places the canonical subtitle as a separate
+transparent PNG. Ivory ink with a thin navy outline stays legible over
+light and dark artwork. Adjust the downward offset for clearance beneath
+the title band. Download the subtitle layer or the assembled draft.
+
+For separate print layers, open **Transparent PNG lettering** on a card
+preview. Choose a text-free backing or ask Codex to prepare one from the
+selected image. You can add a matching foreground PNG. The workspace
+typesets the title, subtitle, mana, type, full rules, and stats as separate
+transparent PNGs, with lettering above both artwork layers in the
+composite. The PNGs contain only their printed marks and glyph outlines.
+Download any layer independently, export the composite draft for review,
+or download a 609.6 ppi proof at exact 63 × 88 mm print trim.
+An optional rules underprint PNG must match the backing dimensions. The
+editor clips it to the rules interior and exports the subject and uniform
+84% paper layers separately, below the printed fields.
+
+When the alternate title matches an existing dark-outlined gold title, add
+the matching full-card source under **Original printing for the gold title**.
+Quorune lifts the printed letter shapes into the title PNG at their source
+position. Use **Adjust original title crop** to keep adjacent emblems out of
+the layer, and inspect the preview and the exported title PNG.
+
+In a verified complete-card preview, **Download 609.6 ppi print PNG** exports
+1,512 × 2,112 pixels at 24 pixels per millimetre for 63 × 88 mm trim.
+A legacy 5:7 preview is cropped symmetrically before a single uniform resize.
+The reviewed candidate keeps its original image and dimensions.
+For a complete PNG with a slightly different aspect ratio, **Fit PNG to 5:7
+with outside margins** adds a narrow matte before the existing text check.
+The image pixels are placed at their original size inside that trim.
+
 Use **Reference / franchise** and a **Theme brief** of up to 200 words for a
 saved deck. **Theme template and example** has a copyable ChatGPT prompt and
 a Zimone and Dina example you can load as a draft. Save the theme and choose

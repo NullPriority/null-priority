@@ -32,12 +32,14 @@ from .activation_condition_model import (
 )
 from .activation_restriction_composition import activation_restriction_from_effect
 from .activated_ability_descriptor import (
-    ABILITY_LOCAL_MANA_REDUCTION_FIELD, SOURCE_COUNTER_PLACEMENT_COST,
+    ABILITY_LOCAL_MANA_REDUCTION_FIELD, ACTIVATED_ABILITY_DESCRIPTOR_FIELDS, SOURCE_COUNTER_PLACEMENT_COST,
     SOURCE_COUNTER_PLACEMENT_FIELD, SOURCE_COUNTER_PLACEMENT_OFFER_FIELD,
     SOURCE_HAND_RETURN_FIELD, SOURCE_HAND_RETURN_OFFER, source_hand_return_mana_price,
     SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER,
     TOP_LIBRARY_EXILE_FIELD, decode_source_counter_placement_cost, source_library_bottom_mana_price, validate_activated_ability_descriptor,
 )
+from .characteristic_read_frames import read_compiled_descriptor
+from . import native_rules
 from .cumulative_counter_upkeep import CounterPlacementCostSpec
 from .activation_cost_modifiers import (
     AbilityLocalManaReduction, ability_local_mana_reduction_from_dict, ability_local_reduction_origin_is_supported,
@@ -211,6 +213,8 @@ class ActivatedAbility:
         validate_energy_reanimation_ability(self)
         from .rules.announced_artifact_sacrifice_return import validate_announced_artifact_sacrifice_ability
         validate_announced_artifact_sacrifice_ability(self)
+        from .rules.named_counter_bounce import validate_named_counter_bounce_ability
+        validate_named_counter_bounce_ability(self)
         validate_announced_hand_discard_ability(self)
         from .rules.selected_untap_price import validate_untap_activation
         validate_untap_activation(self)
@@ -271,8 +275,11 @@ class ActivatedAbility:
 
     @property
     def chooses_activation_x(self) -> bool:
+        from .rules.activation_counter_cost import announced_named_counter_cost
+
         return (self.loyalty_x or self.announced_x_symbols is not None or self.variable_colored_reveal_price is not None
                 or self.announced_energy_reanimation or announced_subtype_sacrifice_choice(self) is not None
+                or announced_named_counter_cost(self) is not None
                 or announced_hand_discard_choice(self) is not None
                 or any(choice.count_parameter is not None for choice in self.choices))
 
@@ -558,6 +565,22 @@ class ActivatedAbility:
         if self.library_search_types:
             result["search_types"] = list(self.library_search_types)
         return result
+
+
+def read_compiled_activated_ability(value: Mapping[str, Any]) -> ActivatedAbility:
+    """Reuse immutable ordinary descriptors during one verified read scope."""
+    decode = ActivatedAbility.from_dict
+    native = native_rules.native
+    if (
+        native is None or type(value) is not dict
+        or len(value) != len(ACTIVATED_ABILITY_DESCRIPTOR_FIELDS)
+        or value.get("choices") != [] or value.get("activation_conditions") != []
+        or any(value.get(field) is not None for field in (
+            "target_schema", "activation_limit", "dynamic_mana_output", "color_set_mana_output",
+        ))
+    ):
+        return decode(value)
+    return read_compiled_descriptor(value, decode)
 
 
 def _validate_fixed_source_destination(ability: ActivatedAbility) -> None:

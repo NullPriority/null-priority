@@ -589,6 +589,21 @@ def qualified_instant_library_cast_template(text: str):
     return ("fixed-qualified-library-cast-v1", (spec.effect(),), None, (MECHANIC,))
 
 
+_SPENT_COLORS_LIBRARY_CAST = re.compile(
+    r"(?:converge\s*[—–-]\s*)?search your library for a creature, instant, or sorcery card with mana value "
+    r"(?:less than or equal to|no greater than) the number of colors of mana spent to cast this spell, "
+    r"exile that card, then shuffle\. you may cast that card without paying its mana cost\.", re.I,
+)
+
+
+def spent_colors_library_cast_template(text):
+    if _SPENT_COLORS_LIBRARY_CAST.fullmatch(" ".join(text.split())) is None:
+        return None
+    from ..rules.qualified_library_cast import MECHANIC, SpentColorsLibraryCastSpec
+
+    return ("paid-colors-library-exile-cast-v2", (SpentColorsLibraryCastSpec().effect(),), None, (MECHANIC,))
+
+
 def target_player_basic_land_search_template(text: str):
     """Lower the complete activated target-player search result."""
     if not _TARGET_PLAYER_BASIC_LAND_SEARCH.fullmatch(" ".join(text.split())):

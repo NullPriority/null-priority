@@ -2,11 +2,11 @@
 
 from typing import Any, Mapping
 
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_paid_mana_copy import public_paid_mana_copy
 from .loop_paid_mana_copy_closure import certify_paid_mana_copy
 from .loop_priority_interval import PriorityInterval
-from .loop_shortcut import _ManaCycle, _mana_cycle_gain, _replay_observed_priority_cycle
+from .loop_shortcut import _ManaCycle, _mana_cycle_gain
 from .rules.evidence import _capability_validation_snapshot
 
 
@@ -51,12 +51,6 @@ def _apply_paid_mana_copy_record(session, record, holds, *, expected=None, expec
         observed, gain = receipt, result
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(seats), verify=verify, allow_candidate_growth=True,
-            allow_automatic_passes=True,
-        )
-
     def project_middle(before):
         if observed is None or gain is None or not certify_paid_mana_copy(engine, seat, observed, gain):
             return False
@@ -72,7 +66,10 @@ def _apply_paid_mana_copy_record(session, record, holds, *, expected=None, expec
             summary_code="mana.shortcut",
         )
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=seats, verify=verify,
+        allow_candidate_growth=True, allow_automatic_passes=True, pin_deck_bindings=True,
+    )
 
 
 def execute_with_compact_paid_mana_copy_record(session, proposal, holds) -> bool:

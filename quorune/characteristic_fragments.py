@@ -7,6 +7,8 @@ from typing import Any, Mapping
 from .counter_names import CounterStateError, normalized_counter_name
 from .creature_subtypes import canonical_creature_subtype
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, object_query_capabilities
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 class CharacteristicFragmentError(ValueError):
@@ -56,6 +58,7 @@ class CharacteristicQuantityScope(str, Enum):
     ATTACKING_DEFENDER_ZONE = "attacking_defender_zone"
     COMBAT_STATE_BASIC_LAND_ZONE = "combat_state_basic_land_zone"
     OPPONENT_CHOSEN_COLOR_PERMANENTS = "opponent_chosen_color_permanents"
+    DEFINING_EXPERIENCE_COUNT = "defining_experience_count"
 
 
 class CharacteristicQuantityReduction(str, Enum):
@@ -86,6 +89,8 @@ SOURCE_LINKED_EXILE_MODIFIER_TEMPLATE = "continuous-source-linked-exile-count-v1
 CHOSEN_COLOR_DEFINITION_QUANTITY_VERSION = 14
 CHOSEN_COLOR_DEFINITION_CAPABILITY = "quantity_expression.opponent_chosen_color_permanents"
 CHOSEN_COLOR_DEFINITION_TEMPLATE = "continuous-opponent-chosen-color-definition-v1"
+DEFINING_EXPERIENCE_COUNT_VERSION = 15
+DEFINING_EXPERIENCE_COUNT_CAPABILITY = "quantity_expression.controller_experience"
 CONTROLLER_TURN_LIFE_LOSS_CAPABILITIES = (
     "condition.history.fixed_public_query", "quantity_expression.current_player_value",
 )
@@ -125,6 +130,15 @@ class CharacteristicQuantitySpec:
     def __post_init__(self) -> None:
         self._validate_reduction_version()
         self._validate_scope_and_exclusions()
+        if self.schema_version == DEFINING_EXPERIENCE_COUNT_VERSION or self.scope is CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT:
+            if (self.schema_version != DEFINING_EXPERIENCE_COUNT_VERSION
+                    or self.scope is not CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT
+                    or self.query is not None or self.counter_name is not None or self.exclude_source
+                    or self.exclude_attached_object or self.terms or self.mana_colors
+                    or self.reduction is not CharacteristicQuantityReduction.OBJECT_COUNT
+                    or self.multiplier != 1 or self.offset != 0):
+                raise CharacteristicFragmentError("A defining experience count requires its exact unscaled quantity")
+            return
         if (self.schema_version == CHOSEN_COLOR_DEFINITION_QUANTITY_VERSION
                 or self.scope is CharacteristicQuantityScope.OPPONENT_CHOSEN_COLOR_PERMANENTS):
             self._validate_chosen_color_definition_count()
@@ -267,7 +281,7 @@ class CharacteristicQuantitySpec:
     def _validate_reduction_version(self) -> None:
         if type(self.schema_version) is not int or self.schema_version not in {
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SOURCE_LINKED_EXILE_QUANTITY_VERSION,
-            CHOSEN_COLOR_DEFINITION_QUANTITY_VERSION,
+            CHOSEN_COLOR_DEFINITION_QUANTITY_VERSION, DEFINING_EXPERIENCE_COUNT_VERSION,
         }:
             raise CharacteristicFragmentError(
                 "Unsupported characteristic quantity schema version"
@@ -606,6 +620,8 @@ class CharacteristicQuantitySpec:
             raise CharacteristicFragmentError("Source-linked exile quantities have a closed version-thirteen schema")
         if version == CHOSEN_COLOR_DEFINITION_QUANTITY_VERSION and set(value) != extended:
             raise CharacteristicFragmentError("Chosen-color definitions require their complete versioned quantity")
+        if version == DEFINING_EXPERIENCE_COUNT_VERSION and set(value) != extended:
+            raise CharacteristicFragmentError("Experience definitions require their exact versioned quantity")
         if ((version in {2, 3, 4, 5, 6, 7, 8, 9, 10}) != ("reduction" in value)
                 or (version == 3) != ("terms" in value) or (version == 7) != ("literal_name" in value)):
             raise CharacteristicFragmentError("Characteristic reduction fields must match their version")
@@ -867,6 +883,10 @@ class QueryPowerToughnessDefinitionSpec:
             self.schema_version != 1 or not self.define_power or not self.define_toughness
         ):
             raise CharacteristicFragmentError("A defining life total sets both exact statistics without offsets")
+        if self.quantity.scope is CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT and (
+            self.schema_version != 1 or not self.define_power or not self.define_toughness
+        ):
+            raise CharacteristicFragmentError("A defining experience count sets both exact statistics without offsets")
         if (not self.define_power and self.power_adjustment) or (not self.define_toughness and self.toughness_adjustment):
             raise CharacteristicFragmentError("Disabled definition fields cannot carry offsets")
         if self.quantity.scope is CharacteristicQuantityScope.COMBAT_STATE_BASIC_LAND_ZONE and (
@@ -949,6 +969,10 @@ class ColorlessCharacteristicDefinitionSpec:
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "ColorlessCharacteristicDefinitionSpec":
+        if cls is ColorlessCharacteristicDefinitionSpec:
+            native = _generated_decode("decode_colorless_characteristic_definition_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
             raise CharacteristicFragmentError(
                 "Colorless characteristic definitions have a closed schema"
@@ -1008,6 +1032,10 @@ class AllCreatureTypesCharacteristicDefinitionSpec:
         cls,
         value: Mapping[str, Any],
     ) -> "AllCreatureTypesCharacteristicDefinitionSpec":
+        if cls is AllCreatureTypesCharacteristicDefinitionSpec:
+            native = _generated_decode("decode_all_creature_types_characteristic_definition_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
             raise CharacteristicFragmentError(
                 "All-creature-types definitions have a closed schema"
@@ -1049,6 +1077,10 @@ class ConditionalKeywordSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ConditionalKeywordSpec":
+        if cls is ConditionalKeywordSpec:
+            native = _generated_decode("decode_conditional_keyword_spec", value)
+            if native is not None:
+                return cls(**native)
         expected = {
             "schema_version",
             "keyword",
@@ -1247,6 +1279,9 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
         if type(value.get("scope")) is str and value["scope"] in DEFINING_LIFE_SCOPES:
             CharacteristicQuantitySpec.from_dict(value)
             own = (*own, "quantity_expression.current_player_value")
+        if value.get("scope") == CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT.value:
+            CharacteristicQuantitySpec.from_dict(value)
+            own = (*own, DEFINING_EXPERIENCE_COUNT_CAPABILITY)
         if value.get('kind')=='unique_player_maximum' or value.get('fact')=='unique_player_maximum':
             own=(*own,'condition.player.unique_maximum')
         if value.get('fact')=='opponent_has_greater_metric':own=(*own,'condition.player.opponent_greater_metric')

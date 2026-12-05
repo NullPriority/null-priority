@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   activeFields,
   choiceCompatibilityErrors,
+  castsWithNoTargets,
   choicesWithDefaults,
   executableChoices,
   forcedModalChoices,
@@ -13,12 +14,30 @@ import {
   updateModalTargetSelection,
   validateChoices,
   selectedTargetCostLabel,
+  targetSelectionPrompt,
+  visibleTargetMaximum,
 } from "../src/choices.ts";
 import type { ChoiceForm } from "../src/generated/protocol.ts";
 
 function form(fields: ChoiceForm["fields"]): ChoiceForm {
   return { v: 1, fields, submit_label: "Submit" };
 }
+
+test("An optional distinct group is shown with the number of currently eligible targets", () => {
+  const group = { id: "target_0", min: 0, max: 413, distinct: true, legal_refs: [] };
+  assert.equal(visibleTargetMaximum(group), 0);
+  assert.equal(targetSelectionPrompt(group), "No eligible targets");
+  assert.equal(targetSelectionPrompt({ ...group, categories: ["spell"] }), "No eligible spells on the stack");
+  assert.equal(targetSelectionPrompt({ ...group, legal_refs: ["S1"] }), "Choose up to 1");
+  assert.equal(targetSelectionPrompt({ ...group, legal_refs: ["S1", "S2", "S3"] }), "Choose up to 3");
+  assert.equal(visibleTargetMaximum({ ...group, distinct: false, legal_refs: ["S1"] }), 413);
+  assert.equal(targetSelectionPrompt({ ...group, min: 2, legal_refs: ["S1"] }), "Not enough eligible targets");
+  assert.equal(targetSelectionPrompt({ ...group, max: 0, maximum_from: "x" }), "Choose 0");
+  const actionForm = form([{ name: "targets", control: "targets", schema: { groups: [group] } }]);
+  assert.equal(castsWithNoTargets(actionForm, {}), true);
+  assert.equal(castsWithNoTargets(actionForm, { targets: { target_0: ["S1"] } }), false);
+  assert.equal(castsWithNoTargets(form([]), {}), false);
+});
 
 test("A complete modal submits exact typed singleton primitives and forced cardinalities", () => {
   const selected = form([

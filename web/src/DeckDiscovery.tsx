@@ -1,46 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, request, type FollowedDeck, type PublicDeckDetailResponse, type PublicDeckSnapshot, type SavedDeck } from "./api";
-import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
-import type { ArtworkFrameSpec } from "./artwork-frame";
+import { DeckCardArtwork, type SharedArtworkFace } from "./DeckCardArtwork";
 import { DeckPrimerReader } from "./DeckPrimer";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
 import { savedDeckPath } from "./lobbyRoutes";
 import "./deck-discovery.css";
 
-type PublicArtworkFace = { name: string; image_url: string; card?: ArtworkFace; frame?: ArtworkFrameSpec };
-
 const publicationLabels = { curated: "Curated list", challenge: "Challenge list" };
 const revisionDateFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
 });
 
-function PublicDeckArtwork({ deckId }: { deckId: string }) {
-  const [faces, setFaces] = useState<PublicArtworkFace[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void request<{ faces: PublicArtworkFace[] }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/artwork",
-      { signal: controller.signal }).then((result) => {
-      if (!controller.signal.aborted) setFaces(result.faces);
-    }).catch(() => {
-      if (!controller.signal.aborted) setFaces([]);
-    });
-    return () => controller.abort();
-  }, [deckId]);
-
-  return faces.length > 0 && <details className="deck-discovery-artwork">
+function PublicDeckArtwork({ faces }: { faces: SharedArtworkFace[] }) {
+  const [open, setOpen] = useState(false);
+  if (!faces.length) return null;
+  return <details className="deck-discovery-artwork" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary>Shared artwork ({faces.length})</summary>
-    <div className="deck-discovery-artwork-grid">
+    {open && <div className="deck-discovery-artwork-grid">
       {faces.map((face) => <figure key={face.image_url}>
-        {face.card
-          ? <ArtworkCardFace face={face.card} src={face.image_url} frameSpec={face.frame}
-            onError={() => setFaces((current) => current.filter((row) => row.image_url !== face.image_url))} />
-          : <img src={face.image_url} alt={face.name + " artwork"} loading="lazy"
-            onError={() => setFaces((current) => current.filter((row) => row.image_url !== face.image_url))} />}
+        <DeckCardArtwork source={face} label={face.name} lazy />
         <figcaption>{face.name}</figcaption>
       </figure>)}
-    </div>
+    </div>}
   </details>;
 }
 
@@ -56,6 +39,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
   const [notice, setNotice] = useState("");
   const [revisionId, setRevisionId] = useState("");
   const [historical, setHistorical] = useState<PublicDeckSnapshot>();
+  const [shared, setShared] = useState<{ deckId: string; faces: SharedArtworkFace[] }>();
   const pending = useRef(false);
   const deck = detail?.deck;
   const available = detail?.deck ? detail : undefined;
@@ -67,6 +51,8 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
     : undefined;
   const display = historicalPath ? historical?.deck.id === revisionId ? historical : undefined : available;
   const selected = display?.deck;
+  const artworkDeckId = historicalPath ? undefined : selected?.id;
+  const sharedFaces = artworkDeckId === shared?.deckId ? shared?.faces : undefined;
   const entries = useMemo(() => selected?.entries.map((entry) => ({ ...entry, tags: [] })) ?? [], [selected]);
   const details = display?.card_details ?? {};
   const date = selected?.saved_at ? new Date(selected.saved_at) : undefined;
@@ -98,6 +84,18 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
     });
     return () => controller.abort();
   }, [historicalPath]);
+
+  useEffect(() => {
+    if (!artworkDeckId) return;
+    const controller = new AbortController();
+    void request<{ faces: SharedArtworkFace[] }>("/api/v1/public/decks/" + encodeURIComponent(artworkDeckId) + "/artwork",
+      { signal: controller.signal }).then(({ faces }) => {
+      if (!controller.signal.aborted) setShared({ deckId: artworkDeckId, faces });
+    }).catch(() => {
+      if (!controller.signal.aborted) setShared(undefined);
+    });
+    return () => controller.abort();
+  }, [artworkDeckId]);
 
   async function addCopy() {
     if (pending.current || !selected) return;
@@ -272,14 +270,14 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
         {selected.publication.note && <p className="deck-public-creator-note">{selected.publication.note}</p>}
       </section>}
       <div className="deck-workspace-content" data-overview={entries.length > 0}>
-        <DeckEditor key={selected.id} entries={entries} cardRefs={{}} cardDetails={details} browseControls />
+        <DeckEditor key={selected.id} entries={entries} cardRefs={{}} cardDetails={details} sharedArtwork={sharedFaces} browseControls />
         {entries.length > 0 && <DeckWorkspaceOverview entries={entries} details={details} />}
       </div>
       {selected.primer && <details className="deck-primer-panel" open>
         <summary>Deck primer</summary>
         <DeckPrimerReader markdown={selected.primer} />
       </details>}
-      {!historicalPath && <PublicDeckArtwork key={selected.id} deckId={selected.id} />}
+      {sharedFaces && <PublicDeckArtwork key={selected.id} faces={sharedFaces} />}
     </>}
   </section>;
 }

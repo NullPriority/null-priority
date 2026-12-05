@@ -22,13 +22,17 @@ from .model import CardInstance
 from .morph import MORPH_FACE_DOWN_ANNOTATION
 from .keyword_counters import keyword_counter_abilities
 from .declaration_fragments import DeclarationRestrictionTemplate
-from .util import is_exact_json_value, stable_json, unique_preserving_order
+from .util import rules_descriptor_cache_key, unique_preserving_order
 from .ability_fragments import (
     ability_fragment_from_dict,
     ability_fragment_to_dict,
+    canonical_ability_fragment_dicts,
     canonical_ability_fragments,
 )
-from .abilities import ActivatedAbility
+from .abilities import read_compiled_activated_ability
+from .characteristic_read_frames import (
+    DetachedLibraryEvaluation, _copy_root_read, copy_characteristic_base, copy_detached_library_base,
+)
 from .defined_token_faces import DEFINED_TOKEN_FACES_FIELD, defined_token_current_characteristics
 from .characteristic_fragments import (
     AllCreatureTypesCharacteristicDefinitionSpec,
@@ -65,6 +69,19 @@ _CARD_TYPES = {
 def type_parts(type_line: str) -> tuple[set[str], set[str], set[str]]:
     """Parse the public type-line vocabulary used by characteristic layers."""
 
+    if type(type_line) is not str:
+        return _parse_type_parts(type_line)
+    types, subtypes, supertypes = _cached_type_parts(type_line)
+    return set(types), set(subtypes), set(supertypes)
+
+
+@lru_cache(maxsize=512)
+def _cached_type_parts(type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    types, subtypes, supertypes = _parse_type_parts(type_line)
+    return frozenset(types), frozenset(subtypes), frozenset(supertypes)
+
+
+def _parse_type_parts(type_line: str) -> tuple[set[str], set[str], set[str]]:
     normalized = type_line.replace("—", "-").replace('’',"'")
     left, _, right = normalized.partition("-")
     word_pattern = r"[A-Za-z]+(?:[-'][A-Za-z]+)*"
@@ -174,9 +191,9 @@ def _base_characteristic_state(
             )
             or ""
         ),
-        supertypes=set(supertypes),
-        card_types=set(card_types),
-        subtypes=set(subtypes),
+        supertypes=supertypes,
+        card_types=card_types,
+        subtypes=subtypes,
         colors={str(value).upper() for value in result.get("colors", [])},
         abilities=[str(value) for value in result.get("keywords", [])],
         ability_fragments=list(
@@ -185,7 +202,7 @@ def _base_characteristic_state(
             )
         ),
         activated_abilities=[
-            ActivatedAbility.from_dict(value)
+            read_compiled_activated_ability(value)
             for value in result.get("activated_abilities", ())
         ],
         power=(_printed_stat if resolve_undefined_stats else _numeric)(result.get("power")),
@@ -195,35 +212,29 @@ def _base_characteristic_state(
     )
 
 
-_FLAT_COPY_SCALARS = (str, int, float, bool, type(None))
-_NESTED_COPY_FIELDS = frozenset({"ability_fragments", "activated_abilities"})
-
-
 def _copy_effect(card: CardInstance, overrides: Mapping[str, Any]) -> ContinuousEffect | None:
     if type(overrides) is not dict or type(card.object_id) is not str:
         return _build_copy_effect(card.object_id, overrides)
     if not overrides:
         return None
-    if all(
-        type(key) is str and (
-            type(value) in _FLAT_COPY_SCALARS
-            or (type(value) is list and all(type(item) in _FLAT_COPY_SCALARS for item in value))
-            or (key in _NESTED_COPY_FIELDS and type(value) is list and is_exact_json_value(value))
-        )
-        for key, value in overrides.items()
-    ):
-        return _cached_copy_effect(card.object_id, stable_json(overrides))
+    key = rules_descriptor_cache_key(overrides, characteristic_copy=True)
+    if key is not None:
+        return _cached_copy_effect(card.object_id, key)
     return _build_copy_effect(card.object_id, overrides)
 
 
 @lru_cache(maxsize=4096)
 def _cached_copy_effect(object_id: str, encoded: str) -> ContinuousEffect | None:
-    return _build_copy_effect(object_id, json.loads(encoded))
+    # Decoding creates a private graph. The operation freezes the selected
+    # fields before this result can escape or enter the cache.
+    return _build_copy_effect(object_id, json.loads(encoded), owned=True)
 
 
 def _build_copy_effect(
     object_id: str,
     overrides: Mapping[str, Any],
+    *,
+    owned: bool = False,
 ) -> ContinuousEffect | None:
     copy_values: dict[str, Any] = {}
     field_map = {
@@ -246,7 +257,9 @@ def _build_copy_effect(
     for source_field, target_field in field_map.items():
         if source_field not in overrides:
             continue
-        value = copy.deepcopy(overrides[source_field])
+        value = overrides[source_field]
+        if not owned:
+            value = copy.deepcopy(value)
         if target_field in numeric_fields:
             value = _numeric(value)
             if value is None:
@@ -693,6 +706,7 @@ def _render_characteristics(
     *,
     render_type_line: bool,
 ) -> dict[str, Any]:
+    colors = set(values["colors"])
     result.update(
         {
             "name": values["name"],
@@ -701,15 +715,10 @@ def _render_characteristics(
             "oracle_text": values["text"],
             "executable_oracle_text": values["executable_text"],
             "colors": [
-                color for color in "WUBRGC" if color in set(values["colors"])
+                color for color in "WUBRGC" if color in colors
             ],
             "keywords": unique_preserving_order(values["abilities"]),
-            "ability_fragments": [
-                ability_fragment_to_dict(value)
-                for value in canonical_ability_fragments(
-                    values["ability_fragments"]
-                )
-            ],
+            "ability_fragments": canonical_ability_fragment_dicts(values["ability_fragments"]),
             # The layer evaluator supplies a fresh, already validated snapshot.
             "activated_abilities": values["activated_abilities"],
         }
@@ -736,11 +745,18 @@ def _normalized_unlayered_characteristics(result):
         result.get("executable_oracle_text",result.get("oracle_text") or "") or ""
     )
     result["keywords"] = unique_preserving_order(list(result.get("keywords") or []))
-    result["ability_fragments"] = [ability_fragment_to_dict(value)
-        for value in canonical_ability_fragments(result.get("ability_fragments",()))]
-    result["activated_abilities"] = [ActivatedAbility.from_dict(value).to_dict()
+    result["ability_fragments"] = canonical_ability_fragment_dicts(result.get("ability_fragments", ()))
+    result["activated_abilities"] = [read_compiled_activated_ability(value).to_dict()
         for value in result.get("activated_abilities",())]
     return result
+
+
+_STOCK_UNLAYERED_NORMALIZERS = tuple(
+    (method, method.__code__) for method in (
+        _normalized_unlayered_characteristics, unique_preserving_order,
+        canonical_ability_fragments, canonical_ability_fragment_dicts,
+    )
+)
 
 
 def _card_characteristic_query_context(card, *, enchanted=False, equipped=False, modified=False, ignore_face_down=False):
@@ -879,7 +895,8 @@ def evaluate_card_characteristics(
     linked_exile_resolver=None,
     dependency_order_version: int | None = CONTINUOUS_DEPENDENCY_ORDER_VERSION,
     temporary_pt: dict[str, int | None] | None = None,
-) -> dict[str, Any]:
+    _retain_unlayered_library: bool = False,
+) -> dict[str, Any] | DetachedLibraryEvaluation:
     """Evaluate one object's declarative CR 613 characteristic state.
 
     The owner is independent of CommanderEngine so authoritative rules and
@@ -888,7 +905,17 @@ def evaluate_card_characteristics(
     the immutable continuous-effect journal.
     """
 
-    result = copy.deepcopy(dict(base))
+    owned = None
+    if (_retain_unlayered_library and type(base) is dict and not runtime_effects
+            and all(current is stock and current.__code__ is code for current, (stock, code) in zip(
+                (_normalized_unlayered_characteristics, unique_preserving_order,
+                 canonical_ability_fragments, canonical_ability_fragment_dicts), _STOCK_UNLAYERED_NORMALIZERS,
+            ))
+            and card.zone == "library" and type(card.annotations) is dict and not card.annotations
+            and type(base.get("ability_fragments")) in (list, tuple) and not base["ability_fragments"]
+            and type(base.get("activated_abilities")) in (list, tuple) and not base["activated_abilities"]):
+        owned = copy_detached_library_base(base, _copy_root_read)
+    result = owned if owned is not None else copy_characteristic_base(base, _copy_root_read, dict)
     overrides, added_types, added_subtypes = _annotation_terms(card)
     fragments = canonical_ability_fragments(overrides.get("ability_fragments", result.get("ability_fragments", ())))
     has_colorless_definition = any(isinstance(fragment, ColorlessCharacteristicDefinitionSpec) for fragment in fragments)
@@ -930,7 +957,10 @@ def evaluate_card_characteristics(
     if not layered:
         if include_base_power:
             result["base_power"] = _numeric(result.get("power"))
-        return _normalized_unlayered_characteristics(result)
+        result = _normalized_unlayered_characteristics(result)
+        if owned is not None and card.zone == "library" and not card.annotations:
+            return DetachedLibraryEvaluation(result)
+        return result
 
     state = _base_characteristic_state(card,result,resolve_undefined_stats=(
         maximum_layer is None or maximum_layer>=Layer.POWER_TOUGHNESS))

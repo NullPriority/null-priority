@@ -615,6 +615,28 @@
       "summary": "Stop Game"
     },
     {
+      "method": "GET",
+      "operation_id": "table_talk_api_v1_games__game_id__table_talk_get",
+      "path": "/api/v1/games/{game_id}/table-talk",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Table Talk"
+    },
+    {
+      "method": "POST",
+      "operation_id": "send_table_talk_api_v1_games__game_id__table_talk_post",
+      "path": "/api/v1/games/{game_id}/table-talk",
+      "request_schema": "#/components/schemas/_TalkPost",
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Send Table Talk"
+    },
+    {
       "method": "POST",
       "operation_id": "change_turn_clock_api_v1_games__game_id__turn_clock_post",
       "path": "/api/v1/games/{game_id}/turn-clock",
@@ -2625,7 +2647,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "3d79802fe03c62501bf324cedc9f80724c63e4715334d22a5924fae28cff4d7f",
+  "source_fingerprint": "3b24cdae20f33bb26f9715d34ea15151f3dc8b634eb8d28210f4b9af0675d2f2",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

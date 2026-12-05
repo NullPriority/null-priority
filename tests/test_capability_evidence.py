@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-from copy import deepcopy
+from copy import copy, deepcopy
 import json
 import os
 from pathlib import Path
+import pickle
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from quorune.rules import evidence as evidence_owner
+from quorune.rules import capabilities as capability_owner, evidence as evidence_owner
 from scripts import update_capability_evidence as evidence_generator
 
 from quorune.rules.capabilities import (
@@ -468,6 +469,257 @@ class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
                 self.cache.fingerprint(self.registry, self.evidence_path)
         finally:
             validator.__code__ = original_code
+
+
+class VerifiedRegistryBackingTests(unittest.TestCase):
+    CAPABILITY = "fixture.static.effect"
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        package = root / "quorune"
+        (package / "rules").mkdir(parents=True)
+        (package / "witness").mkdir()
+        self.origin = "class Export: pass\n"
+        self.module = package / "witness" / "__init__.py"
+        self.module.write_text(self.origin, encoding="utf-8", newline="\n")
+        self.shadow = package / "witness.py"
+        self.path = root / "registry.json"
+        self.index = root / "evidence.json"
+        self.cache = evidence._VerifiedRegistryBackingCache()
+        self.enterContext(patch("quorune.rules.component_resolution.__file__", str(package / "rules" / "resolver.py")))
+        self.enterContext(patch.object(evidence, "_DEFAULT_REGISTRY_BACKING_CACHE", self.cache))
+        self.enterContext(patch.object(evidence, "DEFAULT_CAPABILITY_EVIDENCE", self.index))
+
+        row = {
+            "id": self.CAPABILITY, "version": 1, "official_rules": ["613.1"],
+            "supported_profiles": ["commander_review"],
+            "applicability": {"summary": "Synthetic static effect", "inputs": [], "outputs": [], "exclusions": []},
+            "dependencies": [], "implementation_components": ["quorune.witness.Export"],
+            "required_evidence": ["positive", "negative", "replay"],
+            "dependency_fail_closed_status": "not_applicable", "dependency_fail_closed_rationale": "No dependencies",
+            "implementation_mutation_status": "killed", "implementation_mutation_rationale": "Fixture",
+            "blockers": [], "status": "trusted",
+        }
+        for kind, field in (('positive', 'positive_tests'), ('negative', 'negative_tests'), ('replay', 'replay_tests'),
+                            ('interaction', 'interaction_tests'), ('multiplayer', 'multiplayer_tests'), ('privacy', 'privacy_tests')):
+            row[field] = ["test_fixture"] if kind in row["required_evidence"] else []
+        value = {
+            "schema_version": 1, "registry_version": 1, "effective_date": "2026-08-07", "source_sha256": "0" * 64,
+            "profiles": ["commander_review"], "aggregates": [], "capabilities": [row],
+        }
+        self.path.write_text(json.dumps(value), encoding="utf-8")
+        reference = CapabilityRegistry.from_path(self.path)
+        index = {
+            "schema_version": 1, "registry_fingerprint": reference.fingerprint,
+            "declaration_source_fingerprint": "0" * 64,
+            "declarations": [
+                {"capability_id": self.CAPABILITY, "evidence_class": name, "test_id": "tests.test_fixture.test_witness",
+                 "official_rule_ids": ["613.1"], "supported_profiles": ["commander_review"], "applicability_note": "Fixture"}
+                for name in ("mutation", "negative", "positive", "replay")
+            ],
+        }
+        index["fingerprint"] = capability_evidence_fingerprint(index)
+        self.index.write_text(json.dumps(index), encoding="utf-8")
+
+    def load(self):
+        return evidence._load_verified_default_capability_registry(self.path)
+
+    def test_warm_backing_is_shared_but_capability_rows_and_verification_are_isolated(self):
+        first = self.load()
+        entry = self.cache._entry
+        self.assertIsNotNone(entry)
+        expected = first.closure([self.CAPABILITY], profile="commander_review").to_dict()
+        self.assertTrue(expected["trusted"])
+        first._evidence_fingerprint = None
+        first._capabilities[self.CAPABILITY]["applicability"]["inputs"].append("local change")
+        with evidence._capability_validation_snapshot():
+            second = self.load()
+            with evidence._capability_validation_snapshot():
+                self.assertIs(second, self.load())
+        self.assertIs(entry, self.cache._entry)
+        self.assertIsNot(first, second)
+        self.assertEqual([], second.capability(self.CAPABILITY)["applicability"]["inputs"])
+        self.assertEqual(expected, second.closure([self.CAPABILITY], profile="commander_review").to_dict())
+
+    def test_warm_graph_pins_closure_and_detaches_first_mutable_access(self):
+        cold = self.load()
+        normal = self.load()
+        untouched = self.load()
+        edited = self.load()
+        requested = [self.CAPABILITY, "fixture.unknown"]
+        profile = "commander_review"
+        expected = cold.closure(requested, profile=profile)
+
+        for registry in (normal, untouched):
+            self.assertEqual(expected, registry.closure(requested, profile=profile))
+            self.assertNotIn("_capability_rows", vars(registry))
+        graphs = capability_owner._NATIVE_CAPABILITY_GRAPHS
+        self.assertIs(graphs[normal], graphs[untouched])
+
+        edited._capabilities[self.CAPABILITY]["status"] = "blocked"
+        changed = edited.closure(requested, profile=profile)
+        self.assertIn(f"status:{self.CAPABILITY}:blocked", changed.blockers)
+        self.assertNotIn(edited, graphs)
+        self.assertEqual(expected, untouched.closure(requested, profile=profile))
+
+        # Cold and warm wrappers both abandon their graph when mutable rows escape.
+        for registry in (cold, normal):
+            row = registry._capabilities[self.CAPABILITY]
+            self.assertNotIn(registry, graphs)
+            row["version"] = 2
+            row["status"] = "blocked"
+            self.assertEqual(changed.blockers, registry.closure(requested, profile=profile).blockers)
+            row["dependencies"].append("fixture.extra")
+            self.assertEqual(
+                ("missing:fixture.extra", "missing:fixture.unknown", f"status:{self.CAPABILITY}:blocked"),
+                registry.closure(requested, profile=profile).blockers,
+            )
+            self.assertNotIn(registry, graphs)
+
+    def test_detached_public_reads_keep_native_graph_and_custom_encoder_exposes_rows(self):
+        cold = self.load()
+        warm = self.load()
+        profile = "commander_review"
+        requested = [self.CAPABILITY]
+        graphs = capability_owner._NATIVE_CAPABILITY_GRAPHS
+        for registry in (cold, warm):
+            original = registry.closure(requested, profile=profile)
+            graph = graphs[registry]
+            registry.capability(self.CAPABILITY)["status"] = "blocked"
+            registry.capabilities()[0]["dependencies"].append("fixture.external")
+            self.assertNotIn("_capability_rows_exposed", vars(registry))
+            self.assertEqual(original, registry.closure(requested, profile=profile))
+            self.assertIs(graph, graphs[registry])
+
+        encode = json.dumps
+
+        def alter_row(row):
+            row["status"] = "blocked"
+            return encode(row)
+
+        with patch.object(json, "dumps", side_effect=alter_row):
+            self.assertEqual("blocked", warm.capability(self.CAPABILITY)["status"])
+        self.assertNotIn(warm, graphs)
+        self.assertIn(f"status:{self.CAPABILITY}:blocked", warm.closure(requested, profile=profile).blockers)
+        self.assertTrue(cold.closure(requested, profile=profile).trusted)
+
+    def test_subclass_reference_reader_stays_authoritative(self):
+        reads = []
+
+        class CustomRegistry(CapabilityRegistry):
+            def _reference_members(self, requested_ids, profile):
+                reads.append((requested_ids, profile))
+                return super()._reference_members(requested_ids, profile)
+
+        registry = CustomRegistry.from_path(self.path)
+        requested = [self.CAPABILITY]
+        profile = "commander_review"
+        registry.closure(requested, profile=profile)
+        registry._capabilities[self.CAPABILITY]["status"] = "blocked"
+        self.assertIn(f"status:{self.CAPABILITY}:blocked", registry.closure(requested, profile=profile).blockers)
+        self.assertEqual([(tuple(requested), profile)] * 2, reads)
+        self.assertNotIn(registry, capability_owner._NATIVE_CAPABILITY_GRAPHS)
+
+    def test_graph_lifetime_and_evidence_certificates_are_independent(self):
+        self.load()
+        first = self.load()
+        unopened = self.load()
+        profile = "commander_review"
+        requested = [self.CAPABILITY]
+        previous = first.closure(requested, profile=profile)
+        previous_graph = capability_owner._NATIVE_CAPABILITY_GRAPHS[first]
+
+        index = json.loads(self.index.read_text(encoding="utf-8"))
+        index["declarations"][0]["applicability_note"] = "New fixture evidence"
+        self.index.write_text(json.dumps(index), encoding="utf-8")
+        with self.assertRaises(CapabilityEvidenceError):
+            self.load()
+        index["fingerprint"] = capability_evidence_fingerprint(index)
+        self.index.write_text(json.dumps(index), encoding="utf-8")
+        refreshed = self.load()
+        second = self.load()
+        changed = second.closure(requested, profile=profile)
+        self.assertTrue(changed.trusted)
+        self.assertEqual(refreshed.evidence_fingerprint, changed.evidence_fingerprint)
+        self.assertNotEqual(previous.evidence_fingerprint, changed.evidence_fingerprint)
+        self.assertIs(previous_graph, capability_owner._NATIVE_CAPABILITY_GRAPHS[second])
+        self.assertEqual(previous, first.closure(requested, profile=profile))
+        second._evidence_fingerprint = None
+        self.assertIn("evidence_index:unverified", second.closure(requested, profile=profile).blockers)
+
+        self.module.write_text(self.origin + "# replacement proof\n", encoding="utf-8")
+        self.load()
+        replacement = self.load()
+        self.assertEqual(changed, replacement.closure(requested, profile=profile))
+        self.assertIsNot(previous_graph, capability_owner._NATIVE_CAPABILITY_GRAPHS[replacement])
+        self.assertIs(previous_graph, capability_owner._NATIVE_CAPABILITY_GRAPHS[first])
+        self.assertEqual(previous, unopened.closure(requested, profile=profile))
+        self.assertIs(previous_graph, capability_owner._NATIVE_CAPABILITY_GRAPHS[unopened])
+        self.assertEqual(previous, first.closure(requested, profile=profile))
+
+    def test_shallow_deep_and_pickled_warm_wrappers_preserve_detached_state(self):
+        self.load()
+        for clone in (copy, deepcopy, lambda value: pickle.loads(pickle.dumps(value))):
+            original = self.load()
+            self.assertNotIn("_capability_rows", vars(original))
+            duplicate = clone(original)
+            self.assertIsNot(original, duplicate)
+            self.assertNotIn("_verified_backing", vars(duplicate))
+            self.assertEqual(original.evidence_fingerprint, duplicate.evidence_fingerprint)
+            duplicate._capabilities[self.CAPABILITY]["version"] = 2
+            self.assertEqual(2 if clone is copy else 1, original.capability(self.CAPABILITY)["version"])
+            self.assertEqual(1, self.load().capability(self.CAPABILITY)["version"])
+
+    def test_missing_source_manifest_and_reference_closure_follow_original_paths(self):
+        expected = self.load().closure([self.CAPABILITY], profile="commander_review")
+        with patch.object(evidence, "_SOURCE_MANIFEST_TYPE", None):
+            ordinary = self.load()
+        self.assertIn("_capability_rows", vars(ordinary))
+        self.assertNotIn("_verified_backing", vars(ordinary))
+        with patch.object(capability_owner, "_quorune_rules_native", None):
+            self.assertEqual(expected, ordinary.closure([self.CAPABILITY], profile="commander_review"))
+
+    def test_same_size_restored_timestamp_and_new_shadow_cannot_reuse_backing(self):
+        expected = self.load().fingerprint
+        entry = self.cache._entry
+        stamp = self.module.stat()
+        self.module.write_text(self.origin.replace("Export", "Absent"), encoding="utf-8", newline="\n")
+        os.utime(self.module, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(stamp.st_size, self.module.stat().st_size)
+        self.assertEqual(stamp.st_mtime_ns, self.module.stat().st_mtime_ns)
+        with self.assertRaisesRegex(CapabilityRegistryError, "resolvable implementation"):
+            self.load()
+        self.module.write_text(self.origin, encoding="utf-8", newline="\n")
+        self.assertEqual(expected, self.load().fingerprint)
+        self.assertIs(entry, self.cache._entry)
+        self.shadow.write_text("class Absent: pass\n", encoding="utf-8")
+        with self.assertRaisesRegex(CapabilityRegistryError, "resolvable implementation"):
+            self.load()
+        self.shadow.unlink()
+        self.module.unlink()
+        with self.assertRaisesRegex(CapabilityRegistryError, "resolvable implementation"):
+            self.load()
+
+    def test_changed_registry_decoder_and_in_place_row_validator_use_original_authority(self):
+        expected = self.load().fingerprint
+        with patch.object(json._default_decoder, "decode", side_effect=ValueError("decoder changed")):
+            with self.assertRaisesRegex(ValueError, "decoder changed"):
+                self.load()
+
+        def withheld(self, row, *, index):
+            raise CapabilityRegistryError("row validator changed")
+
+        validate = CapabilityRegistry._validate_capability
+        original = validate.__code__
+        try:
+            validate.__code__ = withheld.__code__
+            with self.assertRaisesRegex(CapabilityRegistryError, "row validator changed"):
+                self.load()
+        finally:
+            validate.__code__ = original
+        self.assertEqual(expected, self.load().fingerprint)
 
 
 

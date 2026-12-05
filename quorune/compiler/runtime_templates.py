@@ -588,15 +588,53 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
     )
 
 
+def _self_experience_ward_runtime_template(text: str, *, source_name: str) -> StaticRuntimeTemplate | None:
+    from ..rules.source_references import SourceReferenceSpec
+    from ..semantic_runtime.ward_experience_fragment import WARD_EXPERIENCE_STATIC_DESCRIPTOR, WardExperienceStaticGrantHandler
+    from .ward_cost_templates import fixed_ward_spec
+
+    matched = re.fullmatch(r"(?P<subject>.+?) has (?P<ward>ward .+)", " ".join(text.split()), re.I)
+    if matched is None:
+        return None
+    subject = matched["subject"]
+    if subject.casefold() not in {"this creature", "this permanent"} and not SourceReferenceSpec(source_name).matches(subject):
+        return None
+    spec = fixed_ward_spec(matched["ward"])
+    if spec is None or not spec.experience_cost:
+        return None
+    return StaticRuntimeTemplate(
+        compiled=("self-experience-ward-static-v1", dict(WARD_EXPERIENCE_STATIC_DESCRIPTOR),
+                  WardExperienceStaticGrantHandler().capability_dependencies),
+        kind="static_ability", event="characteristics.evaluate",
+        dependency_reason="Self-granted Ward requires its original source and experience price",
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    )
+
+
 def _continuous_static_runtime_template(
     text: str,
     *,
     source_name: str | None,
     source_is_class: bool,
 ) -> StaticRuntimeTemplate | None:
+    if not source_is_class and re.fullmatch(
+        r'(?:lands with the chosen name have|each land with the chosen name has) "\{t\}: add \{c\}\."[.]?',
+        text.strip(), re.I,
+    ):
+        from ..replacement.immutable import thaw_value
+        from ..rules.resolved_land_name import GRANT_TEMPLATE
+        from ..semantic_runtime.chosen_name_land_mana import ChosenNameLandManaHandler, DESCRIPTOR
+
+        return StaticRuntimeTemplate(
+            compiled=(GRANT_TEMPLATE, thaw_value(DESCRIPTOR), ChosenNameLandManaHandler().capability_dependencies),
+            kind="static_ability",
+            event="characteristics.evaluate", dependency_reason="Chosen-name mana requires its exact land ownership",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
     if source_name is not None and not source_is_class:
         definition = (_self_characteristic_runtime_template(text, source_name=source_name)
-                      or _attacking_count_bushido_runtime_template(text, source_name=source_name))
+                      or _attacking_count_bushido_runtime_template(text, source_name=source_name)
+                      or _self_experience_ward_runtime_template(text, source_name=source_name))
         if definition is not None:
             return definition
     from .keyword_prohibition_templates import opponent_keyword_prohibition_handler
@@ -934,6 +972,16 @@ def _conditional_stack_cascade_template(text, *, source_name):
 
 
 def _permanent_static_runtime_template(text, *, source_name, source_is_class, capability_profile):
+    from .experience_results import experience_static_modifier
+
+    if source_name is not None and not source_is_class:
+        experience = experience_static_modifier(text, source_name=source_name)
+        if experience is not None:
+            return StaticRuntimeTemplate(
+                compiled=experience, kind="static_ability", event="characteristics.evaluate",
+                dependency_reason="The exact experience modifier requires its current-controller layer owner",
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            )
     if re.fullmatch(r"Creature cards in graveyards and libraries can't enter the battlefield\.?", text.strip(), re.I):
         from ..semantic_runtime.entry_admission import (
             ENTRY_ADMISSION_CAPABILITY, ENTRY_ADMISSION_EVENT, creature_card_entry_prohibition_descriptor,

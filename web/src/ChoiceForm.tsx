@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type DragEvent } from "react";
+import { useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { CardChoiceGrid, projectedChoiceCards } from "./CardChoiceGrid";
 import { CardInspector, CardTile, FloatingTablePreview, cardImageUrl } from "./CardSurface";
 import { CombatAssignment } from "./CombatAssignment";
@@ -21,6 +21,8 @@ import {
   selectedTargetAllocation,
   targetGroupModes,
   targetGroups,
+  targetSelectionPrompt,
+  visibleTargetMaximum,
   selectedTargetCostLabel,
   updateModalTargetSelection,
   type ChoiceField,
@@ -69,11 +71,13 @@ function RefOptions({
   value,
   onValue,
   labelFor,
+  landOwnership,
 }: {
   field: ChoiceField;
   value: JsonValue | undefined;
   onValue: (value: JsonValue) => void;
   labelFor: (value: string) => string;
+  landOwnership?: Record<string, JsonValue>;
 }) {
   const name = text(field.name);
   const selected = list(value).map(String);
@@ -95,26 +99,46 @@ function RefOptions({
     [next[index], next[target]] = [next[target], next[index]];
     onValue(next);
   }
+  const byOwner = new Map<string, typeof options>();
+  if (landOwnership) {
+    for (const option of options) {
+      const owner = tableSeat(record(landOwnership[text(option.value)]).owner) ?? "";
+      const group = byOwner.get(owner);
+      if (group) group.push(option);
+      else byOwner.set(owner, [option]);
+    }
+  }
+  function renderOption(option: typeof options[number]) {
+    const ref = text(option.value);
+    const { owner, controller } = record(landOwnership?.[ref]);
+    const differentController = controller !== owner ? tableSeat(controller) : undefined;
+    return (
+      <label key={ref} className="choice-option">
+        <input
+          type="checkbox"
+          data-testid={`choice-${name}-${testValue(option.value)}`}
+          checked={selected.includes(ref)}
+          disabled={option.available === false && !selected.includes(ref)}
+          onChange={(event) => toggle(ref, event.target.checked)}
+        />
+        <span>{optionLabel(option.label, option.value, labelFor)}
+          {differentController && <small> · Controlled by Seat {differentController}</small>}
+        </span>
+      </label>
+    );
+  }
   return (
     <fieldset className="choice-field choice-refs">
-      <legend><FieldLabel field={field} /></legend>
-      {!everyOptionRequired && <div className="choice-options">
-        {options.map((option) => {
-          const ref = text(option.value);
-          return (
-            <label key={ref} className="choice-option">
-              <input
-                type="checkbox"
-                data-testid={`choice-${name}-${testValue(option.value)}`}
-                checked={selected.includes(ref)}
-                disabled={option.available === false && !selected.includes(ref)}
-                onChange={(event) => toggle(ref, event.target.checked)}
-              />
-              <span>{optionLabel(option.label, option.value, labelFor)}</span>
-            </label>
-          );
-        })}
-      </div>}
+      <legend>{landOwnership ? "Lands to untap" : <FieldLabel field={field} />}</legend>
+      {!everyOptionRequired && (byOwner.size > 0 ? <div className="seat-target-options">
+        {[...byOwner].sort(([a], [b]) => a && b ? a.localeCompare(b) : Number(!a) - Number(!b)).map(([owner, lands]) => (
+          <div key={owner} className="seat-target-group" role="group" data-seat={owner || undefined}
+            aria-label={owner ? `Lands owned by Seat ${owner}` : "Lands with unknown owner"}>
+            <span className="seat-label" data-seat={owner || undefined}>{owner ? `Owned by Seat ${owner}` : "Unknown owner"}</span>
+            {lands.map(renderOption)}
+          </div>
+        ))}
+      </div> : <div className="choice-options">{options.map(renderOption)}</div>)}
       {Boolean(field.ordered) && selected.length > 0 && (
         <ol className="choice-order">
           {selected.map((ref, index) => (
@@ -568,7 +592,7 @@ export function TargetControl({
   function toggleTarget(group: ChoiceField, ref: string, checked: boolean) {
     const id = text(group.id || "target");
     const selected = list(targets[id]).map(String);
-    const maximum = Number(group.max ?? 1);
+    const maximum = visibleTargetMaximum(group);
     if (checked && maximum === 0) return;
     let next = checked ? [...selected, ref] : selected.filter((item) => item !== ref);
     if (checked && next.length > maximum) {
@@ -605,8 +629,7 @@ export function TargetControl({
         const id = text(group.id || "target");
         if (tableTargetGroups?.has(id)) return null;
         const selected = list(targets[id]).map(String);
-        const minimum = Number(group.min ?? 1);
-        const maximum = Number(group.max ?? 1);
+        const maximum = visibleTargetMaximum(group);
         const full = maximum === 0 || (maximum > 1 && selected.length >= maximum
           && (group.maximum_from === "x" || group.min === 0));
         const mode = targetModes.get(id);
@@ -619,7 +642,7 @@ export function TargetControl({
         }
         return (
           <div key={id} className="target-group" role="group" aria-label={label}>
-            <strong>{label} · Choose {minimum === maximum ? maximum : `${minimum}–${maximum}`}</strong>
+            <strong>{label} · {targetSelectionPrompt(group)}</strong>
             {group.maximum_from === "x" && group.max === 0 && selected.length === 0
               && <p className="choice-help">Set X above 0 to select targets.</p>}
             <div className="seat-target-options">
@@ -1090,7 +1113,9 @@ function ChoiceControl({
   };
   if (control === MANA_POOL_PAYMENT_FIELD) return <ManaPoolPayment field={field} value={value} onValue={set} />;
   if (control === "mana_modes") return <ManaModes field={field} value={value} onValue={set} />;
-  if (control === "refs") return <RefOptions field={field} value={value} onValue={set} labelFor={labelFor} />;
+  if (control === "refs") return <RefOptions field={field} value={value} onValue={set} labelFor={labelFor}
+    landOwnership={name === "objects" && view?.decision?.ctx.operation === "choose_untap_lands"
+      ? record(view.decision.ctx.land_ownership) : undefined} />;
   if (control === "ordered_partition") return <OrderedPartition field={field} value={value} onValue={set} labelFor={labelFor} view={view} onInspect={onInspect} />;
   if (control === "targets") return <>
     <TargetControl field={field} values={values} onChange={onChange} labelFor={labelFor} tableTargetGroups={tableTargetGroups}
@@ -1135,6 +1160,11 @@ function ChoiceControl({
     if (colors.length) return <ManaColorChoice colors={colors} value={value} onValue={set} />;
   }
   if (control === "select" || control === "ref") {
+    const sources = name === "replacement" && view?.decision?.kind === "replacement.order"
+      ? new Map(list(view.decision.ctx.options).map((row) => {
+        const { id, source } = record(row);
+        return [text(id), text(source)];
+      })) : undefined;
     return (
       <label className="choice-field"><FieldLabel field={field} />
         <select data-testid={`choice-${name}`} value={text(value)} onChange={(event) => set(event.target.value)}>
@@ -1142,7 +1172,13 @@ function ChoiceControl({
           {list(field.options).map((rawOption) => {
             const option = record(rawOption);
             const rawValue = option.value;
-            return <option key={text(rawValue)} value={text(rawValue)}>{optionLabel(option.label, rawValue, labelFor)}</option>;
+            let label = optionLabel(option.label, rawValue, labelFor);
+            const source = sources?.get(text(rawValue));
+            if (source && (label.startsWith(`${source}: `) || label.startsWith(`Decline ${source}: `))) {
+              const name = labelFor(source);
+              label = label.replace(source, () => name === "Unavailable object" ? "Unrevealed source" : name);
+            }
+            return <option key={text(rawValue)} value={text(rawValue)}>{label}</option>;
           })}
         </select>
       </label>
@@ -1176,8 +1212,8 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
     return field.control === "refs" && (field.name === "cost_cards"
       || (choosingHandCards && field.name === "cards"));
   };
-  const cards = view && fields.some(cardPicker)
-    ? projectedChoiceCards(view) : null;
+  const needsCardPicker = fields.some(cardPicker);
+  const cards = useMemo(() => view && needsCardPicker ? projectedChoiceCards(view) : null, [view, needsCardPicker]);
   return (
     <div className="choice-form-fields" onMouseLeave={onEndInspection}>
       {variantOptions.length > 1 && (showPrices ? (

@@ -5,6 +5,7 @@ import { PrivateProfileCommunity } from "./ProfileCommunity";
 import { GameResponseTimes } from "./GameResponseTimes";
 import { DecisionBookmarkHistory } from "./DecisionBookmarks";
 import { useSpectatorRequests } from "./SpectatorAdmission";
+import { nativeDisplayRule } from "./nativeBrowserRules";
 
 type OnGame = (gameId: string, roomId?: string) => void;
 
@@ -18,6 +19,8 @@ function counted(value: number, unit: string, plural = unit + "s"): string {
 }
 
 function statusLabel(status: string): string {
+  const native = nativeDisplayRule("statusLabel", status);
+  if (native !== undefined) return native;
   if (status === "active") return "Playing";
   if (status === "paused") return "Paused";
   if (status === "waiting") return "Delayed view warming";

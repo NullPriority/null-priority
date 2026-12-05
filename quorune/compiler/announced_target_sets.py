@@ -51,6 +51,11 @@ def announced_target_set_effect_template(text: str) -> Any:
                   "count_parameter": AnnouncedTargetCardinality(selection="up_to").to_dict()}
         return ("announced-creature-set-phase-out-v1", (announced_phase_out_effect(),), schema,
                 (PHASE_OUT_MECHANIC, ANNOUNCED_TARGET_SET_MECHANIC, "cr-115-targets"))
+    from .linked_exile_return_templates import announced_artifact_creature_return_template
+
+    if linked_return := announced_artifact_creature_return_template(normalized):
+        name, effects, schema, mechanics = linked_return
+        return name, effects, schema, (*mechanics, ANNOUNCED_TARGET_SET_MECHANIC)
     characteristic = _announced_characteristic_targets(text)
     if characteristic is not None:
         return characteristic

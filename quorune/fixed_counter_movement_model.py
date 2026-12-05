@@ -11,6 +11,8 @@ OPTIONAL_COMBAT_COUNTER_MOVEMENT_CAPABILITY = "counter.producer.optional_chosen_
 OPTIONAL_TARGET_TO_SOURCE = "optional_target_to_source"
 CONTROLLED_TARGET_TO_SOURCE = "controlled_target_to_source"
 TWO_DISTINCT_TARGETS = "two_distinct_targets"
+SOURCE_ONE_TO_CREATURE = "source_one_to_creature"
+SOURCE_ONE_TO_CREATURE_VERSION = 7
 CHOSEN_PERMANENT_TARGETS = "chosen_permanent_targets"
 CHOSEN_CONTROLLED_PERMANENT_QUANTITIES = "chosen_controlled_permanent_quantities"
 CHOSEN_COUNTER_QUANTITIES_CAPABILITY = "counter.producer.chosen_movement_quantities"
@@ -39,6 +41,7 @@ class FixedCounterMovementSpec:
             3: (OPTIONAL_CHOSEN_CONTROLLED_CREATURES,),
             4: (CHOSEN_CONTROLLED_PERMANENT_QUANTITIES,),
             5: (CHOSEN_OPPONENT_CREATURE_TO_CONTROLLED,),
+            SOURCE_ONE_TO_CREATURE_VERSION: (SOURCE_ONE_TO_CREATURE,),
             SOURCE_BOUND_COUNTER_MOVEMENT_VERSION: (
                 OPTIONAL_ALL_SOURCE_TO_CREATURE, SOURCE_RECEIVES_MISSING_KINDS, SOURCE_GIVES_COUNTERS_THEN_DRAW,
             ),
@@ -68,12 +71,16 @@ class FixedCounterMovementSpec:
         return self.form in (SOURCE_RECEIVES_MISSING_KINDS, SOURCE_GIVES_COUNTERS_THEN_DRAW)
 
     @property
+    def source_is_donor(self):
+        return self.form in (OPTIONAL_ALL_SOURCE_TO_CREATURE, SOURCE_GIVES_COUNTERS_THEN_DRAW, SOURCE_ONE_TO_CREATURE)
+
+    @property
     def receiver_is_ability_source(self):
-        return self.form != TWO_DISTINCT_TARGETS and not (
+        return self.form not in (TWO_DISTINCT_TARGETS, SOURCE_ONE_TO_CREATURE) and not (
             self.chooses_counter_kind or self.chooses_counter_quantities or self.moves_all_source_counters)
 
     def effect(self):
-        if self.moves_all_source_counters:
+        if self.moves_all_source_counters or self.form == SOURCE_ONE_TO_CREATURE:
             return {
                 "op": FIXED_COUNTER_MOVEMENT_OPERATION, "schema_version": self.schema_version,
                 "form": self.form, "player": "$controller", "from_ref": "$source", "to_ref": "$target.0",

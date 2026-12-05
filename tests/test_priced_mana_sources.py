@@ -438,6 +438,136 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
 
 
 class OrderedHybridManaPlannerTests(unittest.TestCase):
+    def test_fixed_affordability_quote_reuses_priced_sources_and_respects_exclusions(self):
+        from quorune import cost_payments as costs
+        from quorune.activation_mana_cost import ActivationManaCostOption
+        from quorune.mana import ManaMode, ManaModePrice, ManaSource, normalize_mana_bundle
+        from quorune.native_rules import native
+
+        if not hasattr(native, "prepare_fixed_mana_quote"):
+            self.skipTest("The installed extension has no prepared fixed quote")
+        price = ManaModePrice("filter", ActivationManaCostOption("blue", {"U": 1}), "activation", None)
+        seed = ManaSource("seed", "seed", "Seed", (ManaMode({"U": 1}),))
+        filtered = ManaSource("filter", "filter", "Filter", (ManaMode({"G": 2}, price=price),))
+        pool = normalize_mana_bundle(None)
+        host = SimpleNamespace(
+            state=SimpleNamespace(players={"A": SimpleNamespace(stats={}, mana_pool=pool)}),
+            _spendable_mana_pool=lambda *_: pool, _snow_mana_pool=lambda *_: pool,
+            available_mana_sources=lambda *_args, **_kwargs: (seed, filtered),
+        )
+        with (patch.object(costs, "current_mana_spending_policy", return_value=None),
+              patch.object(native, "prepare_fixed_mana_quote", wraps=native.prepare_fixed_mana_quote) as prepare,
+              patch.object(costs, "deepcopy", side_effect=AssertionError("Copied fixed quote sources"))):
+            quote = costs.cost_affordability_quote(host, "A", spend_context=None)
+            self.assertTrue(quote({"G": 2}))
+            self.assertFalse(quote({"G": 2}, exclude_sources={"seed"}))
+            self.assertFalse(quote({"G": 2}, exclude_sources=frozenset({"filter"})))
+            self.assertFalse(quote({"G": 3}))
+            prepare.assert_called_once()
+
+    def test_shared_fields_keep_exact_bundle_and_ordered_payment_choices(self):
+        from quorune import mana_planning as planner
+        from quorune.activation_mana_cost import ActivationManaCostOption
+        from quorune.mana import ManaMode, ManaModePrice, ManaSource, normalize_mana_bundle
+        from quorune.mana_provenance import PlanningManaPool
+
+        price = ManaModePrice("fixture:filter", ActivationManaCostOption("blue", {"U": 1, "GENERIC": 1}), "activation", None)
+        output = {"G": 2}
+        mode = ManaMode(output, price=price)
+        source = ManaSource("filter", "F", "Filter", (mode,))
+        groups = ((source, source.modes),)
+        pool = PlanningManaPool.capture(SimpleNamespace(mana_pool={"W": 1, "U": 1, "B": 1}, stats={}))
+        demand = (normalize_mana_bundle({"G": 2}), 0, normalize_mana_bundle({"B": 1}))
+        allows = lambda *_: True
+
+        native = planner._quorune_rules_native
+        with (patch.object(native, "exact_mana_payments_from_demand", None, create=True),
+              patch.object(native, "ordered_fixed_mana_from_fields", None, create=True)):
+            legacy_payments = list(planner.available_mode_payments(mode, pool, allows))
+            legacy_order = planner._prepare_ordered_fixed_mana(groups, pool, demand)
+        self.assertEqual([{"U": 1, "W": 1}, {"B": 1, "U": 1}], legacy_payments)
+        self.assertEqual(legacy_payments, list(planner.available_mode_payments(mode, pool, allows)))
+        self.assertEqual([("U", "W"), ("B", "U")], [tuple(bundle) for bundle in legacy_payments])
+        self.assertTrue(legacy_order[0])
+        self.assertEqual(legacy_order, planner._prepare_ordered_fixed_mana(groups, pool, demand))
+        if hasattr(native, "ordered_fixed_mana_from_fields"):
+            with (patch.object(native, "exact_mana_payments", side_effect=AssertionError("repacked price")),
+                  patch.object(native, "ordered_fixed_mana", side_effect=AssertionError("repacked plan"))):
+                self.assertEqual(legacy_payments, list(planner.available_mode_payments(mode, pool, allows)))
+                self.assertEqual(legacy_order, planner._prepare_ordered_fixed_mana(groups, pool, demand))
+        output["G"] = 1
+        self.assertFalse(planner._prepare_ordered_fixed_mana(groups, pool, demand)[0])
+
+    def test_priced_fields_fall_back_to_live_accessors_and_wide_quantities(self):
+        from quorune.activation_mana_cost import ActivationManaCostOption
+        from quorune.mana import ManaMode, ManaModePrice
+        from quorune.mana_planning import available_mode_payments
+        from quorune.mana_provenance import PlanningManaPool
+        from quorune.replacement.immutable import FrozenMap
+
+        price = ManaModePrice("filter", ActivationManaCostOption("blue", {"U": 1}), "activation", None)
+        mode = ManaMode({"G": 1}, price=price)
+        pool = PlanningManaPool.capture(SimpleNamespace(mana_pool={"U": 1}, stats={}))
+        allows = lambda *_: True
+        self.assertEqual([{"U": 1}], list(available_mode_payments(mode, pool, allows)))
+        original_get = FrozenMap.__getitem__
+
+        def read(mapping, key):
+            return 2 if mapping is price.option.requirements and key == "U" else original_get(mapping, key)
+
+        with patch.object(FrozenMap, "__getitem__", read):
+            self.assertEqual([], list(available_mode_payments(mode, pool, allows)))
+        pool.mana_pool["U"] = 2**90
+        self.assertEqual([{"U": 1}], list(available_mode_payments(mode, pool, allows)))
+
+    def test_granted_cost_reuses_canonical_pairs_without_changing_wire(self):
+        from quorune import granted_activation_model as grants
+        from quorune.rules.activation.query import _typed_granted_abilities
+
+        pairs = (("GENERIC", 2), ("U", 1))
+        spec = grants.GrantedActivatedAbilitySpec("fixture:ability", "fixture:program", "{2}{U}", "Fixture", mana=pairs)
+        self.assertIs(pairs, spec.mana)
+        activation, = _typed_granted_abilities(SimpleNamespace(), (spec,))
+        self.assertEqual({"GENERIC": 2, "W": 0, "U": 1, "B": 0, "R": 0, "G": 0, "C": 0}, activation.mana)
+        self.assertEqual(["B", "C", "G", "GENERIC", "R", "U", "W"], list(activation.mana))
+        self.assertEqual(dict(pairs), spec.to_dict()["mana"])
+        self.assertEqual(spec, grants.GrantedActivatedAbilitySpec.from_dict(spec.to_dict()))
+        self.assertEqual((("U", 3),), grants._mana_pairs((("u", 2), ("U", 3), ("u", 0))))
+        self.assertEqual((("U", 2**90),), grants._mana_pairs((("U", 2**90),)))
+        with self.assertRaisesRegex(grants.AbilityFragmentError, "Unsupported granted-ability mana key"):
+            grants._mana_pairs((("ſ", 1),))
+        with self.assertRaisesRegex(grants.AbilityFragmentError, "must be nonnegative integers"):
+            grants._mana_pairs((("U", True),))
+
+    def test_optional_native_search_preserves_a_required_mana_provider(self):
+        from quorune import mana
+        from quorune.triggered_mana import FixedManaMode, TriggeredManaOutput
+
+        native = mana._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        consume = mana.ManaMode({"G": 2}, side_effects=({"op": "sacrifice_source"},))
+        preserve = mana.ManaMode({"G": 2}, side_effects=({"op": "pay_life", "amount": 2},))
+        provider = mana.ManaSource("provider", "provider", "Provider", (consume, preserve))
+        extra = TriggeredManaOutput("provider", "provider", FixedManaMode.from_bundle({"U": 1}), False)
+        snow_mode = mana.ManaMode({"W": 1}, triggered_mana=(extra,))
+        snow_source = mana.ManaSource("snow", "snow", "Snow source", (snow_mode,), snow=True)
+        grouped = [(provider, provider.modes), (snow_source, snow_source.modes)]
+        empty = mana.normalize_mana_bundle(None)
+        options = dict(
+            starting_pool=empty, starting_snow_pool=empty,
+            fixed_need=mana.normalize_mana_bundle({"G": 2, "U": 1}), generic_need=0,
+            reserve=empty, snow_required=1, prefer_lower_life_cost=True,
+        )
+
+        with patch.object(native, "select_mana_sources", wraps=native.select_mana_sources) as search:
+            actual = mana._select_payment_sources(grouped, **options)
+        search.assert_called_once()
+        with patch.object(mana, "_quorune_rules_native", None):
+            reference = mana._select_payment_sources(grouped, **options)
+        self.assertEqual(actual, reference)
+        self.assertEqual(actual, [(provider, preserve), (snow_source, snow_mode)])
+
     def test_single_unit_sources_keep_native_minimum_and_tie_breaks(self):
         from itertools import product
 

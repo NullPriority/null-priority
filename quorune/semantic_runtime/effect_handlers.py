@@ -411,10 +411,13 @@ def effect_descriptor_capability_dependencies(effect, registered):
             return PERSISTENT_SELF_COPY_TRIGGER_LEAF
         if is_retained_color_upkeep_copy(effect):
             return (RETAINED_COLOR_COPY_CAPABILITY, "target.revalidate_resolution")
-        from ..rules.linked_exile_copy import LINKED_EXILE_COPY_DEPENDENCIES, is_linked_exile_copy_effect
+        from ..rules.linked_exile_copy import (
+            ANNOUNCED_LINKED_COPY_DEPENDENCIES, LINKED_EXILE_COPY_DEPENDENCIES,
+            is_linked_exile_copy_effect, uses_announced_linked_exile_copy,
+        )
 
         if is_linked_exile_copy_effect(effect):
-            return LINKED_EXILE_COPY_DEPENDENCIES
+            return ANNOUNCED_LINKED_COPY_DEPENDENCIES if uses_announced_linked_exile_copy(effect) else LINKED_EXILE_COPY_DEPENDENCIES
         from ..rules.linked_entry_vehicle_copy import DEPENDENCIES as LINKED_VEHICLE_COPY_DEPENDENCIES, uses_instruction
 
         if uses_instruction(effect):
@@ -463,6 +466,10 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
 
 def _domain_capabilities(operation):
+    if operation == "exile_for_linked_loyalty_emblem":
+        from ..rules.linked_loyalty_emblem import CAPABILITY
+
+        return (CAPABILITY, "zone.change.destination_replacement")
     if operation == ADDITIONAL_USE_OPERATION:
         return (ADDITIONAL_USE_CAPABILITY,)
     if operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:

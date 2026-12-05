@@ -7,7 +7,7 @@ const otherSymbols: Record<string, [string, string]> = {
 };
 const hybrids = new Set(["WU", "WB", "UB", "UR", "BR", "BG", "RW", "RG", "GW", "GU"]);
 
-function glyphFor(code: string): [string, string] | undefined {
+export function glyphFor(code: string): [string, string] | undefined {
   const name = colorNames[code];
   if (name) return [code.toLowerCase(), name];
   if (otherSymbols[code]) return otherSymbols[code];

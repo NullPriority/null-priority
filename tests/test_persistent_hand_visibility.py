@@ -209,5 +209,5 @@ class PersistentHandVisibilityTests(unittest.TestCase):
         with patch.object(StaticHandVisibilityHandler,'lower',new=widen):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
         method='test_real_wandering_eye_reveals_new_hands_and_humble_revokes_new_information'
-        with patch('quorune.semantic_runtime.action_permissions.program_has_current_ability_fragments',return_value=True):
+        with patch('quorune.semantic_runtime.current_ability_components.program_has_current_ability_fragments',return_value=True):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()

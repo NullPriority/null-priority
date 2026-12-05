@@ -39,6 +39,7 @@ from quorune.continuous_effects import (
     ContinuousEffectDuration,
     ContinuousEffectError,
     ContinuousEffectOrigin,
+    ContinuousEffectRelation,
     ContinuousObjectIdentity,
     ContinuousOperation,
     Layer,
@@ -140,7 +141,502 @@ def locked_effect(
     )
 
 
+def trace_native_layer_evaluation(native):
+    name = "evaluate_scoped_layers"
+    return patch.object(native, name, wraps=getattr(native, name))
+
+
 class ContinuousEffectModelTests(unittest.TestCase):
+    def test_prepared_recipients_follow_object_and_incarnation(self):
+        from quorune import continuous_effects as owner
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Scoped native continuous layers are unavailable")
+        old = ContinuousObjectIdentity("permanent", "old")
+        new = ContinuousObjectIdentity("permanent", "new")
+        effects = (
+            locked_effect(old),
+            ContinuousEffect(
+                "source-only", "permanent", Layer.POWER_TOUGHNESS, "7c", 2,
+                (ContinuousOperation("modify_power_toughness", [1, 1]),),
+                origin=ContinuousEffectOrigin.STATIC_ABILITY,
+                relation=ContinuousEffectRelation.SOURCE_OBJECT,
+                related_object=new,
+            ),
+        )
+        cases = ((old, 4, ("CE1",)), (new, 3, ("source-only",)),
+                 (ContinuousObjectIdentity("other", "old"), 2, ()), (old, 4, ("CE1",)))
+
+        def read(identity):
+            state = CharacteristicState(
+                "Synthetic", card_types={"Creature"}, abilities=["Flying"], power=2, toughness=2,
+            )
+            result = evaluate_continuous_effects(state, effects, context={
+                "zone": "battlefield", "object_id": identity.object_id, "logical_object_id": identity.logical_object_id,
+            })
+            self.assertIs(type(state.abilities), list)
+            state.abilities.append("Fixture mutation")
+            self.assertEqual(["Flying"], result.characteristics["abilities"])
+            return result
+
+        with trace_native_layer_evaluation(native) as evaluate:
+            actual = [read(identity) for identity, _, _ in cases]
+        self.assertEqual(len(cases), evaluate.call_count)
+        self.assertTrue(all(call.kwargs == {"immutable_output": True, "effect_ids": True}
+                            for call in evaluate.call_args_list))
+        arguments = evaluate.call_args_list[0].args
+        layer_input, *remaining = arguments
+        self.assertIs(type(layer_input), tuple)
+        first_wire, hit = native.evaluate_scoped_layers(*arguments)
+        self.assertTrue(hit)
+
+        legacy_input = {
+            "card_types": ("Creature",), "subtypes": (), "supertypes": (), "colors": (),
+            "pt": (2, 2), "mana_value": 0, "fragments": (), "fragment_removals": {},
+            "zone": "battlefield", "context_owner": None, "context_controller": "",
+            "controller": None, "name": "Synthetic", "text": "", "executable_text": "",
+            "abilities": ("Flying",), "reference": "unrepresented", "phased_out": False, "token": False,
+        }
+        legacy_wire, shared_cache_hit = native.evaluate_scoped_layers(legacy_input, *remaining)
+        self.assertTrue(shared_cache_hit)
+        self.assertEqual(first_wire, legacy_wire)
+
+        class DerivedTerm(str):
+            pass
+
+        for term in ("Créature", "Creature\n", DerivedTerm("Creature")):
+            with self.subTest(term=term), self.assertRaises(TypeError):
+                _, *groups = layer_input
+                wrong_categories = ({term}, set(), set(), set())
+                native.evaluate_scoped_layers((wrong_categories, *groups), *remaining)
+
+        def freeze_output(value):
+            if isinstance(value, (tuple, list)):
+                return tuple(freeze_output(item) for item in value)
+            return value
+
+        def assert_immutable_output(value):
+            if type(value) is tuple:
+                for item in value:
+                    assert_immutable_output(item)
+            else:
+                self.assertIn(type(value), (str, int, bool, type(None)))
+
+        shared_wire, hit = native.evaluate_scoped_layers(*arguments, immutable_output=True)
+        self.assertTrue(hit)
+        assert_immutable_output(shared_wire)
+        self.assertEqual(freeze_output(first_wire), shared_wire)
+        engine_wire, hit = native.evaluate_scoped_layers(*arguments, immutable_output=True, effect_ids=True)
+        self.assertTrue(hit)
+        self.assertEqual((("CE1",), ("source-only",), ()), engine_wire[3])
+        self.assertIs(engine_wire, native.evaluate_scoped_layers(
+            *arguments, immutable_output=True, effect_ids=True,
+        )[0])
+        second_shared_wire, hit = native.evaluate_scoped_layers(legacy_input, *remaining, immutable_output=True)
+        self.assertTrue(hit)
+        self.assertIs(shared_wire, second_shared_wire)
+
+        from quorune.continuous_native import _vocabulary
+
+        _, program, recipient, _, legacy, track_temporary = arguments
+        fresh_vocabulary = _vocabulary.__wrapped__()
+        fresh_args = (layer_input, program, recipient, fresh_vocabulary, legacy, track_temporary)
+        one_use_wire, hit = native.evaluate_scoped_layers(*fresh_args, immutable_output=True)
+        self.assertFalse(hit)
+        first_reused_wire, hit = native.evaluate_scoped_layers(*fresh_args, immutable_output=True)
+        self.assertTrue(hit)
+        self.assertEqual(one_use_wire, first_reused_wire)
+        self.assertIsNot(one_use_wire, first_reused_wire)
+        self.assertIs(first_reused_wire, native.evaluate_scoped_layers(*fresh_args, immutable_output=True)[0])
+
+        other_wire, hit = native.evaluate_scoped_layers(
+            *evaluate.call_args_list[1].args, immutable_output=True,
+        )
+        self.assertTrue(hit)
+        self.assertIsNot(shared_wire, other_wire)
+
+        first_wire[0][0].append("Fixture cache mutation")
+        first_wire[6][4].append("Fixture ability mutation")
+        next_wire, hit = native.evaluate_scoped_layers(*arguments)
+        self.assertTrue(hit)
+        self.assertEqual(freeze_output(next_wire), shared_wire)
+        with patch.object(owner, "_quorune_rules_native", None):
+            self.assertEqual([read(identity) for identity, _, _ in cases], actual)
+        for result, (_, power, applied) in zip(actual, cases, strict=True):
+            self.assertEqual(power, result.characteristics["power"])
+            self.assertEqual(applied, result.applied_effects)
+
+    def test_native_layer_wire_reuses_effect_ids_across_recipient_rows_until_purge(self):
+        from sys import getrefcount
+
+        from quorune import continuous_effects as owner
+        from quorune.continuous_native import _lower, _vocabulary
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Scoped native continuous layers are unavailable")
+        selected = ContinuousObjectIdentity("fixture-object", "current")
+        program, _, _, _ = _lower.__wrapped__((locked_effect(selected),))
+        vocabulary = _vocabulary.__wrapped__()
+        layer_input = (
+            (("Creature",), (), (), ()),
+            ((2, 2), 0),
+            ((), None),
+            (None, "Synthetic", "", "", ()),
+            {"zone": "battlefield"},
+        )
+
+        def read(recipient):
+            return native.evaluate_scoped_layers(
+                layer_input, program, recipient, vocabulary, False, False,
+                immutable_output=True, effect_ids=True,
+            )
+
+        first, hit = read((selected.object_id, selected.logical_object_id))
+        self.assertFalse(hit)
+        other, hit = read((selected.object_id, "later"))
+        self.assertFalse(hit)
+        self.assertEqual((4, 4), first[1])
+        self.assertEqual((2, 2), other[1])
+        self.assertEqual((("CE1",), (), ()), first[3])
+        self.assertEqual(((), ("CE1",), ()), other[3])
+        effect_id = first[3][0][0]
+        self.assertIs(effect_id, other[3][1][0])
+
+        warm, hit = read((selected.object_id, selected.logical_object_id))
+        self.assertTrue(hit)
+        self.assertEqual(first, warm)
+        self.assertIsNot(first, warm)
+        self.assertIs(effect_id, warm[3][0][0])
+        self.assertIs(warm, read((selected.object_id, selected.logical_object_id))[0])
+
+        all_rows = getrefcount(effect_id)
+        del first, other, warm
+        cached = getrefcount(effect_id)
+        self.assertEqual(all_rows - 2, cached)
+        del vocabulary
+        program_only = getrefcount(effect_id)
+        self.assertEqual(cached - 1, program_only)
+        del program
+        self.assertEqual(program_only - 1, getrefcount(effect_id))
+
+    def test_native_layer_fragments_preserve_current_values_and_physical_grants(self):
+        from quorune import continuous_effects as owner, continuous_native as adapter
+        from quorune.ability_fragments import StaticComponentSpec, ability_fragment_to_dict
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Scoped native continuous layers are unavailable")
+
+        first, second = StaticComponentSpec("first"), StaticComponentSpec("second")
+
+        def effect(name, operation, stamp):
+            return ContinuousEffect(name, "fixture", Layer.ABILITY, "6", stamp, (operation,))
+
+        passive = effect("keyword", ContinuousOperation("add_ability", "Vigilance"), 1)
+        remove = effect("remove", ContinuousOperation("remove_ability_fragment", ability_fragment_to_dict(first)), 2)
+        grant = effect("grant", ContinuousOperation("add_ability_fragment", ability_fragment_to_dict(second)), 3)
+        clear = effect("clear", ContinuousOperation("remove_all_abilities"), 4)
+        cases = (
+            ((passive,), [first, first], [first, first]),
+            ((passive,), [second, second], [second, second]),
+            ((remove,), [first, second, first], [second]),
+            ((grant, remove), [first, second, first], [second, second]),
+            ((clear,), [first, second], []),
+        )
+
+        def read(effects, fragments):
+            base = CharacteristicState("Fixture", ability_fragments=list(fragments))
+            return evaluate_continuous_effects(base, effects), base
+
+        for effects, fragments, retained in cases:
+            with self.subTest(effects=effects):
+                with trace_native_layer_evaluation(native) as evaluate, patch.object(
+                    adapter, "_fragment_key", wraps=adapter._fragment_key,
+                ) as encode_key:
+                    result, state = read(effects, fragments)
+                evaluate.assert_called_once()
+                if grant not in effects:
+                    encode_key.assert_not_called()
+                with patch.object(owner, "_quorune_rules_native", None):
+                    reference, _ = read(effects, fragments)
+                self.assertEqual(reference, result)
+                self.assertEqual(retained, state.ability_fragments)
+                state.ability_fragments.clear()
+                self.assertEqual([ability_fragment_to_dict(fragment) for fragment in retained],
+                                 result.characteristics["ability_fragments"])
+
+    def test_optional_native_layers_preserve_prepared_recipient_scope(self):
+        from unittest.mock import patch
+
+        from quorune import continuous_effects as owner
+        from quorune.continuous_type_dependencies import TypeEffectOrder
+        from quorune.object_predicate import ObjectQuerySpec
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        scope = {
+            "origin": owner.ContinuousEffectOrigin.STATIC_ABILITY,
+            "duration": owner.ContinuousEffectDuration.WHILE_SOURCE_PRESENT,
+            "recipient_scope_anchor": "animate",
+            "applies": ObjectQuerySpec(
+                zones=("battlefield",), types_all=("enchantment",),
+                excluded_subtypes=("aura",), controller="A", exclude_ref="source",
+            ),
+        }
+        animate = owner.ContinuousEffect(
+            "animate", "source", owner.Layer.TYPE, "4", 1,
+            (owner.ContinuousOperation("add_creature_for_enchantment_threshold", 5),), **scope,
+        )
+        printed = owner.ContinuousEffect(
+            "printed", "source", owner.Layer.POWER_TOUGHNESS, "7b", 1,
+            (owner.ContinuousOperation("set_power_toughness_to_mana_value"),), **scope,
+        )
+        def read():
+            base = owner.CharacteristicState("Synthetic", card_types={"Enchantment"}, mana_value=4.8, controller="A")
+            return owner.evaluate_continuous_effects(base, (printed, animate), type_order=TypeEffectOrder(("animate",), ()))
+        with trace_native_layer_evaluation(native) as evaluate:
+            actual = read()
+        evaluate.assert_called_once()
+        with patch.object(owner, "_quorune_rules_native", None):
+            reference = read()
+        self.assertEqual(actual, reference)
+        self.assertEqual(actual.applied_effects, ("animate", "printed"))
+        self.assertEqual(actual.characteristics["power"], 4)
+        self.assertEqual(actual.characteristics["toughness"], 4)
+
+    def test_optional_native_tail_uses_copied_characteristics(self):
+        from unittest.mock import patch
+
+        from quorune import continuous_effects as owner
+        from quorune.object_predicate import ObjectQuerySpec
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        copy = owner.ContinuousEffect(
+            "copy", "source", owner.Layer.COPY, "1a", 1,
+            (owner.ContinuousOperation("copy_values", {"name": "Copy", "card_types": ["Artifact"]}),),
+        )
+        color = owner.ContinuousEffect(
+            "color", "source", owner.Layer.COLOR, "5", 2,
+            (owner.ContinuousOperation("add_colors", ("U",)),),
+            applies=ObjectQuerySpec(types_all=("artifact",)),
+        )
+        def read():
+            state = owner.CharacteristicState("Printed", card_types={"Creature"})
+            return owner.evaluate_continuous_effects(state, (color, copy))
+        with trace_native_layer_evaluation(native) as evaluate:
+            actual = read()
+        evaluate.assert_called_once()
+        with patch.object(owner, "_quorune_rules_native", None):
+            reference = read()
+        self.assertEqual(actual, reference)
+        self.assertEqual(actual.applied_effects, ("copy", "color"))
+        self.assertEqual(actual.characteristics["colors"], ["U"])
+        self.assertEqual(actual.characteristics["copiable_values"]["colors"], [])
+
+    def test_optional_native_layer_uses_earlier_types_before_applying_stats(self):
+        from unittest.mock import patch
+
+        from quorune import continuous_effects as owner
+        from quorune.object_predicate import ObjectQuerySpec
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        types = owner.ContinuousEffect(
+            "types", "source", owner.Layer.TYPE, "4", 1,
+            (owner.ContinuousOperation("add_types", ("Artifact",)),),
+        )
+        stats = owner.ContinuousEffect(
+            "stats", "source", owner.Layer.POWER_TOUGHNESS, "7c", 1,
+            (owner.ContinuousOperation("modify_power_toughness", (1, 2)),),
+            applies=ObjectQuerySpec(types_all=("artifact",)),
+        )
+        def read():
+            base = owner.CharacteristicState("Synthetic", card_types={"Creature"}, power=2, toughness=3)
+            return owner.evaluate_continuous_effects(base, (stats, types))
+        with trace_native_layer_evaluation(native) as evaluate:
+            actual = read()
+        evaluate.assert_called_once()
+        with patch.object(owner, "_quorune_rules_native", None):
+            reference = read()
+        self.assertEqual(actual, reference)
+        self.assertEqual(actual.applied_effects, ("types", "stats"))
+        self.assertEqual(actual.characteristics["power"], 3)
+        self.assertEqual(actual.characteristics["toughness"], 5)
+
+    def test_optional_native_lock_index_tracks_replaced_rows_and_incarnations(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune import continuous_effect_state as state_effects
+        from quorune.continuous_effects import (
+            ContinuousEffect, ContinuousEffectDuration, ContinuousEffectOrigin,
+            ContinuousObjectIdentity, ContinuousOperation, Layer,
+        )
+
+        native = state_effects._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+
+        def effect(key, incarnation):
+            return ContinuousEffect(
+                key, "source", Layer.POWER_TOUGHNESS, "7c", 1,
+                (ContinuousOperation("modify_power_toughness", (1, 0)),),
+                origin=ContinuousEffectOrigin.RESOLUTION,
+                duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+                locked_objects=(ContinuousObjectIdentity("target", incarnation),),
+            )
+
+        first, second = effect("first", "old"), effect("second", "old")
+        returned = effect("returned", "new")
+        state = SimpleNamespace(continuous_effects=[first, second])
+        target = SimpleNamespace(object_id="target", logical_object_id="old")
+        with patch.object(native, "LockedEffects", wraps=native.LockedEffects) as compile_locks:
+            self.assertEqual(state_effects.active_resolution_effects(state, target), (first, second))
+            self.assertEqual(state_effects.active_resolution_effects(state, target), (first, second))
+            compile_locks.assert_called_once()
+            state.continuous_effects.reverse()
+            self.assertEqual(state_effects.active_resolution_effects(state, target), (second, first))
+            state.continuous_effects[0] = returned
+            self.assertEqual(state_effects.active_resolution_effects(state, target), (first,))
+            target.logical_object_id = "new"
+            self.assertEqual(state_effects.active_resolution_effects(state, target), (returned,))
+        self.assertEqual(compile_locks.call_count, 3)
+
+    def test_copy_projection_keeps_order_incarnation_and_noncopy_duration_checks(self):
+        from types import SimpleNamespace
+        from quorune import continuous_effect_state as state_effects
+        from quorune import control_effects
+        from quorune.source_continuity import SourceContinuitySnapshot
+
+        identity = ContinuousObjectIdentity("object", "incarnation")
+        target = SimpleNamespace(object_id=identity.object_id, logical_object_id=identity.logical_object_id)
+        late = locked_effect(identity)
+        first = replace(
+            late, effect_id="first copy", layer=Layer.COPY, sublayer="1a",
+            operations=(ContinuousOperation("copy_values", {"name": "Synthetic copy"}),),
+        )
+        second = replace(first, effect_id="second copy")
+        state = SimpleNamespace(continuous_effects=[second, late, first, first])
+        expected = (second, first, first)
+        self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), expected)
+        target.logical_object_id = "other incarnation"
+        self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), ())
+        target.logical_object_id = identity.logical_object_id
+
+        duration_source = ContinuousObjectIdentity(late.source_id, "source incarnation")
+        history = SourceContinuitySnapshot(0, 0, 0)
+        dynamic = replace(
+            late, duration=ContinuousEffectDuration.UNTIL_SOURCE_LEAVES_OR_UNTAPS,
+            duration_source=duration_source, duration_history=history,
+        )
+        state.continuous_effects[1] = dynamic
+        with patch.object(control_effects, "characteristic_source_duration_is_current", return_value=False) as current:
+            self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), expected)
+            current.assert_called_once_with(state, duration_source, history, dynamic.duration)
+        with patch.object(control_effects, "characteristic_source_duration_is_current", side_effect=ValueError("duration")):
+            with self.assertRaisesRegex(ValueError, "duration"):
+                state_effects.active_resolution_effects(state, target, copy_only=True)
+        with patch.object(state_effects, "_quorune_rules_native", None):
+            state.continuous_effects[1] = late
+            self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), expected)
+
+        class CustomLayer:
+            def __eq__(self, other):
+                calls.append(other)
+                raise TypeError("layer comparison")
+
+        calls = []
+        object.__setattr__(late, "layer", CustomLayer())
+        with self.assertRaisesRegex(TypeError, "layer comparison"):
+            state_effects.active_resolution_effects(state, target, copy_only=True)
+        self.assertEqual(calls, [Layer.COPY])
+
+    def test_copy_projection_preserves_live_duration_attribute_order(self):
+        from types import SimpleNamespace
+        from quorune import continuous_effect_state as state_effects
+        from quorune import control_effects
+        from quorune.source_continuity import SourceContinuitySnapshot
+
+        identity = ContinuousObjectIdentity("object", "incarnation")
+        late = locked_effect(identity)
+        dynamic = replace(
+            late, duration=ContinuousEffectDuration.UNTIL_SOURCE_LEAVES_OR_UNTAPS,
+            duration_source=ContinuousObjectIdentity(late.source_id, "source incarnation"),
+            duration_history=SourceContinuitySnapshot(0, 0, 0),
+        )
+        target = SimpleNamespace(object_id=identity.object_id, logical_object_id=identity.logical_object_id)
+        state = SimpleNamespace(continuous_effects=[dynamic])
+        state_effects._native_locked_effects(state.continuous_effects, identity)
+        calls = []
+
+        def record_duration(*_args):
+            calls.append("duration check")
+            return True
+
+        def observing_slot(name):
+            member = vars(ContinuousEffect)[name]
+
+            def read(effect):
+                calls.append(name)
+                return member.__get__(effect)
+
+            return property(read)
+
+        with patch.object(control_effects, "characteristic_source_duration_is_current", record_duration):
+            with (
+                patch.object(ContinuousEffect, "duration_source", observing_slot("duration_source")),
+                patch.object(ContinuousEffect, "attachment_duration", observing_slot("attachment_duration")),
+            ):
+                self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), ())
+            self.assertEqual(calls, ["duration_source", "duration_source", "duration check", "attachment_duration"])
+            calls.clear()
+
+            def observed_getattribute(effect, name):
+                calls.append(name)
+                return object.__getattribute__(effect, name)
+
+            with patch.object(ContinuousEffect, "__getattribute__", observed_getattribute):
+                self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), ())
+            expected = [] if state_effects._quorune_rules_native is not None else ["locked_objects"]
+            self.assertEqual(calls, expected + [
+                "duration_source", "layer", "duration_source", "duration_history", "duration",
+                "duration check", "attachment_duration", "layer",
+            ])
+
+    def test_copy_projection_does_not_probe_custom_lock_index_attributes(self):
+        from types import SimpleNamespace
+        from quorune import continuous_effect_state as state_effects
+
+        native = state_effects._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        calls = []
+
+        class CustomLocks:
+            def __init__(self, _effects):
+                pass
+
+            @property
+            def lookup_copies_with_stock_duration_slots(self):
+                raise AssertionError("custom index unexpectedly probed for the new method")
+
+            def lookup(self, object_id, incarnation):
+                calls.append((object_id, incarnation))
+                return (0,)
+
+        identity = ContinuousObjectIdentity("object", "incarnation")
+        state = SimpleNamespace(continuous_effects=[locked_effect(identity)])
+        target = SimpleNamespace(object_id=identity.object_id, logical_object_id=identity.logical_object_id)
+        with patch.object(native, "LockedEffects", CustomLocks):
+            self.assertEqual(state_effects.active_resolution_effects(state, target, copy_only=True), ())
+        self.assertEqual(calls, [("object", "incarnation")])
+
     def test_expiring_stat_baseline_respects_per_field_sets_and_switch_order(self):
         identity = ContinuousObjectIdentity("object", "incarnation")
         temporary = replace(

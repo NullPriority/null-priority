@@ -78,6 +78,9 @@ from .model import (
 from .targeted_exile_land_entry import exile_land_entry_life_facts
 
 
+_LIBRARY_CHOICE_FIELDS = ("type_line", "colors", "keywords", "mana_value", "power", "toughness")
+
+
 class SemanticChoiceCoordinationMixin:
     @characteristic_read_method
     def _semantic_choice_object_rows(
@@ -128,11 +131,15 @@ class SemanticChoiceCoordinationMixin:
             inspected_hand_owner = damaged_player_hand_inspection_owner(
                 self, item=stack_item, actor=actor, effect=choice_effect,
             )
+        from ..rules.opposing_hand_creature_exile import opposing_hand_inspection_owners
+
+        inspected_opponents = opposing_hand_inspection_owners(self, stack_item, actor, choice_effect)
         from ..rules.private_opponent_top_exile import has_private_top_exile_designation, private_top_exile_viewer
 
         from ..rules.library_selection_capability_shapes import (
             PINNED_DOUBLE_FACED_CARD_LAYOUTS, is_private_land_or_double_faced_selection,
         )
+        from ..characteristic_evaluation_host import read_library_choice_facts
 
         layout_candidates = (
             set(self.state.players[actor].zones["library"][-choice_effect["look_count"]:])
@@ -143,7 +150,7 @@ class SemanticChoiceCoordinationMixin:
         for card in self.state.cards.values():
             known_hand = card.owner in self.active_seats and hand_card_is_known_to(self, card, actor, public_owners=public_hands)
             inspected_hidden_card = (
-                card.zone == "hand" and card.owner == inspected_hand_owner
+                card.zone == "hand" and (card.owner == inspected_hand_owner or card.owner in inspected_opponents)
             )
             if (
                 card.zone not in public_zones
@@ -165,6 +172,8 @@ class SemanticChoiceCoordinationMixin:
                 effective = revealed_top_effective_data(self, card)
             elif card.zone == "hand" and choice_effect.get("op") in {"put_card_from_hand", PRIVATE_HAND_COLLECTION_OPERATION}:
                 effective = private_hand_entry_characteristics(self, card)
+            elif card.zone == "library":
+                effective = read_library_choice_facts(self, card, _LIBRARY_CHOICE_FIELDS)
             else:
                 effective = self._effective_card_data(card)
             types, subtypes, supertypes = self._type_parts(
@@ -585,8 +594,13 @@ class SemanticChoiceCoordinationMixin:
         effect: Mapping[str, Any] | None = None,
     ) -> dict[str, str]:
         from ..reveal_until_library_selection_model import CHOSEN_NAME_REVEAL_VERSION, REVEAL_UNTIL_OPERATION
+        from ..rules.resolved_land_name import FIELD as RESOLVING_LAND_NAME
 
-        exact_name = (effect or {}).get('op') == REVEAL_UNTIL_OPERATION and (effect or {}).get('schema_version') == CHOSEN_NAME_REVEAL_VERSION
+        land_only = (effect or {}).get("op") == "choose_card_name" and RESOLVING_LAND_NAME in (effect or {})
+        exact_name = land_only or (
+            (effect or {}).get('op') == REVEAL_UNTIL_OPERATION
+            and (effect or {}).get('schema_version') == CHOSEN_NAME_REVEAL_VERSION
+        )
         canonical: dict[str, str] = {}
         submitted = {
             str(value).strip()
@@ -598,7 +612,7 @@ class SemanticChoiceCoordinationMixin:
                 from ..entry_designations import resolve_entry_card_name
 
                 try:
-                    canonical[value.casefold()] = resolve_entry_card_name(self.card_db, value, nonland=False)
+                    canonical[value.casefold()] = resolve_entry_card_name(self.card_db, value, nonland=False, land_only=land_only)
                 except ValueError:
                     pass
                 continue
@@ -1122,8 +1136,12 @@ class SemanticChoiceCoordinationMixin:
             bind_event_player_payment_choice(item, effect)
             from ..rules.optional_source_damage import require_optional_source_damage_choice
             require_optional_source_damage_choice(self, item, effect)
+            from ..rules.target_land_type import require_controlled_land_type_choice
+            require_controlled_land_type_choice(self, item, effect)
             from ..rules.entry_permanent_results import require_untapped_entry_tap_choice
             require_untapped_entry_tap_choice(self, item, effect)
+            from ..rules.optional_entry_tap_proliferate import require_entry_tap_proliferate
+            require_entry_tap_proliferate(self, item, effect)
             from ..rules.collective_source_damage import bind_collective_source_damage
             from ..rules.combat_damage_entry_history import bind_entry_exempt_draw_discard
             effect = bind_collective_source_damage(self, item, effect)
@@ -1307,6 +1325,8 @@ class SemanticChoiceCoordinationMixin:
             from ..rules.entry_permanent_results import require_untapped_entry_tap_choice
             try:
                 require_untapped_entry_tap_choice(self, item, continuation.effect, resuming_actor=seat)
+                from ..rules.optional_entry_tap_proliferate import require_entry_tap_proliferate
+                require_entry_tap_proliferate(self, item, continuation.effect, resuming_actor=seat)
                 bind_event_player_payment_choice(item, continuation.effect, resuming_actor=seat)
             except (ValueError, TypeError, KeyError) as exc:
                 raise GameRuleError(str(exc)) from exc

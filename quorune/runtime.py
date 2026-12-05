@@ -136,6 +136,7 @@ class GameActor:
         response_time_recovered: bool = False,
         response_time_clock: Callable[[], int] = time.perf_counter_ns,
         prepared_loop_source: PreparedLoopSource | None = None,
+        release_writer: Callable[[], None] | None = None,
     ) -> None:
         if queue_limit < 1:
             raise ValueError("queue_limit must be positive")
@@ -156,6 +157,8 @@ class GameActor:
         )
         self._admission_lock = asyncio.Lock()
         self._worker: asyncio.Task[None] | None = None
+        self._close_task: asyncio.Task[None] | None = None
+        self._release_writer = release_writer
         self._closed = False
         self._failure: BaseException | None = None
         self.processed_messages = 0
@@ -603,6 +606,7 @@ class GameActor:
             "state_revision": state.revision,
             "turn_sequence": state.turn_sequence,
             "active_player": state.active_player,
+            "active_seats": state.active_seats(),
             "phase": state.phase,
             "step": state.step,
             "pending_principals": [] if session.record_status == "aborted" else session.pending_principals(),
@@ -1068,24 +1072,29 @@ class GameActor:
                 self._mailbox.task_done()
 
     async def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        worker = self._worker
-        if worker is None:
-            return
-        loop = asyncio.get_running_loop()
-        future: asyncio.Future[Any] = loop.create_future()
-        # A backpressured request that already passed start() goes ahead of
-        # the stop message. Later requests see _closed when admitted.
-        async with self._admission_lock:
-            await self._mailbox.put(_ActorMessage(kind="stop", future=future))
-        await future
-        await worker
-        self._worker = None
-        if self._terminal_review_task is not None:
-            await self._terminal_review_task
-            self._terminal_review_task = None
+        if self._close_task is None:
+            self._closed = True
+            self._close_task = asyncio.create_task(self._close())
+        await asyncio.shield(self._close_task)
+
+    async def _close(self) -> None:
+        try:
+            if self._worker is not None:
+                future = asyncio.get_running_loop().create_future()
+                # Requests already admitted go ahead of the stop message.
+                async with self._admission_lock:
+                    await self._mailbox.put(_ActorMessage(kind="stop", future=future))
+                await self._worker
+                self._worker = None
+        finally:
+            try:
+                if self._terminal_review_task is not None:
+                    await self._terminal_review_task
+                    self._terminal_review_task = None
+            finally:
+                if self._release_writer is not None:
+                    self._release_writer()
+                    self._release_writer = None
 
 
 class GameManager:
@@ -1107,6 +1116,7 @@ class GameManager:
         response_time_recovered: bool = False,
         response_time_clock: Callable[[], int] = time.perf_counter_ns,
         prepared_loop_source: PreparedLoopSource | None = None,
+        release_writer: Callable[[], None] | None = None,
     ) -> GameActor:
         game_id = service.session.state.game_id
         async with self._lock:
@@ -1118,9 +1128,10 @@ class GameManager:
                 priority_window_holds=priority_window_holds, record_response_time=record_response_time,
                 response_time_recovered=response_time_recovered, response_time_clock=response_time_clock,
                 prepared_loop_source=prepared_loop_source,
+                release_writer=release_writer,
             )
+            await actor.start()
             self._actors[game_id] = actor
-        await actor.start()
         return actor
 
     def get(self, game_id: str) -> GameActor:

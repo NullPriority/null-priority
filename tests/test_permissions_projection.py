@@ -6,6 +6,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 import uuid
+from unittest.mock import patch
 
 from quorune import (
     CommandEnvelope,
@@ -17,11 +18,118 @@ from quorune import (
 )
 from common import keep_all, load_assets, make_session
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
-from quorune.projection import StateProjector
+from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash, replay_record
 
 
 class ProjectionCollectionTests(unittest.TestCase):
+    def test_cold_display_merge_preserves_face_order_layering_and_detached_lists(self):
+        from quorune import projection as owner
+
+        record = SimpleNamespace(
+            name="Front", layout="transform", mana_cost="{2}", mana_value=2, type_line="Creature",
+            oracle_text="Printed front", power="2", toughness="2", keywords=(), colors=(),
+            faces=({"name": "Front"}, {"name": "Back", "type_line": "Creature", "oracle_text": "Printed back",
+                                      "power": "3", "toughness": "4"}),
+        )
+        card = CardInstance("card", "incarnation", "oracle", "Front", "A", "A", "battlefield", active_face="Back")
+        effective = {"name": "Back", "mana_cost": "", "mana_value": 2, "type_line": "Creature",
+                     "oracle_text": "Printed back", "display_oracle_text": "Layered display", "power": "5",
+                     "toughness": "4", "keywords": ["Haste"], "colors": ("R",)}
+        projector = StateProjector(
+            SimpleNamespace(by_oracle_id=lambda _key: record), SimpleNamespace(),
+            characteristic_resolver=lambda _card: (effective, {"p": 2}),
+        )
+        with patch.object(owner, "_NATIVE_MERGE_DISPLAY", None):
+            fallback = projector._effective(card)
+        current = projector._effective(card)
+        self.assertEqual(json.dumps(fallback), json.dumps(current))
+        self.assertEqual((1, "Layered display", "5", {"p": 2}),
+                         (current["face"], current["o"], current["p"], current["temporary_pt"]))
+        self.assertTrue(current["_characteristic_override"])
+        current["k"].clear()
+        current["colors"].append("G")
+        self.assertEqual(["Haste"], effective["keywords"])
+        self.assertEqual(("R",), effective["colors"])
+        effective.pop("keywords")
+        effective.pop("colors")
+        empty = projector._effective(card)
+        self.assertEqual(([], []), (empty["k"], empty["colors"]))
+
+    def test_display_merge_preserves_custom_evaluation_comparison(self):
+        from quorune import projection as owner
+
+        calls = []
+
+        class Name(str):
+            def __ne__(self, other):
+                calls.append(other)
+                return super().__ne__(other)
+
+        class MissingCatalog:
+            def by_oracle_id(self, _key):
+                raise KeyError("synthetic token")
+
+        card = CardInstance("card", "incarnation", "custom-token:fixture", "Printed", "A", "A", "battlefield")
+        effective = {"name": Name("Effective"), "mana_cost": "", "mana_value": 0, "type_line": "Token",
+                     "oracle_text": "", "power": None, "toughness": None, "keywords": []}
+        projector = StateProjector(MissingCatalog(), SimpleNamespace(), characteristic_resolver=lambda _card: effective)
+        with patch.object(owner, "_NATIVE_MERGE_DISPLAY", None):
+            fallback = projector._effective(card)
+        self.assertEqual(["Printed"], calls)
+        calls.clear()
+        self.assertEqual(json.dumps(fallback), json.dumps(projector._effective(card)))
+        self.assertEqual(["Printed"], calls)
+
+    def test_packet_detaches_a_cached_view_and_keeps_principal_and_capability_boundaries(self):
+        from copy import deepcopy
+        from quorune.protocol import apply_json_patch
+
+        card = SimpleNamespace(oracle_id="aaaaaaaa-private")
+        state = SimpleNamespace(revision=1, event_sequence=0, cards={"object": card})
+        projector = StateProjector(None, state)
+        visible = {"cid": "aaaaaaaa", "labels": ["private"]}
+        projector._snapshot = lambda principal: {
+            "rev": state.revision, "event": state.event_sequence,
+            "rows": [visible] if principal == "pilot:A" else [],
+        }
+        capability = {"cap": "opaque", "ctx": {}}
+        projector._decision = lambda principal: capability if principal == "pilot:A" else None
+        projector._events = lambda principal, after: []
+        projector._definition = lambda oracle_id: {"cid": oracle_id[:8]}
+
+        epoch = object()
+        cursor = ProjectionCursor()
+        full = projector.packet("pilot:A", cursor, observation_epoch=epoch)
+        original = deepcopy(full["state"])
+        self.assertEqual([{"cid": "aaaaaaaa"}], full["defs"])
+        full["state"]["rows"][0]["labels"].append("packet mutation")
+        self.assertEqual(original, cursor.snapshot)
+        self.assertEqual(["private"], visible["labels"])
+
+        capability = None
+        unchanged = projector.packet("pilot:A", cursor, observation_epoch=epoch)
+        self.assertEqual([], unchanged["patch"])
+        self.assertEqual(full["view"], unchanged["view"])
+        self.assertIsNone(unchanged["decision"])
+
+        epoch = object()
+        state.revision = 2
+        visible["labels"].append("new epoch")
+        delta = projector.packet("pilot:A", cursor, observation_epoch=epoch)
+        self.assertEqual(original["rows"][0]["labels"], ["private"])
+        self.assertEqual(cursor.snapshot, apply_json_patch(original, delta["patch"]))
+        current = deepcopy(cursor.snapshot)
+        changed_card, = [row["value"] for row in delta["patch"] if type(row.get("value")) is dict]
+        changed_card.clear()
+        self.assertEqual(current, cursor.snapshot)
+
+        public = projector.packet("spectator", cursor, observation_epoch=epoch)
+        self.assertEqual("full", public["mode"])
+        self.assertEqual([], public["state"]["rows"])
+        self.assertIsNone(public["decision"])
+        self.assertNotIn("defs", public)
+
     def test_visible_definition_scan_resolves_each_prefix_once_in_registry_order(self):
         class CardRegistry(dict):
             scans = 0
@@ -123,6 +231,101 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertEqual([1, 3], [row["id"] for row in latest])
         self.assertTrue(all(row["pub"] and "d" not in row and "cards" not in row for row in latest))
         self.assertNotIn("Private card name", json.dumps([rows, latest]))
+
+    def test_activity_records_committed_targets_after_the_stack_and_cards_have_moved(self):
+        def event(index, code, summary, details, *, public=True, actor="A"):
+            return Event(index, 5, 2, "A", "precombat_main", "main", actor, code, summary, details,
+                         importance=3, visibility=["spectator"] if public else ["A", "analyst"])
+
+        hidden = CardInstance("concealed", "B88", "22222222-private", "Unseen target", "B", "B", "hand")
+        events = [
+            event(1, "zone.move", "B12 Known Relic: battlefield \u2192 graveyard.",
+                  {"from": "battlefield", "to": "graveyard", "object": "B12"}),
+            event(2, "stack.cast", "B cast S1 Exposed spell.", {"stack": "S1", "targets": []}, actor="B"),
+            event(3, "stack.activate", "A activated S2: Marker.", {"stack": "S2", "targets": ["B12", "B"]}),
+            event(4, "stack.copy", "A copied S1 as S3.", {"source_stack": "S1", "copy_stack": "S3", "targets": ["B12"]}),
+            event(5, "stack.trigger", "Queued S4: Public trigger.", {"stack": "S4"}),
+            event(6, "decision.response", "Private choice.", {"action": "choose", "decision": "D4"}, public=False),
+            event(7, "stack.trigger", "Queued S5: Hidden ability.", {"stack": "S5"}, public=False),
+            event(8, "decision.response", "Another private choice.", {"action": "choose", "decision": "D5"}, public=False),
+            event(9, "stack.retarget", "A chose targets for S2.", {"stack": "S2", "targets": ["S1"]}),
+        ]
+        state = GameState("target-log", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {hidden.object_id: hidden}, {}, {}, list("AB"), None, None, events=events, event_sequence=9)
+        decisions = [
+            {"decision_id": "D4", "actor": "A", "action": "choose", "kind": "semantic.target", "accepted": True,
+             "decision_context": {"stack": "S4", "legal_actions": ["Unseen target"]},
+             "payload": {"targets": {"exact": ["S1", "B12", "B88"]}}},
+            {"decision_id": "D5", "actor": "A", "action": "choose", "kind": "semantic.target", "accepted": True,
+             "decision_context": {"stack": "S5"}, "payload": {"targets": ["B12"]}},
+        ]
+        projector = StateProjector(None, state)
+        projector.activity_decisions = lambda: decisions
+        history = {row["id"]: row for row in projector.event_page("spectator")["events"]}
+        recent = {row["id"]: row for row in projector._events("pilot:B", 5)}
+        self.assertEqual("A activated S2: Marker targeting Known Relic, Seat B.", history[3]["summary"])
+        self.assertIn("targeting Known Relic", history[4]["summary"])
+        self.assertEqual("stack.targets", history[6]["code"])
+        self.assertEqual("A chose Exposed spell, Known Relic, an object as targets for Public trigger.", history[6]["summary"])
+        self.assertEqual(history[6]["summary"], recent[6]["s"])
+        self.assertTrue(recent[6]["pub"])
+        self.assertNotIn("d", recent[6])
+        self.assertNotIn("Unseen target", json.dumps([history, recent]))
+        self.assertNotIn(8, history)
+        self.assertEqual("A changed the targets of Marker to Exposed spell.", history[9]["summary"])
+
+    def test_nontargeted_damage_activity_names_the_source_and_each_actual_recipient(self):
+        commander = CardInstance("source", "D16", "7e5a7a1d-source", "Commodore Guff", "D", "D", "battlefield")
+        events = [
+            Event(1, 5, 2, "D", "precombat_main", "main", "D", "effect.damage", "Each opponent was dealt damage.",
+                  {"damage_events": [
+                      {"source": "D16", "target": "A", "amount": 3, "assigned_amount": 3},
+                      {"source": "D16", "target": "B", "amount": 0, "assigned_amount": 3},
+                      {"source": "D16", "target": "C", "amount": 3, "assigned_amount": 3},
+                  ]}, visibility=[*list("ABCD"), "spectator"], importance=2),
+            Event(2, 5, 2, "D", "precombat_main", "main", "D", "effect.damage", "Each opponent was dealt damage.",
+                  {"damage_events": [], "dealt_amount": 0}, visibility=[*list("ABCD"), "spectator"], importance=2),
+        ]
+        state = GameState("damage-log", GameConfig(), {seat: PlayerState(seat, seat) for seat in "ABCD"},
+                          {commander.object_id: commander}, {}, {}, list("ABCD"), None, None, events=events,
+                          event_sequence=2)
+        projector = StateProjector(None, state)
+        hit, prevented = projector.event_page("spectator")["events"]
+        self.assertEqual("Commodore Guff dealt 3 damage each to Seat A and Seat C.", hit["summary"])
+        self.assertEqual(["Commodore Guff"], [card["n"] for card in hit["cards"]])
+        self.assertEqual("No damage was dealt.", prevented["summary"])
+        self.assertEqual(hit["summary"], projector._events("pilot:A", 0)[0]["s"])
+
+    def test_state_based_activity_names_tokens_from_public_creation_evidence(self):
+        def event(index, code, details, *, public=True, changed=(), summary="Generic event.", actor=None):
+            return Event(index, 5, 2, "A", "combat", "combat_damage", actor, code, summary,
+                         details, changed_objects=list(changed), importance=2,
+                         visibility=["A", "B", "spectator"] if public else ["A", "analyst"])
+
+        wizard = CardInstance("wizard", "T5", "custom-token", "Wizard Token", "A", "A", "outside", is_token=True)
+        hidden = CardInstance("hidden", "T6", "custom-token", "Hidden Token", "A", "A", "outside",
+                              is_token=True, known_to=["A", "B"])
+        events = [
+            event(1, "token.create", {"base_name": wizard.printed_name, "objects": ["T5"]}, changed=["wizard"]),
+            event(2, "token.create", {"base_name": hidden.printed_name, "objects": ["T6"]}, public=False, changed=["hidden"]),
+            event(3, "permanent.characteristics", {"objects": ["T5"]}, changed=["wizard"],
+                  summary="Fixed characteristics changed until your next turn.", actor="A"),
+            event(4, "state.creatures_died", {"objects": ["T5"], "put_in_graveyard": ["T5"]}, changed=["wizard"]),
+            event(5, "state.objects_ceased", {"objects": [{"object": "T5", "kind": "token", "zone": "graveyard"}]}, changed=["wizard"]),
+            event(6, "state.creatures_died", {"objects": ["T6"], "put_in_graveyard": ["T6"]}, changed=["hidden"]),
+            event(7, "state.objects_ceased", {"objects": [{"object": "T6", "kind": "token", "zone": "exile"}]}, changed=["hidden"]),
+        ]
+        state = GameState("ceased-log", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {"wizard": wizard, "hidden": hidden}, {}, {}, list("AB"), None, None,
+                          events=events, event_sequence=7)
+        projector = StateProjector(None, state)
+        history = {row["id"]: row["summary"] for row in projector.event_page("spectator")["events"]}
+        self.assertEqual("Wizard Token changed characteristics until Seat A's next turn.", history[3])
+        self.assertEqual("Wizard Token went to the graveyard as a state-based action.", history[4])
+        self.assertEqual("Wizard Token ceased to exist.", history[5])
+        self.assertEqual("State-based actions applied to an object.", history[6])
+        self.assertEqual("A token ceased to exist.", history[7])
+        self.assertNotIn("Hidden Token", json.dumps(history))
 
     def test_elimination_activity_explains_public_loss_facts(self):
         reasons = [

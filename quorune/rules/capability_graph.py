@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+import json
+import marshal
+from types import FunctionType, MappingProxyType
 from typing import Any, Callable, Mapping
-
+from weakref import WeakKeyDictionary
 
 REGISTRY_FIELDS = {
     "schema_version",
@@ -36,6 +40,68 @@ CAPABILITY_FIELDS = {
     "status",
 }
 APPLICABILITY_FIELDS = {"summary", "inputs", "outputs", "exclusions"}
+
+
+NATIVE_CAPABILITY_GRAPHS = WeakKeyDictionary()
+DETACH_CAPABILITY_ROWS = marshal.loads
+
+
+def capability_copy_policy():
+    encoder = json._default_encoder
+    methods = vars(type(encoder))
+    functions = (json.dumps, methods.get("encode"), methods.get("iterencode"), json.encoder.c_make_encoder)
+    return (
+        tuple((name, id(value)) for name, value in vars(encoder).items()),
+        tuple((id(function), function.__code__ if type(function) is FunctionType else None) for function in functions),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _NormalizedRegistryBacking:
+    profiles: tuple[str, ...]
+    fingerprint: str
+    rows: bytes
+    closure_fields: Mapping[str, tuple[int, str]]
+    graph: Any
+
+
+def make_capability_graph(graph_type, capabilities):
+    return graph_type([
+        (identity, row["status"], row["supported_profiles"], row["blockers"], row["dependencies"])
+        for identity, row in capabilities.items()
+    ])
+
+
+def normalized_registry_backing(profiles, fingerprint, capabilities, aggregates, *, graph_type, build_graph):
+    graph = None
+    if graph_type is not None:
+        try:
+            graph = build_graph(graph_type, capabilities)
+        except UnicodeError:
+            pass  # The ordinary reference closure handles non-native text.
+    return _NormalizedRegistryBacking(
+        profiles, fingerprint, marshal.dumps((capabilities, aggregates)),
+        MappingProxyType({identity: (row["version"], row["status"]) for identity, row in capabilities.items()}),
+        graph,
+    )
+
+
+def resolve_native_capability_members(registry, requested_ids, profile, *, native_runtime, stock_graph_type, build_graph):
+    """Read a graph only while the registry owns its still-private backing."""
+    try:
+        graph = NATIVE_CAPABILITY_GRAPHS.get(registry)
+        if graph is None:
+            graph_type = native_runtime.CapabilityGraph
+            backing = registry._unexposed_backing()
+            if backing is not None and backing.graph is not None and graph_type is stock_graph_type:
+                graph = backing.graph
+            else:
+                graph = build_graph(graph_type, registry._registry_rows())
+            NATIVE_CAPABILITY_GRAPHS[registry] = graph
+        ids, reasons = graph.resolve(requested_ids, profile)
+        return tuple(ids), tuple(reasons)
+    except UnicodeError:
+        return None
 
 
 def require_exact_capability_fields(

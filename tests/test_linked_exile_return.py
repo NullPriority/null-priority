@@ -29,6 +29,12 @@ from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 
 
+_ANNOUNCED_DELAYED_RETURN = (
+    "Exile X target creatures and/or artifacts. At the beginning of the next end step, "
+    "return those cards to the battlefield under their owners' control."
+)
+
+
 def record(text: str, *, type_line: str = "Instant") -> CardRecord:
     return CardRecord(
         oracle_id="fixture:linked-exile-return", name="Generic Exile Return Fixture",
@@ -42,6 +48,45 @@ def record(text: str, *, type_line: str = "Instant") -> CardRecord:
 
 
 class LinkedExileReturnCompilerTests(unittest.TestCase):
+    def test_exact_announced_union_requires_paid_x_and_a_closed_linked_pair(self):
+        from dataclasses import replace
+
+        from quorune.rules.fixed_homogeneous_target_set_capability_shapes import announced_target_runtime_dependencies
+        from quorune.target_cardinality import ANNOUNCED_TARGET_SET_CAPABILITY
+
+        registry = load_default_capability_registry()
+        card = replace(record(_ANNOUNCED_DELAYED_RETURN), mana_cost="{X}{W}")
+        ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(("artifact", "creature"), tuple(node.target_schema["types_any"]))
+        self.assertEqual("exact", node.target_schema["count_parameter"]["selection"])
+        self.assertIn(ANNOUNCED_TARGET_SET_CAPABILITY, node.capability_dependencies)
+        self.assertIn("target.revalidate_resolution", node.capability_dependencies)
+        program = {
+            "effects": node.effects, "target_schema": node.target_schema, "coverage": node.mechanics,
+            "event": "resolve", "active_zone": "stack", "ability_id": "spell:front",
+            "cost_schema": None, "event_condition": None, "handlers": (),
+        }
+        runtime_required = announced_target_runtime_dependencies(SimpleNamespace(**program))
+        self.assertIn(ANNOUNCED_TARGET_SET_CAPABILITY, runtime_required)
+        self.assertTrue(set(runtime_required) <= set(node.capability_dependencies))
+        for altered in ({"event": "activate", "active_zone": "battlefield"}, {"effects": node.effects[:1]}):
+            with self.subTest(program=altered), self.assertRaises(ValueError):
+                announced_target_runtime_dependencies(SimpleNamespace(**{**program, **altered}))
+        for altered in (
+            {**node.target_schema, "types_any": ["creature"]},
+            {**node.target_schema, "controller_relation": "you"},
+            {**node.target_schema, "count_parameter": {**node.target_schema["count_parameter"], "selection": "up_to"}},
+        ):
+            with self.subTest(target_schema=altered):
+                self.assertEqual((), linked_exile_return_node_capabilities(
+                    effects=node.effects, target_schema=altered, mechanic_ids=node.mechanics,
+                ))
+        missing_cost = compile_oracle_card(replace(card, mana_cost="{W}"), capability_registry=registry,
+                                         capability_profile="commander_review")
+        self.assertTrue(missing_cost.material_residuals)
+
     def test_printed_linked_abilities_share_one_pair_and_preserve_trigger_and_target_scope(self):
         from quorune.rules.linked_exile_return_shapes import linked_ability_exile_runtime_dependencies
 
@@ -702,8 +747,22 @@ class LinkedExileReturnActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "blink.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-exile-return-cards.json"], path)
+        directory = Path(cls.temporary.name)
+        path = directory / "blink.sqlite3"
+        extra = directory / "announced-return.json"
+        original = ROOT / "tests/fixtures/linked-exile-return-cards.json"
+        rows = json.loads(original.read_text(encoding="utf-8"))
+        spell = next(row for row in rows["cards"] if row["name"] == "Generic Delayed Blink")
+        creature = next(row for row in rows["cards"] if row["name"] == "Generic Blink Victim")
+        rows["cards"] = [
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000001293", "cmc": 1,
+             "name": "Clockwork Detour", "mana_cost": "{X}{W}", "oracle_text": _ANNOUNCED_DELAYED_RETURN},
+            {**creature, "oracle_id": "00000000-0000-4000-8000-000000001294",
+             "name": "Clockwork Envoy", "type_line": "Artifact Creature — Scout"},
+        ]
+        rows["rulings"] = []
+        extra.write_text(json.dumps(rows), encoding="utf-8")
+        build_fixture_database([original, extra], path)
         cls.db = CardDatabase(path)
         cls.deck = DeckDefinition("Generic blink", [DeckEntry("Generic Blink Commander",1,"commander"), DeckEntry("Generic Blink Plains",15)], ["Generic Blink Commander"])
 
@@ -918,6 +977,46 @@ class LinkedExileReturnActionTests(unittest.TestCase):
         self.assertEqual(2,session.state.cards[second.object_id].zone_change_counter)
         self.assertNotEqual(first_old,session.state.cards[first.object_id].logical_object_id)
         self.assertNotEqual(second_old,session.state.cards[second.object_id].logical_object_id)
+        self.replay(session)
+
+    def test_trusted_announced_union_handles_zero_partial_resolution_and_replay(self):
+        session = self.session(24401293)
+        self.register(session)
+        zero = self.add(session, "Clockwork Detour", "DETOUR-ZERO")
+        spell = self.add(session, "Clockwork Detour", "DETOUR-TWO")
+        first = self.add(session, "Generic Blink Victim", "FIRST-CREATURE", owner="B", zone="battlefield")
+        both = self.add(session, "Clockwork Envoy", "DUAL-TYPE", owner="C", controller="A", zone="battlefield")
+        land = self.add(session, "Generic Blink Plains", "LAND", owner="B", zone="battlefield")
+        destroy = self.add(session, "Generic Blink Destroy", "RESPONSE")
+        self.seal(session)
+
+        def submit(card, value, targets):
+            session.engine.pump()
+            return session.act("pilot:A", {
+                "action_id": "cast:" + card.ref, "x": value, "targets": targets, "pay": "auto",
+            })
+
+        before = authoritative_state_hash(session.state)
+        for targets in ([both.ref], [both.ref, both.ref], [both.ref, land.ref]):
+            result = submit(spell, 2, targets)
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        result = submit(zero, 0, [])
+        self.assertTrue(result.ok, result.summary)
+        self.finish(session)
+        self.assertFalse(any(trigger.active for trigger in session.state.delayed_triggers))
+        result = submit(spell, 2, [first.ref, both.ref])
+        self.assertTrue(result.ok, result.summary)
+        self.cast(session, destroy, [first.ref])
+        self.finish(session)
+        self.assertEqual("graveyard", session.state.cards[first.object_id].zone)
+        self.assertEqual("exile", session.state.cards[both.object_id].zone)
+        self.assertEqual(1, sum(trigger.active for trigger in session.state.delayed_triggers))
+        self.advance(session, "ending", "end_step")
+        self.finish(session)
+        returned = session.state.cards[both.object_id]
+        self.assertEqual(("battlefield", "C", 2), (returned.zone, returned.controller, returned.zone_change_counter))
+        self.assertEqual("battlefield", session.state.cards[land.object_id].zone)
         self.replay(session)
 
     def test_trusted_counter_entry_replacement_choice_checkpoint_resumes_return_only(self):

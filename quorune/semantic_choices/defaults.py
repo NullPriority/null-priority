@@ -134,6 +134,7 @@ from .colored_hand_reveals import ColoredHandRevealChoiceHandler
 from .graveyard_return import GraveyardReturnChoiceHandler
 from .targeted_graveyard_exile import TargetedGraveyardExileChoiceHandler
 from .qualified_library_cast import QualifiedLibraryCastChoice
+from .optional_entry_tap_proliferate import OptionalEntryTapProliferateChoice
 from .keep_permanents_by_type import KeepPermanentsByTypeHandler
 
 
@@ -190,7 +191,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             ColoredHandRevealChoiceHandler(),
             GraveyardReturnChoiceHandler(),
             TargetedGraveyardExileChoiceHandler(),
-            QualifiedLibraryCastChoice(),
+            QualifiedLibraryCastChoice(), OptionalEntryTapProliferateChoice(),
             *CREATED_TOKEN_COUNTER_HANDLERS,
             *CREATED_TOKEN_ATTACHMENT_HANDLERS,
             *CREATED_ENTRY_AURA_ATTACHMENT_HANDLERS,

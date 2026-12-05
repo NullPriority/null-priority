@@ -19,6 +19,8 @@ from .util import (
     normalize_mana_bundle,
 )
 
+from .native_rules import native as _quorune_rules_native
+
 MANA_COLORS = ("W", "U", "B", "R", "G", "C")
 SYMBOL_RE = re.compile(r"\{([WUBRGC])\}")
 ADD_CLAUSE_RE = re.compile(
@@ -272,6 +274,13 @@ def _has_unresolved_dynamic_output(oracle_text: str) -> bool:
 
 
 def _is_unrestricted_any_output(output_text: str) -> bool:
+    if _quorune_rules_native is not None and type(output_text) is str:
+        try:
+            result = _quorune_rules_native.is_unrestricted_any_output(output_text)
+        except UnicodeError:
+            result = None
+        if result is not None:
+            return result
     return (
         "among" not in output_text
         and "that " not in output_text
@@ -520,6 +529,14 @@ def _snow_payment_option(
             )
             else None
         )
+    if (spending_policy is None and _quorune_rules_native is not None
+            and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
+        prepared = _quorune_rules_native.unrestricted_snow_payment(
+            pool, snow_pool, fixed_need, reserve, generic_need, snow_required,
+        )
+        if prepared is not None:
+            payable, amounts = prepared
+            return dict(zip(MANA_COLORS, amounts, strict=True)) if payable else None
     option = normalize_mana_bundle(None)
     order = tuple(
         sorted(
@@ -593,6 +610,14 @@ def _select_unit_payment_sources(
     reserve: Mapping[str, int],
     target_total: int,
 ) -> list[tuple[ManaSource, ManaMode]] | None:
+    if (_quorune_rules_native is not None and len(grouped) == len(colors)
+            and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
+        prepared = _quorune_rules_native.select_unit_mana_sources(
+            colors, starting_pool, fixed_need, reserve, target_total,
+        )
+        if prepared is not None:
+            payable, positions = prepared
+            return [(grouped[position][0], grouped[position][1][0]) for position in positions] if payable else None
     deficits = {color: max(0, fixed_need[color] + reserve[color] - starting_pool[color]) for color in MANA_COLORS}
     capacity = Counter(colors)
     if any(amount > capacity[color] for color, amount in deficits.items()):
@@ -618,6 +643,66 @@ def _select_unit_payment_sources(
     return chosen
 
 
+def _native_mana_sources(grouped, starting_pool, starting_snow_pool, fixed_need,
+                         reserve, generic_need, snow_required, prefer_lower_life_cost):
+    from .triggered_mana import TriggeredManaOutput
+
+    if (not grouped or len(grouped) > 128 or type(prefer_lower_life_cost) is not bool
+            or type(generic_need) is not int or type(snow_required) is not int
+            or min(generic_need, snow_required) < 0
+            or any(set(values) != set(MANA_COLORS) for values in (
+                starting_pool, starting_snow_pool, fixed_need, reserve,
+            ))):
+        return None
+
+    def pool(values):
+        if any(key not in MANA_COLORS or type(amount) is not int or not 0 <= amount <= 10**9
+               for key, amount in values.items()):
+            raise ValueError("Native mana search requires nonnegative integer mana pools")
+        return tuple(values.get(color, 0) for color in MANA_COLORS)
+
+    identities = {}
+
+    def intern(value):
+        if type(value) is not str:
+            raise ValueError("Mana provider identities must be strings")
+        return identities.setdefault(value, len(identities))
+
+    groups = []
+    try:
+        for source, choices in grouped:
+            if type(source) is not ManaSource or type(source.snow) is not bool:
+                return None
+            modes = []
+            for mode in choices:
+                if (type(mode) is not ManaMode or type(mode.conditional) is not bool
+                        or any(type(output) is not TriggeredManaOutput for output in mode.triggered_mana)):
+                    return None
+                life = mode.projected_controller_life_cost() if prefer_lower_life_cost else 0
+                if life < 0 or any(type(factor) is not int or factor < 1 for _, factor in mode.tap_mana_multipliers):
+                    return None
+                modes.append({
+                    "base": pool(mode.bundle),
+                    "multipliers": [(intern(provider), n) for provider, n in mode.tap_mana_multipliers],
+                    "bonuses": [
+                        (intern(output.provider_id), intern(output.modifier_id) if output.modifier_id is not None else None,
+                         pool(output.bundle.bundle), output.snow) for output in mode.triggered_mana
+                    ],
+                    "base_fundable": mode.base_fundable, "conditional": mode.conditional,
+                    "consumed": mode.consumes_source, "life": life,
+                })
+            groups.append({"index": intern(source.object_id), "snow": source.snow, "modes": modes})
+        if len(identities) > 128:
+            return None
+        return _quorune_rules_native.select_mana_sources(
+            groups, pool(starting_pool), pool(starting_snow_pool),
+            {"fixed": pool(fixed_need), "reserve": pool(reserve), "generic": generic_need, "snow": snow_required},
+            prefer_lower_life_cost,
+        )
+    except (TypeError, ValueError, OverflowError, UnicodeError):
+        return None
+
+
 def _select_payment_sources(
     grouped: Sequence[tuple[ManaSource, Sequence[ManaMode]]],
     *,
@@ -641,6 +726,15 @@ def _select_payment_sources(
         unit_colors = _unit_mana_colors(grouped)
         if unit_colors is not None:
             return _select_unit_payment_sources(grouped, unit_colors, starting_pool, fixed_need, reserve, target_total)
+    if _quorune_rules_native is not None and spending_policy is None:
+        native = _native_mana_sources(
+            grouped, starting_pool, starting_snow_pool, fixed_need,
+            reserve, generic_need, snow_required, prefer_lower_life_cost,
+        )
+        if native is not None:
+            selected, positions, _ = native
+            return [(grouped[i][0], grouped[i][1][j]) for i, j in positions] if selected else None
+
     suffix_capacity = [0] * (len(grouped) + 1)
     for index in range(len(grouped) - 1, -1, -1):
         suffix_capacity[index] = suffix_capacity[index + 1] + max(
@@ -808,7 +902,11 @@ def auto_plan_payment(
                 reserve=reserve, snow_required=snow_required, spending_policy=spending_policy,
             ) is not None
 
-        ordered = ordered_mana_selection(sources, funding, can_pay, allow_conditional=allow_conditional)
+        unrestricted_demand = (fixed_need, generic_need, reserve) if spending_policy is None and not snow_required else None
+        ordered = ordered_mana_selection(
+            sources, funding, can_pay, allow_conditional=allow_conditional,
+            unrestricted_demand=unrestricted_demand,
+        )
         if ordered is None:
             raise ManaPlanError("No conservative mana plan can satisfy the declared cost")
         steps, pool, snow_pool = ordered

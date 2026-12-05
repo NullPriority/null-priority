@@ -257,7 +257,7 @@ def _is_printed_source_characteristic_activation(program: SemanticProgram) -> bo
     )
 
 
-def qualify_colliding_activation_faces(programs: list[SemanticProgram]) -> list[SemanticProgram]:
+def qualify_colliding_activation_faces(programs: list[SemanticProgram], *, layout: str) -> list[SemanticProgram]:
     """Keep distinct resolving programs for a repeated printed activation slot."""
     by_id: dict[str, list[int]] = {}
     for index, program in enumerate(programs):
@@ -272,7 +272,7 @@ def qualify_colliding_activation_faces(programs: list[SemanticProgram]) -> list[
         if (
             any(type(face) is not str or not face for face in faces)
             or len(set(faces)) != len(faces)
-            or not all(_is_printed_source_characteristic_activation(program) for program in siblings)
+            or layout == "transform" and not all(_is_printed_source_characteristic_activation(program) for program in siblings)
         ):
             continue
         for index, program, face in zip(indices[1:], siblings[1:], faces[1:], strict=True):
@@ -281,7 +281,7 @@ def qualify_colliding_activation_faces(programs: list[SemanticProgram]) -> list[
     return result
 
 
-def _ability_id(program: SemanticProgram) -> str | None:
+def _ability_id(record: CardRecord, program: SemanticProgram) -> str | None:
     prefix, separator, value = program.ability_id.partition(":")
     if prefix != "ability" or not separator or not value:
         return None
@@ -289,7 +289,9 @@ def _ability_id(program: SemanticProgram) -> str | None:
         return value.removesuffix(":loot-transform")
     from .source_transform_program_closure import is_closed_source_transform_program
 
-    if _is_printed_source_characteristic_activation(program) or is_closed_source_transform_program(program):
+    modal_face_slot = (record.layout == "modal_dfc" and program.key == f"{record.oracle_id}:{program.ability_id}"
+                       and _program_face_id(record, program) is not None)
+    if modal_face_slot or _is_printed_source_characteristic_activation(program) or is_closed_source_transform_program(program):
         face = program.provenance.get("face_id")
         if type(face) is str and face:
             slot = value.removesuffix(f":face:{face}")
@@ -347,7 +349,7 @@ def _catalog_ability_for_program(
     if specialized is not None:
         ability = specialized
     else:
-        ability_id = _ability_id(program)
+        ability_id = _ability_id(record, program)
         if ability_id is None:
             return None
         face_id = _program_face_id(record, program)

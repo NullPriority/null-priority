@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 ADDITIONAL_BEGINNING_FIELD = "additional_beginning_phases"
 
 
@@ -38,6 +40,10 @@ class AdditionalBeginningPhases:
         return AdditionalBeginningPhases(self.pending, active=True, draws_completed=self.draws_completed + 1)
 
     def to_dict(self) -> dict[str, int | bool]:
+        if type(self) is AdditionalBeginningPhases:
+            native = _generated_wire("wire_additional_beginning_phases", self)
+            if native is not None:
+                return native
         return {"pending": self.pending, "active": self.active, "draws_completed": self.draws_completed}
 
     @classmethod

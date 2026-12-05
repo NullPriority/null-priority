@@ -1437,6 +1437,16 @@ def program_dynamic_runtime_requirements(program):
 
 
 def _paid_effect_runtime_requirements(program, required, blockers):
+    from ..rules.linked_loyalty_emblem import linked_loyalty_emblem_program_dependencies
+
+    try:
+        required.update(linked_loyalty_emblem_program_dependencies(program))
+    except (ValueError, TypeError, KeyError) as exc:
+        blockers.add(f"runtime_linked_loyalty_emblem:invalid:{exc}")
+    from ..rules.commander_entry_counter_riders import program_dependencies
+
+    try:required.update(program_dependencies(program))
+    except (KeyError,TypeError,ValueError) as exc:blockers.add(f"runtime_commander_entry_counter_riders:invalid:{exc}")
     try:
         required.update(paid_mana_resolution_dependencies(program))
     except (TypeError,ValueError) as exc:
@@ -1466,8 +1476,10 @@ def _collect_dynamic_runtime_requirements(program):
     from ..rules.matching_discard_counter import program_dependencies as matching_discard_counter_dependencies
 
     from ..rules.controller_end_step_hand_refill import program_dependencies as end_step_refill_dependencies
+    from ..rules.resolved_land_name import program_dependencies as resolving_land_name_dependencies
 
-    for check in (cast_hand_refill_dependencies, matching_discard_counter_dependencies, end_step_refill_dependencies):
+    for check in (cast_hand_refill_dependencies, matching_discard_counter_dependencies, end_step_refill_dependencies,
+                  resolving_land_name_dependencies):
         try:
             required.update(check(program))
         except (TypeError, ValueError, KeyError) as exc:

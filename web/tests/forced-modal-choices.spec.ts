@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import type { DetectedLoop, GameLifecycle, LoopResponse, Room } from "../src/api";
+import { chromium, expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import type { DetectedLoop, GameLifecycle, LoopResponse, RewindProposalState, Room } from "../src/api";
 import type { CommandEnvelope, Decision, JsonValue } from "../src/generated/protocol";
 
 const roomId = "a".repeat(32);
@@ -16,14 +16,21 @@ function modal(id: string, fields: Record<string, JsonValue>[], operation: strin
   };
 }
 
-async function table(page: Page) {
+async function table(page: Page, preferences: Record<string, JsonValue> = {}, activeSeat = "A") {
   let stream: WebSocketRoute | undefined;
   let revision = 0;
   let status: GameLifecycle["status"] = "active";
+  let phase = "precombat_main";
+  let step = "main";
   let loopVersion: number | undefined;
   let loopHolds: string[] | undefined;
   let loopResult: GameLifecycle["loop_result"];
   let currentLoop: DetectedLoop | null = null;
+  let rewind: RewindProposalState | undefined;
+  let rewindPause = false;
+  let watching = false;
+  const rewindVotes: unknown[] = [];
+  const talkMessages: { id: string; from_seat: string; to_seat: string; message: string }[] = [];
   const loopResponses: LoopResponse[] = [];
   const commands: CommandEnvelope[] = [];
   const room: Room = { room_id: roomId, owner_guest_id: guestId, game_id: gameId, status: "active", spectator: false,
@@ -32,10 +39,12 @@ async function table(page: Page) {
     game_id: gameId, room_id: roomId, format_profile: "commander_duel", status, state_revision: revision,
     loop_version: loopVersion, loop_holds: loopHolds, loop_result: loopResult,
     loop_pending: currentLoop !== null && currentLoop.stage !== "finished",
-    seat: "A", spectator: false, role: "player", owner: true, can_stop: true, can_resume: false,
+    seat: "A", spectator: false, role: "player", owner: true, can_stop: true, can_resume: false, rewind,
     created_at: "2026-11-28T12:00:00Z", updated_at: "2026-11-28T12:00:00Z", turn_sequence: 1,
-    active_player: "A", phase: "precombat_main", step: "main", pending_principals: ["pilot:A"],
-    winner: null, game_over: false, draw: false, pause_reason: null, commands: commands.length, decisions: 0, events: 0,
+    active_player: activeSeat, phase, step, pending_principals: ["pilot:A"],
+    winner: null, game_over: false, draw: false,
+    pause_reason: rewindPause ? { kind: "administrative_stop", label: "A rewind vote is open" } : null,
+    commands: commands.length, decisions: 0, events: 0,
     persistence: { pending: false, pending_seconds: null, last_total_seconds: null,
       last_authoritative_seconds: null, last_derived_review_seconds: null },
   });
@@ -44,7 +53,7 @@ async function table(page: Page) {
     switch (new URL(route.request().url()).pathname) {
       case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
       case "/api/v1/me": return route.fulfill({ json: { guest: { guest_id: guestId, display_name: "Fixture player", expires_at: "2099-01-01" } } });
-      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences: {}, colors: null } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences, colors: null } });
       case "/api/v1/rooms/" + roomId: return route.fulfill({ json: { room } });
       case "/api/v1/games/" + gameId: return route.fulfill({ json: { game: lifecycle() } });
       case "/api/v1/games/" + gameId + "/priority-holds":
@@ -62,6 +71,18 @@ async function table(page: Page) {
         }
         return route.fulfill({ json: { loop: currentLoop } });
       }
+      case "/api/v1/games/" + gameId + "/table-talk": {
+        if (route.request().method() === "POST") {
+          const body = route.request().postDataJSON();
+          const note = { id: "table-note", from_seat: "A", to_seat: body.target, message: body.message };
+          talkMessages.push(note);
+          return route.fulfill({ json: { message: note } });
+        }
+        return route.fulfill({ json: { targets: ["C", "D"], messages: talkMessages } });
+      }
+      case "/api/v1/games/" + gameId + "/rewind/vote":
+        rewindVotes.push(route.request().postDataJSON());
+        return route.fulfill({ json: { proposal: rewind } });
       case "/api/v1/games/" + gameId + "/commands": {
         const command = route.request().postDataJSON() as CommandEnvelope;
         commands.push(command);
@@ -80,6 +101,26 @@ async function table(page: Page) {
   return {
     commands,
     loopResponses,
+    rewindVotes,
+    talkMessages,
+    watchAsConceded(value: boolean) {
+      watching = value;
+    },
+    showTurn(seat: string, nextPhase: string, nextStep: string) {
+      activeSeat = seat;
+      phase = nextPhase;
+      step = nextStep;
+    },
+    showRewind(proposal: RewindProposalState) {
+      rewind = proposal;
+      stream!.send(JSON.stringify({ type: "lifecycle", game: lifecycle() }));
+    },
+    pauseBeforeRewindArrives(proposal: RewindProposalState) {
+      status = "paused";
+      rewindPause = true;
+      stream!.send(JSON.stringify({ type: "lifecycle", game: { ...lifecycle(), seat: null, rewind: undefined } }));
+      rewind = proposal;
+    },
     showLoop(loop: DetectedLoop | null, holds = loopHolds, result = loopResult) {
       currentLoop = loop;
       loopHolds = holds;
@@ -94,17 +135,17 @@ async function table(page: Page) {
       status = nextStatus;
       revision++;
       const state = { game: { id: gameId }, players: {
-        A: { life: 40, in: 1, bf: battlefield, hand },
+        A: { life: 40, in: watching ? 0 : 1, bf: battlefield, ...(watching ? {} : { hand }) },
         B: { life: 40, in: 1, bf: opponentBattlefield ?? [], ...opponentZones },
         ...(opponentBattlefield ? { C: { life: 40, in: 1 }, D: { life: 40, in: 1 } } : {}),
-      }, stack, turn: { active: "A", phase: "precombat_main", priority: "A", seq: 1, step: "main" } };
+      }, stack, turn: { active: activeSeat, phase, priority: "A", seq: 1, step } };
       const canonical = JSON.stringify(state, (_key, value: unknown) => {
         if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
         const row = value as Record<string, unknown>;
         return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
       });
       stream!.send(JSON.stringify({ type: "projection", game: lifecycle(), packet: {
-        v: "3.0", mode: "full", principal: "pilot:A", base: null, view_revision: revision, pkt: revision,
+        v: "3.0", mode: "full", principal: watching ? "spectator" : "pilot:A", base: null, view_revision: revision, pkt: revision,
         view: createHash("sha256").update(canonical).digest("hex").slice(0, 20), decision, state,
       } }));
       await expect(page.locator(".game-shell").first()).toHaveAttribute("data-view-revision", String(revision));
@@ -172,6 +213,189 @@ test("defaults a single required choice but leaves unfinished, optional, and for
   await expect.poll(() => fixture.commands.length).toBe(2);
   expect(fixture.commands.map((command) => command.decision_id)).toEqual(["mixed", "next-forced"]);
 });
+
+test("groups Frantic Search lands by owner when the same seat controls both", async ({ page }) => {
+  const fixture = await table(page);
+  const decision = modal("frantic-untap", [{ ...singletonCard, minimum: 0, maximum: 2, required: false,
+    options: [{ label: "Island", value: "B17" }, { label: "Island", value: "A17" }],
+  }], "choose_untap_lands");
+  decision.ctx = { ...decision.ctx, prompt: "Untap up to 3 lands.", land_ownership: {
+    A17: { owner: "A", controller: "A" }, B17: { owner: "B", controller: "A" },
+  } };
+  await fixture.publish(decision, "active", [], [
+    { id: "A17", n: "Island", t: "Basic Land — Island", tap: 1 },
+    { id: "B17", n: "Island", t: "Basic Land — Island", tap: 1, ctl: "A" },
+  ]);
+
+  const form = page.getByTestId("contextual-decision");
+  const own = form.getByRole("group", { name: "Lands owned by Seat A" });
+  const borrowed = form.getByRole("group", { name: "Lands owned by Seat B" });
+  await expect(own.getByRole("checkbox", { name: "Island", exact: true })).toBeVisible();
+  await borrowed.getByRole("checkbox", { name: "Island · Controlled by Seat A" }).check();
+  await form.getByTestId("submit-choice").click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  expect(fixture.commands[0].choices).toEqual({ objects: ["B17"] });
+});
+
+for (const onOwnTurn of [true, false]) {
+  test(`dragging Boseiju ${onOwnTurn ? "offers land or Channel" : "opens Channel on an opponent's turn"}`, async ({ page }) => {
+    const fixture = await table(page, { autoPass: false }, onOwnTurn ? "A" : "B");
+    const land = { id: "land:A17", action: "play_land", label: "Play Boseiju as a land", card: "A17" };
+    const channel = { id: "activate:A17:ab2", action: "activate", label: "Channel Boseiju", source: "A17", from: "hand",
+      cost_summary: { discard_self: true, m: { C: 1, G: 1 } }, form: { v: 1, fields: [{ name: "targets", control: "targets",
+        label: "Targets", required: true, schema: { groups: [{ id: "target_0", min: 1, max: 1,
+          categories: ["permanent"], legal_refs: ["B19"] }] } }], submit_label: "Activate" } };
+    await fixture.publish({ id: "boseiju-priority", kind: "priority", actor: "A", cap: "boseiju-cap", sim: 0,
+      allow: onOwnTurn ? ["play_land", "activate"] : ["activate"], ctx: {}, legal_actions: onOwnTurn ? [land, channel] : [channel],
+    }, "active", [], [], [{ id: "B19", n: "Sol Ring", t: "Artifact" }], [
+      { id: "A17", n: "Boseiju, Who Endures", t: "Legendary Land" },
+    ]);
+
+    const boseiju = page.getByTestId("own-hand").locator('[data-card-ref="A17"]');
+    await expect(boseiju).toHaveAttribute("draggable", "true");
+    await boseiju.dragTo(page.getByTestId("own-battlefield"));
+    const picker = page.getByRole("dialog", { name: "How should this card be used?" });
+    if (onOwnTurn) {
+      await expect(picker.getByRole("button", { name: /Channel Boseiju/ })).toBeVisible();
+      expect(fixture.commands).toHaveLength(0);
+      await picker.getByRole("button", { name: "Play Boseiju as a land" }).click();
+      await expect.poll(() => fixture.commands.map((command) => command.action_id)).toEqual([land.id]);
+    } else {
+      await expect(picker).toHaveCount(0);
+      const draft = page.getByTestId("public-action-draft");
+      await expect(draft).toContainText("Channel Boseiju");
+      expect(fixture.commands).toHaveLength(0);
+      await page.getByTestId("player-B").locator('[data-card-ref="B19"]').click();
+      await draft.getByTestId("submit-choice").click();
+      await expect.poll(() => fixture.commands.map((command) => command.action_id)).toEqual([channel.id]);
+      expect(fixture.commands[0].choices).toMatchObject({ targets: { target_0: ["B19"] } });
+    }
+  });
+}
+
+test("keeps battlefield bounds through phase, card and choice changes in the same turn", async ({ page }) => {
+  await page.setViewportSize({ width: 1480, height: 920 });
+  const fixture = await table(page, { autoPass: false }, "B");
+  const hand = [{ id: "A5", n: "Mountain", t: "Basic Land — Mountain" }];
+  const lands = [{ id: "B3", n: "Forest", t: "Basic Land — Forest", tap: 1 }];
+  const boards = page.getByRole("region", { name: "Commander battlefield" }).locator(".player-board:visible");
+  const bounds = () => boards.evaluateAll((items) => items.map((item) => {
+    const { x, y, width, height } = item.getBoundingClientRect();
+    return [x, y, width, height].map(Math.round);
+  }));
+  await fixture.publish(null, "active", [], [], lands, hand);
+  await expect(boards).toHaveCount(4);
+  const main = await bounds();
+
+  fixture.showTurn("B", "combat", "declare_attackers");
+  const choice = modal("board-stable-choice", [{ name: "name", label: "Name a card", control: "text", required: true }], "choose_name");
+  await fixture.publish(choice, "active", [{ id: "S1", kind: "activated_ability", ctl: "B", label: "Choose a name" }],
+    [{ ...hand[0], tap: 1 }], lands);
+  await expect(page.getByTestId("contextual-decision")).toBeVisible();
+  expect(await bounds()).toEqual(main);
+
+  fixture.showTurn("A", "precombat_main", "main");
+  await fixture.publish(null, "active", [], [], lands, hand);
+  await expect.poll(bounds).not.toEqual(main);
+  const yourTurn = await bounds();
+  fixture.showTurn("A", "combat", "declare_attackers");
+  await fixture.publish(null, "active", [], [], lands, hand);
+  expect(await bounds()).toEqual(yourTurn);
+});
+
+test("keeps other permanents at a usable size when all four lanes are occupied", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 650 });
+  const fixture = await table(page, { autoPass: false }, "B");
+  const laneCards = [
+    { id: "B1", n: "Forest", t: "Basic Land — Forest", tap: 1 },
+    { id: "B2", n: "Elf", t: "Creature — Elf", p: 1, q: 1 },
+    { id: "B3", n: "Karn", t: "Planeswalker — Karn", ctr: { loyalty: 3 } },
+    { id: "B4", n: "Sol Ring", t: "Artifact", tap: 1 },
+    { id: "B5", n: "Spelunking", t: "Enchantment" },
+  ];
+  await fixture.publish(null, "active", [], [], laneCards,
+    [{ id: "A5", n: "Mountain", t: "Basic Land — Mountain" }]);
+  const player = page.getByTestId("player-B");
+  const support = player.getByRole("group", { name: "Other permanents", exact: true });
+  const faces = support.locator(".battlefield-card-art");
+  await expect(faces).toHaveCount(2);
+  const before = await player.boundingBox();
+  await support.scrollIntoViewIfNeeded();
+  await expect.poll(() => faces.evaluateAll((items) => Math.min(...items.map((item) => {
+    const { width, height } = item.getBoundingClientRect();
+    return Math.round(Math.max(width, height));
+  })))).toBeGreaterThanOrEqual(58);
+  expect(await player.boundingBox()).toEqual(before);
+});
+
+test("Tainted Pact offers distinct Continue exiling and Take and stop actions", async ({ page }) => {
+  const fixture = await table(page);
+  for (const { card, ref, take } of [
+    { card: "Deflecting Swat", ref: "A17", take: false },
+    { card: "Island", ref: "A18", take: true },
+  ]) {
+    const decision = modal(`pact-${ref}`, [{ ...singletonCard, required: false, minimum: 0,
+      options: [{ value: ref, label: card }] },
+    ], "offer_repeated_library_exile_card");
+    decision.ctx = { ...decision.ctx, objects: [{ id: ref, name: card }], prompt: "Put the exiled card into your hand or continue exiling." };
+    await fixture.publish(decision);
+    const form = page.getByTestId("contextual-decision");
+    await expect(form.getByRole("button", { name: "Continue exiling" })).toBeVisible();
+    await expect(form.getByRole("button", { name: `Take ${card} and stop` })).toBeVisible();
+    await expect(form.getByRole("checkbox")).toHaveCount(0);
+    expect(fixture.commands).toHaveLength(take ? 1 : 0);
+    await form.getByRole("button", { name: take ? `Take ${card} and stop` : "Continue exiling" }).click();
+    await expect.poll(() => fixture.commands.at(-1)?.choices).toEqual({ objects: take ? [ref] : [] });
+  }
+});
+
+test("names visible replacement sources and leaves unrevealed sources unnamed", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false });
+  const options = [
+    { id: "one", label: "A27: enter tapped", source: "A27" },
+    { id: "two", label: "A77: enter untapped", source: "A77" },
+    { id: "hidden", label: "B91: enter tapped", source: "B91" },
+  ];
+  const choice = modal("entry-order", [{ name: "replacement", label: "Replacement", control: "select", required: true,
+    options: options.map(({ id, label }) => ({ value: id, label })),
+  }], "");
+  choice.kind = "replacement.order";
+  choice.ctx = { options, prompt: "Choose the next replacement or prevention effect." };
+  await fixture.publish(choice, "active", [], [{ id: "A77", n: "Spelunking", t: "Enchantment" }], undefined,
+    [{ id: "A27", n: "Temple Garden", t: "Land — Forest Plains" }]);
+  const form = page.getByTestId("contextual-decision");
+  const list = form.getByRole("combobox", { name: /Replacement/ });
+  await expect(list.getByRole("option")).toHaveText([
+    "Temple Garden: enter tapped", "Spelunking: enter untapped", "Unrevealed source: enter tapped",
+  ]);
+  await list.selectOption("two");
+  await form.getByTestId("submit-choice").click();
+  await expect.poll(() => fixture.commands[0]?.choices).toEqual({ replacement: "two" });
+});
+
+for (const { controller, stop, passes } of [
+  { controller: "A", stop: false, passes: true },
+  { controller: "A", stop: true, passes: false },
+  { controller: "B", stop: false, passes: false },
+]) {
+  test(`auto-pass ${passes ? "yields" : "holds"} with ${controller === "A" ? "your" : "an opponent's"} ability and ${stop ? "a stack stop" : "a legal response"}`, async ({ page }) => {
+    const fixture = await table(page, { autoPass: true, holdNewStack: stop });
+    await fixture.publish(null);
+    const ability = { id: "S7", kind: "activated_ability", ctl: controller, label: "Search ability" };
+    await fixture.publish({ id: "ability-priority", kind: "priority", actor: "A", cap: "ability-cap", sim: 0,
+      allow: ["pass", "cast"], ctx: {}, legal_actions: [
+        { id: "pass", action: "pass", label: "Pass" },
+        { id: "cast:A50", action: "cast", label: "Cast Tear Asunder", card: "A50" },
+      ] }, "active", [ability]);
+    if (passes) {
+      await expect.poll(() => fixture.commands.map((command) => command.action_id)).toEqual(["pass"]);
+    } else {
+      await expect(page.getByTestId("decision-panel").getByRole("button", { name: "Cast Tear Asunder" })).toBeVisible();
+      await expect(page.getByTestId("decision-panel").getByRole("button", { name: "Resolve", exact: true })).toBeVisible();
+      expect(fixture.commands).toHaveLength(0);
+    }
+  });
+}
 
 test("auto-pass resumes after a remembered draw interrupts Pass turn", async ({ page }) => {
   const fixture = await table(page);
@@ -340,6 +564,229 @@ test("battlefield packs six permanents before paging and still pages crowded lan
   await expect(tiles.first()).not.toHaveAttribute("data-card-ref", original!);
 });
 
+test("table talk sends advice to a selected Codex seat without issuing a move", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  await page.locator(".table-talk-menu > summary").click();
+  const menu = page.locator(".table-talk-popover");
+  await menu.getByRole("combobox", { name: "Codex seat" }).selectOption("D");
+  await menu.getByRole("textbox", { name: "Message" }).fill("Look at the available blockers first.");
+  await menu.getByRole("button", { name: "Send message" }).click();
+  await expect(menu.getByRole("status")).toContainText("Message queued for Seat D.");
+  await expect(menu.getByRole("list", { name: "Table messages" })).toContainText("Look at the available blockers first.");
+  expect(fixture.talkMessages[0].to_seat).toBe("D");
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("Mindbreak Trap shows only eligible stacks of spells and makes a zero-target cast explicit", async ({ page }) => {
+  const fixture = await table(page);
+  const ability = { id: "S1", kind: "activated_ability", ctl: "B", label: "Doom Whisperer: Surveil 2" };
+  const offered = (id: string, refs: string[]): Decision => ({
+    id, kind: "priority", actor: "A", sim: 0, allow: ["cast"], cap: "opaque", ctx: {},
+    legal_actions: [{ id: "cast:A50", action: "cast", card: "A50", label: "Cast Mindbreak Trap", form: {
+      v: 1, fields: [{ name: "targets", label: "Targets and modes", control: "targets", required: true, schema: {
+        groups: [{ id: "target_0", min: 0, max: 413, distinct: true, categories: ["spell"], legal_refs: refs }],
+      } }],
+    } }],
+  });
+  await fixture.publish(offered("empty", []), "active", [ability]);
+  await page.getByTestId("action-cast:A50").click();
+  const empty = page.getByTestId("decision-panel");
+  await expect(empty).toContainText("No eligible spells on the stack");
+  await expect(empty).not.toContainText("413");
+  await expect(empty.getByRole("button", { name: "Cast with no targets" })).toBeEnabled();
+  await empty.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  const spell = { id: "S2", kind: "spell", ctl: "B", label: "Targetable spell" };
+  await fixture.publish(offered("one-spell", ["S2"]), "active", [spell, ability]);
+  await page.getByTestId("action-cast:A50").click();
+  const draft = page.getByTestId("public-action-draft");
+  await expect(draft.getByTestId("optional-target-status")).toContainText("Choose up to 1 target");
+  await draft.getByRole("button", { name: "Choose from list" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose targets", exact: true });
+  await expect(picker.getByRole("checkbox", { name: /Targetable spell/ })).toBeVisible();
+  await expect(picker.getByRole("checkbox", { name: /Doom Whisperer/ })).toHaveCount(0);
+});
+
+test("counterable spells interrupt Pass turn until the player releases the stop", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false, holdCounterableSpells: true });
+  await fixture.publish(null);
+  await page.getByRole("button", { name: "Pass turn", exact: true }).click();
+  const spell = { id: "S1", label: "Answerable spell", kind: "spell", ctl: "B" };
+  const priority: Decision = {
+    id: "counter-window", kind: "priority", actor: "A", cap: "opaque", sim: 0, allow: ["pass"],
+    ctx: { counterable_spells: ["S1"] }, legal_actions: [{ id: "pass", action: "pass" }],
+  };
+  await fixture.publish(priority, "active", [spell]);
+  await expect(page.getByText("Priority held · Can counter Answerable spell")).toBeVisible();
+  expect(fixture.commands).toHaveLength(0);
+  await page.getByRole("button", { name: "Resolve", exact: true }).click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  await fixture.publish({ ...priority, id: "after-release" }, "active", [spell]);
+  await expect(page.getByText("Priority held · Can counter Answerable spell")).toHaveCount(0);
+});
+
+test("a rewind vote opens for the other human once for each proposal", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null, "paused");
+  const dialog = page.getByRole("dialog", { name: "Rewind match" });
+  const proposal: RewindProposalState = {
+    id: "first-vote", status: "pending", from_revision: 35, from_turn: 4, proposer: "B",
+    target: { command: 20, revision: 20, turn: 3, seat: "B", active_seat: "A", phase: "combat",
+      step: "declare_blockers", decision: "combat.blockers", action: "block", turn_start: false, resolved: [] },
+    voters: [{ name: "Fixture player", seat: "A" }, { name: "Other player", seat: "B" }],
+    votes: { B: true },
+  };
+  fixture.showRewind(proposal);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Proposed by Other player", { exact: false })).toBeVisible();
+  await expect(fixture.rewindVotes).toEqual([]);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  fixture.showRewind(proposal);
+  await expect(dialog).not.toBeVisible();
+  fixture.showRewind({ ...proposal, id: "second-vote" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Approve rewind" }).click();
+  await expect.poll(() => fixture.rewindVotes).toEqual([{ proposal_id: "second-vote", approve: true }]);
+});
+
+test("recovers a missing rewind proposal and keeps the vote reachable from the pause banner", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  const proposal: RewindProposalState = {
+    id: "vote-after-pause", status: "pending", from_revision: 35, from_turn: 4, proposer: "B",
+    target: { command: 20, revision: 20, turn: 3, seat: "B", active_seat: "B", phase: "precombat_main",
+      step: "main", decision: "priority", action: "cast", resolved: [], public_cast: "Tainted Pact" },
+    voters: [{ name: "Fixture player", seat: "A" }, { name: "Other player", seat: "B" }], votes: { B: true },
+  };
+  fixture.pauseBeforeRewindArrives(proposal);
+  const dialog = page.getByRole("dialog", { name: "Rewind match" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Seat B · Before casting Tainted Pact");
+  await expect(dialog).toContainText("1 of 2 human players approved.");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByTestId("paused-banner").getByRole("button", { name: "Review rewind vote" }).click();
+  await dialog.getByRole("button", { name: "Approve rewind" }).click();
+  await expect.poll(() => fixture.rewindVotes).toEqual([{ proposal_id: proposal.id, approve: true }]);
+});
+
+test("a completed rewind automatically returns the watching player to their paused seat", async ({ page }) => {
+  const fixture = await table(page);
+  fixture.watchAsConceded(true);
+  await fixture.publish(null, "paused");
+  await expect(page.getByTestId("watch-mode")).toBeVisible();
+  const restored: RewindProposalState = {
+    id: "restore-seat", status: "complete", from_revision: 10, from_turn: 4, proposer: "B",
+    target: { command: 7, revision: 7, turn: 3, seat: "A", active_seat: "A", phase: "precombat_main",
+      step: "main", decision: "priority", action: "cast", resolved: [] },
+    voters: [{ seat: "B", name: "Other player" }], votes: { B: true },
+  };
+  fixture.showRewind(restored);
+  fixture.watchAsConceded(false);
+  await fixture.publish(null, "paused", [], [], undefined, [{ id: "A51", n: "Mountain", t: "Basic Land — Mountain" }]);
+  await expect(page.getByTestId("watch-mode")).toHaveCount(0);
+  await expect(page.getByTestId("own-hand").locator('[data-card-ref="A51"]')).toBeVisible();
+  await expect(page.getByTestId("game-status")).toHaveText("Paused");
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("the sidebar sizes a short stack to its entries and keeps the activity open on popout", async ({ page }) => {
+  await page.setViewportSize({ width: 1520, height: 900 });
+  const fixture = await table(page);
+  await fixture.publish(null, "active", [{ id: "S1", label: "Short spell", kind: "spell", ctl: "B" }]);
+  const sidebar = page.getByRole("complementary", { name: "Stack, card viewer and game activity" });
+  const activity = sidebar.getByTestId("activity-panel");
+  const stack = sidebar.getByTestId("stack-panel");
+  const item = stack.locator(".stack-row");
+  await expect(item).toBeVisible();
+  const popup = page.waitForEvent("popup");
+  await sidebar.getByRole("region", { name: "Card viewer" }).getByRole("button", { name: "Open in window" }).click();
+  const viewer = await popup;
+  try {
+    await expect(viewer.getByTestId("card-inspector-expanded")).toBeVisible();
+    await expect(activity.getByRole("list", { name: "Recent activity" })).toBeVisible();
+    await expect.poll(async () => {
+      const [panel, row] = await Promise.all([stack.boundingBox(), item.boundingBox()]);
+      return panel!.y + panel!.height - row!.y - row!.height;
+    }).toBeLessThan(24);
+    await stack.getByRole("button", { name: "Minimize stack" }).click();
+    await expect(stack).toHaveCount(0);
+    await expect.poll(async () => (await activity.boundingBox())!.height / (await sidebar.boundingBox())!.height)
+      .toBeGreaterThan(.85);
+  } finally {
+    await viewer.close();
+  }
+});
+
+test("recent activity fills the sidebar when the card viewer has no card", async ({ page }) => {
+  await page.setViewportSize({ width: 1520, height: 900 });
+  const fixture = await table(page);
+  await fixture.publish(null);
+  const sidebar = page.getByRole("complementary", { name: "Stack, card viewer and game activity" });
+  const viewer = sidebar.getByRole("region", { name: "Card viewer" });
+  const activity = sidebar.getByTestId("activity-panel");
+  await expect(viewer.getByTestId("card-inspector")).toHaveCount(0);
+  await expect.poll(async () => (await activity.getByRole("list", { name: "Recent activity" }).boundingBox())!.height
+    / (await sidebar.boundingBox())!.height).toBeGreaterThan(.8);
+
+  await fixture.publish(null, "active", [], [{ id: "A19", n: "Sol Ring", t: "Artifact" }]);
+  await page.locator('[data-card-ref="A19"]').hover();
+  await expect(viewer.getByTestId("card-inspector")).toContainText("Sol Ring");
+});
+
+test("mixed tapped creatures stay in place as lane overflow changes", async ({ baseURL }) => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--disable-features=OverlayScrollbar"] });
+  try {
+    const page = await browser.newPage({ baseURL, viewport: { width: 1450, height: 900 } });
+    const fixture = await table(page);
+    await page.addStyleTag({ content: `
+      #root [data-packed-battlefield] {
+        position: relative;
+        flex: none;
+        inline-size: 990px;
+        block-size: 220px;
+        scrollbar-width: auto;
+      }
+    ` });
+    await fixture.publish(null, "active", [], Array.from({ length: 5 }, (_, index) => ({
+      id: `A${index + 60}`, n: `Creature ${index + 1}`, t: "Creature", p: 3, q: 3,
+      tap: index === 4 ? 0 : 1,
+    })), []);
+    const track = page.getByTestId("player-A").getByRole("group", { name: "Creatures", exact: true })
+      .locator("[data-packed-battlefield]");
+    await expect(track.locator(".battlefield-card-slot")).toHaveCount(5);
+    const measurements = await track.evaluate(async (lane) => {
+      const settle = async () => {
+        for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+      };
+      const measure = () => {
+        const card = lane.querySelector(".battlefield-card-slot:last-of-type")!.getBoundingClientRect();
+        const bounds = lane.getBoundingClientRect();
+        return { width: lane.clientWidth, scroll: lane.scrollHeight > lane.clientHeight,
+          last: [Math.round(card.left - bounds.left), Math.round(card.top - bounds.top)] };
+      };
+      await settle();
+      const before = measure();
+      const extra = lane.ownerDocument.createElement("span");
+      extra.style.cssText = "position:absolute;top:100%;height:12px;width:1px;pointer-events:none";
+      lane.appendChild(extra);
+      await settle();
+      const during = measure();
+      extra.remove();
+      await settle();
+      return { before, during, after: measure() };
+    });
+    expect(measurements.before.scroll).toBe(false);
+    expect(measurements.during.scroll).toBe(true);
+    expect(measurements.during.width).toBe(measurements.before.width);
+    expect(measurements.during.last).toEqual(measurements.before.last);
+    expect(measurements.after).toEqual(measurements.before);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("crowded creatures with an attachment leave every card accessible after resizing", async ({ page }) => {
   await page.setViewportSize({ width: 1678, height: 1020 });
   const fixture = await table(page);
@@ -483,7 +930,7 @@ test("offers detected repeats and lets an opponent hold after the last repeat", 
   };
   fixture.showLoop(offer);
   const prompt = page.getByTestId("detected-loop");
-  await expect(prompt.getByRole("heading")).toHaveText("Walking Ballista loop");
+  await expect(prompt.getByRole("heading")).toHaveText("Damage loop");
   await prompt.getByLabel("Repeat count").fill("8");
   await expect(prompt.getByRole("button", { name: "Offer loop" })).toBeDisabled();
   await prompt.getByLabel("Repeat count").fill("3");

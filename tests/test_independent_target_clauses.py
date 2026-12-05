@@ -6,7 +6,38 @@ from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
 
 
+_DRAW_AND_COUNTER_BODY = (
+    "Target opponent draws three cards. "
+    "Put two +1/+1 counters on up to one target creature you control."
+)
+
+
 class IndependentTargetClauseCompilerTests(unittest.TestCase):
+    def test_draw_and_optional_counter_keep_their_own_source_spans_and_target_groups(self):
+        registry = load_default_capability_registry()
+        source = record(_DRAW_AND_COUNTER_BODY, 'Sorcery')
+        ir = compile_oracle_card(source, capability_registry=registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        first, second = ir.faces[0].nodes
+        self.assertEqual((0, 34, 35, len(_DRAW_AND_COUNTER_BODY)),
+                         (first.span.start, first.span.end, second.span.start, second.span.end))
+        self.assertEqual('draw', first.effects[0]['op'])
+        self.assertEqual('place_counters_on_targets', second.effects[0]['op'])
+        program, = generated_programs(SimpleNamespace(rulings=lambda _: ()), source,
+                                      capability_registry=registry, capability_profile='commander_review',
+                                      trust_level='trusted')
+        groups = program.target_schema['groups']
+        self.assertEqual([(1, 1), (0, 1)], [(group['min'], group['max']) for group in groups])
+        self.assertEqual(('opponent', 'you'), (groups[0]['player_relation'], groups[1]['controller_relation']))
+        for invalid in (
+            _DRAW_AND_COUNTER_BODY.replace('up to one target', 'up to two target').replace('creature you', 'creatures you'),
+            _DRAW_AND_COUNTER_BODY.replace('creature you control', 'creature an opponent controls'),
+        ):
+            with self.subTest(invalid=invalid):
+                ir = compile_oracle_card(record(invalid, 'Sorcery'), capability_registry=registry,
+                                         capability_profile='commander_review')
+                self.assertNotEqual('exact', ir.status)
+
     def test_independent_bounded_target_sets_do_not_become_one_shared_set(self):
         from test_public_query_effect_amounts import query_amount_record,_NoRulingsDatabase
         from quorune.card_programs import compile_card_program,bind_card_program_runtime
@@ -304,4 +335,88 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
                 self.assertEqual(not creature_leaves, 'lifelink' in session.engine._combat_keywords(current))
                 self.assertEqual('graveyard' if creature_leaves else 'exile',
                                  session.state.cards[spell.object_id].zone)
+                self.replay(session, load=True)
+
+class IndependentDrawCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        template = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_text(encoding='utf-8'))
+        fixture = folder / 'original-draw-counter.json'
+        rows = [*template['cards'][:2], {
+            'oracle_id': '00000000-0000-4000-8000-000000092145',
+            'name': 'Rally Assessment', 'type_line': 'Sorcery', 'mana_cost': '{2}{W}',
+            'cmc': 3, 'oracle_text': _DRAW_AND_COUNTER_BODY, 'keywords': [],
+            'colors': ['W'], 'color_identity': ['W'], 'layout': 'normal',
+            'released_at': '2026-01-01', 'legalities': {'commander': 'legal'},
+        }, {
+            'oracle_id': '00000000-0000-4000-8000-000000092146',
+            'name': 'Workshop Dormant', 'type_line': 'Artifact Creature — Construct',
+            'power': '1', 'toughness': '3', 'mana_cost': '{2}', 'cmc': 2, 'oracle_text': '',
+            'keywords': [], 'colors': [], 'color_identity': [], 'layout': 'normal',
+            'released_at': '2026-01-01', 'legalities': {'commander': 'legal'},
+        }, {
+            'oracle_id': '00000000-0000-4000-8000-000000092147',
+            'name': 'Record Dismissal', 'type_line': 'Instant', 'mana_cost': '{2}{U}',
+            'cmc': 3, 'oracle_text': "Return target creature to its owner's hand.", 'keywords': [],
+            'colors': ['U'], 'color_identity': ['U'], 'layout': 'normal',
+            'released_at': '2026-01-01', 'legalities': {'commander': 'legal'},
+        }]
+        fixture.write_text(json.dumps({**template, 'cards': rows, 'rulings': []}), encoding='utf-8')
+        database = folder / 'original-draw-counter.sqlite3'
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Original independent targets', [
+            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
+        ], [commander])
+
+    def test_independent_draw_counter_orders_effects_and_revalidates_only_the_illegal_target(self):
+        for index, mode in enumerate(('declined', 'selected', 'departed')):
+            with self.subTest(mode=mode):
+                session = self.session(9214500 + index)
+                spell = self.add(session.engine, 'Rally Assessment', zone='hand', ref='rally')
+                recipient = self.add(session.engine, 'Workshop Dormant', ref='owned-recipient')
+                opposing = self.add(session.engine, 'Workshop Dormant', seat='C', ref='foreign-recipient')
+                response = self.add(session.engine, 'Record Dismissal', seat='B', zone='hand', ref='response')
+                self.assert_closed(session, spell)
+                session.state.players['B'].mana_pool.update({'U': 1, 'C': 2})
+                self.prepare(session, mana={'W': 1, 'C': 2})
+                self.checkpoint(session)
+                action = next(entry for entry in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+                              if entry['id'] == f'cast:{spell.ref}')
+                self.assertEqual([(1, 1), (0, 1)], [(group['min'], group['max'])
+                                                     for group in action['target_schema']['groups']])
+                before = authoritative_state_hash(session.state)
+                player_group, creature_group = (group['id'] for group in action['target_schema']['groups'])
+                player_target = {'group': player_group, 'ref': 'B'}
+                for invalid in ([], [{'group': player_group, 'ref': 'A'}],
+                                [player_target, {'group': creature_group, 'ref': opposing.ref}]):
+                    accepted = session.act('pilot:A', {'action_id': action['id'], 'targets': invalid, 'pay': 'auto'})
+                    self.assertFalse(accepted.ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                hand_before = len(session.state.players['B'].zones['hand'])
+                targets = [player_target]
+                if mode != 'declined':
+                    targets.append({'group': creature_group, 'ref': recipient.ref})
+                self.cast(session, 'A', spell, targets)
+                if mode == 'departed':
+                    self.cast(session, 'B', response, [recipient.ref])
+                    self.resolve_top(session)
+                    hand_before -= 1
+                    self.assertEqual('hand', session.state.cards[recipient.object_id].zone)
+                session = self.replay(session, load=True)
+                event_before = session.state.event_sequence
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(hand_before + 3, len(session.state.players['B'].zones['hand']))
+                amount = session.state.cards[recipient.object_id].counters.get('+1/+1', 0)
+                self.assertEqual(2 if mode == 'selected' else 0, amount)
+                events = [row.code for row in session.state.events if row.event_id > event_before]
+                self.assertIn('card.draw', events)
+                if mode == 'selected':
+                    self.assertLess(events.index('card.draw'), events.index('counter.add'))
+                else:
+                    self.assertNotIn('counter.add', events)
                 self.replay(session, load=True)

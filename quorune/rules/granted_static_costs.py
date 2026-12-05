@@ -3,6 +3,7 @@ from __future__ import annotations
 """Each current layer-6 granted static cost fragment is one independent source."""
 
 from ..ability_fragments import StaticComponentSpec, canonical_ability_fragments
+from ..characteristic_read_frames import read_characteristic_field
 from ..errors import GameRuleError
 from ..static_component_scope import GRANTED_STATIC_COST_EVENT
 from ..targeted_spell_costs import TARGETED_SPELL_COST_HANDLER, TargetedSpellCostSource, is_granted_source_tax
@@ -15,8 +16,8 @@ def granted_static_cost_sources(host, caster, recipients):
     for recipient in recipients:
         if recipient.zone != 'battlefield' or recipient.phased_out or recipient.controller not in host.active_seats:
             continue
-        characteristics = host._effective_card_data(recipient)
-        for ordinal, fragment in enumerate(canonical_ability_fragments(characteristics.get('ability_fragments', ()))):
+        fragments = read_characteristic_field(host, recipient, "ability_fragments", ())
+        for ordinal, fragment in enumerate(canonical_ability_fragments(fragments)):
             if not isinstance(fragment, StaticComponentSpec) or fragment.schema_version != 2:
                 continue
             program = host.semantics.get(fragment.semantic_key)

@@ -14,6 +14,7 @@ from ..city_blessing_model import AscendIntent
 from ..counter_placement_sets import validate_counter_set_recipient_authority
 from ..announced_counter_allocation import validate_bound_counter_shares
 from ..cipher_model import EncodeCipherIntent
+from .card_designation_intent import SetCardDesignationIntent
 from .soulbond_intent import PairSoulbondIntent
 from .earthbend_intents import EarthbendIntent, FinishEarthbendIntent, ReturnEarthbentObjectsIntent
 from ..permanent_designations import HarnessIntent
@@ -450,6 +451,7 @@ class DealFixedDamageSetIntent:
     death_exile_scope: DamageDeathExileScope | None = None
     allocated_recipients: tuple[AllocatedDamageRecipient, ...] | None = None
     gain_life_from_dealt: bool = False
+    apply_allocated_damage_riders: bool = False
 
     def __post_init__(self) -> None:
         if any(
@@ -479,6 +481,10 @@ class DealFixedDamageSetIntent:
             or self.death_exile_scope is not None or self.amount <= 0
         ):
             raise ValueError("Dealt damage life gain requires one exact fixed player group")
+        if type(self.apply_allocated_damage_riders) is not bool or self.apply_allocated_damage_riders and (
+            self.allocated_recipients is None or self.gain_life_from_dealt or self.death_exile_scope is not None
+        ):
+            raise ValueError("Committed damage riders require one bound allocated spell result")
         if self.death_exile_scope is not None and self.death_exile_scope is not DamageDeathExileScope.DEALT_CREATURES:
             raise ValueError('Fixed damage-set death exile follows actual damaged creatures')
         object.__setattr__(
@@ -515,69 +521,6 @@ class AddManaIntent:
     actor: str
     reason: str
     source_ref: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class SetCardDesignationIntent:
-    object_ref: str
-    designation: Literal[
-        "chosen_name", "chosen_creature_type", "chosen_color", "chosen_faction",
-        "chosen_jeskai_temur_faction", "last_noted_mana_type", "chosen_basic_land_type", "chosen_number",
-    ]
-    value: str
-    actor: str
-    reason: str
-    apply_as_subtype: bool = False
-
-    def __post_init__(self) -> None:
-        if self.designation not in {
-            "chosen_name",
-            "chosen_creature_type",
-            "chosen_color",
-            "chosen_faction",
-            "chosen_jeskai_temur_faction",
-            "chosen_basic_land_type",
-            "chosen_number",
-            "last_noted_mana_type",
-        }:
-            raise ValueError("Card designation kind is unsupported")
-        if any(
-            type(value) is not str or not value
-            for value in (
-                self.object_ref,
-                self.value,
-                self.actor,
-                self.reason,
-            )
-        ):
-            raise ValueError(
-                "Card designation identifiers and text must be nonempty strings"
-            )
-        if type(self.apply_as_subtype) is not bool:
-            raise ValueError("Designation subtype application must be boolean")
-        if self.apply_as_subtype and self.designation != "chosen_creature_type":
-            raise ValueError(
-                "Only a chosen creature type may become a subtype"
-            )
-        if self.designation == "chosen_color" and self.value not in tuple("WUBRG"):
-            raise ValueError("A chosen color must be one WUBRG symbol")
-        if self.designation == "last_noted_mana_type":
-            from ..rules.noted_mana import NOTED_MANA_TYPES
-
-            if self.value not in NOTED_MANA_TYPES:
-                raise ValueError("Noted mana requires one ordinary mana type")
-        if self.designation in {"chosen_basic_land_type", "chosen_number"}:
-            from ..entry_designations import EntryDesignationKind, validate_designation
-
-            kind = (EntryDesignationKind.NUMBER_ONE_TO_TEN if self.designation == "chosen_number"
-                    else EntryDesignationKind.BASIC_LAND_TYPE)
-            validate_designation(kind, self.value)
-        if self.designation in {"chosen_faction", "chosen_jeskai_temur_faction"}:
-            from ..entry_designations import EntryDesignationKind, validate_designation
-
-            kind = (EntryDesignationKind.FACTION if self.designation == "chosen_faction"
-                    else EntryDesignationKind.JESKAI_TEMUR_FACTION)
-            validate_designation(kind, self.value)
 
 
 @dataclass(frozen=True, slots=True)

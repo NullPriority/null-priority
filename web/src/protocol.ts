@@ -4,6 +4,7 @@ import type {
   JsonValue,
   PatchOperation,
 } from "./generated/protocol";
+import { initializeNativeBrowserRules, nativeProjectionPatch } from "./nativeBrowserRules.ts";
 
 function pointerTokens(path: string): string[] {
   if (path === "") return [];
@@ -91,11 +92,20 @@ export interface ProjectedView {
 
 type ProjectionPrincipal = Pick<ProjectedView, "principal" | "state">;
 
+type ProjectionLifecycle = { seat: string | null; rewind?: { status: string } };
+
 export function canFollowProjection(
   current: ProjectionPrincipal | null,
   next: { principal: string; state?: ProjectionPrincipal["state"] },
+  lifecycle?: ProjectionLifecycle,
 ): boolean {
   if (!current || current.principal === next.principal) return true;
+  if (current.principal === "spectator" && lifecycle?.rewind?.status === "complete" && lifecycle.seat
+      && next.principal === `pilot:${lifecycle.seat}`) {
+    const players = current.state?.players;
+    const previous = typeof players === "object" && players !== null && !Array.isArray(players) ? players[lifecycle.seat] : undefined;
+    return !!previous && typeof previous === "object" && !Array.isArray(previous) && previous.in === 0;
+  }
   if (next.principal !== "spectator" || !current.principal.startsWith("pilot:")) return false;
   const seat = current.principal.slice("pilot:".length);
   const players = next.state?.players;
@@ -108,14 +118,17 @@ export async function ingestPacket(
   current: ProjectedView | null,
   packet: DecisionPacket,
   tokenArt?: Readonly<Record<string, string>>,
+  lifecycle?: ProjectionLifecycle,
 ): Promise<ProjectedView> {
   if (packet.v !== "3.0") throw new Error(`Unsupported protocol ${packet.v}`);
-  if (!canFollowProjection(current, packet.mode === "full" ? packet : { principal: packet.principal })) {
+  if (!canFollowProjection(current, packet.mode === "full" ? packet : { principal: packet.principal },
+    packet.mode === "full" ? lifecycle : undefined)) {
     throw new Error("Projection belongs to another principal");
   }
   if (packet.pkt <= 0) throw new Error("Projection packet number must be positive");
   let state: Record<string, JsonValue>;
   if (packet.mode === "full") {
+    void initializeNativeBrowserRules();
     if (!packet.state) throw new Error("Full projection is missing state");
     state = structuredClone(packet.state);
   } else {
@@ -125,7 +138,9 @@ export async function ingestPacket(
     if (!current) throw new Error("Delta arrived before a full projection");
     if (packet.base !== current.viewHash) throw new Error("Delta base mismatch");
     const base = canonicalBranches.has(current.state) ? current.state : structuredClone(current.state);
-    state = applyPatch(base, packet.patch ?? []) as Record<string, JsonValue>;
+    const operations = packet.patch ?? [];
+    const patched = nativeProjectionPatch(base, operations);
+    state = (patched === undefined ? applyPatch(base, operations) : patched) as Record<string, JsonValue>;
   }
   const actualHash = (await sha256(canonical(state))).slice(0, 20);
   if (actualHash !== packet.view) throw new Error("Projected-state hash mismatch");

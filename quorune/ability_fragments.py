@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from quorune.native_rules import native as _native, translated_wire as _generated_wire
+
 from .riot import GrantedRiotSpec, RIOT_GRANTED_FRAGMENT
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
+from functools import partial
 import hashlib
 import re
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, TypeAlias, get_args
@@ -51,8 +56,10 @@ from .characteristic_fragments import (
     QueryPowerToughnessDefinitionSpec,
 )
 from .declaration_fragments import (
+    _DECLARATION_WIRE_REUSE,
     AttachedGoadSpec,
     DeclarationCostTemplate,
+    DeclarationObjectPredicate,
     DeclarationRequirementTemplate,
     DeclarationRestrictionTemplate,
 )
@@ -75,6 +82,7 @@ from .static_component_scope import (
     GRANTED_STATIC_CHARACTERISTIC_EVENT, GRANTED_STATIC_CHARACTERISTIC_CAPABILITY,
     StaticComponentApplicabilitySpec,
     StaticComponentScopeSpec,
+    surviving_static_scope_keys,
 )
 from .util import stable_json
 from .all_colors import AllColorsCharacteristicDefinitionSpec
@@ -309,6 +317,10 @@ class ProtectionSourcePredicateSpec:
             )
 
     def to_dict(self) -> dict[str, Any]:
+        if type(self) is ProtectionSourcePredicateSpec:
+            native = _generated_wire("wire_protection_source_predicate_spec", self)
+            if native is not None:
+                return native
         return {
             "types_all": list(self.types_all),
             "subtypes_all": list(self.subtypes_all),
@@ -944,326 +956,263 @@ StaticAbilityFragment: TypeAlias = (
     | ActivationProhibitionSpec
 )
 
-_STATIC_ABILITY_FRAGMENT_TYPES = get_args(StaticAbilityFragment)
+_STATIC_ABILITY_FRAGMENT_TYPES = (StaticComponentSpec,) + tuple(
+    fragment for fragment in get_args(StaticAbilityFragment) if fragment is not StaticComponentSpec
+)
 
 
-def ability_fragment_to_dict(
-    fragment: StaticAbilityFragment,
-) -> dict[str, Any]:
-    if isinstance(fragment, GrantedRiotSpec):
-        return {"kind": RIOT_GRANTED_FRAGMENT, "value": fragment.to_dict()}
-    if isinstance(fragment, LinkedExileActivatedGrant):
-        return {"kind": LINKED_EXILE_ACTIVATION_FRAGMENT, "value": fragment.to_dict()}
-    if isinstance(fragment, CombatPreventionDrawSpec):
-        return {"kind": COMBAT_PREVENTION_DRAW_FRAGMENT, "value": fragment.to_dict()}
-    if isinstance(fragment,CopiableStaticInstanceSpec):
-        kind = 'copiable_static_instance'
-    elif isinstance(fragment, CopiableProgramSourceSpec):
-        kind = 'copiable_program_source'
-    elif isinstance(fragment, SimpleEnchantSpec):
-        kind = "enchant"
-    elif isinstance(fragment, TypedEnchantSpec):
-        kind = "enchant_typed"
-    elif isinstance(fragment, LinkedGraveyardCreatureEnchantSpec):
-        kind = "enchant_linked_graveyard_creature"
-    elif isinstance(fragment, ProtectionSpec):
-        kind = "protection"
-    elif isinstance(fragment, GrantedActivatedAbilitySpec):
-        kind = "granted_activated"
-    elif isinstance(fragment, CrewPowerBonusSpec):
-        kind = CREW_POWER_BONUS_KIND
-    elif isinstance(fragment, CrewToughnessSpec):
-        kind = CREW_TOUGHNESS_KIND
-    elif isinstance(fragment, AttachedUntapRestraintSpec):
-        kind = 'attached_untap_restraint'
-    elif isinstance(fragment, EnchantedPlayerAttackRequirementSpec):
-        kind = 'enchanted_player_attack_requirement'
-    elif isinstance(fragment, BoundStaticDeclarationRulesSpec):
-        kind = 'bound_static_declaration_rules'
-    elif isinstance(fragment, GrantedTriggeredAbilitySpec):
-        kind = "granted_triggered"
-    elif isinstance(fragment, FixedKeywordEntryCounterSpec):
-        kind = FIXED_KEYWORD_ENTRY_FRAGMENT
-    elif isinstance(fragment, CombatKeywordTriggerSpec):
-        kind = "combat_keyword_trigger"
-    elif isinstance(fragment, DamageKeywordTriggerSpec):
-        kind = "damage_keyword_trigger"
-    elif isinstance(fragment, SpellCastKeywordTriggerSpec):
-        kind = "spell_cast_keyword_trigger"
-    elif isinstance(fragment, ToxicSpec):
-        kind = TOXIC_ABILITY_FRAGMENT_KIND
-    elif isinstance(fragment, PartnerWithSpec):
-        kind = "partner_with"
-    elif isinstance(fragment, DeckCopyLimitSpec):
-        kind = "deck_copy_limit"
-    elif isinstance(fragment, StaticComponentSpec):
-        kind = "static_component"
-    elif isinstance(fragment, StaticComponentScopeSpec):
-        kind = "static_component_scope"
-    elif isinstance(fragment, CounterMaximumSpec):
-        kind = "counter_maximum"
-    elif isinstance(fragment, LegendRuleExemptionSpec):
-        kind = 'legend_rule_exemption'
-    elif isinstance(fragment, FixedCounterProhibitionSpec):
-        kind = "counter_prohibition"
-    elif isinstance(fragment, TriggerMultiplierSpec):
-        kind = "trigger_multiplier"
-    elif isinstance(fragment, WardSpec):
-        kind = "ward"
-    elif isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec):
-        kind = "all_creature_types_characteristic_definition"
-    elif isinstance(fragment, FixedCreatureSubtypeDefinitionSpec):
-        kind = "fixed_creature_subtypes_definition"
-    elif isinstance(fragment, ColorlessCharacteristicDefinitionSpec):
-        kind = "colorless_characteristic_definition"
-    elif isinstance(fragment, AllNonbasicLandTypesDefinitionSpec):
-        kind = "all_nonbasic_land_types_definition"
-    elif isinstance(fragment, AllColorsCharacteristicDefinitionSpec):
-        kind = 'all_colors_characteristic_definition'
-    elif isinstance(fragment, OffBattlefieldSelfCreatureSpec):
-        kind = "off_battlefield_self_creature"
-    elif isinstance(fragment, ConditionalKeywordSpec):
-        kind = "conditional_keyword"
-    elif isinstance(fragment, DynamicPowerToughnessSpec):
-        kind = "dynamic_power_toughness"
-    elif isinstance(fragment, QueryCharacteristicModifierSpec):
-        kind = "query_characteristic_modifier"
-    elif isinstance(fragment, QueryPowerToughnessDefinitionSpec):
-        kind = "query_power_toughness_definition"
-    elif isinstance(fragment, DefenderAttackPermission):
-        kind = "defender_attack_permission"
-    elif isinstance(fragment, BlockCapacitySpec):
-        kind = "block_capacity"
-    elif isinstance(fragment, BlockAsThoughPermission):
-        kind = "bounded_block_as_though"
-    elif isinstance(fragment, LandwalkBlockPermission):
-        kind = "landwalk_block_permission"
-    elif isinstance(fragment, EnlistSpec):
-        kind = 'enlist'
-    elif isinstance(fragment, ExertAttackSpec):
-        kind = 'exert_as_attacks'
-    elif isinstance(fragment, MutateSpec):
-        kind = 'mutate'
-    elif isinstance(fragment, AsUnblockedAssignmentPermission):
-        kind = "as_unblocked_assignment"
-    elif isinstance(fragment,ToughnessAssignmentSpec):kind='toughness_assignment_rule'
-    elif isinstance(fragment, AttachedGoadSpec):
-        kind = "attached_goad"
-    elif isinstance(fragment, UmbraArmorSpec):
-        kind = 'umbra_armor'
-    elif isinstance(fragment, DeclarationCostTemplate):
-        kind = "declaration_cost"
-    elif isinstance(fragment, DeclarationRequirementTemplate):
-        kind = "declaration_requirement"
-    elif isinstance(fragment, DeclarationRestrictionTemplate):
-        kind = "declaration_restriction"
-    elif isinstance(fragment, ActivationProhibitionSpec):
-        kind = "activation_prohibition"
-    else:
-        raise AbilityFragmentError(
-            f"Unsupported ability fragment {type(fragment).__name__}"
-        )
-    return {"kind": kind, "value": fragment.to_dict()}
-
-
-_CHARACTERISTIC_FRAGMENT_READERS = {
-    RIOT_GRANTED_FRAGMENT: GrantedRiotSpec.from_dict,
-    LINKED_EXILE_ACTIVATION_FRAGMENT: LinkedExileActivatedGrant.from_dict,
-    "all_creature_types_characteristic_definition": AllCreatureTypesCharacteristicDefinitionSpec.from_dict,
-    "fixed_creature_subtypes_definition": FixedCreatureSubtypeDefinitionSpec.from_dict,
-    "colorless_characteristic_definition": ColorlessCharacteristicDefinitionSpec.from_dict,
-    "all_colors_characteristic_definition": AllColorsCharacteristicDefinitionSpec.from_dict,
-    "all_nonbasic_land_types_definition": AllNonbasicLandTypesDefinitionSpec.from_dict,
-    "off_battlefield_self_creature": OffBattlefieldSelfCreatureSpec.from_dict,
-}
-
-
-def _read_characteristic_fragment(reader, value):
+def _read_fragment_with_error(reader, errors, value):
     try:
         return reader(value)
-    except ValueError as exc:
+    except errors as exc:
         raise AbilityFragmentError(str(exc)) from exc
 
 
-def ability_fragment_from_dict(
-    value: Mapping[str, Any],
-) -> StaticAbilityFragment:
-    value = thaw_value(value)
-    if not isinstance(value, Mapping) or set(value) != {"kind", "value"}:
-        raise AbilityFragmentError(
-            "Ability fragments require exactly kind and value"
-        )
-    if not isinstance(value["kind"], str) or not isinstance(
-        value["value"], Mapping
-    ):
-        raise AbilityFragmentError(
-            "Ability fragment kind must be a string and value an object"
-        )
-    if value["kind"] == COMBAT_PREVENTION_DRAW_FRAGMENT:
-        return CombatPreventionDrawSpec.from_dict(value["value"])
-    if value['kind']=='copiable_static_instance':
-        return CopiableStaticInstanceSpec.from_dict(value['value'])
-    if value['kind']=='copiable_program_source':
-        return CopiableProgramSourceSpec.from_dict(value['value'])
-    if value["kind"] == "enchant":
-        return SimpleEnchantSpec.from_dict(value["value"])
-    if value["kind"] == "enchant_typed":
-        return TypedEnchantSpec.from_dict(value["value"])
-    if value["kind"] == "enchant_linked_graveyard_creature":
-        return LinkedGraveyardCreatureEnchantSpec.from_dict(value["value"])
-    if value["kind"] == "protection":
-        return ProtectionSpec.from_dict(value["value"])
-    if value["kind"] == "granted_activated":
-        return GrantedActivatedAbilitySpec.from_dict(value["value"])
-    if value["kind"] == CREW_POWER_BONUS_KIND:
-        return CrewPowerBonusSpec.from_dict(value["value"])
-    if value["kind"] == CREW_TOUGHNESS_KIND:
-        return CrewToughnessSpec.from_dict(value["value"])
-    if value['kind']=='attached_untap_restraint':
-        return AttachedUntapRestraintSpec.from_dict(value['value'])
-    if value['kind']=='enchanted_player_attack_requirement':
-        return EnchantedPlayerAttackRequirementSpec.from_dict(value['value'])
-    if value['kind']=='bound_static_declaration_rules':
-        return BoundStaticDeclarationRulesSpec.from_dict(value['value'])
-    if value["kind"] == "granted_triggered":
-        return GrantedTriggeredAbilitySpec.from_dict(value["value"])
-    if value["kind"] == FIXED_KEYWORD_ENTRY_FRAGMENT:
-        return FixedKeywordEntryCounterSpec.from_dict(value["value"])
-    if value["kind"] == "combat_keyword_trigger":
-        return CombatKeywordTriggerSpec.from_dict(value["value"])
-    if value["kind"] == "damage_keyword_trigger":
-        return DamageKeywordTriggerSpec.from_dict(value["value"])
-    if value["kind"] == "spell_cast_keyword_trigger":
-        return SpellCastKeywordTriggerSpec.from_dict(value["value"])
-    if value["kind"] == TOXIC_ABILITY_FRAGMENT_KIND:
-        return ToxicSpec.from_dict(value["value"])
-    if value["kind"] in {"partner_with", "deck_copy_limit"}:
-        return (PartnerWithSpec if value["kind"] == "partner_with" else DeckCopyLimitSpec).from_dict(value["value"])
-    if value["kind"] == "static_component":
-        return StaticComponentSpec.from_dict(value["value"])
-    if value["kind"] == "static_component_scope":
-        return StaticComponentScopeSpec.from_dict(value["value"])
-    if value["kind"] == "counter_maximum":
-        try:
-            return CounterMaximumSpec.from_dict(value["value"])
-        except CounterMaximumError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value['kind'] == 'legend_rule_exemption':
-        try:
-            return LegendRuleExemptionSpec.from_dict(value['value'])
-        except (TypeError, ValueError) as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value["kind"] == "counter_prohibition":
-        try:
-            return FixedCounterProhibitionSpec.from_dict(value["value"])
-        except (CounterPermissionError, TypeError, ValueError) as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value["kind"] == "trigger_multiplier":
-        return TriggerMultiplierSpec.from_dict(value["value"])
-    if value["kind"] == "ward":
-        return WardSpec.from_dict(value["value"])
-    reader = _CHARACTERISTIC_FRAGMENT_READERS.get(value["kind"])
-    if reader is not None:
-        return _read_characteristic_fragment(reader, value["value"])
-    if value["kind"] == "conditional_keyword":
-        try:
-            return ConditionalKeywordSpec.from_dict(value["value"])
-        except CharacteristicFragmentError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value["kind"] == "dynamic_power_toughness":
-        try:
-            return DynamicPowerToughnessSpec.from_dict(value["value"])
-        except CharacteristicFragmentError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value["kind"] == "query_characteristic_modifier":
-        try:
-            return QueryCharacteristicModifierSpec.from_dict(value["value"])
-        except CharacteristicFragmentError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value["kind"] == "query_power_toughness_definition":
-        try:
-            return QueryPowerToughnessDefinitionSpec.from_dict(value["value"])
-        except CharacteristicFragmentError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value["kind"] == "defender_attack_permission":
-        return DefenderAttackPermission.from_dict(value["value"])
-    if value["kind"] == "block_capacity":
-        return BlockCapacitySpec.from_dict(value["value"])
-    if value["kind"] in {"bounded_block_as_though","landwalk_block_permission"}:
-        try:
-            return blocking_permission_from_dict(value)
-        except ValueError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value['kind']=='enlist':return EnlistSpec.from_dict(dict(value['value']))
-    if value['kind']=='exert_as_attacks':return ExertAttackSpec.from_dict(dict(value['value']))
-    if value['kind']=='mutate':return MutateSpec.from_dict(value['value'])
-    if value["kind"] == "as_unblocked_assignment":
-        return AsUnblockedAssignmentPermission.from_dict(value["value"])
-    if value['kind']=='toughness_assignment_rule':return ToughnessAssignmentSpec.from_dict(value['value'])
-    if value["kind"] == "attached_goad":
-        try:
-            return AttachedGoadSpec.from_dict(value["value"])
-        except ValueError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value['kind'] == 'umbra_armor':
-        return UmbraArmorSpec.from_dict(value['value'])
-    if value["kind"] == "declaration_cost":
-        try:
-            return DeclarationCostTemplate.from_dict(value["value"])
-        except ValueError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value["kind"] == "declaration_requirement":
-        try:
-            return DeclarationRequirementTemplate.from_dict(value["value"])
-        except ValueError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value["kind"] == "declaration_restriction":
-        try:
-            return DeclarationRestrictionTemplate.from_dict(value["value"])
-        except ValueError as exc:
-            raise AbilityFragmentError(str(exc)) from exc
-    if value["kind"] == "activation_prohibition":
-        return ActivationProhibitionSpec.from_dict(value["value"])
-    raise AbilityFragmentError(
-        f"Unsupported ability fragment kind {value['kind']!r}"
+def _read_fragment_model(model, errors, value):
+    return _read_fragment_with_error(model.from_dict, errors, value)
+
+
+def _read_fragment_mapping(model, value):
+    return model.from_dict(dict(value))
+
+
+_read_blocking_fragment = partial(_read_fragment_with_error, blocking_permission_from_dict, (ValueError,))
+
+
+_COMPILED_FRAGMENT_READER = ContextVar('quorune_compiled_fragment_reader', default=None)
+
+
+@contextmanager
+def compiled_fragment_read_scope(read, *, memo_unobserved=None):
+    """Use the caller's descriptor reader and its optional memo reuse proof."""
+    token = _COMPILED_FRAGMENT_READER.set((read, memo_unobserved))
+    try:
+        yield
+    finally:
+        _COMPILED_FRAGMENT_READER.reset(token)
+
+
+def _read_compiled_fragment(model, value):
+    decode = model.from_dict
+    reader = _COMPILED_FRAGMENT_READER.get()
+    return reader[0](value, decode) if reader is not None else decode(value)
+
+
+_FRAGMENT_WIRE_LAYOUT = (
+    (GrantedRiotSpec, RIOT_GRANTED_FRAGMENT, partial(_read_fragment_with_error, GrantedRiotSpec.from_dict, (ValueError,))),
+    (LinkedExileActivatedGrant, LINKED_EXILE_ACTIVATION_FRAGMENT, partial(_read_fragment_with_error, LinkedExileActivatedGrant.from_dict, (ValueError,))),
+    (CombatPreventionDrawSpec, COMBAT_PREVENTION_DRAW_FRAGMENT),
+    (CopiableStaticInstanceSpec, 'copiable_static_instance'),
+    (CopiableProgramSourceSpec, 'copiable_program_source'),
+    (SimpleEnchantSpec, 'enchant'),
+    (TypedEnchantSpec, 'enchant_typed'),
+    (LinkedGraveyardCreatureEnchantSpec, 'enchant_linked_graveyard_creature'),
+    (ProtectionSpec, 'protection'),
+    (GrantedActivatedAbilitySpec, 'granted_activated', partial(_read_compiled_fragment, GrantedActivatedAbilitySpec)),
+    (CrewPowerBonusSpec, CREW_POWER_BONUS_KIND),
+    (CrewToughnessSpec, CREW_TOUGHNESS_KIND),
+    (AttachedUntapRestraintSpec, 'attached_untap_restraint'),
+    (EnchantedPlayerAttackRequirementSpec, 'enchanted_player_attack_requirement'),
+    (BoundStaticDeclarationRulesSpec, 'bound_static_declaration_rules'),
+    (GrantedTriggeredAbilitySpec, 'granted_triggered'),
+    (FixedKeywordEntryCounterSpec, FIXED_KEYWORD_ENTRY_FRAGMENT),
+    (CombatKeywordTriggerSpec, 'combat_keyword_trigger'),
+    (DamageKeywordTriggerSpec, 'damage_keyword_trigger'),
+    (SpellCastKeywordTriggerSpec, 'spell_cast_keyword_trigger'),
+    (ToxicSpec, TOXIC_ABILITY_FRAGMENT_KIND),
+    (PartnerWithSpec, 'partner_with'),
+    (DeckCopyLimitSpec, 'deck_copy_limit'),
+    (StaticComponentSpec, 'static_component', partial(_read_compiled_fragment, StaticComponentSpec)),
+    (StaticComponentScopeSpec, 'static_component_scope'),
+    (CounterMaximumSpec, 'counter_maximum', partial(_read_fragment_model, CounterMaximumSpec, (CounterMaximumError,))),
+    (LegendRuleExemptionSpec, 'legend_rule_exemption', partial(_read_fragment_model, LegendRuleExemptionSpec, (TypeError, ValueError))),
+    (FixedCounterProhibitionSpec, 'counter_prohibition', partial(_read_fragment_model, FixedCounterProhibitionSpec, (CounterPermissionError, TypeError, ValueError))),
+    (TriggerMultiplierSpec, 'trigger_multiplier'),
+    (WardSpec, 'ward'),
+    (AllCreatureTypesCharacteristicDefinitionSpec, 'all_creature_types_characteristic_definition', partial(_read_fragment_with_error, AllCreatureTypesCharacteristicDefinitionSpec.from_dict, (ValueError,))),
+    (FixedCreatureSubtypeDefinitionSpec, 'fixed_creature_subtypes_definition',
+     partial(_read_fragment_with_error, FixedCreatureSubtypeDefinitionSpec.from_dict, (ValueError,))),
+    (ColorlessCharacteristicDefinitionSpec, 'colorless_characteristic_definition', partial(_read_fragment_with_error, ColorlessCharacteristicDefinitionSpec.from_dict, (ValueError,))),
+    (AllNonbasicLandTypesDefinitionSpec, 'all_nonbasic_land_types_definition', partial(_read_fragment_with_error, AllNonbasicLandTypesDefinitionSpec.from_dict, (ValueError,))),
+    (AllColorsCharacteristicDefinitionSpec, 'all_colors_characteristic_definition', partial(_read_fragment_with_error, AllColorsCharacteristicDefinitionSpec.from_dict, (ValueError,))),
+    (OffBattlefieldSelfCreatureSpec, 'off_battlefield_self_creature', partial(_read_fragment_with_error, OffBattlefieldSelfCreatureSpec.from_dict, (ValueError,))),
+    (ConditionalKeywordSpec, 'conditional_keyword', partial(_read_fragment_model, ConditionalKeywordSpec, (CharacteristicFragmentError,))),
+    (DynamicPowerToughnessSpec, 'dynamic_power_toughness', partial(_read_fragment_model, DynamicPowerToughnessSpec, (CharacteristicFragmentError,))),
+    (QueryCharacteristicModifierSpec, 'query_characteristic_modifier', partial(_read_fragment_model, QueryCharacteristicModifierSpec, (CharacteristicFragmentError,))),
+    (QueryPowerToughnessDefinitionSpec, 'query_power_toughness_definition', partial(_read_fragment_model, QueryPowerToughnessDefinitionSpec, (CharacteristicFragmentError,))),
+    (DefenderAttackPermission, 'defender_attack_permission'),
+    (BlockCapacitySpec, 'block_capacity'),
+    (BlockAsThoughPermission, 'bounded_block_as_though', _read_blocking_fragment, True),
+    (LandwalkBlockPermission, 'landwalk_block_permission', _read_blocking_fragment, True),
+    (EnlistSpec, 'enlist', partial(_read_fragment_mapping, EnlistSpec)),
+    (ExertAttackSpec, 'exert_as_attacks', partial(_read_fragment_mapping, ExertAttackSpec)),
+    (MutateSpec, 'mutate'),
+    (AsUnblockedAssignmentPermission, 'as_unblocked_assignment'),
+    (ToughnessAssignmentSpec, 'toughness_assignment_rule'),
+    (AttachedGoadSpec, 'attached_goad', partial(_read_fragment_model, AttachedGoadSpec, (ValueError,))),
+    (UmbraArmorSpec, 'umbra_armor'),
+    (DeclarationCostTemplate, 'declaration_cost', partial(_read_fragment_model, DeclarationCostTemplate, (ValueError,))),
+    (DeclarationRequirementTemplate, 'declaration_requirement', partial(_read_fragment_model, DeclarationRequirementTemplate, (ValueError,))),
+    (DeclarationRestrictionTemplate, 'declaration_restriction', partial(_read_fragment_model, DeclarationRestrictionTemplate, (ValueError,))),
+    (ActivationProhibitionSpec, 'activation_prohibition'),
+)
+
+
+def _fragment_wire_config():
+    by_type, by_tag, ordered = {}, {}, []
+    for model, tag, *reader in _FRAGMENT_WIRE_LAYOUT:
+        by_type[model] = tag
+        ordered.append((model, tag))
+        callback = reader[0] if reader else None
+        by_tag[tag] = (model, callback, len(reader) == 2)
+    return by_type, by_tag, tuple(ordered), Mapping, AbilityFragmentError, thaw_value, stable_json
+
+
+# These frozen models build their wire value directly from immutable slots.
+# A replaced encoder or slot descriptor falls back to a separate output pass.
+_STABLE_WIRE_MODELS = {
+    model: tuple((field, getattr(model, field))
+                 for field in ("__getattribute__", "to_dict", *model.__slots__))
+    for model in (StaticComponentSpec, CopiableProgramSourceSpec, CopiableStaticInstanceSpec)
+}
+_STABLE_WIRE_ENCODER_CODES = {model: model.to_dict.__code__ for model in _STABLE_WIRE_MODELS}
+_DECLARATION_REUSE_CONFIG = None
+if _DECLARATION_WIRE_REUSE:
+    _DECLARATION_WIRE_MODELS = {
+        model: tuple((field, vars(model).get(field)) for field in ("to_dict", *model.__slots__))
+        for model in (DeclarationRestrictionTemplate, DeclarationObjectPredicate)
+    }
+    _DECLARATION_REUSE_CONFIG = (
+        *_DECLARATION_WIRE_REUSE,
+        _DECLARATION_WIRE_MODELS,
+        {model: model.to_dict.__code__ for model in _DECLARATION_WIRE_MODELS},
     )
+_FRAGMENT_WIRE_CONFIG = (*_fragment_wire_config(), _STABLE_WIRE_ENCODER_CODES, _DECLARATION_REUSE_CONFIG)
+
+
+def ability_fragment_to_dict(fragment: StaticAbilityFragment) -> dict[str, Any]:
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to encode ability fragments")
+    return _native.encode_ability_fragment(fragment, _FRAGMENT_WIRE_CONFIG)
+
+
+def ability_fragment_from_dict(value: Mapping[str, Any]) -> StaticAbilityFragment:
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to decode ability fragments")
+    return _native.decode_ability_fragment(value, _FRAGMENT_WIRE_CONFIG)
 
 
 def canonical_ability_fragments(
     values: Iterable[StaticAbilityFragment | Mapping[str, Any]],
 ) -> tuple[StaticAbilityFragment, ...]:
-    fragments = [
-        value
-        if isinstance(value, _STATIC_ABILITY_FRAGMENT_TYPES)
-        else ability_fragment_from_dict(value)
-        for value in values
-    ]
-    if not fragments:
+    """Decode and order fragments while retaining every physical grant."""
+    if type(values) in (tuple, list) and not values:
         return ()
-    keyed = [
-        (stable_json(ability_fragment_to_dict(fragment)), fragment)
-        for fragment in fragments
-    ]
-    # Multiplicity is rules-significant for separately granted triggered
-    # abilities. Sorting makes construction order canonical without merging
-    # two physical grants into one ability.
-    return tuple(fragment for _, fragment in sorted(keyed, key=lambda row: row[0]))
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to order ability fragments")
+    return _native.canonical_ability_fragments(
+        values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG,
+    )
+
+
+def canonical_ability_fragment_dicts(
+    values: Iterable[StaticAbilityFragment | Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return detached wire fragments in canonical order, including duplicates."""
+    if type(values) in (tuple, list) and not values:
+        return []
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to order and encode ability fragments")
+    return _native.canonical_ability_fragment_dicts(
+        values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG, _STABLE_WIRE_MODELS,
+    )
+
+
+_STOCK_COMPILED_CANONICAL = canonical_ability_fragments
+_STOCK_COMPILED_CANONICAL_CODE = canonical_ability_fragments.__code__
+_STOCK_NATIVE_CANONICAL = getattr(_native, "canonical_ability_fragments", None)
+_STOCK_NATIVE_FRAGMENT_DICTS = getattr(_native, "canonical_ability_fragment_dicts", None)
+_COMPILED_FRAGMENT_DICTS_WITH_HINT = getattr(_native, "compiled_fragment_dicts_without_scope", None)
+_STOCK_PRINTED_READER = _FRAGMENT_WIRE_CONFIG[1]["static_component"]
+_STOCK_PRINTED_FROM_DICT = StaticComponentSpec.from_dict
+_STOCK_FRAGMENT_MAPPING = Mapping
+_STOCK_KEYWORD_SCOPE_MODEL = StaticComponentScopeSpec
+_STOCK_PRINTED_MEMBERS = tuple(
+    (name, member, function, getattr(function, "__code__", None))
+    for name in ("__getattribute__", "__new__", "__init__", "__post_init__", "to_dict", "from_dict", *StaticComponentSpec.__slots__)
+    for member in (vars(StaticComponentSpec).get(name),)
+    for function in (getattr(member, "__func__", member),)
+)
+_STOCK_FRAGMENT_ADAPTER = _read_compiled_fragment
+_STOCK_FRAGMENT_ADAPTER_CODE = _STOCK_FRAGMENT_ADAPTER.__code__
+
+
+def _printed_fragment_memo_is_unobserved() -> bool:
+    reader = _COMPILED_FRAGMENT_READER.get()
+    if reader is None:
+        return True
+    read, memo_unobserved = reader
+    return memo_unobserved is not None and memo_unobserved(read, _STOCK_PRINTED_FROM_DICT)
+
+
+def _compiled_fragment_wire_hint(values) -> tuple[list[dict[str, Any]], bool]:
+    canonical_is_stock = (canonical_ability_fragments is _STOCK_COMPILED_CANONICAL
+                          and canonical_ability_fragments.__code__ is _STOCK_COMPILED_CANONICAL_CODE)
+    if type(values) in (tuple, list) and not values:
+        return [], canonical_is_stock
+    if (_COMPILED_FRAGMENT_DICTS_WITH_HINT is None or not canonical_is_stock
+            or _native.canonical_ability_fragments is not _STOCK_NATIVE_CANONICAL
+            or _native.canonical_ability_fragment_dicts is not _STOCK_NATIVE_FRAGMENT_DICTS):
+        return canonical_ability_fragment_dicts(values), False
+    wire, no_scope = _COMPILED_FRAGMENT_DICTS_WITH_HINT(
+        values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG,
+        _STABLE_WIRE_MODELS, _STOCK_PRINTED_READER, _STOCK_PRINTED_MEMBERS,
+    )
+    if (no_scope and Mapping is _STOCK_FRAGMENT_MAPPING
+            and StaticComponentScopeSpec is _STOCK_KEYWORD_SCOPE_MODEL
+            and _read_compiled_fragment is _STOCK_FRAGMENT_ADAPTER
+            and _read_compiled_fragment.__code__ is _STOCK_FRAGMENT_ADAPTER_CODE):
+        return wire, _printed_fragment_memo_is_unobserved()
+    return wire, False
+
+
+def static_component_parts_from_canonical(
+    fragments: tuple[StaticAbilityFragment, ...],
+    *,
+    include_scopes: bool = True,
+) -> tuple[set[str], tuple[StaticComponentScopeSpec, ...]]:
+    """Read declared identities and parent scopes in one pass."""
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to read static component parts")
+    return _native.split_static_component_fragments(
+        fragments, StaticComponentSpec, StaticComponentScopeSpec if include_scopes else None,
+    )
+
+
+def static_component_parts(
+    values: Iterable[StaticAbilityFragment | Mapping[str, Any]],
+    *,
+    include_scopes: bool = True,
+) -> tuple[set[str], tuple[StaticComponentScopeSpec, ...]]:
+    """Decode declared identities and retain parent scopes in canonical order."""
+    partition = getattr(_native, "canonical_static_component_parts", None)
+    if partition is None:
+        # A standalone ABI v3 extension can still use these two existing exports.
+        return static_component_parts_from_canonical(canonical_ability_fragments(values), include_scopes=include_scopes)
+    if type(values) in (tuple, list) and not values:
+        return set(), ()
+    return partition(
+        values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG,
+        _STABLE_WIRE_MODELS, StaticComponentScopeSpec if include_scopes else None,
+    )
 
 
 def declared_static_component_keys(
     values: Iterable[StaticAbilityFragment | Mapping[str, Any]],
 ) -> tuple[str, ...]:
     """Return static CardProgram identities before parent applicability."""
-
-    return tuple(
-        sorted(
-            {
-                fragment.semantic_key
-                for fragment in canonical_ability_fragments(values)
-                if isinstance(fragment, StaticComponentSpec)
-            }
-        )
-    )
+    keys, _ = static_component_parts(values, include_scopes=False)
+    return tuple(sorted(keys))
 
 
 def static_component_keys(
@@ -1272,29 +1221,26 @@ def static_component_keys(
     source_designations: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
     """Return effective static identities after shared parent applicability."""
+    if type(values) in (tuple, list) and not values and _native is not None:
+        return ()
+    keys, scopes = static_component_parts(values)
+    return _apply_static_component_scopes(keys, scopes, source_designations)
 
-    fragments = canonical_ability_fragments(values)
-    keys = set(declared_static_component_keys(fragments))
-    scopes = tuple(
-        fragment
-        for fragment in fragments
-        if isinstance(fragment, StaticComponentScopeSpec)
-    )
-    changed = True
-    while changed:
-        before = len(keys)
-        for scope in scopes:
-            if (
-                scope.parent_semantic_key not in keys
-                or (
-                    scope.applicability is not None
-                    and source_designations is not None
-                    and not scope.applicability.applies(source_designations)
-                )
-            ):
-                keys.difference_update(scope.child_semantic_keys)
-        changed = len(keys) != before
-    return tuple(sorted(keys))
+
+def static_component_keys_from_canonical(
+    fragments: tuple[StaticAbilityFragment, ...],
+    *,
+    source_designations: Mapping[str, Any] | None = None,
+) -> tuple[str, ...]:
+    """Apply parent scopes to an already validated characteristic snapshot."""
+    if type(fragments) in (tuple, list) and not fragments and _native is not None:
+        return ()
+    keys, scopes = static_component_parts_from_canonical(fragments)
+    return _apply_static_component_scopes(keys, scopes, source_designations)
+
+
+def _apply_static_component_scopes(keys, scopes, source_designations):
+    return surviving_static_scope_keys(keys, scopes, source_designations) if scopes else tuple(sorted(keys))
 
 
 def static_keyword_scope_keywords(
@@ -1639,6 +1585,7 @@ __all__ = [
     "ability_fragment_from_dict",
     "ability_fragment_to_dict",
     "activation_prohibition_specs",
+    "canonical_ability_fragment_dicts",
     "canonical_ability_fragments",
     "combat_keyword_trigger_specs",
     "decayed_ability_fragments",
@@ -1656,6 +1603,7 @@ __all__ = [
     "protection_specs",
     "spell_cast_keyword_trigger_specs",
     "static_component_keys",
+    "static_component_parts",
     "static_keyword_scope_keywords",
     "toxic_specs",
 ]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ...characteristic_read_frames import read_characteristic_field
 
 """Read-only prospective face views shared by cast offers and cost legality."""
 
@@ -77,7 +78,7 @@ def graveyard_printed_cast_price(host, seat, card):
         if face != front and record.layout not in {"split", "adventure", "modal_dfc"}:
             return None
     for view in (physical, card):
-        types, _, _ = host._type_parts(str(host._effective_card_data(view).get("type_line") or ""))
+        types, _, _ = host._type_parts(str(read_characteristic_field(host, view, "type_line") or ""))
         if "land" in types:
             return None
     mana_cost = current_printed_cast_mana_cost(host, card, record).strip()

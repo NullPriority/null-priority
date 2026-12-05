@@ -23,6 +23,7 @@ from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _
 from .permissions import has_permission, require_live_permission
 from .room_rules import RoomRulesWarmup
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound
+from .table_emotes import CodexTableTalk
 
 
 _PAIRING_FORMAT = r"[A-Za-z0-9_-]{32,128}"
@@ -65,6 +66,7 @@ class CodexLobby:
         self.settings = settings
         self.store = store
         self.hub = hub
+        self.table_talk = CodexTableTalk()
         self.provider = None
         if settings and settings.pairing_key:
             from .codex_pilot_provider import CodexPilotProvider
@@ -142,6 +144,7 @@ class CodexLobby:
             authorize=lambda: self.store.require_codex_host_permission(game_id),
             provider_slots=self._provider_slots,
             game_slot=self._game_slots.setdefault(game_id, asyncio.Semaphore(1)),
+            table_talk=lambda seat: self.table_talk.visible(game_id, target=seat),
         ), name=f"codex-pilots-{game_id}")
         self._tasks[game_id] = actor, task
         task.add_done_callback(lambda done: self._finish(game_id, done))

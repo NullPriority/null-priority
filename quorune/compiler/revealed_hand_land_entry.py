@@ -26,8 +26,9 @@ def revealed_hand_entry_activation_gate(**scope):
 
 def activated_result_dependency_gate(**scope):
     from .activation_paid_sacrifice_results import activation_result_dependency_gate
+    from .experience_results import experience_draw_damage_activation_gate
 
     from .hand_or_top_reveal_activation import hand_or_top_reveal_gate
 
     return (revealed_hand_entry_activation_gate(**scope) or hand_or_top_reveal_gate(**scope)
-            or activation_result_dependency_gate(**scope))
+            or experience_draw_damage_activation_gate(**scope) or activation_result_dependency_gate(**scope))

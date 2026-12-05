@@ -179,7 +179,69 @@ class StaticComponentScopeSpec:
         )
 
 
+def surviving_static_scope_keys(
+    keys: set[str],
+    scopes: tuple[StaticComponentScopeSpec, ...],
+    source_designations: Mapping[str, Any] | None,
+) -> tuple[str, ...]:
+    """Resolve ordered parent applicability over a locally owned set of keys."""
+    may_prepare = len(scopes) >= 8
+    while True:
+        before = len(keys)
+        for scope in scopes:
+            if _scope_excluded(scope, keys, source_designations):
+                keys.difference_update(scope.child_semantic_keys)
+        if len(keys) == before:
+            return tuple(sorted(keys))
+        if may_prepare:
+            if all(type(key) is str for key in keys) and _scope_inputs_are_read_only(scopes, source_designations):
+                return _cascade_static_component_removals(keys, scopes, source_designations)
+            may_prepare = False
+
+
+def _scope_excluded(scope, keys, source_designations):
+    return scope.parent_semantic_key not in keys or (
+        scope.applicability is not None
+        and source_designations is not None
+        and not scope.applicability.applies(source_designations)
+    )
+
+
+def _scope_inputs_are_read_only(scopes, source_designations):
+    return (
+        (source_designations is None
+         or type(source_designations) is dict and all(type(key) is str for key in source_designations))
+        and all(
+            type(scope) is StaticComponentScopeSpec
+            and type(scope.child_semantic_keys) is tuple
+            and (scope.applicability is None or (
+                type(scope.applicability) is StaticComponentApplicabilitySpec
+                and type(scope.applicability.designation) is str
+                and type(scope.applicability.kind) is str
+            ))
+            for scope in scopes
+        )
+    )
+
+
+def _cascade_static_component_removals(keys, scopes, source_designations):
+    children_by_parent = {}
+    pending = []
+    for scope in scopes:
+        if _scope_excluded(scope, keys, source_designations):
+            pending.extend(scope.child_semantic_keys)
+        else:
+            children_by_parent.setdefault(scope.parent_semantic_key, []).extend(scope.child_semantic_keys)
+    while pending:
+        component = pending.pop()
+        if component in keys:
+            keys.remove(component)
+            pending.extend(children_by_parent.pop(component, ()))
+    return tuple(sorted(keys))
+
+
 __all__ = [
     "StaticComponentApplicabilitySpec",
     "StaticComponentScopeSpec",
+    "surviving_static_scope_keys",
 ]

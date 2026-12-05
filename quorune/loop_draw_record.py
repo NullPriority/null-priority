@@ -4,7 +4,7 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from .card_programs.binding import deck_component_binding_snapshot
-from .characteristic_read_frames import pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads
 from .loop_draw_closure import closed_draw_prefix
 from .loop_draw_outcome import DrawCycleOutcome, verify_draw_repeat
 from .loop_observed_record import ObservedLoopRecord
@@ -115,7 +115,7 @@ def _apply_draw_record(session, record, holds, *, expected=None, allow_shorter=F
     initial = _RollbackBoundary.capture(session)
     accepted = False
     try:
-        with pinned_oracle_program_reads(session.engine.semantics), deck_component_binding_snapshot():
+        with pinned_engine_program_reads(session.engine), deck_component_binding_snapshot():
             verified = closed_draw_prefix(session.engine, seat, outcome, record.repeats)
             if verified < 3 or (verified != record.repeats and not allow_shorter):
                 return 0

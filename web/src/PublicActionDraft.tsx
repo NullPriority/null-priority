@@ -3,7 +3,8 @@ import { asList, asRecord } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
 import { ChoiceFormView, TargetControl } from "./ChoiceForm";
 import {
-  activeFields, activeVariants, castsWithNoXTargets, list, record, selectedTargetCostLabel, targetGroupModes, targetGroups, type ChoiceValues,
+  activeFields, activeVariants, castsWithNoTargets, list, record, selectedTargetCostLabel, targetGroupModes, targetGroups,
+  visibleTargetMaximum, type ChoiceValues,
 } from "./choices";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
@@ -59,7 +60,7 @@ export function publicObjectSteps(action: LegalAction | null, view: ProjectedVie
       result.push({
         id: `target-${id}`, label: modeTitle ? `${modeTitle} · ${label}` : label, field: String(target.name),
         group: id, refs: list(group.legal_refs).map(String), selected: list(record(values[String(target.name)])[id]).map(String),
-        minimum: Number(group.min ?? 1), maximum: Number(group.max ?? 1), maximumFromX: group.maximum_from === "x",
+        minimum: Number(group.min ?? 1), maximum: visibleTargetMaximum(group), maximumFromX: group.maximum_from === "x",
       });
     }
   }
@@ -107,7 +108,7 @@ export function PublicActionDraft({
   const xTargetStep = steps.find((step) => step.maximumFromX && step.id === activeStep)
     ?? steps.find((step) => step.maximumFromX);
   const optionalTargetStep = action.action === "cast" && groups.length === 1 && !hasModes
-    ? steps.find((step) => step.group && !step.maximumFromX && step.minimum === 0 && step.maximum > 1)
+    ? steps.find((step) => step.group && !step.maximumFromX && step.minimum === 0 && step.maximum > 0)
     : undefined;
   const pickerStep = xTargetStep ?? optionalTargetStep;
   const pickerGroup = groups.find((group) => String(group.id ?? "target") === pickerStep?.group);
@@ -174,7 +175,7 @@ export function PublicActionDraft({
     <button type="submit" data-testid="submit-choice"
       disabled={disabled || commitBlocked || !modesReady || !targetsReady || steps.some((step) => step.selected.length < step.minimum)}>
       {action.action === "activate" ? "Pay and activate"
-        : optionalTargetStep?.selected.length === 0 || castsWithNoXTargets(form, values) ? "Cast with no targets" : "Cast spell"}
+        : castsWithNoTargets(form, values) ? "Cast with no targets" : "Cast spell"}
     </button>
   </>;
   return <>

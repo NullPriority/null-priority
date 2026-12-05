@@ -110,7 +110,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => face.evaluate((element) => {
       const box = element.getBoundingClientRect();
-      return Math.abs(box.width / box.height - 5 / 7);
+      return Math.abs(box.width / box.height - 63 / 88);
     })).toBeLessThan(.001);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth
       - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

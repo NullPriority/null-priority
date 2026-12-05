@@ -112,7 +112,7 @@
 .game-topbar .turn-status .phase-rail button { min-height: 26px; padding-block: .15rem; }
 .game-topbar .turn-status.compact .phase-rail button { min-height: 24px; }
 @media (min-width: 1280px) {
-  .game-topbar > .turn-status:not(.terminal, :has(.combat-rail)) {
+  .game-topbar > .turn-status:not(.terminal) {
     grid-template: "turn phases tools" auto / max-content minmax(0, 1fr) auto;
   }
 }
@@ -389,6 +389,16 @@
   min-width: 0;
   overflow: hidden;
 }
+.game-shell .battlefield:has(.lane-support) {
+  overscroll-behavior-block: contain;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.battlefield-lanes:has(> .lane-support) > .battlefield-lane {
+  /* Leave room for the 58px card floor, its caption and the lane heading. */
+  min-block-size: 106px;
+}
+.battlefield-lanes:has(> .lane-support) > .lane-lands { min-block-size: 62px; }
 .lane-creatures { --battlefield-lane-scale: var(--creatures-lane-scale, 1); }
 .lane-planeswalkers { --battlefield-lane-scale: var(--planeswalkers-lane-scale, 1); }
 .lane-planeswalkers:not(:first-child) { border-block-start: 1px solid var(--line); }
@@ -864,7 +874,6 @@
   text-decoration: underline;
   letter-spacing: normal;
 }
-.game-shell .has-active-stack .activity-panel { display: flex; flex-direction: column; max-height: clamp(83px, 16dvh, 140px); overflow: hidden; }
 .game-shell .has-active-stack .activity-panel ol { min-height: 0; margin-top: .4rem; }
 .target-highlight { outline: 3px solid #f3d688; outline-offset: -3px; }
 .game-shell .table-bottom-dock { position: static; max-height: 56dvh; flex: 0 0 auto; gap: .3rem; }

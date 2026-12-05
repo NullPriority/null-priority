@@ -24,6 +24,13 @@ def _bind_opponent_draw_result(host, item, raw_effect):
 def _prepare_source_bound_effect(host, item, raw_effect):
     from ..rules.attack_batches import OTHER_ATTACK_DRAW_FIELD, bind_other_attack_draw
     from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_FIELD, bind_declared_defender_token
+    from ..rules.qualified_library_cast import bind_spent_colors_library_cast, is_spent_colors_library_cast
+    from ..rules.linked_exile_copy import bind_announced_linked_exile_copy, uses_announced_linked_exile_copy
+
+    if is_spent_colors_library_cast(raw_effect):
+        return True, bind_spent_colors_library_cast(host, item, raw_effect)
+    if raw_effect.get("op") == "choose_objects" and uses_announced_linked_exile_copy(raw_effect):
+        return True, bind_announced_linked_exile_copy(host, item, raw_effect)
 
     if DECLARED_DEFENDER_TOKEN_FIELD in raw_effect:
         try:
@@ -43,6 +50,13 @@ def _prepare_source_bound_effect(host, item, raw_effect):
     if is_combat_damaged_controller_destruction_set(raw_effect.get("set")):
         try:
             return True, bind_combat_damaged_controller_destruction(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.commander_entry_counter_riders import FIELD as COMMANDER_COUNTER_RIDERS, bind_commander_entry_counter_riders
+
+    if COMMANDER_COUNTER_RIDERS in raw_effect:
+        try:
+            return True, bind_commander_entry_counter_riders(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
     if regeneration.is_controlled_creature_regeneration(raw_effect):

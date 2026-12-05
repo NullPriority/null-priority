@@ -267,11 +267,28 @@ class PerColorGraveyardReturnTemplate:
         )
 
 
+class TargetedSameTurnPermanentReturnTemplate(TargetedOwnGraveyardReturnToHandEffectTemplate):
+    @property
+    def template_id(self) -> str:
+        return "return-own-permanent-from-current-battlefield-arrival-v1"
+
+    @property
+    def target_schema(self) -> Mapping[str, Any]:
+        from ..rules.graveyard_card_targets import same_turn_own_permanent_return_schema
+
+        return same_turn_own_permanent_return_schema()
+
+
 def targeted_own_graveyard_return_to_hand_effect_template(
     text: str,
 ) -> (TargetedOwnGraveyardReturnToHandEffectTemplate | TargetedGraveyardReturnManaValueLifeTemplate
       | PerColorGraveyardReturnTemplate | None):
     normalized = ' '.join(text.strip().split())
+    if normalized.casefold() == (
+        "choose target permanent card in your graveyard that was put there from the battlefield this turn. "
+        "return it to your hand."
+    ):
+        return TargetedSameTurnPermanentReturnTemplate(GraveyardCardTargetKind.PERMANENT_CARD)
     if normalized.casefold() == "for each color, return up to one target card of that color from your graveyard to your hand.":
         return PerColorGraveyardReturnTemplate()
     prefix = "return another target "

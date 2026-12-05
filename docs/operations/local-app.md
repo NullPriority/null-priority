@@ -172,7 +172,8 @@ pipeline accepts PNGs up to 5 MiB. Restart Null Priority after changing the
 provider setting. Use `off` for import-only operation. Saved artwork stays selectable.
 
 Set `QUORUNE_ARTWORK_PROVIDER=codex` to use the configured signed-in Codex
-client. Each image starts a chat in the `Null Priority Artwork` project
+client. Artwork uses the default model listed for that signed-in account.
+Each image starts a chat in the `Null Priority Artwork` project
 beside the pairing file, and its prompt appears in the operator's Codex
 session history.
 

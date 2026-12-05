@@ -7,7 +7,11 @@ from dataclasses import replace
 from .characteristic_query_boundary_model import public_zone_front_faces_enabled
 from .continuous_effect_model import Layer, ContinuousObjectIdentity
 from .object_predicate import ObjectQuerySpec
-from .object_query import ObjectQueryResult,exact_numeric_characteristic,object_matches_query,object_query_result
+from .object_query import (
+    ObjectQueryResult, object_matches_query, object_query_result,
+    query_objects, standard_object_matchers_active,
+)
+from .native_rules import native as _quorune_rules_native
 from .public_characteristic_aggregate_model import (
     CONTROLLED_CREATURES_POWER_QUERY, PUBLIC_STAT_AGGREGATE_CAPABILITY, PublicCharacteristicAggregateSpec,
 )
@@ -31,8 +35,27 @@ def reduce_public_characteristic_values(
     raise ValueError("Public characteristic aggregate reduction is unsupported")
 
 
+def controlled_creature_power_totals(
+    rows: tuple[ObjectQueryResult, ...], query: ObjectQuerySpec,
+) -> tuple[int, int] | None:
+    """Return signed total power and count distinct powers for one owned snapshot."""
+    if (_quorune_rules_native is not None and type(query) is ObjectQuerySpec
+            and query == CONTROLLED_CREATURES_POWER_QUERY and standard_object_matchers_active()):
+        totals = _quorune_rules_native.public_power_totals(rows, ObjectQueryResult)
+        if totals is not None:
+            return totals
+    values = tuple(row.effective_power for row in query_objects(rows, query))
+    if any(type(value) is not int for value in values):
+        return None
+    return sum(values), len(set(values))
+
+
 def greatest_power_creatures(rows: Sequence[ObjectQueryResult]) -> tuple[ObjectQueryResult, ...]:
     """Return all tied creatures at the highest signed current battlefield power."""
+    if _quorune_rules_native is not None and type(rows) is tuple and standard_object_matchers_active():
+        positions = _quorune_rules_native.greatest_power_positions(rows, ObjectQueryResult)
+        if positions is not None:
+            return tuple(rows[index] for index in positions)
 
     creatures = tuple(row for row in rows if object_matches_query(row, CONTROLLED_CREATURES_POWER_QUERY))
     if not creatures:
@@ -110,8 +133,10 @@ def current_public_characteristic_aggregate(host,controller:str,spec:PublicChara
         if not object_matches_query(row,query):continue
         if spec.characteristic == 'mana_value':
             value = public_mana_value(data)
+        elif 'creature' not in parts[0]:
+            value = 0
         else:
-            value = exact_numeric_characteristic(card, data, spec.characteristic) if 'creature' in parts[0] else 0
+            value = row.effective_power if spec.characteristic == "power" else row.effective_toughness
         values.append(value)
     if spec.minimum_value is not None:
         return reduce_public_characteristic_values(values, spec.reduction, minimum_value=spec.minimum_value)

@@ -465,7 +465,10 @@ class FixedHandInspectionHandler:
         )
 
 
-HAND_INSPECTION_CHOICE_HANDLERS = (FixedHandInspectionHandler(),)
+from .opposing_hand_creature_exile import OpposingHandCreatureExileHandler
+
+
+HAND_INSPECTION_CHOICE_HANDLERS = (FixedHandInspectionHandler(), OpposingHandCreatureExileHandler())
 
 
 __all__ = [

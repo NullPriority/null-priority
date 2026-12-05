@@ -3,7 +3,7 @@ from __future__ import annotations
 """Sealed gameplay occurrences from committed canonical counter placements."""
 
 from collections import OrderedDict
-from .characteristic_read_frames import characteristic_read_method
+from .characteristic_read_frames import characteristic_read_method, read_oracle_program_candidates
 from .replacement.immutable import FrozenMap,thaw_value
 from .zone_trigger_events import sealed_public_characteristic_facts
 from .trigger_processing import enqueue_trigger_batch
@@ -61,13 +61,23 @@ def capture_counter_placement_occurrences(host,events,*,reason,recipient_totals=
 def counter_event_subscribers(host):
     """Use the existing printed-and-granted discovery boundary once per batch."""
     sources=host._semantic_event_sources(zones={'battlefield'})
-    from .trigger_discovery import _event_programs_for_source,_selected_event_subscription
+    from .native_observer_interest import counter_observer_registry, quiet_counter_observer_key
+    from .trigger_discovery import _event_programs_for_source, _selected_event_subscription, _STANDARD_TRIGGER_SOURCE_READ
     selected={event:[] for event in (COUNTER_PLACEMENT_EVENT,SINGLE_COUNTER_EVENT,RECIPIENT_COUNTER_EVENT)}
     if counter_transitions_enabled(host):
         selected[COUNTER_TRANSITION_EVENT] = []
     characteristics = {}
+    registry = (counter_observer_registry(host)
+                if _event_programs_for_source is _STANDARD_TRIGGER_SOURCE_READ else None)
+    quiet = {}
+    first_event = next(iter(selected))
     for event in selected:
+        recording = registry is not None and event == first_event
         for source in sources:
+            previous = quiet.get(id(source))
+            if (previous is not None and host.semantics is registry
+                    and quiet_counter_observer_key(registry, source, characteristics.get(source.object_id)) == previous):
+                continue
             _zone, data, programs = _event_programs_for_source(
                 host, source, event, source_zones=None, source_characteristics=characteristics,
             )
@@ -76,6 +86,14 @@ def counter_event_subscribers(host):
             characteristics[source.object_id] = data
             if any(_selected_event_subscription(program,event)[0] for program, _ in programs):
                 selected[event].append(source)
+            elif recording and not programs and host.semantics is registry:
+                key = quiet_counter_observer_key(registry, source, data)
+                if key is not None:
+                    # An empty zone-filtered result alone would not exclude
+                    # a program that changes its active zone during the scan.
+                    candidates = read_oracle_program_candidates(registry, source.oracle_id)
+                    if type(candidates) is tuple and not candidates:
+                        quiet[id(source)] = key
     return selected
 
 

@@ -173,11 +173,14 @@ class WardSacrificeScope(str, Enum):
 
 WARD_MANA_AND_LIFE_VERSION = 5
 WARD_MANA_AND_LIFE_CAPABILITY = "trigger.keyword.ward.fixed_mana_and_life"
+WARD_EXPERIENCE_VERSION = 6
+WARD_EXPERIENCE_CAPABILITY = "trigger.keyword.ward.controller_experience_mana"
+WARD_EXPERIENCE_HANDLER_ID = "ability.trigger.ward.controller-experience.v1"
 
 
 @dataclass(frozen=True, slots=True)
 class WardSpec:
-    """One represented fixed public Ward ability (CR 702.21)."""
+    """One represented public Ward ability (CR 702.21)."""
 
     generic_cost: int | None = None
     life_payment: int | None = None
@@ -185,6 +188,7 @@ class WardSpec:
     schema_version: int | None = None
     sacrifice_scope: WardSacrificeScope | None = None
     blight_amount: int | None = None
+    experience_cost: bool = False
 
     def mana_payment_validation_error(self, *, requires_life: bool) -> str | None:
         if self.generic_cost is not None and (self.life_payment is not None) == requires_life:
@@ -201,6 +205,7 @@ class WardSpec:
                 self.discard_cards != 0,
                 self.sacrifice_scope is not None,
                 self.blight_amount is not None,
+                self.experience_cost is True,
             )
         )
         schema_version = self.schema_version
@@ -213,15 +218,22 @@ class WardSpec:
                 "Ward requires exactly one represented payment kind"
             )
         if schema_version is None:
-            if self.blight_amount is not None:
+            if self.experience_cost is True:
+                schema_version = WARD_EXPERIENCE_VERSION
+            elif self.blight_amount is not None:
                 schema_version = 4
             elif self.sacrifice_scope is not None:
                 schema_version = 3
             else:
                 schema_version = 1 if self.generic_cost is not None else 2
             object.__setattr__(self, "schema_version", schema_version)
-        if type(schema_version) is not int or schema_version not in {1, 2, 3, 4, WARD_MANA_AND_LIFE_VERSION}:
+        if type(schema_version) is not int or schema_version not in {
+            1, 2, 3, 4, WARD_MANA_AND_LIFE_VERSION, WARD_EXPERIENCE_VERSION,
+        }:
             raise TriggerParticipationError("Unsupported Ward schema version")
+        if (type(self.experience_cost) is not bool
+                or (schema_version == WARD_EXPERIENCE_VERSION) != self.experience_cost):
+            raise TriggerParticipationError("Experience Ward requires its exact versioned payment kind")
         if schema_version == 3 and not isinstance(self.sacrifice_scope, WardSacrificeScope):
             raise TriggerParticipationError("Ward schema version 3 requires a typed sacrifice scope")
         if schema_version != 3 and self.sacrifice_scope is not None:
@@ -264,6 +276,8 @@ class WardSpec:
 
     @property
     def payment_kind(self) -> str:
+        if self.experience_cost:
+            return "experience_mana"
         if self.schema_version == WARD_MANA_AND_LIFE_VERSION:
             return "mana_life"
         if self.blight_amount is not None:
@@ -288,6 +302,8 @@ class WardSpec:
 
     @property
     def capability_id(self) -> str:
+        if self.experience_cost:
+            return WARD_EXPERIENCE_CAPABILITY
         if self.schema_version == WARD_MANA_AND_LIFE_VERSION:
             return WARD_MANA_AND_LIFE_CAPABILITY
         if self.blight_amount is not None:
@@ -309,6 +325,8 @@ class WardSpec:
         return ("603.3", "702.21", "702.21a")
 
     def to_dict(self) -> dict[str, Any]:
+        if self.experience_cost:
+            return {"schema_version": WARD_EXPERIENCE_VERSION, "experience_cost": True}
         if self.schema_version == WARD_MANA_AND_LIFE_VERSION:
             return {"schema_version": WARD_MANA_AND_LIFE_VERSION,
                     "generic_cost": self.generic_cost, "life_payment": self.life_payment}
@@ -334,6 +352,9 @@ class WardSpec:
             raise TriggerParticipationError(
                 "Ward fragments have a closed schema"
             )
+        if (type(value.get("schema_version")) is int and value["schema_version"] == WARD_EXPERIENCE_VERSION
+                and set(value) == {"schema_version", "experience_cost"}):
+            return cls(schema_version=WARD_EXPERIENCE_VERSION, experience_cost=value["experience_cost"])
         if value.get("schema_version") == 1 and set(value) == {
             "schema_version",
             "generic_cost",

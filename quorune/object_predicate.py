@@ -6,6 +6,8 @@ from typing import Any, Iterable, Mapping
 from .counter_names import CounterStateError, normalized_counter_name
 from .target_numeric import TargetNumericCharacteristicSpec
 from .counter_snapshot import permanent_counter_total, ANY_COUNTER_QUERY_CAPABILITY, COUNTER_TOTAL_CAPABILITY
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 class ObjectQueryError(ValueError):
@@ -52,6 +54,29 @@ _CARD_MANA_VALUE_QUERY_FIELDS = _COLOR_EXCLUSION_QUERY_FIELDS | {"mana_value_max
 _PERMANENT_MANA_VALUE_QUERY_FIELDS = _COLOR_EXCLUSION_QUERY_FIELDS | {"permanent_mana_value_max"}
 _RECEIVER_UNION_QUERY_FIELDS = _COLOR_EXCLUSION_QUERY_FIELDS | {"any_of"}
 _NONOWNER_CONTROL_QUERY_FIELDS = _QUERY_FIELDS | {"controlled_by_nonowner"}
+
+_QUERY_SCHEMA_VERSION = {
+    _LEGACY_QUERY_FIELDS: 1,
+    _QUERY_FIELDS: 2,
+    _EXTENDED_QUERY_FIELDS: 3,
+    _RELATIONAL_QUERY_FIELDS: 4,
+    _NEGATIVE_KEYWORD_QUERY_FIELDS: 5,
+    _DESIGNATION_QUERY_FIELDS: 6,
+    _NUMERIC_QUERY_FIELDS: 7,
+    _SUPERTYPE_EXCLUSION_QUERY_FIELDS: 8,
+    _COLOR_EXCLUSION_QUERY_FIELDS: 9,
+    _RECEIVER_UNION_QUERY_FIELDS: 9,
+    _CARD_MANA_VALUE_QUERY_FIELDS: 10,
+    _PERMANENT_MANA_VALUE_QUERY_FIELDS: 11,
+    _NONOWNER_CONTROL_QUERY_FIELDS: 12,
+}
+_EMPTY_QUERY_TERMS: tuple[str, ...] = ()
+_QUERY_TERM_FIELDS = (
+    (("zones", "types_all", "types_any", "excluded_types", "subtypes_all",
+      "subtypes_any", "excluded_subtypes", "supertypes_all", "excluded_supertypes",
+      "keywords_all", "keywords_none"), False),
+    (("colors_all", "colors_any", "colors_none"), True),
+)
 NONOWNER_CONTROL_QUERY_CAPABILITY = "state_query.permanent.controlled_by_nonowner"
 NEGATIVE_COLOR_QUERY_CAPABILITY = "state_query.permanent.negative_color"
 FACE_DOWN_CREATURE_QUERY_CAPABILITY = "state_query.permanent.face_down_creature"
@@ -96,6 +121,10 @@ class CounterAbsenceSpec:
 
     @classmethod
     def from_dict(cls, value: Any) -> "CounterAbsenceSpec":
+        if cls is CounterAbsenceSpec:
+            native = _generated_decode("decode_counter_absence_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"counter_name"}:
             raise ObjectQueryError("Counter absence requires its exact counter kind field")
         return cls(value["counter_name"])
@@ -468,36 +497,16 @@ class ObjectQuerySpec:
         if type(self._serialization_version) is not int or self._serialization_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}:
             raise ObjectQueryError('Object query serialization version is unsupported')
         card_mana_bound = self.mana_value_max is not None or self._serialization_version == 10
-        for field_name in (
-            "zones",
-            "types_all",
-            "types_any",
-            "excluded_types",
-            "subtypes_all",
-            "subtypes_any",
-            "excluded_subtypes",
-            "supertypes_all",
-            "excluded_supertypes",
-            "keywords_all",
-            "keywords_none",
-        ):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalized_terms(
-                    getattr(self, field_name), field_name=field_name
-                ),
-            )
-        for field_name in ("colors_all", "colors_any", "colors_none"):
-            object.__setattr__(
-                self,
-                field_name,
-                _normalized_terms(
-                    getattr(self, field_name),
-                    field_name=field_name,
-                    upper=True,
-                ),
-            )
+        for names, upper in _QUERY_TERM_FIELDS:
+            for field_name in names:
+                value = getattr(self, field_name)
+                if value is _EMPTY_QUERY_TERMS:
+                    continue
+                normalized = (
+                    _EMPTY_QUERY_TERMS if type(value) is list and not value
+                    else _normalized_terms(value, field_name=field_name, upper=upper)
+                )
+                object.__setattr__(self, field_name, normalized)
         if self.colors_none and (
             self.zones != ('battlefield',)
             or any(color not in {'W', 'U', 'B', 'R', 'G'} for color in self.colors_none)
@@ -511,7 +520,8 @@ class ObjectQuerySpec:
                     raise ObjectQueryError(
                         f"Object query {field_name} must be a nonempty string or null"
                     )
-        object.__setattr__(self, "excluded_controllers", _normalized_excluded_controllers(self.excluded_controllers))
+        if self.excluded_controllers is not _EMPTY_QUERY_TERMS:
+            object.__setattr__(self, "excluded_controllers", _normalized_excluded_controllers(self.excluded_controllers))
         for field_name in (
             "token",
             "tapped",
@@ -622,51 +632,33 @@ class ObjectQuerySpec:
             "known_to_actor": self.known_to_actor,
             "exclude_ref": self.exclude_ref,
         }
-        if self._serialization_version == 3:
+        version = self._serialization_version
+        if 3 <= version <= 11:
             value.update(
-                {
-                    "subtypes_any": list(self.subtypes_any),
-                    "excluded_subtypes": list(self.excluded_subtypes),
-                    "colorless": self.colorless,
-                    "state_predicate": (
-                        self.state_predicate.to_dict()
-                        if self.state_predicate is not None
-                        else None
-                    ),
-                }
+                subtypes_any=list(self.subtypes_any),
+                excluded_subtypes=list(self.excluded_subtypes),
+                colorless=self.colorless,
+                state_predicate=self.state_predicate.to_dict() if self.state_predicate is not None else None,
             )
-        elif self._serialization_version in {4, 5, 6, 7, 8, 9, 10, 11}:
-            value.update(
-                {
-                    "subtypes_any": list(self.subtypes_any),
-                    "excluded_subtypes": list(self.excluded_subtypes),
-                    "colorless": self.colorless,
-                    "state_predicate": (
-                        self.state_predicate.to_dict()
-                        if self.state_predicate is not None
-                        else None
-                    ),
-                    "excluded_controllers": list(
-                        self.excluded_controllers
-                    ),
-                    "minimum_color_count": self.minimum_color_count,
-                }
-            )
-            if self._serialization_version in {5, 6, 7, 8, 9, 10, 11}:
+            if version >= 4:
+                value["excluded_controllers"] = list(self.excluded_controllers)
+                value["minimum_color_count"] = self.minimum_color_count
+            if version >= 5:
                 value["keywords_none"] = list(self.keywords_none)
-            if self._serialization_version in {6, 7, 8, 9, 10, 11}:
+            if version >= 6:
                 value["commander"] = self.commander
-            if self._serialization_version in {7, 8, 9, 10, 11}:
+            if version >= 7:
                 value["numeric_characteristic"] = (
-                    self.numeric_characteristic.to_dict() if self.numeric_characteristic is not None else None)
-            if self._serialization_version in {8, 9, 10, 11}:
-                value['excluded_supertypes'] = list(self.excluded_supertypes)
-            if self._serialization_version in {9, 10, 11}:
-                value['colors_none'] = list(self.colors_none)
-            if self._serialization_version == 10:
-                value['mana_value_max'] = self.mana_value_max
-            if self._serialization_version == 11:
-                value['permanent_mana_value_max'] = self.permanent_mana_value_max
+                    self.numeric_characteristic.to_dict() if self.numeric_characteristic is not None else None
+                )
+            if version >= 8:
+                value["excluded_supertypes"] = list(self.excluded_supertypes)
+            if version >= 9:
+                value["colors_none"] = list(self.colors_none)
+            if version == 10:
+                value["mana_value_max"] = self.mana_value_max
+            if version == 11:
+                value["permanent_mana_value_max"] = self.permanent_mana_value_max
         if self.controlled_by_nonowner:
             value["controlled_by_nonowner"] = True
         if self.any_of:
@@ -694,21 +686,8 @@ class ObjectQuerySpec:
             from .object_query_union import validate_receiver_union_wire
             validate_receiver_union_wire(value)
         actual = frozenset(value)
-        if actual not in {
-            _QUERY_FIELDS,
-            _LEGACY_QUERY_FIELDS,
-            _EXTENDED_QUERY_FIELDS,
-            _RELATIONAL_QUERY_FIELDS,
-            _NEGATIVE_KEYWORD_QUERY_FIELDS,
-            _DESIGNATION_QUERY_FIELDS,
-            _NUMERIC_QUERY_FIELDS,
-            _SUPERTYPE_EXCLUSION_QUERY_FIELDS,
-            _COLOR_EXCLUSION_QUERY_FIELDS,
-            _CARD_MANA_VALUE_QUERY_FIELDS,
-            _PERMANENT_MANA_VALUE_QUERY_FIELDS,
-            _NONOWNER_CONTROL_QUERY_FIELDS,
-            _RECEIVER_UNION_QUERY_FIELDS,
-        }:
+        schema_version = _QUERY_SCHEMA_VERSION.get(actual)
+        if schema_version is None:
             expected = (
                 _DESIGNATION_QUERY_FIELDS
                 if 'commander' in actual
@@ -779,30 +758,8 @@ class ObjectQuerySpec:
             any_of=tuple(cls.from_dict(part) for part in value['any_of']) if 'any_of' in value else (),
             controlled_by_nonowner=value.get("controlled_by_nonowner", False),
             _serialization_version=(
-                12
-                if actual == _NONOWNER_CONTROL_QUERY_FIELDS
-                else 11
-                if actual == _PERMANENT_MANA_VALUE_QUERY_FIELDS
-                else 10
-                if actual == _CARD_MANA_VALUE_QUERY_FIELDS
-                else 9
-                if actual == _COLOR_EXCLUSION_QUERY_FIELDS
-                or actual == _RECEIVER_UNION_QUERY_FIELDS
-                else 8
-                if actual == _SUPERTYPE_EXCLUSION_QUERY_FIELDS
-                else 7
-                if actual == _NUMERIC_QUERY_FIELDS
-                else 6
-                if actual == _DESIGNATION_QUERY_FIELDS
-                else 5
-                if actual == _NEGATIVE_KEYWORD_QUERY_FIELDS
-                else 4
-                if actual == _RELATIONAL_QUERY_FIELDS
-                else 3
-                if actual == _EXTENDED_QUERY_FIELDS
-                else 2
-                if "types_any" in value
-                else 1
+                schema_version if schema_version >= 3
+                else (2 if "types_any" in value else 1)
             ),
         )
 

@@ -1051,6 +1051,7 @@ def _publish_activation_stack_placement(host, proposal, source, ability, item, *
 def _log_committed_activation(host, proposal, source, item, ability, *, origin,
                               spent, activations, paid_objects, mana_option):
     from .commander_identity_life import activation_life_from_proposal
+    from ..activation_counter_cost import committed_counter_cost_log
 
     host._log(
         proposal.seat,
@@ -1079,11 +1080,7 @@ def _log_committed_activation(host, proposal, source, item, ability, *, origin,
                 mana_option.life_payment if mana_option is not None else 0
             ),
             "energy_paid": activation_energy_payment(ability, thaw_json(proposal.details).get("announced_x")),
-            "source_counter_cost": (
-                None
-                if ability.source_counter_removal_cost is None
-                else ability.source_counter_removal_cost.to_dict()
-            ),
+            "source_counter_cost": committed_counter_cost_log(ability, thaw_json(proposal.details).get("announced_x")),
         },
         importance=2,
         changed_objects=[source.object_id, *paid_objects],

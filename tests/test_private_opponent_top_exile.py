@@ -268,3 +268,66 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_source(changed).status)
         with patch("quorune.compiler.discover_templates.controller_private_top_play_template", return_value=None):
             self.assertNotEqual("exact", compile_source(original).status)
+
+
+
+class EnduringLinkedEmblemPlayTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        PrivateOpponentTopExileTests.setUpClass.__func__(cls)
+        cls.addClassCleanup(cls.temporary.cleanup)
+        cls.addClassCleanup(cls.db.close)
+
+    def test_original_emblem_holder_plays_exact_exile_arrivals_with_color_only(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.mana_restrictions import exile_play_mana_mode, spell_mana_spend_context
+        from quorune.opponent_library_exile import opponent_library_exile_spend_context
+        from quorune.rules.linked_loyalty_emblem_play import (
+            EMBLEM_FIELD, EXILE_FIELD, LinkedLoyaltyExileReceipt,
+            current_linked_emblem_play_source, emblem_source_fields,
+        )
+        game = self.session(70214042)
+        source = self.add(game.engine, "Generic Bound Body", seat="D", zone="graveyard", ref="departed-source")
+        old_source = ContinuousObjectIdentity(source.object_id, "original-incarnation-before-departure")
+        later_source = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+        foreign_land = self.add(game.engine, "Mountain", seat="B", zone="exile", ref="public-linked-land")
+        foreign_spell = self.add(game.engine, "Shock", seat="C", zone="exile", ref="public-linked-spell")
+        another = self.add(game.engine, "Shock", seat="D", zone="exile", ref="different-source-exile")
+        stale = self.add(game.engine, "Shock", seat="D", zone="exile", ref="wrong-exile-incarnation")
+        for card, link in ((foreign_land, old_source), (foreign_spell, old_source), (another, later_source)):
+            card.annotations[EXILE_FIELD] = LinkedLoyaltyExileReceipt(
+                link, ContinuousObjectIdentity(card.object_id, card.logical_object_id),
+            ).to_dict()
+        stale.annotations[EXILE_FIELD] = LinkedLoyaltyExileReceipt(
+            old_source, ContinuousObjectIdentity(stale.object_id, "expired-exile-incarnation"),
+        ).to_dict()
+        game.engine.create_emblem("A", abilities=("Original linked play witness",))
+        emblem = game.state.cards[game.state.players["A"].zones["command"][-1]]
+        emblem.annotations[EMBLEM_FIELD] = emblem_source_fields(old_source, "A")
+        self.prepare(game, mana={"U": 1})
+        self.checkpoint(game)
+
+        self.assertEqual(old_source, current_linked_emblem_play_source(game.state, "A", foreign_spell))
+        self.assertIsNone(current_linked_emblem_play_source(game.state, "B", foreign_spell))
+        self.assertIsNone(current_linked_emblem_play_source(game.state, "A", stale))
+        self.assertIsNone(current_linked_emblem_play_source(game.state, "A", another))
+        payment_context = opponent_library_exile_spend_context(
+            game.state, "A", foreign_spell, spell_mana_spend_context("Instant"),
+        )
+        self.assertEqual("any_color", exile_play_mana_mode(payment_context, "A").value)
+        offers = {row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]}
+        self.assertIn("play-land:" + foreign_land.ref, offers)
+        self.assertIn("cast:" + foreign_spell.ref, offers)
+        self.assertNotIn("cast:" + stale.ref, offers)
+        self.assertNotIn("cast:" + another.ref, offers)
+        result = game.act("pilot:A", {"action_id": "play-land:" + foreign_land.ref})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("A", game.state.cards[foreign_land.object_id].controller)
+        self.assertEqual("B", game.state.cards[foreign_land.object_id].owner)
+        result = game.act("pilot:A", {"action_id": "cast:" + foreign_spell.ref, "targets": ["D"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, game.state.players["A"].mana_pool.get("U", 0))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["D"].life)
+        self.assertEqual("C", game.state.cards[foreign_spell.object_id].owner)
+        self.replay(game, load=True)

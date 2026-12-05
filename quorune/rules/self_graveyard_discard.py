@@ -12,6 +12,8 @@ from ..object_predicate import ObjectQuerySpec
 from ..util import stable_json
 from .casting_additional_costs import FixedZoneChangeAdditionalCost
 from .graveyard_payment_sources import compiled_graveyard_payment_specs
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 CAPABILITY = 'casting.zone.self_graveyard.fixed_discard'
@@ -38,6 +40,10 @@ class SelfGraveyardDiscardSpec:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is SelfGraveyardDiscardSpec:
+            native = _generated_decode("decode_self_graveyard_discard_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {'schema_version','discard_count'}:
             raise ValueError('Graveyard discard methods have closed typed fields')
         return cls(value['discard_count'], value['schema_version'])

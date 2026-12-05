@@ -85,6 +85,10 @@ def _announced_x_hybrid_sacrifice_cost(ability):
 
 
 def announced_x_activation_cost(ability):
+    from .named_counter_bounce import specialize_named_counter_bounce
+
+    if named_counter := specialize_named_counter_bounce(ability):
+        return named_counter
     if hybrid := _announced_x_hybrid_sacrifice_cost(ability):
         return hybrid
     if subtype_choice := _announced_subtype_cost(ability):

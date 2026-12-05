@@ -373,6 +373,37 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(command_count, len(game.commands))
 
+    def test_shared_priority_projection_reads_live_consent_and_keeps_knowledge_boundaries_independent(self):
+        from quorune import loop_observed_record as owner
+        from quorune.loop_shortcut import _ObservedReplay, _RollbackBoundary
+
+        game = self.session(413)
+        for options in ({}, {"known_top_turn": object()}, {"draw_outcome": object()},
+                        {"mill_outcome": object()}, {"at_window": lambda *_: False}):
+            with self.subTest(loaned=not options):
+                roster = ["A", "B"]
+                witnesses = []
+
+                def replay(session, steps, holds, *, consented, verify, _outer_boundary, **replay_options):
+                    witnesses.append((consented, _outer_boundary))
+                    self.assertEqual(options, replay_options)
+                    return _ObservedReplay(_outer_boundary or _RollbackBoundary.capture(session), False)
+
+                def middle(before):
+                    if not options:
+                        self.assertIs(before, witnesses[0][1].state)
+                    roster.append("C")
+                    return True
+
+                with patch.object(owner, "_replay_observed_priority_cycle", side_effect=replay):
+                    self.assertTrue(owner.apply_observed_priority_projection(
+                        game, (), {}, middle, consented=lambda: roster, verify=lambda *_: True, **options,
+                    ))
+                self.assertEqual([frozenset({"A", "B"}), frozenset({"A", "B", "C"})],
+                                 [seats for seats, _ in witnesses])
+                self.assertEqual(bool(options), witnesses[0][1] is None)
+                self.assertIsNone(witnesses[1][1])
+
     def test_witnessed_pass_round_is_limited_to_one_priority_grant(self):
         from quorune.shortcut_priority import ShortcutPriorityScope, WitnessedPassRound
 
@@ -887,6 +918,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_compact_blink_matches_native_resources_and_declines_hidden_observers(self):
         from copy import deepcopy
+        from quorune import loop_observed_record
         from quorune.loop_blink_closure import certify_blink_mana_cycle
         from quorune.loop_shortcut import _detached_session
 
@@ -933,7 +965,12 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             finally:
                 await actor.close()
 
-        asyncio.run(complete_compact())
+        with patch.object(loop_observed_record, "_replay_observed_priority_cycle",
+                          wraps=loop_observed_record._replay_observed_priority_cycle) as replay:
+            asyncio.run(complete_compact())
+        self.assertEqual(2, replay.call_count)
+        self.assertIsNotNone(replay.call_args_list[0].kwargs["_outer_boundary"])
+        self.assertIsNone(replay.call_args_list[1].kwargs["_outer_boundary"])
         self.assertEqual(8, ordinary.completed_repeats)
         compact_rows = [row for row in game.commands[start:] if row["action"] == "loop_shortcut"]
         self.assertEqual(1, len(compact_rows))
@@ -949,6 +986,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_counter_token_compaction_matches_native_and_preserves_the_hold(self):
         from copy import deepcopy
+        from quorune import loop_observed_record
         from quorune.loop_counter_token_closure import certify_counter_token_cycle
         from quorune.loop_shortcut import _detached_session
 
@@ -979,7 +1017,12 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             native_owner.execute(native, ordinary, {})
 
             start = len(game.commands)
-            compact_owner.execute_approved(game, compact, {})
+            with patch.object(loop_observed_record, "_replay_observed_priority_cycle",
+                              wraps=loop_observed_record._replay_observed_priority_cycle) as replay:
+                compact_owner.execute_approved(game, compact, {})
+            self.assertEqual(2, replay.call_count)
+            self.assertIsNotNone(replay.call_args_list[0].kwargs["_outer_boundary"])
+            self.assertIsNone(replay.call_args_list[1].kwargs["_outer_boundary"])
             self.assertEqual((8, "counter-token", ("B",)), (compact.completed_repeats, compact.reached_step, compact.held))
             self.assertEqual(9, game.commands[start]["payload"]["version"])
             self.assertEqual(native.state.cards, game.state.cards)

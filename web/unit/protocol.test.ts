@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyPatch, ingestPacket } from "../src/protocol.ts";
+import { applyPatch, canFollowProjection, ingestPacket } from "../src/protocol.ts";
 
 async function stateHash(state: Record<string, unknown>): Promise<string> {
   const digest = await crypto.subtle.digest(
@@ -13,6 +13,15 @@ async function stateHash(state: Record<string, unknown>): Promise<string> {
     .join("")
     .slice(0, 20);
 }
+
+test("a completed rewind restores only the authenticated, previously eliminated seat", () => {
+  const watching = { principal: "spectator", state: { players: { A: { in: 0 }, B: { in: 0 } } } };
+  const pilot = { principal: "pilot:B" };
+  assert.equal(canFollowProjection(watching, pilot, { seat: "B", rewind: { status: "complete" } }), true);
+  assert.equal(canFollowProjection(watching, pilot, { seat: "B", rewind: { status: "pending" } }), false);
+  assert.equal(canFollowProjection(watching, pilot, { seat: "A", rewind: { status: "complete" } }), false);
+  assert.equal(canFollowProjection(watching, pilot, { seat: null, rewind: { status: "complete" } }), false);
+});
 
 test("a full projection starts a new per-connection packet stream", async () => {
   const initialState = { rev: 1 };

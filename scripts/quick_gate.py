@@ -99,6 +99,14 @@ def build_plan(
             ),
         ),
     ]
+    if any(path.startswith(("rust/rules-runtime/", "rust/migration/")) or path == "schemas/command-envelope.schema.json" for path in paths):
+        native_manifest = "rust/rules-runtime/Cargo.toml"
+        steps.extend((
+            QuickStep("rust-command-schema", (python, "rust/rules-runtime/generate_command_schema.py", "--check")),
+            QuickStep("rust-format", ("cargo", "fmt", "--manifest-path", native_manifest, "--", "--check")),
+            QuickStep("rust-rules", ("cargo", "test", "--locked", "--no-default-features", "--manifest-path", native_manifest)),
+            QuickStep("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", native_manifest)),
+        ))
     if phase in {"normal", "pre-corpus"}:
         if any(path.startswith(".github/workflows/") for path in paths):
             steps.append(QuickStep(

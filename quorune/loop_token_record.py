@@ -6,16 +6,19 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
-from .characteristic_read_frames import pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads
 from .loop_shortcut import (
     _MAX_PLAN_REPEATS, _ObservedStep, _Proposal, _RollbackBoundary, _TokenCycle,
     _replay_observed_priority_cycle,
 )
 from .loop_token_closure import certify_token_copy_cycle
 from .loop_entry_ping import EntryPing, observed_entry_ping
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_token_outcome import TokenCycleOutcome, token_cycle_outcome
 from .loop_token_projection import project_token_outputs
+from .loop_priority_interval import (
+    advance_priority_clocks, at_projected_priority, open_projected_priority, settle_projected_window,
+)
 from .record_checkpoint import authoritative_state_hash
 from .rules.evidence import _capability_validation_snapshot
 
@@ -96,35 +99,34 @@ def _append_projected_tokens(
     extra = record.repeats - (2 if ping is not None else 1)
     projection = project_token_outputs(engine, before, seat, additional_repeats=extra, ping=ping)
     refs = {entry.ref for entry in after.cards.values()}
-    if any(card.ref in refs or card.object_id in after.cards for card in projection.tokens):
-        return False
+    token_refs, token_ids = [], []
+    for card in projection.tokens:
+        if card.ref in refs or card.object_id in after.cards:
+            return False
+        token_refs.append(card.ref)
+        token_ids.append(card.object_id)
     assert after.turn_history is not None
-    after.cards.update((card.object_id, card) for card in projection.tokens)
-    after.players[seat].zones["battlefield"].extend(card.object_id for card in projection.tokens)
+    after.cards.update(zip(token_ids, projection.tokens, strict=True))
+    after.players[seat].zones["battlefield"].extend(token_ids)
     after.delayed_triggers.extend(projection.delayed)
     after.turn_history.events.extend(projection.facts)
     totals = after.players[seat].stats["tokens_created_by_turn"]
     totals[str(after.turn_sequence)] += len(projection.tokens)
     after.timestamp_sequence = projection.timestamp_sequence
     after.ref_counters = projection.ref_counters
-    after.revision += (after.revision - before.revision) * extra
-    after.priority_epoch += (after.priority_epoch - before.priority_epoch) * extra - 1
+    advance_priority_clocks(after, extra, epochs=after.priority_epoch - before.priority_epoch,
+                            revisions=after.revision - before.revision)
     if ping is not None:
         for opponent in ping.opponents:
             after.players[opponent].life -= ping.amount * extra
-    engine.permissions.invalidate_current()
-    after.pending_decision = None
-    # Confirm the final board once with the native SBA owner. Any unexpected
-    # mutation or pending choice rejects the compact path transactionally.
-    state_hash = authoritative_state_hash(after)
-    if engine._stabilize() or authoritative_state_hash(session.state) != state_hash:
+    if not settle_projected_window(engine):
         return False
     engine._log(
         seat, "token.create", f"Repeated the approved loop {extra} more times.",
-        {"objects": [card.ref for card in projection.tokens], "repeats": extra,
+        {"objects": token_refs, "repeats": extra,
          "base_quantity": len(projection.tokens), "replacement_count": 0,
          "base_name": projection.tokens[0].printed_name},
-        changed_objects=[card.object_id for card in projection.tokens], changed_players=[seat],
+        changed_objects=token_ids, changed_players=[seat],
     )
     if ping is not None:
         engine._log(
@@ -132,16 +134,8 @@ def _append_projected_tokens(
             {"source": ping.source, "damage_per_repeat": ping.amount,
              "opponents": list(ping.opponents), "repeats": extra}, changed_players=list(ping.opponents),
         )
-    priority = engine.turn_priority
-    previous_holds = priority.window_holds
-    priority.window_holds = holds
-    try:
-        priority.grant_stabilized_priority(seat)
-        engine.pump()
-    finally:
-        priority.window_holds = previous_holds
-    return (session.state.pending_decision is not None and session.state.pending_decision.kind == "priority"
-            and session.state.priority_player == seat and not session.state.stack)
+    open_projected_priority(engine, seat, holds)
+    return at_projected_priority(session.state, seat) and not session.state.stack
 
 
 @_capability_validation_snapshot()
@@ -164,7 +158,7 @@ def _apply_token_record(
         return gain is not None and (expected is None or gain == expected)
 
     try:
-        with pinned_oracle_program_reads(session.engine.semantics):
+        with pinned_engine_program_reads(session.engine):
             if not _replay_observed_priority_cycle(
                 session, record.steps, holds, consented=frozenset(state.active_seats()), verify=verify,
                 accelerate_passes=True, allow_candidate_growth=True,
@@ -214,12 +208,6 @@ def _apply_token_ping_record(session, record, holds, *, expected=None) -> bool:
         observed = receipt
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=consented, verify=verify,
-            accelerate_passes=True, batch_pass_rounds=True, allow_candidate_growth=True,
-        )
-
     def project_middle(before):
         ping = observed.ping if observed is not None else None
         return (
@@ -228,7 +216,11 @@ def _apply_token_ping_record(session, record, holds, *, expected=None) -> bool:
             and _append_projected_tokens(session, before, session.state, record, holds, ping=ping)
         )
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=consented, verify=verify,
+        accelerate_passes=True, batch_pass_rounds=True, allow_candidate_growth=True,
+        pin_deck_bindings=True,
+    )
 
 
 def execute_with_compact_token_record(

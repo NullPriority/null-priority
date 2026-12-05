@@ -5,12 +5,17 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Mapping
+from . import mana
 from .errors import GameRuleError
 from .mana import ManaPlanError, auto_plan_payment, mana_modes_preserving_source
 from .mana_source_counter_payment_model import MANA_AUTO_PAYMENT_PREFERENCE_VERSION
 from .rules.mana_pool_payment import MANA_POOL_PAYMENT_FIELD, ManaPoolAllocation, decode_pool_payment
 from .util import normalize_mana_bundle, pay_mana_from_pool
 from .semantic_runtime.mana_spending import current_mana_spending_policy
+from .mana_provenance import mana_provenance_lots
+
+
+_UNPREPARED_MANA_QUOTE = object()
 
 
 def available_payment_mana_steps(host, seat, spend_context, excluded=(), *, include_unspendable=False):
@@ -361,13 +366,34 @@ def cost_affordability_quote(host, seat, *, spend_context):
     """Discover legal sources once within a fixed, read-only payment view."""
 
     cached = None
+    unit_sources = fixed_sources = _UNPREPARED_MANA_QUOTE
 
-    def discover():
+    def sources():
         nonlocal cached
         if cached is None:
             cached = tuple(host.available_mana_sources(seat, spend_context=spend_context))
+        return cached
+
+    def discover():
         # Each probe still owns its mode bundles and other nested data.
-        return deepcopy(cached)
+        return deepcopy(sources())
+
+    def prepared_quote(demand, pool, excluded):
+        nonlocal unit_sources, fixed_sources
+        native = mana._quorune_rules_native
+        if native is None or native.MANA_SEARCH_COLORS != mana.MANA_COLORS:
+            return None
+        if unit_sources is _UNPREPARED_MANA_QUOTE:
+            unit_sources = _prepare_unit_quote(sources())
+        if unit_sources is not None:
+            return unit_sources.payable(demand, pool, excluded)
+        if not _uses_stock_fixed_mana_quote() or mana_provenance_lots(host.state.players[seat]):
+            return None
+        if fixed_sources is _UNPREPARED_MANA_QUOTE:
+            from .mana_planning import prepare_fixed_mana_quote
+
+            fixed_sources = prepare_fixed_mana_quote(sources())
+        return None if fixed_sources is None else fixed_sources.payable(demand, pool, excluded)
 
     def can_pay(
         requirements, *, exclude_sources=None, snow_required=0,
@@ -377,14 +403,43 @@ def cost_affordability_quote(host, seat, *, spend_context):
             host, seat, requirements, discover=discover, spend_context=spend_context,
             exclude_sources=exclude_sources, snow_required=snow_required,
             preserve_source_id=preserve_source_id, public_hand_mana_bound=public_hand_mana_bound,
+            prepared_quote=prepared_quote,
         )
 
     return can_pay
 
 
+def _prepare_unit_quote(sources):
+    """Freeze ordinary unit colors for this read-only casting view."""
+    ids = []
+    grouped = []
+    for source in sources:
+        if (type(source) is not mana.ManaSource or type(source.object_id) is not str
+                or type(source.ref) is not str or type(source.snow) is not bool
+                or type(source.modes) is not tuple or len(source.modes) != 1):
+            return None
+        mode = source.modes[0]
+        if (type(mode) is not mana.ManaMode or type(mode.bundle) is not dict
+                or any(type(color) is not str for color in mode.bundle)
+                or mode.side_effects != () or mode.triggered_mana != () or mode.tap_mana_multipliers != ()
+                or mode.price is not None or mode.intermediate_only or mode.requires_choice
+                or mode.conditional or mode.restriction or mode.artifact_hand_mana is not None):
+            return None
+        ids.append(source.object_id)
+        grouped.append((source, source.modes))
+    colors = mana._unit_mana_colors(grouped)
+    if colors is not None:
+        try:
+            return mana._quorune_rules_native.prepare_unit_mana_quote(list(zip(ids, colors, strict=True)))
+        except UnicodeError:
+            return None
+    return None
+
+
 def _cost_is_affordable(
     host, seat, requirements, *, discover, spend_context, exclude_sources=None,
     snow_required=0, preserve_source_id=None, public_hand_mana_bound=False,
+    prepared_quote=None,
 ):
     spending_policy = current_mana_spending_policy(host, seat, spend_context)
     demand = {key: int(requirements.get(key, 0)) for key in ("GENERIC", "W", "U", "B", "R", "G", "C")}
@@ -406,6 +461,19 @@ def _cost_is_affordable(
             pass
         else:
             return True
+    if (
+        prepared_quote is not None and not public_hand_mana_bound and preserve_source_id is None
+        and spending_policy is None and type(snow_required) is int and snow_required == 0
+        and (exclude_sources is None or type(exclude_sources) in (set, frozenset))
+        and demand["GENERIC"] >= 0 and type(snow_pool) is dict and len(snow_pool) == len(mana.MANA_COLORS)
+        and type(pool) is dict
+        and all(type(snow_pool.get(color)) is int and type(pool.get(color)) is int
+                and 0 <= snow_pool[color] <= pool[color]
+                for color in mana.MANA_COLORS)
+    ):
+        payable = prepared_quote(demand, pool, exclude_sources)
+        if payable is not None:
+            return payable
     try:
         sources = _payment_mana_sources(discover(), exclude_sources, preserve_source_id)
         # Feasibility can use the greatest selectable amount. The payment
@@ -419,3 +487,17 @@ def _cost_is_affordable(
         return True
     except ManaPlanError:
         return False
+
+
+_FIXED_MANA_QUOTE_OWNERS = tuple(
+    (owner, owner.__code__) for owner in (
+        auto_plan_payment, _plan_funding, _payment_mana_sources, _affordability_mana_sources,
+    )
+)
+
+
+def _uses_stock_fixed_mana_quote():
+    return all(owner is original and owner.__code__ is code for owner, (original, code) in zip(
+        (auto_plan_payment, _plan_funding, _payment_mana_sources, _affordability_mana_sources),
+        _FIXED_MANA_QUOTE_OWNERS, strict=True,
+    ))

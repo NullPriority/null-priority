@@ -1,5 +1,4 @@
 from __future__ import annotations
-from ..entry_copy import copiable_oracle_id
 
 """Typed battlefield-static casting and stack-counter rules."""
 
@@ -29,7 +28,7 @@ from .battlefield_cascade_grants import BattlefieldCascadeGrantHandler, Battlefi
 from .battlefield_ripple_grants import BattlefieldRippleGrantHandler, BattlefieldRippleGrantSpec
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
-from .current_ability_components import program_has_current_ability_fragments
+from .current_ability_components import battlefield_program_sources, program_is_current_on_source
 from .linked_exile_name_cast import LinkedExileNameCast, LinkedExileNameCastHandler
 
 
@@ -473,36 +472,11 @@ def _collect_static_cast_rules(
 ) -> tuple[StaticCastRule, ...]:
     registry = default_static_cast_rule_registry()
     rules: list[StaticCastRule] = []
-    for source in host._semantic_event_sources(zones={"battlefield"}):
-        if source.zone != "battlefield" or source.phased_out:
-            continue
-        oracle_id = copiable_oracle_id(source)
-        if oracle_id.startswith(("custom-token:", "custom-copy:", "custom-emblem:")):
-            continue
-        programs = host.semantics.runtime_handler_programs_for_oracle(
-            oracle_id,
-            active_zone="battlefield",
-            event=STATIC_CAST_RULE_EVENT,
-        )
-        if not programs:
-            host.card_db.require_oracle_id(oracle_id)
-            continue
-        record = host.card_record(source)
-        if record is None:
-            continue
+    for source, record, programs, _ in battlefield_program_sources(host, STATIC_CAST_RULE_EVENT):
         for program in programs:
-            if (
-                (handler_id is not None and not any(row.get("handler_id") == handler_id for row in program.handlers))
-                or not host.semantic_program_is_current_trusted(program)
-                or not program_matches_face(record, program, source)
-                or (
-                    CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
-                    and not program_has_current_ability_fragments(
-                        program,
-                        host._effective_card_data(source),
-                    )
-                )
-            ):
+            if handler_id is not None and not any(row.get("handler_id") == handler_id for row in program.handlers):
+                continue
+            if not program_is_current_on_source(host, source, record, program):
                 continue
             context = StaticCastRuleSourceContext(
                 source_ref=source.ref,

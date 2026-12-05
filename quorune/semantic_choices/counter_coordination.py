@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from .optional_entry_tap_proliferate import execute_completion_with_entry_tap, is_committed_entry_tap_followup
 from ..semantic_runtime.life_gain_cost_intent import LifeGainCostBatchIntent
 from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent
 from ..resolving_cast_budget_model import ResolveBudgetedCastIntent
@@ -251,6 +252,7 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
     if not isinstance(result, CommittedQuantityFollowup):
         return completion
     allowed_parent = isinstance(intent, (ResumeCompositionOrderIntent, GraveyardExileLifeResultIntent))
+    allowed_parent = allowed_parent or is_committed_entry_tap_followup(effect, intent, result)
     if isinstance(intent, MoveCounterSetIntent) and intent.mode == SOURCE_GIVES_COUNTERS_THEN_DRAW:
         allowed_parent = result.effects == (COUNTER_MOVEMENT_DRAW,)
     if isinstance(intent, LoyaltyRemovalForImpulseIntent):
@@ -341,7 +343,7 @@ def continue_semantic_completion(
                     saved = encode_remaining_completion(continuation, actor, response, start, index)
                     result = execute_targeted_graveyard_cast(host, intent, assist_choice=FrozenMap(saved))
                 else:
-                    result = execute_intent_plan(host,IntentPlan(operation=str(continuation.effect.get('op') or ''),
+                    result = execute_completion_with_entry_tap(host,item,continuation.effect,IntentPlan(operation=str(continuation.effect.get('op') or ''),
                         handler_id=continuation.handler_id,intents=(intent,)))
             if continuation.effect.get("op") == "choose_mana":
                 from .resolution_mana import record_optional_target_mana_committed

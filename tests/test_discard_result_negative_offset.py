@@ -69,6 +69,10 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from scripts.build_test_database import build_fixture_database
 
 FIXTURE=ROOT/'tests/fixtures/discard-result-negative-offset-cards.json'
+_ATTACK_DISCARD_SHORTFALL = (
+    "Whenever this creature attacks, each opponent discards one card. "
+    "Draw a card for each opponent unable to discard this way."
+)
 
 
 class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -77,6 +81,10 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
         basic=json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_text(encoding='utf-8'))
         basic['cards']=[c for c in basic['cards'] if c['name']=='Generic Bound Plains'];basic['rulings']=[]
+        basic['cards'].append({"oracle_id": "00000000-0000-4000-8000-000000001300", "name": "Night Patrol",
+            "mana_cost": "{2}{B}", "cmc": 3, "type_line": "Creature — Scout", "oracle_text": _ATTACK_DISCARD_SHORTFALL,
+            "power": "2", "toughness": "3", "colors": ["B"], "color_identity": ["B"], "layout": "normal",
+            "released_at": "2026-01-01", "legalities": {"commander": "legal"}})
         path=folder/'basic.json';path.write_text(json.dumps(basic),encoding='utf-8')
         build_fixture_database([path,FIXTURE],folder/'reduced-discard.sqlite3')
         cls.db=CardDatabase(folder/'reduced-discard.sqlite3');cls.registry=load_default_capability_registry()
@@ -307,6 +315,39 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual([1, 0, 0, 0], [len(game.state.players[seat].zones["hand"]) for seat in "ABCD"])
         self.assertFalse(tuple(game.engine._current_turn_history("card_discarded")))
         self.replay(game, load=True)
+
+    def test_attack_draw_counts_the_unfulfilled_opponents_after_simultaneous_discards(self):
+        from quorune.record import authoritative_state_hash
+
+        for index, (has_discard, redirect) in enumerate(((False, False), (True, False), (True, True))):
+            with self.subTest(has_discard=has_discard, redirect=redirect):
+                game = self.session(7151300 + index)
+                self.hands(game, {"A": 1, "B": int(has_discard)})
+                source = self.add(game.engine, "Night Patrol")
+                if redirect:
+                    self.add(game.engine, "Rest in Peace", seat="D")
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(source, "B")])
+                self.assertEqual(1, self.trigger_count(game, source))
+                result = self.resolve(game)
+                if has_discard:
+                    self.assertEqual("choice.apnap", result.kind)
+                    self.assertEqual(["pilot:B"], game.pending_principals())
+                    discard, = game.state.players["B"].zones["hand"]
+                    ref = game.state.cards[discard].ref
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:D", {"action_id": "choose", "cards": [ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    chosen = game.act("pilot:B", {"action_id": "choose", "cards": [ref]})
+                    self.assertTrue(chosen.ok, chosen.summary)
+                    self.assertEqual("exile" if redirect else "graveyard", game.state.cards[discard].zone)
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertIsNone(result)
+                self.assertEqual(4 - int(has_discard), len(game.state.players["A"].zones["hand"]))
+                self.private_replay(game)
 
 
 class SelectedOpponentDiscardDrawCompilerTests(unittest.TestCase):

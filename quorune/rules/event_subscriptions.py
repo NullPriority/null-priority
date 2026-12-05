@@ -100,13 +100,17 @@ def owned_zone_exile_condition():
     return {"field": "owner", "op": "eq", "value": "$source.controller"}
 
 
-def grouped_nondeath_departure_condition():
+NONDEATH_EXPERIENCE_CAPABILITY = "trigger.result.grouped_nondeath_departure_experience"
+NONDEATH_EXPERIENCE_TEMPLATE = "grouped-controlled-nondeath-departure-experience-v1"
+
+
+def grouped_nondeath_departure_condition(*, excludes_source=True):
     from ..zone_trigger_events import BATTLEFIELD_NONDEATH_DESTINATIONS
 
     return {"all": [
         {"field": "types", "op": "contains_any", "value": ["creature"]},
         {"field": "controller", "op": "eq", "value": "$source.controller"},
-        {"field": "card", "op": "ne", "value": "$source.ref"},
+        *([{"field": "card", "op": "ne", "value": "$source.ref"}] if excludes_source else []),
         {"field": "to", "op": "in", "value": list(BATTLEFIELD_NONDEATH_DESTINATIONS)},
     ]}
 
@@ -131,9 +135,29 @@ def grouped_nondeath_departure_dependencies(program):
             "trigger.placement.apnap", "zone.draw.library_to_hand")
 
 
+def grouped_nondeath_experience_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .experience_results import controller_experience_counter_effect
+
+    matches = (program.event == "permanent.leave"
+               and thaw_value(program.event_condition) == grouped_nondeath_departure_condition(excludes_source=False))
+    if (not matches and NONDEATH_EXPERIENCE_CAPABILITY not in program.capability_dependencies
+            and getattr(program, "provenance", {}).get("template_id") != NONDEATH_EXPERIENCE_TEMPLATE):
+        return ()
+    if (not matches or program.active_zone != "battlefield"
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"} <= set(program.coverage)
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or len(program.effects) != 1
+            or type(program.effects[0].get("amount")) is not int
+            or FrozenMap(program.effects[0]) != FrozenMap(controller_experience_counter_effect())):
+        raise ValueError("Grouped nondeath experience requires the original controlled departure and one experience counter")
+    return (NONDEATH_EXPERIENCE_CAPABILITY, "trigger.event.normalized_zone_change", "trigger.event.qualified_zone_change",
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "counter.producer.fixed_player_effect")
+
+
 def grouped_zone_event_dependencies(program):
     required = (*controller_food_sacrifice_group_dependencies(program),
-                *grouped_nondeath_departure_dependencies(program))
+                *grouped_nondeath_departure_dependencies(program), *grouped_nondeath_experience_dependencies(program))
     if program.event != OWNED_ZONE_EXILE_EVENT and OWNED_ZONE_EXILE_CAPABILITY not in program.capability_dependencies:
         return required
     if ((program.event, program.active_zone) != (OWNED_ZONE_EXILE_EVENT, "battlefield")
@@ -1049,6 +1073,7 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     from .linked_exile_return_shapes import COUNTER_END_STEP_BLINK_CAPABILITY, recheck_counter_end_step_blink
 
     from .spell_cast_events import SOURCE_KICKED_CAST_CAPABILITY, recheck_source_kicked_cast
+    from .paired_kicker_triggers import CAPABILITY as SOURCE_PAIRED_KICKER, recheck_source_paired_kicker
     try:
         from .treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY, recheck_treasure_paid_cast
 
@@ -1059,6 +1084,8 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
                                                   controller=controller, source_object_id=source_object_id)
         if SOURCE_KICKED_CAST_CAPABILITY in program.capability_dependencies:
             return recheck_source_kicked_cast(context, source_object_id)
+        if SOURCE_PAIRED_KICKER in program.capability_dependencies:
+            return recheck_source_paired_kicker(program, context, controller=controller, source_object_id=source_object_id)
         if SOURCE_COUNTER_UPKEEP_WIN_COVERAGE in program.coverage:
             return recheck_source_counter_upkeep_win(host, program, context, controller, source_object_id)
         if OPPOSING_GRAVEYARD_LIFE_CAPABILITY in program.capability_dependencies:

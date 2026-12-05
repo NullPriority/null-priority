@@ -14,6 +14,7 @@ from .characteristic_fragments import (
     CharacteristicQuantityReduction,
 )
 from .continuous_effects import Layer
+from .characteristic_read_frames import read_object_query_characteristics
 from .object_query import object_matches_query, object_query_result
 from .public_quantity_reductions import reduce_public_quantity
 from .counter_snapshot import permanent_counter_total
@@ -134,6 +135,10 @@ def query_characteristic_count(
     if quantity.schema_version == 8:
         from .commander_cast_counts import controller_commander_cast_count
         return controller_commander_cast_count(host.state, source.controller)
+    if quantity.scope is CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT:
+        from .rules.live_modifier_quantities import defining_experience_quantity
+
+        return defining_experience_quantity(host, source)
     if quantity.schema_version==5:
         from .public_zone_quantities import current_public_zone_quantity
         return current_public_zone_quantity(host,source,quantity,enforce_applicability=_enforce_static_component_applicability)
@@ -212,6 +217,16 @@ def query_characteristic_count(
         # zone directly keeps hidden card characteristics outside this owner.
         return len(object_ids) * quantity.multiplier + quantity.offset
 
+    amount = _reduce_characteristic_collection(
+        host, source, quantity, zone, object_ids,
+        enforce_applicability=_enforce_static_component_applicability,
+        maximum_layer=_maximum_layer,
+    )
+    return amount * quantity.multiplier + quantity.offset
+
+
+def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, *, enforce_applicability, maximum_layer):
+    """Filter public collection members and apply the selected reduction."""
     matched = []
     for object_id in object_ids:
         if object_id not in host.state.cards:
@@ -232,13 +247,13 @@ def query_characteristic_count(
             and candidate.object_id == getattr(source, "attached_to", None)
         ):
             continue
-        effective = host._effective_card_data(
-            candidate,
+        effective = read_object_query_characteristics(
+            host, candidate,
             maximum_layer=(Layer.TEXT if quantity.reduction is CharacteristicQuantityReduction.DEVOTION
                 else Layer.ABILITY if quantity.schema_version == 6
-                else Layer.COLOR if quantity.schema_version == 7 else _maximum_layer),
+                else Layer.COLOR if quantity.schema_version == 7 else maximum_layer),
             _enforce_static_component_applicability=(
-                _enforce_static_component_applicability
+                enforce_applicability
             ),
         )
         attached = (
@@ -255,7 +270,7 @@ def query_characteristic_count(
             known_to_actor=True,
             attached_to_ref=attached.ref if attached is not None else None,
             **_quantity_attachment_state(host, candidate, quantity,
-                enforce_applicability=_enforce_static_component_applicability),
+                enforce_applicability=enforce_applicability),
         )
         if not object_matches_query(row, quantity.query):
             continue
@@ -268,7 +283,7 @@ def query_characteristic_count(
         matched, quantity.reduction, mana_colors=quantity.mana_colors,
         counter_name=quantity.counter_name,
     )
-    return amount * quantity.multiplier + quantity.offset
+    return amount
 
 
 def _name_quantity_values(host, candidate, effective, literal_name, zone):

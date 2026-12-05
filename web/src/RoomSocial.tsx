@@ -1,6 +1,7 @@
 import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, api, roomJoinRequestPending, type PlayerInvitation, type PodReadiness, type Room } from "./api";
 import "./room-social.css";
+import { nativeDisplayRule } from "./nativeBrowserRules";
 
 const INVITATION_POLL_INTERVAL = 5_000;
 const NO_INVITATIONS: PlayerInvitation[] = [];
@@ -23,6 +24,8 @@ type Social = {
 const SocialContext = createContext<Social | null>(null);
 
 export function roomFormat(profile: string): string {
+  const native = nativeDisplayRule("roomFormat", profile);
+  if (native !== undefined) return native;
   if (profile === "commander_duel") return "Commander duel";
   if (profile === "commander_multiplayer") return "Commander table";
   return "Commander";

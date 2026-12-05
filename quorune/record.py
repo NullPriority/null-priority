@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import copy
 import gzip
+import hashlib
+import io
 import json
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from .carddb import CardDatabase
 from .engine import CommanderEngine
-from .model import Event, GameState
+from .model import Event, FinalizedEvent, GameState
+from .native_rules import native as _native
 from . import record_state_provenance
 from .record_checkpoint import (
     VerifiedJournalWriter,
@@ -40,8 +44,11 @@ from .record_trust import (
     validate_command_card_programs_used,
     submit_recorded_command,
 )
+from .sealed_journal import SealedJournalRow
 from .semantics import SemanticRegistry
+from .rules.capabilities import _json_decoder_policy
 from .rules.evidence import _capability_validation_snapshot
+from . import util
 from .util import stable_json
 from .version import __version__
 
@@ -55,6 +62,16 @@ RUN_STATES = {
     "aborted",
     "corrupt",
 }
+
+_MANIFEST_BUILTIN_COPY = getattr(_native, "copy_characteristic_read", None)
+_MANIFEST_DEEPCOPY = copy.deepcopy
+_MANIFEST_DEEPCOPY_CODE = _MANIFEST_DEEPCOPY.__code__
+_MANIFEST_COPY_DISPATCH = getattr(copy, "_deepcopy_dispatch", None)
+_MANIFEST_COPY_HANDLERS = tuple(
+    (kind, handler, getattr(handler, "__code__", None))
+    for kind in (type(None), bool, int, float, str, bytes, dict, list, tuple)
+    for handler in ((_MANIFEST_COPY_DISPATCH or {}).get(kind),)
+)
 
 _STANDARD_OMIT = {
     "decision.response",
@@ -125,6 +142,14 @@ def event_for_trace(
     return payload
 
 
+def _event_for_record(event: Event, trace_level: str) -> dict[str, Any] | None:
+    """Borrow payloads already sealed by the event journal."""
+    row = event_for_trace(event, trace_level, copy_values=False)
+    if row is not None and type(event) is FinalizedEvent:
+        return SealedJournalRow(row)
+    return row
+
+
 def event_from_record(data: Mapping[str, Any]) -> Event:
     return Event(
         event_id=int(data["id"]),
@@ -144,11 +169,107 @@ def event_from_record(data: Mapping[str, Any]) -> Event:
     )
 
 
-def _atomic_json(path: Path, payload: Any) -> None:
+_PRIOR_MANIFEST_FIELDS = ("game_id", "created_at", "migrated_from", "final_state_hash")
+_REPLAY_CARRY_FIELDS = (
+    "scope", "verification_strategy", "verified_commands", "verified_from_command", "base_state_hash",
+)
+_PRIOR_REPLAY_FIELDS = ("engine_version", "semantics_fingerprint", "verification", *_REPLAY_CARRY_FIELDS)
+_MANIFEST_JSON_MODULE = json
+_MANIFEST_JSON_DECODER = json._default_decoder
+_MANIFEST_STABLE_JSON = stable_json
+_MANIFEST_STABLE_JSON_CODE = stable_json.__code__
+_MANIFEST_CANONICAL_JSON = getattr(_native, "canonical_json", None)
+
+
+def _manifest_read_policy():
+    methods = (Path.open, Path.read_text, Path.read_bytes)
+    return _json_decoder_policy(), tuple((method, getattr(method, "__code__", None)) for method in methods)
+
+
+_STOCK_MANIFEST_READ_POLICY = _manifest_read_policy()
+
+
+def _uses_stock_manifest_reader() -> bool:
+    return (json is _MANIFEST_JSON_MODULE and json._default_decoder is _MANIFEST_JSON_DECODER
+            and _manifest_read_policy() == _STOCK_MANIFEST_READ_POLICY)
+
+
+def _prior_manifest_fields(manifest):
+    if (type(manifest) is not dict or manifest.get("schema_version") != RECORD_SCHEMA_VERSION
+            or type(manifest.get("game_id")) is not str or type(manifest.get("replay")) is not dict):
+        return None
+    fields = {key: manifest[key] for key in _PRIOR_MANIFEST_FIELDS if key in manifest}
+    replay = manifest["replay"]
+    replay_fields = {key: replay[key] for key in _PRIOR_REPLAY_FIELDS if key in replay}
+    if any(type(value) not in (str, int, bool, type(None))
+           for value in (*fields.values(), *replay_fields.values())):
+        return None
+    return {**fields, "replay": replay_fields}
+
+
+def _decode_prior_manifest(path: Path, raw: bytes | None = None) -> dict[str, Any]:
+    if raw is None:
+        return json.loads(path.read_text(encoding="utf-8"))
+    # Decode the very bytes that failed attestation, with the original
+    # strict UTF-8 and universal newline behavior.
+    with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8") as source:
+        return json.loads(source.read())
+
+
+@dataclass(slots=True)
+class _PriorManifestSnapshot:
+    _attested: tuple[Path, bytes, dict[str, Any]] | None = None
+
+    def read(self, path: Path, game_id: str) -> dict[str, Any]:
+        attested, self._attested = self._attested, None
+        if (attested is None or attested[0] != path or attested[2]["game_id"] != game_id
+                or not _uses_stock_manifest_reader()):
+            return _decode_prior_manifest(path)
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).digest() == attested[1]:
+            return attested[2]
+        return _decode_prior_manifest(path, raw)
+
+    def remember(self, path: Path, text: str, fields: dict[str, Any]) -> None:
+        if "\n" not in text and "\r" not in text:
+            self._attested = (path, hashlib.sha256(text.encode("utf-8")).digest(), fields)
+
+
+def _read_prior_record_manifest(
+    path: Path, state: GameState, snapshot: _PriorManifestSnapshot | None,
+) -> dict[str, Any] | None:
+    if not path.exists():
+        if snapshot is not None:
+            snapshot._attested = None
+        return None
+    prior = snapshot.read(path, state.game_id) if snapshot is not None else _decode_prior_manifest(path)
+    prior_game_id = prior.get("game_id")
+    if prior_game_id and prior_game_id != state.game_id:
+        raise ValueError(f"Record directory belongs to game {prior_game_id}, not {state.game_id}")
+    return prior
+
+
+def _atomic_json(path: Path, payload: Any, *, _prior_manifest: _PriorManifestSnapshot | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(stable_json(payload), encoding="utf-8")
+    fields = None
+    text = None
+    if (_prior_manifest is not None and _MANIFEST_CANONICAL_JSON is not None
+            and _uses_stock_manifest_reader() and stable_json is _MANIFEST_STABLE_JSON
+            and stable_json.__code__ is _MANIFEST_STABLE_JSON_CODE
+            and util._native_canonical_enabled and util.native_rules.native is _native
+            and getattr(_native, "canonical_json", None) is _MANIFEST_CANONICAL_JSON):
+        fields = _prior_manifest_fields(payload)
+        if fields is not None:
+            text = _MANIFEST_CANONICAL_JSON(payload)
+    temporary.write_text(stable_json(payload) if text is None else text, encoding="utf-8")
     temporary.replace(path)
+    if _prior_manifest is not None and text is not None and fields is not None:
+        _prior_manifest.remember(path, text, fields)
+
+
+_STOCK_ATOMIC_JSON = _atomic_json
+_STOCK_ATOMIC_JSON_CODE = _atomic_json.__code__
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -333,6 +454,22 @@ def read_initial_checkpoint(path: Path) -> dict[str, Any]:
         return json.load(handle)
 
 
+def _detach_manifest_runtime_trust(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    value = dict(snapshot)
+    deepcopy = copy.deepcopy
+    dispatch = getattr(copy, "_deepcopy_dispatch", None)
+    if (_MANIFEST_BUILTIN_COPY is not None and deepcopy is _MANIFEST_DEEPCOPY
+            and deepcopy.__code__ is _MANIFEST_DEEPCOPY_CODE
+            and type(dispatch) is dict and dispatch is _MANIFEST_COPY_DISPATCH and all(
+                (handler := dispatch.get(kind)) is original and getattr(handler, "__code__", None) is code
+                for kind, original, code in _MANIFEST_COPY_HANDLERS
+            )):
+        detached = _MANIFEST_BUILTIN_COPY(value, deepcopy_compatible=True)
+        if detached is not None:
+            return detached
+    return deepcopy(value)
+
+
 def build_manifest(
     *,
     state: GameState,
@@ -427,7 +564,7 @@ def build_manifest(
             "trust": program_trust,
         },
         "runtime_trust": (
-            copy.deepcopy(dict(runtime_trust_snapshot))
+            _detach_manifest_runtime_trust(runtime_trust_snapshot)
             if runtime_trust_snapshot is not None else runtime_trust_provenance()
         ),
         "scryfall": database_fingerprint(card_db),
@@ -478,6 +615,10 @@ def build_manifest(
     }
 
 
+_STOCK_BUILD_MANIFEST = build_manifest
+_STOCK_BUILD_MANIFEST_CODE = build_manifest.__code__
+
+
 def write_record_privacy_audit(directory: Path, decisions: Sequence[Mapping[str, Any]]) -> None:
     _atomic_json(directory / "hidden-information-audit.json", hidden_information_audit(decisions))
 
@@ -508,18 +649,12 @@ def write_record(
     event_writer: VerifiedJournalWriter | None = None,
     opportunity_writer: VerifiedJournalWriter | None = None,
     telemetry_cache: RecordTelemetry | None = None,
+    _prior_manifest: _PriorManifestSnapshot | None = None,
 ) -> dict[str, Any]:
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    prior_manifest: dict[str, Any] | None = None
     manifest_path = directory / "manifest.json"
-    if manifest_path.exists():
-        prior_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        prior_game_id = prior_manifest.get("game_id")
-        if prior_game_id and prior_game_id != state.game_id:
-            raise ValueError(
-                f"Record directory belongs to game {prior_game_id}, not {state.game_id}"
-            )
+    prior_manifest = _read_prior_record_manifest(manifest_path, state, _prior_manifest)
     updated_at = utc_now()
     telemetry = telemetry_cache if telemetry_cache is not None else RecordTelemetry()
     telemetry.update(decisions, commands)
@@ -572,13 +707,7 @@ def write_record(
             and prior_replay.get("semantics_fingerprint") == manifest["semantics_fingerprint"]
         ):
             manifest["replay"]["verification"] = prior_replay.get("verification", "not_run")
-            for field in (
-                "scope",
-                "verification_strategy",
-                "verified_commands",
-                "verified_from_command",
-                "base_state_hash",
-            ):
+            for field in _REPLAY_CARRY_FIELDS:
                 if field in prior_replay:
                     manifest["replay"][field] = copy.deepcopy(
                         prior_replay[field]
@@ -590,19 +719,17 @@ def write_record(
         _atomic_jsonl(command_path, commands)
     else:
         command_writer.write(command_path, commands)
-    # The writer owns the state while projecting and serializing trace rows.
-    event_rows = (
-        row
-        for event in state.events
-        if (row := event_for_trace(event, state.config.trace_level, copy_values=False)) is not None
-    )
+    def project_event(event: Event) -> dict[str, Any] | None:
+        return _event_for_record(event, state.config.trace_level)
+
+    event_rows = (row for event in state.events if (row := project_event(event)) is not None)
     event_path = directory / "events.jsonl"
     if manifest["status"] == "complete" and manifest["trace_level"] == "debug":
         manifest["events_sha256"] = _atomic_jsonl(event_path, event_rows, seal=True)
     elif event_writer is not None:
         event_writer.write_events(
             event_path, state.events, state.config.trace_level,
-            lambda event: event_for_trace(event, state.config.trace_level, copy_values=False),
+            project_event,
         )
     else:
         _atomic_jsonl(event_path, event_rows)
@@ -653,7 +780,13 @@ def write_record(
         write_initial_checkpoint(initial_path, initial_checkpoint)
     # The manifest is the commit marker for this atomically replaced component
     # set, so write it after every journal and checkpoint.
-    _atomic_json(directory / "manifest.json", manifest)
+    writer = _atomic_json
+    if (_prior_manifest is not None and writer is _STOCK_ATOMIC_JSON
+            and writer.__code__ is _STOCK_ATOMIC_JSON_CODE and build_manifest is _STOCK_BUILD_MANIFEST
+            and build_manifest.__code__ is _STOCK_BUILD_MANIFEST_CODE):
+        writer(manifest_path, manifest, _prior_manifest=_prior_manifest)
+    else:
+        writer(manifest_path, manifest)
     return manifest
 
 

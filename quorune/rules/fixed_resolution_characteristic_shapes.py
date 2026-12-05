@@ -339,6 +339,10 @@ def _chosen_type_temporary_modifier_runtime_dependencies(program):
 def fixed_resolution_characteristics_runtime_dependencies(program):
     """Bind canonical public-set and attachment descriptors independently of declared owners."""
     from .entry_death_shrink import entry_death_shrink_program_dependencies
+    from .experience_team_attack import experience_team_attack_program_dependencies
+
+    if experience_team := experience_team_attack_program_dependencies(program):
+        return experience_team
 
     if own_entry_shrink := entry_death_shrink_program_dependencies(program):
         return own_entry_shrink

@@ -8,8 +8,11 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
+from . import native_rules
+
 MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
 SPACE_RE = re.compile(r"\s+")
+_native_canonical_enabled = True
 
 
 def normalize_card_name(value: str) -> str:
@@ -49,21 +52,40 @@ def iter_jsonl(path: str | Path) -> Iterator[dict[str, Any]]:
 
 
 def stable_json(value: Any) -> str:
+    native = native_rules.native
+    if _native_canonical_enabled and native is not None and type(value) in (dict, list, tuple):
+        encoded = native.canonical_json(value)
+        if encoded is not None:
+            return encoded
+    return _python_stable_json(value)
+
+
+def stable_json_bytes(value: Any) -> bytes:
+    native = native_rules.native
+    if _native_canonical_enabled and native is not None and type(value) in (dict, list, tuple):
+        encoded = native.canonical_json_bytes(value)
+        if encoded is not None:
+            return encoded
+    return _python_stable_json(value).encode("utf-8")
+
+
+def _python_stable_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def rules_descriptor_cache_key(value: Any, *, characteristic_copy: bool = False) -> str | None:
+    native = native_rules.native
+    if native is None:
+        raise RuntimeError("Build the native rules extension to prepare descriptor cache keys")
+    return native.rules_descriptor_cache_key(value, _python_stable_json, characteristic_copy=characteristic_copy)
 
 
 def is_exact_json_value(value: Any, depth: int = 12) -> bool:
     """Recognize native JSON shapes without coercing tuples or custom objects."""
-    kind = type(value)
-    if kind in (str, int, float, bool, type(None)):
-        return True
-    if not depth:
-        return False
-    if kind is list:
-        return all(is_exact_json_value(entry, depth - 1) for entry in value)
-    if kind is dict:
-        return all(type(key) is str and is_exact_json_value(entry, depth - 1) for key, entry in value.items())
-    return False
+    native = native_rules.native
+    if native is None:
+        raise RuntimeError("Build the native rules extension to check canonical JSON shapes")
+    return native.is_exact_rules_json(value, depth)
 
 
 def sha256_file(path: str | Path, chunk_size: int = 1024 * 1024) -> str:
@@ -142,6 +164,11 @@ def pay_mana_from_pool(
     Restricted mana, snow, hybrid, Phyrexian, convoke, improvise, delve, and
     other nonordinary payments remain explicit player/model reasoning.
     """
+    native = native_rules.native
+    if spending_policy is None and native is not None:
+        result = native.pay_ordinary_mana(pool, requirements, payment)
+        if result is not None:
+            return result
     new_pool = normalize_mana_bundle(pool)
     req = {"GENERIC": int(requirements.get("GENERIC", 0))}
     for color in ("W", "U", "B", "R", "G", "C"):

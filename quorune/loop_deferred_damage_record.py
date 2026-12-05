@@ -11,11 +11,11 @@ from .loop_damage_event_closure import require_unmodified_noncombat_player_damag
 from .loop_damage_result_closure import certify_unit_life_loss_range, potential_life_result_effects
 from .loop_deferred_damage import deferred_damage_outcome
 from .loop_grant_closure import certify_loop_undying_grant
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_observer_closure import certify_loop_observers
 from .loop_priority_interval import PriorityInterval
 from .loop_sba_closure import certify_loop_state_based_actions
-from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _replay_observed_priority_cycle
+from .loop_shortcut import _CYCLE_JOURNAL_FIELDS
 from .loop_zone_closure import certify_loop_zone_cycle
 from .rules.evidence import _capability_validation_snapshot
 
@@ -217,15 +217,10 @@ def _apply_record(session, record, holds, *, expected=None):
         observed = result
         return True
 
-    def native():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(state.active_seats()), verify=verify,
-            allow_candidate_growth=True, batch_pass_rounds=True, batch_announcements=False,
-        )
-
-    return apply_observed_projection(
-        session, native, lambda before: _project_middle(session, before, record, *scope, holds),
-        pin_deck_bindings=True,
+    return apply_observed_priority_projection(
+        session, record.steps, holds, lambda before: _project_middle(session, before, record, *scope, holds),
+        consented=lambda: state.active_seats(), verify=verify, allow_candidate_growth=True,
+        batch_pass_rounds=True, batch_announcements=False, pin_deck_bindings=True,
     )
 
 

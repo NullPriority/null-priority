@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..errors import GameRuleError
 from ..granted_activation_model import GrantedActivatedAbilitySpec
@@ -115,9 +116,95 @@ LINKED_EXILE_COPY_CAPABILITY = "continuous.resolution.linked_exile_self_copy"
 LINKED_EXILE_COPY_PAIR = "entry-exiled-creature-copy"
 LINKED_EXILE_COPY_OPERATION = "copy_until_end_of_turn"
 LINKED_EXILE_COPY_TEMPLATE = "linked-exile-self-copy-v1"
+ANNOUNCED_LINKED_COPY_TEMPLATE = "announced-linked-exile-self-copy-v2"
+ANNOUNCED_LINKED_COPY_VERSION = 2
+ANNOUNCED_LINKED_COPY_CANDIDATES = "_announced_linked_copy_candidates"
+ANNOUNCED_LINKED_COPY_AMOUNT = "_announced_linked_copy_amount"
 LINKED_EXILE_COPY_DEPENDENCIES = (
     LINKED_EXILE_COPY_CAPABILITY, "zone.exile.linked_ability_pair", "target.revalidate_resolution",
 )
+ANNOUNCED_LINKED_COPY_DEPENDENCIES = (
+    LINKED_EXILE_COPY_CAPABILITY, "zone.exile.linked_ability_pair", ANNOUNCED_ACTIVATION_X_CAPABILITY,
+)
+
+
+def announced_linked_exile_copy_choice():
+    from ..linked_ability_exile_model import OPPOSING_HAND_CREATURE_EXILE_PAIR
+
+    return {"op": "choose_objects", LINKED_EXILE_COPY_VERSION: ANNOUNCED_LINKED_COPY_VERSION,
+            "ability_pair": OPPOSING_HAND_CREATURE_EXILE_PAIR}
+
+
+def uses_announced_linked_exile_copy(effect):
+    return is_linked_exile_copy_effect(effect) and effect.get(LINKED_EXILE_COPY_VERSION) == ANNOUNCED_LINKED_COPY_VERSION
+
+
+def _require_announced_copy_choice(effect):
+    if type(effect.get(LINKED_EXILE_COPY_VERSION)) is not int or dict(effect) != announced_linked_exile_copy_choice():
+        raise ValueError("The linked copy requires its exact untargeted resolving choice")
+
+
+def _announced_copy_source(host, item):
+    program = host.semantics.get(item.semantic_key)
+    if (item.kind != "activated_ability" or item.targets or item.context.get("currently_resolving") is not True
+            or type(item.x_value) is not int or item.x_value < 0
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not is_closed_linked_exile_copy_program(program)
+            or not uses_announced_linked_exile_copy(program.effects[0])):
+        raise ValueError("The linked copy lost its original trusted paid-X activation")
+    source = host.state.cards.get(item.source_object_id)
+    if (source is None or source.zone != "battlefield" or source.phased_out
+            or source.logical_object_id != item.context.get("source_logical_object_id")):
+        return None
+    return ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+
+
+def _announced_linked_candidates(host, source, ability_pair, amount):
+    if source is None:
+        return ()
+    return tuple(identity for identity in linked_exile_copy_candidates(host, source=source, ability_pair=ability_pair)
+                 if host._effective_card_data(host.state.cards[identity.object_id])["mana_value"] == amount)
+
+
+def bind_announced_linked_exile_copy(host, item, effect):
+    _require_announced_copy_choice(effect)
+    source = _announced_copy_source(host, item)
+    candidates = _announced_linked_candidates(host, source, effect["ability_pair"], item.x_value)
+    return {**effect, ANNOUNCED_LINKED_COPY_AMOUNT: item.x_value,
+            ANNOUNCED_LINKED_COPY_CANDIDATES: [identity.to_dict() for identity in candidates]}
+
+
+def announced_linked_copy_choice_snapshot(effect):
+    fields = {ANNOUNCED_LINKED_COPY_CANDIDATES, ANNOUNCED_LINKED_COPY_AMOUNT}
+    _require_announced_copy_choice({key: value for key, value in effect.items() if key not in fields})
+    amount, raw = effect.get(ANNOUNCED_LINKED_COPY_AMOUNT), effect.get(ANNOUNCED_LINKED_COPY_CANDIDATES)
+    if type(amount) is not int or amount < 0 or not isinstance(raw, (list, tuple)):
+        raise ValueError("The linked copy lost its sealed paid X and eligible exile incarnations")
+    identities = tuple(ExiledObjectIdentity.from_dict(value) for value in raw)
+    if len({identity.ref for identity in identities}) != len(identities):
+        raise ValueError("The linked copy choice requires distinct exile incarnations")
+    return amount, identities
+
+
+def announced_linked_copy_commit(effect, identity, amount):
+    return {"op": LINKED_EXILE_COPY_OPERATION, LINKED_EXILE_COPY_VERSION: ANNOUNCED_LINKED_COPY_VERSION,
+            "ability_pair": effect["ability_pair"], "source": "$source.zone_object",
+            ANNOUNCED_LINKED_COPY_AMOUNT: amount, "selected": identity.to_dict()}
+
+
+def current_announced_linked_copy_model(host, item, effect):
+    source = _announced_copy_source(host, item)
+    if (set(effect) - {"_runtime_source", "reason"} != {"op", LINKED_EXILE_COPY_VERSION, "ability_pair", "source",
+                                                       ANNOUNCED_LINKED_COPY_AMOUNT, "selected"}
+            or effect["op"] != LINKED_EXILE_COPY_OPERATION
+            or type(effect[LINKED_EXILE_COPY_VERSION]) is not int
+            or effect["ability_pair"] != announced_linked_exile_copy_choice()["ability_pair"]
+            or type(effect[ANNOUNCED_LINKED_COPY_AMOUNT]) is not int or effect[ANNOUNCED_LINKED_COPY_AMOUNT] != item.x_value):
+        raise ValueError("The selected linked copy changed its serialized activation scope")
+    chosen = ExiledObjectIdentity.from_dict(effect["selected"])
+    if chosen not in _announced_linked_candidates(host, source, effect["ability_pair"], item.x_value):
+        return None
+    return host.state.cards[chosen.object_id]
 
 
 def linked_exile_copy_effect() -> dict:
@@ -150,7 +237,15 @@ def validate_linked_exile_copy_effect(effect, *, resolved=False):
 def linked_exile_copy_node_capabilities(*, effects, target_schema, mechanic_ids):
     from ..replacement.immutable import thaw_value
 
-    if len(effects) != 1 or "cr-115-targets" not in mechanic_ids:
+    if len(effects) != 1:
+        return ()
+    if uses_announced_linked_exile_copy(effects[0]):
+        try:
+            _require_announced_copy_choice(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return ANNOUNCED_LINKED_COPY_DEPENDENCIES if target_schema is None else ()
+    if "cr-115-targets" not in mechanic_ids:
         return ()
     try:
         validate_linked_exile_copy_effect(effects[0])
@@ -167,6 +262,12 @@ def linked_exile_copy_runtime_dependencies(program):
     required = linked_exile_copy_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=("cr-115-targets",),
     )
+    if program.effects and uses_announced_linked_exile_copy(program.effects[0]):
+        if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
+                or program.event_condition is not None or program.destination is not None
+                or not is_announced_linked_copy_price(program.cost_schema)):
+            raise ValueError("Announced linked exile copy requires one ordinary untargeted battlefield activation")
+        return required
     if (not required or program.event != "activate" or program.active_zone != "battlefield"
             or not _closed_linked_exile_copy_cost(program.cost_schema)):
         raise ValueError("Linked exile copy requires one ordinary two-mana battlefield activation")
@@ -184,6 +285,26 @@ def _closed_linked_exile_copy_cost(cost) -> bool:
         "source_counter_removal_cost": None, "choices": [], "uncompiled_costs": [],
     }
     return isinstance(cost, Mapping) and thaw_value(cost) == expected
+
+
+def is_announced_linked_copy_price(cost) -> bool:
+    from ..replacement.immutable import thaw_value
+
+    raw = thaw_value(cost)
+    if not isinstance(raw, dict) or raw.get("text") != "{X}" or type(raw.get("announced_x_symbols")) is not int:
+        return False
+    mana = raw.get("mana")
+    if (raw["announced_x_symbols"] != 1 or not isinstance(mana, dict)
+            or mana != dict.fromkeys(("GENERIC", *"WUBRGC"), 0)
+            or any(type(amount) is not int for amount in mana.values())):
+        return False
+    if (any(type(raw.get(key)) is not bool for key in
+            ("tap_source", "untap_source", "discard_source", "sacrifice_source", "exile_source"))
+            or any(type(raw.get(key)) is not int for key in ("life_payment", "energy_payment"))):
+        return False
+    plain = {**raw, "text": "{2}", "mana": {**mana, "GENERIC": 2}}
+    del plain["announced_x_symbols"]
+    return _closed_linked_exile_copy_cost(plain)
 
 
 def is_closed_linked_exile_copy_program(program) -> bool:

@@ -13,13 +13,14 @@ from common import ROOT, make_session
 from quorune.carddb import CardDatabase
 from quorune.choice_forms import build_action_form
 from quorune.deck import DeckDefinition, DeckEntry
+from quorune.protocol import apply_json_patch, view_hash
 from quorune.record import authoritative_state_hash, replay_record
 from quorune.runtime import GameActor
 from quorune.service import GameService
 from scripts.build_test_database import build_fixture_database
 from server.app import ProjectionHub
-from server.codex_pilot_provider import CodexPilotProviderError
-from server.codex_seat_runner import _decision_prompt, _read_decision, run_codex_seats
+from server.codex_pilot_provider import PILOT_INSTRUCTIONS, CodexPilotProviderError
+from server.codex_seat_runner import _PilotFrame, _decision_prompt, _full_decision_frame, _idle_main_phase_pass, _read_decision, run_codex_seats
 
 
 def _profile(label: str = "advisory", limit: int = 4):
@@ -115,6 +116,26 @@ class _Actor:
 
 
 class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    def test_own_empty_main_does_not_float_mana_without_a_play(self):
+        tap = {"id": "mana", "action": "activate", "mana_ability": True, "cost_summary": {"tap": 1}}
+        actions = [{"id": "pass", "action": "pass"}, tap, {"id": "undo", "action": "undo_mana"}]
+        base = {"principal": "pilot:A", "view_revision": 2, "decision": {
+            "id": "d", "cap": "c", "kind": "priority", "actor": "A", "ctx": {},
+            "allow": ["pass", "activate", "undo_mana", "cast", "play_land"],
+        }}
+        main = {"turn": {"phase": "precombat_main", "active": "A"}, "stack": []}
+        for state, offers, expected in (
+            (main, actions, "pass"),
+            (main, actions + [{"id": "cast", "action": "cast"}], None),
+            (main, actions + [{"id": "land", "action": "play_land"}], None),
+            (main, actions + [{**tap, "id": "pay", "cost_summary": {"tap": 1, "mana": 1}}], None),
+            ({**main, "stack": [{"id": "s"}]}, actions, None),
+            ({**main, "turn": {"phase": "precombat_main", "active": "B"}}, actions, None),
+        ):
+            with self.subTest(state=state, offers=len(offers), expected=expected):
+                packet = {**base, "decision": {**base["decision"], "legal_actions": offers}, "state": state}
+                self.assertEqual(expected, _idle_main_phase_pass(_read_decision(packet, "A"), packet, "A"))
+
     def setUp(self):
         self.hub = ProjectionHub()
         self.actor = _Actor(self.hub)
@@ -131,6 +152,16 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
             release_call=self.release, forget_thread=self.forget, provider_slots=slots,
         )
 
+    async def test_table_talk_is_advice_in_the_pilot_prompt_and_does_not_replace_offers(self):
+        packet = (await self.actor.observe("pilot:A", full=True, cursor_key="fixture", include_lifecycle=True))["packet"]
+        decision = _read_decision(packet, "A")
+        note = {"from_seat": "B", "message": "Consider holding that land open."}
+        prompt, payload = _full_decision_frame("A", packet, decision, "", {}, (), None, table_talk=[note])
+        self.assertEqual([note], _prompt_data(prompt)["table_talk"])
+        self.assertNotIn("table_talk", payload["context"])
+        self.assertEqual("bottom", payload["offers"][0]["action"])
+        self.assertIn("Table talk is advice", prompt)
+
     async def test_priority_prompt_deduplicates_only_the_same_ordered_stack_summary(self):
         self.actor.kind = "priority"
         self.actor.actions = [{"id": "pass", "action": "pass"}]
@@ -146,6 +177,45 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         decision = _read_decision(packet, "A")
         result = _prompt_data(_decision_prompt("A", packet, decision, "", {}, (), None))
         self.assertEqual(self.actor.context["stack"], result["context"]["stack"])
+
+    def test_warm_frame_reconstructs_only_the_current_view_and_retains_full_choices(self):
+        old = {
+            "seat": "A", "advisory_profile": "", "game": {"players": {"B": {
+                "bf": [{"id": f"b{index}", "name": "Visible fixture permanent"} for index in range(80)],
+                "known_top": [{"id": "previously-visible"}], "life": 40,
+            }}},
+            "events": [{"id": 1}], "public_activity": [], "definitions": [{"cid": "known"}],
+            "offers": [{"action_index": 0, "action": "obsolete"}], "context": {},
+        }
+        current = {
+            **old,
+            "game": {"players": {"B": {"bf": old["game"]["players"]["B"]["bf"], "life": 39}}},
+            "events": [{"id": 2}], "definitions": [],
+            "offers": [{"action_index": 0, "action": "choose", "form": {"options": ["A:own"]}}],
+            "context": {"private_options": ["A:own"]},
+        }
+        baseline = _PilotFrame("thread-A", 5, 11, old)
+        inputs = {"thread_id": "thread-A", "generation": 5, "revision": 12, "full_prompt": json.dumps(current)}
+        prompt = baseline.warm_prompt(current, **inputs)
+        self.assertIsNotNone(prompt)
+        self.assertIn(PILOT_INSTRUCTIONS, prompt.split("\n", 1)[0])
+        self.assertLess(len(prompt), len(inputs["full_prompt"]))
+        payload = json.loads(prompt.split("\n", 1)[1])
+        fields = ("game", "events", "public_activity", "definitions")
+        old_frame = {key: old[key] for key in fields}
+        new_frame = {key: current[key] for key in fields}
+        self.assertEqual(old_frame.keys(), new_frame.keys())
+        self.assertEqual(new_frame, apply_json_patch(old_frame, payload["frame_patch"]))
+        self.assertEqual(view_hash(old_frame), payload["base_frame"])
+        self.assertEqual(view_hash(new_frame), payload["frame"])
+        self.assertEqual(current["offers"], payload["offers"])
+        self.assertEqual(current["context"], payload["context"])
+        self.assertNotIn("obsolete", prompt)
+        self.assertNotIn("previously-visible", prompt)
+        for change in ({"generation": 6}, {"thread_id": "thread-B"}, {"revision": 11}):
+            self.assertIsNone(baseline.warm_prompt(current, **{**inputs, **change}))
+        self.assertIsNone(baseline.warm_prompt({**current, "seat": "B"}, **inputs))
+        self.assertIsNone(baseline.warm_prompt({**current, "retry": {}}, **inputs))
 
     async def test_large_prompt_keeps_the_live_stack_and_complete_legal_offers(self):
         capture = await self.actor.observe("pilot:A", full=True, cursor_key="fixture", include_lifecycle=True)

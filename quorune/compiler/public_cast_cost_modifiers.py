@@ -418,6 +418,15 @@ def public_cast_cost_modifier_v2_template(
     )
     if power_count := _own_turn_creature_power_reduction(normalized):
         return power_count
+    if normalized.casefold() == (
+        "instant and sorcery spells you cast cost {1} less to cast for each experience counter you have."
+    ):
+        return _build_v2_cost_modifier(
+            affected_controller=CastCostAffectedController.SOURCE_CONTROLLER,
+            predicates_any=(ObjectQuerySpec(types_any=("instant", "sorcery")),),
+            mana_adjustment=(("GENERIC", -1),),
+            multiplier=CastReductionMetric(kind=CastReductionMetricKind.CONTROLLER_EXPERIENCE, schema_version=7).to_dict(),
+        )
     if normalized.casefold() == "permanent spells you cast that have an adventure cost {1} less to cast.":
         return _build_v2_cost_modifier(
             affected_controller=CastCostAffectedController.SOURCE_CONTROLLER,

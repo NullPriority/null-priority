@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 if TYPE_CHECKING:
     from .model import StackItem
 
@@ -25,6 +27,10 @@ class OmenResolution:
             raise ValueError("Omen resolution requires a named alternative face")
 
     def to_dict(self) -> dict[str, str | int]:
+        if type(self) is OmenResolution:
+            native = _generated_wire("wire_omen_resolution", self)
+            if native is not None:
+                return native
         return {"schema_version": 1, "face": self.face}
 
     @classmethod

@@ -1,6 +1,8 @@
 """Immutable values for a price based on one required creature target."""
 from dataclasses import dataclass
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 TARGET_ACTIVATION_VALUE_CAPABILITY = 'activation.mana_cost.ability_local_target_value'
 
 
@@ -21,6 +23,10 @@ class TargetActivationReduction:
             raise ValueError('Target scalar prices reserve the power threshold')
 
     def to_dict(self):
+        if type(self) is TargetActivationReduction:
+            native = _generated_wire("wire_target_activation_reduction", self)
+            if native is not None:
+                return native
         return {'schema_version':3, 'target_metric':self.target_metric,
             'generic':self.generic, 'maximum_power':self.maximum_power}
 

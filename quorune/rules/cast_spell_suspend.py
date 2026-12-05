@@ -9,6 +9,8 @@ from ..event_spell_copy_model import (
 )
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 CAPABILITY = "stack.copy.second_cast_suspend_original"
@@ -91,6 +93,10 @@ class CastSuspendedExile:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is CastSuspendedExile:
+            native = _generated_decode("decode_cast_suspended_exile", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"schema_version", "logical_object_id", "grants_suspend"}:
             raise ValueError("Cast suspension grant fields are closed")
         return cls(**value)

@@ -190,11 +190,13 @@ lineage relationship. `/api/v1/me/deck-follows` lists the caller's followed
 decks. Submitting a `followed_deck_id` pins the current public revision and
 checks it again in the room write.
 
-Seated human players use the game's `rewind` resource to load recorded decision
+Human players still in the match use the game's `rewind` resource to load recorded decision
 boundaries, propose a target against a specific current revision, and vote on the
 proposal. The live game projection includes the proposal and a timeline ID
-after a successful rewind. A rewind preserves the original record, requires
-unanimous human votes, and restores an exact verified command prefix.
+after a successful rewind. Every human player still in the match must approve.
+An approved rewind preserves the original record and restores an exact verified
+command prefix. The game remains paused at the restored boundary, with the seats
+that were active at that point eligible to play again when it resumes.
 
 Add `workspace=true` to public deck detail for card catalog summaries and, for
 a current follower, published revision references. The `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` resource reads a revision, and its `copy`
@@ -265,6 +267,39 @@ approved faces. All write routes require the current saved deck digest and
 normal request authorization. Generation sends the theme and original art
 direction based on the printed card name, type, and role to the configured
 provider. Codex generation also checks the caller's live artwork permission.
+
+The owner can set `overart_source` to `printing` or `cropped` when importing
+the source illustration. Feedback with `layout: yugioh_overart_blank` uses
+the exact authorized image hash and the matching source format. Use
+`overart_source: blank` when refining a blank. The workspace identifies these
+assets with `overart_source` or `overart_blank`. The source and blank remain
+draft candidates. The default finished card uses 63 × 88 mm trim. Generated
+portraits fit proportionally before text verification, with a 1512 × 2112
+pixel target and print-density metadata. Dense PNGs may use a lower pixel
+density to fit the upload limit. The browser's print export uses 609.6 ppi.
+Existing 5:7 portraits remain valid imports. Set `overart_bleed: true` to
+request a 10% larger artwork canvas while refining an existing blank.
+Import the trimmed image as a complete card with `lettered_from` set to the matching blank candidate.
+Optional `lettering_rows` records the drawn title bounds and the positions of
+the subtitle and type for focused OCR of the submitted raster. The text
+reader checks the printed fields. An isolated numeric mana cost
+that the reader omits still requires exact glyph confirmation before approval.
+
+For existing portraits whose lettering has already been checked against the
+pinned card face, the operator can configure an absolute local JSON file with
+`QUORUNE_REVIEWED_PORTRAIT_PROOFS`. Each record has `deck`, `deck_revision`,
+`oracle`, `face`, `face_digest`, `image_sha256` of the original PNG bytes,
+and `display_name` (the reviewed alternate title or null). Generate
+`face_digest` using `portrait_face_digest` against the current presentation
+face. Keep these records under operator control and add one only after checking
+the exact image's visible title, rules, type, mana, and stats. An exact record
+can satisfy the lettering check on the normal owner-only complete-card
+import. Other images still require OCR. PNG validation, size limits, review
+confirmation, saved-deck binding, and publication consent apply to both.
+
+The public artwork list carries the published Oracle ID and face index for
+each image. Complete-card images identify their presentation even when they
+use the original card name.
 
 The owner can post to `/candidates/adjustment` with a current saved deck digest,
 an exact face, a candidate or artwork revision, and the source image hash.

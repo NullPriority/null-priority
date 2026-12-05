@@ -712,10 +712,10 @@ def programs_from_generated_ir(
             )
             if program is not None:
                 programs.append(program)
-    if record.layout == "transform" and len(ir.faces) > 1:
+    if record.layout in {"transform", "modal_dfc"} and len(ir.faces) > 1:
         from .activated_ability_catalog import qualify_colliding_activation_faces
 
-        programs = qualify_colliding_activation_faces(programs)
+        programs = qualify_colliding_activation_faces(programs, layout=record.layout)
     from .fuse_programs import with_fused_programs
     return with_fused_programs(programs, capability_registry=capability_registry, capability_profile=capability_profile)
 

@@ -90,6 +90,12 @@
   justify-self: center;
 }
 
+.deck-overart-image {
+  display: block;
+  inline-size: min(100%, 22rem);
+  block-size: auto;
+}
+
 @media (min-width: 750px) {
   .deck-artwork-review[data-preview="true"] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);

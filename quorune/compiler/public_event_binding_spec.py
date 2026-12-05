@@ -66,3 +66,12 @@ def public_event_binding(
         capabilities=capabilities,
         active_zone=active_zone,
     )
+
+
+def public_event_all_conditions(
+    *conditions: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    values = [dict(value) for value in conditions if value is not None]
+    if not values:
+        return None
+    return values[0] if len(values) == 1 else {"all": values}

@@ -45,7 +45,79 @@ function retryAfter(error: ApiError): number {
 
 export function TableEmotes(props: TableEmoteProps) {
   if (!props.active || !props.gameId || !props.viewerId) return null;
-  return <ActiveTableEmotes key={props.gameId + ":" + props.viewerId} {...props} />;
+  return <>
+    <ActiveTableEmotes key={props.gameId + ":" + props.viewerId + ":emotes"} {...props} />
+    {props.seat && <TableTalk key={props.gameId + ":" + props.viewerId + ":talk"} gameId={props.gameId} />}
+  </>;
+}
+
+type TableNote = { id: string; from_seat: string; to_seat: string; message: string };
+type TableTalkFeed = { targets: string[]; messages: TableNote[] };
+
+function TableTalk({ gameId }: { gameId: string }) {
+  const url = `/api/v1/games/${gameId}/table-talk`;
+  const [open, setOpen] = useState(false);
+  const [feed, setFeed] = useState<TableTalkFeed | null>(null);
+  const [target, setTarget] = useState("");
+  const [message, setMessage] = useState("");
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState("");
+  const recipient = feed?.targets.includes(target) ? target : feed?.targets[0] ?? "";
+  const refresh = useVisibleRoomPoll(open, pollInterval, async (signal) => {
+    try {
+      const next = await request<TableTalkFeed>(url, { cache: "no-store", signal });
+      if (!signal.aborted) setFeed(next);
+    } catch (error) {
+      if (!signal.aborted) {
+        setFeed(null);
+        setStatus(error instanceof Error ? error.message : "Table talk is unavailable.");
+      }
+    }
+  });
+
+  async function send() {
+    if (!recipient || !message.trim() || sending) return;
+    setSending(true);
+    setStatus("");
+    try {
+      await request<{ message: TableNote }>(url, {
+        method: "POST", body: JSON.stringify({ target: recipient, message: message.trim() }),
+      });
+      setMessage("");
+      setStatus(`Message queued for Seat ${recipient}.`);
+      refresh();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "The message could not be sent.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return <div className="table-emotes">
+    <details className="table-talk-menu" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="link-button">Table talk</summary>
+      <div className="table-emote-popover table-talk-popover">
+        {feed ? <>
+          {feed.messages.length > 0 && <ol aria-label="Table messages">
+            {feed.messages.map((note) => <li key={note.id}>
+              <div><SeatLabel seat={note.from_seat} /> to <SeatLabel seat={note.to_seat} /></div>
+              <p>{note.message}</p>
+            </li>)}
+          </ol>}
+          {feed.targets.length > 0 ? <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
+            <label>Codex seat<select value={recipient} onChange={(event) => setTarget(event.target.value)}>
+              {feed.targets.map((seat) => <option key={seat} value={seat}>Seat {seat}</option>)}
+            </select></label>
+            <label>Message<textarea rows={3} value={message} maxLength={280}
+              onChange={(event) => setMessage(event.target.value)} /></label>
+            <small>Visible to seated players.</small>
+            <button type="submit" disabled={sending || !message.trim()}>Send message</button>
+          </form> : <p>No Codex seats are available.</p>}
+        </> : !status && <p>Loading table talk…</p>}
+        {status && <p role="status">{status}</p>}
+      </div>
+    </details>
+  </div>;
 }
 
 function ActiveTableEmotes({ gameId, viewerId, seat, seats }: TableEmoteProps) {

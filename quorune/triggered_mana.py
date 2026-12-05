@@ -13,6 +13,7 @@ from .characteristic_read_frames import characteristic_read_method
 from .errors import GameRuleError
 from .fixed_mana_abilities import FixedManaMode
 from .mana_source_counter_payment_model import LAND_MANA_TAP_VERSION, LAND_MANA_TAP_VERSION_FIELD
+from .native_rules import native as _quorune_rules_native
 from .triggered_mana_model import (
     CHOSEN_TRIGGERED_MANA_CAPABILITY,
     FIXED_TRIGGERED_MANA_EVENT,
@@ -222,20 +223,49 @@ def _matching_outputs(providers: Sequence[_ManaProvider], source: TapManaSource 
         and _subject_matches(provider.spec, source))
 
 
+def _funding_group(output, departures):
+    dependent = tuple(sorted(departures.intersection((output.provider_id, output.modifier_id))))
+    return output.snow, dependent, output.treasure
+
+
 def _funding_signature(outputs: tuple[TriggeredManaOutput, ...], departures: frozenset[str]) -> tuple:
     lots = {}
     for output in outputs:
-        dependent = tuple(sorted(departures.intersection((output.provider_id, output.modifier_id))))
-        key = (output.snow, dependent, output.treasure)
+        key = _funding_group(output, departures)
         pool = lots.setdefault(key, normalize_mana_bundle(None))
         for color, amount in output.bundle.bundle.items():
             pool[color] += amount
     return tuple((key, tuple(pool.values())) for key, pool in sorted(lots.items()))
 
 
+def _prepared_output_variants(rows, departures):
+    if _quorune_rules_native is None or len(rows) < 2:
+        return None
+    groups = {}
+    prepared = []
+    for options in rows:
+        row = []
+        for output in options:
+            if type(output) is not TriggeredManaOutput or type(output.bundle) is not FixedManaMode:
+                return None
+            group = groups.setdefault(_funding_group(output, departures), len(groups))
+            row.append((group, tuple(output.bundle.bundle.values())))
+        prepared.append(row)
+    try:
+        positions = _quorune_rules_native.triggered_mana_choices(prepared)
+    except OverflowError:
+        return None
+    if positions is None:
+        return None
+    return tuple(tuple(options[index] for options, index in zip(rows, path, strict=True)) for path in positions)
+
+
 def _output_variants(rows: tuple[tuple[TriggeredManaOutput, ...], ...], departures: frozenset[str]) -> tuple:
     if all(len(options) == 1 for options in rows):
         return (tuple(options[0] for options in rows),)
+    native = _prepared_output_variants(rows, departures)
+    if native is not None:
+        return native
     variants = ((),)
     for options in rows:
         combined = {}

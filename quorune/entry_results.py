@@ -438,6 +438,12 @@ def commit_prepared_entry_identity_results(prepared,card,*,error_type,preserve_p
 
     if host is not None and card.zone == "battlefield":
         commit_initial_day_entry(host, prepared, reason="It becomes day as this permanent enters")
+        from .effect_runtime.linked_loyalty_emblem import commit_linked_loyalty_entry_emblem
+
+        try:
+            commit_linked_loyalty_entry_emblem(host, prepared, card)
+        except ValueError as exc:
+            raise error_type(str(exc)) from exc
     from .linked_ability_exile_state import commit_linked_graveyard_entry
     from .rules.linked_graveyard_entry import LINKED_GRAVEYARD_RESULTS_FIELD
 

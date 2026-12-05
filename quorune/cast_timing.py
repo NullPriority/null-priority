@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Mapping, Protocol, Sequence
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 CAST_PERMISSION_ACTIVE_ZONE = "playable"
@@ -103,6 +105,10 @@ class ManaSurchargeFlashSpec:
 
     @classmethod
     def from_dict(cls,value):
+        if cls is ManaSurchargeFlashSpec:
+            native = _generated_decode("decode_mana_surcharge_flash_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value)!={'schema_version','generic'}:
             raise CastTimingPermissionError('Mana-surcharge timing fields are closed')
         return cls(**value)

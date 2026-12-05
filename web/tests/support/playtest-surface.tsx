@@ -5,9 +5,12 @@ import { CardTile } from "../../src/CardSurface";
 import { ContextualDecision } from "../../src/ContextualDecision";
 import { TurnStatus } from "../../src/TurnStatus";
 import { PriorityControls } from "../../src/PriorityControls";
+import { PriorityActionMenu } from "../../src/PriorityActionMenu";
+import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface";
+import { StackPanel } from "../../src/StackPanel";
 import { DEFAULT_TABLE_PREFERENCES } from "../../src/tablePreferences";
 import { useTablePriority } from "../../src/useTablePriority";
-import { ZoneBrowser } from "../../src/TableZones";
+import { ZoneBrowser, ZonePiles } from "../../src/TableZones";
 import type { LegalAction } from "../../src/generated/protocol";
 import type { ProjectedView } from "../../src/protocol";
 
@@ -43,7 +46,7 @@ const attackAction: LegalAction = {
     })),
   }] },
 };
-type Mode = "trigger" | "graveyard" | "combat" | "bulk" | "board" | "priority" | "costs" | "entry-type";
+type Mode = "trigger" | "graveyard" | "combat" | "bulk" | "board" | "priority" | "costs" | "entry-type" | "stack-stop" | "fetch-auto-pass" | "search-layout" | "commander-hold" | "private-library" | "stack-targets";
 
 function OptionalActivation() {
   const [turn, setTurn] = useState(1);
@@ -69,9 +72,105 @@ function OptionalActivation() {
   </>;
 }
 
+function StackStop({ fetch, commander = false }: { fetch: boolean; commander?: boolean }) {
+  const [stage, setStage] = useState(fetch ? 1 : 0);
+  const [passes, setPasses] = useState(0);
+  const [response, setResponse] = useState(fetch);
+  const [seat, setSeat] = useState("A");
+  const pass: LegalAction = { id: "pass", action: "pass" };
+  const mana: LegalAction = { id: "mana", action: "activate", mana_ability: true, cost_summary: { exile_self: 1 } };
+  const spell: LegalAction = { id: "spell", action: "cast" };
+  const offers = fetch ? [pass, mana, ...(response ? [spell] : [])] : [pass];
+  const pending = stage === 2;
+  const stack = stage === 1 || pending ? [{ id: "S1", ctl: seat, kind: commander ? "spell" : "activated_ability", fetch_search: fetch }] : [];
+  const phase = fetch ? "precombat_main" : "beginning";
+  const preferences = { ...DEFAULT_TABLE_PREFERENCES, holdNewStack: !fetch && !commander, autoPass: fetch || commander };
+  const priority = useTablePriority({
+    gameId: "stack-stop", active: true, online: true, blocked: false, preferences,
+    view: { ...view, principal: "pilot:A", viewRevision: stage * 4 + (seat === "A" ? 0 : 2) + Number(response),
+      decision: { ...view.decision!, actor: "A", kind: pending ? "search.fetch" : "priority",
+        id: String(stage), legal_actions: pending ? [] : offers },
+      state: { turn: { seq: 1, phase, step: "upkeep", active: "A" }, stack } },
+    act: () => { setPasses((count) => count + 1); return true; },
+  });
+  return <div className="game-shell">
+    <output aria-label="Automatic passes">{passes}</output>
+    <button type="button" onClick={() => setStage((value) => value + 1)}>Next window</button>
+    {commander && <button type="button" onClick={priority.acknowledgeCommittedCast}>Confirm cast receipt</button>}
+    {fetch && <>
+      <button type="button" onClick={() => setResponse(false)}>Remove spell response</button>
+      <button type="button" onClick={() => setSeat("B")}>Opponent fetch</button>
+    </>}
+    <PriorityActionMenu actions={pending ? [] : offers} window={{ activeSeat: "A", ownSeat: "A", phase, stackDepth: stack.length }}
+      disabled={false} manualMana={false} showMana={false} onToggleMana={() => undefined}
+      onFirstMain={priority.canAdvanceAtPriority ? priority.advanceToFirstMain : undefined} onChoose={() => undefined} />
+    <PriorityControls priority={priority} preferences={preferences} activations={[]}
+      onToggleStop={() => undefined} onChange={() => undefined} />
+  </div>;
+}
+
+function SearchLayout() {
+  const cards = Array.from({ length: 6 }, (_, index) => ({
+    id: "fetch-" + index, cid: (12345678 + index).toString(16).padStart(8, "0"),
+    n: ["Blue study", "Alpine land", "Aerial scholar", "Blue answer", "Bog", "Copper clock"][index],
+    t: ["Instant", "Land", "Creature", "Instant", "Land", "Artifact"][index],
+    colors: [["U"], [], ["U", "W"], ["U"], [], []][index],
+    mv: [1, 0, 3, 4, 0, 2][index],
+    printing: { set_code: "tst", collector_number: String(index + 1), language: "en", finish: "nonfoil" },
+  }));
+  const action: LegalAction = { id: "choose", action: "choose", form: { v: 1, fields: [{
+    name: "search_card", control: "ref", options: cards.map((card) => ({ value: card.id })),
+  }] } };
+  const searchView = {
+    ...view, decision: { ...view.decision!, kind: "search.fetch", legal_actions: [action], ctx: { preview_cards: cards } },
+  };
+  return <div className="game-shell"><AdaptiveDecisionSurface decisionKey="search" mode="choice" label="Search">
+    {(presentation) => <div className="decision-panel"><ContextualDecision action={action} view={searchView}
+      disabled={false} submitting={false} autoPass={false} presentation={presentation} labelFor={(ref) => ref}
+      onSubmit={() => undefined} /></div>}
+  </AdaptiveDecisionSurface></div>;
+}
+
+function PrivateLibrary() {
+  const [known, setKnown] = useState(true);
+  const top = { id: "known-land", n: "Privately known land", cid: "01234567" };
+  const player = { lib_n: 38, known_top: known ? [top] : [] };
+  const lookAction: LegalAction = { id: "choose", action: "choose", form: { v: 1, fields: [{
+    name: "choice", control: "select", default: "continue", options: [{ value: "continue" }],
+  }] } };
+  const lookView = {
+    ...view, state: { players: { B: player } },
+    decision: { ...view.decision!, kind: "semantic.choice", legal_actions: [lookAction],
+      ctx: { operation: "inspect_target_library", objects: [{ id: top.id, name: top.n }] } },
+  };
+  return <div className="game-shell">
+    <ZonePiles seat="B" player={player} view={lookView} hidden={false} highlightedTargets={[]} onOpen={() => undefined} />
+    {known && <ContextualDecision action={lookAction} view={lookView} disabled={false} submitting={false}
+      autoPass={false} labelFor={(ref) => ref} onSubmit={() => undefined} />}
+    <button type="button" onClick={() => setKnown(false)}>Shuffle library</button>
+  </div>;
+}
+
 function Surface({ mode }: { mode: Mode }) {
   const dialog = useRef<HTMLElement>(null);
   if (mode === "priority") return <OptionalActivation />;
+  if (mode === "stack-stop" || mode === "fetch-auto-pass") return <StackStop fetch={mode === "fetch-auto-pass"} />;
+  if (mode === "search-layout") return <SearchLayout />;
+  if (mode === "commander-hold") return <StackStop fetch={false} commander />;
+  if (mode === "private-library") return <PrivateLibrary />;
+  if (mode === "stack-targets") {
+    const stack = [
+      { id: "top", ctl: "A", n: "Targeting ability", kind: "activated_ability", targets: ["forest-2", "B", "below"] },
+      { id: "below", ctl: "B", n: "Lower spell", kind: "spell" },
+    ];
+    const stackView = { ...view, state: { stack, players: {
+      C: { bf: [{ id: "forest-1", n: "Forest" }, { id: "forest-2", n: "Forest" }] },
+    } } };
+    return <div className="game-shell"><StackPanel view={stackView} stack={stack} targets={[]}
+      positions={new Map([["top", 1], ["below", 2]])}
+      labelFor={(ref) => ref === "below" ? "Lower spell · Stack #2" : "Unavailable target"}
+      onFocusItem={() => undefined} onInspect={() => undefined} /></div>;
+  }
   if (mode === "entry-type") {
     const action: LegalAction = { id: "choose", action: "choose", form: { v: 1, fields: [{
       name: "replacement", control: "select", required: true,
@@ -107,6 +206,8 @@ function Surface({ mode }: { mode: Mode }) {
       { id: "C04", n: "Forest", cid: "forest" },
       { id: "C05", n: "Creature with counters", cid: "growth", t: "Creature", p: 5, q: 6,
         ctr: { "+1/+1": 3, shield: 1 }, dmg: 2, k: ["Shroud", "Flying"] },
+      { id: "C08", n: "Saga with lore", t: "Enchantment Land — Saga", ctr: { lore: 2 } },
+      { id: "C09", n: "The One Ring", t: "Legendary Artifact", tap: 1, ctr: { burden: 2 } },
     ] };
     const definitions = Object.fromEntries([["forest", "G"], ["snow", "G"], ["island", "U"]]
       .map(([cid, mana]) => [cid, { cid, t: "Land", produced_mana: [mana] }]));

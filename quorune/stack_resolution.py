@@ -209,12 +209,18 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
     from .extra_combat_model import uses_other_creature_extra_combat, uses_targeted_main_combat
     from .creature_power_damage_model import uses_trample_bite
     from .rules.announced_x_damage_sets import SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD
+    from .announced_damage import ALLOCATED_DAMAGE_RIDERS_FIELD
     from .rules.secret_number_choices import OPERATION as PRIVATE_NUMBER_OPERATION
     from .rules.recruit import OPERATION as RECRUIT_OPERATION
     from .rules.announced_permanent_reveal import OPERATION as ANNOUNCED_REVEAL_OPERATION
     from .rules.artifact_mana_tap_control import FIELD as ARTIFACT_MANA_TAP_CONTROL
     from .rules.discarded_card_exile import DISCARD_PLAY_VERSION
     from .rules.effect_shape_walkers import contains_nested_key, nested_effects
+    from .target_land_type_model import is_controlled_land_type_choice
+    from .resolution_characteristic_model import ALL_CREATURE_ABILITY_LOSS_VERSION, CHARACTERISTIC_OPERATION
+    from .rules.permanent_resolution_choices import CONTROLLED_CREATURE_PROTECTION_FIELD, SPARE_PERMANENT_FIELD
+    from .rules.qualified_library_cast import is_spent_colors_library_cast
+    from .rules.linked_exile_copy import uses_announced_linked_exile_copy
     from .chosen_attack_turn_model import (
         CHOOSE as CHOSEN_ATTACK_CHOICE, COMMIT as CHOSEN_ATTACK_COMMIT, DESTROY as CHOSEN_ATTACK_DESTROY,
     )
@@ -232,8 +238,14 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
 
     effects = [dict(effect) for effect in raw or ()]
     for effect in nested_effects(effects):
+        if uses_announced_linked_exile_copy(effect):
+            raise GameRuleError("The linked paid-X copy requires its registered activation")
+        if is_spent_colors_library_cast(effect):
+            raise GameRuleError("The paid-color library search requires its registered spell")
         if effect["op"].casefold() in (CHOSEN_ATTACK_CHOICE, CHOSEN_ATTACK_COMMIT, CHOSEN_ATTACK_DESTROY):
             raise GameRuleError("This resolution requires the original chosen-attacker activation")
+        if is_controlled_land_type_choice(effect):
+            raise GameRuleError("Controlled land type choice requires its registered sacrifice activation")
         if (effect["op"].startswith("$")
                 or EVENT_OPTIONAL_DRAW_FIELD in effect and type(effect[EVENT_OPTIONAL_DRAW_FIELD]) is not int):
             raise GameRuleError("Raw effect operations and optional draw versions must be literal")
@@ -245,6 +257,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("The extra combat requires its committed linked Exert trigger")
         if uses_trample_bite(effect):
             raise GameRuleError("Creature-power excess damage requires the originating two-target spell")
+        if ALLOCATED_DAMAGE_RIDERS_FIELD in effect:
+            raise GameRuleError("Committed damage riders require the original allocated spell")
         if SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD in effect:
             raise GameRuleError("Equal announced-X damage requires the original announced spell targets")
         if (effect["op"] == ATTACK_RESTRICTION_OPERATION
@@ -266,8 +280,14 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("Discarded-card play requires a bound card program")
         if effect["op"] == COUNTER_TRUCE_COMMIT or COUNTER_TRUCE_FIELD in effect:
             raise GameRuleError("This resolution requires server-issued APNAP counter choices")
+        if (CONTROLLED_CREATURE_PROTECTION_FIELD in effect
+                or effect["op"] == CHARACTERISTIC_OPERATION
+                and effect.get("schema_version") == ALL_CREATURE_ABILITY_LOSS_VERSION):
+            raise GameRuleError("This creature effect requires its registered spell")
         if effect.get(SOURCE_NEXT_INSTANCE_BATCH_FIELD) == SOURCE_NEXT_INSTANCE_WITHOUT_AFTERMATH_VERSION:
             raise GameRuleError("Ordered source next-instance prevention requires its original targeted spell")
+    if contains_nested_key(effects, SPARE_PERMANENT_FIELD):
+        raise GameRuleError("This choice before destruction requires its registered spell")
     if contains_nested_key(effects, CHOSEN_CARD_TYPE_PROTECTION_FIELD):
         raise GameRuleError("Chosen card-type protection requires its registered tap activation")
     return effects
