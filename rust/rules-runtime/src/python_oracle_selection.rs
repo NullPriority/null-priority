@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple, PyType};
 use pyo3::{exceptions::PyAttributeError, ffi, intern};
 use std::ptr;
 
@@ -107,9 +108,20 @@ pub fn select_scoped_oracle_programs<'py>(
 }
 
 fn context_value<'py>(reader: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    static CONTEXT_VAR_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     let py = reader.py();
-    // SAFETY: The bound reader is live on this attached Python thread.
-    if unsafe { ffi::PyContextVar_CheckExact(reader.as_ptr()) } != 0 {
+    let context_var = CONTEXT_VAR_TYPE.get_or_try_init(py, || {
+        // SAFETY: The constructor takes a NUL-terminated name and returns
+        // an owned reference or raises a Python exception.
+        let witness = unsafe {
+            Bound::from_owned_ptr_or_err(
+                py,
+                ffi::PyContextVar_New(c"quorune_oracle_context".as_ptr(), ptr::null_mut()),
+            )
+        }?;
+        Ok::<_, PyErr>(witness.get_type().unbind())
+    })?;
+    if reader.get_type().is(context_var.bind(py)) {
         let mut value = ptr::null_mut();
         // SAFETY: The reader is a ContextVar. An unset variable without a
         // default falls through to get() so it keeps its LookupError.
