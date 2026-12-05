@@ -223,7 +223,7 @@ class EventPlayerSacrificeActionTests(unittest.TestCase):
         self.replay(session, load=True)
 
     def test_sacrifice_player_binding_mutant_is_killed(self):
-        from quorune.compiler import event_player_choice_templates as compiler
+        from quorune.compiler import event_player_results as compiler
         witness = EventPlayerSacrificeCompilerTests()
         witness.test_source_subject_matrix_preserves_player_meaning_and_rejects_ambiguous_reads()
         with patch.object(compiler, '_event_player', return_value='$controller'), self.assertRaises(AssertionError):

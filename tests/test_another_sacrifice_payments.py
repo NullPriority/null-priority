@@ -40,7 +40,7 @@ class AnotherSacrificePaymentOwnerTests(unittest.TestCase):
             self.assertIsNone(fixed_effect_payment_spec(cost))
 
     def test_source_exclusion_omission_is_killed(self):
-        import quorune.semantic_choices.fixed_effect_payment as owner
+        from quorune import object_query as owner
         original=owner.object_matches_query
         with patch.object(owner,'object_matches_query',side_effect=lambda row,query:original(row,replace(query,exclude_ref=None))):
             result=unittest.TestResult()

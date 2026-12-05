@@ -269,14 +269,16 @@ class ManaDiscardPaymentTests(unittest.TestCase):
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+capability+':blocked' in b for b in blockers),blockers)
             self.assertFalse(any('evidence_index:unverified' in b for b in blockers))
-        from quorune.semantic_choices import fixed_effect_payment as owner
+        from _quorune_rules_native import FixedPaymentChoice
         method='test_actual_player_attack_pays_both_costs_draws_once_and_replays_private_choice'
-        original=owner._complete_mana_discard_cost
-        for keep in ('mana','discard'):
-            def omit(spec,effect,response,query,keep=keep):
-                completion=original(spec,effect,response,query)
-                return replace(completion,intents=completion.intents[:1] if keep=='mana' else completion.intents[1:])
-            with patch.object(owner,'_complete_mana_discard_cost',side_effect=omit):
+        original = FixedPaymentChoice.complete
+        for keep in ('mana', 'discard'):
+            def omit(continuation, response, query, keep=keep):
+                completion = original(continuation, response, query)
+                if len(completion.intents) == 2:
+                    return replace(completion, intents=completion.intents[:1] if keep == 'mana' else completion.intents[1:])
+                return completion
+            with patch.object(FixedPaymentChoice, 'complete', side_effect=omit):
                 with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
         from quorune import turn_history
         method='test_actual_countered_creature_qualifies_but_battlefield_death_does_not'

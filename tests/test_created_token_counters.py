@@ -217,7 +217,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
                 self.replay_twilight(s, str(x))
 
     def test_twilight_five_spares_actual_replacement_tokens_and_rolls_back_one_wipe(self):
-        from quorune import destruction_sets as owner
+        from quorune import destruction as owner
         from quorune.compiler.token_templates import fixed_token_creation_effect_template
         from quorune.destruction import DestructionError
         from quorune.record import authoritative_state_hash

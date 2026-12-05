@@ -950,7 +950,8 @@ class CardTypeProtectionCompilerTests(unittest.TestCase):
             self.assertEqual(1, effect["chosen_card_type_target_protection_version"])
 
         witness()
-        with patch.object(compiler, "_chosen_card_type_protection_template", return_value=None):
+        with patch.object(compiler.native.TemporaryInteractionCompiler, "temporary_target_interaction_effect_template",
+                          return_value=None):
             with self.assertRaises(AssertionError):
                 witness()
 

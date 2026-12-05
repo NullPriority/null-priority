@@ -255,14 +255,15 @@ class CombatDrawHistoryTests(InheritedNativeFixture, unittest.TestCase):
         from quorune import scalar_effect_amounts as scalar
         from quorune.scalar_effect_amount_model import CONTROLLER_EXCESS_DRAWS_FACT
 
-        original = scalar._history_amount
+        owner = scalar.native.ScalarAmountRuntime
+        original = owner.resolve_scalar_effect_amount
 
-        def keep_first_draw(host, item, fact):
-            if fact == CONTROLLER_EXCESS_DRAWS_FACT:
+        def keep_first_draw(host, value, item, use_phased_source_lki):
+            if value.get("history_fact") == CONTROLLER_EXCESS_DRAWS_FACT:
                 return drawn_this_turn(host, item.controller)
-            return original(host, item, fact)
+            return original(host, value, item, use_phased_source_lki)
 
         scenario = self.test_actual_memory_counts_earlier_and_response_draws_after_source_departure
-        with patch.object(scalar, "_history_amount", side_effect=keep_first_draw):
+        with patch.object(owner, "resolve_scalar_effect_amount", side_effect=keep_first_draw):
             with self.assertRaisesRegex(AssertionError, "3 != 4"):
                 scenario()

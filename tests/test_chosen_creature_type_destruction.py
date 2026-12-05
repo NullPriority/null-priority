@@ -284,7 +284,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
         self.replay(game, load=True)
 
     def test_omitting_the_exact_chosen_result_restores_both_material_residuals(self):
-        with patch.object(destruction_templates, "_chosen_creature_type_destruction_template", return_value=None):
+        with patch.object(destruction_templates.native.DestructionCompiler, "template", return_value=None):
             for name in ORIGINALS:
                 card = self.db.lookup(name, fuzzy=False)
                 ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
