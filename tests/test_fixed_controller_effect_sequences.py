@@ -177,9 +177,10 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
 
         row = self.db.lookup("Surveyor of the Reed Banks")
         raw = json.loads((Path(__file__).parents[1] / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [capability for capability in raw["capabilities"] if capability["id"] != CAPABILITY]
-        raw["aggregates"] = [aggregate for aggregate in raw["aggregates"] if CAPABILITY not in aggregate["capabilities"]]
+        denied = next(capability for capability in raw["capabilities"] if capability["id"] == CAPABILITY)
+        denied.update(status="blocked", blockers=["Recruit capability withheld for review"])
         unavailable = CapabilityRegistry(raw)
+        unavailable.mark_evidence_verified(self.registry.evidence_fingerprint)
         compile_row = lambda record, registry: compile_oracle_card(
             record, capability_registry=registry, capability_profile="commander_review",
         )

@@ -1033,7 +1033,7 @@ def _semantic_trigger_context(
     stack_context.update(event_source_usage_context(source,program,host.state.turn_sequence))
     stack_context.update(event_source_incarnation_context(source, program))
     from .connive import connive_trigger_departure_context
-    stack_context.update(connive_trigger_departure_context(host, source, program))
+    stack_context.update(connive_trigger_departure_context(host, source, program, characteristics=source_characteristics))
     if "identity_pinned_graft_counter_movement" in program.coverage:
         recipient = next((card for card in host.state.cards.values()
                           if card.ref == context.get("card")), None)

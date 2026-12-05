@@ -9,8 +9,10 @@ SOURCE_LKI='connive_source_type_lki_v1'
 def _enabled(host):return getattr(host.state.config,'connive_occurrence_type_version',None)==1
 
 
-def snapshot(host,card):
-    types,_,_=host._type_parts(str(host._effective_card_data(card).get('type_line') or ''))
+def snapshot(host, card, *, characteristics=None):
+    if characteristics is None:
+        characteristics = host._effective_card_data(card)
+    types, _, _ = host._type_parts(str(characteristics.get("type_line") or ""))
     return {'schema_version':1,'object_id':card.object_id,'logical_object_id':card.logical_object_id,
             'ref':card.ref,'controller':card.controller,'types':sorted(types)}
 
@@ -36,16 +38,18 @@ def begin(host,item,retained,card):
     item.context[ACTIVE]=value
 
 
+def departure_facts(host, card, *, characteristics=None):
+    if not _enabled(host):
+        return {}
+    return {SOURCE_LKI: snapshot(host, card, characteristics=characteristics)}
+
+
 def capture_departure(host,card):
     if not _enabled(host):return
     for item in host.state.stack:
         active=item.context.get(ACTIVE)
         if isinstance(active,Mapping) and active.get('logical_object_id')==card.logical_object_id:
             item.context[ACTIVE]=snapshot(host,card)
-        if item.source_object_id==card.object_id and item.context.get('source_logical_object_id')==card.logical_object_id:
-            program=host.semantics.get(item.semantic_key) if item.semantic_key else None
-            from ..connive import source_connive_instructions
-            if program is not None and source_connive_instructions(program.effects):item.context[SOURCE_LKI]=snapshot(host,card)
 
 
 def committed(host,retained):

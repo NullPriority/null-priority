@@ -1240,11 +1240,12 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
 
         node, = ir.faces[0].nodes
         self.assertEqual(record.oracle_text[node.span.start:node.span.end], node.text)
-        program = SimpleNamespace(effects=node.effects, target_schema=node.target_schema, coverage=())
+        program = SimpleNamespace(effects=node.effects, target_schema=node.target_schema, coverage=(),
+                                  capability_dependencies=node.capability_dependencies)
         self.assertIn(RETURNED_CREATURE_COUNTER_CAPABILITY, announced_target_runtime_dependencies(program))
         schema = {**node.target_schema, "owner_relation": "any"}
         with self.assertRaisesRegex(ValueError, "original target-set reanimation"):
-            announced_target_runtime_dependencies(SimpleNamespace(effects=node.effects, target_schema=schema, coverage=()))
+            announced_target_runtime_dependencies(SimpleNamespace(**{**vars(program), "target_schema": schema}))
 
         arrived = CardInstance("arrived", "arrived-ref", "fixture:arrival", "Arrival", "A", "A",
                                "battlefield", zone_change_counter=2)

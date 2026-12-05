@@ -500,13 +500,14 @@ fn supported_program<'py>(program: &Value<'py>, effect: &Value<'py>) -> PyResult
     let py = effect.py();
     let event = program.getattr("event")?;
     let condition = program.getattr("event_condition")?;
+    let effects = program.getattr("effects")?;
     let closed = program.getattr("active_zone")?.eq("battlefield")?
         && program.getattr("target_schema")?.is_none()
         && !truth(&program.getattr("handlers")?)?
         && program.getattr("cost_schema")?.is_none()
-        && program
-            .getattr("effects")?
-            .eq(tuple(py, &[effect.clone()])?)?;
+        && sequence(&effects)
+        && effects.len()? == 1
+        && effects.get_item(0)?.eq(effect)?;
     if marked_power(effect)? {
         if !closed || !event.eq("spell.cast")? || !equal(&condition, &source_condition(py)?)? {
             return Err(error(

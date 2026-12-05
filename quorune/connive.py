@@ -81,22 +81,25 @@ def source_connive_instructions(effects):
     return False
 
 
-def connive_trigger_departure_context(host, source, program):
+def connive_trigger_departure_context(host, source, program, *, characteristics):
     if CONNIVE_CAPABILITY not in program.capability_dependencies:
         return {}
     current = host.state.cards.get(source.object_id)
     if not source_connive_instructions(program.effects) or (current is not None
             and current.zone == 'battlefield' and current.logical_object_id == source.logical_object_id):
         return {}
+    from .rules.connive_type_facts import departure_facts
+
     return {'connive_source_lki': ConnivingObject(source.object_id, source.logical_object_id,
-                                                 source.ref, source.controller).to_dict()}
+                                                 source.ref, source.controller).to_dict(),
+            **departure_facts(host, source, characteristics=characteristics)}
 
 
 def capture_connive_source_departure(host, card):
     """Retain CR 701.50b's controller before the source leaves its incarnation."""
     from .rules.convoked_connive import preserve_convoker_departure
 
-    from .rules.connive_type_facts import capture_departure
+    from .rules.connive_type_facts import capture_departure, departure_facts
 
     capture_departure(host, card)
     for item in host.state.stack:
@@ -104,6 +107,7 @@ def capture_connive_source_departure(host, card):
     items=list(host.state.stack)
     for batch in host.state.pending_trigger_batches:
         for group in batch.get('groups',()):items.extend(group.get('items',()))
+    type_facts = None
     for item in items:
         get=lambda field: item.get(field) if isinstance(item,Mapping) else getattr(item,field)
         context=get('context')
@@ -112,6 +116,10 @@ def capture_connive_source_departure(host, card):
         program=host.semantics.get(get('semantic_key'))
         if program is not None and source_connive_instructions(program.effects):
             context.setdefault('connive_source_lki',ConnivingObject(card.object_id,card.logical_object_id,card.ref,card.controller).to_dict())
+            if type_facts is None:
+                type_facts = departure_facts(host, card)
+            for field, value in type_facts.items():
+                context.setdefault(field, value)
 
 
 def connive_source_controller(item, cards):

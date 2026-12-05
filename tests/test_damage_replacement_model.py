@@ -217,6 +217,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "replacement.damage.quantity.v2",
                 "replacement.damage.red-or-artifact-bonus.v1",
                 "replacement.damage.redirect-to-source.v1",
+                "replacement.damage.source_qualified_double.v1",
             ],
             sorted(item["handler_id"] for item in inventory),
         )
