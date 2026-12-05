@@ -1147,7 +1147,7 @@ class CardProgramTrustTests(unittest.TestCase):
         )
 
     def test_structural_catalog_binding_validates_metadata_without_excusing_rules(self):
-        from dataclasses import replace
+        from dataclasses import fields, replace
 
         record = replace(
             _bolt(), type_line="Land", oracle_text=(
@@ -1173,6 +1173,7 @@ class CardProgramTrustTests(unittest.TestCase):
 
         # Use untrusted input objects so the binding boundary itself is tested,
         # rather than relying on SemanticProgram's earlier descriptor check.
+        catalog_fields = {field.name: getattr(catalog, field.name) for field in fields(catalog)}
         descriptor = copy.deepcopy(dict(catalog.handlers[0]))
         for change in (
             {"schema_version": 999},
@@ -1181,7 +1182,7 @@ class CardProgramTrustTests(unittest.TestCase):
         ):
             with self.subTest(change=change):
                 malformed = SimpleNamespace(**{
-                    **vars_for_binding(catalog),
+                    **catalog_fields,
                     "handlers": ({**descriptor, **change},),
                 })
                 rejected = bind_semantic_program_runtime(
@@ -1197,7 +1198,7 @@ class CardProgramTrustTests(unittest.TestCase):
         ):
             with self.subTest(change=change):
                 behavioral = SimpleNamespace(**{
-                    **vars_for_binding(catalog), **change,
+                    **catalog_fields, **change,
                 })
                 rejected = bind_semantic_program_runtime(
                     behavioral, capability_registry=self.capabilities,
@@ -1209,14 +1210,6 @@ class CardProgramTrustTests(unittest.TestCase):
                         "capability:undeclared_runtime_dependency:zone.draw.library_to_hand",
                         rejected["blockers"],
                     )
-
-
-def vars_for_binding(program):
-    return {field: getattr(program, field) for field in (
-        "ability_id", "key", "effects", "handlers", "capability_dependencies",
-        "capability_closure", "trust_level", "provenance", "tests",
-        "coverage", "target_schema", "cost_schema", "event_condition", "event", "active_zone",
-    )}
 
 
 if __name__ == "__main__":
