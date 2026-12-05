@@ -91,7 +91,7 @@ def experience_scheduled_program_dependencies(program):
 
 
 def bind_experience_scheduled_result(host, item, effect):
-    if TOKEN_FIELD not in effect and COUNTER_FIELD not in effect:
+    if effect is None or (TOKEN_FIELD not in effect and COUNTER_FIELD not in effect):
         return effect
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
     if program is None or not host.semantic_program_is_current_trusted(program):

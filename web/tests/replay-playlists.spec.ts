@@ -9,10 +9,19 @@ test("@browser-lifecycle shares ordered notes over real chapters through normal 
   const deck = { commander: "Yargle and Multani", cards: "99 Swamp" };
   const { contexts, pages: [host, opponent] } = await startPlaytestPod(browser, [deck, deck], 20557, undefined, undefined,
     page => page.route("**/api/v1/cards/*/image?*", route => route.abort()),
-    async page => { await page.getByLabel("Table visibility").selectOption("public"); });
+    async page => {
+      await page.getByLabel("Table visibility").selectOption("public");
+      await page.evaluate(async () => {
+        const module = "/src/api.ts";
+        const { api } = await import(module);
+        const { guest_id: guest } = await api.tableSettings();
+        await api.updateTableSettings(guest, { preferences: { autoPass: false } });
+      });
+    });
   const viewerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   contexts.push(viewerContext);
   try {
+    await expect(host.getByTestId("auto-pass-toggle")).toContainText("Full control");
     const gameId = (await host.locator(".game-shell").getAttribute("data-game-id"))!;
     await driveUntil([host, opponent], async () => (await projectedState(host)).turn.seq >= 2, info, {
       label: "Record chapters from two turns", overallMs: 120_000, noProgressMs: 30_000,
@@ -20,7 +29,9 @@ test("@browser-lifecycle shares ordered notes over real chapters through normal 
     });
     await driveTo([host, opponent], host.getByTestId("action-pass"), info, "Reach an authorized concession window");
     await openGameMenu(host);
-    await host.getByTestId("action-concede").click();
+    const concede = host.getByTestId("action-concede");
+    await expect(concede).toBeEnabled();
+    await concede.click();
     await clickMove(host, host.getByTestId("choice-dialog").getByTestId("submit-choice"));
     await expect(opponent.getByTestId("game-over-banner")).toContainText("Seat B wins");
 
