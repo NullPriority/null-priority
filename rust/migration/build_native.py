@@ -1,6 +1,7 @@
 """Build and pin the native extension without replacing a loaded binary."""
 import argparse
 from hashlib import sha256
+from itertools import count
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,24 @@ def digest(path):
 def source_digests(repo, crate):
     inputs = [*sorted((crate / "src").rglob("*.rs")), crate / "Cargo.toml", crate / "Cargo.lock"]
     return {path.relative_to(repo).as_posix(): digest(path) for path in inputs}
+
+
+def native_target(output, build_input_sha256):
+    # Keep enough path space for the Windows linker's object and PDB names.
+    for attempt in count():
+        identity = build_input_sha256 if attempt == 0 else sha256(
+            f"{build_input_sha256}:{attempt}".encode("ascii"),
+        ).hexdigest()
+        target = output / f"t{identity[:12]}"
+        marker = target / "native-build-input"
+        try:
+            target.mkdir(parents=True)
+        except FileExistsError:
+            if marker.is_file() and marker.read_text(encoding="ascii") == build_input_sha256:
+                return target
+        else:
+            marker.write_text(build_input_sha256, encoding="ascii")
+            return target
 
 
 def native_build(repo, output, offline):
@@ -36,7 +55,7 @@ def native_build(repo, output, offline):
     }
     build_input_sha256 = sha256(json.dumps(build_inputs, sort_keys=True).encode("utf-8")).hexdigest()
     # Distinct crate inputs can have older mtimes in another Git worktree.
-    target = output / "target" / build_input_sha256
+    target = native_target(output, build_input_sha256)
     manifest = crate / "Cargo.toml"
     command = [cargo, "build", "--release", "--locked", "--manifest-path", str(manifest), "--target-dir", str(target)]
     if offline:
