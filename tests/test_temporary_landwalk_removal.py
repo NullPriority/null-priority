@@ -257,7 +257,12 @@ class TemporaryLandwalkRemovalTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(frozenset(), _ability_presence_dependency_ids(not_landwalk, (not_landwalk, removal)))
 
     def test_omitting_a_qualified_variant_breaks_the_actual_attack_witness(self):
-        with patch("quorune.continuous_effects.LANDWALK_KEYWORDS", ("mountainwalk",)):
+        from quorune import continuous_native
+
+        remaining = tuple(keyword for keyword in LANDWALK_KEYWORDS if keyword != "legendary landwalk")
+        with patch("quorune.continuous_effects.LANDWALK_KEYWORDS", remaining):
+            missing_qualified_variant = continuous_native._vocabulary.__wrapped__()
+        with patch.object(continuous_native, "_vocabulary", return_value=missing_qualified_variant):
             with self.assertRaisesRegex(AssertionError, "All represented landwalk variants must leave"):
                 self.test_actual_paid_removal_allows_a_block_and_preserves_first_strike_until_cleanup()
 

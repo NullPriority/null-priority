@@ -67,6 +67,7 @@ class LinkedExileReturnCompilerTests(unittest.TestCase):
             "effects": node.effects, "target_schema": node.target_schema, "coverage": node.mechanics,
             "event": "resolve", "active_zone": "stack", "ability_id": "spell:front",
             "cost_schema": None, "event_condition": None, "handlers": (),
+            "capability_dependencies": node.capability_dependencies,
         }
         runtime_required = announced_target_runtime_dependencies(SimpleNamespace(**program))
         self.assertIn(ANNOUNCED_TARGET_SET_CAPABILITY, runtime_required)
