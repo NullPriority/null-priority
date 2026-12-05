@@ -185,10 +185,12 @@ def _ability_presence_dependency_ids(
     if not (effect.applies.keywords_all or effect.applies.keywords_none):
         return frozenset()
     required = {value.casefold() for value in (*effect.applies.keywords_all,*effect.applies.keywords_none)}
+    from .rules.opponent_defensive_removal import removes_any
 
     def changes_required_ability(candidate: ContinuousEffect) -> bool:
         return any(
             operation.op == "remove_all_abilities"
+            or (operation.op == "remove_defensive_keyword_families" and removes_any(required))
             or (operation.op == "remove_landwalk_abilities"
                 and (required.intersection(LANDWALK_KEYWORDS) or "landwalk" in required))
             or (
@@ -374,6 +376,9 @@ def _apply_ability_operation(
                 and not any(ability.casefold().endswith("walk") and ability.casefold() != "landwalk"
                             for ability in state.abilities)):
             state.abilities = [ability for ability in state.abilities if ability.casefold() != "landwalk"]
+    elif op == "remove_defensive_keyword_families":
+        from .rules.opponent_defensive_removal import apply_layer
+        apply_layer(state)
     elif op == "remove_color_protection":
         prior_fragments = state.ability_fragments
         state.ability_fragments = [fragment for fragment in prior_fragments if not (

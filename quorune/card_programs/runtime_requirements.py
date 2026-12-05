@@ -97,13 +97,11 @@ def _affected_player_choice_runtime_requirements(program):
     )
     from ..rules.target_opponent_counter_choice import target_opponent_counter_choice_runtime_dependencies
     from ..rules.source_counter_mill_choice import source_counter_mill_program_dependencies
-    from ..rules.repeat_top_hand_life import repeat_top_hand_life_program_dependencies
     from ..rules.recipient_counter_damage import recipient_counter_damage_program_dependencies
     from ..rules.paid_discard_damage import paid_nonland_damage_program_dependencies
     from ..rules.private_look_land_or_hand import private_land_hand_program_dependencies
     from ..rules.apnap_type_return import type_return_program_dependencies
     from ..rules.linked_landfall_play import exploration_program_dependencies
-    from ..rules.magecraft_rummage_ordinal import magecraft_ordinal_program_dependencies
     from ..rules.repeat_top_hand_life import repeat_top_hand_life_program_dependencies
     from ..rules.magecraft_rummage_ordinal import magecraft_ordinal_program_dependencies
     from ..rules.keep_three_sacrifice import keep_three_sacrifice_runtime_dependencies
@@ -116,7 +114,6 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.announced_x_player_rounds import announced_x_player_rounds_program_dependencies
     from ..rules.paired_token_creators import paired_token_program_dependencies
     from ..rules.cycling_activation_x import cycling_x_token_program_dependencies
-    from ..rules.die_damage_table import die_damage_table_runtime_dependencies
     from ..rules.die_damage_table import die_damage_table_runtime_dependencies
     from ..rules.optional_source_damage import optional_source_damage_runtime_dependencies
     from ..rules.optional_targeted_control import optional_targeted_control_runtime_dependencies
@@ -158,13 +155,11 @@ def _affected_player_choice_runtime_requirements(program):
         (upkeep_creature_return_runtime_dependencies, "upkeep_creature_return"),
         (target_opponent_counter_choice_runtime_dependencies, "target_opponent_counter_choice"),
         (source_counter_mill_program_dependencies, "source_counter_mill"),
-        (repeat_top_hand_life_program_dependencies, "repeat_top_hand_life"),
         (recipient_counter_damage_program_dependencies, "recipient_counter_damage"),
         (paid_nonland_damage_program_dependencies, "paid_nonland_discard_damage"),
         (private_land_hand_program_dependencies, "private_land_hand"),
         (type_return_program_dependencies, "apnap_type_return"),
         (exploration_program_dependencies, "linked_landfall_play"),
-        (magecraft_ordinal_program_dependencies, "magecraft_rummage_ordinal"),
         (repeat_top_hand_life_program_dependencies, "repeat_top_hand_life"),
         (magecraft_ordinal_program_dependencies, "magecraft_rummage_ordinal"),
         (keep_three_sacrifice_runtime_dependencies, "keep_three_sacrifice"),
@@ -177,7 +172,6 @@ def _affected_player_choice_runtime_requirements(program):
         (announced_x_player_rounds_program_dependencies, "announced_x_player_rounds"),
         (paired_token_program_dependencies, "paired_token_creators"),
         (cycling_x_token_program_dependencies, "cycling_x_token"),
-        (die_damage_table_runtime_dependencies, "creature_damage_table"),
         (die_damage_table_runtime_dependencies, "creature_damage_table"),
         (optional_source_damage_runtime_dependencies, "optional_source_damage"),
         (optional_targeted_control_runtime_dependencies, "optional_targeted_control"),

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Callable, Mapping, Sequence
 
 from ..event_counter_reference import attached_attack_counter_context_matches
+from ..rules.optional_saga_death_returns import bind_optional_saga_death_scope
 from .event_counter_results import entry_event_counter_result
 from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .modal_templates import fixed_nonrepeating_modal_template
@@ -226,7 +227,7 @@ def _context_node(
     )
     if modal is None or not modal.context_prefix:
         return None
-    template, effects, target_schema, mechanics = modal.compiled()
+    template, effects, target_schema, mechanics = bind_optional_saga_death_scope(modal, card_name).compiled()
     if OTHER_ATTACKERS_MECHANIC in mechanics:
         try:
             validate_other_attacker_modal_schema(target_schema)

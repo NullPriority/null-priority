@@ -90,7 +90,12 @@ def _represented_targeted_player_discard(effect, *, actor, query, allow_targeted
         raise SemanticChoiceError('Targeted discard lacks its closed result owner')
 
 
-def _represented_linked_library_effect(effect) -> bool:
+def _represented_linked_result(effect) -> bool:
+    from ..rules.hybrid_combat_payment import OPERATION as HYBRID_COMBAT_RESULT, validate_bound_child
+
+    if effect.get("op") == HYBRID_COMBAT_RESULT:
+        validate_bound_child(effect)
+        return True
     from ..linked_library_imprint_model import (
         uses_linked_artifact_library_instruction, validate_linked_artifact_library_instruction,
         uses_linked_saga_library_instruction, linked_saga_library_phase,
@@ -126,7 +131,7 @@ def _represented_effect(
         )
     if operation == OPTIONAL_EFFECT_OPERATION:
         raise SemanticChoiceError("Optional effects cannot nest")
-    if _represented_linked_library_effect(effect):
+    if _represented_linked_result(effect):
         return
     from ..rules.sacrifice_battlefield_return import GRAVEYARD_VERSION, VERSION, validate_resolved
 

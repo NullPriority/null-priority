@@ -4,6 +4,8 @@ from ..rules.discarded_card_cast import DiscardedCardCastIntent, validate_discar
 from ..rules.first_cast_reveal import FirstRevealCastIntent, decode_intent as decode_first_reveal
 from ..rules.loot_spell_discard_life import LootSpellDiscardIntent, decode_intent as decode_loot_spell_discard
 from ..rules.narset_discard_reflexive import NarsetDiscardIntent, decode_intent as decode_narset_discard
+from ..rules.optional_hand_plot import OptionalHandPlotIntent, decode_intent as decode_optional_hand_plot
+from ..rules.saga_treasure_sacrifice import SagaTreasureSacrificeIntent, decode_intent as decode_saga_treasure_sacrifice
 from ..rules.sphinx_attack_mill_cast import SphinxMillCastIntent, validate_intent_identity as decode_sphinx_mill
 from ..rules.ultimatum_search import UltimatumCastIntent, UltimatumSearchExileIntent, decode_cast, decode_search
 from ..rules.ward_waterbend import WardWaterbendPaymentIntent, decode_intent as decode_ward_waterbend
@@ -15,6 +17,8 @@ _LINKED_INTENTS = {
     "sphinx_mill_cast": (SphinxMillCastIntent, decode_sphinx_mill),
     "first_reveal_cast": (FirstRevealCastIntent, decode_first_reveal),
     "loot_spell_discard": (LootSpellDiscardIntent, decode_loot_spell_discard),
+    "optional_hand_plot": (OptionalHandPlotIntent, decode_optional_hand_plot),
+    "saga_treasure_sacrifice": (SagaTreasureSacrificeIntent, decode_saga_treasure_sacrifice),
     "ward_waterbend_payment": (WardWaterbendPaymentIntent, decode_ward_waterbend),
     "narset_discard": (NarsetDiscardIntent, decode_narset_discard),
     "ultimatum_search_exile": (UltimatumSearchExileIntent, decode_search),
@@ -23,7 +27,8 @@ _LINKED_INTENTS = {
 LINKED_RESOLUTION_INTENT_TYPES = tuple(intent_type for intent_type, _ in _LINKED_INTENTS.values())
 LinkedResolutionIntent = (DiscardedCardCastIntent | SphinxMillCastIntent | FirstRevealCastIntent
                           | WardWaterbendPaymentIntent | NarsetDiscardIntent | UltimatumSearchExileIntent
-                          | UltimatumCastIntent | LootSpellDiscardIntent)
+                          | UltimatumCastIntent | LootSpellDiscardIntent | OptionalHandPlotIntent
+                          | SagaTreasureSacrificeIntent)
 
 
 def linked_resolution_intent_identity(intent):

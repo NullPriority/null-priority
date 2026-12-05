@@ -84,7 +84,7 @@ def event_counter_recipient_context(program,event,context):
 def event_object_identity(event,context):
     """Seal the existing single public occurrence without a result-family dependency."""
     reference=context.get('card');identity=None
-    if event in {'creature.enter','permanent.enter','counter.put'}:identity=context.get('card_object_identity')
+    if event in {'creature.enter','permanent.enter','counter.put','object.became_target'}:identity=context.get('card_object_identity')
     elif event=='damage.dealt':identity=context.get('source_logical_object_id')
     elif event in {'damage.received','combat.damage.received'}:
         if context.get('target_kind')!='permanent':raise ValueError('Received event object must be a permanent')

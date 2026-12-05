@@ -39,8 +39,11 @@ def _is_closed_typed_combat_or_loyalty_result(program):
     from ..rules.narset_discard_reflexive import runtime_dependencies as discard_dependencies
     from ..rules.narset_loyalty_mana import runtime_dependencies as loyalty_mana_dependencies
     from ..rules.opponent_block_control import runtime_dependencies as block_dependencies
+    from ..rules.opponent_defensive_removal import runtime_dependencies as defensive_dependencies
+    from ..rules.sacrificed_source_inheritance import runtime_dependencies as inheritance_dependencies
 
-    for resolver in (block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies):
+    for resolver in (block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies,
+                     defensive_dependencies, inheritance_dependencies):
         try:
             required = resolver(program)
         except (TypeError, ValueError, KeyError):

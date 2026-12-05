@@ -133,6 +133,8 @@ class FixedNonrepeatingModalTemplate(EffectTemplate[Mapping[str, Any] | None]):
         ):
             raise ValueError("Fixed nonrepeating modal template is malformed")
         fields = {"mode_count", "min_modes", "max_modes", "modes"}
+        from ..rules.optional_saga_death_returns import FIELD as OPTIONAL_SAGA_DEATH,matches_schema as saga_death_schema
+        if saga_death_schema(schema):fields.add(OPTIONAL_SAGA_DEATH)
         if conditional_cast_mode_capability(schema):
             fields.add(COMMANDER_CAST_MODE_LIMIT_FIELD)
         if DISTINCT_TURN_TRIGGER_MODES_FIELD in schema:

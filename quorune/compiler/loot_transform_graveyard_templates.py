@@ -30,6 +30,7 @@ def loot_transform_or_graveyard_cast(ability, *, text, source_name, public_timin
     from ..rules.legendary_graveyard_turn_play import template as legendary_graveyard_template
     from ..rules.loot_spell_discard_life import template as loot_spell_template, node_capabilities as loot_spell_capabilities
     from ..rules.mixed_target_ordered_results import template as mixed_result_template
+    from ..rules.opponent_defensive_removal import template as defensive_removal_template
     from ..rules.source_sac_graveyard_cast import template as source_sac_graveyard_template
 
     if result := source_sac_graveyard_template(ability, text, public_timing=public_timing):
@@ -37,6 +38,8 @@ def loot_transform_or_graveyard_cast(ability, *, text, source_name, public_timin
     if result := legendary_graveyard_template(ability):
         return result
     if result := mixed_result_template(ability):
+        return result
+    if result := defensive_removal_template(ability):
         return result
     if result := loot_spell_template(text):
         cost = activated_ability_cost(ability, public_timing=public_timing)
@@ -112,9 +115,10 @@ def loot_transform_or_graveyard_cast(ability, *, text, source_name, public_timin
 
 def loot_transform_and_graveyard_cast_gate(**scope):
     mechanics = set(scope["mechanics"])
-    from ..rules import legendary_graveyard_turn_play, loot_spell_discard_life, mixed_target_ordered_results, source_sac_graveyard_cast
+    from ..rules import legendary_graveyard_turn_play, loot_spell_discard_life, mixed_target_ordered_results, opponent_defensive_removal, source_sac_graveyard_cast
 
-    for owner in (source_sac_graveyard_cast, legendary_graveyard_turn_play, mixed_target_ordered_results, loot_spell_discard_life):
+    for owner in (source_sac_graveyard_cast, legendary_graveyard_turn_play, mixed_target_ordered_results,
+                  loot_spell_discard_life, opponent_defensive_removal):
         if owner.MECHANIC in mechanics:
             required = owner.node_capabilities(
                 scope["effects"], scope["target_schema"], scope["active_zone"], scope["cost_schema"],

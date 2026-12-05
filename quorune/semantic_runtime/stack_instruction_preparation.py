@@ -53,6 +53,10 @@ def _prepare_source_bound_effect(host, item, raw_effect):
     from ..rules.damage_discard_sacrifice import OPERATION as DAMAGE_DISCARD_SACRIFICE, bind as bind_damage_discard_sacrifice
     from ..rules.mixed_target_ordered_results import OPERATION as MIXED_RESULT, bind as bind_mixed_result
     from ..rules.player_graveyard_selected_shuffle import OPERATION as PLAYER_GRAVEYARD_SHUFFLE, bind as bind_player_graveyard_shuffle
+    from ..rules.player_turn_life_repeat import OPERATION as PLAYER_TURN_LIFE, bind as bind_player_turn_life
+    from ..rules.dragon_attack_hand_entry import OPERATION as DRAGON_ATTACK_DRAW, bind as bind_dragon_attack_draw
+    from ..rules.saga_treasure_sacrifice import OPERATION as SAGA_TREASURE_SACRIFICE, bind as bind_saga_treasure_sacrifice
+    from ..rules.sacrificed_source_inheritance import OPERATION as SACRIFICED_SOURCE, bind as bind_sacrificed_source
 
     binding = {
         SORCERER_CLASS_DAMAGE: bind_sorcerer_class_damage,
@@ -65,6 +69,10 @@ def _prepare_source_bound_effect(host, item, raw_effect):
         DAMAGE_DISCARD_SACRIFICE: bind_damage_discard_sacrifice,
         MIXED_RESULT: bind_mixed_result,
         PLAYER_GRAVEYARD_SHUFFLE: bind_player_graveyard_shuffle,
+        PLAYER_TURN_LIFE: bind_player_turn_life,
+        DRAGON_ATTACK_DRAW: bind_dragon_attack_draw,
+        SAGA_TREASURE_SACRIFICE: bind_saga_treasure_sacrifice,
+        SACRIFICED_SOURCE: bind_sacrificed_source,
     }.get(raw_effect.get("op"))
     if binding is not None:
         try:

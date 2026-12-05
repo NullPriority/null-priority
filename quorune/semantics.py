@@ -230,12 +230,14 @@ def _is_supported_effect_operation(operation: str, *, program: SemanticProgram) 
         return True
     from .rules.legendary_hand_reveal import supports_legendary_hand_reveal_operation
     from .rules.linked_death_token_copy import supports_linked_death_token_copy_operation
-    from .rules import contract_aura_token, postcombat_damage_life_draw, sorcerer_class_cast_damage
+    from .rules import contract_aura_token, player_turn_life_repeat, postcombat_damage_life_draw, sorcerer_class_cast_damage
+    from .rules import dragon_attack_hand_entry
 
     return (supports_legendary_hand_reveal_operation(program, operation)
             or supports_linked_death_token_copy_operation(program, operation)
             or any(operation == owner.OPERATION and owner.is_closed(program) for owner in (
-                contract_aura_token, postcombat_damage_life_draw, sorcerer_class_cast_damage,
+                contract_aura_token, dragon_attack_hand_entry, player_turn_life_repeat,
+                postcombat_damage_life_draw, sorcerer_class_cast_damage,
             )))
 
 

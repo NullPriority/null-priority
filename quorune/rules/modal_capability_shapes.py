@@ -172,6 +172,8 @@ def fixed_nonrepeating_modal_branches(
     ):
         return None
     fields = {"mode_count", "min_modes", "max_modes", "modes"}
+    from .optional_saga_death_returns import FIELD as OPTIONAL_SAGA_DEATH,matches_schema as saga_death_schema
+    if saga_death_schema(target_schema):fields.add(OPTIONAL_SAGA_DEATH)
     if conditional_cast_mode_capability(target_schema):
         fields.add(COMMANDER_CAST_MODE_LIMIT_FIELD)
     if valid_distinct_turn_trigger_modes(target_schema):

@@ -302,8 +302,11 @@ def _qualified_zone_target_matches(
 ):
     from .crew import CREWED_SOURCE_TARGET_PREDICATE, has_crewed_source_this_turn
     from .rules.mixed_owner_library_choice import PREDICATE as MIXED_OWNER_LIBRARY_TARGET, native_owner_library_mixed_target
+    from .rules.pirate_damage_control import PREDICATE as PIRATE_DAMAGE_CONTROLLER, target_matches as pirate_damage_target_matches
     from .rules.player_graveyard_selected_shuffle import PREDICATE as PLAYER_GRAVEYARD_CARDS
 
+    if predicate == PIRATE_DAMAGE_CONTROLLER:
+        return pirate_damage_target_matches(host, row)
     if predicate == PLAYER_GRAVEYARD_CARDS:
         return row.get("zone") == "graveyard" and row.get("category") == "card"
     if predicate == MIXED_OWNER_LIBRARY_TARGET:

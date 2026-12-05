@@ -146,6 +146,7 @@ _OPERATION_LAYERS = {
     "add_ability": Layer.ABILITY,
     "remove_ability": Layer.ABILITY,
     "remove_color_protection": Layer.ABILITY,
+    "remove_defensive_keyword_families": Layer.ABILITY,
     "remove_landwalk_abilities": Layer.ABILITY,
     "prohibit_ability": Layer.ABILITY,
     "remove_all_abilities": Layer.ABILITY,
@@ -428,6 +429,7 @@ def _validate_operation_value(op: str, value: Any, field: str | None) -> None:
             raise ContinuousEffectError(str(exc)) from exc
     elif op in {
         "remove_all_abilities",
+        "remove_defensive_keyword_families",
         "remove_landwalk_abilities",
         "remove_all_colors",
         "remove_creature_card_type",

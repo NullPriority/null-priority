@@ -76,7 +76,7 @@ class TargetAnnouncement:
         if any(type(value) is not str or not value for value in (
             self.stack_ref, self.stack_controller, self.stack_kind, self.target_ref,
             self.target_controller, self.target_logical_object_id,
-        )) or self.stack_kind not in {'spell', 'spell_copy', 'activated_ability', 'triggered_ability'}:
+        )) or self.stack_kind not in {'spell', 'spell_copy', 'activated_ability', 'triggered_ability', *_PROTECTED_COPIED_KINDS}:
             raise ValueError('Target announcement requires a closed stack and target identity')
 
     def to_context(self) -> dict[str, Any]:
@@ -113,9 +113,14 @@ def dispatch_target_announcements(
 ) -> None:
     """A stack object targets each new current subject once per occurrence."""
     from .event_subscriptions import event_has_capability_subscriber
+    from .bounty_target_and_death import TARGET_CAP as BOUNTY_TARGET_CAP
 
     protected = event_has_capability_subscriber(host, PROTECTED_TARGET_ANNOUNCEMENT_EVENT,
                                                PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY)
+    copied_ability = item.kind in _PROTECTED_COPIED_KINDS
+    copied_bounty = copied_ability and event_has_capability_subscriber(
+        host, TARGET_ANNOUNCEMENT_EVENT, BOUNTY_TARGET_CAP,
+    )
     previous = set(previous_targets)
     snapshots = item.context.get('target_snapshots', {})
     announced = []
@@ -135,7 +140,7 @@ def dispatch_target_announcements(
             _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch)
         if card is None:
             continue
-        if protected and item.kind in _PROTECTED_COPIED_KINDS:
+        if copied_ability and not copied_bounty:
             if collect_ward:
                 announced.append(ref)
             continue

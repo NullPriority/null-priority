@@ -46,6 +46,10 @@ from .extort import ExtortChoiceHandler
 from .cast_x_reveal_creatures import CastXCreatureRevealHandler
 from .damage_discard_sacrifice import DamageDiscardSacrificeHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
+from .optional_hand_plot import OptionalHandPlotChoice
+from .saga_treasure_sacrifice import SagaTreasureSacrificeChoice
+from .sacrificed_source_inheritance import HANDLERS as SACRIFICED_SOURCE_INHERITANCE_HANDLERS
+from .shrine_reveal_entry import ShrineRevealEntryChoice
 from .mixed_target_ordered_results import MixedTargetOrderedResultsChoice
 from .player_graveyard_selected_shuffle import PlayerGraveyardSelectedShuffleChoice
 from .mana_contribution_draw import ManaContributionDrawHandler
@@ -208,9 +212,16 @@ _SOURCE_RESULT_HANDLERS = (
     CastXCreatureRevealHandler,
     DamageDiscardSacrificeHandler,
     LootSpellDiscardLifeChoice,
+    OptionalHandPlotChoice,
+    SagaTreasureSacrificeChoice,
+    ShrineRevealEntryChoice,
     MixedTargetOrderedResultsChoice,
     PlayerGraveyardSelectedShuffleChoice,
 )
+
+
+def _source_result_handlers():
+    return (*(handler() for handler in _SOURCE_RESULT_HANDLERS), *SACRIFICED_SOURCE_INHERITANCE_HANDLERS)
 
 
 @lru_cache(maxsize=1)
@@ -279,7 +290,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *ONE_REVEALED_CARD_PLACEMENT_HANDLERS,
             RevealedCreatureStatisticsHandler(),
             *ARTIFACT_EXCHANGE_CHOICE_HANDLERS,
-            *(handler() for handler in _SOURCE_RESULT_HANDLERS),
+            *_source_result_handlers(),
             ArtifactSearchExchangeChoiceHandler(),
             LibraryCreatureArrivalChoiceHandler(),
             LibraryLandArrivalReturnHandler(),

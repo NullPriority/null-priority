@@ -1094,10 +1094,11 @@ def _log_committed_activation(host, proposal, source, item, ability, *, origin,
 
 
 def _activation_source_and_mana_information(
-    host, proposal, source, ability, response, source_incarnation, paid_objects, paid_cost_fact,
+    host, proposal, program, source, ability, response, source_incarnation, paid_objects, paid_cost_fact,
 ):
     from ...public_quantity_mana_runtime import capture_mana_source_information
     from ..exile_creature_value_mana import committed_information, is_ability as is_exile_creature_mana
+    from ..sacrificed_source_inheritance import capture as capture_sacrificed_source_inheritance
 
     selected_creature_mana = is_exile_creature_mana(ability)
     if selected_creature_mana:
@@ -1107,8 +1108,9 @@ def _activation_source_and_mana_information(
         information = capture_mana_source_information(
             host, proposal.seat, source, ability, paid_objects=paid_objects, paid_cost_fact=paid_cost_fact,
         )
+    sacrificed_source_facts = capture_sacrificed_source_inheritance(host, program, source)
     origin = _commit_source_cost(host, source, ability, response, actor=proposal.seat, source_incarnation=source_incarnation)
-    return ("battlefield" if selected_creature_mana else origin), information
+    return ("battlefield" if selected_creature_mana else origin), information, sacrificed_source_facts
 
 
 def _commit_activation_costs_and_stack(
@@ -1182,14 +1184,14 @@ def _commit_activation_costs_and_stack(
     paid_objects, activations, spent, special_cost_context = commit_activation_payments(
         host, proposal, source, ability, response, mana_option,
     )
-    origin, mana_source_information = _activation_source_and_mana_information(
-        host, proposal, source, ability, response, source_logical_object_id, paid_objects, special_cost_context,
+    origin, mana_source_information, sacrificed_source_facts = _activation_source_and_mana_information(
+        host, proposal, program, source, ability, response, source_logical_object_id, paid_objects, special_cost_context,
     )
     retain_committed_self_activation_form(source, linked_exile_context)
     record_planeswalker_loyalty_payment(host, proposal.seat, loyalty_payment)
     from ...transmute import finalize_transmute_discard
     finalize_transmute_discard(host, source, transmute_context)
-    source_activation_context = dict(transmute_context) or None
+    source_activation_context = {**transmute_context, **sacrificed_source_facts} or None
     if program is not None and any(
         effect.get("op") == ENCORE_EFFECT_OPERATION
         for effect in program.effects

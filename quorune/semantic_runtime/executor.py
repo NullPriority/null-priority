@@ -32,6 +32,8 @@ from ..rules.shared_type_library_play_model import ResolvingSharedTypeLibraryPla
 from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent
 from ..rules.named_card_copy import CreateNamedCardCopyIntent, SettleNamedCardCopyIntent
 from ..rules.loot_spell_discard_life import LootSpellDiscardIntent
+from ..rules.optional_hand_plot import OptionalHandPlotIntent
+from ..rules.saga_treasure_sacrifice import SagaTreasureSacrificeIntent
 from ..drawing.captured_hand import RevealCapturedDrawsIntent, ResolveCapturedDrawCastIntent
 from ..dungeon_progress import VentureProgressIntent
 from ..initiative_model import TakeInitiativeIntent
@@ -1107,6 +1109,8 @@ RESOLVING_CAST_CHOICE_INTENTS = (
     GraveyardCastIntent, DiscardedCardCastIntent, SphinxMillCastIntent, ExileGraveyardCopiesIntent, CommitLinkedCopySet, ResolvingExileLandPlayIntent,
     FirstRevealCastIntent,
     LootSpellDiscardIntent,
+    OptionalHandPlotIntent,
+    SagaTreasureSacrificeIntent,
     WardWaterbendPaymentIntent,
     NarsetDiscardIntent,
     UltimatumSearchExileIntent,
@@ -1118,10 +1122,15 @@ RESOLVING_CAST_CHOICE_INTENTS = (
 
 
 def _execute_resolving_cast_choice(sink, intent):
-    if isinstance(intent, LootSpellDiscardIntent):
-        from ..rules.loot_spell_discard_life import execute
+    from ..rules import loot_spell_discard_life, optional_hand_plot, saga_treasure_sacrifice
 
-        return intent.actor, execute(sink, intent)
+    linked_result = {
+        LootSpellDiscardIntent: loot_spell_discard_life.execute,
+        OptionalHandPlotIntent: optional_hand_plot.execute,
+        SagaTreasureSacrificeIntent: saga_treasure_sacrifice.execute,
+    }.get(type(intent))
+    if linked_result is not None:
+        return intent.actor, linked_result(sink, intent)
     if isinstance(intent, CreateNamedCardCopyIntent):
         from ..rules.named_card_copy import create_named_copy
 

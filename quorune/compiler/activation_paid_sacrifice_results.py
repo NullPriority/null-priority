@@ -362,6 +362,7 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
     from .bounded_hand_cast_templates import counter_artifact_hand_cast_template
     from .depleted_pilot_tokens import depleted_pilot_token_result
     from ..rules.linked_entry_vehicle_copy import compile_result as compile_linked_entry_vehicle_copy
+    from ..rules.sacrificed_source_inheritance import template as sacrificed_source_inheritance_template
 
     from .source_power_legendary_search import source_power_legendary_search
     from .subtype_graveyard_play import subtype_graveyard_play
@@ -379,6 +380,7 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
         or _copy_activation_result(ability, source_name=source_name, text=text, public_timing=public_timing)
         or chosen_temporary_keyword_removal_template(ability, text=text, source_name=source_name)
         or source_sacrifice_power_life_result(ability, text, public_timing=public_timing)
+        or sacrificed_source_inheritance_template(ability, text, source_name=source_name, public_timing=public_timing)
         or sacrificed_source_counter_token_result(ability, text, source_name=source_name, public_timing=public_timing)
         or activation_paid_sacrifice_result(ability, source_name=source_name,
                 text=text, compile_fixed=compile_fixed)
@@ -641,15 +643,17 @@ def _remaining_activation_dependency_gate(scope, explicit_capabilities_gate):
     from ..rules.loyalty_stun import announced_stun_activation_capabilities
     from ..rules.surveil_nonland_return import recovery_surveil_activation_capabilities
     from ..rules.grouped_controller_tap_state import grouped_loyalty_activation_dependencies
+    from ..rules.sacrificed_source_inheritance import node_capabilities as inheritance_capabilities
 
-    loyalty_scope = {key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")}
-    if loyalty_result := (announced_stun_activation_capabilities(**loyalty_scope)
-                          or recovery_surveil_activation_capabilities(**loyalty_scope)
-                          or grouped_loyalty_activation_dependencies(**loyalty_scope)):
+    result_scope = {key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")}
+    if scoped_result := (announced_stun_activation_capabilities(**result_scope)
+                         or recovery_surveil_activation_capabilities(**result_scope)
+                         or grouped_loyalty_activation_dependencies(**result_scope)
+                         or inheritance_capabilities(**result_scope)):
         return explicit_capabilities_gate(
-            loyalty_result, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+            scoped_result, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
-    if loyalty_damage := loyalty_damage_capabilities(**loyalty_scope):
+    if loyalty_damage := loyalty_damage_capabilities(**result_scope):
         return explicit_capabilities_gate(
             loyalty_damage, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )

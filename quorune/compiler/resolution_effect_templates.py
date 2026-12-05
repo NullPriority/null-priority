@@ -790,11 +790,18 @@ def _referenced_resolution_template(text, *, card_name, source_is_permanent, sou
     from ..rules.announced_damage_draw import template as announced_damage_draw_template
     from ..rules.attacker_cadet import activation_template as cadet_haste_template
     from ..rules.damage_discard_sacrifice import template as damage_discard_sacrifice_template
+    from ..rules.dragon_attack_hand_entry import template as dragon_attack_hand_entry_template
     from ..rules.mixed_owner_library_choice import template as mixed_owner_library_template
     from ..rules.player_graveyard_selected_shuffle import template as player_graveyard_shuffle_template
     from ..rules.narset_discard_reflexive import template as narset_discard_template
     from ..rules.narset_loyalty_mana import template as narset_plus_template
     from ..rules.opponent_block_control import template as opponent_block_control_template
+    from ..rules.optional_hand_plot import template as optional_hand_plot_template
+    from ..rules.optional_saga_death_returns import template as optional_saga_return_template
+    from ..rules.pirate_damage_control import template as pirate_damage_control_template
+    from ..rules.player_turn_life_repeat import template as player_turn_life_template
+    from ..rules.saga_treasure_sacrifice import template as saga_treasure_sacrifice_template
+    from ..rules.shrine_reveal_entry import template as shrine_reveal_entry_template
     from ..rules.ultimatum_search import template as ultimatum_search_template
     from .mythos_keep_types import mythos_template
 
@@ -802,6 +809,10 @@ def _referenced_resolution_template(text, *, card_name, source_is_permanent, sou
                   or (source_is_permanent is False and announced_damage_draw_template(text))
                   or (source_is_permanent and damage_discard_sacrifice_template(text, source_name=card_name))
                   or mixed_owner_library_template(text)
+                  or pirate_damage_control_template(text) or player_turn_life_template(text)
+                  or shrine_reveal_entry_template(text) or saga_treasure_sacrifice_template(text)
+                  or optional_hand_plot_template(text) or dragon_attack_hand_entry_template(text)
+                  or optional_saga_return_template(text)
                   or player_graveyard_shuffle_template(text)
                   or opponent_block_control_template(text) or mythos_template(text) or narset_plus_template(text)
                   or narset_discard_template(text) or ultimatum_search_template(text)

@@ -20,6 +20,17 @@ from ..rules.token_attack_play import runtime_dependencies as token_attack_play_
 from ..rules.ultimatum_search import runtime_dependencies as ultimatum_search_dependencies
 from ..rules.florian_top_selection import runtime_dependencies as florian_top_selection_dependencies
 
+from ..rules.bounty_target_and_death import runtime_dependencies as bounty_dependencies
+from ..rules.fight_block_group_draw import runtime_dependencies as fight_block_dependencies
+from ..rules.hybrid_combat_payment import runtime_dependencies as hybrid_combat_dependencies
+from ..rules.sacrificed_source_inheritance import runtime_dependencies as inheritance_dependencies
+from ..rules.dragon_attack_hand_entry import runtime_dependencies as dragon_attack_hand_entry_dependencies
+from ..rules.optional_hand_plot import runtime_dependencies as optional_hand_plot_dependencies
+from ..rules.optional_saga_death_returns import runtime_dependencies as optional_saga_return_dependencies
+from ..rules.pirate_damage_control import runtime_dependencies as pirate_damage_control_dependencies
+from ..rules.player_turn_life_repeat import runtime_dependencies as player_turn_life_dependencies
+from ..rules.saga_treasure_sacrifice import runtime_dependencies as saga_treasure_sacrifice_dependencies
+from ..rules.shrine_reveal_entry import runtime_dependencies as shrine_reveal_entry_dependencies
 
 _DECODERS = (
     (targeted_greatest_mana_sacrifice_dependencies, "targeted_greatest_mana"),
@@ -41,6 +52,17 @@ _DECODERS = (
     (token_attack_play_dependencies, "token_attack_play"),
     (ultimatum_search_dependencies, "ultimatum_search"),
     (florian_top_selection_dependencies, "florian_top_selection"),
+    (bounty_dependencies, "bounty_target_and_death"),
+    (fight_block_dependencies, "controlled_fight_or_block_group"),
+    (hybrid_combat_dependencies, "hybrid_combat_payment"),
+    (inheritance_dependencies, "sacrificed_source_inheritance"),
+    (dragon_attack_hand_entry_dependencies, 'dragon_attack_hand_entry'),
+    (optional_hand_plot_dependencies, 'optional_hand_plot'),
+    (optional_saga_return_dependencies, 'optional_saga_death_returns'),
+    (pirate_damage_control_dependencies, 'pirate_damage_control'),
+    (player_turn_life_dependencies, 'player_turn_life_repeat'),
+    (saga_treasure_sacrifice_dependencies, 'saga_treasure_sacrifice'),
+    (shrine_reveal_entry_dependencies, 'shrine_reveal_entry'),
 )
 
 

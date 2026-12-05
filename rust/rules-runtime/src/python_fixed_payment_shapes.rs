@@ -88,6 +88,15 @@ fn result<'py>(
     let rules = if effects.len()? == 1 {
         let child = effects.get_item(0)?;
         let op = get(&child, "op")?;
+        if op.eq("double_power_require_block_this_combat")? {
+            return call(
+                py,
+                "quorune.rules.hybrid_combat_payment",
+                "child_capabilities",
+                (effects, target, &mechanics),
+                None,
+            );
+        }
         let impulse = "quorune.fixed_top_exile";
         if op.eq(attr(py, impulse, "FIXED_TOP_EXILE_OPERATION")?)?
             && get(&child, "scope")?.eq(attr(py, impulse, "CHOSEN_IMPULSE_SCOPE")?)?

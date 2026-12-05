@@ -38,7 +38,7 @@ def _is_opponent_permanent_keyword_removal(effect, query, *, actor="$controller"
     )
 
 
-def temporary_keyword_removal_instruction(effect):
+def temporary_keyword_removal_instruction(effect, *, actor='$controller'):
     fields={'op','schema_version','power','toughness','remove_keywords','keywords'}
     if not isinstance(effect, Mapping):
         raise ValueError('Temporary keyword removal has a closed selection/result schema')
@@ -47,6 +47,9 @@ def temporary_keyword_removal_instruction(effect):
         raise ValueError('Temporary keyword removal has a closed selection/result schema')
     if effect['op']!=OPERATION or type(effect['schema_version']) is not int or effect['schema_version']!=11:
         raise ValueError('Temporary keyword removal requires its explicit version')
+    from .opponent_defensive_removal import matches_effect, uses_defensive_removal
+    if not next_turn and uses_defensive_removal(effect) and matches_effect(effect, actor=actor):
+        return opponent_permanent_keyword_removal_query(actor=actor)
     if any(type(effect[field]) is not int for field in ('power','toughness')):
         raise ValueError('Temporary removal stat modifiers must be fixed integers')
     for field in ('remove_keywords','keywords'):
@@ -263,6 +266,10 @@ def is_closed_chosen_keyword_removal_program(program):
 
 def temporary_keyword_removal_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effects
+    from .opponent_defensive_removal import uses_defensive_removal, runtime_dependencies as defensive_dependencies
+
+    if any(uses_defensive_removal(effect) for effect in program.effects):
+        return defensive_dependencies(program)
 
     if any(_keyword_removal_choice_marker(effect) for effect in nested_effects(program.effects)):
         return chosen_keyword_removal_runtime_dependencies(program)
@@ -294,19 +301,21 @@ def apply_temporary_keyword_removal(host,effect,*,actor,reason):
     stale=instruction.get('card',True) is None
     if stale:instruction['card']='stale-resolved-reference'
     try:
-        selection=temporary_keyword_removal_instruction(instruction)
+        from .opponent_defensive_removal import LAYER_OPERATION, uses_defensive_removal
+        selection=temporary_keyword_removal_instruction(instruction, actor=actor)
+        defensive = uses_defensive_removal(instruction)
         if isinstance(selection,ObjectQuerySpec):
             from .resolution_characteristic_shapes import fixed_resolution_characteristic_set_is_closed
             opponent_permanents = _is_opponent_permanent_keyword_removal(instruction, selection, actor=actor)
-            if not opponent_permanents and not fixed_resolution_characteristic_set_is_closed(selection):
+            if not (defensive or opponent_permanents or fixed_resolution_characteristic_set_is_closed(selection)):
                 raise ValueError('Temporary removal query is unavailable')
             affected=matching_battlefield_objects(host,selection)
         else:
             if stale:return ()
             try:affected=(host._resolve_object(actor,selection,zones={'battlefield'}),)
             except GameRuleError:return ()
-        operations = []
-        for keyword in instruction['remove_keywords']:
+        operations = [ContinuousOperation(LAYER_OPERATION)] if defensive else []
+        for keyword in (() if defensive else instruction['remove_keywords']):
             if keyword == PROTECTION_FROM_BLACK:
                 operation = ContinuousOperation('remove_color_protection', 'B')
             elif keyword == ALL_LANDWALK_ABILITIES:

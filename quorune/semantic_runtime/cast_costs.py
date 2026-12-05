@@ -660,6 +660,7 @@ class CastCostComponentRegistry(
 
 @lru_cache(maxsize=1)
 def default_cast_cost_component_registry() -> CastCostComponentRegistry:
+    from ..rules.eminence_dragon_cost import EminenceDragonCostHandler
     from ..rules.eminence_sphinx_cost import EminenceSphinxCostHandler
     from ..rules.plot_cost_reduction import ControllerPlotCostReductionHandler
     from .chosen_type_cast_costs import (
@@ -685,6 +686,7 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
             UntappedSpellManaFloorHandler(),
             ControllerPlotCostReductionHandler(),
             EminenceSphinxCostHandler(),
+            EminenceDragonCostHandler(),
             TargetedSpellCostHandler(),
             ConditionalSpellCostModifierHandler(),
             ChosenTypeSpellCostModifierHandler(),
@@ -1110,7 +1112,7 @@ def active_fixed_spell_cost_reductions(
                         multiplier=None,
                     )
                 reductions.append(spec)
-    from ..rules.eminence_sphinx_cost import active_reductions as active_eminence_reductions
+    from ..rules.eminence_subtype_costs import active_reductions as active_eminence_reductions
     return tuple(reductions) + active_eminence_reductions(host,seat,card,row,face_down_method=face_down_method) + active_next_spell_cost_reductions(host,seat,card,cast_type_line,face_down_method)
 
 

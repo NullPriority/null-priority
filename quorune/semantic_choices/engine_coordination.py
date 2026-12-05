@@ -356,7 +356,11 @@ class SemanticChoiceCoordinationMixin:
         from ..library_battlefield_model import RANDOM_REVEALED_CREATURE_ENTRY_VERSION
 
         from ..rules.vehicle_dwarf_equipment import OPERATION as CHOOSE_DWARF_EQUIPMENT, equipment_candidates
+        from .sacrificed_source_inheritance import SELECT as SACRIFICED_SOURCE_EQUIPMENT
 
+        if effect.get('op') == SACRIFICED_SOURCE_EQUIPMENT:
+            from ..rules.sacrificed_source_inheritance import candidates
+            return candidates(self, stack_item, effect)
         if effect.get("op") == CHOOSE_DWARF_EQUIPMENT and "recipient" in effect:
             return equipment_candidates(self, stack_item, actor, effect)
         if effect.get("op") == CONTROLLED_ATTACHMENT_SET:

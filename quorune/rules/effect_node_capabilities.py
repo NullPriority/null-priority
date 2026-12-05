@@ -109,6 +109,13 @@ from .temporary_occurrence_copy import temporary_occurrence_copy_node_capabiliti
 
 
 from .source_counter_mill_choice import source_counter_mill_node_capabilities
+from .dragon_attack_hand_entry import node_capabilities as dragon_attack_hand_entry_capabilities
+from .optional_hand_plot import node_capabilities as optional_hand_plot_capabilities
+from .optional_saga_death_returns import node_capabilities as optional_saga_return_capabilities
+from .pirate_damage_control import node_capabilities as pirate_damage_control_capabilities
+from .player_turn_life_repeat import node_capabilities as player_turn_life_capabilities
+from .saga_treasure_sacrifice import node_capabilities as saga_treasure_sacrifice_capabilities
+from .shrine_reveal_entry import node_capabilities as shrine_reveal_entry_capabilities
 
 from .recipient_counter_damage import recipient_counter_damage_node_capabilities
 
@@ -125,6 +132,13 @@ from .contract_aura_token import node_capabilities as contract_aura_node_capabil
 from .player_graveyard_selected_shuffle import node_capabilities as player_graveyard_shuffle_capabilities
 
 _TURN_SCHEDULE_NODE_RESOLVERS = (
+    dragon_attack_hand_entry_capabilities,
+    optional_hand_plot_capabilities,
+    optional_saga_return_capabilities,
+    saga_treasure_sacrifice_capabilities,
+    shrine_reveal_entry_capabilities,
+    player_turn_life_capabilities,
+    pirate_damage_control_capabilities,
     source_counter_mill_node_capabilities,
     recipient_counter_damage_node_capabilities,
     controller_graveyard_mana_node_capabilities,

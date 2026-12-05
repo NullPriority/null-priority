@@ -6,6 +6,8 @@ pub mod battlefield;
 #[cfg(feature = "python")]
 mod borg_assimilation;
 #[cfg(feature = "python")]
+mod c10_turn_history;
+#[cfg(feature = "python")]
 mod c8_turn_results;
 #[cfg(feature = "python")]
 mod c9_reveal_partition;
@@ -553,6 +555,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     c8_turn_results::register(module)?;
     python_resolution_choice_wires::register(module)?;
     c9_reveal_partition::register(module)?;
+    c10_turn_history::register(module)?;
     revealed_land_or_draw::register(module)?;
     mixed_stack_counter_target::register(module)?;
     module.add("STATE_BASED_ABI", 1)?;

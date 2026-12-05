@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..characteristic_fragments import CHOSEN_COLOR_DEFINITION_TEMPLATE
+from ..rules.eminence_subtype_costs import compiler_component as eminence_component
 from .activation_restriction_templates import (
     static_activation_restriction_handler,
 )
@@ -287,8 +288,7 @@ def _source_permanent_participation_template(
                 "runtime capability"
             ),
         )
-    from ..rules.eminence_sphinx_cost import compiler_component as eminence_sphinx_component
-    eminence = eminence_sphinx_component(text,card_name=source_name or 'source')
+    eminence = eminence_component(text, card_name=source_name or 'source')
     if eminence is not None:
         return StaticRuntimeTemplate(compiled=eminence,kind='static_ability',event='cast.cost.modify',active_zone='all',
             runtime_coverage=('static_ability',CURRENT_ABILITY_FRAGMENT_COVERAGE),

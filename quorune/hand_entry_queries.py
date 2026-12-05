@@ -112,6 +112,9 @@ def _single_hand_query_is_closed(query: ObjectQuerySpec) -> bool:
 def decode_hand_entry_queries(value: Mapping[str, Any], *, resolved=False) -> tuple[ObjectQuerySpec, ...]:
     if not isinstance(value, Mapping):
         raise ValueError('Hand entry query must be an object')
+    from .rules.dragon_attack_hand_entry import HAND_QUERY_KIND as DRAGON_ATTACK_QUERY, decode_hand_query
+    if value.get('kind') == DRAGON_ATTACK_QUERY:
+        return (decode_hand_query(value),)
     if value.get("kind") == LAND_COUNT_PERMANENT_HAND_KIND:
         return (_land_count_permanent_hand_query(value, resolved=resolved),)
     if value.get("kind") == DAMAGE_PERMANENT_HAND_KIND:
@@ -156,6 +159,11 @@ def hand_entry_matches(row, queries: tuple[ObjectQuerySpec, ...], *, descriptor=
 
 
 def hand_entry_query_capabilities(value):
+    from .rules.dragon_attack_hand_entry import CAPABILITY as DRAGON_ATTACK_CAP
+    from .rules.dragon_attack_hand_entry import HAND_QUERY_KIND as DRAGON_ATTACK_QUERY, decode_hand_query
+    if isinstance(value, Mapping) and value.get('kind') == DRAGON_ATTACK_QUERY:
+        decode_hand_query(value)
+        return (DRAGON_ATTACK_CAP,)
     from .rules.permanent_subtype_hand_queries import (
         PERMANENT_SUBTYPE_HAND_KIND, PERMANENT_SUBTYPE_HAND_CAPABILITY, decode_permanent_subtype_hand_query,
     )
