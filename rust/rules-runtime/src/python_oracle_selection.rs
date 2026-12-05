@@ -121,7 +121,7 @@ fn context_value<'py>(reader: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>>
         }?;
         Ok::<_, PyErr>(witness.get_type().unbind())
     })?;
-    if reader.get_type().is(context_var.bind(py)) {
+    if reader.get_type_ptr().cast::<ffi::PyObject>() == context_var.as_ptr() {
         let mut value = ptr::null_mut();
         // SAFETY: The reader is a ContextVar. An unset variable without a
         // default falls through to get() so it keeps its LookupError.
