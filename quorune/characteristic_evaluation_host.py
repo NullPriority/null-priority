@@ -40,7 +40,7 @@ from .ability_fragments import (
 )
 from .ability_fragment_host import AbilityFragmentHostMixin
 from .characteristic_evaluation import evaluate_card_characteristics
-from .abilities import activation_wire
+from .abilities import activation_wire, compiled_activation_models
 from .compiled_ability_fragments import stock_static_catalog_is_empty
 from .continuous_effects import (
     ContinuousEffect,
@@ -562,17 +562,16 @@ class CharacteristicEvaluationHostMixin:
                     if _stock_printed_fragment_catalog_is_empty(self.semantics, source, record):
                         result[object_id] = ()
                         continue
-                base = self._read_compiled_base(source)
+                read_base = self._read_compiled_base
+                typed_base = _stock_bound_read(read_base, _STANDARD_COMPILED_BASE_READER)
+                base = (read_base(source, _retain_activated_models=True) if typed_base else read_base(source))
                 if (
                     trigger_only
                     and not active_effects
                     and (plain_source or _native.plain_static_component_source(source))
                     and (record := record or self.card_record(source)) is not None
                     and not record.faces
-                    and not any(
-                        ability["ability_id"].startswith("intrinsic_")
-                        for ability in base["activated_abilities"]
-                    )
+                    and not _has_intrinsic_activation(base["activated_abilities"])
                 ):
                     fragments = canonical_ability_fragments(base.get("ability_fragments", ()))
                     # The appended typed trigger has no static key, scope or
@@ -587,7 +586,13 @@ class CharacteristicEvaluationHostMixin:
                     source,
                     _enforce_static_component_applicability=False,
                 )
-                effective = self._apply_layered_characteristic_annotations(
+                apply = self._apply_layered_characteristic_annotations
+                if typed_base:
+                    if _stock_layer_reader(apply):
+                        apply = partial(apply, _retain_activated_models=True)
+                    else:
+                        base = _compiled_base_wire(base, None)
+                effective = apply(
                     source,
                     base,
                     runtime_effects=(
@@ -1126,9 +1131,7 @@ class CharacteristicEvaluationHostMixin:
             else (False, False, False)
         )
         apply_layers = self._apply_layered_characteristic_annotations
-        if (not _stock_bound_read(apply_layers, _STANDARD_LAYER_ANNOTATIONS)
-                or evaluate_card_characteristics is not _STOCK_LAYER_EVALUATOR
-                or evaluate_card_characteristics.__code__ is not _STOCK_LAYER_EVALUATOR_CODE):
+        if not _stock_layer_reader(apply_layers):
             base = _compiled_base_wire(base, None)
             _retain_activated_models = False
         if _retain_activated_models:
@@ -1178,12 +1181,29 @@ def _stock_bound_read(read, stock):
     return type(read) is MethodType and read.__func__ is method and method.__code__ is code
 
 
+def _stock_layer_reader(read):
+    return (
+        _stock_bound_read(read, _STANDARD_LAYER_ANNOTATIONS)
+        and evaluate_card_characteristics is _STOCK_LAYER_EVALUATOR
+        and evaluate_card_characteristics.__code__ is _STOCK_LAYER_EVALUATOR_CODE
+    )
+
+
+def _has_intrinsic_activation(values):
+    typed = compiled_activation_models(values)
+    if typed is not None:
+        return any(ability.ability_id.startswith("intrinsic_") for ability in typed)
+    return any(ability["ability_id"].startswith("intrinsic_") for ability in values)
+
+
 def _compiled_base_wire(value, selection):
     if selection == "activated_abilities":
         return activation_wire(value)
     if type(value) is dict and (selection is None or type(selection) is tuple):
-        if "activated_abilities" in value:
-            value["activated_abilities"] = activation_wire(value["activated_abilities"])
+        abilities = value.get("activated_abilities")
+        wire = activation_wire(abilities)
+        if wire is not abilities:
+            value["activated_abilities"] = wire
     return value
 
 

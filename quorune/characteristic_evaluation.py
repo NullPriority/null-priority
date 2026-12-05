@@ -757,9 +757,11 @@ def _normalized_unlayered_characteristics(result, *, _retain_activated_models=Fa
     )
     result["keywords"] = unique_preserving_order(list(result.get("keywords") or []))
     result["ability_fragments"] = canonical_ability_fragment_dicts(result.get("ability_fragments", ()))
-    result["activated_abilities"] = snapshot_activation_models(
-        _activation_models(result.get("activated_abilities", ())), retain=_retain_activated_models,
-    )
+    raw = result.get("activated_abilities", ())
+    if not (_retain_activated_models and compiled_activation_models(raw) is not None):
+        result["activated_abilities"] = snapshot_activation_models(
+            _activation_models(raw), retain=_retain_activated_models,
+        )
     return result
 
 
