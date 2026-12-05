@@ -760,8 +760,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const showRail = Boolean(stackTargetStep) || (hasStack ? !stackMinimized : railOpen);
   const selectedTraceItem = showRail ? stack.find((item) => asRecord(item).id === traceStackId) : undefined;
   const focusedStackItem = showRail ? stack.find((item) => asRecord(item).id === focusedStackId) : undefined;
-  const defaultStackSource = stack[0];
-  const tracedStackItem = asRecord(showRail ? selectedTraceItem ?? focusedStackItem ?? defaultStackSource : undefined);
+  const tracedStackItem = asRecord(showRail ? selectedTraceItem ?? focusedStackItem ?? stack[0] : undefined);
   const traceOrigin = asRecord(asRecord(asRecord(selectedTraceItem).trace).source).ref;
   const stackSource = String(tracedStackItem.id ?? "");
   const stackTargets = tracedStackItem.targets

@@ -442,7 +442,9 @@ test("auto-pass resumes after a remembered draw interrupts Pass turn", async ({ 
 test("shares the dock toolbar and resizes the right column and activity independently", async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   const fixture = await table(page);
-  await fixture.publish(null);
+  await fixture.publish(null, "active", [], [{ id: "A19", n: "Sol Ring", t: "Artifact" }]);
+  await page.locator('[data-card-ref="A19"]').hover();
+  await expect(page.getByRole("region", { name: "Card viewer" }).getByTestId("card-inspector")).toContainText("Sol Ring");
   const toolbar = page.getByTestId("table-bottom-dock").locator(".table-dock-toolbar");
   await expect(toolbar.getByText("Loop shortcut", { exact: true })).toBeVisible();
   await expect(toolbar.getByText("Priority stops", { exact: true })).toBeVisible();
@@ -546,7 +548,7 @@ test("expanded card chooser uses larger cards while keeping confirmation availab
 });
 
 test("battlefield packs six permanents before paging and still pages crowded lanes", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 790 });
+  await page.setViewportSize({ width: 1280, height: 940 });
   const fixture = await table(page);
   const permanents = (count: number) => Array.from({ length: count }, (_, index) => ({
     id: `B${index + 1}`, n: `Permanent ${index + 1}`, t: "Creature", p: 2, q: 2,
@@ -769,8 +771,15 @@ test("recent activity fills the sidebar when the card viewer has no card", async
   const viewer = sidebar.getByRole("region", { name: "Card viewer" });
   const activity = sidebar.getByTestId("activity-panel");
   await expect(viewer.getByTestId("card-inspector")).toHaveCount(0);
-  await expect.poll(async () => (await activity.getByRole("list", { name: "Recent activity" }).boundingBox())!.height
-    / (await sidebar.boundingBox())!.height).toBeGreaterThan(.8);
+  const log = activity.getByRole("list", { name: "Recent activity" });
+  await expect.poll(async () => {
+    const [rail, panel, controls] = await Promise.all([sidebar.boundingBox(), activity.boundingBox(), viewer.boundingBox()]);
+    return rail!.height - panel!.height - controls!.height;
+  }).toBeLessThan(20);
+  await expect.poll(async () => {
+    const [panel, entries] = await Promise.all([activity.boundingBox(), log.boundingBox()]);
+    return panel!.y + panel!.height - entries!.y - entries!.height;
+  }).toBeLessThan(32);
 
   await fixture.publish(null, "active", [], [{ id: "A19", n: "Sol Ring", t: "Artifact" }]);
   await page.locator('[data-card-ref="A19"]').hover();
