@@ -22,11 +22,8 @@ def source_digests(repo, crate):
 
 def native_target(output, build_input_sha256):
     # Keep enough path space for the Windows linker's object and PDB names.
-    for attempt in count():
-        identity = build_input_sha256 if attempt == 0 else sha256(
-            f"{build_input_sha256}:{attempt}".encode("ascii"),
-        ).hexdigest()
-        target = output / f"t{identity[:12]}"
+    for slot in count():
+        target = output / f"t{slot}"
         marker = target / "native-build-input"
         try:
             target.mkdir(parents=True)
