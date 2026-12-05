@@ -1027,16 +1027,25 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         self._assert_surtland_paid_damage('Merfolk of the Pearl Trident', 4, 704_856_103)
 
     def test_reflexive_paid_power_mutant_loses_the_paid_giant_multiplier(self):
-        from dataclasses import replace
         from unittest.mock import patch
-        from quorune.scalar_effect_amounts import _reflexive_paid_creature_power
 
-        def without_multiplier(item, spec):
-            return _reflexive_paid_creature_power(item, replace(spec, double_for_subtype=None))
+        from quorune import scalar_effect_amounts as owner
 
-        with patch('quorune.scalar_effect_amounts._reflexive_paid_creature_power', side_effect=without_multiplier):
-            with self.assertRaisesRegex(AssertionError, '32 != 36'):
-                self._assert_surtland_paid_damage('Universal Automaton', 8, 704_856_104)
+        native = owner._runtime
+
+        class RuntimeWithoutMultiplier:
+            def __getattr__(self, name):
+                return getattr(native, name)
+
+            def resolve_scalar_effect_amount(self, host, value, item, use_phased_source_lki):
+                amount = dict(value)
+                if "double_for_subtype" in amount:
+                    amount["double_for_subtype"] = None
+                return native.resolve_scalar_effect_amount(host, amount, item, use_phased_source_lki)
+
+        with patch.object(owner, "_runtime", RuntimeWithoutMultiplier()):
+            with self.assertRaisesRegex(AssertionError, "32 != 36"):
+                self._assert_surtland_paid_damage("Universal Automaton", 8, 704_856_104)
 
     def test_original_ziatora_loses_all_results_when_its_target_leaves(self):
         from quorune.turn_step_owner import TURN_STEPS
