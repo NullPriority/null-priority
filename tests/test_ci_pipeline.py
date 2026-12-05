@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -62,6 +64,29 @@ from scripts.verify_main_broad_ci import (
 
 
 class CiPipelineTests(unittest.TestCase):
+    def test_wheel_verifier_starts_before_quorune_is_installed(self):
+        program = """
+import builtins
+import runpy
+import sys
+
+original_import = builtins.__import__
+def guard(name, *args, **kwargs):
+    if name == 'quorune' or name.startswith('quorune.'):
+        raise AssertionError('Wheel verifier imported Quorune before its clean installation')
+    return original_import(name, *args, **kwargs)
+builtins.__import__ = guard
+path = sys.argv[1]
+sys.argv = [path, '--help']
+runpy.run_path(path, run_name='__main__')
+"""
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", program, str(ROOT / "scripts/verify_wheel.py")],
+            cwd=ROOT, capture_output=True, encoding="utf-8",
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("--dist", result.stdout)
+
     def test_selected_matrices_follow_configured_shard_order_instead_of_mapping_order(self):
         from unittest.mock import patch
         manifest = load_manifest()
