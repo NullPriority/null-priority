@@ -963,7 +963,7 @@ class CharacteristicEvaluationHostMixin:
 
         def read():
             evaluate = self._read_effective_card_data
-            if _stock_bound_read(evaluate, _STANDARD_READ_EFFECTIVE_CARD_DATA):
+            if _retain_activated_models and _stock_bound_read(evaluate, _STANDARD_READ_EFFECTIVE_CARD_DATA):
                 evaluate = partial(
                     evaluate, _retain_unlayered_library=_library_fields is not None,
                     _retain_activated_models=True,
