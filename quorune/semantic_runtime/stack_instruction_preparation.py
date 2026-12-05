@@ -34,7 +34,8 @@ def _prepare_source_bound_effect(host, item, raw_effect):
         try:return True,bind_borg_assimilation(host,item,raw_effect)
         except (KeyError,TypeError,ValueError) as exc:raise SemanticNodeError(str(exc)) from exc
     from ..rules.announced_damage_draw import CAPABILITY as ANNOUNCED_DAMAGE_DRAW, bind as bind_announced_damage_draw
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    semantic_key = getattr(item, "semantic_key", None)
+    program = host.semantics.get(semantic_key) if semantic_key else None
     if program is not None and ANNOUNCED_DAMAGE_DRAW in program.capability_dependencies:
         try:
             return True, bind_announced_damage_draw(host, item, raw_effect)
