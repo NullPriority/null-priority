@@ -593,14 +593,19 @@ class FixedOptionalManaPaymentChoiceTests(unittest.TestCase):
 
     def test_mandatory_discard_decline_mutant_is_killed(self):
         from dataclasses import replace
+        from types import SimpleNamespace
+        from quorune.replacement.immutable import FrozenMap, thaw_value
         from quorune.semantic_choices import fixed_effect_payment as owner
 
-        original = owner.complete_fixed_payment_cost
+        native = owner.FixedPaymentChoice
 
-        def allow_decline(spec, effect, response, query):
-            return original(replace(spec, schema_version=2), effect, response, query)
+        def allow_decline(continuation, response, query):
+            effect = thaw_value(continuation.effect)
+            effect["payment"]["schema_version"] = 2
+            return native.complete(replace(continuation, effect=FrozenMap(effect)), response, query)
 
-        with mock.patch.object(owner, "complete_fixed_payment_cost", side_effect=allow_decline):
+        mutated = SimpleNamespace(prepare=native.prepare, complete=allow_decline)
+        with mock.patch.object(owner, "FixedPaymentChoice", mutated):
             with self.assertRaisesRegex(AssertionError, "SemanticChoiceError not raised"):
                 self.test_mandatory_discard_choice_cannot_be_declined()
 

@@ -919,11 +919,10 @@ fn complete_cost<'py>(
             return Err(invalid());
         }
         let refs = values(&selected)?;
-        let unique = PySet::new(py, &refs)?;
-        if unique.len() != refs.len()
-            || refs
-                .iter()
-                .any(|row| !row.get_type().is(&py.get_type::<pyo3::types::PyString>()))
+        if refs
+            .iter()
+            .any(|row| !row.get_type().is(&py.get_type::<pyo3::types::PyString>()))
+            || PySet::new(py, &refs)?.len() != refs.len()
         {
             return Err(invalid());
         }
