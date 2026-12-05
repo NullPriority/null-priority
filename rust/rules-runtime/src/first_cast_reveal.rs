@@ -3,7 +3,8 @@ use pyo3::types::PyModule;
 
 #[pyfunction]
 fn native_first_cast_reveal(text: &str) -> bool {
-    text.to_lowercase().replace('’', "'") == "whenever you cast your first spell each turn, reveal the top card of your library. you may cast it without paying its mana cost if it's a spell with lesser mana value. if you don't cast it, put it into your hand."
+    text.to_lowercase().replace('’', "'")
+        == "whenever you cast your first spell each turn, reveal the top card of your library. you may cast it without paying its mana cost if it's a spell with lesser mana value. if you don't cast it, put it into your hand."
 }
 
 #[pyfunction]

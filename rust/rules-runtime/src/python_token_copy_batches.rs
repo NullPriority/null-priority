@@ -164,7 +164,8 @@ impl TokenCopyBatches {
         let descriptor = get(value, BATCH)?;
         Ok(map(&descriptor)?
             && (get(&descriptor, "kind")?.eq("announced_permanent_multicopies")?
-                || get(&descriptor, "schema_version")?.eq(ANNOUNCED_PERMANENT_MULTICOPY_VERSION)?))
+                || get(&descriptor, "schema_version")?
+                    .eq(ANNOUNCED_PERMANENT_MULTICOPY_VERSION)?))
     }
 
     #[staticmethod]
@@ -453,7 +454,10 @@ impl TokenCopyBatches {
             }
             "controller_tokens" => query.set_item("token", true)?,
             "opposing_entered_tokens_tapped" => {
-                return Err(error(py, "Opposing token copies require their original entry snapshots"));
+                return Err(error(
+                    py,
+                    "Opposing token copies require their original entry snapshots",
+                ));
             }
             "controller_creature_tokens" => {
                 query.set_item("types_all", ("creature",))?;

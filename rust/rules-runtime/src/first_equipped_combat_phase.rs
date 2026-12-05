@@ -132,9 +132,7 @@ fn native_first_equipped_combat_effect(py: Python<'_>) -> PyResult<Bound<'_, PyD
 }
 
 #[pyfunction]
-fn native_first_equipped_combat_effect_closed(
-    effect: &Object<'_>,
-) -> PyResult<bool> {
+fn native_first_equipped_combat_effect_closed(effect: &Object<'_>) -> PyResult<bool> {
     let payload = effect.call_method1("get", (FOLLOWUP,))?;
     if payload.is_none() {
         return Ok(false);

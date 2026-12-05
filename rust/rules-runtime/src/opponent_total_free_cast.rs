@@ -15,7 +15,13 @@ fn native_opponent_nonland_free_cast_body(text: &str) -> bool {
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(native_opponent_total_free_cast_body, module)?)?;
-    module.add_function(wrap_pyfunction!(native_opponent_nonland_free_cast_body, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_opponent_total_free_cast_body,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_opponent_nonland_free_cast_body,
+        module
+    )?)?;
     Ok(())
 }

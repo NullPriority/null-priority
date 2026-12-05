@@ -14,8 +14,12 @@ pub(crate) fn source_name(text: &str) -> Option<String> {
         "'s power on up to one other target creature.",
         "’s power on up to one other target creature.",
     ] {
-        let Some(offset) = result.len().checked_sub(suffix.len()) else { continue; };
-        let Some((subject, end)) = result.split_at_checked(offset) else { continue; };
+        let Some(offset) = result.len().checked_sub(suffix.len()) else {
+            continue;
+        };
+        let Some((subject, end)) = result.split_at_checked(offset) else {
+            continue;
+        };
         if !subject.is_empty() && end.eq_ignore_ascii_case(suffix) {
             return Some(subject.to_owned());
         }

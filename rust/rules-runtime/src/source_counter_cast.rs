@@ -97,9 +97,7 @@ pub(crate) mod python {
                 return Err(closed());
             }
         }
-        if !condition.get_item("field")?.eq(FIELD)?
-            || !condition.get_item("op")?.eq("truthy")?
-        {
+        if !condition.get_item("field")?.eq(FIELD)? || !condition.get_item("op")?.eq("truthy")? {
             return Err(closed());
         }
         let value = condition.get_item("value")?;

@@ -8,14 +8,20 @@ fn source_power_legendary_search_subject(text: &str) -> Option<String> {
 }
 
 #[pyfunction]
-fn source_power_legendary_search_maximum<'py>(power: &Bound<'py, PyInt>) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn source_power_legendary_search_maximum<'py>(
+    power: &Bound<'py, PyInt>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
     if let Ok(small) = power.extract::<u64>() {
         return match rules::inclusive_bound(small) {
             Some(bound) => Ok(Some(bound.into_pyobject(power.py())?.into_any())),
             None => Ok(None),
         };
     }
-    if power.gt(0)? { Ok(Some(power.sub(1)?)) } else { Ok(None) }
+    if power.gt(0)? {
+        Ok(Some(power.sub(1)?))
+    } else {
+        Ok(None)
+    }
 }
 
 #[pyfunction]
@@ -32,9 +38,12 @@ fn source_power_legendary_search_frame(item: &Bound<'_, PyAny>) -> PyResult<bool
     let kind = item.getattr("kind")?;
     let context = item.getattr("context")?;
     let resolving = context.call_method1("get", ("currently_resolving",))?;
-    Ok((kind.eq("activated_ability")? || kind.eq("activated_ability_copy")?)
-        && !item.getattr("targets")?.is_truthy()?
-        && resolving.is_exact_instance_of::<PyBool>() && resolving.is_truthy()?)
+    Ok(
+        (kind.eq("activated_ability")? || kind.eq("activated_ability_copy")?)
+            && !item.getattr("targets")?.is_truthy()?
+            && resolving.is_exact_instance_of::<PyBool>()
+            && resolving.is_truthy()?,
+    )
 }
 
 #[pyfunction]
@@ -43,10 +52,25 @@ fn source_power_search_instruction_pointer(pointer: &Bound<'_, PyAny>) -> PyResu
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(source_power_legendary_search_subject, module)?)?;
-    module.add_function(wrap_pyfunction!(source_power_legendary_search_maximum, module)?)?;
-    module.add_function(wrap_pyfunction!(empty_source_power_search_selector, module)?)?;
-    module.add_function(wrap_pyfunction!(source_power_legendary_search_frame, module)?)?;
-    module.add_function(wrap_pyfunction!(source_power_search_instruction_pointer, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        source_power_legendary_search_subject,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        source_power_legendary_search_maximum,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        empty_source_power_search_selector,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        source_power_legendary_search_frame,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        source_power_search_instruction_pointer,
+        module
+    )?)?;
     Ok(())
 }

@@ -12,9 +12,11 @@ fn counter_power_tax_frame(item: &Bound<'_, PyAny>, offset: &Bound<'_, PyAny>) -
     let kind = item.getattr("kind")?;
     let context = item.getattr("context")?;
     let resolving = context.call_method1("get", ("currently_resolving",))?;
-    Ok(offset.is_exact_instance_of::<PyInt>() && offset.eq(0)?
+    Ok(offset.is_exact_instance_of::<PyInt>()
+        && offset.eq(0)?
         && (kind.eq("spell")? || kind.eq("spell_copy")?)
-        && resolving.is_exact_instance_of::<PyBool>() && resolving.is_truthy()?)
+        && resolving.is_exact_instance_of::<PyBool>()
+        && resolving.is_truthy()?)
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {

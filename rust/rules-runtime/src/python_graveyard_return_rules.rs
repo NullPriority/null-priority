@@ -196,8 +196,12 @@ fn native_return_option<'py>(selection: &Value<'py>, name: &str) -> PyResult<boo
         }
         "greatest_power" => version_is(&version, 2)?,
         "returns_after_group_sacrifice" => grouped_sacrifice_selection(&version)?,
-        "returns_to_hand_after_group_sacrifice" => matches_version(&version, "HAND_CHOICE_VERSION")?,
-        "returns_to_battlefield_after_group_sacrifice" => matches_version(&version, "GROUPED_RETURN_CHOICE_VERSION")?,
+        "returns_to_hand_after_group_sacrifice" => {
+            matches_version(&version, "HAND_CHOICE_VERSION")?
+        }
+        "returns_to_battlefield_after_group_sacrifice" => {
+            matches_version(&version, "GROUPED_RETURN_CHOICE_VERSION")?
+        }
         "combined_mana_value_return" => {
             matches_version(&version, "COMBINED_MANA_VALUE_RETURN_VERSION")?
                 && exact_creature()?

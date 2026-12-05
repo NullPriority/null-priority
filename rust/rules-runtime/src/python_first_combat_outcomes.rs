@@ -2,7 +2,10 @@ use pyo3::prelude::*;
 use pyo3::types::PyInt;
 
 fn normalize(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").replace('’', "'")
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('’', "'")
 }
 
 #[pyfunction]
@@ -25,15 +28,21 @@ fn matches_power_combat_untap(text: &str) -> bool {
 #[pyfunction]
 fn meets_committed_damage_power_threshold(event: &Bound<'_, PyAny>) -> PyResult<bool> {
     let power = event.getattr("source_combat_power")?;
-    Ok(event.getattr("combat")?.is_truthy()? && event.getattr("target_kind")?.eq("player")?
-        && event.getattr("was_dealt")?.is_truthy()? && event.getattr("source_zone")?.eq("battlefield")?
+    Ok(event.getattr("combat")?.is_truthy()?
+        && event.getattr("target_kind")?.eq("player")?
+        && event.getattr("was_dealt")?.is_truthy()?
+        && event.getattr("source_zone")?.eq("battlefield")?
         && event.getattr("source_types")?.contains("creature")?
-        && power.is_exact_instance_of::<PyInt>() && power.ge(7)?)
+        && power.is_exact_instance_of::<PyInt>()
+        && power.ge(7)?)
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(matches_first_attack_combat_untap, module)?)?;
     module.add_function(wrap_pyfunction!(matches_power_combat_untap, module)?)?;
-    module.add_function(wrap_pyfunction!(meets_committed_damage_power_threshold, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        meets_committed_damage_power_threshold,
+        module
+    )?)?;
     Ok(())
 }

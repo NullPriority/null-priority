@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 pub(crate) fn matches_result(text: &str) -> bool {
-    text.trim().eq_ignore_ascii_case("Each creature that convoked this spell connives.")
+    text.trim()
+        .eq_ignore_ascii_case("Each creature that convoked this spell connives.")
 }
 
 pub(crate) fn distinct_paid_refs(paid: &[String], committed: &[String]) -> bool {

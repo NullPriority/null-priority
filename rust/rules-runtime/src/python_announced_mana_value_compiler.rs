@@ -435,7 +435,8 @@ fn is_closed(program: &Value<'_>, body_closed: &Value<'_>) -> PyResult<bool> {
     let animation = attr(py, ANIMATION, "AnnouncedGraveyardAnimation")?;
     if truth(&animation.call_method1("marked_schema", (&target_schema,))?)? {
         return Ok(known == "announced-controlled-animated-graveyard-return-v1"
-            && program.getattr("capability_dependencies")?
+            && program
+                .getattr("capability_dependencies")?
                 .contains("zone.reanimate.announced_prospective_animation")?);
     }
     revised.set_item("template_id", known)?;

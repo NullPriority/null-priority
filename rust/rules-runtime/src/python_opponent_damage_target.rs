@@ -1,5 +1,5 @@
 //! Fixed source damage to one opponent or their creature or planeswalker.
-use crate::python_scalar_bridge::{attr, fields, string, tuple, Value};
+use crate::python_scalar_bridge::{Value, attr, fields, string, tuple};
 use pyo3::prelude::*;
 
 fn schema(py: Python<'_>) -> PyResult<Value<'_>> {

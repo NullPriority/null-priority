@@ -97,9 +97,7 @@ fn typed_protection_dependencies<'py>(
 ) -> PyResult<Value<'py>> {
     let py = effects.py();
     if !map(target)?
-        || !get(target, "count")?
-            .get_type()
-            .is(&py.get_type::<PyInt>())
+        || !get(target, "count")?.get_type().is(&py.get_type::<PyInt>())
         || !equal(target, &protection_target(py, true)?)?
         || effects.len()? != 1
         || !includes(

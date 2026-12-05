@@ -18,9 +18,13 @@ mod tests {
 
     #[test]
     fn full_instruction_keeps_owned_graveyard_and_optional_play() {
-        let text = "You may play target Squirrel card from your graveyard without paying its mana cost.";
+        let text =
+            "You may play target Squirrel card from your graveyard without paying its mana cost.";
         assert_eq!(subtype(text).as_deref(), Some("Squirrel"));
         assert_eq!(subtype(&text.replace("play", "cast")), None);
-        assert_eq!(subtype(&text.replace("your graveyard", "any graveyard")), None);
+        assert_eq!(
+            subtype(&text.replace("your graveyard", "any graveyard")),
+            None
+        );
     }
 }

@@ -184,17 +184,11 @@ fn native_attacking_death_damage<'py>(raw: &Object<'py>) -> PyResult<Option<Boun
         return Ok(None);
     };
     let branch = effect.get_item(BRANCH)?;
-    let Some(branch) = branch
-        .as_ref()
-        .and_then(|row| row.cast::<PyDict>().ok())
-    else {
+    let Some(branch) = branch.as_ref().and_then(|row| row.cast::<PyDict>().ok()) else {
         return Ok(None);
     };
     let damage = branch.get_item("otherwise")?;
-    let Some(damage) = damage
-        .as_ref()
-        .and_then(|row| row.cast::<PyDict>().ok())
-    else {
+    let Some(damage) = damage.as_ref().and_then(|row| row.cast::<PyDict>().ok()) else {
         return Ok(None);
     };
     let (Some(draw), Some(amount)) = (
@@ -263,10 +257,7 @@ fn native_death_counter_condition<'py>(
         return Ok(None);
     }
     let terms = object.get_item("all")?;
-    let Some(terms) = terms
-        .as_ref()
-        .and_then(|value| value.cast::<PyList>().ok())
-    else {
+    let Some(terms) = terms.as_ref().and_then(|value| value.cast::<PyList>().ok()) else {
         return Ok(None);
     };
     if terms.len() != 2 {
@@ -314,10 +305,7 @@ fn native_death_opponent_operation<'py>(raw: &Object<'py>) -> PyResult<Option<St
         return Ok(None);
     };
     let players = effect.get_item("players")?;
-    let Some(players) = players
-        .as_ref()
-        .and_then(|raw| raw.cast::<PyDict>().ok())
-    else {
+    let Some(players) = players.as_ref().and_then(|raw| raw.cast::<PyDict>().ok()) else {
         return Ok(None);
     };
     if !field_matches(players, "kind", "death_controller_opponents")? {
@@ -389,9 +377,7 @@ fn context_text(context: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<Strin
 fn native_death_opponent_controller(context: &Bound<'_, PyDict>) -> PyResult<Option<String>> {
     let present = match context.get_item("counter_names")? {
         Some(values) => {
-            values
-                .cast::<PyList>()
-                .is_ok_and(|names| !names.is_empty())
+            values.cast::<PyList>().is_ok_and(|names| !names.is_empty())
                 || values
                     .cast::<PyTuple>()
                     .is_ok_and(|names| !names.is_empty())

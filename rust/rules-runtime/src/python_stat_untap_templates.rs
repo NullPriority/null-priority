@@ -1,5 +1,7 @@
 use crate::stat_untap_templates as grammar;
-use crate::stat_untap_templates::{CONTROLLER_MECHANICS, OPERATION, Scope, TARGET_MECHANICS, VERSION_FIELD};
+use crate::stat_untap_templates::{
+    CONTROLLER_MECHANICS, OPERATION, Scope, TARGET_MECHANICS, VERSION_FIELD,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyList, PyMapping, PyString, PyTuple};
@@ -46,31 +48,44 @@ fn values<'py>(data: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
 }
 
 fn nonzero_stats(power: &Bound<'_, PyAny>, toughness: &Bound<'_, PyAny>) -> PyResult<bool> {
-    Ok(power.is_exact_instance_of::<PyInt>() && toughness.is_exact_instance_of::<PyInt>()
+    Ok(power.is_exact_instance_of::<PyInt>()
+        && toughness.is_exact_instance_of::<PyInt>()
         && (!power.eq(0)? || !toughness.eq(0)?))
 }
 
 #[pyfunction]
-pub fn validate_player_stat_untap_deltas(power: &Bound<'_, PyAny>, toughness: &Bound<'_, PyAny>) -> PyResult<()> {
+pub fn validate_player_stat_untap_deltas(
+    power: &Bound<'_, PyAny>,
+    toughness: &Bound<'_, PyAny>,
+) -> PyResult<()> {
     if !nonzero_stats(power, toughness)? {
-        return Err(PyValueError::new_err("Player creature stats require fixed nonzero additive deltas"));
+        return Err(PyValueError::new_err(
+            "Player creature stats require fixed nonzero additive deltas",
+        ));
     }
     Ok(())
 }
 
 #[pyfunction]
-pub fn validate_stat_untap_subtypes(subtypes: &Bound<'_, PyAny>, canonical: &Bound<'_, PyAny>) -> PyResult<()> {
+pub fn validate_stat_untap_subtypes(
+    subtypes: &Bound<'_, PyAny>,
+    canonical: &Bound<'_, PyAny>,
+) -> PyResult<()> {
     if subtypes.is_none() {
         return Ok(());
     }
-    let malformed = || PyValueError::new_err("Controller stats and untap require a fixed canonical subtype set");
+    let malformed = || {
+        PyValueError::new_err("Controller stats and untap require a fixed canonical subtype set")
+    };
     let subtypes = subtypes.cast_exact::<PyTuple>().map_err(|_| malformed())?;
     if !(1..=4).contains(&subtypes.len()) {
         return Err(malformed());
     }
     let mut prior: Option<String> = None;
     for subject in subtypes.iter() {
-        if !subject.is_exact_instance_of::<PyString>() || !canonical.call1((&subject,))?.eq(&subject)? {
+        if !subject.is_exact_instance_of::<PyString>()
+            || !canonical.call1((&subject,))?.eq(&subject)?
+        {
             return Err(malformed());
         }
         let subject: String = subject.extract()?;
@@ -89,9 +104,13 @@ pub fn encode_player_stat_untap<'py>(
     controller: bool,
     subtypes: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let scope = if !controller { Scope::TargetPlayer }
-        else if subtypes.is_none() { Scope::ControllerCreatures }
-        else { Scope::ControllerSubtypes };
+    let scope = if !controller {
+        Scope::TargetPlayer
+    } else if subtypes.is_none() {
+        Scope::ControllerCreatures
+    } else {
+        Scope::ControllerSubtypes
+    };
     let effect = PyDict::new(power.py());
     effect.set_item("op", OPERATION)?;
     effect.set_item(VERSION_FIELD, scope.version())?;
@@ -99,7 +118,13 @@ pub fn encode_player_stat_untap<'py>(
     effect.set_item("power", power)?;
     effect.set_item("toughness", toughness)?;
     if scope == Scope::ControllerSubtypes {
-        effect.set_item("subtypes", PyList::new(power.py(), subtypes.try_iter()?.collect::<PyResult<Vec<_>>>()?)?)?;
+        effect.set_item(
+            "subtypes",
+            PyList::new(
+                power.py(),
+                subtypes.try_iter()?.collect::<PyResult<Vec<_>>>()?,
+            )?,
+        )?;
     }
     Ok(effect)
 }
@@ -130,10 +155,14 @@ fn decoded<'py>(
 ) -> PyResult<(Scope, Bound<'py, PyAny>, Bound<'py, PyAny>)> {
     let effect = values(effect)?;
     let version = effect.get_item(VERSION_FIELD)?;
-    let Some(scope) = version.filter(|value| value.is_exact_instance_of::<PyInt>())
-        .and_then(|value| value.extract::<i64>().ok()).and_then(Scope::read)
+    let Some(scope) = version
+        .filter(|value| value.is_exact_instance_of::<PyInt>())
+        .and_then(|value| value.extract::<i64>().ok())
+        .and_then(Scope::read)
     else {
-        return Err(PyValueError::new_err("Stats and untap require a supported versioned instruction"));
+        return Err(PyValueError::new_err(
+            "Stats and untap require a supported versioned instruction",
+        ));
     };
     let mut required = BTreeSet::from(["op", VERSION_FIELD, "player", "power", "toughness"]);
     if scope == Scope::ControllerSubtypes {
@@ -145,30 +174,44 @@ fn decoded<'py>(
     }
     let fields: BTreeSet<String> = effect.keys().extract::<Vec<_>>()?.into_iter().collect();
     let fields: BTreeSet<&str> = fields.iter().map(String::as_str).collect();
-    if !required.is_subset(&fields) || !fields.is_subset(&allowed)
-        || !effect.as_any().get_item("op")?.eq(OPERATION)? {
-        return Err(PyValueError::new_err("Stats and untap require the exact versioned instruction"));
+    if !required.is_subset(&fields)
+        || !fields.is_subset(&allowed)
+        || !effect.as_any().get_item("op")?.eq(OPERATION)?
+    {
+        return Err(PyValueError::new_err(
+            "Stats and untap require the exact versioned instruction",
+        ));
     }
     let player = effect.as_any().get_item("player")?;
     if !player.is_exact_instance_of::<PyString>() {
-        return Err(PyValueError::new_err("Stats and untap require the original bound player role"));
+        return Err(PyValueError::new_err(
+            "Stats and untap require the original bound player role",
+        ));
     }
     let identity: String = player.extract()?;
     if (resolved && (identity.is_empty() || identity.starts_with('$')))
-        || (!resolved && identity != scope.role()) {
-        return Err(PyValueError::new_err("Stats and untap require the original bound player role"));
+        || (!resolved && identity != scope.role())
+    {
+        return Err(PyValueError::new_err(
+            "Stats and untap require the original bound player role",
+        ));
     }
     let power = effect.as_any().get_item("power")?;
     let toughness = effect.as_any().get_item("toughness")?;
     let spec = match scope {
         Scope::TargetPlayer => target_spec.call1((power, toughness))?,
-        Scope::ControllerCreatures => controller_spec.call1((power, toughness, effect.py().None()))?,
+        Scope::ControllerCreatures => {
+            controller_spec.call1((power, toughness, effect.py().None()))?
+        }
         Scope::ControllerSubtypes => {
             let raw = effect.as_any().get_item("subtypes")?;
             if !raw.is_instance_of::<PyList>() && !raw.is_instance_of::<PyTuple>() {
-                return Err(PyValueError::new_err("Controller stats and untap require an ordered subtype array"));
+                return Err(PyValueError::new_err(
+                    "Controller stats and untap require an ordered subtype array",
+                ));
             }
-            let subtypes = PyTuple::new(effect.py(), raw.try_iter()?.collect::<PyResult<Vec<_>>>()?)?;
+            let subtypes =
+                PyTuple::new(effect.py(), raw.try_iter()?.collect::<PyResult<Vec<_>>>()?)?;
             controller_spec.call1((power, toughness, subtypes))?
         }
     };
@@ -199,20 +242,32 @@ fn stat_dependencies<'py>(
     }
     let scope = match decoded(&effects.get_item(0)?, false, target_spec, controller_spec) {
         Ok((scope, _, _)) => scope,
-        Err(error) if error.is_instance_of::<pyo3::exceptions::PyTypeError>(effects.py())
-            || error.is_instance_of::<PyValueError>(effects.py()) => return Ok(None),
+        Err(error)
+            if error.is_instance_of::<pyo3::exceptions::PyTypeError>(effects.py())
+                || error.is_instance_of::<PyValueError>(effects.py()) =>
+        {
+            return Ok(None);
+        }
         Err(error) => return Err(error),
     };
     let target = scope == Scope::TargetPlayer;
-    let mechanics_required = if target { TARGET_MECHANICS } else { CONTROLLER_MECHANICS };
-    if !mechanics_required.into_iter().all(|label| mechanics.contains(label)) {
+    let mechanics_required = if target {
+        TARGET_MECHANICS
+    } else {
+        CONTROLLER_MECHANICS
+    };
+    if !mechanics_required
+        .into_iter()
+        .all(|label| mechanics.contains(label))
+    {
         return Ok(None);
     }
     if target {
         if target_schema.is_none() || target_schema.cast::<PyMapping>().is_err() {
             return Ok(None);
         }
-        let schema_has_count = values(target_schema)?.get_item("count")?
+        let schema_has_count = values(target_schema)?
+            .get_item("count")?
             .is_some_and(|count| count.is_exact_instance_of::<PyInt>());
         if !schema_has_count || !thaw.call1((target_schema,))?.eq(schema(effects.py())?)? {
             return Ok(None);
@@ -220,10 +275,19 @@ fn stat_dependencies<'py>(
     } else if !target_schema.is_none() {
         return Ok(None);
     }
-    Ok(Some((scope, vec![
-        scope.capability(), FIXED_STATS, FIXED_TAP_SET,
-        if target { "target.revalidate_resolution" } else { "trigger.event.normalized_spell_cast" },
-    ])))
+    Ok(Some((
+        scope,
+        vec![
+            scope.capability(),
+            FIXED_STATS,
+            FIXED_TAP_SET,
+            if target {
+                "target.revalidate_resolution"
+            } else {
+                "trigger.event.normalized_spell_cast"
+            },
+        ],
+    )))
 }
 
 #[pyfunction]
@@ -235,8 +299,15 @@ pub fn player_stat_untap_node_dependencies<'py>(
     controller_spec: &Bound<'py, PyAny>,
     thaw: &Bound<'py, PyAny>,
 ) -> PyResult<Vec<&'static str>> {
-    Ok(stat_dependencies(effects, target_schema, &mechanics, target_spec, controller_spec, thaw)?
-        .map_or_else(Vec::new, |(_, required)| required))
+    Ok(stat_dependencies(
+        effects,
+        target_schema,
+        &mechanics,
+        target_spec,
+        controller_spec,
+        thaw,
+    )?
+    .map_or_else(Vec::new, |(_, required)| required))
 }
 
 #[pyfunction]
@@ -247,30 +318,51 @@ pub fn player_stat_untap_program_dependencies<'py>(
     thaw: &Bound<'py, PyAny>,
     freeze: &Bound<'py, PyAny>,
 ) -> PyResult<Vec<&'static str>> {
-    let mechanics = TARGET_MECHANICS.into_iter().chain(CONTROLLER_MECHANICS).map(str::to_owned).collect();
+    let mechanics = TARGET_MECHANICS
+        .into_iter()
+        .chain(CONTROLLER_MECHANICS)
+        .map(str::to_owned)
+        .collect();
     let supplied = stat_dependencies(
-        &program.getattr("effects")?, &program.getattr("target_schema")?, &mechanics,
-        target_spec, controller_spec, thaw,
+        &program.getattr("effects")?,
+        &program.getattr("target_schema")?,
+        &mechanics,
+        target_spec,
+        controller_spec,
+        thaw,
     )?;
     let Some((scope, required)) = supplied else {
-        return Err(PyValueError::new_err("Stats and untap require the complete original trigger"));
+        return Err(PyValueError::new_err(
+            "Stats and untap require the complete original trigger",
+        ));
     };
-    if !program.getattr("cost_schema")?.is_none() || program.getattr("handlers")?.is_truthy()?
-        || !program.getattr("trigger_limit")?.is_none() {
-        return Err(PyValueError::new_err("Stats and untap require the complete original trigger"));
+    if !program.getattr("cost_schema")?.is_none()
+        || program.getattr("handlers")?.is_truthy()?
+        || !program.getattr("trigger_limit")?.is_none()
+    {
+        return Err(PyValueError::new_err(
+            "Stats and untap require the complete original trigger",
+        ));
     }
     let event = program.getattr("event")?;
     let zone = program.getattr("active_zone")?;
     let condition = program.getattr("event_condition")?;
     if scope == Scope::TargetPlayer {
         if !event.eq("permanent.enter.self")? || !zone.eq("battlefield")? || !condition.is_none() {
-            return Err(PyValueError::new_err("Player creature stats and untap require the complete original self-entry trigger"));
+            return Err(PyValueError::new_err(
+                "Player creature stats and untap require the complete original self-entry trigger",
+            ));
         }
     } else {
         let expected = freeze.call1((controller_cast_condition(program.py())?,))?;
-        if !event.eq("spell.cast")? || !zone.eq("battlefield")? || condition.is_none()
-            || !freeze.call1((condition,))?.eq(expected)? {
-            return Err(PyValueError::new_err("Controller stats and untap require the original noncreature cast"));
+        if !event.eq("spell.cast")?
+            || !zone.eq("battlefield")?
+            || condition.is_none()
+            || !freeze.call1((condition,))?.eq(expected)?
+        {
+            return Err(PyValueError::new_err(
+                "Controller stats and untap require the original noncreature cast",
+            ));
         }
     }
     Ok(required)
@@ -336,8 +428,10 @@ pub fn characteristic_public_receiver<'py>(
     }
     let types = query.getattr("types_all")?;
     if !types.contains("creature")?
-        && (types.is_truthy()? || !query.getattr("subtypes_all")?.is_truthy()?
-            && !query.getattr("subtypes_any")?.is_truthy()?) {
+        && (types.is_truthy()?
+            || !query.getattr("subtypes_all")?.is_truthy()?
+                && !query.getattr("subtypes_any")?.is_truthy()?)
+    {
         return Ok(None);
     }
     match relation.as_str() {
@@ -366,7 +460,10 @@ fn read_deltas<'py>(
     spec: grammar::Deltas<'_>,
     int_value: &Bound<'py, PyAny>,
 ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
-    Ok((int_value.call1((spec.power,))?, int_value.call1((spec.toughness,))?))
+    Ok((
+        int_value.call1((spec.power,))?,
+        int_value.call1((spec.toughness,))?,
+    ))
 }
 
 fn compiled_untap_result<'py>(
@@ -377,7 +474,12 @@ fn compiled_untap_result<'py>(
     mechanics: [&str; 3],
 ) -> PyResult<Bound<'py, PyTuple>> {
     let effect = spec.call_method0("to_effect")?;
-    Ok((template, PyTuple::new(py, [effect])?, target, PyTuple::new(py, mechanics)?)
+    Ok((
+        template,
+        PyTuple::new(py, [effect])?,
+        target,
+        PyTuple::new(py, mechanics)?,
+    )
         .into_pyobject(py)?)
 }
 
@@ -394,7 +496,10 @@ pub fn compile_controller_stat_untap<'py>(
     };
     let py = constructor.py();
     let (subtypes, label) = match plan.scope {
-        Scope::ControllerCreatures => (py.None().into_bound(py), "controller-creature-stats-then-untap-v1"),
+        Scope::ControllerCreatures => (
+            py.None().into_bound(py),
+            "controller-creature-stats-then-untap-v1",
+        ),
         Scope::ControllerSubtypes => {
             let result = public_query.call1((format!("{} you control", plan.subject),))?;
             if result.is_none() || !result.get_item(1)?.is_none() {
@@ -408,7 +513,10 @@ pub fn compile_controller_stat_untap<'py>(
             }
             let mut ordered: Vec<String> = present.extract()?;
             ordered.sort();
-            (PyTuple::new(py, ordered)?.into_any(), "controller-subtype-stats-then-untap-v1")
+            (
+                PyTuple::new(py, ordered)?.into_any(),
+                "controller-subtype-stats-then-untap-v1",
+            )
         }
         Scope::TargetPlayer => return Ok(None),
     };
@@ -418,7 +526,14 @@ pub fn compile_controller_stat_untap<'py>(
         Err(error) if error.is_instance_of::<PyValueError>(py) => return Ok(None),
         Err(error) => return Err(error),
     };
-    compiled_untap_result(py, label, spec, py.None().into_bound(py), CONTROLLER_MECHANICS).map(Some)
+    compiled_untap_result(
+        py,
+        label,
+        spec,
+        py.None().into_bound(py),
+        CONTROLLER_MECHANICS,
+    )
+    .map(Some)
 }
 
 #[pyfunction]
@@ -435,40 +550,65 @@ pub fn compile_fixed_public_stat_set<'py>(
     controlled_flying: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let py = target_spec.py();
-    if let Some(plan) = grammar::stat_untap(normalized).filter(|plan| plan.scope == Scope::TargetPlayer) {
+    if let Some(plan) =
+        grammar::stat_untap(normalized).filter(|plan| plan.scope == Scope::TargetPlayer)
+    {
         let (power, toughness) = read_deltas(plan.deltas, int_value)?;
         if !nonzero_stats(&power, &toughness)? {
             return Ok(None);
         }
         return compiled_untap_result(
-            py, FIXED_PUBLIC_SET, target_spec.call1((power, toughness))?,
-            schema(py)?.into_any(), TARGET_MECHANICS,
-        ).map(|result| Some(result.into_any()));
+            py,
+            FIXED_PUBLIC_SET,
+            target_spec.call1((power, toughness))?,
+            schema(py)?.into_any(),
+            TARGET_MECHANICS,
+        )
+        .map(|result| Some(result.into_any()));
     }
     if let Some(deltas) = grammar::same_name_deltas(text) {
         let (power, toughness) = read_deltas(deltas, int_value)?;
         if nonzero_stats(&power, &toughness)? {
-            let value = same_name_spec.call1((power, toughness))?.call_method0("to_effect")?;
-            return Ok(Some((
-                "modify-same-name-creature-stats-eot-v1", PyTuple::new(py, [value])?,
-                same_name_schema.call0()?, same_name_mechanics,
-            ).into_pyobject(py)?.into_any()));
+            let value = same_name_spec
+                .call1((power, toughness))?
+                .call_method0("to_effect")?;
+            return Ok(Some(
+                (
+                    "modify-same-name-creature-stats-eot-v1",
+                    PyTuple::new(py, [value])?,
+                    same_name_schema.call0()?,
+                    same_name_mechanics,
+                )
+                    .into_pyobject(py)?
+                    .into_any(),
+            ));
         }
     }
     let reorder = grammar::keyword_first(text);
     let text = reorder.as_deref().unwrap_or(text);
     let controlled = compile_controlled.call1((text,))?;
     if !controlled.is_none() {
-        return Ok(Some((controlled.get_item(0)?, controlled.get_item(1)?, py.None(), controlled.get_item(2)?)
-            .into_pyobject(py)?.into_any()));
+        return Ok(Some(
+            (
+                controlled.get_item(0)?,
+                controlled.get_item(1)?,
+                py.None(),
+                controlled.get_item(2)?,
+            )
+                .into_pyobject(py)?
+                .into_any(),
+        ));
     }
-    let Some((subject, stats, phrase)) = grammar::until_body(text).and_then(grammar::result_parts) else {
+    let Some((subject, stats, phrase)) = grammar::until_body(text).and_then(grammar::result_parts)
+    else {
         return Ok(None);
     };
     let verb = if stats { "get" } else { "gain" };
     let combined = grammar::printed_combined_stats(phrase);
     let phrase = combined.as_deref().unwrap_or(phrase);
-    let represented = compile_controlled.call1((format!("Creatures you control {verb} {phrase} until end of turn."),))?;
+    let represented = compile_controlled.call1((format!(
+        "Creatures you control {verb} {phrase} until end of turn."
+    ),))?;
     if represented.is_none() {
         return Ok(None);
     }
@@ -482,17 +622,32 @@ pub fn compile_fixed_public_stat_set<'py>(
     effect.set_item("predicate", query.call_method0("to_dict")?)?;
     if query.eq(controlled_flying)? {
         let fields: BTreeSet<String> = effect.keys().extract::<Vec<_>>()?.into_iter().collect();
-        if fields.iter().map(String::as_str).collect::<BTreeSet<_>>() != BTreeSet::from(["op", "predicate", "power", "toughness"])
-            || !(effect.as_any().get_item("power")?.is_truthy()? || effect.as_any().get_item("toughness")?.is_truthy()?) {
+        if fields.iter().map(String::as_str).collect::<BTreeSet<_>>()
+            != BTreeSet::from(["op", "predicate", "power", "toughness"])
+            || !(effect.as_any().get_item("power")?.is_truthy()?
+                || effect.as_any().get_item("toughness")?.is_truthy()?)
+        {
             return Ok(None);
         }
     }
-    let mut mechanics: BTreeSet<String> = represented.get_item(2)?.extract::<Vec<_>>()?.into_iter().collect();
+    let mut mechanics: BTreeSet<String> = represented
+        .get_item(2)?
+        .extract::<Vec<_>>()?
+        .into_iter()
+        .collect();
     if !target.is_none() {
         mechanics.insert("cr-115-targets".into());
     }
-    Ok(Some((FIXED_PUBLIC_SET, PyTuple::new(py, [effect])?, target, PyTuple::new(py, mechanics)?)
-        .into_pyobject(py)?.into_any()))
+    Ok(Some(
+        (
+            FIXED_PUBLIC_SET,
+            PyTuple::new(py, [effect])?,
+            target,
+            PyTuple::new(py, mechanics)?,
+        )
+            .into_pyobject(py)?
+            .into_any(),
+    ))
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -502,8 +657,14 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(encode_player_stat_untap, module)?)?;
     module.add_function(wrap_pyfunction!(player_stat_untap_receivers, module)?)?;
     module.add_function(wrap_pyfunction!(decode_player_stat_untap, module)?)?;
-    module.add_function(wrap_pyfunction!(player_stat_untap_node_dependencies, module)?)?;
-    module.add_function(wrap_pyfunction!(player_stat_untap_program_dependencies, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        player_stat_untap_node_dependencies,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        player_stat_untap_program_dependencies,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(characteristic_public_receiver, module)?)?;
     module.add_function(wrap_pyfunction!(compile_controller_stat_untap, module)?)?;
     module.add_function(wrap_pyfunction!(compile_fixed_public_stat_set, module)?)?;

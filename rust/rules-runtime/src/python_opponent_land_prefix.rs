@@ -8,7 +8,8 @@ fn matches_opponent_land_prefix_trigger(text: &str) -> bool {
 
 #[pyfunction]
 fn read_through_first_library_land(
-    top_first_objects: Vec<String>, is_current_land: &Bound<'_, PyAny>,
+    top_first_objects: Vec<String>,
+    is_current_land: &Bound<'_, PyAny>,
 ) -> PyResult<Vec<String>> {
     let mut prefix = Vec::new();
     for object_id in top_first_objects {
@@ -22,7 +23,10 @@ fn read_through_first_library_land(
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(matches_opponent_land_prefix_trigger, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        matches_opponent_land_prefix_trigger,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(read_through_first_library_land, module)?)?;
     Ok(())
 }

@@ -7,6 +7,9 @@ fn native_three_subtype_private_selection(text: &str) -> bool {
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(native_three_subtype_private_selection, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_three_subtype_private_selection,
+        module
+    )?)?;
     Ok(())
 }

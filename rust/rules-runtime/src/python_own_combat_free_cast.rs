@@ -29,7 +29,10 @@ fn own_combat_free_cast_program(program: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn own_combat_free_cast_item(item: &Bound<'_, PyAny>, players: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn own_combat_free_cast_item(
+    item: &Bound<'_, PyAny>,
+    players: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
     let facts = item.getattr("context")?;
     let amount = field(&facts, "amount")?;
     let target = field(&facts, "target")?;
@@ -39,19 +42,26 @@ fn own_combat_free_cast_item(item: &Bound<'_, PyAny>, players: &Bound<'_, PyAny>
     let kind = item.getattr("kind")?;
     let copied_from = field(&facts, "copied_from_stack")?;
     let copied = kind.eq("triggered_ability_copy")?
-        && copied_from.is_exact_instance_of::<PyString>() && copied_from.is_truthy()?;
+        && copied_from.is_exact_instance_of::<PyString>()
+        && copied_from.is_truthy()?;
     Ok((kind.eq("triggered_ability")? || copied)
         && !item.getattr("targets")?.is_truthy()?
         && field(&facts, "event")?.eq("damage.dealt")?
-        && combat.is_exact_instance_of::<PyBool>() && combat.is_truthy()?
-        && amount.is_exact_instance_of::<PyInt>() && amount.gt(0)?
+        && combat.is_exact_instance_of::<PyBool>()
+        && combat.is_truthy()?
+        && amount.is_exact_instance_of::<PyInt>()
+        && amount.gt(0)?
         && field(&facts, "target_kind")?.eq("player")?
-        && target.is_exact_instance_of::<PyString>() && players.contains(target)?
-        && source.is_exact_instance_of::<PyString>() && source.is_truthy()?
+        && target.is_exact_instance_of::<PyString>()
+        && players.contains(target)?
+        && source.is_exact_instance_of::<PyString>()
+        && source.is_truthy()?
         && source.eq(item.getattr("source_object_id")?)?
         && (copied || field(&facts, "source_controller")?.eq(item.getattr("controller")?)?)
-        && incarnation.is_exact_instance_of::<PyString>() && incarnation.is_truthy()?
-        && field(&facts, "source_identity_key")?.eq(format!("{}|battlefield", incarnation.extract::<String>()?))?)
+        && incarnation.is_exact_instance_of::<PyString>()
+        && incarnation.is_truthy()?
+        && field(&facts, "source_identity_key")?
+            .eq(format!("{}|battlefield", incarnation.extract::<String>()?))?)
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {

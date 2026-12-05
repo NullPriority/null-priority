@@ -51,7 +51,12 @@ pub fn compile_impulse_access_template<'py>(
     };
     let effects = PyTuple::new(py, [effect])?;
     let mechanics = PyTuple::new(py, [grammar::MECHANIC])?;
-    Ok((grammar::template_id(duration, spawn_settlement), effects, py.None(), mechanics)
+    Ok((
+        grammar::template_id(duration, spawn_settlement),
+        effects,
+        py.None(),
+        mechanics,
+    )
         .into_pyobject(py)?)
 }
 
@@ -61,15 +66,14 @@ pub fn is_upkeep_exile_type_tokens(event: &str, variant: &str, normalized: &str)
 }
 
 #[pyfunction]
-pub fn is_shuffled_top_free_play(
-    ability: &Bound<'_, PyAny>,
-    normalized: &str,
-) -> PyResult<bool> {
+pub fn is_shuffled_top_free_play(ability: &Bound<'_, PyAny>, normalized: &str) -> PyResult<bool> {
     if !grammar::shuffled_top_free_play(normalized) {
         return Ok(false);
     }
     let py = ability.py();
-    Ok(ability.getattr("zones")?.eq(PyTuple::new(py, ["battlefield"])?)?
+    Ok(ability
+        .getattr("zones")?
+        .eq(PyTuple::new(py, ["battlefield"])?)?
         && !ability.getattr("mana_ability")?.is_truthy()?
         && !ability.getattr("sorcery_speed")?.is_truthy()?
         && !ability.getattr("activation_conditions")?.is_truthy()?)
@@ -86,10 +90,12 @@ pub fn impulse_activation_gate_dependency_scope<'py>(
         return Ok(None);
     }
     let scope = scope.as_any();
-    resolve.call1((
-        scope.get_item("effects")?,
-        scope.get_item("target_schema")?,
-        scope.get_item("active_zone")?,
-        scope.get_item("cost_schema")?,
-    )).map(Some)
+    resolve
+        .call1((
+            scope.get_item("effects")?,
+            scope.get_item("target_schema")?,
+            scope.get_item("active_zone")?,
+            scope.get_item("cost_schema")?,
+        ))
+        .map(Some)
 }

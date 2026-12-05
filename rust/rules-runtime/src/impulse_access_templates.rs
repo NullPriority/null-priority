@@ -28,7 +28,19 @@ pub(crate) struct ImpulseTemplate<T> {
 }
 
 fn fixed_number_word(word: &str) -> bool {
-    matches!(word, "a" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten")
+    matches!(
+        word,
+        "a" | "one"
+            | "two"
+            | "three"
+            | "four"
+            | "five"
+            | "six"
+            | "seven"
+            | "eight"
+            | "nine"
+            | "ten"
+    )
 }
 
 fn play_clause(play: &str) -> Option<(&str, &'static str, bool)> {
@@ -36,8 +48,10 @@ fn play_clause(play: &str) -> Option<(&str, &'static str, bool)> {
         let resolved = match duration {
             "until your next end step" => NEXT_END_STEP,
             "until the end of your next turn" | "until end of your next turn" => END_OF_NEXT_TURN,
-            "until the end of this turn" | "until end of this turn" |
-            "until the end of turn" | "until end of turn" => END_OF_TURN,
+            "until the end of this turn"
+            | "until end of this turn"
+            | "until the end of turn"
+            | "until end of turn" => END_OF_TURN,
             _ => return None,
         };
         return Some((reference, resolved, false));
@@ -97,7 +111,7 @@ pub(crate) fn parse<T, E>(
         };
         count
     } else {
-        return Ok(None)
+        return Ok(None);
     };
     let valid = if reference == "cards exiled this way" {
         is_plural(&count)
@@ -150,7 +164,15 @@ mod tests {
     }
 
     fn parse_printed(text: &str) -> Option<ImpulseTemplate<i64>> {
-        parse(text, 1, 3, numeric, |value| *value == 1, |value| *value >= 2).unwrap()
+        parse(
+            text,
+            1,
+            3,
+            numeric,
+            |value| *value == 1,
+            |value| *value >= 2,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -179,9 +201,21 @@ mod tests {
     #[test]
     fn legacy_reference_forms_continue_to_select_the_original_durations() {
         for (text, count, duration) in [
-            ("exile the top card of your library. until end of turn, you may play it.", 1, END_OF_TURN),
-            ("exile the top two cards of your library. you may play them until end of your next turn.", 2, END_OF_NEXT_TURN),
-            ("exile the top two cards of your library. until your next end step, you may play those cards.", 2, NEXT_END_STEP),
+            (
+                "exile the top card of your library. until end of turn, you may play it.",
+                1,
+                END_OF_TURN,
+            ),
+            (
+                "exile the top two cards of your library. you may play them until end of your next turn.",
+                2,
+                END_OF_NEXT_TURN,
+            ),
+            (
+                "exile the top two cards of your library. until your next end step, you may play those cards.",
+                2,
+                NEXT_END_STEP,
+            ),
         ] {
             let parsed = parse_printed(text).unwrap();
             assert_eq!((parsed.count, parsed.duration), (count, duration));

@@ -1,212 +1,211 @@
-pub mod battlefield;
-pub mod canonical_wire;
-pub mod capability_closure;
-#[cfg(feature = "python")]
-mod cast_origin_conditions;
-mod cast_locked_quantity;
-pub mod chosen_name_land_grant;
-pub mod command;
-pub mod commander_entry_counter_riders;
-pub mod continuous_layers;
-#[cfg(feature = "python")]
-mod committed_creature_combat_life;
-#[cfg(feature = "python")]
-mod committed_creature_death;
-#[cfg(feature = "python")]
-mod controller_counter_attack_amount;
-#[cfg(feature = "python")]
-mod graveyard_departure_draw;
-#[cfg(feature = "python")]
-mod land_entry_damage_mana;
-#[cfg(feature = "python")]
-mod same_turn_occurrence_draw;
-#[cfg(feature = "python")]
-mod equipped_attacker_power_damage;
-#[cfg(feature = "python")]
-mod protected_target_tax;
-#[cfg(feature = "python")]
-mod first_equipped_combat_phase;
-#[cfg(feature = "python")]
-mod triggered_creature_token_movement;
-#[cfg(feature = "python")]
-mod spare_creature_destruction;
-#[cfg(feature = "python")]
-mod controller_death_entry_counters;
-#[cfg(feature = "python")]
-mod live_battlefield_count_grammar;
-#[cfg(feature = "python")]
-mod saga_combat_loss_grant;
-#[cfg(feature = "python")]
-mod chosen_type_result_grammar;
-#[cfg(feature = "python")]
-mod target_mana_value_tokens;
-#[cfg(feature = "python")]
-mod color_deficiency_destruction;
-#[cfg(feature = "python")]
-mod entrant_counter_branch;
-#[cfg(feature = "python")]
-mod named_three_mana_token;
-#[cfg(feature = "python")]
-mod saga_lore_reward;
-#[cfg(feature = "python")]
-mod graveyard_type_cost_grammar;
-#[cfg(feature = "python")]
-mod grouped_permanent_return;
-#[cfg(feature = "python")]
-mod ordered_upkeep_power_results;
-#[cfg(feature = "python")]
-mod graveyard_creature_destination_grammar;
-#[cfg(feature = "python")]
-mod life_gained_reanimation;
-#[cfg(feature = "python")]
-mod tap_mill_turn_play_grammar;
-#[cfg(feature = "python")]
-mod entry_opponents_destroy_reflexive;
-#[cfg(feature = "python")]
-mod three_subtype_library;
-#[cfg(feature = "python")]
-mod death_toughness_return;
-#[cfg(feature = "python")]
-mod exile_distributed_copy;
-#[cfg(feature = "python")]
-mod opponent_player_protection;
-#[cfg(feature = "python")]
-mod owned_subtype_turn_death;
-#[cfg(feature = "python")]
-mod combat_source_power_subtype;
-#[cfg(feature = "python")]
-mod combat_enchantment_copy;
-#[cfg(feature = "python")]
-mod poison_private_exile;
-#[cfg(feature = "python")]
-mod enduring_story;
-#[cfg(feature = "python")]
-mod targeted_greatest_mana;
-#[cfg(feature = "python")]
-mod opponent_total_free_cast;
-#[cfg(feature = "python")]
-mod python_mana_value_exile;
-#[cfg(feature = "python")]
-mod first_main_named_copy;
 #[cfg(feature = "python")]
 mod activated_companion;
 #[cfg(feature = "python")]
-mod eminence_sphinx_cost;
-#[cfg(feature = "python")]
-mod ward_waterbend;
-#[cfg(feature = "python")]
-mod level_up;
-#[cfg(feature = "python")]
-mod florian_top_selection;
-#[cfg(feature = "python")]
-mod first_cast_reveal;
-#[cfg(feature = "python")]
-mod token_attack_play;
-#[cfg(feature = "python")]
-mod mythos_keep_types;
-#[cfg(feature = "python")]
-mod ertai_entry_modes;
-#[cfg(feature = "python")]
-mod opponent_block_control;
-#[cfg(feature = "python")]
-mod narset_loyalty;
-#[cfg(feature = "python")]
-mod ultimatum_search;
-#[cfg(feature = "python")]
-mod controlled_connive_trigger;
-#[cfg(feature = "python")]
-mod monarch_combat_creatures;
-#[cfg(feature = "python")]
 mod attacker_cadet;
-#[cfg(feature = "python")]
-mod death_or_exile;
-#[cfg(feature = "python")]
-mod graveyard_entry_cast;
-#[cfg(feature = "python")]
-mod opponent_power_treasure;
-#[cfg(feature = "python")]
-mod legendary_live_token;
-#[cfg(feature = "python")]
-mod token_copy_by_subtype;
-#[cfg(feature = "python")]
-mod tyvar_elf;
+pub mod battlefield;
 #[cfg(feature = "python")]
 mod borg_assimilation;
 #[cfg(feature = "python")]
 mod c8_turn_results;
 #[cfg(feature = "python")]
+mod c9_reveal_partition;
+pub mod canonical_wire;
+pub mod capability_closure;
+mod cast_locked_quantity;
+#[cfg(feature = "python")]
+mod cast_origin_conditions;
+pub mod chosen_name_land_grant;
+#[cfg(feature = "python")]
+mod chosen_type_result_grammar;
+#[cfg(feature = "python")]
+mod color_deficiency_destruction;
+#[cfg(feature = "python")]
+mod combat_enchantment_copy;
+#[cfg(feature = "python")]
+mod combat_source_power_subtype;
+pub mod command;
+pub mod commander_entry_counter_riders;
+#[cfg(feature = "python")]
+mod committed_creature_combat_life;
+#[cfg(feature = "python")]
+mod committed_creature_death;
+pub mod continuous_layers;
+#[cfg(feature = "python")]
+mod controlled_connive_trigger;
+#[cfg(feature = "python")]
+mod controller_counter_attack_amount;
+#[cfg(feature = "python")]
+mod controller_death_entry_counters;
+pub mod convoke;
+#[cfg(feature = "python")]
+mod death_or_exile;
+#[cfg(feature = "python")]
+mod death_toughness_return;
+#[cfg(feature = "python")]
+mod eminence_sphinx_cost;
+#[cfg(feature = "python")]
+mod enduring_story;
+#[cfg(feature = "python")]
+mod entrant_counter_branch;
+#[cfg(feature = "python")]
+mod entry_opponents_destroy_reflexive;
+#[cfg(feature = "python")]
+mod equipped_attacker_power_damage;
+#[cfg(feature = "python")]
+mod ertai_entry_modes;
+#[cfg(feature = "python")]
+mod exile_distributed_copy;
+#[cfg(feature = "python")]
+mod first_cast_reveal;
+#[cfg(feature = "python")]
+mod first_equipped_combat_phase;
+#[cfg(feature = "python")]
+mod first_main_named_copy;
+#[cfg(feature = "python")]
+mod florian_top_selection;
+#[cfg(feature = "python")]
+mod graveyard_creature_destination_grammar;
+#[cfg(feature = "python")]
+mod graveyard_departure_draw;
+#[cfg(feature = "python")]
+mod graveyard_entry_cast;
+#[cfg(feature = "python")]
+mod graveyard_type_cost_grammar;
+#[cfg(feature = "python")]
+mod grouped_permanent_return;
+#[cfg(feature = "python")]
+mod land_entry_damage_mana;
+#[cfg(feature = "python")]
+mod legendary_live_token;
+#[cfg(feature = "python")]
+mod level_up;
+#[cfg(feature = "python")]
+mod life_gained_reanimation;
+#[cfg(feature = "python")]
+mod live_battlefield_count_grammar;
+#[cfg(feature = "python")]
+mod monarch_combat_creatures;
+#[cfg(feature = "python")]
+mod mythos_keep_types;
+#[cfg(feature = "python")]
+mod named_three_mana_token;
+#[cfg(feature = "python")]
+mod narset_loyalty;
+#[cfg(feature = "python")]
+mod opponent_block_control;
+#[cfg(feature = "python")]
+mod opponent_player_protection;
+#[cfg(feature = "python")]
+mod opponent_power_treasure;
+#[cfg(feature = "python")]
+mod opponent_total_free_cast;
+#[cfg(feature = "python")]
+mod ordered_upkeep_power_results;
+#[cfg(feature = "python")]
+mod owned_subtype_turn_death;
+#[cfg(feature = "python")]
+mod poison_private_exile;
+#[cfg(feature = "python")]
+mod protected_target_tax;
+#[cfg(feature = "python")]
+mod python_mana_value_exile;
+#[cfg(feature = "python")]
 mod python_resolution_choice_wires;
 #[cfg(feature = "python")]
-mod c9_reveal_partition;
-pub mod convoke;
+mod saga_combat_loss_grant;
+#[cfg(feature = "python")]
+mod saga_lore_reward;
+#[cfg(feature = "python")]
+mod same_turn_occurrence_draw;
+#[cfg(feature = "python")]
+mod spare_creature_destruction;
+#[cfg(feature = "python")]
+mod tap_mill_turn_play_grammar;
+#[cfg(feature = "python")]
+mod target_mana_value_tokens;
+#[cfg(feature = "python")]
+mod targeted_greatest_mana;
+#[cfg(feature = "python")]
+mod three_subtype_library;
+#[cfg(feature = "python")]
+mod token_attack_play;
+#[cfg(feature = "python")]
+mod token_copy_by_subtype;
+#[cfg(feature = "python")]
+mod triggered_creature_token_movement;
+#[cfg(feature = "python")]
+mod tyvar_elf;
+#[cfg(feature = "python")]
+mod ultimatum_search;
+#[cfg(feature = "python")]
+mod ward_waterbend;
 #[rustfmt::skip]
 pub mod generated_decoders;
+mod activation_restriction_text;
+mod affected_player_damage_multiplier;
+mod cast_amass;
+mod cast_spell_color_counters;
+mod coin_stack_control;
+mod command_storm_grant;
 pub mod committed_damage_riders;
-mod harness;
-mod hybrid_warp;
+mod convoked_connive;
+mod counter_power_tax;
+mod delayed_death_returns;
+mod event_player_draw_templates;
 pub mod experience_quantities;
 pub mod experience_wards;
-mod impulse_access_templates;
+mod first_cast_cascade;
+mod fixed_damage_life_sequences;
 #[allow(unused_parens)]
 pub mod generated_rules;
 #[allow(unused_imports, dead_code)]
 pub mod generated_wire;
+mod graveyard_subtype_play;
+mod harness;
+mod hybrid_warp;
+mod impulse_access_templates;
 pub mod layer_order;
+mod legendary_play_draw_life;
 pub mod linked_emblem_play;
 pub mod locked_effects;
+mod main_phase_attack_untap;
 pub mod mana_search;
 #[cfg(feature = "python")]
 mod mixed_stack_counter_target;
+mod monarch_upkeep_tokens;
 pub mod named_counter_activation_x;
+mod noncombat_opponent_damage_draw;
 pub mod object_query;
 pub mod observer_interest;
+mod opponent_land_prefix;
 pub mod ordered_mana;
+mod own_combat_free_cast;
+mod own_turn_life_loss_replacement;
+mod owned_graveyard_land_arrivals;
+mod paired_counter_sets;
 pub mod paired_kicker;
+mod plot_cost_reduction;
 pub mod priority;
 #[cfg(feature = "python")]
 mod procedure_variants;
 pub mod projection_delta;
+#[cfg(feature = "python")]
+mod qualified_zone_event_bindings;
 mod receiver_union_queries;
+mod recruit_rules;
+#[cfg(feature = "python")]
+mod revealed_land_or_draw;
+mod ring_legendary_color_search;
+mod sacrifice_lesser_return;
+mod sacrifice_source_power;
+mod selected_draw_life_rules;
+mod source_attack_power_stats;
 mod source_counter_cast;
 #[cfg(feature = "python")]
 mod source_counter_damage_quantity;
+mod source_power_legendary_search;
 #[cfg(feature = "python")]
 mod source_threshold_cast_counter;
-#[cfg(feature = "python")]
-mod qualified_zone_event_bindings;
-mod recruit_rules;
-mod event_player_draw_templates;
-mod delayed_death_returns;
-mod treasure_cast_results;
-mod activation_restriction_text;
-mod fixed_damage_life_sequences;
-mod paired_counter_sets;
-mod selected_draw_life_rules;
-#[cfg(feature = "python")]
-mod revealed_land_or_draw;
-mod source_attack_power_stats;
-mod main_phase_attack_untap;
-mod cast_amass;
-mod monarch_upkeep_tokens;
-mod legendary_play_draw_life;
-mod owned_graveyard_land_arrivals;
-mod own_turn_life_loss_replacement;
-mod affected_player_damage_multiplier;
-mod command_storm_grant;
-mod ring_legendary_color_search;
-mod noncombat_opponent_damage_draw;
-mod cast_spell_color_counters;
-mod own_combat_free_cast;
-mod source_power_legendary_search;
-mod plot_cost_reduction;
-mod counter_power_tax;
-mod sacrifice_lesser_return;
-mod graveyard_subtype_play;
-mod opponent_land_prefix;
-mod convoked_connive;
-mod first_cast_cascade;
-mod coin_stack_control;
-mod sacrifice_source_power;
 pub mod stat_operations;
 mod stat_untap_templates;
 pub mod state_based;
@@ -214,64 +213,65 @@ pub mod target_matching;
 mod target_player_sequences;
 #[cfg(feature = "python")]
 mod terminal_spell_move;
+mod treasure_cast_results;
 pub mod triggered_mana_variants;
 
 #[cfg(feature = "python")]
-mod python_compiled_activation;
+mod python_activation_price_compiler;
 #[cfg(feature = "python")]
-mod python_oracle_selection;
+mod python_activation_price_models;
 #[cfg(feature = "python")]
-mod python_damage_event_bindings;
+mod python_activation_restriction_text;
 #[cfg(feature = "python")]
-mod python_graveyard_choice_runtime;
-#[cfg(feature = "python")]
-mod python_graveyard_return_compiler;
-#[cfg(feature = "python")]
-mod python_graveyard_return_rules;
-#[cfg(feature = "python")]
-mod python_paid_sacrifice_amounts;
-#[cfg(feature = "python")]
-mod python_per_player_target_sets;
-#[cfg(feature = "python")]
-mod python_scalar_effect_amounts;
-#[cfg(feature = "python")]
-mod python_scalar_amount_model;
-#[cfg(feature = "python")]
-mod python_scalar_amount_runtime;
-#[cfg(feature = "python")]
-mod python_scalar_bridge;
-#[cfg(feature = "python")]
-mod python_target_animation;
-#[cfg(feature = "python")]
-mod python_legendary_death_copy;
-#[cfg(feature = "python")]
-mod python_linked_death_copy;
-#[cfg(feature = "python")]
-mod python_zone_transition_model;
+mod python_affected_player_damage_multiplier;
 #[cfg(feature = "python")]
 mod python_affected_sacrifice_alternative;
-#[cfg(feature = "python")]
-mod python_event_player_choice_compiler;
-#[cfg(feature = "python")]
-mod python_opponent_event_mana_payment;
-#[cfg(feature = "python")]
-mod python_fixed_effect_payment_contracts;
-#[cfg(feature = "python")]
-mod python_fixed_effect_payment_spec;
-#[cfg(feature = "python")]
-mod python_fixed_payment_shapes;
-#[cfg(feature = "python")]
-mod python_fixed_payment_choices;
 #[cfg(feature = "python")]
 mod python_announced_graveyard_animation;
 #[cfg(feature = "python")]
 mod python_announced_mana_value_compiler;
 #[cfg(feature = "python")]
-mod python_announced_mana_value_rules;
-#[cfg(feature = "python")]
 mod python_announced_mana_value_quote;
 #[cfg(feature = "python")]
-mod python_fixed_target_set;
+mod python_announced_mana_value_rules;
+#[cfg(feature = "python")]
+mod python_attachment_reassignment;
+#[cfg(feature = "python")]
+mod python_cast_amass;
+#[cfg(feature = "python")]
+mod python_cast_spell_color_counters;
+#[cfg(feature = "python")]
+mod python_coin_stack_control;
+#[cfg(feature = "python")]
+mod python_combat_recipient_goad;
+#[cfg(feature = "python")]
+mod python_command_storm_grant;
+#[cfg(feature = "python")]
+mod python_compiled_activation;
+#[cfg(feature = "python")]
+mod python_convoked_connive;
+#[cfg(feature = "python")]
+mod python_counter_paid_wizard;
+#[cfg(feature = "python")]
+mod python_counter_power_tax;
+#[cfg(feature = "python")]
+mod python_countered_death_land;
+#[cfg(feature = "python")]
+mod python_current_base_power_counters;
+#[cfg(feature = "python")]
+mod python_damage_event_bindings;
+#[cfg(feature = "python")]
+mod python_delayed_death_returns;
+#[cfg(feature = "python")]
+mod python_departing_attacking_token;
+#[cfg(feature = "python")]
+mod python_destruction_compiler;
+#[cfg(feature = "python")]
+mod python_destruction_intents;
+#[cfg(feature = "python")]
+mod python_destruction_sets;
+#[cfg(feature = "python")]
+mod python_destruction_shapes;
 #[cfg(feature = "python")]
 mod python_entry_characteristic_plans;
 #[cfg(feature = "python")]
@@ -279,31 +279,135 @@ mod python_entry_copy_identity;
 #[cfg(feature = "python")]
 mod python_entry_transition_results;
 #[cfg(feature = "python")]
+mod python_event_player_choice_compiler;
+#[cfg(feature = "python")]
+mod python_event_player_draw_templates;
+#[cfg(feature = "python")]
 mod python_event_player_targets;
 #[cfg(feature = "python")]
-mod python_unique_enchantment_copy;
+mod python_first_cast_cascade;
+#[cfg(feature = "python")]
+mod python_first_combat_outcomes;
+#[cfg(feature = "python")]
+mod python_first_tap_untap;
+#[cfg(feature = "python")]
+mod python_fixed_effect_payment_contracts;
+#[cfg(feature = "python")]
+mod python_fixed_effect_payment_spec;
+#[cfg(feature = "python")]
+mod python_fixed_payment_choices;
+#[cfg(feature = "python")]
+mod python_fixed_payment_shapes;
+#[cfg(feature = "python")]
+mod python_fixed_target_set;
 #[cfg(feature = "python")]
 mod python_graveyard_attached_return;
 #[cfg(feature = "python")]
-mod python_scoped_committed_mill;
+mod python_graveyard_choice_runtime;
 #[cfg(feature = "python")]
-mod python_source_qualified_damage_double;
+mod python_graveyard_return_compiler;
 #[cfg(feature = "python")]
-mod python_current_base_power_counters;
+mod python_graveyard_return_rules;
 #[cfg(feature = "python")]
-mod python_combat_recipient_goad;
+mod python_graveyard_subtype_play;
 #[cfg(feature = "python")]
-mod python_countered_death_land;
+mod python_impulse_access_templates;
 #[cfg(feature = "python")]
-mod python_attachment_reassignment;
+mod python_legendary_death_copy;
 #[cfg(feature = "python")]
-mod python_relative_power_rules;
+mod python_legendary_hand_reveal;
 #[cfg(feature = "python")]
-mod python_relative_exile_protection;
+mod python_legendary_play_draw_life;
+#[cfg(feature = "python")]
+mod python_linked_death_copy;
+#[cfg(feature = "python")]
+mod python_main_phase_attack_untap;
+#[cfg(feature = "python")]
+mod python_monarch_upkeep_tokens;
+#[cfg(feature = "python")]
+mod python_noncombat_opponent_damage_draw;
 #[cfg(feature = "python")]
 mod python_opponent_damage_target;
 #[cfg(feature = "python")]
-mod python_counter_paid_wizard;
+mod python_opponent_event_mana_payment;
+#[cfg(feature = "python")]
+mod python_opponent_land_prefix;
+#[cfg(feature = "python")]
+mod python_opposing_token_copy;
+#[cfg(feature = "python")]
+mod python_oracle_selection;
+#[cfg(feature = "python")]
+mod python_outcome_templates;
+#[cfg(feature = "python")]
+mod python_own_combat_free_cast;
+#[cfg(feature = "python")]
+mod python_own_turn_life_loss_replacement;
+#[cfg(feature = "python")]
+mod python_owned_graveyard_land_arrivals;
+#[cfg(feature = "python")]
+mod python_paid_sacrifice_amounts;
+#[cfg(feature = "python")]
+mod python_paired_counter_sets;
+#[cfg(feature = "python")]
+mod python_per_player_target_sets;
+#[cfg(feature = "python")]
+mod python_plot_cost_reduction;
+#[cfg(feature = "python")]
+mod python_protection;
+#[cfg(feature = "python")]
+mod python_protection_fragments;
+#[cfg(feature = "python")]
+mod python_qualified_destruction;
+#[cfg(feature = "python")]
+mod python_read_copy;
+#[cfg(feature = "python")]
+mod python_receiver_union_queries;
+#[cfg(feature = "python")]
+mod python_recruit_rules;
+#[cfg(feature = "python")]
+mod python_recursion;
+#[cfg(feature = "python")]
+mod python_relative_exile_protection;
+#[cfg(feature = "python")]
+mod python_relative_power_rules;
+#[cfg(feature = "python")]
+mod python_ring_legendary_color_search;
+#[cfg(feature = "python")]
+mod python_room_unlock;
+#[cfg(feature = "python")]
+mod python_sacrifice_lesser_return;
+#[cfg(feature = "python")]
+mod python_sacrifice_source_power;
+#[cfg(feature = "python")]
+mod python_scalar_amount_model;
+#[cfg(feature = "python")]
+mod python_scalar_amount_runtime;
+#[cfg(feature = "python")]
+mod python_scalar_bridge;
+#[cfg(feature = "python")]
+mod python_scalar_effect_amounts;
+#[cfg(feature = "python")]
+mod python_scoped_committed_mill;
+#[cfg(feature = "python")]
+mod python_selected_draw_life_rules;
+#[cfg(feature = "python")]
+mod python_source_attack_power_stats;
+#[cfg(feature = "python")]
+mod python_source_power_legendary_search;
+#[cfg(feature = "python")]
+mod python_source_qualified_damage_double;
+#[cfg(feature = "python")]
+mod python_stat_untap_templates;
+#[cfg(feature = "python")]
+mod python_target_animation;
+#[cfg(feature = "python")]
+mod python_target_player_sequences;
+#[cfg(feature = "python")]
+mod python_temporary_interaction_compiler;
+#[cfg(feature = "python")]
+mod python_temporary_interaction_shapes;
+#[cfg(feature = "python")]
+mod python_temporary_interactions;
 #[cfg(feature = "python")]
 mod python_token_copy_batches;
 #[cfg(feature = "python")]
@@ -315,124 +419,20 @@ mod python_token_copy_recipes;
 #[cfg(feature = "python")]
 mod python_token_copy_references;
 #[cfg(feature = "python")]
-mod python_destruction_compiler;
-#[cfg(feature = "python")]
-mod python_destruction_intents;
-#[cfg(feature = "python")]
-mod python_destruction_sets;
-#[cfg(feature = "python")]
-mod python_destruction_shapes;
-#[cfg(feature = "python")]
-mod python_qualified_destruction;
-#[cfg(feature = "python")]
-mod python_outcome_templates;
-#[cfg(feature = "python")]
-mod python_victory_scope;
-#[cfg(feature = "python")]
-mod python_activation_price_compiler;
-#[cfg(feature = "python")]
-mod python_activation_price_models;
-#[cfg(feature = "python")]
-mod python_room_unlock;
-#[cfg(feature = "python")]
-mod python_protection;
-#[cfg(feature = "python")]
-mod python_protection_fragments;
-#[cfg(feature = "python")]
-mod python_temporary_interactions;
-#[cfg(feature = "python")]
-mod python_temporary_interaction_shapes;
-#[cfg(feature = "python")]
-mod python_temporary_interaction_compiler;
-#[cfg(feature = "python")]
-mod python_read_copy;
-#[cfg(feature = "python")]
-mod python_receiver_union_queries;
-#[cfg(feature = "python")]
-mod python_impulse_access_templates;
-#[cfg(feature = "python")]
-mod python_target_player_sequences;
-#[cfg(feature = "python")]
-mod python_stat_untap_templates;
-#[cfg(feature = "python")]
-mod python_recruit_rules;
-#[cfg(feature = "python")]
-mod python_event_player_draw_templates;
-#[cfg(feature = "python")]
-mod python_delayed_death_returns;
+mod python_token_definition_alternatives;
 #[cfg(feature = "python")]
 mod python_treasure_cast_results;
 #[cfg(feature = "python")]
-mod python_activation_restriction_text;
+mod python_unique_enchantment_copy;
 #[cfg(feature = "python")]
-mod python_paired_counter_sets;
+mod python_victory_scope;
 #[cfg(feature = "python")]
-mod python_selected_draw_life_rules;
-#[cfg(feature = "python")]
-mod python_source_attack_power_stats;
-#[cfg(feature = "python")]
-mod python_main_phase_attack_untap;
-#[cfg(feature = "python")]
-mod python_cast_amass;
-#[cfg(feature = "python")]
-mod python_monarch_upkeep_tokens;
-#[cfg(feature = "python")]
-mod python_legendary_play_draw_life;
-#[cfg(feature = "python")]
-mod python_owned_graveyard_land_arrivals;
-#[cfg(feature = "python")]
-mod python_own_turn_life_loss_replacement;
-#[cfg(feature = "python")]
-mod python_affected_player_damage_multiplier;
-#[cfg(feature = "python")]
-mod python_command_storm_grant;
-#[cfg(feature = "python")]
-mod python_ring_legendary_color_search;
-#[cfg(feature = "python")]
-mod python_noncombat_opponent_damage_draw;
-#[cfg(feature = "python")]
-mod python_cast_spell_color_counters;
-#[cfg(feature = "python")]
-mod python_own_combat_free_cast;
-#[cfg(feature = "python")]
-mod python_source_power_legendary_search;
-#[cfg(feature = "python")]
-mod python_plot_cost_reduction;
-#[cfg(feature = "python")]
-mod python_counter_power_tax;
-#[cfg(feature = "python")]
-mod python_sacrifice_lesser_return;
-#[cfg(feature = "python")]
-mod python_graveyard_subtype_play;
-#[cfg(feature = "python")]
-mod python_opponent_land_prefix;
-#[cfg(feature = "python")]
-mod python_convoked_connive;
-#[cfg(feature = "python")]
-mod python_first_cast_cascade;
-#[cfg(feature = "python")]
-mod python_coin_stack_control;
-#[cfg(feature = "python")]
-mod python_sacrifice_source_power;
-#[cfg(feature = "python")]
-mod python_departing_attacking_token;
-#[cfg(feature = "python")]
-mod python_first_tap_untap;
-#[cfg(feature = "python")]
-mod python_first_combat_outcomes;
-#[cfg(feature = "python")]
-mod python_legendary_hand_reveal;
-#[cfg(feature = "python")]
-mod python_token_definition_alternatives;
-#[cfg(feature = "python")]
-mod python_opposing_token_copy;
-#[cfg(feature = "python")]
-mod python_recursion;
+mod python_zone_transition_model;
 
 #[cfg(feature = "python")]
-mod python_ability_fragments;
-#[cfg(feature = "python")]
 mod python_ability_fragment_models;
+#[cfg(feature = "python")]
+mod python_ability_fragments;
 #[cfg(feature = "python")]
 mod python_compiled_fragment_selection;
 #[cfg(feature = "python")]
@@ -704,7 +704,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<python_relative_exile_protection::RelativeExileProtection>()?;
     module.add_class::<python_opponent_damage_target::OpponentDamageTarget>()?;
     module.add_class::<python_counter_paid_wizard::CounterPaidWizard>()?;
-    module.add_function(wrap_pyfunction!(python_counter_paid_wizard::next_main_colorless_mana, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        python_counter_paid_wizard::next_main_colorless_mana,
+        module
+    )?)?;
     module.add_class::<python_token_copy_batches::TokenCopyBatches>()?;
     module.add_class::<python_token_copy_compiler::TokenCopyCompiler>()?;
     module.add_class::<python_token_copy_exceptions::TokenCopyExceptions>()?;
@@ -1130,9 +1133,18 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         committed_damage_riders::python::committed_allocated_damage_recipients,
         module
     )?)?;
-    module.add_function(wrap_pyfunction!(harness::python::native_harness_price_kind, module)?)?;
-    module.add_function(wrap_pyfunction!(hybrid_warp::python::native_hybrid_warp_price, module)?)?;
-    module.add_function(wrap_pyfunction!(harness::python::native_infinity_end_step_blink_matches, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        harness::python::native_harness_price_kind,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        hybrid_warp::python::native_hybrid_warp_price,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        harness::python::native_infinity_end_step_blink_matches,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         committed_damage_riders::python::committed_permanent_damage_totals,
         module

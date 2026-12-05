@@ -1,9 +1,18 @@
 //! Controller-relative generic reduction of one Plot special-action price.
 
 pub(crate) fn amount(text: &str) -> Option<u64> {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
-    let digits = text.strip_prefix("plotting cards from your hand costs {")?.strip_suffix("} less.")?;
-    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+    let text = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let digits = text
+        .strip_prefix("plotting cards from your hand costs {")?
+        .strip_suffix("} less.")?;
+    if digits.is_empty()
+        || digits.starts_with('0')
+        || !digits.bytes().all(|byte| byte.is_ascii_digit())
+    {
         return None;
     }
     digits.parse().ok()
@@ -19,7 +28,10 @@ mod tests {
 
     #[test]
     fn reads_only_positive_generic_self_plot_reduction() {
-        assert_eq!(amount("Plotting cards from your hand costs {4} less."), Some(4));
+        assert_eq!(
+            amount("Plotting cards from your hand costs {4} less."),
+            Some(4)
+        );
         for other in [
             "Plotting cards from your hand costs {G} less.",
             "Plotting cards from their hand costs {4} less.",

@@ -577,10 +577,18 @@ fn mass<'py>(
     let missing_color = !spec.getattr("missing_color_version")?.is_none();
     let missing_color_mechanic = mechanics.contains(crate::color_deficiency_destruction::MECHANIC);
     if missing_color || missing_color_mechanic {
-        if !missing_color || !missing_color_mechanic || !schema.is_none() || follow || !raw.is_none() {
+        if !missing_color
+            || !missing_color_mechanic
+            || !schema.is_none()
+            || follow
+            || !raw.is_none()
+        {
             return caps(py, &[]);
         }
-        return caps(py, &[FIXED, crate::color_deficiency_destruction::CAPABILITY]);
+        return caps(
+            py,
+            &[FIXED, crate::color_deficiency_destruction::CAPABILITY],
+        );
     }
     let targeted =
         spec.getattr("controller_relation")?

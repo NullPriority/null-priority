@@ -11,8 +11,12 @@ pub(crate) fn source_subject(text: &str) -> Option<String> {
         "'s power, put that card onto the battlefield, then shuffle.",
         "’s power, put that card onto the battlefield, then shuffle.",
     ] {
-        let Some(split) = tail.len().checked_sub(suffix.len()) else { continue; };
-        let Some((source, rest)) = tail.split_at_checked(split) else { continue; };
+        let Some(split) = tail.len().checked_sub(suffix.len()) else {
+            continue;
+        };
+        let Some((source, rest)) = tail.split_at_checked(split) else {
+            continue;
+        };
         if !source.is_empty() && rest.eq_ignore_ascii_case(suffix) {
             return Some(source.to_owned());
         }
@@ -40,6 +44,9 @@ mod tests {
         let text = "Search your library for a legendary permanent card with mana value less than the Speaker’s power, put that card onto the battlefield, then shuffle.";
         assert_eq!(source_subject(text).as_deref(), Some("the Speaker"));
         assert_eq!(source_subject(&text.replace("less than", "equal to")), None);
-        assert_eq!(source_subject(&text.replace("battlefield", "graveyard")), None);
+        assert_eq!(
+            source_subject(&text.replace("battlefield", "graveyard")),
+            None
+        );
     }
 }

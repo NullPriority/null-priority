@@ -13,7 +13,13 @@ pub fn event_optional_draw_route(
     counter_combat_variant: &str,
     damage_dealer_variant: &str,
 ) -> Option<(&'static str, String)> {
-    let scope = grammar::Scope {event, zone, variant, counter_combat_variant, damage_dealer_variant};
+    let scope = grammar::Scope {
+        event,
+        zone,
+        variant,
+        counter_combat_variant,
+        damage_dealer_variant,
+    };
     let value = match grammar::route(scope, normalized, trimmed)? {
         Route::CounterDrawProliferate => ("counter-proliferate", ""),
         Route::TableDrawAttackRestriction => ("table-attack-restriction", ""),
@@ -36,22 +42,41 @@ pub fn tempting_draw_token_definition(text: &str) -> Option<String> {
 pub fn validate_defender_optional_draw_leaf(effect: &Bound<'_, PyMapping>) -> PyResult<bool> {
     let keys: BTreeSet<String> = effect.keys()?.extract::<Vec<_>>()?.into_iter().collect();
     if keys.iter().map(String::as_str).collect::<BTreeSet<_>>()
-        != ["op", "player", "drawer", "count", "private"].into_iter().collect() {
+        != ["op", "player", "drawer", "count", "private"]
+            .into_iter()
+            .collect()
+    {
         return Ok(false);
     }
     let count = effect.get_item("count")?;
     let private = effect.get_item("private")?;
-    let op = effect.get_item("op")?.extract::<String>().unwrap_or_default();
-    let player = effect.get_item("player")?.extract::<String>().unwrap_or_default();
-    let drawer = effect.get_item("drawer")?.extract::<String>().unwrap_or_default();
-    Ok(grammar::optional_draw_shape(&op, &player, &drawer,
+    let op = effect
+        .get_item("op")?
+        .extract::<String>()
+        .unwrap_or_default();
+    let player = effect
+        .get_item("player")?
+        .extract::<String>()
+        .unwrap_or_default();
+    let drawer = effect
+        .get_item("drawer")?
+        .extract::<String>()
+        .unwrap_or_default();
+    Ok(grammar::optional_draw_shape(
+        &op,
+        &player,
+        &drawer,
         count.is_exact_instance_of::<PyInt>() && count.ge(1)?,
-        private.is_exact_instance_of::<PyBool>() && private.is_truthy()?))
+        private.is_exact_instance_of::<PyBool>() && private.is_truthy()?,
+    ))
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(event_optional_draw_route, module)?)?;
     module.add_function(wrap_pyfunction!(tempting_draw_token_definition, module)?)?;
-    module.add_function(wrap_pyfunction!(validate_defender_optional_draw_leaf, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        validate_defender_optional_draw_leaf,
+        module
+    )?)?;
     Ok(())
 }

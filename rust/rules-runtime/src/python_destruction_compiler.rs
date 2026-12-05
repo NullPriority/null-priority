@@ -526,16 +526,33 @@ fn mass<'py>(py: Python<'py>, source: &str) -> Optional<'py> {
     let normalized = lowercase.strip_suffix('.').unwrap_or(&lowercase);
     let none = py.None().into_bound(py);
     if truth(&call(
-        py, "_quorune_rules_native", "native_missing_color_destruction_clause",
-        (normalized.replace('’', "'"),), None,
+        py,
+        "_quorune_rules_native",
+        "native_missing_color_destruction_clause",
+        (normalized.replace('’', "'"),),
+        None,
     )?)? {
-        let query = call(py, QUERY, "ObjectQuerySpec", (), Some(
-            &fields!(py, "zones" => ("battlefield",), "types_all" => ("creature",)),
-        ))?;
-        let spec = call(py, AFFECTED, "AffectedPermanentSetSpec", (), Some(
-            &fields!(py, "query" => query, "missing_color_version" => 1),
-        ))?;
-        return Ok(Some(call(py, COMPILER, "MassDestructionEffectTemplate", (spec,), None)?));
+        let query = call(
+            py,
+            QUERY,
+            "ObjectQuerySpec",
+            (),
+            Some(&fields!(py, "zones" => ("battlefield",), "types_all" => ("creature",))),
+        )?;
+        let spec = call(
+            py,
+            AFFECTED,
+            "AffectedPermanentSetSpec",
+            (),
+            Some(&fields!(py, "query" => query, "missing_color_version" => 1)),
+        )?;
+        return Ok(Some(call(
+            py,
+            COMPILER,
+            "MassDestructionEffectTemplate",
+            (spec,),
+            None,
+        )?));
     }
     if normalized == "destroy all creatures that entered this turn"
         || normalized == "destroy all creatures with no counters on them"
@@ -816,7 +833,10 @@ pub(crate) struct DestructionCompiler;
 #[pymethods]
 impl DestructionCompiler {
     #[staticmethod]
-    fn split_regeneration_prohibition(py: Python<'_>, text: &str) -> PyResult<(String, Option<String>)> {
+    fn split_regeneration_prohibition(
+        py: Python<'_>,
+        text: &str,
+    ) -> PyResult<(String, Option<String>)> {
         let (body, subject) = split_regen(py, text)?;
         Ok((body, (!subject.is_empty()).then_some(subject)))
     }

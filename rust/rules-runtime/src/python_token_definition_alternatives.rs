@@ -3,8 +3,14 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyString, PyTuple};
 
 const OLD_COPIABLE_FIELDS: &[&str] = &[
-    "name", "characteristics", "copy_of", "copy_source_zone", "copy_snapshot",
-    "aura_target_ref", "battle_protector", "_creation_type_line",
+    "name",
+    "characteristics",
+    "copy_of",
+    "copy_source_zone",
+    "copy_snapshot",
+    "aura_target_ref",
+    "battle_protector",
+    "_creation_type_line",
 ];
 
 #[pyfunction]
@@ -17,17 +23,27 @@ fn matches_token_definition_alternatives(text: &str) -> bool {
 
 #[pyfunction]
 fn selected_token_definition_outcome(value: &Bound<'_, PyAny>) -> PyResult<bool> {
-    Ok(value.is_exact_instance_of::<PyString>() && matches!(
-        value.extract::<String>()?.as_str(), "cat" | "dog" | "unchanged",
-    ))
+    Ok(value.is_exact_instance_of::<PyString>()
+        && matches!(
+            value.extract::<String>()?.as_str(),
+            "cat" | "dog" | "unchanged",
+        ))
 }
 
 #[pyfunction]
 fn native_substitute_all_token_definitions<'py>(
-    py: Python<'py>, members: &Bound<'py, PyAny>, name: &str, characteristics: &Bound<'py, PyAny>,
-    handler: &str, source: &str,
+    py: Python<'py>,
+    members: &Bound<'py, PyAny>,
+    name: &str,
+    characteristics: &Bound<'py, PyAny>,
+    handler: &str,
+    source: &str,
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
-    let error = || PyValueError::new_err("Token alternatives require a nonempty event of exact positive creation members");
+    let error = || {
+        PyValueError::new_err(
+            "Token alternatives require a nonempty event of exact positive creation members",
+        )
+    };
     let mut out = Vec::new();
     for member in members.try_iter()? {
         let member = member?;
@@ -53,12 +69,22 @@ fn native_substitute_all_token_definitions<'py>(
         row.set_item("replacement_component", component)?;
         out.push(row);
     }
-    if out.is_empty() { Err(error()) } else { Ok(out) }
+    if out.is_empty() {
+        Err(error())
+    } else {
+        Ok(out)
+    }
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(matches_token_definition_alternatives, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        matches_token_definition_alternatives,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(selected_token_definition_outcome, module)?)?;
-    module.add_function(wrap_pyfunction!(native_substitute_all_token_definitions, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_substitute_all_token_definitions,
+        module
+    )?)?;
     Ok(())
 }

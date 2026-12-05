@@ -11,14 +11,25 @@ fn matches_legendary_hand_reveal(text: &str) -> bool {
 }
 
 #[pyfunction]
-fn original_legendary_reveal_candidate(types: Vec<String>, supertypes: Vec<String>, value: f64, upper: f64) -> bool {
-    value.is_finite() && upper.is_finite() && value >= 0.0 && value < upper
+fn original_legendary_reveal_candidate(
+    types: Vec<String>,
+    supertypes: Vec<String>,
+    value: f64,
+    upper: f64,
+) -> bool {
+    value.is_finite()
+        && upper.is_finite()
+        && value >= 0.0
+        && value < upper
         && !types.iter().any(|kind| kind == "land")
         && supertypes.iter().any(|kind| kind == "legendary")
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(matches_legendary_hand_reveal, module)?)?;
-    module.add_function(wrap_pyfunction!(original_legendary_reveal_candidate, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        original_legendary_reveal_candidate,
+        module
+    )?)?;
     Ok(())
 }

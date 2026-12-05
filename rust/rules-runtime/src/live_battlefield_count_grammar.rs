@@ -85,8 +85,7 @@ fn native_live_opponent_creature_color(text: &str, regex: &Object<'_>) -> PyResu
 
 #[pyfunction]
 fn native_attack_treasure_damage_result(body: &str) -> Option<&'static str> {
-    const RESULT: &str =
-        "deals damage equal to the number of treasures you control to any target.";
+    const RESULT: &str = "deals damage equal to the number of treasures you control to any target.";
     let (source, result) = body.split_once(' ')?;
     if (source.eq_ignore_ascii_case("he") || source.eq_ignore_ascii_case("she"))
         && result.eq_ignore_ascii_case(RESULT)
@@ -113,6 +112,9 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         native_live_opponent_creature_color,
         module
     )?)?;
-    module.add_function(wrap_pyfunction!(native_attack_treasure_damage_result, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_attack_treasure_damage_result,
+        module
+    )?)?;
     Ok(())
 }

@@ -413,7 +413,10 @@ fn batch<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
         }
         "for each of x target permanents, create x tokens that are copies of it."
         | "for each of x target permanents, create x tokens that are copies of that permanent." => {
-            ("ANNOUNCED_PERMANENT_MULTICOPIES", crate::python_token_copy_batches::ANNOUNCED_PERMANENT_MULTICOPY_VERSION)
+            (
+                "ANNOUNCED_PERMANENT_MULTICOPIES",
+                crate::python_token_copy_batches::ANNOUNCED_PERMANENT_MULTICOPY_VERSION,
+            )
         }
         _ => return Ok(None),
     };

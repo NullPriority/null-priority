@@ -1089,8 +1089,13 @@ impl QualifiedDestruction {
                     "Color-deficiency destruction requires exact ordinary untargeted destruction",
                 ));
             }
-            return tuple(py, &[string(py, "permanent.destroy.fixed_set"),
-                string(py, crate::color_deficiency_destruction::CAPABILITY)]);
+            return tuple(
+                py,
+                &[
+                    string(py, "permanent.destroy.fixed_set"),
+                    string(py, crate::color_deficiency_destruction::CAPABILITY),
+                ],
+            );
         }
         let query = spec.getattr("query")?;
         let deps = qualification(&query)?;

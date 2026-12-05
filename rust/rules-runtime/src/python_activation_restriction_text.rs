@@ -12,7 +12,12 @@ fn compiled_activation_restriction_prefix(text: &str) -> Option<String> {
 }
 
 #[pyfunction(signature = (actual, printed, timing, conditions))]
-fn activation_restriction_fully_represented(actual: Option<&str>, printed: Option<&str>, timing: bool, conditions: bool) -> bool {
+fn activation_restriction_fully_represented(
+    actual: Option<&str>,
+    printed: Option<&str>,
+    timing: bool,
+    conditions: bool,
+) -> bool {
     rules::complete_representation(actual, printed, timing, conditions)
 }
 
@@ -24,11 +29,14 @@ fn source_sacrifice_damage_and_removal_text(text: &str) -> Option<String> {
 #[pyfunction]
 fn compound_activation_parts(text: &str) -> Option<Vec<String>> {
     let parts = text.split(" and only ").collect::<Vec<_>>();
-    ((2..=4).contains(&parts.len()) && !parts.contains(&"")).then(|| parts.into_iter().map(str::to_owned).collect())
+    ((2..=4).contains(&parts.len()) && !parts.contains(&""))
+        .then(|| parts.into_iter().map(str::to_owned).collect())
 }
 
 #[pyfunction]
-fn read_compound_activation<'py>(specs: &Bound<'py, PyAny>) -> PyResult<Option<(bool, Py<PyAny>, Vec<Bound<'py, PyAny>>)>> {
+fn read_compound_activation<'py>(
+    specs: &Bound<'py, PyAny>,
+) -> PyResult<Option<(bool, Py<PyAny>, Vec<Bound<'py, PyAny>>)>> {
     let mut limit = specs.py().None();
     let mut sorcery_speed = false;
     let mut conditions: Vec<Bound<'py, PyAny>> = Vec::new();
@@ -64,10 +72,22 @@ fn read_compound_activation<'py>(specs: &Bound<'py, PyAny>) -> PyResult<Option<(
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(compiled_activation_restriction_suffix, module)?)?;
-    module.add_function(wrap_pyfunction!(compiled_activation_restriction_prefix, module)?)?;
-    module.add_function(wrap_pyfunction!(activation_restriction_fully_represented, module)?)?;
-    module.add_function(wrap_pyfunction!(source_sacrifice_damage_and_removal_text, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        compiled_activation_restriction_suffix,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        compiled_activation_restriction_prefix,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        activation_restriction_fully_represented,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        source_sacrifice_damage_and_removal_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(compound_activation_parts, module)?)?;
     module.add_function(wrap_pyfunction!(read_compound_activation, module)?)?;
     Ok(())

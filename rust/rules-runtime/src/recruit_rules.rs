@@ -65,7 +65,12 @@ mod tests {
     fn a_committed_opposing_noncreature_is_required_on_the_cast_route() {
         assert!(valid_cast_witness("B", "A", false, ["instant"]));
         assert!(!valid_cast_witness("A", "A", false, ["instant"]));
-        assert!(!valid_cast_witness("B", "A", false, ["artifact", "creature"]));
+        assert!(!valid_cast_witness(
+            "B",
+            "A",
+            false,
+            ["artifact", "creature"]
+        ));
         assert!(valid_cast_witness("B", "B", true, ["enchantment"]));
     }
 }

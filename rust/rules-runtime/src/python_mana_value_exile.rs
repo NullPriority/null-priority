@@ -16,7 +16,9 @@ fn scan_summary<'py>(
     values: impl IntoIterator<Item = Bound<'py, PyAny>>,
 ) -> PyResult<(Bound<'py, PyAny>, bool)> {
     if !threshold.is_exact_instance_of::<PyInt>() || !threshold.gt(0)? {
-        return Err(PyValueError::new_err("Mana-value scan requires a positive integer threshold"));
+        return Err(PyValueError::new_err(
+            "Mana-value scan requires a positive integer threshold",
+        ));
     }
     // Record integers are arbitrary precision. Exact Python ints preserve that wire contract
     // without dispatching to arithmetic overrides on user-defined numeric types.
@@ -24,10 +26,14 @@ fn scan_summary<'py>(
     let mut complete = false;
     for value in values {
         if !native_valid_mana_value(&value)? {
-            return Err(PyValueError::new_err("Mana-value scan requires nonnegative integer results"));
+            return Err(PyValueError::new_err(
+                "Mana-value scan requires nonnegative integer results",
+            ));
         }
         if complete {
-            return Err(PyValueError::new_err("Mana-value scanning continued after reaching its printed total"));
+            return Err(PyValueError::new_err(
+                "Mana-value scanning continued after reaching its printed total",
+            ));
         }
         total = total.call_method1("__add__", (&value,))?;
         complete = total.ge(threshold)?;
@@ -54,20 +60,29 @@ fn native_mana_value_scan_summary<'py>(
 }
 
 #[pyfunction]
-fn native_opponent_total_scan_complete(py: Python<'_>, values: Vec<i64>, threshold: i64) -> PyResult<bool> {
+fn native_opponent_total_scan_complete(
+    py: Python<'_>,
+    values: Vec<i64>,
+    threshold: i64,
+) -> PyResult<bool> {
     let threshold = threshold.into_pyobject(py)?.into_any();
     let values: Vec<_> = values
         .into_iter()
         .map(|value| value.into_pyobject(py).map(Bound::into_any))
         .collect::<Result<_, _>>()?;
     let (total, complete) = scan_summary(&threshold, values)?;
-    total.extract::<i64>().map_err(|_| PyValueError::new_err("Mana-value scan overflow"))?;
+    total
+        .extract::<i64>()
+        .map_err(|_| PyValueError::new_err("Mana-value scan overflow"))?;
     Ok(complete)
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_valid_mana_value, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_value_scan_summary, module)?)?;
-    module.add_function(wrap_pyfunction!(native_opponent_total_scan_complete, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_opponent_total_scan_complete,
+        module
+    )?)?;
     Ok(())
 }

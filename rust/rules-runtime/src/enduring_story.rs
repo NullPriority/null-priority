@@ -3,7 +3,11 @@ use pyo3::types::PyModule;
 
 #[pyfunction]
 fn native_enduring_story_threshold(rows: Vec<(bool, bool, bool)>) -> bool {
-    rows.iter().filter(|(artifact, legendary, saga)| *artifact || *legendary || *saga).take(3).count() >= 3
+    rows.iter()
+        .filter(|(artifact, legendary, saga)| *artifact || *legendary || *saga)
+        .take(3)
+        .count()
+        >= 3
 }
 
 #[pyfunction]
@@ -13,6 +17,9 @@ fn native_enduring_story_dwarf_multiplier(text: &str) -> bool {
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_enduring_story_threshold, module)?)?;
-    module.add_function(wrap_pyfunction!(native_enduring_story_dwarf_multiplier, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_enduring_story_dwarf_multiplier,
+        module
+    )?)?;
     Ok(())
 }

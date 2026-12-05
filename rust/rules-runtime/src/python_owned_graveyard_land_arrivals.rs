@@ -3,7 +3,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyMapping};
 
 #[pyfunction]
-fn owned_land_graveyard_draw_matches(normalized: &str) -> bool { rules::from_anywhere_land_draw(normalized) }
+fn owned_land_graveyard_draw_matches(normalized: &str) -> bool {
+    rules::from_anywhere_land_draw(normalized)
+}
 
 #[pyfunction]
 fn fixed_library_arrival_subject_and_body(text: &str) -> Option<(&'static str, String)> {
@@ -11,22 +13,36 @@ fn fixed_library_arrival_subject_and_body(text: &str) -> Option<(&'static str, S
 }
 
 #[pyfunction(signature = (occurrences, fact_factory, required_origin, card_type))]
-fn grouped_physical_graveyard_arrivals<'py>(occurrences: &Bound<'py, PyAny>, fact_factory: &Bound<'py, PyAny>,
-                                            required_origin: Option<&str>, card_type: &str) -> PyResult<Bound<'py, PyDict>> {
+fn grouped_physical_graveyard_arrivals<'py>(
+    occurrences: &Bound<'py, PyAny>,
+    fact_factory: &Bound<'py, PyAny>,
+    required_origin: Option<&str>,
+    card_type: &str,
+) -> PyResult<Bound<'py, PyDict>> {
     let result = PyDict::new(occurrences.py());
     for entry in occurrences.try_iter()? {
         let entry = entry?;
         let composition = entry.getattr("composition")?;
-        let physical = composition.is_none() || composition.getattr("physical_arrival")?.is_truthy()?;
-        if !physical || !entry.getattr("card_object")?.is_truthy()? || entry.getattr("token")?.is_truthy()? {
+        let physical =
+            composition.is_none() || composition.getattr("physical_arrival")?.is_truthy()?;
+        if !physical
+            || !entry.getattr("card_object")?.is_truthy()?
+            || entry.getattr("token")?.is_truthy()?
+        {
             continue;
         }
         let destination = entry.getattr("destination")?;
-        if !destination.eq("graveyard")? { continue; }
+        if !destination.eq("graveyard")? {
+            continue;
+        }
         let origin = entry.getattr("origin")?.extract::<String>()?;
-        if !rules::is_graveyard_arrival(&origin, "graveyard", required_origin, true, true, false) { continue; }
+        if !rules::is_graveyard_arrival(&origin, "graveyard", required_origin, true, true, false) {
+            continue;
+        }
         let facts = fact_factory.call1((entry.getattr("current_characteristics")?,))?;
-        if !facts.get_item("types")?.contains(card_type)? { continue; }
+        if !facts.get_item("types")?.contains(card_type)? {
+            continue;
+        }
         let owner = entry.getattr("owner")?;
         let group = if let Some(rows) = result.get_item(&owner)? {
             rows.cast_into::<PyList>()?
@@ -45,27 +61,47 @@ fn grouped_physical_graveyard_arrivals<'py>(occurrences: &Bound<'py, PyAny>, fac
 }
 
 #[pyfunction]
-fn owned_land_graveyard_draw_program(program: &Bound<'_, PyAny>, expected_event: &str) -> PyResult<bool> {
+fn owned_land_graveyard_draw_program(
+    program: &Bound<'_, PyAny>,
+    expected_event: &str,
+) -> PyResult<bool> {
     let effects = program.getattr("effects")?;
-    if !program.getattr("event")?.eq(expected_event)? || !program.getattr("active_zone")?.eq("battlefield")?
-        || !program.getattr("cost_schema")?.is_none() || !program.getattr("target_schema")?.is_none()
-        || program.getattr("handlers")?.is_truthy()? || !program.getattr("trigger_limit")?.is_none()
-        || program.getattr("requires_arbiter")?.is_truthy()? || effects.len()? != 1 {
+    if !program.getattr("event")?.eq(expected_event)?
+        || !program.getattr("active_zone")?.eq("battlefield")?
+        || !program.getattr("cost_schema")?.is_none()
+        || !program.getattr("target_schema")?.is_none()
+        || program.getattr("handlers")?.is_truthy()?
+        || !program.getattr("trigger_limit")?.is_none()
+        || program.getattr("requires_arbiter")?.is_truthy()?
+        || effects.len()? != 1
+    {
         return Ok(false);
     }
     let effect = effects.get_item(0)?;
-    let Ok(mapping) = effect.cast::<PyMapping>() else { return Ok(false); };
+    let Ok(mapping) = effect.cast::<PyMapping>() else {
+        return Ok(false);
+    };
     let count = effect.get_item("count")?;
     let private = effect.get_item("private")?;
-    Ok(mapping.len()? == 4 && effect.get_item("op")?.eq("draw")? && effect.get_item("player")?.eq("$controller")?
-        && count.is_exact_instance_of::<PyInt>() && count.eq(1)?
-        && private.is_exact_instance_of::<PyBool>() && private.is_truthy()?)
+    Ok(mapping.len()? == 4
+        && effect.get_item("op")?.eq("draw")?
+        && effect.get_item("player")?.eq("$controller")?
+        && count.is_exact_instance_of::<PyInt>()
+        && count.eq(1)?
+        && private.is_exact_instance_of::<PyBool>()
+        && private.is_truthy()?)
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(owned_land_graveyard_draw_matches, module)?)?;
-    module.add_function(wrap_pyfunction!(fixed_library_arrival_subject_and_body, module)?)?;
-    module.add_function(wrap_pyfunction!(grouped_physical_graveyard_arrivals, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        fixed_library_arrival_subject_and_body,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        grouped_physical_graveyard_arrivals,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(owned_land_graveyard_draw_program, module)?)?;
     Ok(())
 }

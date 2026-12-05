@@ -5,8 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyString};
 
 type Object<'py> = Bound<'py, PyAny>;
-const DRAW_GRAMMAR: &str =
-    r"Whenever (?:a card leaves|one or more cards leave) your graveyard during your turn, draw a card[.]";
+const DRAW_GRAMMAR: &str = r"Whenever (?:a card leaves|one or more cards leave) your graveyard during your turn, draw a card[.]";
 
 fn clause<'py>(
     py: Python<'py>,

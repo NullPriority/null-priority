@@ -18,7 +18,11 @@ mod tests {
             "and you may choose new targets for it. If you lose the flip, counter that spell.",
         );
         assert!(matches_spell(text));
-        assert!(!matches_spell(&text.replace("counter that spell", "counter a spell")));
-        assert!(!matches_spell(&text.replace("target spell", "target ability")));
+        assert!(!matches_spell(
+            &text.replace("counter that spell", "counter a spell")
+        ));
+        assert!(!matches_spell(
+            &text.replace("target spell", "target ability")
+        ));
     }
 }
