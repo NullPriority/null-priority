@@ -45,11 +45,12 @@ class TargetedGraveyardCastCompilerTests(unittest.TestCase):
             effect, = node.effects
             self.assertEqual("opponent", node.target_schema["owner_relation"])
             self.assertEqual(exile, effect["exile_on_graveyard"])
-            program = SimpleNamespace(effects=node.effects, target_schema=node.target_schema)
+            program = SimpleNamespace(effects=node.effects, target_schema=node.target_schema, handlers=node.handlers,
+                                      capability_dependencies=node.capability_dependencies)
             self.assertIn(GRAVEYARD_CAST_CAPABILITY, targeted_graveyard_cast_runtime_dependencies(program))
             with self.assertRaises(ValueError):
                 targeted_graveyard_cast_runtime_dependencies(SimpleNamespace(
-                    effects=node.effects, target_schema={**node.target_schema, "owner_relation": "any"},
+                    **{**vars(program), "target_schema": {**node.target_schema, "owner_relation": "any"}},
                 ))
         self.assertNotEqual("exact", compile_body(body.replace("without paying its mana cost", "this turn")).status)
         self.assertNotEqual("exact", compile_body(body + rider + " Draw a card for it.").status)
@@ -222,6 +223,7 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         altered = SimpleNamespace(
             effects=tuple(reversed(node.effects)), target_schema=None, event="damage.dealt", active_zone="battlefield",
             coverage=node.mechanics, cost_schema=None, handlers=(), event_condition=EQUIPPED_PLAYER_COMBAT_DAMAGE,
+            capability_dependencies=node.capability_dependencies,
         )
         with self.assertRaises(ValueError):
             targeted_graveyard_cast_runtime_dependencies(altered)
