@@ -385,12 +385,21 @@ class QualifiedHexproofTests(unittest.TestCase):
         self.assertTrue(TargetGroup.from_mapping({'keywords_all':['hexproof']}).matches_keyword_characteristics(keywords=row.keywords))
 
     def test_fresh_lki_capture_query_family_and_actual_removal_omissions_are_killed(self):
+        from quorune import continuous_native
+
         method='test_actual_departure_source_quality_is_blue_after_the_original_red_source_changes'
         with patch('quorune.target_source.pin_targeting_source_departures',return_value=None):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
         method='test_literal_hexproof_removal_removes_qualified_variants'
-        with patch('quorune.continuous_effects.keyword_is_removed',side_effect=lambda actual,requested:str(actual).casefold()==str(requested).casefold()):
-            with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+        vocabulary_type = continuous_native.native.Vocabulary
+        with patch.object(
+            continuous_native.native, "Vocabulary",
+            side_effect=lambda data: vocabulary_type({**data, "hexproof": set()}),
+        ):
+            literal_only = continuous_native._vocabulary.__wrapped__()
+        with patch.object(continuous_native, "_vocabulary", return_value=literal_only):
+            with self.assertRaises(AssertionError, msg="The native removal must include qualified Hexproof"):
+                getattr(type(self)(method), method)()
         method='test_qualified_keyword_is_hexproof_for_both_shared_query_owners'
         for owner in ('quorune.object_query.keyword_type_terms','quorune.targets.keyword_type_terms'):
             with patch(owner,side_effect=lambda values:{str(v).casefold() for v in values}):
