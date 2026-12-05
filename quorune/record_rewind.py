@@ -24,6 +24,7 @@ from .record import (
     verified_replay_inputs,
 )
 from .record_rewind_checkpoints import carry_rewind_checkpoints, newest_rewind_checkpoint
+from .record_trust import VerifiedRecordRulesCache
 from .rules.evidence import _capability_validation_snapshot
 from .semantics import SemanticRegistry
 from .session import CommanderSession, _state_projector
@@ -100,11 +101,14 @@ def _restore_boundary(
 
 
 @_capability_validation_snapshot()
-def public_resolution_labels(original: Path, database: CardDatabase, target: dict[str, Any]) -> list[str]:
+def public_resolution_labels(
+    original: Path, database: CardDatabase, target: dict[str, Any], *,
+    rules_cache: VerifiedRecordRulesCache | None = None,
+) -> list[str]:
     """Resolve display names through the historical spectator projection."""
     manifest, semantics = verified_replay_inputs(
         original, semantics_path=None, record_schema=RECORD_SCHEMA_VERSION,
-        engine_version=ENGINE_VERSION, fingerprint_semantics=semantics_fingerprint,
+        engine_version=ENGINE_VERSION, fingerprint_semantics=semantics_fingerprint, rules_cache=rules_cache,
     )
     commands = _read_jsonl(original / "commands.jsonl")
     prefix = int(target["command"])
@@ -118,22 +122,20 @@ def public_resolution_labels(original: Path, database: CardDatabase, target: dic
 @_capability_validation_snapshot()
 def prepare_rewind(
     original: Path, prepared: Path, database: CardDatabase, target: dict[str, Any], source_revision: int,
+    *, rules_cache: VerifiedRecordRulesCache | None = None,
 ) -> list[str]:
-    manifest, semantics = verified_replay_inputs(
-        original, semantics_path=None, record_schema=RECORD_SCHEMA_VERSION,
-        engine_version=ENGINE_VERSION, fingerprint_semantics=semantics_fingerprint,
-    )
+    manifest = json.loads((original / "manifest.json").read_bytes())
     if (manifest["status"] != "paused" or manifest["replay"]["mode"] != "command_replay"
             or manifest["scryfall"]["metadata_hash"] != database_fingerprint(database)["metadata_hash"]):
         raise ValueError("The saved game cannot be rewound from this rules build")
-    current = CommanderSession.load(database, original, verify_rules=True)
+    current = CommanderSession.load(database, original, verify_rules=True, rules_cache=rules_cache)
     if current.state.revision != source_revision:
         raise ValueError("The saved game changed after the rewind was proposed")
-    commands = _read_jsonl(original / "commands.jsonl")
+    commands = current.commands
     prefix = int(target["command"])
     if not 0 <= prefix < len(commands):
         raise ValueError("The rewind target is outside the verified record")
-    engine, state_hash = _restore_boundary(original, database, manifest, semantics, commands, prefix)
+    engine, state_hash = _restore_boundary(original, database, manifest, current.engine.semantics, commands, prefix)
     if (engine.state.revision != target["revision"] or engine.state.turn_sequence != target["turn"]
             or engine.state.step != target["step"] or state_hash != commands[prefix]["before_state_hash"]):
         raise ValueError("The replay did not reach the proposed decision boundary")
@@ -150,7 +152,7 @@ def prepare_rewind(
     restored = replace(current, engine=engine, projector=_state_projector(database, engine), cursors={},
                        commands=commands[:prefix], decisions=decisions, plans={}, arena_metadata={})
     restored.pause({"kind": "administrative_stop", "label": "Match rewound by a unanimous vote"})
-    restored.save(prepared)
+    restored.save(prepared, runtime_trust_snapshot=manifest.get("runtime_trust"))
     proof = verify_record_integrity(prepared, database, replay=False)
     persisted = json.loads((prepared / "manifest.json").read_bytes())
     if not proof["ok"] or persisted["final_state_hash"] != state_hash:

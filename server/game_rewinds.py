@@ -15,6 +15,7 @@ from pydantic import Field
 from quorune.carddb import CardDatabase
 from quorune.record import _atomic_json
 from quorune.record_rewind import prepare_rewind, public_resolution_labels, rewind_boundaries
+from quorune.record_trust import VerifiedRecordRulesCache
 
 from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound, utc_now
@@ -120,6 +121,7 @@ class GameRewinds:
 
     def restore(
         self, game_id: str, directory: Path, database_for_game: Callable[[], CardDatabase],
+        *, rules_cache: VerifiedRecordRulesCache | None = None,
     ) -> None:
         """Rotate the verified paused record and finalize the vote after the swap."""
         current = self.public_state(game_id)
@@ -139,6 +141,7 @@ class GameRewinds:
             prepared = backup / ("prepared-" + uuid4().hex)
             discarded = prepare_rewind(
                 directory, prepared, database_for_game(), current["target"], current["from_revision"],
+                rules_cache=rules_cache,
             )
             manifest = json.loads((prepared / "manifest.json").read_bytes())
             manifest["rewind_vote_id"] = current["id"]
@@ -253,7 +256,9 @@ def register_rewind_routes(app: FastAPI) -> None:
                     if target.get("resolved_refs"):
                         def labels():
                             with runtime.records._record_lock(game_id):
-                                return public_resolution_labels(directory, runtime._database_for_game(game_id), target)
+                                return public_resolution_labels(
+                                    directory, runtime._database_for_game(game_id), target, rules_cache=runtime.records.rules_cache,
+                                )
                         candidate = {**candidate, "resolved": await asyncio.to_thread(labels)}
                     proposal = runtime.rewinds.mark_ready(game_id, {**proposal, "target": candidate})
                     if proposal["status"] == "applying":

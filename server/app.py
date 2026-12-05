@@ -740,6 +740,7 @@ class ServerRuntime:
         with self._acquire_game_writer(game_id):
             restoring = asyncio.create_task(asyncio.to_thread(
                 self.rewinds.restore, game_id, directory, lambda: self._database_for_game(game_id),
+                rules_cache=self.records.rules_cache,
             ))
             try:
                 await asyncio.shield(restoring)
