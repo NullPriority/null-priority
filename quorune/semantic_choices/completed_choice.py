@@ -18,6 +18,10 @@ from ..zone_trigger_events import ZoneTransitionKind
 from .model import SemanticChoiceCompletion, SemanticChoiceContinuation, SemanticChoiceError
 
 
+# The host derives movement provenance again from the live resolving stack item.
+_HOST_INTENT_FIELDS = frozenset({"triggered_movement_cause"})
+
+
 def _intent_types():
     from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
     from ..semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
@@ -91,7 +95,7 @@ def _restore(value):
 
 def _intent_data(intent):
     values = {field.name: getattr(intent, field.name) for field in fields(intent)
-              if field.name != "triggered_movement_cause"}
+              if field.name not in _HOST_INTENT_FIELDS}
     if isinstance(intent, typed.PlaceCountersIntent) and intent.effect_generated:
         values.pop("effect_generated")
     if isinstance(intent, typed.QueueReflexiveTriggerIntent):
@@ -166,7 +170,7 @@ def decode_remaining_completion(value):
         cls=_intent_types().get(encoded['kind']);values=encoded['fields']
         if cls is None or not isinstance(values, Mapping):
             raise SemanticChoiceError('Completed choice intent has unknown kind or fields')
-        expected_fields = {field.name for field in fields(cls)}
+        expected_fields = {field.name for field in fields(cls)} - _HOST_INTENT_FIELDS
         if cls is typed.GraveyardCastIntent and "assist_payment" not in values:
             expected_fields.remove("assist_payment")
         if cls is typed.PlaceCountersIntent and "effect_generated" not in values:

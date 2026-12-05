@@ -199,6 +199,13 @@ class ManaDiscardPaymentTests(unittest.TestCase):
         wire=s.state.pending_decision.continuation;decoded=ReplacementContinuation.from_dict(wire)
         self.assertIsNotNone(decoded.completed_choice)
         self.assertEqual(1,len(wire['completed_choice']['intents']))
+        saved_choice = wire['completed_choice']
+        saved_intent, = saved_choice['intents']
+        forged_intent = {**saved_intent, 'fields': {**saved_intent['fields'], 'triggered_movement_cause': None}}
+        with self.assertRaises(ReplacementEffectError):
+            ReplacementContinuation.from_dict({
+                **wire, 'completed_choice': {**saved_choice, 'intents': [forged_intent]},
+            })
         for changes in ({'completed_choice':None},{'intent_index':1},
                 {'completed_choice':{**wire['completed_choice'],'actor':'B'}},
                 {'completed_choice':{**wire['completed_choice'],'response':{'cards':[]}}}):
