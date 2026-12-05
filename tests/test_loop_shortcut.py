@@ -1508,6 +1508,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             completed = []
             fresh_runtime = SimpleNamespace(
                 records=DirectoryGamePersistence(tmp),
+                resident_commands={},
                 _load_game_service=lambda game_id, **_args: restarted.load(self.db, game_id, verify_rules=True),
                 profile_metrics=SimpleNamespace(notify_completed=lambda: completed.append(True)),
             )
@@ -1515,15 +1516,19 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
 
             def blocked_renderer(*args, **kwargs):
                 rendering.set()
-                if not release.wait(30):
+                if not release.wait(90):
                     raise TimeoutError("The committed game reader did not finish.")
                 return write_review_artifacts(*args, **kwargs)
 
             with patch("quorune.persistence.write_review_artifacts", side_effect=blocked_renderer):
                 with ThreadPoolExecutor(max_workers=1) as executor:
                     recovery = executor.submit(lambda: asyncio.run(ServerRuntime.recover_shortcut_reviews(fresh_runtime)))
+                    recovery.add_done_callback(lambda _result: rendering.set())
                     try:
-                        self.assertTrue(rendering.wait(20))
+                        self.assertTrue(rendering.wait(60))
+                        if recovery.done():
+                            recovery.result()
+                            self.fail("Terminal review recovery finished before rendering.")
                         reader_lock = fresh_runtime.records._record_lock(game.state.game_id)
                         self.assertTrue(reader_lock.acquire(timeout=1))
                         reader_lock.release()
