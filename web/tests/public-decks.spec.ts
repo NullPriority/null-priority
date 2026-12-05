@@ -168,7 +168,8 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     const original = await saveDraft(owner, workspace);
 
     await owner.goto("/#/decks/" + original.id);
-    const ownDetail = owner.getByRole("region", { name: initialName, exact: true });
+    const ownDetail = owner.getByRole("region", { name: "Deck workspace", exact: true });
+    await expect(name).toHaveValue(initialName);
     await expect(ownDetail.getByText("0 followers · 0 unique viewers", { exact: true })).toBeVisible();
     await expect(ownDetail.getByRole("button", { name: "Follow", exact: true })).toHaveCount(0);
     await expect(ownDetail.getByRole("button", { name: "Add to Saved decks", exact: true })).toHaveCount(0);

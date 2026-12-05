@@ -8,7 +8,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   const fixtureName = "Fixture clockwork";
   const fixtureOracle = "10000000-0000-4000-8000-000000000011";
   const path = "/api/v1/me/decks/" + deckId;
-  const savedUrl = "/#/decks/owned/" + deckId;
+  const savedUrl = "/#/decks/" + deckId;
   const selectedImage = path + "/artwork/revisions/" + revisionId + "/faces/" + fixtureOracle + "/0/image";
   const fixtureEntry: CatalogDeckCard = { name: fixtureName, cid: fixtureOracle.slice(0, 8), type_line: "Artifact Creature", mana_cost: "{2}", mana_value: 2 };
   const summary = { id: deckId, name: "Fixture deck", commanders: [], draft: { revision: 1, previous_id: null } };

@@ -193,7 +193,7 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await expect(visibility).not.toBeChecked();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(page).toHaveURL(/\/decks\/owned\/[0-9a-f]{32}$/);
+  await expect(page).toHaveURL(/\/decks\/[0-9a-f]{32}$/);
   const ownedUrl = page.url();
   const railSearch = library.getByRole("searchbox");
   await railSearch.fill("Focused");

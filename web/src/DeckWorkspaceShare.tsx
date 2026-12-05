@@ -8,8 +8,11 @@ function revisionAddress(fragment: string) {
   return url.href;
 }
 
-export function DeckWorkspaceShare({ deckId, archived, artworkHref }: { deckId: string; archived: boolean; artworkHref?: string }) {
+export function DeckWorkspaceShare({ deckId, archived, publicDeck, artworkHref }: {
+  deckId: string; archived: boolean; publicDeck: boolean; artworkHref?: string;
+}) {
   const [opened, setOpened] = useState(false);
+  const [counts, setCounts] = useState<{ followers: number; viewers: number }>();
   const [active, setActive] = useState<boolean>();
   const [path, setPath] = useState("");
   const [copyFallback, setCopyFallback] = useState("");
@@ -29,6 +32,17 @@ export function DeckWorkspaceShare({ deckId, archived, artworkHref }: { deckId: 
     });
     return () => controller.abort();
   }, [deckId, archived, opened, active]);
+
+  useEffect(() => {
+    if (!publicDeck || archived) return;
+    const controller = new AbortController();
+    void api.publicDeck(deckId, controller.signal).then((detail) => {
+      if (!controller.signal.aborted && detail.deck && detail.is_owner && typeof detail.viewer_count === "number") {
+        setCounts({ followers: detail.follower_count, viewers: detail.viewer_count });
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [deckId, publicDeck, archived]);
 
   async function copy(value: string, success: string) {
     setCopyFallback("");
@@ -68,6 +82,8 @@ export function DeckWorkspaceShare({ deckId, archived, artworkHref }: { deckId: 
       {!archived && <button type="button" className="link-button" aria-expanded={opened}
         onClick={() => setOpened(!opened)}>Share saved revision</button>}
     </div>
+    {publicDeck && !archived && counts && <p>{counts.followers} {counts.followers === 1 ? "follower" : "followers"}
+      {" · "}{counts.viewers} unique {counts.viewers === 1 ? "viewer" : "viewers"}</p>}
     {opened && !archived && <div className="deck-share-settings">
       <p>Anyone with a read-only link can view this saved card list while the revision is active.</p>
       <div className="deck-workspace-tools">

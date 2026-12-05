@@ -60,7 +60,7 @@ for (const [provider, deckId, source] of [
     const { deck } = await response.json();
     await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
     await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
-    const savedLink = page.getByRole("link", { name: new RegExp(name) })
+    const savedLink = page.getByRole("complementary", { name: "Your decks" }).getByRole("link", { name: new RegExp(name) })
       .and(page.locator(`a[href="#/decks/${deck.id}"]`));
     await savedLink.click();
     await expect(page).toHaveURL(new RegExp("/decks/" + deck.id + "$"));
@@ -741,6 +741,7 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
   await panel.getByRole("checkbox", { name: "Include Mountain", exact: true }).check();
   await panel.getByLabel("Artwork revision name").fill("Private artwork revision name");
   await panel.getByRole("button", { name: "Save artwork revision", exact: true }).click();
+  await expect(panel.getByRole("checkbox", { name: "Share newly selected artwork on this public deck" })).not.toBeChecked();
   await panel.getByRole("button", { name: "Use this artwork revision", exact: true }).click();
   const sharing = panel.getByRole("region", { name: "Public artwork", exact: true });
   const share = sharing.getByRole("button", { name: "Share selected artwork", exact: true });

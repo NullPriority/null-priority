@@ -237,7 +237,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const fileInput = useRef<HTMLInputElement>(null);
   const [checked, setChecked] = useState<string[]>([]);
   const [revisionName, setRevisionName] = useState("");
-  const [publishSelection, setPublishSelection] = useState(true);
+  const [publishSelection, setPublishSelection] = useState(false);
   const [preview, setPreview] = useState<Preview>();
   const [placement, setPlacement] = useState<{ key: number; title: string; crop: ArtworkCrop }>();
   const [feedback, setFeedback] = useState("");
@@ -670,6 +670,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   }
 
   async function publishNewSelection(revision: string | null) {
+    setPublishSelection(false);
     if (revision && publishSelection && data?.publication?.deck_public && !data.publication.shared_revision) {
       try {
         await write("/publication", "PUT", { revision });
@@ -687,7 +688,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
       const { revision } = await write<{ revision: string | null }>("/selection/face", "PUT", {
         ...choice, source: data.selected_revision, candidate,
       });
-      if (candidate) await publishNewSelection(revision);
+      await publishNewSelection(candidate ? revision : null);
       setPreview(undefined);
       if (revision && candidate) {
         await readPreview(selectedImage(revision, choice.oracle, choice.face), {
@@ -1292,7 +1293,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             <button type="button" className="secondary-button" disabled={busy}
               onClick={() => void run(async () => {
                 await write("/publication", "PUT", { revision: sharingArtwork ? null : selected.id });
-                setPublishSelection(!sharingArtwork);
+                setPublishSelection(false);
               })}>
               {sharingArtwork ? "Stop sharing artwork" : "Share selected artwork"}
             </button>

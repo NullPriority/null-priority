@@ -506,7 +506,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
     {problem && !leave && <p role="alert" className="deck-workspace-error">{problem}</p>}
     {status && <p role="status" className="deck-workspace-status">{status}</p>}
     {revision && <DeckWorkspaceShare key={"share:" + revision.id} deckId={revision.id}
-      archived={archived} artworkHref={artworkDeckId ? artworkPath(artworkDeckId) : undefined} />}
+      archived={archived} publicDeck={Boolean(revision.public)} artworkHref={artworkDeckId ? artworkPath(artworkDeckId) : undefined} />}
     <fieldset disabled={locked} className="deck-workspace-editing">
       {!archived && <div className="deck-workspace-tools deck-workspace-view" role="group" aria-label="Deck workspace view">
         <button type="button" className="secondary-button" aria-pressed={view === "visual"} onClick={() => setView("visual")}>
