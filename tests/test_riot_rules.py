@@ -576,7 +576,7 @@ class RiotRuntimeTests(unittest.TestCase):
         selection = next(option for option in options if option.startswith("decline:"))
         before = authoritative_state_hash(session.state)
         with patch(
-            "quorune.entry_results.commit_entry_keyword_grants",
+            "quorune.entry_keyword_grants.commit_entry_keyword_grants",
             side_effect=EntryKeywordGrantError("test commit failure"),
         ):
             with self.assertRaisesRegex(StateInvariantError, "test commit failure"):
@@ -636,7 +636,7 @@ class RiotRuntimeTests(unittest.TestCase):
 
         assert_result(70213612, haste_result=True)
         with patch(
-            "quorune.entry_results.commit_entry_keyword_grants",
+            "quorune.entry_keyword_grants.commit_entry_keyword_grants",
             return_value=(),
         ):
             with self.assertRaises(AssertionError):

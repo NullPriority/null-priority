@@ -163,7 +163,8 @@ fn compile_leaf<'py>(
         .unwrap_or(line)
         .eq_ignore_ascii_case("Target player reveals their hand")
     {
-        return observe.call0().map(Some);
+        let result = observe.call0()?;
+        return Ok((!result.is_none()).then_some(result));
     }
     for compiler in compilers.iter() {
         let result = compiler.call1((line,))?;

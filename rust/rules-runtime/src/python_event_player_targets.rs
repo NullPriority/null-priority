@@ -561,7 +561,10 @@ fn runtime<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
             || !program.getattr("destination")?.is_none()
             || !present
             || !graveyard_schedule(&when, &condition)?
-            || !effect.eq((fields!(py,"op"=>"tap","card"=>"$target.0"),))?
+            || effect.len()? != 1
+            || !effect
+                .get_item(0)?
+                .eq(fields!(py,"op"=>"tap","card"=>"$target.0"))?
         {
             return Err(invalid(
                 "An upkeep-player creature tap requires its exact opponent schedule and graveyard condition",

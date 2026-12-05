@@ -1,13 +1,10 @@
 """Optional graveyard returns choose current owned cards after mandatory mill."""
-import ast
 from copy import deepcopy
 from dataclasses import replace
-import inspect
 import json
 import os
 from pathlib import Path
 import tempfile
-import textwrap
 from types import SimpleNamespace
 import unittest
 from inherited_composition_fixture import InheritedNativeFixture
@@ -153,8 +150,8 @@ class GraveyardReturnChoiceTests(unittest.TestCase):
             GraveyardReturnSelection.from_dict({**spec.to_dict(), "schema_version": 1})
 
     def test_bounded_battlefield_mana_value_query_omission_is_detected(self):
-        from unittest.mock import PropertyMock
         from quorune.object_predicate import ObjectQuerySpec
+        from quorune.object_query import object_matches_query
 
         selected = row("too-expensive", mana_value=3)
         spec = GraveyardReturnSelection(("creature",), schema_version=BOUNDED_BATTLEFIELD_RETURN_VERSION,
@@ -163,9 +160,12 @@ class GraveyardReturnChoiceTests(unittest.TestCase):
         def witness():
             self.assertFalse(spec.matches(selected))
 
+        def ignore_mana_limit(card, predicate):
+            unbounded = ObjectQuerySpec(zones=predicate.zones, types_any=predicate.types_any, token=predicate.token)
+            return object_matches_query(card, unbounded)
+
         witness()
-        with patch.object(GraveyardReturnSelection, "query", new_callable=PropertyMock,
-                          return_value=ObjectQuerySpec(zones=("graveyard",), types_any=("creature",), token=False)):
+        with patch("quorune.object_query.object_matches_query", side_effect=ignore_mana_limit):
             with self.assertRaises(AssertionError):
                 witness()
 
@@ -311,24 +311,34 @@ class GraveyardReturnChoiceTests(unittest.TestCase):
         self.assertTrue(any('graveyard_return_choice' in blocker for blocker in blockers))
 
     def test_optional_and_incarnation_guard_implementation_mutants_are_killed(self):
-        import quorune.semantic_choices.graveyard_return as implementation
-        real_choice=implementation.ObjectChoice
-        with patch.object(implementation,'ObjectChoice',side_effect=lambda **kwargs:
-                real_choice(**{**kwargs,'minimum':1,'optional':False})):
-            with self.assertRaises(AssertionError):self.test_optional_prepare_seals_incarnation_and_returns_through_existing_owner()
-        tree=ast.parse(textwrap.dedent(inspect.getsource(GraveyardReturnChoiceHandler.complete)))
-        class RemoveIncarnationGuard(ast.NodeTransformer):
-            def visit_Compare(self,node):
-                if ast.unparse(node)=='row.logical_object_id != identities[selected]':return ast.copy_location(ast.Constant(False),node)
-                return self.generic_visit(node)
-        tree=ast.fix_missing_locations(RemoveIncarnationGuard().visit(tree));namespace=dict(vars(implementation))
-        exec(compile(tree,'<graveyard-incarnation-mutant>','exec'),namespace)
-        with patch.object(GraveyardReturnChoiceHandler,'complete',namespace['complete']):
-            original=row('old');ctx=context((original,),('old',));handler=GraveyardReturnChoiceHandler()
-            saved=SimpleNamespace(effect=handler.prepare(instruction(),ctx).continuation_effect)
+        from quorune.semantic_choices.model import ObjectChoice
+
+        def require_choice(*args, **fields):
+            return ObjectChoice(*args, **{**fields, "minimum": 1, "optional": False})
+
+        with patch("quorune.semantic_choices.model.ObjectChoice", side_effect=require_choice):
             with self.assertRaises(AssertionError):
-                with self.assertRaises(SemanticChoiceError):
-                    handler.complete(saved,{'card':'old'},query((replace(original,logical_object_id='object:old@2'),),('old',)))
+                self.test_optional_prepare_seals_incarnation_and_returns_through_existing_owner()
+
+        original = row("old")
+        moved = replace(original, logical_object_id="object:old@2")
+        ctx = context((original,), ("old",))
+        handler = GraveyardReturnChoiceHandler()
+        prepared = handler.prepare(instruction(), ctx)
+        saved = SimpleNamespace(effect=prepared.continuation_effect)
+        current = query((moved,), ("old",))
+
+        def refuses_changed_incarnation(continuation):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(continuation, {"card": "old"}, current)
+
+        refuses_changed_incarnation(saved)
+        overwritten = SimpleNamespace(effect={
+            **saved.effect,
+            "_legal_logical_ids": {"old": moved.logical_object_id},
+        })
+        with self.assertRaisesRegex(AssertionError, "SemanticChoiceError not raised"):
+            refuses_changed_incarnation(overwritten)
 
 
 class GraveyardReturnChoiceNativeTests(unittest.TestCase):
@@ -1030,7 +1040,7 @@ class DifferentNameGraveyardReturnTests(InheritedNativeFixture, unittest.TestCas
             self.assertNotEqual("exact", compile_oracle_card(
                 replace(card, oracle_text=text), capability_registry=self.registry, capability_profile=profile,
             ).status)
-        with patch("quorune.compiler.graveyard_return_choice_templates.different_name_permanent_return_effect",
+        with patch("quorune.rules.graveyard_return_choices.different_name_permanent_return_effect",
                    return_value={"op": OPERATION, "player": "$controller", "selection": {"schema_version": 99}}):
             self.assertNotEqual("exact", compile_oracle_card(
                 card, capability_registry=self.registry, capability_profile=profile,
@@ -1225,7 +1235,14 @@ class CombinedManaValueReturnTests(unittest.TestCase):
                 handler.complete(saved, {"cards": refs}, over_budget)
 
         refuses_over_budget()
-        with patch("quorune.semantic_choices.graveyard_return.sum", return_value=0, create=True):
+        original_sum = sum
+
+        def omit_combined_mana_value(values, start=0):
+            if values == (2, 3):
+                return 0
+            return original_sum(values, start)
+
+        with patch("builtins.sum", side_effect=omit_combined_mana_value):
             with self.assertRaisesRegex(AssertionError, "SemanticChoiceError not raised"):
                 refuses_over_budget()
 

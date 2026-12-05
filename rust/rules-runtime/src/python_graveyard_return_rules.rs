@@ -822,9 +822,9 @@ fn has_event_zone(program: &Value<'_>, event: &str, zone: &str) -> PyResult<bool
 }
 
 fn only_leaf(program: &Value<'_>, value: &Value<'_>) -> PyResult<bool> {
-    Ok(program
-        .getattr("effects")?
-        .eq(PyTuple::new(value.py(), [value])?)?
+    let effects = program.getattr("effects")?;
+    Ok(effects.len()? == 1
+        && effects.get_item(0)?.eq(value)?
         && !truth(&program.getattr("handlers")?)?)
 }
 

@@ -2013,7 +2013,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
         self.assertNotEqual("exact", compile_oracle_card(self.db.lookup("Unlucky Witness"), **options).status)
         record = replace(self.db.lookup("Yasmin Khan"), oracle_id="end-step-impulse-mutation-probe")
-        with patch("quorune.compiler.impulse_access_templates._FIXED_IMPULSE_ACCESS", re.compile(r"^$")):
+        with patch("_quorune_rules_native.parse_impulse_access_template", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 
     def activate_yasmin_impulse(self, session, yasmin):

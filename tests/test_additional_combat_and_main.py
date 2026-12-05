@@ -1,7 +1,6 @@
 from dataclasses import replace
 import json
 from pathlib import Path
-import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -18,7 +17,9 @@ from quorune.rules.main_phase_combat_model import (
     INSERTED_MAIN_COUNT_FIELD, LATER_MAIN_PHASE_FIELD, MAIN_COMBAT_FIELD, MainPhaseCombatInstruction,
     MainPhaseCombatSchedule, main_phase_combat_effect, main_phase_combat_instruction,
 )
-from quorune.rules.main_phase_combats import IMMEDIATE_COMBAT_DEPENDENCIES, main_phase_combat_node_capabilities
+from quorune.rules.main_phase_combats import (
+    IMMEDIATE_COMBAT_DEPENDENCIES, main_phase_combat_node_capabilities, main_phase_combat_program_dependencies,
+)
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from test_granted_skulk import record
@@ -78,9 +79,12 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(set(IMMEDIATE_COMBAT_DEPENDENCIES), set(program.capability_dependencies))
         self.assertEqual(({"op": "delayed_trigger", MAIN_COMBAT_FIELD: 1}, ("combat", "combat")),
                          (main_phase_combat_effect(), MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP.phases))
-        for wrong in (0, -1, 4, True, 2.0, "2"):
+        for wrong in (0, -1, 5, True, 2.0, "2"):
             with self.subTest(wrong=wrong):
                 self.assertEqual((), main_phase_combat_node_capabilities(({**effect, MAIN_COMBAT_FIELD: wrong},), None, None))
+        entry_schedule = main_phase_combat_effect(MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP)
+        with self.assertRaises(ValueError):
+            main_phase_combat_program_dependencies(replace(program, effects=[entry_schedule]))
         for missing in IMMEDIATE_COMBAT_DEPENDENCIES:
             with self.subTest(missing=missing):
                 deps = tuple(value for value in program.capability_dependencies if value != missing)
@@ -93,7 +97,7 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(unsupported=new):
                 ir = compile_oracle_card(record(card.oracle_text.replace(old, new), "Sorcery"), capability_registry=self.registry)
                 self.assertNotEqual("exact", ir.status)
-        with patch("quorune.compiler.main_phase_combats._IMMEDIATE", re.compile(r"(?!)")):
+        with patch("_quorune_rules_native.main_phase_combat_material_version", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry).status)
         raw = self.session(1594000).state.to_dict()
         self.assertNotIn(INSERTED_MAIN_COUNT_FIELD, raw)
