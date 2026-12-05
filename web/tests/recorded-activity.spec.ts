@@ -54,7 +54,7 @@ test("recent activity filters authorized events and preserves reduced-motion out
   await action.selectOption("mana");
   await expect(activity).toContainText("2 red mana");
   await turn.selectOption("6");
-  await expect(activity).toContainText("No recent activity matches these filters.");
+  await expect(activity).toContainText("No events match these filters.");
   await seat.selectOption("C");
   await action.selectOption("movement");
   await expect(activity).toContainText(/drew 1 card/i);

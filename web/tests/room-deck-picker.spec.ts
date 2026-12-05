@@ -46,7 +46,10 @@ test("room picker keeps submit reachable while a pasted deck is entered and reop
   const button = (await submit.boundingBox())!;
   const start = (await page.getByTestId("start-game").boundingBox())!;
   expect(button.y + button.height).toBeLessThan(start.y);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  const roomWidth = await page.evaluate(() => ({
+    contents: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth,
+  }));
+  expect(roomWidth.contents).toBeLessThanOrEqual(roomWidth.viewport);
   await paste.click();
   await expect(list).toBeHidden();
   await expect(submit).toBeEnabled();
