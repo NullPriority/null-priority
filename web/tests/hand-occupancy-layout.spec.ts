@@ -12,8 +12,9 @@ async function geometry(page: Page) {
     const hand = metrics(".hand-panel");
     const decision = metrics(".decision-dock");
     const controls = metrics(".turn-yield-dock");
+    const toolbar = metrics(".table-dock-toolbar");
     const value = getComputedStyle(document.querySelector(".table-bottom-dock")!).getPropertyValue("--table-hand-occupied-width");
-    return { viewport: [innerWidth, innerHeight], dock, hand, decision, controls, occupied: Number.parseFloat(value) };
+    return { viewport: [innerWidth, innerHeight], dock, hand, decision, controls, toolbar, occupied: Number.parseFloat(value) };
   });
 }
 
@@ -45,9 +46,10 @@ for (const viewport of [{ width: 1440, height: 850 }, { width: 1366, height: 525
       await expect(controls.getByRole("button", { name: "Pass turn" })).toBeInViewport({ ratio: 1 });
       const measured = await settledGeometry(page);
       expect(measured.hand.right).toBeLessThanOrEqual(measured.decision.left + 1);
-      expect(measured.decision.bottom).toBeLessThanOrEqual(measured.controls.top + 1);
-      expect(measured.controls.bottom).toBeLessThanOrEqual(viewport.height + 1);
-      expect(measured.controls.width).toBeCloseTo(measured.dock.width, 0);
+      expect(measured.toolbar.bottom).toBeLessThanOrEqual(measured.decision.top + 1);
+      expect(measured.decision.bottom).toBeLessThanOrEqual(viewport.height + 1);
+      expect(measured.controls.bottom).toBeLessThanOrEqual(measured.toolbar.bottom + 1);
+      expect(measured.toolbar.width).toBeCloseTo(viewport.width > 700 ? measured.decision.width : measured.dock.width, 0);
       expect(measured.decision.right).toBeLessThanOrEqual(viewport.width + 1);
       samples[name] = measured;
       return measured;
