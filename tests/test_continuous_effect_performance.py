@@ -417,7 +417,8 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
                     )
                     self.assertEqual(flying, "flying" in {keyword.casefold() for keyword in data["keywords"]})
                     self.assertEqual(int(flying), count.call_count)
-                    self.assertEqual(1 if index == 0 else 2, evaluate.call_count)
+                    # A printed quantity fragment needs no preview when the earlier layers have no effects.
+                    self.assertEqual(1 if index in (0, 1) else 2, evaluate.call_count)
 
     def test_render_keeps_the_canonical_layered_activation_snapshot(self):
         from quorune.abilities import ActivatedAbility
