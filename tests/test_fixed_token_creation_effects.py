@@ -4396,8 +4396,7 @@ class EnchantedCopyReferenceTests(unittest.TestCase):
             with patch("quorune.token_copy_references._snapshot",side_effect=self.snapshot):
                 self.assertEqual(second.logical_object_id,copy_reference_snapshot(host,item,recipe)["logical_object_id"])
         witness()
-        with patch("quorune.token_copy_references.source_attachment_copy_identity",
-                return_value=(first.object_id,first.logical_object_id,"battlefield")):
+        with patch("quorune.attachment_references.resolve_source_attachment", return_value=first):
             with self.assertRaises(AssertionError):witness()
 
 
