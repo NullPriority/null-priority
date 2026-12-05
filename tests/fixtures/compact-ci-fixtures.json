@@ -682,6 +682,17 @@
         "tests/fixtures/per-player-trigger-composition-cards.json"
       ],
       "oracle_ids": [],
+      "rationale": "The native preload test builds a database from this fixture and selects an existing Oracle row before probing absent identities.",
+      "source": "tests/test_characteristic_read_frames.py",
+      "symbol": "CharacteristicReadFrameTests.test_native_battlefield_preload_is_batched_and_expires_with_the_catalog_pin"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/per-player-trigger-composition-cards.json"
+      ],
+      "oracle_ids": [],
       "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
       "source": "tests/test_characteristic_read_frames.py",
       "symbol": "CharacteristicReadFrameTests.test_pinned_catalog_reads_share_rows_and_rulings_across_frames"

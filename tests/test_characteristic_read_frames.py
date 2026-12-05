@@ -1028,7 +1028,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                 cards = {
                     str(i): CardInstance(
                         object_id=str(i), ref=f"P{i}", owner="A", controller="A",
-                        zone="battlefield", oracle_id=printing, printed_name="Fixture",
+                        zone="battlefield", oracle_id=printing, printed_name=original,
                     )
                     for i, printing in enumerate((oracle_id, "missing-1", "missing-2", "missing-3"))
                 }
