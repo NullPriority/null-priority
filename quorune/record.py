@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from .carddb import CardDatabase
+from .characteristic_read_frames import pinned_oracle_program_reads
 from .engine import CommanderEngine
 from .model import Event, FinalizedEvent, GameState
 from .native_rules import native as _native
@@ -954,14 +955,16 @@ def _apply_replay_commands(
             raise ValueError(f"No replay capability for {principal} at command {command.get('sequence')}")
         before_events = engine.state.event_sequence
         before_event_count = len(engine.state.events)
-        result, resolution_inputs = submit_recorded_command(engine, command, principal, capability.token)
-        if not result.ok:
-            raise ValueError(f"Replay command {command.get('sequence')} rejected: {result.summary}")
-        if verify and require_runtime_provenance:
-            validate_resolution_provenance(command_semantics.get('programs_used', []), semantics,
-                engine=engine, events=engine.state.events[before_event_count:], before_event_sequence=before_events,
-                captured=resolution_inputs, profile=capability_profile,
-                sequence=command.get('sequence'))
+        with pinned_oracle_program_reads(semantics, catalog=getattr(engine, "card_db", None)):
+            result, resolution_inputs = submit_recorded_command(engine, command, principal, capability.token)
+            if not result.ok:
+                raise ValueError(f"Replay command {command.get('sequence')} rejected: {result.summary}")
+            if verify and require_runtime_provenance:
+                validate_resolution_provenance(
+                    command_semantics.get("programs_used", []), semantics, engine=engine,
+                    events=engine.state.events[before_event_count:], before_event_sequence=before_events,
+                    captured=resolution_inputs, profile=capability_profile, sequence=command.get("sequence"),
+                )
         if verify:
             state_hash = authoritative_state_hash(engine.state)
             if state_hash != command.get("after_state_hash"):

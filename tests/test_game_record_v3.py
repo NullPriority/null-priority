@@ -806,6 +806,45 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                     load()
 
 
+    def test_verified_replay_owns_a_catalog_snapshot_per_command(self):
+        from quorune import record
+        from quorune.carddb import CardDatabase, catalog_read_epoch
+        from quorune.semantics import SemanticRegistry
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "catalog.sqlite3"
+            path.touch()
+            with CardDatabase(path) as database:
+                engine = SimpleNamespace(
+                    card_db=database, state=self.state(),
+                    permissions=SimpleNamespace(capability_for=lambda _: SimpleNamespace(token="test")),
+                )
+                digest = record.authoritative_state_hash(engine.state)
+                commands = [
+                    {"sequence": step, "principal": "A", "action": "advance",
+                     "before_state_hash": digest, "after_state_hash": digest}
+                    for step in (1, 2)
+                ]
+                leases = []
+
+                def submit(*_):
+                    lease = catalog_read_epoch(database)
+                    self.assertIsNotNone(lease)
+                    leases.append(lease)
+                    return SimpleNamespace(ok=True), None
+
+                def observe(_):
+                    self.assertIsNone(catalog_read_epoch(database))
+                    self.assertFalse(database.connection.in_transaction)
+
+                with patch.object(record, "submit_recorded_command", side_effect=submit):
+                    self.assertEqual((2, digest), record._apply_replay_commands(
+                        engine, commands, SemanticRegistry(include_builtin_packs=False),
+                        verify=True, capability_profile="commander_review",
+                        require_runtime_provenance=True, after_verified_command=observe,
+                    ))
+                self.assertIsNot(leases[0], leases[1])
+
     def test_replay_hashes_adjacent_boundaries_once_and_checks_each_recorded_value(self):
         from quorune import record
         from quorune.model import EventJournal
