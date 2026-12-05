@@ -89,6 +89,8 @@ define rules authority or become a production runtime dependency.
 
 - [Testing strategy](testing/strategy.md)
 - [CI pipeline and local workflow](development/ci-pipeline.md)
+- [Native rules build](../rust/rules-runtime/README.md)
+- [Batch Rust migration tools](../rust/migration/README.md)
 - [Interaction coverage](testing/interaction-coverage.md)
 - [Replay testing](testing/replay.md)
 - [Privacy testing](testing/privacy.md)

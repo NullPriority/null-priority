@@ -1,3 +1,12 @@
+---
+title: "Batch migration tools"
+status: "current"
+authoritative_source: "rust/migration/bulk_migration.py and rust/migration/migration_inventory.py"
+verified: "2026-12-04"
+audience: "contributors migrating rules and browser code to Rust"
+maintenance: "hand-maintained"
+---
+
 # Batch migration tools
 
 The migration tools read exact Git objects. They emit candidate Rust, source
