@@ -952,77 +952,13 @@ def _activated_or_fixed_event_trigger_node(
     bargain_spec: Any = None,
     room_door_face: str | None = None,
 ) -> OracleNode | None:
-    from .compiler.sorcerer_class_cast_damage import node as sorcerer_class_cast_damage_node
-    from .compiler.discarded_creature_zombie_copy import node as discarded_creature_zombie_copy_node
-    from .compiler.postcombat_damage_life_draw import node as postcombat_damage_life_draw_node
-    from .compiler.karazikar_attacks import node as karazikar_attack_node
-    from .compiler.suspect_templates import infinity_end_step_blink_node, infinity_upkeep_reanimation_node
-    from .compiler.delayed_object_templates import controlled_death_delayed_return_node
-    from .compiler.linked_landfall_play_nodes import linked_landfall_play_node
-    from .compiler.graveyard_creature_permission_nodes import nonhand_cast_entry_haste_node
+    from .compiler.typed_observer_nodes import specific_observer_node
 
-    for compiler in (
-        sorcerer_class_cast_damage_node, discarded_creature_zombie_copy_node,
-        postcombat_damage_life_draw_node, karazikar_attack_node,
-    ):
-        if node := compiler(
-            node_id=node_id, line=line, material_line=material_line, span=span,
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-        ):
-            return node
-    entry_haste = nonhand_cast_entry_haste_node(node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
-    if entry_haste is not None:
-        return entry_haste
-    infinity = infinity_upkeep_reanimation_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    )
-    if infinity is not None:
-        return infinity
-    if infinity := infinity_end_step_blink_node(
+    if observer := specific_observer_node(
         node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
     ):
-        return infinity
-
-    if death_return := controlled_death_delayed_return_node(
-        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    ):
-        return death_return
-
-    linked = linked_landfall_play_node(node_id=node_id,line=line,material_line=material_line,span=span,
-        capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    if linked is not None:
-        return linked
-    from .compiler.combat_enchantment_copy import combat_enchantment_copy_node
-
-    combat_copy = combat_enchantment_copy_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        card_name=card_name, capability_registry=capability_registry,
-        capability_profile=capability_profile, residuals=residuals,
-    )
-    if combat_copy is not None:
-        return combat_copy
-    from .compiler.sphinx_attack_mill_cast import sphinx_attack_mill_node
-    sphinx_mill = sphinx_attack_mill_node(node_id=node_id,line=line,material_line=material_line,span=span,
-        capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    if sphinx_mill is not None:return sphinx_mill
-    from .compiler.typed_observer_nodes import typed_observer_node
-
-    if observer := typed_observer_node(node_id=node_id, line=line, material_line=material_line, span=span,
-            card_name=card_name, capability_registry=capability_registry, capability_profile=capability_profile,
-            residuals=residuals):
         return observer
-    from .compiler.color_cast_land_counter import color_cast_land_counter_node
-
-    color_land = color_cast_land_counter_node(
-        node_id=node_id, line=line, material_line=material_line, span=span,
-        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-    )
-    if color_land is not None:
-        return color_land
     from .compiler.trigger_limit_nodes import limited_trigger_node
     from .compiler.state_trigger_nodes import public_state_trigger_node
     state_trigger=public_state_trigger_node(node_id=node_id,line=line,material_line=material_line,span=span,

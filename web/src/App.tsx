@@ -36,6 +36,7 @@ import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, ch
 import { AutomationControls, ManaHelp, ManaPoolStatus } from "./TableStatus";
 import { CardSizeSlider, TableSettings } from "./TableSettings";
 import { RewindControl, useRestoredBattlefields, useRewindRecovery } from "./RewindControl";
+import { TableLoading } from "./TableLoading";
 import { type OpenTableZone, ZoneBrowser, ZonePiles } from "./TableZones";
 import { TurnStatus } from "./TurnStatus";
 import { TurnClockControls, TurnClockReadout } from "./TurnClock";
@@ -709,21 +710,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   }
 
   // Wait for the public projection if the lifecycle update changes the role first.
-  if (!view || (isSpectator && view.principal !== "spectator")) {
-    if (connection === "STOPPED") return <main className="loading-screen">
-      <div className="error-banner" role="alert">{notice || "This match is unavailable."}</div>
-      <button type="button" onClick={onExit}>Return to lobby</button>
-    </main>;
-    if (connection === "REWIND_WAITING" || connection === "DELAYED_WAITING") return <main className="loading-screen">
-      <div className="spinner" /><p role="status">{connection === "REWIND_WAITING"
-        ? "Verifying the saved match and restoring the rewind point. The match will stay paused." : "Waiting for the delayed spectator view."}</p>
-      <button type="button" onClick={onExit}>Return to lobby</button>
-    </main>;
-    return <main className="loading-screen"><div className="spinner" /><p>Opening your projected table…</p>{notice && <div className="error-banner">{notice}</div>}</main>;
-  }
+  if (!view || (isSpectator && view.principal !== "spectator")) return <TableLoading connection={connection} notice={notice} onExit={onExit} />;
   const currentView = view;
   const state = view.state;
-  const game = asRecord(state.game);
   const codexSpeeds = lifecycle?.owner ? lifecycle.codex_seats ?? [] : [];
   const waitingCodexSeats = lifecycle?.status === "active"
     ? codexSpeeds.filter(({ seat }) => lifecycle.pending_principals.includes("pilot:" + seat))
@@ -1196,7 +1185,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       <main
       className={`game-shell${isSpectator ? " spectator-table" : ""} density-${tablePreferences.boardDensity}`}
       ref={activityDialogHost}
-      data-game-id={String(game.id ?? gameId)}
+      data-game-id={String(asRecord(state.game).id ?? gameId)}
       data-custom-colors={colorStyle ? "true" : undefined}
       data-view-revision={view.viewRevision}
       data-state-revision={lifecycle?.state_revision ?? -1}

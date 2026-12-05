@@ -992,6 +992,17 @@ class CommandStormEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         body = next(row for row in stock["cards"] if row["name"] == "Generic Bound Body")
         spell = {**body, "type_line": "Instant", "mana_cost": "{0}", "cmc": 0, "power": None, "toughness": None}
         cards = [
+            {**body, "oracle_id": "3c970f43-17da-4187-a084-efd53b579067", "name": "Ral, Crackling Wit",
+             "type_line": "Legendary Planeswalker — Ral", "mana_cost": "{2}{U}{R}", "cmc": 4,
+             "loyalty": "4", "power": None, "toughness": None,
+             "colors": ["R", "U"], "color_identity": ["R", "U"], "keywords": [],
+             "oracle_text": (
+                 "Whenever you cast a noncreature spell, put a loyalty counter on Ral.\n"
+                 "+1: Create a 1/1 blue and red Otter creature token with prowess.\n"
+                 "−3: Draw three cards, then discard two cards.\n"
+                 '−10: Draw three cards. You get an emblem with "Instant and sorcery spells you cast have storm." '
+                 "(Whenever you cast an instant or sorcery spell, copy it for each spell cast before it this turn.)"
+             )},
             {**body, "oracle_id": "00000000-0000-4000-8000-000000012264", "name": "Harbor Cartographer",
              "type_line": "Legendary Planeswalker — Cartographer", "loyalty": "3", "power": None, "toughness": None,
              "oracle_text": '-2: Draw two cards. You get an emblem with "Instant and sorcery spells you cast have storm."'},
@@ -1009,6 +1020,80 @@ class CommandStormEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Original command Storm", [DeckEntry("Generic Bound Commander", 1, "commander"),
                                   DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _activate_ral(self, game, ral, ability_id):
+        self.priority(game, "A")
+        result = game.act("pilot:A", {"action_id": f"activate:{ral.ref}:{ability_id}", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+
+    def _order_ral_triggers(self, game):
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        batch, = [group for queue in game.state.pending_trigger_batches for group in queue.groups if group.controller == "A"]
+        result = game.act("pilot:A", {"action_id": "order", "triggers": [item.ref for item in batch.items]})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_actual_ral_creates_a_prowess_otter_and_draws_before_discarding(self):
+        game = self.session(208141)
+        ral = self.add(game.engine, "Ral, Crackling Wit")
+        ral.counters["loyalty"] = 4
+        artifact = self.add(game.engine, "Wind Plate", zone="hand")
+        self.prepare(game)
+        self.checkpoint(game)
+        self._activate_ral(game, ral, "ab2")
+        self.assertIsNone(self.resolve(game))
+        otter, = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        effective = game.engine._effective_card_data(otter)
+        self.assertIn("Otter", effective["type_line"])
+        self.assertEqual({"U", "R"}, set(effective["colors"]))
+        self.assertEqual((1, 1), tuple(game.engine._numeric_stat(otter.object_id, stat) for stat in ("power", "toughness")))
+        self.cast_for(game, "A", artifact)
+        self._order_ral_triggers(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(6, game.state.cards[ral.object_id].counters["loyalty"])
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(otter.object_id, stat) for stat in ("power", "toughness")))
+        self.replay(game)
+
+        game = self.session(208142)
+        ral = self.add(game.engine, "Ral, Crackling Wit")
+        ral.counters["loyalty"] = 4
+        self.prepare(game)
+        self.checkpoint(game)
+        hand = game.state.players["A"].zones["hand"]
+        count = len(hand)
+        self._activate_ral(game, ral, "ab3")
+        self.assertIsNotNone(self.resolve(game))
+        self.assertEqual(count + 3, len(hand))
+        discarded = list(hand[:2])
+        result = game.act("pilot:A", {"action_id": "choose", "cards": [game.state.cards[card].ref for card in discarded]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(count + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertTrue(all(game.state.cards[card].zone == "graveyard" for card in discarded))
+        self.replay(game)
+
+    def test_actual_ral_ultimate_draws_three_and_grants_working_storm(self):
+        game = self.session(208143)
+        ral = self.add(game.engine, "Ral, Crackling Wit")
+        ral.counters["loyalty"] = 10
+        first = self.add(game.engine, "Wind Plate", zone="hand")
+        spell = self.add(game.engine, "Needle Map", zone="hand")
+        self.assert_closed(game, ral)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast_for(game, "A", first)
+        self.assertIsNone(self.resolve(game))
+        before = len(game.state.players["A"].zones["hand"])
+        self._activate_ral(game, ral, "ab4")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 3, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual([("A", "command")], [(card.controller, card.zone) for card in game.state.cards.values()
+                                               if card.object_kind == "emblem"])
+        life = game.state.players["A"].life
+        self.cast_for(game, "A", spell)
+        self._order_ral_triggers(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(life + 2, game.state.players["A"].life)
+        self.replay(game)
 
     def _storm_game(self):
         from quorune.storm import STORM_SEMANTIC_KEY

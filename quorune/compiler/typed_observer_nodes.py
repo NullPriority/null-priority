@@ -27,3 +27,32 @@ def typed_observer_node(*, card_name, **source):
             or controlled_connive_node(**source)
             or death_or_exile_node(card_name=card_name, **source)
             or attacker_damage_node(**source))
+
+
+def specific_observer_node(*, card_name, **source):
+    from .sorcerer_class_cast_damage import node as sorcerer_class_cast_damage_node
+    from .discarded_creature_zombie_copy import node as discarded_creature_zombie_copy_node
+    from .postcombat_damage_life_draw import node as postcombat_damage_life_draw_node
+    from .karazikar_attacks import node as karazikar_attack_node
+    from .suspect_templates import infinity_end_step_blink_node, infinity_upkeep_reanimation_node
+    from .delayed_object_templates import controlled_death_delayed_return_node
+    from .linked_landfall_play_nodes import linked_landfall_play_node
+    from .graveyard_creature_permission_nodes import nonhand_cast_entry_haste_node
+    from .combat_enchantment_copy import combat_enchantment_copy_node
+    from .sphinx_attack_mill_cast import sphinx_attack_mill_node
+    from .color_cast_land_counter import color_cast_land_counter_node
+
+    for compiler in (
+        sorcerer_class_cast_damage_node, discarded_creature_zombie_copy_node,
+        postcombat_damage_life_draw_node, karazikar_attack_node,
+        nonhand_cast_entry_haste_node, infinity_upkeep_reanimation_node,
+    ):
+        if (node := compiler(**source)) is not None:
+            return node
+    return (infinity_end_step_blink_node(card_name=card_name, **source)
+            or controlled_death_delayed_return_node(card_name=card_name, **source)
+            or linked_landfall_play_node(**source)
+            or combat_enchantment_copy_node(card_name=card_name, **source)
+            or sphinx_attack_mill_node(**source)
+            or typed_observer_node(card_name=card_name, **source)
+            or color_cast_land_counter_node(**source))

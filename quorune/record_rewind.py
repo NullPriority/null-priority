@@ -23,7 +23,7 @@ from .record import (
     semantics_fingerprint,
     verified_replay_inputs,
 )
-from .record_rewind_checkpoints import carry_rewind_checkpoints, newest_rewind_checkpoint
+from .record_checkpoint import carry_rewind_checkpoints, newest_rewind_checkpoint
 from .record_trust import VerifiedRecordRulesCache
 from .rules.evidence import _capability_validation_snapshot
 from .semantics import SemanticRegistry

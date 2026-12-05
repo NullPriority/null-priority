@@ -17,7 +17,6 @@ from .engine import CommanderEngine
 from .model import Event, FinalizedEvent, GameState
 from .native_rules import native as _native
 from . import record_state_provenance
-from .record_rewind_checkpoints import retain_rewind_checkpoint
 from .record_checkpoint import (
     VerifiedJournalWriter,
     RECORD_SCHEMA_VERSION,
@@ -27,6 +26,7 @@ from .record_checkpoint import (
     authoritative_state_hash,
     capability_id,
     checkpoint_envelope,
+    retain_rewind_checkpoint,
     checkpoint_state,
 )
 from .record_decks import deck_fingerprints, deck_list_fingerprints

@@ -950,7 +950,7 @@ class RewindBoundaryPresentationTests(unittest.TestCase):
         from types import SimpleNamespace
 
         from quorune.record_checkpoint import RECORD_SCHEMA_VERSION, authoritative_state_hash
-        from quorune.record_rewind_checkpoints import carry_rewind_checkpoints, newest_rewind_checkpoint, retain_rewind_checkpoint
+        from quorune.record_checkpoint import carry_rewind_checkpoints, newest_rewind_checkpoint, retain_rewind_checkpoint
 
         def append_record(path, commands, revision, opportunities, *, turn=1, previous_turn=1):
             state = {"revision": revision, "event_sequence": revision, "action_opportunities": opportunities}
