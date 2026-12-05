@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "36942eef343f7b7fc3bda73aac216b355a2642cb089256bb8c2f9d951ac3bc0e"
+verified: "fcad3b434879c7e043fa900874f0a1b1b49986234aa22ff3f41f12ef2d98eb12"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -13,7 +13,6 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 
 | Card | Score | Pieces | Systems | Abilities | Blockers | Rulings | Status |
 |---|---:|---:|---:|---:|---:|---:|---|
-| Valki, God of Lies // Tibalt, Cosmic Impostor | 245 | 33 | 6 | 6 | 11 | 22 | `blocked` |
 | Esper Origins // Summon: Esper Maduin | 232 | 28 | 7 | 5 | 10 | 20 | `blocked` |
 | Kytheon, Hero of Akros // Gideon, Battle-Forged | 223 | 32 | 5 | 5 | 11 | 18 | `blocked` |
 | Ral, Monsoon Mage // Ral, Leyline Prodigy | 222 | 48 | 4 | 6 | 0 | 17 | `exact` |
@@ -40,6 +39,7 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Twisted Fealty | 196 | 38 | 6 | 4 | 0 | 9 | `exact` |
 | Hunter's Talent | 195 | 36 | 6 | 8 | 0 | 8 | `exact` |
 | Origin of Captain America | 194 | 36 | 7 | 5 | 3 | 0 | `blocked` |
+| Valki, God of Lies // Tibalt, Cosmic Impostor | 192 | 30 | 5 | 6 | 0 | 22 | `exact` |
 | Conceited Witch // Price of Beauty | 191 | 29 | 6 | 4 | 0 | 20 | `exact` |
 | Minsc & Boo, Timeless Heroes | 191 | 35 | 5 | 4 | 13 | 2 | `blocked` |
 | Druid Class | 190 | 32 | 5 | 9 | 0 | 12 | `exact` |

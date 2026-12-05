@@ -2,7 +2,7 @@
 title: "Compiler coverage status"
 status: "generated"
 authoritative_source: "coverage/architecture-audit.json"
-verified: "4deaba5d2fcd2fe3d4275d29582f7f51355a9486e8095be74e2966a1b9314433"
+verified: "8ed6c99f6389b3886b784d305a3e484dc2e2ad6d8f52c5c23533fcd3c96c95af"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 generated_source: "coverage/architecture-audit.json"
@@ -11,22 +11,22 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_architecture_audi
 
 # Compiler coverage status
 
-Source fingerprint: `4deaba5d2fcd2fe3d4275d29582f7f51355a9486e8095be74e2966a1b9314433`
+Source fingerprint: `8ed6c99f6389b3886b784d305a3e484dc2e2ad6d8f52c5c23533fcd3c96c95af`
 
 ## Current top-level state
 
-- Compiler version: `oracle-ir-v1244`
+- Compiler version: `oracle-ir-v1250`
 - Runtime IR: `OracleCardIR lowered to canonical CardProgram V2 with a derived SemanticProgram compatibility index`
 - CardProgram schema version: `2`
 - Commander Oracle objects: `32643`
-- Exact fraction: `0.677511`
-- Capability records: `2206`
+- Exact fraction: `0.67843`
+- Capability records: `2233`
 - Assured fixed-target compiler nodes/shapes: `1047` / `288`
 
 ## Top blockers
 
 - The pinned Commander Oracle snapshot is not capability-complete.
-- Material compiler residuals remain: `13833`.
+- Material compiler residuals remain: `13768`.
 - Blocked capability records remain: `4`.
 - Configured evidence is incomplete for: `lexing`, `binding`.
 

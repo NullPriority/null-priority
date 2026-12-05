@@ -2,7 +2,7 @@
 title: "Compact CI card dependencies"
 status: "generated"
 authoritative_source: "tests/fixtures/compact-ci-fixtures.json and platform/test-shards.json"
-verified: "3dfc117138b6bb4212d4a376868a4bab24e0c0f05a68cf517480e6598595d15b"
+verified: "bf14b3f86a844da79867a570f04c2ebdaa64f966a6646937df5e49bafa9b7013"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -18,11 +18,11 @@ Overall closure: **closed**.
 | Measure | Value |
 | --- | ---: |
 | Fixture files | 1731 |
-| Cards | 9846 |
+| Cards | 9847 |
 | Rulings | 35667 |
-| Modules inspected | 2110 |
-| Static requirements | 164867 |
-| Declared dynamic requirements | 14690 |
+| Modules inspected | 2111 |
+| Static requirements | 165125 |
+| Declared dynamic requirements | 14724 |
 | Unresolved dynamic sites | 0 |
 | Missing cards | 0 |
 | Missing deck dependencies | 0 |
@@ -46,7 +46,7 @@ Overall closure: **closed**.
 | functional-05 | 163 | closed |
 | functional-06 | 174 | closed |
 | functional-07 | 181 | closed |
-| functional-08 | 236 | closed |
+| functional-08 | 237 | closed |
 | functional-09 | 142 | closed |
 | functional-10 | 178 | closed |
 | functional-11 | 115 | closed |
@@ -59,7 +59,7 @@ Overall closure: **closed**.
 | nightly-property | 3 | closed |
 | server-replay-privacy | 75 | closed |
 | state-actions-damage | 23 | closed |
-| targets-choices-continuations | 89 | closed |
+| targets-choices-continuations | 90 | closed |
 | triggers-turns-exact-decks | 22 | closed |
 | windows-compat | 22 | closed |
 

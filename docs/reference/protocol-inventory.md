@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "670f512b3812218b5fb4c03dd8cff66cd989ea5ad4ae4cd0d4c9847d13c41c3a"
+verified: "6fc8a17527601172eaf3a11b537ee7f3749fd43fdd8333929f9be54cde70efb1"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `6a82a37fa2c7445429fec8c54774b28dbd2dd75bbe3a864ef48a1748c765eb08`
+Source fingerprint: `3b24cdae20f33bb26f9715d34ea15151f3dc8b634eb8d28210f4b9af0675d2f2`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `182`
+- HTTP operations: `184`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -85,6 +85,8 @@ Source fingerprint: `6a82a37fa2c7445429fec8c54774b28dbd2dd75bbe3a864ef48a1748c76
 | `GET` | `/api/v1/games/{game_id}/spectator-shares/{request_id}/content` | `content_api_v1_games__game_id__spectator_shares__request_id__content_get` |
 | `GET` | `/api/v1/games/{game_id}/state` | `game_state_api_v1_games__game_id__state_get` |
 | `POST` | `/api/v1/games/{game_id}/stop` | `stop_game_api_v1_games__game_id__stop_post` |
+| `GET` | `/api/v1/games/{game_id}/table-talk` | `table_talk_api_v1_games__game_id__table_talk_get` |
+| `POST` | `/api/v1/games/{game_id}/table-talk` | `send_table_talk_api_v1_games__game_id__table_talk_post` |
 | `POST` | `/api/v1/games/{game_id}/turn-clock` | `change_turn_clock_api_v1_games__game_id__turn_clock_post` |
 | `POST` | `/api/v1/guests` | `create_guest_api_v1_guests_post` |
 | `GET` | `/api/v1/health` | `health_api_v1_health_get` |
