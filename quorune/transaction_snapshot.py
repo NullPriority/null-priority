@@ -11,10 +11,17 @@ from .native_rules import native as _native
 
 _TransactionState = TypeVar("_TransactionState")
 _STANDARD_DEEPCOPY = deepcopy
+_STANDARD_DEEPCOPY_CODE = deepcopy.__code__
 _NATIVE_CARD_BORROW = getattr(_native, "borrow_checkpoint_card_fields", None)
 _DISPATCH = deepcopy.__globals__.get("_deepcopy_dispatch", {})
+_FLAT_CONTAINER_COPIERS = tuple(
+    (owner, owner.__code__, owner.__defaults__) if owner is not None else None
+    for owner in (deepcopy.__globals__.get("_deepcopy_list"), deepcopy.__globals__.get("_deepcopy_dict"),
+                  deepcopy.__globals__.get("_deepcopy_atomic"),
+                  deepcopy.__globals__.get("_keep_alive"))
+)
 _EMPTY_CONTAINER_COPIERS = (
-    _DISPATCH.get(list), _DISPATCH.get(dict), deepcopy.__globals__.get("_keep_alive"),
+    _DISPATCH.get(list), _DISPATCH.get(dict), deepcopy.__globals__.get("_keep_alive"), _FLAT_CONTAINER_COPIERS,
 )
 
 
@@ -55,7 +62,8 @@ def copy_transaction_state(
     if _native is None:
         raise RuntimeError("Build the native rules extension to copy transaction snapshots")
     options = {}
-    if deepcopy is _STANDARD_DEEPCOPY and getattr(_native, "EMPTY_TRANSACTION_CARD_FIELDS_ABI", None) == 1:
+    if (deepcopy is _STANDARD_DEEPCOPY and deepcopy.__code__ is _STANDARD_DEEPCOPY_CODE
+            and getattr(_native, "EMPTY_TRANSACTION_CARD_FIELDS_ABI", None) == 1):
         options["empty_card_fields"] = _EMPTY_CONTAINER_COPIERS
     return _native.copy_transaction_snapshot(
         state, memo, state_type, card_type, deepcopy, object.__new__, journal_types, **options,

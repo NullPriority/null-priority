@@ -245,14 +245,15 @@ pub fn copy_player_checkpoint_fields<'py>(
     copy_checkpoint_dto(value, &layout, nested.as_ref(), &mut copy)
 }
 
-struct EmptyCardFields<'py> {
+struct StockFieldCopy<'py> {
     globals: Bound<'py, PyDict>,
     list_copier: Bound<'py, PyAny>,
     dict_copier: Bound<'py, PyAny>,
     keep_alive: Bound<'py, PyAny>,
+    flat_copiers: Option<Bound<'py, PyTuple>>,
 }
 
-impl<'py> EmptyCardFields<'py> {
+impl<'py> StockFieldCopy<'py> {
     fn stock_copier(
         &self,
         kind: &Bound<'py, PyType>,
@@ -275,12 +276,56 @@ impl<'py> EmptyCardFields<'py> {
                 .get_item(intern!(py, "_keep_alive"))?
                 .is_some_and(|keep| keep.is(&self.keep_alive)))
     }
+
+    fn flat_copier(
+        &self,
+        handler: &Bound<'py, PyAny>,
+        index: usize,
+    ) -> PyResult<Option<(Bound<'py, PyDict>, Bound<'py, PyAny>)>> {
+        let Some(layout) = &self.flat_copiers else {
+            return Ok(None);
+        };
+        let py = handler.py();
+        let atomic_layout = layout.get_item(2)?;
+        let Ok(atomic_layout) = atomic_layout.cast_exact::<PyTuple>() else {
+            return Ok(None);
+        };
+        let atomic = atomic_layout.get_item(0)?;
+        if !matching_copy_function(handler, &layout.get_item(index)?)?
+            || !matching_copy_function(&atomic, atomic_layout.as_any())?
+            || !matching_copy_function(&self.keep_alive, &layout.get_item(3)?)?
+        {
+            return Ok(None);
+        }
+        Ok(self
+            .globals
+            .get_item(intern!(py, "_deepcopy_dispatch"))?
+            .and_then(|dispatch| dispatch.cast_into_exact::<PyDict>().ok())
+            .map(|dispatch| (dispatch, atomic)))
+    }
+}
+
+fn matching_copy_function(
+    function: &Bound<'_, PyAny>,
+    layout: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let Ok(layout) = layout.cast_exact::<PyTuple>() else {
+        return Ok(false);
+    };
+    let py = function.py();
+    Ok(function.is(&layout.get_item(0)?)
+        && function
+            .getattr(intern!(py, "__code__"))?
+            .is(&layout.get_item(1)?)
+        && function
+            .getattr(intern!(py, "__defaults__"))?
+            .is(&layout.get_item(2)?))
 }
 
 enum Slots<'a, 'py> {
     Event(&'a Bound<'py, PyTuple>, usize),
-    Game(&'a Bound<'py, PyType>, Option<&'a EmptyCardFields<'py>>),
-    Card(Option<&'a EmptyCardFields<'py>>),
+    Game(&'a Bound<'py, PyType>, Option<&'a StockFieldCopy<'py>>),
+    Card(Option<&'a StockFieldCopy<'py>>),
 }
 
 impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
@@ -335,22 +380,17 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         })
     }
 
-    fn copy_empty_card_container(
+    fn copy_stock_field_container(
         &self,
         value: &Bound<'py, PyAny>,
-        policy: &EmptyCardFields<'py>,
+        policy: &StockFieldCopy<'py>,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let py = value.py();
-        let (handler, is_list) = if value
-            .cast_exact::<PyList>()
-            .is_ok_and(|list| list.is_empty())
-        {
-            (&policy.list_copier, true)
-        } else if value
-            .cast_exact::<PyDict>()
-            .is_ok_and(|dict| dict.is_empty())
-        {
-            (&policy.dict_copier, false)
+        let list = value.cast_exact::<PyList>().ok();
+        let dict = value.cast_exact::<PyDict>().ok();
+        let (handler, index, empty) = if let Some(list) = list {
+            (&policy.list_copier, 0, list.is_empty())
+        } else if let Some(dict) = dict {
+            (&policy.dict_copier, 1, dict.is_empty())
         } else {
             return Ok(None);
         };
@@ -364,10 +404,35 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         if !policy.stock_copier(&value.get_type(), handler)? {
             return Ok(None);
         }
-        let result = if is_list {
-            PyList::empty(py).into_any()
+        if !empty {
+            let Some((dispatch, atomic)) = policy.flat_copier(handler, index)? else {
+                return Ok(None);
+            };
+            let stock_atom = |item: &Bound<'py, PyAny>| -> PyResult<bool> {
+                Ok(is_atom::<true>(item)
+                    && memo.get_item(item.as_ptr() as usize)?.is_none()
+                    && dispatch
+                        .get_item(item.get_type())?
+                        .is_some_and(|copier| copier.is(&atomic)))
+            };
+            if let Some(list) = list {
+                for item in list.iter() {
+                    if !stock_atom(&item)? {
+                        return Ok(None);
+                    }
+                }
+            } else if let Some(dict) = dict {
+                for (key, item) in dict.iter() {
+                    if !stock_atom(&item)? || !stock_atom(&key)? {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        let result = if let Some(list) = list {
+            list.get_slice(0, list.len()).into_any()
         } else {
-            PyDict::new(py).into_any()
+            value.cast_exact::<PyDict>()?.copy()?.into_any()
         };
         // Stock deepcopy retains originals under the memo's own identity.
         // Keep that contract so later custom hooks cannot reuse a live key.
@@ -395,7 +460,7 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         cards: &Bound<'py, PyDict>,
         allocate: &Bound<'py, PyAny>,
         card_type: &Bound<'py, PyType>,
-        empty_fields: Option<&EmptyCardFields<'py>>,
+        empty_fields: Option<&StockFieldCopy<'py>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let result = PyDict::new(cards.py());
         self.remember(cards.as_ptr() as usize, result.clone().into_any())?;
@@ -461,8 +526,8 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
                             empty_fields,
                         )?
                     }
-                    Slots::Card(Some(policy)) => {
-                        match self.copy_empty_card_container(&value, policy)? {
+                    Slots::Card(Some(policy)) | Slots::Game(_, Some(policy)) => {
+                        match self.copy_stock_field_container(&value, policy)? {
                             Some(copied) => copied,
                             None => self.copy_python(&value)?,
                         }
@@ -624,13 +689,17 @@ pub fn copy_transaction_snapshot<'py>(
     }
     if state.get_type().is(state_type) && copy.recalled(state.as_ptr() as usize)?.is_none() {
         let policy = match empty_card_fields.filter(|_| memo.is_exact_instance_of::<PyDict>()) {
-            Some(copiers) => Some(EmptyCardFields {
+            Some(copiers) => Some(StockFieldCopy {
                 globals: deepcopy
                     .getattr(intern!(py, "__globals__"))?
                     .cast_into_exact::<PyDict>()?,
                 list_copier: copiers.get_item(0)?,
                 dict_copier: copiers.get_item(1)?,
                 keep_alive: copiers.get_item(2)?,
+                flat_copiers: copiers
+                    .get_item(3)
+                    .ok()
+                    .and_then(|value| value.cast_into_exact().ok()),
             }),
             None => None,
         };

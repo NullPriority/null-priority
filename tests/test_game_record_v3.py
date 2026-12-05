@@ -409,6 +409,16 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
 
         self.assertEqual(["copied keyword"], snapshot.cards["checkpoint-card"].temporary_keywords)
 
+        original = copy._deepcopy_dispatch[str]
+
+        def custom(value, memo):
+            return "custom keyword" if value is source else original(value, memo)
+
+        with patch.dict(copy._deepcopy_dispatch, {str: custom}):
+            snapshot = state.transaction_snapshot()
+        self.assertEqual(["custom keyword"], snapshot.cards["checkpoint-card"].temporary_keywords)
+        self.assertEqual([source], state.cards["checkpoint-card"].temporary_keywords)
+
     def test_transaction_snapshot_copies_mutable_history_and_shares_immutable_facts(self):
         from quorune.model import TurnHistoryEvent
 
