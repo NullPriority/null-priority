@@ -474,6 +474,34 @@ impl AbilityFragmentModels {
         }
         tuple(py, &effective)
     }
+    /// Select an event from the canonical detached grant sequence. A custom
+    /// type or descriptor sends the caller through its live adapter instead.
+    #[staticmethod]
+    fn grants_for_event<'py>(
+        grants: &Bound<'py, PyTuple>,
+        class: &Value<'py>,
+        event: &Bound<'py, PyString>,
+    ) -> PyResult<Option<Bound<'py, PyTuple>>> {
+        let event = event.to_str()?;
+        let mut matching = Vec::new();
+        for grant in grants.iter() {
+            if !grant.get_type().is(class) {
+                return Ok(None);
+            }
+            let name = grant.getattr(pyo3::intern!(grant.py(), "event"))?;
+            let Ok(name) = name.cast_exact::<PyString>() else {
+                return Ok(None);
+            };
+            let Ok(name) = name.to_str() else {
+                return Ok(None);
+            };
+            if name.strip_suffix(".self").unwrap_or(name) == event {
+                matching.push(grant);
+            }
+        }
+        PyTuple::new(grants.py(), matching).map(Some)
+    }
+
     #[staticmethod]
     fn static_keyword_scope_keywords<'py>(fragments: &Value<'py>) -> PyResult<Value<'py>> {
         let py = fragments.py();

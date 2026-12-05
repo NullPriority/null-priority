@@ -1,7 +1,7 @@
 use crate::python_recursion::RecursiveCall;
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
 use std::collections::HashMap;
 
 #[path = "python_transaction_snapshot.rs"]
@@ -500,6 +500,71 @@ pub fn lookup_cached_characteristic_scalar<'py>(
             .unwrap_or_else(|| miss.clone()),
         None => default.clone(),
     })
+}
+
+/// Return the first stock battlefield printing misses in state order.
+#[pyfunction]
+pub fn uncached_battlefield_catalog_ids<'py>(
+    cards: &Bound<'py, PyDict>,
+    card_type: &Bound<'py, PyType>,
+    cached: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyList>> {
+    let py = cards.py();
+    let zone = pyo3::intern!(py, "zone");
+    let oracle = pyo3::intern!(py, "oracle_id");
+    let mut seen = std::collections::HashSet::new();
+    let missing = PyList::empty(py);
+    for (_, card) in cards.iter() {
+        if !card.get_type().is(card_type) {
+            continue;
+        }
+        let card_zone = card.getattr(zone)?;
+        if card_zone
+            .cast_exact::<PyString>()
+            .ok()
+            .and_then(|name| name.to_str().ok())
+            != Some("battlefield")
+        {
+            continue;
+        }
+        let oracle_id = card.getattr(oracle)?;
+        if let Ok(text) = oracle_id.cast_exact::<PyString>() {
+            if let Ok(text) = text.to_str() {
+                if !cached.contains(&oracle_id)? && seen.insert(text.to_owned()) {
+                    missing.append(&oracle_id)?;
+                    if missing.len() == 128 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    Ok(missing)
+}
+
+/// Project fields from a result already detached by its evaluator.
+#[pyfunction]
+pub fn project_owned_characteristic_fields<'py>(
+    fields: &Bound<'py, PyAny>,
+    requested: &Bound<'py, PyTuple>,
+    miss: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let Ok(fields) = fields.cast_exact::<PyDict>() else {
+        return Ok(miss.clone());
+    };
+    if !plain_dictionary_keys(fields) {
+        return Ok(miss.clone());
+    }
+    let projected = PyDict::new(fields.py());
+    for field in requested.iter() {
+        if !field.is_exact_instance_of::<PyString>() {
+            return Ok(miss.clone());
+        }
+        if let Some(value) = fields.get_item(&field)? {
+            projected.set_item(field, value)?;
+        }
+    }
+    Ok(projected.into_any())
 }
 
 // One copy memo preserves aliases between projected fields. An unsupported

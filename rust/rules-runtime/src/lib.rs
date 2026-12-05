@@ -689,6 +689,21 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_read_copy::project_cached_characteristic_fields,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::project_owned_characteristic_fields,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(state_based::python::world_timestamp_changes, module)?)?;
+    module.add_function(wrap_pyfunction!(priority::python::prepare_priority_pass, module)?)?;
+    module.add_function(wrap_pyfunction!(priority::python::commit_priority_pass, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        python_oracle_selection::prepare_oracle_program_bucket,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_read_copy::uncached_battlefield_catalog_ids,
+        module
+    )?)?;
     module.add("ORACLE_PROGRAM_SELECTION_ABI", 2)?;
     module.add_class::<python_damage_event_bindings::DamageEventBindings>()?;
     module.add_class::<python_graveyard_choice_runtime::GraveyardChoiceRuntime>()?;

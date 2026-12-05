@@ -80,7 +80,7 @@ impl PriorityRound {
             return Err(PriorityPassError::InvalidSeat);
         }
 
-        let followup = if self.passes.len() + 1 >= active_seats.len() {
+        let followup = if pass_round_complete(self.passes.len() + 1, active_seats.len()) {
             if stack_waiting {
                 PriorityFollowup::ResolveStack
             } else {
@@ -107,6 +107,108 @@ impl PriorityRound {
             seat: actor.to_owned(),
         });
         Ok(PriorityTransition { followup, event })
+    }
+}
+
+fn pass_round_complete(passes: usize, active_seats: usize) -> bool {
+    passes >= active_seats
+}
+
+#[cfg(feature = "python")]
+pub mod python {
+    use super::{PriorityPassEvent, pass_round_complete};
+    use pyo3::types::{PyDict, PyList, PySet, PyTuple, PyType};
+    use pyo3::{intern, prelude::*};
+
+    #[pyfunction]
+    pub fn prepare_priority_pass<'py>(
+        host: &Bound<'py, PyAny>,
+        state: &Bound<'py, PyAny>,
+        seat: &Bound<'py, PyAny>,
+        duplicate_error: &Bound<'py, PyType>,
+        plan: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = state.py();
+        let mut passes = state
+            .getattr(intern!(py, "priority_passes"))?
+            .try_iter()?
+            .collect::<PyResult<Vec<_>>>()?;
+        passes.push(seat.clone());
+        let passes = PyTuple::new(py, passes)?;
+        if PySet::new(py, passes.iter())?.len() != passes.len() {
+            return Err(PyErr::from_type(
+                duplicate_error.clone(),
+                "A priority round contains duplicate seats",
+            ));
+        }
+        let complete = pass_round_complete(
+            passes.len(),
+            host.getattr(intern!(py, "active_seats"))?.len()?,
+        );
+        let next = if complete {
+            py.None().into_bound(py)
+        } else {
+            host.call_method1(intern!(py, "_next_active_after"), (seat,))?
+        };
+        let options = PyDict::new(py);
+        options.set_item("seat", seat)?;
+        options.set_item("passes", passes)?;
+        options.set_item("next_seat", next)?;
+        options.set_item("round_complete", complete)?;
+        options.set_item(
+            "stack_waiting",
+            state.getattr(intern!(py, "stack"))?.is_truthy()?,
+        )?;
+        plan.call((), Some(&options))
+    }
+
+    /// Commit the ordered effects of an admitted pass. The engine command
+    /// transaction already holds the state and both journal rollback points.
+    #[pyfunction]
+    pub fn commit_priority_pass(
+        host: &Bound<'_, PyAny>,
+        state: &Bound<'_, PyAny>,
+        plan: &Bound<'_, PyAny>,
+        automatic: &Bound<'_, PyAny>,
+        stale_error: &Bound<'_, PyType>,
+    ) -> PyResult<()> {
+        let py = state.py();
+        let seat = plan.getattr(intern!(py, "seat"))?;
+        let player_name = intern!(py, "priority_player");
+        let passes_name = intern!(py, "priority_passes");
+        if state.getattr(player_name)?.ne(&seat)? {
+            return Err(PyErr::from_type(
+                stale_error.clone(),
+                "Priority pass plan is stale",
+            ));
+        }
+        let passes = plan.getattr(intern!(py, "passes"))?;
+        let passes = PyList::new(py, passes.try_iter()?.collect::<PyResult<Vec<_>>>()?)?;
+        state.setattr(passes_name, passes)?;
+        if !automatic.is_truthy()? {
+            let event = PriorityPassEvent {
+                seat: seat.str()?.to_cow()?.into_owned(),
+            };
+            let options = PyDict::new(py);
+            options.set_item("importance", PriorityPassEvent::IMPORTANCE)?;
+            host.call_method(
+                intern!(py, "_log"),
+                (&seat, PriorityPassEvent::CODE, event.summary()),
+                Some(&options),
+            )?;
+        }
+        let live_state = host.getattr(intern!(py, "state"))?;
+        if !plan.getattr(intern!(py, "round_complete"))?.is_truthy()? {
+            return live_state.setattr(player_name, plan.getattr(intern!(py, "next_seat"))?);
+        }
+        live_state.setattr(player_name, py.None())?;
+        live_state.setattr(passes_name, PyList::empty(py))?;
+        if plan.getattr(intern!(py, "stack_waiting"))?.is_truthy()? {
+            host.call_method0(intern!(py, "_prepare_stack_resolution"))?;
+        } else {
+            host.call_method0(intern!(py, "_advance_step"))?;
+        }
+        Ok(())
     }
 }
 

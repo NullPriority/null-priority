@@ -1006,6 +1006,45 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                     self.assertEqual("Revised", revised.name)
                     self.assertNotEqual(digest, _source_rulings_hash(database, revised))
 
+    def test_native_battlefield_preload_is_batched_and_expires_with_the_catalog_pin(self):
+        import sqlite3
+        import tempfile
+        from contextlib import closing
+        from pathlib import Path
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase, pinned_catalog_reads
+        from quorune.model import CardInstance
+        from scripts.build_test_database import build_fixture_database
+
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "catalog.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/per-player-trigger-composition-cards.json"], file)
+            with CardDatabase(file) as database:
+                connection = database.connection
+                self.assertEqual("wal", connection.execute("PRAGMA journal_mode=WAL").fetchone()[0])
+                oracle_id = connection.execute("SELECT oracle_id FROM cards LIMIT 1").fetchone()[0]
+                original = database.by_oracle_id(oracle_id).name
+                cards = {
+                    str(i): CardInstance(
+                        object_id=str(i), ref=f"P{i}", owner="A", controller="A",
+                        zone="battlefield", oracle_id=printing, printed_name="Fixture",
+                    )
+                    for i, printing in enumerate((oracle_id, "missing-1", "missing-2", "missing-3"))
+                }
+                statements = []
+                connection.set_trace_callback(statements.append)
+                with pinned_catalog_reads(database):
+                    database.prepare_battlefield_rows(cards, CardInstance)
+                    database.prepare_battlefield_rows(cards, CardInstance)
+                    with closing(sqlite3.connect(file)) as writer, writer:
+                        writer.execute("UPDATE cards SET name = ? WHERE oracle_id = ?", ("Revised", oracle_id))
+                    self.assertEqual(original, database.by_oracle_id(oracle_id).name)
+                self.assertEqual(1, sum(sql.startswith("SELECT * FROM cards WHERE oracle_id IN") for sql in statements))
+                self.assertFalse(any(sql.startswith("SELECT * FROM cards WHERE oracle_id =") for sql in statements))
+                with pinned_catalog_reads(database):
+                    self.assertEqual("Revised", database.by_oracle_id(oracle_id).name)
+
     def test_pinned_catalog_reads_restore_connection_and_leave_existing_transaction_with_owner(self):
         import sqlite3
         import tempfile

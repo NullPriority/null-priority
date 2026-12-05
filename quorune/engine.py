@@ -1,5 +1,7 @@
 from __future__ import annotations
-from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method, read_characteristic_field
+from .characteristic_read_frames import (
+    characteristic_read_frame, characteristic_read_method, read_characteristic_field, read_characteristic_fields,
+)
 
 from .target_source import stack_targeting_source
 from .entry_copy import copiable_oracle_id
@@ -6256,7 +6258,7 @@ class CommanderEngine(
 
     def _numeric_stat(self, object_id: str, stat: str) -> int:
         card = self.state.cards[object_id]
-        data = self._effective_card_data(card)
+        data = read_characteristic_fields(self, card, ("type_line", stat))
         value = exact_numeric_characteristic(card, data, stat)
         return value if value is not None else 0
 

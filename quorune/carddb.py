@@ -579,6 +579,7 @@ class _CatalogReadEpoch:
     rulings: dict[tuple[Any, str], str] = field(default_factory=dict)
     invalidated: bool = False
     transaction_ended: bool = False
+    battlefield_loaded: bool = False
 
 
 def _frame_oracle_row_key(connection: sqlite3.Connection, oracle_id: str) -> tuple:
@@ -742,6 +743,29 @@ class CardDatabase:
             if rows is not None:
                 row = rows[key] = _CatalogRead(row)
         return row
+
+    def prepare_battlefield_rows(self, cards, card_type) -> None:
+        """Warm raw printing rows under the existing catalog read lease."""
+        collect = getattr(_native, "uncached_battlefield_catalog_ids", None)
+        if (collect is None or type(self) is not CardDatabase or type(cards) is not dict
+                or card_type.__getattribute__ is not object.__getattribute__
+                or CardDatabase._oracle_row is not _STOCK_CATALOG_ROW
+                or CardDatabase._oracle_row.__code__ is not _STOCK_CATALOG_ROW_CODE
+                or "_oracle_row" in self.__dict__):
+            return
+        epoch = catalog_read_epoch(self)
+        if epoch is None or epoch.battlefield_loaded:
+            return
+        epoch.battlefield_loaded = True
+        missing = collect(cards, card_type, epoch.rows)
+        if len(missing) < 4:
+            return
+        placeholders = ", ".join("?" for _ in missing)
+        rows = epoch.connection.execute(
+            f"SELECT * FROM cards WHERE oracle_id IN ({placeholders})", missing,
+        )
+        for row in rows:
+            epoch.rows[row["oracle_id"]] = _CatalogRead(row)
 
     def require_oracle_id(self, oracle_id: str) -> None:
         """Raise KeyError if the pinned card row does not exist."""
@@ -1150,6 +1174,8 @@ class CardDatabase:
 
 
 _STOCK_CARD_RECORD = CardRecord
+_STOCK_CATALOG_ROW = CardDatabase._oracle_row
+_STOCK_CATALOG_ROW_CODE = _STOCK_CATALOG_ROW.__code__
 _STOCK_CATALOG_CONNECTION = CardDatabase.connection
 _STOCK_CATALOG_CONNECTION_CODE = CardDatabase.connection.fget.__code__
 _STOCK_CATALOG_PROGRAM_READERS = tuple(

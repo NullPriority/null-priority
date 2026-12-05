@@ -156,7 +156,12 @@ def _prepare_oracle_candidate_miss(registry, oracle_id, cache, key, grouping_bat
             if groups is not None:
                 candidates = groups.get(oracle_id, ())
                 return candidates if candidates is not None else registry._programs.values()
-    candidates = tuple(program for program in registry._programs.values() if program.oracle_id == oracle_id)
+    prepare_bucket = getattr(_quorune_rules_native, "prepare_oracle_program_bucket", None)
+    candidates = (
+        prepare_bucket(registry._programs, oracle_id)
+        if prepare_bucket is not None and type(registry._programs) is dict
+        else tuple(program for program in registry._programs.values() if program.oracle_id == oracle_id)
+    )
     cache[key] = candidates
     return candidates
 
@@ -421,6 +426,19 @@ def cached_characteristic_selection(host, key, selection, default):
     return _quorune_rules_native.lookup_cached_characteristic_scalar(
         snapshot, selection, default, CHARACTERISTIC_SELECTION_MISS,
     )
+
+
+_PROJECT_OWNED_FIELDS = getattr(_quorune_rules_native, "project_owned_characteristic_fields", None)
+
+
+def select_owned_characteristics(fields, selection, default):
+    if type(selection) is not tuple:
+        return fields.get(selection, default)
+    if _PROJECT_OWNED_FIELDS is not None:
+        projected = _PROJECT_OWNED_FIELDS(fields, selection, CHARACTERISTIC_SELECTION_MISS)
+        if projected is not CHARACTERISTIC_SELECTION_MISS:
+            return projected
+    return fields
 
 
 def read_characteristic_field(host, card, field, default=None, **options):

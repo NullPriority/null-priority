@@ -220,6 +220,51 @@ pub fn evaluate(
     })
 }
 
+#[cfg(feature = "python")]
+pub mod python {
+    use pyo3::types::{PySet, PyTuple};
+    use pyo3::{intern, prelude::*};
+
+    /// Read classifications first, then timestamps. The two passes preserve
+    /// state order and the engine's observation boundary.
+    #[pyfunction]
+    pub fn world_timestamp_changes<'py>(
+        host: &Bound<'py, PyAny>,
+    ) -> PyResult<(Bound<'py, PyTuple>, Bound<'py, PyTuple>)> {
+        let py = host.py();
+        let current_cards = || {
+            host.getattr(intern!(py, "state"))?
+                .getattr(intern!(py, "cards"))?
+                .call_method0(intern!(py, "values"))
+        };
+        let mut clears = Vec::new();
+        let mut gains = Vec::new();
+        let worlds = PySet::empty(py)?;
+        let object_id = intern!(py, "object_id");
+        for card in current_cards()?.try_iter()? {
+            let card = card?;
+            if card.getattr(intern!(py, "zone"))?.eq("battlefield")?
+                && host
+                    .call_method1(intern!(py, "_has_world_supertype"), (&card,))?
+                    .is_truthy()?
+            {
+                worlds.add(card.getattr(object_id)?)?;
+            }
+        }
+        for card in current_cards()?.try_iter()? {
+            let card = card?;
+            let known_world = worlds.contains(card.getattr(object_id)?)?;
+            let timestamp = card.getattr(intern!(py, "world_supertype_timestamp"))?;
+            if known_world && timestamp.is_none() {
+                gains.push(card.getattr(object_id)?);
+            } else if !known_world && !timestamp.is_none() {
+                clears.push(card.getattr(object_id)?);
+            }
+        }
+        Ok((PyTuple::new(py, clears)?, PyTuple::new(py, gains)?))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

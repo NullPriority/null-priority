@@ -7,7 +7,7 @@ from .ring_state import current_ring_rule_views
 from .characteristic_read_frames import (
     CHARACTERISTIC_SELECTION_MISS, DetachedLibraryEvaluation, cached_characteristic_selection,
     memoized_characteristic_read, read_characteristic_field,
-    read_compiled_characteristics, read_object_query_characteristics,
+    read_compiled_characteristics, read_object_query_characteristics, select_owned_characteristics,
 )
 from .continuous_stat_operations import has_expiring_stat_effect
 
@@ -61,7 +61,7 @@ from .model import CardInstance
 from .rules.source_speed_designations import current_source_designations
 from .object_query import ObjectQueryResult, object_query_result
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
-from .semantics import SemanticRegistry
+from .semantics import SemanticRegistry, has_stock_slots
 
 
 def _ring_characteristic_effects(host, maximum_layer: Layer | None = None):
@@ -518,6 +518,11 @@ class CharacteristicEvaluationHostMixin:
             and _only_trigger_grants(component_effects)
         )
         read_empty_catalog = trigger_only and _uses_stock_static_catalog(self)
+        catalog = getattr(self, "card_db", None)
+        prepare_rows = getattr(catalog, "prepare_battlefield_rows", None)
+        if (prepare_rows is not None
+                and has_stock_slots(CardInstance, vars(CardInstance), _CATALOG_CARD_FIELDS)):
+            prepare_rows(self.state.cards, CardInstance)
         result = {}
         program_presence = {}
         for seat in self.state.turn_order:
@@ -907,8 +912,7 @@ class CharacteristicEvaluationHostMixin:
         if _selection is None:
             return _compiled_base_wire(result, None)
         selection, default = _selection
-        value = result if type(selection) is tuple else result.get(selection, default)
-        return _compiled_base_wire(value, selection)
+        return _compiled_base_wire(select_owned_characteristics(result, selection, default), selection)
 
     def _read_compiled_base_selection(self, card, selection, default):
         read = self._read_compiled_base
@@ -964,7 +968,8 @@ class CharacteristicEvaluationHostMixin:
 
         def read():
             evaluate = self._read_effective_card_data
-            if _retain_activated_models and _stock_bound_read(evaluate, _STANDARD_READ_EFFECTIVE_CARD_DATA):
+            if ((_retain_activated_models or _selection is not None)
+                    and _stock_bound_read(evaluate, _STANDARD_READ_EFFECTIVE_CARD_DATA)):
                 evaluate = partial(
                     evaluate, _retain_unlayered_library=_library_fields is not None,
                     _retain_activated_models=True,
@@ -983,7 +988,7 @@ class CharacteristicEvaluationHostMixin:
         if _selection is None:
             return result if _retain_activated_models else (_compiled_base_wire(result[0], None), result[1])
         selection, default = _selection
-        selected = result[0] if type(selection) is tuple else result[0].get(selection, default)
+        selected = select_owned_characteristics(result[0], selection, default)
         return selected if _retain_activated_models else _compiled_base_wire(selected, selection)
 
     def _battlefield_program_characteristic_effects(
@@ -1208,6 +1213,7 @@ def _compiled_base_wire(value, selection):
     return value
 
 
+_CATALOG_CARD_FIELDS = ("zone", "oracle_id")
 _STANDARD_READ_COMPILED_BASE = CharacteristicEvaluationHostMixin._read_compiled_base
 _STANDARD_COMPILED_BASE_READER = (_STANDARD_READ_COMPILED_BASE, _STANDARD_READ_COMPILED_BASE.__code__)
 _STANDARD_LIVE_COMPILED_BASE = (

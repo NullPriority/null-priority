@@ -20,7 +20,7 @@ from .ability_fragments import (
     SpellCastKeywordTriggerKind,
     SpellCastKeywordTriggerSpec,
     canonical_ability_fragments,
-    granted_triggered_specs,
+    granted_triggered_specs_for_event,
     GrantedTriggeredAbilitySpec,
     GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION,
     GRANTED_TRIGGER_PROVIDER_VERSION,
@@ -895,13 +895,9 @@ def _event_programs_for_source(
     if current_shared_type_doors(source) is not None:
         programs = [program for program in programs if room_program_face_is_active(source, program)]
     discovered = [(program, None) for program in programs]
-    for granted in granted_triggered_specs(
-        canonical_ability_fragments(
-            characteristics.get("ability_fragments", ())
-        )
+    for granted in granted_triggered_specs_for_event(
+        canonical_ability_fragments(characteristics.get("ability_fragments", ())), event,
     ):
-        if granted.event.removesuffix(".self") != event:
-            continue
         if granted.cipher_card_ref is not None:
             from .rules.cipher import cipher_granted_program
             program = cipher_granted_program(host, source, granted)

@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence, TYPE_CHECKING
-from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method, release_characteristic_reads
+from .characteristic_read_frames import (
+    characteristic_read_frame, characteristic_read_method, read_characteristic_fields,
+    release_characteristic_reads,
+)
 from .control_effects import ControlEffectHost, synchronize_control_effects
 
 from .counter_removal import (
@@ -30,6 +33,7 @@ from .state_based_actions import (
     PermanentSnapshot, StateBasedActionBatch, evaluate_state_based_actions, player_loss_seats,
 )
 from .keyword_abilities import normalized_characteristic_keywords
+from .native_rules import native as _native
 from .ability_fragments import counter_maximum_values
 from .saga_progression import saga_final_chapter_snapshot
 from .zone_trigger_events import ZoneTransitionKind
@@ -55,19 +59,7 @@ class StateBasedActionRead:
 
 
 def _read_world_timestamp_changes(host) -> WorldTimestampChanges:
-    current_worlds = {
-        card.object_id for card in host.state.cards.values()
-        if card.zone == "battlefield" and host._has_world_supertype(card)
-    }
-    clears = []
-    gains = []
-    for card in host.state.cards.values():
-        if card.object_id in current_worlds:
-            if card.world_supertype_timestamp is None:
-                gains.append(card.object_id)
-        elif card.world_supertype_timestamp is not None:
-            clears.append(card.object_id)
-    return WorldTimestampChanges(tuple(clears), tuple(gains))
+    return WorldTimestampChanges(*_native.world_timestamp_changes(host))
 
 
 def _read_state_based_action_inputs(host) -> StateBasedActionRead:
@@ -149,7 +141,7 @@ def permanent_sba_snapshots(host: StateBasedSnapshotHost) -> list[PermanentSnaps
                     )
                 )
                 continue
-            data = host._effective_card_data(card)
+            data = read_characteristic_fields(host, card, ("type_line", "keywords", "ability_fragments"))
             card_types, subtypes, supertypes = host._type_parts(
                 str(data.get("type_line") or "")
             )

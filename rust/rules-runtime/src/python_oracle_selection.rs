@@ -34,6 +34,29 @@ pub fn prepare_oracle_program_groups<'py>(
     Ok(Some(result))
 }
 
+/// Build one Oracle bucket while retaining registry order and live reads
+/// of program descriptors. The enclosing pin owns the bucket's lifetime.
+#[pyfunction]
+pub fn prepare_oracle_program_bucket<'py>(
+    programs: &Bound<'py, PyAny>,
+    oracle_id: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let py = programs.py();
+    let mut candidates = Vec::new();
+    visit_oracle_matches(
+        programs.call_method0(intern!(py, "values"))?.try_iter()?,
+        oracle_id,
+        None,
+        None,
+        false,
+        |program| {
+            candidates.push(program);
+            Ok(())
+        },
+    )?;
+    PyTuple::new(py, candidates)
+}
+
 #[pyfunction]
 #[pyo3(signature = (programs, oracle_id, active_zone=None, event=None, handler_key=None))]
 pub fn select_oracle_programs<'py>(

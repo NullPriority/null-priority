@@ -86,6 +86,30 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 
 
 class ContinuousEffectPerformanceTests(unittest.TestCase):
+    def test_owned_characteristic_projection_keeps_aliases_without_exposing_other_fields(self):
+        from quorune.characteristic_read_frames import select_owned_characteristics
+
+        shared = ["same"]
+        fields = {"keywords": shared, "colors": shared, "activated_abilities": [object()]}
+        projected = select_owned_characteristics(fields, ("keywords", "colors", "missing"), None)
+        self.assertEqual({"keywords": ["same"], "colors": ["same"]}, projected)
+        self.assertIs(projected["keywords"], projected["colors"])
+        self.assertIs(projected["keywords"], shared)
+        self.assertIsNot(projected, fields)
+
+    def test_native_granted_trigger_matching_keeps_physical_grant_order(self):
+        from quorune.ability_fragments import granted_triggered_specs_for_event
+
+        class Grant:
+            def __init__(self, event):
+                self.event = event
+
+        from quorune.native_rules import native
+        first, other, second = Grant("fixture.event.self"), Grant("other"), Grant("fixture.event")
+        observed = native.AbilityFragmentModels.grants_for_event((first, other, second, first), Grant, "fixture.event")
+        self.assertEqual((first, second, first), observed)
+        self.assertEqual((), granted_triggered_specs_for_event((), "fixture.event"))
+
     def test_empty_static_catalog_proof_refreshes_and_leaves_custom_readers_alone(self):
         from quorune.characteristic_read_frames import pinned_oracle_program_reads
         from quorune.compiled_ability_fragments import stock_static_catalog_is_empty

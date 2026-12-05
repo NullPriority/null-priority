@@ -816,6 +816,21 @@ def granted_triggered_specs(
     return _native.AbilityFragmentModels.filter_by_type(fragments, GrantedTriggeredAbilitySpec)
 
 
+_STOCK_GRANTED_TRIGGER_EVENT = GrantedTriggeredAbilitySpec.event
+
+
+def granted_triggered_specs_for_event(fragments, event):
+    grants = granted_triggered_specs(fragments)
+    select = getattr(_native.AbilityFragmentModels, "grants_for_event", None)
+    if (select is not None and type(event) is str
+            and GrantedTriggeredAbilitySpec.__getattribute__ is object.__getattribute__
+            and GrantedTriggeredAbilitySpec.event is _STOCK_GRANTED_TRIGGER_EVENT):
+        matches = select(grants, GrantedTriggeredAbilitySpec, event)
+        if matches is not None:
+            return matches
+    return (grant for grant in grants if grant.event.removesuffix(".self") == event)
+
+
 def combat_keyword_trigger_specs(
     fragments: Iterable[StaticAbilityFragment],
 ) -> tuple[CombatKeywordTriggerSpec, ...]:
