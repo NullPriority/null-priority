@@ -1811,6 +1811,19 @@ class ServerApplicationTests(unittest.TestCase):
         ):
             with self.subTest(line=position):
                 self.assertFalse(_transcript_matches((*rows[:position], replacement, *rows[position + 1:]), PrintedCardFace.from_view(face), name))
+        renamed = PrintedCardFace.from_view({
+            **face, "name": "Veyran, Voice of Duality", "mana_cost": "{1}{U}{R}",
+            "oracle_text": "Veyran gets +1/+1. A card named Veyran, Voice of Duality keeps its name.",
+        })
+        renamed_header = ("The Dark Magicians 1", renamed.name, renamed.type_line)
+        canonical = renamed.rules
+        display = "The Dark Magicians gets +1/+1. A card named Veyran, Voice of Duality keeps its name."
+        for rules in (canonical, display):
+            self.assertTrue(_transcript_matches((*renamed_header, rules, "6/6"), renamed, "The Dark Magicians"))
+        for invalid in (display.replace("+1/+1", "+2/+2"), display.replace("named Veyran, Voice of Duality",
+                                                                          "named The Dark Magicians")):
+            self.assertFalse(_transcript_matches((*renamed_header, invalid, "6/6"), renamed, "The Dark Magicians"))
+
         vanilla = {**face, "mana_cost": "{3}{B}", "oracle_text": ""}
         self.assertTrue(_transcript_matches(("Reaper King 3", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
         self.assertFalse(_transcript_matches(("Reaper King", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))

@@ -1,5 +1,6 @@
 import { type CSSProperties, useId, useLayoutEffect, useRef } from "react";
 import { ManaText } from "./ManaText";
+import { proxyRulesText } from "./proxyRulesText";
 import { artworkCropStyle, type ArtworkCrop, type ArtworkFrameSpec } from "./artwork-frame";
 import "./artwork-card-face.css";
 
@@ -65,7 +66,8 @@ export function ArtworkCardFace({ face, src, frameSpec, loading, onLoad, onError
   const stats = face.power != null && face.toughness != null ? face.power + "/" + face.toughness : null;
   const title = face.display_name?.trim() || face.name;
   const named = title !== face.name;
-  const continuous = Boolean(face.oracle_text && frameSpec && frameSpec.rules !== "paper");
+  const rulesText = proxyRulesText(face.oracle_text, face.name, title);
+  const continuous = Boolean(rulesText && frameSpec && frameSpec.rules !== "paper");
   const frameColors = frameSpec ? {
     "--frame-edge": frameSpec.edge, "--frame-metal": frameSpec.metal,
     "--frame-inlay": frameSpec.inlay, "--frame-paper": frameSpec.paper,
@@ -87,8 +89,8 @@ export function ArtworkCardFace({ face, src, frameSpec, loading, onLoad, onError
           {named && <small className="artwork-card-original" data-testid="artwork-card-original">{face.name}</small>}
         </div>
         <div className="artwork-card-type">{face.type_line}</div>
-        {face.oracle_text && <div ref={rules} className="artwork-card-rules" data-testid="artwork-card-rules">
-          <div className="artwork-card-rules-copy"><ManaText text={face.oracle_text} /></div>
+        {rulesText && <div ref={rules} className="artwork-card-rules" data-testid="artwork-card-rules">
+          <div className="artwork-card-rules-copy"><ManaText text={rulesText} /></div>
         </div>}
       </div>
       <div className="artwork-card-footer">

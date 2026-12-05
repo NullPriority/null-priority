@@ -2,6 +2,7 @@ import type { ArtworkFace } from "./ArtworkCardFace";
 import { glyphFor } from "./ManaText";
 import { manaOutlineFromArtwork, roundGoldBevel } from "./overartFinish";
 import { overartTrim, type OverartLetteringLayout } from "./overartGeometry";
+import { proxyRulesText } from "./proxyRulesText";
 import { drawOriginalPicture, type PicturePlacement } from "./overartSourcePicture";
 import { extractPrintedGoldTitle, type TitleBounds } from "./printedTitle";
 import { portraitCanvasSize, portraitPlacement, printPngDataUrl } from "./printPortrait";
@@ -289,8 +290,9 @@ export async function composeTransparentCard(backingFile: File, foregroundFile: 
     && manaRow >= .07 && manaRow <= .25 && subtitleAnchor >= .045 && subtitleAnchor <= .30)) {
     throw new Error("Set the title and rules positions within the blank, with room below the type line.");
   }
+  const rulesText = proxyRulesText(face.oracle_text, face.name, title);
   const [backing, foreground, glyphs, printedTitle, original, underprint] = await Promise.all([
-    decodeFile(backingFile), foregroundFile ? decodeFile(foregroundFile) : undefined, loadGlyphs(face.mana_cost + face.oracle_text),
+    decodeFile(backingFile), foregroundFile ? decodeFile(foregroundFile) : undefined, loadGlyphs(face.mana_cost + rulesText),
     titleSource ? decodeFile(titleSource.file) : undefined,
     originalPicture ? decodeFile(originalPicture.file) : undefined,
     underprintFile ? decodeFile(underprintFile) : undefined,
@@ -445,9 +447,9 @@ export async function composeTransparentCard(backingFile: File, foregroundFile: 
   push("Type", kind.canvas);
 
   const rulesTop = overartLayout ? typeBounds.bottom + .0035 * h : h * (typeTop + .028);
-  if (face.oracle_text) {
+  if (rulesText) {
     const rules = drawing(w, h);
-    writeRules(rules.ctx, face.oracle_text, h, glyphs, w * rulesLeft, w * rulesRight, rulesTop,
+    writeRules(rules.ctx, rulesText, h, glyphs, w * rulesLeft, w * rulesRight, rulesTop,
       h * (statsDivider - .006), Boolean(overartLayout));
     push("Rules", rules.canvas);
   }

@@ -288,7 +288,15 @@ A completed OCR mismatch on an otherwise valid complete card sets
 `text_check_warning: true` on the ready candidate. The owner can approve it
 by including `accept_text_check_warning: true` with the existing exact-image,
 title, glyph, and legibility confirmations. The warning stays with that
-candidate and a replacement image receives its own check.
+candidate and a replacement image receives its own check. An authorized
+automation client can send the acknowledgement during its exact-image review
+without prompting. Interactive imports require an explicit checkbox when a
+warning is present.
+
+Proxy lettering uses the display title for named references to that same
+card. The canonical subtitle, names of other cards and explicit references
+such as “a card named …” retain their Magic names. The text check accepts
+both the projected text and earlier lettering with canonical self-references.
 
 For existing portraits whose lettering has already been checked against the
 pinned card face, the operator can configure an absolute local JSON file with

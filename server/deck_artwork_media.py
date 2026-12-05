@@ -157,6 +157,32 @@ def _cost_matches(value: str, cost: str) -> bool:
     return re.fullmatch(expected, value.strip()) is not None
 
 
+def _proxy_rules_text(face: PrintedCardFace, title: str | None) -> str:
+    if not title or title == face.name or any(symbol in title for symbol in "{}") or not face.name:
+        return face.rules
+
+    def spelling(name: str) -> str:
+        return "['’]".join(re.escape(part) for part in re.split("['’]", name))
+
+    short_name = face.name.split(",", 1)[0]
+    names = [spelling(face.name)]
+    if short_name != face.name:
+        names.append(f"(?P<short>{spelling(short_name)})")
+    references = re.compile(r"(?<!\w)(?:" + "|".join(names) + r")(?!\w)")
+
+    def print_name(match: re.Match[str]) -> str:
+        before = face.rules[:match.start()]
+        if re.search(r'\b(?:named|name is)\s+["“]?$', before, re.IGNORECASE):
+            return match[0]
+        if match.lastgroup == "short":
+            after = re.match(r",\s*(\w)", face.rules[match.end():])
+            if after and after[1].isupper():
+                return match[0]
+        return title
+
+    return references.sub(print_name, face.rules)
+
+
 def _rules_match(value: str, rules: str) -> bool:
     expected = _prose(rules)
     pattern = ""
@@ -243,7 +269,11 @@ def _transcript_matches(lines: tuple[str, ...], face: PrintedCardFace, title: st
         if not rest or _prose(rest[-1]) != _prose(stats):
             return False
         rest = rest[:-1]
-    return _rules_match(" ".join(rest), face.rules)
+    rules = " ".join(rest)
+    printed_rules = _proxy_rules_text(face, title)
+    return _rules_match(rules, printed_rules) or (
+        printed_rules != face.rules and _rules_match(rules, face.rules)
+    )
 
 
 def fit_generated_portrait(raw: bytes) -> bytes:
@@ -343,7 +373,7 @@ def portrait_prompt(
         "order. " + cost_layout + title_rule + type_format + "Preserve every word and punctuation mark. Use the inline mana and action glyphs indicated "
         "in braces. Omit any optional line with an empty value. Do not add branding, a footer, or other text.\n"
         + theme_text + f"Title: {display_name or face.name}\nMana cost: {face.mana_cost}\n" + subtitle
-        + f"Type: {type_label}\nRules text: {face.rules}\nPrinted stats: {_stats(face)}"
+        + f"Type: {type_label}\nRules text: {_proxy_rules_text(face, display_name)}\nPrinted stats: {_stats(face)}"
     )
 
 
