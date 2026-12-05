@@ -58,12 +58,12 @@ _locked_effect_reads = local()
 _LOCKED_EFFECT_INDEX = getattr(_quorune_rules_native, "LockedEffects", None)
 _LOCKED_EFFECT_METHODS = vars(_LOCKED_EFFECT_INDEX) if type(_LOCKED_EFFECT_INDEX) is type else {}
 _LOCKED_EFFECT_LOOKUP = _LOCKED_EFFECT_METHODS.get("lookup")
-_LOCKED_EFFECT_COPY_LOOKUP = _LOCKED_EFFECT_METHODS.get("lookup_copies_with_stock_duration_slots")
-_LOCKED_EFFECT_COPY_READ = (type(_LOCKED_EFFECT_LOOKUP) is MethodDescriptorType
-                            and type(_LOCKED_EFFECT_COPY_LOOKUP) is MethodDescriptorType)
+_LOCKED_EFFECT_STOCK_LOOKUP = _LOCKED_EFFECT_METHODS.get("lookup_with_stock_duration_slots")
+_LOCKED_EFFECT_STOCK_READ = (type(_LOCKED_EFFECT_LOOKUP) is MethodDescriptorType
+                             and type(_LOCKED_EFFECT_STOCK_LOOKUP) is MethodDescriptorType)
 
 
-def _copy_duration_slots():
+def _effect_duration_slots():
     model = ContinuousEffect
     if type(model) is not type:
         return None
@@ -77,7 +77,7 @@ def _copy_duration_slots():
     return None
 
 
-_COPY_DURATION_SLOTS = _copy_duration_slots()
+_EFFECT_DURATION_SLOTS = _effect_duration_slots()
 
 
 class ContinuousEffectStateError(ValueError):
@@ -828,18 +828,18 @@ def _native_locked_effects(journal, identity, *, copy_only=False):
         cache = (effects, index)
         _locked_effect_reads.cache = cache
     effects, index = cache
-    if (copy_only and type(index) is _LOCKED_EFFECT_INDEX
-            and _LOCKED_EFFECT_COPY_READ and _COPY_DURATION_SLOTS is not None
+    if (type(index) is _LOCKED_EFFECT_INDEX
+            and _LOCKED_EFFECT_STOCK_READ and _EFFECT_DURATION_SLOTS is not None
             and _LOCKED_EFFECT_METHODS.get("lookup") is _LOCKED_EFFECT_LOOKUP
-            and _LOCKED_EFFECT_METHODS.get("lookup_copies_with_stock_duration_slots") is _LOCKED_EFFECT_COPY_LOOKUP
+            and _LOCKED_EFFECT_METHODS.get("lookup_with_stock_duration_slots") is _LOCKED_EFFECT_STOCK_LOOKUP
             and "__getattribute__" not in _LOCKED_EFFECT_METHODS
             and "__getattr__" not in _LOCKED_EFFECT_METHODS):
-        copies = _LOCKED_EFFECT_COPY_LOOKUP(
+        projected = _LOCKED_EFFECT_STOCK_LOOKUP(
             index, effects, identity.object_id, identity.logical_object_id,
-            ContinuousEffect, Layer.COPY, _COPY_DURATION_SLOTS,
+            ContinuousEffect, _EFFECT_DURATION_SLOTS, Layer.COPY if copy_only else None,
         )
-        if copies is not None:
-            return copies
+        if projected is not None:
+            return projected
     try:
         return (effects[position] for position in index.lookup(identity.object_id, identity.logical_object_id))
     except (TypeError, UnicodeError):
@@ -850,8 +850,6 @@ def active_resolution_effects(
     state: Any, card: Any, *, copy_only: bool = False,
 ) -> tuple[ContinuousEffect, ...]:
     """Read this incarnation's active effects, optionally projecting the copy layer."""
-    from .control_effects import characteristic_source_duration_is_current
-
     journal = state.continuous_effects
     if not journal:
         return ()
@@ -860,13 +858,14 @@ def active_resolution_effects(
         logical_object_id=card.logical_object_id,
     )
     candidates = _native_locked_effects(journal, identity, copy_only=copy_only)
-    if copy_only and type(candidates) is tuple:
+    if type(candidates) is tuple:
         return candidates
     if candidates is None:
         candidates = (
             effect for effect in journal
             if isinstance(effect, ContinuousEffect) and identity in effect.locked_objects
         )
+    from .control_effects import characteristic_source_duration_is_current
     active = tuple(
         effect
         for effect in candidates

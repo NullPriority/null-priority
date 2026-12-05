@@ -597,6 +597,14 @@ class ContinuousEffectModelTests(unittest.TestCase):
             self.assertEqual(calls, ["duration_source", "duration_source", "duration check", "attachment_duration"])
             calls.clear()
 
+            with (
+                patch.object(ContinuousEffect, "duration_source", observing_slot("duration_source")),
+                patch.object(ContinuousEffect, "attachment_duration", observing_slot("attachment_duration")),
+            ):
+                self.assertEqual(state_effects.active_resolution_effects(state, target), (dynamic,))
+            self.assertEqual(calls, ["duration_source", "duration_source", "duration check", "attachment_duration"])
+            calls.clear()
+
             def observed_getattribute(effect, name):
                 calls.append(name)
                 return object.__getattribute__(effect, name)
@@ -623,8 +631,8 @@ class ContinuousEffectModelTests(unittest.TestCase):
                 pass
 
             @property
-            def lookup_copies_with_stock_duration_slots(self):
-                raise AssertionError("custom index unexpectedly probed for the new method")
+            def lookup_with_stock_duration_slots(self):
+                raise AssertionError("custom index unexpectedly probed for the stock method")
 
             def lookup(self, object_id, incarnation):
                 calls.append((object_id, incarnation))

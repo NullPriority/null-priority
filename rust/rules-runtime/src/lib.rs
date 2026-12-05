@@ -685,14 +685,15 @@ mod python {
             self.0.lookup(object_id, incarnation).to_vec()
         }
 
-        fn lookup_copies_with_stock_duration_slots<'py>(
+        #[pyo3(signature = (effects, object_id, incarnation, effect_type, duration_slots, copy_layer=None))]
+        fn lookup_with_stock_duration_slots<'py>(
             &self,
             effects: &Bound<'py, PyTuple>,
             object_id: &Bound<'py, PyString>,
             incarnation: &Bound<'py, PyString>,
             effect_type: &Bound<'py, PyType>,
-            copy_layer: &Bound<'py, PyAny>,
             duration_slots: &Bound<'py, PyTuple>,
+            copy_layer: Option<&Bound<'py, PyAny>>,
         ) -> PyResult<Option<Bound<'py, PyTuple>>> {
             let (Ok(object_id), Ok(incarnation)) = (object_id.to_str(), incarnation.to_str())
             else {
@@ -724,6 +725,7 @@ mod python {
             {
                 return Ok(None);
             }
+            let mut selected = Vec::with_capacity(positions.len());
             for &position in positions {
                 let effect = effects.get_item(position)?;
                 if !effect.get_type().is(effect_type)
@@ -736,16 +738,19 @@ mod python {
                 {
                     return Ok(None);
                 }
+                selected.push(effect);
             }
-            // Compare only after proving duration checks cannot run callbacks.
-            let mut copies = Vec::new();
-            for &position in positions {
-                let effect = effects.get_item(position)?;
-                if effect.getattr(pyo3::intern!(py, "layer"))?.eq(copy_layer)? {
-                    copies.push(effect);
+            if let Some(copy_layer) = copy_layer {
+                // Run comparisons only after all duration slots are proven inert.
+                let mut copies = Vec::new();
+                for effect in selected {
+                    if effect.getattr(pyo3::intern!(py, "layer"))?.eq(copy_layer)? {
+                        copies.push(effect);
+                    }
                 }
+                selected = copies;
             }
-            PyTuple::new(py, copies).map(Some)
+            PyTuple::new(py, selected).map(Some)
         }
     }
 
