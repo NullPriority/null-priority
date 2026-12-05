@@ -918,15 +918,15 @@ test("revises the same complete-card draft with Codex before allowing approval",
     return canvas.toDataURL().split(",")[1];
   });
 
-  let sourceId = "", sourceHash = "", submitted = 0;
+  let sourceId = "", sourceHash = "", submitted = 0, warningApproved = false;
   await page.route(url => url.pathname.startsWith(path), async route => {
     const suffix = new URL(route.request().url()).pathname.slice(path.length);
     if (!suffix) {
       const response = await route.fetch();
       const body = await response.json();
       const rows = [first, second].slice(0, submitted).map((candidate, index) => ({
-        id: candidate, oracle, face: 0, origin: "feedback", approved: false, kind: "full_card", display_name: title,
-        status: index ? "ready" : "failed", editable_draft: !index,
+        id: candidate, oracle, face: 0, origin: "feedback", approved: !index && warningApproved,
+        kind: "full_card", display_name: title, status: "ready", text_check_warning: !index,
       }));
       return route.fulfill({ response, json: {
         ...body, candidates: [...rows, ...body.candidates], generation_provider: "codex", generation_available: true,
@@ -945,7 +945,15 @@ test("revises the same complete-card draft with Codex before allowing approval",
       return route.fulfill({ status: 202, json: { candidate, status: "pending" } });
     }
     if (suffix === "/candidates/" + first + "/status") {
-      return route.fulfill({ json: { status: "failed", failure: "text_check_failed", editable_draft: true } });
+      return route.fulfill({ json: { status: "ready", text_check_warning: true } });
+    }
+    if (suffix === "/candidates/" + first + "/review") {
+      expect(route.request().postDataJSON()).toMatchObject({
+        deck_revision: initial.deck_revision, approved: true, image_sha256: draftHash, display_name: title,
+        accept_text_check_warning: true, glyphs_confirmed: true, legibility_confirmed: true,
+      });
+      warningApproved = true;
+      return route.fulfill({ json: { ok: true } });
     }
     if (suffix === "/candidates/" + second + "/status") return route.fulfill({ json: { status: "ready" } });
     if (suffix === "/candidates/" + first + "/image" || suffix === "/candidates/" + second + "/image") {
@@ -983,10 +991,20 @@ test("revises the same complete-card draft with Codex before allowing approval",
   const position = panel.getByLabel("Subtitle and mana row (% from top)", { exact: true });
   await expect(position).toHaveValue("12");
   await panel.getByRole("button", { name: "Compose complete card with Codex", exact: true }).click();
-  await expect(panel.getByText(/Text needs correction/)).toBeVisible();
+  await expect(panel.getByRole("status").filter({ hasText: "Text check warning." })).toBeVisible();
   await expect(panel.getByRole("img", { name: "Complete card for " + title + " (" + canonical + ")" })).toBeVisible();
-  await expect(panel.getByLabel("Mana symbols you see in the image")).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Download 609.6 ppi print PNG" })).toHaveCount(0);
+  await panel.getByLabel("Mana symbols you see in the image").fill(face.mana_cost);
+  await panel.getByLabel("Mana and other symbols match the canonical face.").check();
+  await panel.getByLabel("Both names and all text are readable, and the full card is visible.").check();
+  const override = panel.getByLabel(/I checked the printed text against the canonical face/);
+  const warnedRow = panel.locator(".deck-artwork-row").filter({ hasText: "Complete card · text check warning" });
+  const approve = warnedRow.getByRole("button", { name: "Approve for face", exact: true });
+  await expect(override).not.toBeChecked();
+  await expect(approve).toBeDisabled();
+  await override.check();
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect(panel.getByText(/Complete card · text warning overridden/)).toBeVisible();
 
   await panel.getByText("Restore artwork behind the subtitle", { exact: true }).click();
   const matching = await page.evaluate(() => {
@@ -1132,6 +1150,7 @@ test("revises the same complete-card draft with Codex before allowing approval",
   await edit.fill("Correct the spelling only.");
   await panel.getByRole("button", { name: "Edit this complete card with Codex", exact: true }).click();
   await expect(panel.getByText(/Complete card · text verified/)).toBeVisible();
+  await expect(override).toHaveCount(0);
   await expect(panel.getByLabel("Mana symbols you see in the image")).toBeVisible();
   await expect(panel.getByText("Earlier image", { exact: true })).toBeVisible();
   expect(submitted).toBe(2);

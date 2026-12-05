@@ -154,6 +154,9 @@ CREATE INDEX IF NOT EXISTS art_candidates_deck ON art_candidates(owner, deck, di
 CREATE TABLE IF NOT EXISTS art_candidate_references (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE, reference TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS art_candidate_text_warnings (
+  candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS art_generation_progress (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
   expires_at REAL NOT NULL, failure TEXT
@@ -279,6 +282,7 @@ class ArtworkStore:
             """SELECT c.*, portrait.kind AS presentation_kind, portrait.face_digest AS presentation_digest,
                       portrait.display_name, portrait.reviewed_asset, pin.face_digest AS plain_face_digest,
                       crop.specification AS crop_specification, generation.expires_at, generation.failure,
+                      text_warning.candidate IS NOT NULL AS text_check_warning,
                       blank.candidate IS NOT NULL AS overart_blank, source.format AS overart_source,
                       bleed.candidate IS NOT NULL AS overart_bleed,
                       COALESCE(brief.reference, '') AS reference
@@ -290,6 +294,7 @@ class ArtworkStore:
                LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
                LEFT JOIN art_overart_sources source ON source.candidate=c.id
                LEFT JOIN art_candidate_references brief ON brief.candidate=c.id
+               LEFT JOIN art_candidate_text_warnings text_warning ON text_warning.candidate=c.id
                WHERE c.owner=? AND c.deck=? AND c.digest=? AND c.id=?""", (*deck.key, candidate),
         ).fetchone()
         if row is None:
@@ -301,6 +306,8 @@ class ArtworkStore:
         if row["status"] == "pending" and (row["expires_at"] is None or row["expires_at"] <= time()):
             return {"status": "failed", "failure": "generation_interrupted"}
         result: dict[str, str | bool] = {"status": row["status"]}
+        if row["text_check_warning"]:
+            result["text_check_warning"] = True
         if row["status"] == "failed" and row["failure"]:
             result["failure"] = row["failure"]
             if row["origin"] == "feedback" and row["asset"] is not None:
@@ -339,12 +346,14 @@ class ArtworkStore:
                 """SELECT c.id, c.oracle, c.face, c.origin, c.status, c.approved, c.attempt, c.asset,
                           portrait.kind AS presentation_kind, portrait.display_name,
                           generation.expires_at, generation.failure, blank.candidate IS NOT NULL AS overart_blank,
+                          text_warning.candidate IS NOT NULL AS text_check_warning,
                           source.format AS overart_source, bleed.candidate IS NOT NULL AS overart_bleed
                    FROM art_candidates c LEFT JOIN art_candidate_presentations portrait ON portrait.candidate=c.id
                    LEFT JOIN art_generation_progress generation ON generation.candidate=c.id
                    LEFT JOIN art_overart_blanks blank ON blank.candidate=c.id
                    LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
                    LEFT JOIN art_overart_sources source ON source.candidate=c.id
+                   LEFT JOIN art_candidate_text_warnings text_warning ON text_warning.candidate=c.id
                    WHERE c.owner=? AND c.deck=? AND c.digest=? ORDER BY c.rowid DESC""", deck.key,
             ):
                 value = {key: row[key] for key in ("id", "oracle", "face", "origin", "status", "approved", "attempt")}
@@ -420,6 +429,7 @@ class ArtworkStore:
         self, deck: ArtworkDeck, oracle: str, face: int, png: bytes, *,
         presentation: ArtworkPresentation | None = None, crop: ArtworkCrop | None = None,
         origin: Literal["import", "adjustment"] = "import", overart_source: Literal["printing", "cropped"] | None = None,
+        text_check_warning: bool = False,
     ) -> str:
         candidate = uuid4().hex
         with self.connection(write=True) as db:
@@ -431,6 +441,8 @@ class ArtworkStore:
             self._add_presentation(db, candidate, presentation, crop=crop)
             if overart_source is not None:
                 db.execute("INSERT INTO art_overart_sources VALUES (?,?)", (candidate, overart_source))
+            if text_check_warning:
+                db.execute("INSERT INTO art_candidate_text_warnings VALUES (?)", (candidate,))
         return candidate
 
     @staticmethod
@@ -464,6 +476,7 @@ class ArtworkStore:
                     (attempt, candidate),
                 )
                 db.execute("UPDATE art_candidate_presentations SET reviewed_asset=NULL WHERE candidate=?", (candidate,))
+                db.execute("DELETE FROM art_candidate_text_warnings WHERE candidate=?", (candidate,))
                 self._start_generation_attempt(db, candidate)
                 self._delete_orphan(db, row["asset"])
                 return candidate, attempt, row["theme"], row["reference"], row["subject"]
@@ -492,7 +505,7 @@ class ArtworkStore:
 
     def finish_generation(
         self, deck: ArtworkDeck, candidate: str, attempt: int, png: bytes | None, *, failure: str | None = None,
-        draft_png: bytes | None = None,
+        draft_png: bytes | None = None, text_check_warning: bool = False,
     ) -> None:
         with self.connection(write=True) as db:
             row = db.execute(
@@ -507,10 +520,13 @@ class ArtworkStore:
                 )
                 db.execute("UPDATE art_generation_progress SET failure=? WHERE candidate=?",
                            (None if png else failure, candidate))
+                if png and text_check_warning:
+                    db.execute("INSERT INTO art_candidate_text_warnings VALUES (?)", (candidate,))
 
     def review(
         self, deck: ArtworkDeck, candidate: str, approved: bool, *,
         presentation_review: tuple[str, str, str | None] | None = None, plain_face_digest: str | None = None,
+        accept_text_check_warning: bool = False,
     ) -> None:
         with self.connection(write=True) as db:
             row = self._candidate(db, deck, candidate)
@@ -518,6 +534,8 @@ class ArtworkStore:
                 raise ArtworkConflict("Open a finished candidate before reviewing it.")
             if approved and (row["overart_blank"] or row["overart_source"]):
                 raise ArtworkConflict("Apply lettering and import the complete card before approving it.")
+            if approved and row["text_check_warning"] and not accept_text_check_warning:
+                raise ArtworkConflict("Confirm the card text manually and accept the text check warning before approving.")
             if row["presentation_kind"] is not None:
                 expected = row["asset"], row["presentation_digest"], row["display_name"]
                 if approved and presentation_review != expected:

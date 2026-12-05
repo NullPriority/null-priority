@@ -284,12 +284,12 @@ def portrait_size(png: bytes) -> tuple[int, int]:
     return width, height
 
 
-def verify_portrait(png: bytes, face: PrintedCardFace, reader: PortraitReader, display_name: str | None = None, *,
-                    review_isolated_mana: bool = False, overart_rows: tuple[float, float] | None = None,
-                    overart_subtitle: tuple[float, float] | None = None,
-                    overart_title_columns: tuple[float, float] | None = None,
-                    overart_rules_top: float | None = None) -> None:
-    """Read title, subtitle, type, rules and stats in order from the exact portrait."""
+def portrait_text_matches(png: bytes, face: PrintedCardFace, reader: PortraitReader, display_name: str | None = None, *,
+                          review_isolated_mana: bool = False, overart_rows: tuple[float, float] | None = None,
+                          overart_subtitle: tuple[float, float] | None = None,
+                          overart_title_columns: tuple[float, float] | None = None,
+                          overart_rules_top: float | None = None) -> bool:
+    """Compare the OCR transcript for these exact portrait pixels with the canonical face."""
     width, height = portrait_size(png)
     observed = reader(png)
     if observed.png_sha256 != sha256(png).hexdigest() or observed.dimensions != (width, height):
@@ -298,11 +298,7 @@ def verify_portrait(png: bytes, face: PrintedCardFace, reader: PortraitReader, d
     if not matches and review_isolated_mana and overart_rows and isinstance(reader, _WindowsPortraitReader):
         matches = reader.read_overart(png, observed, face, display_name, overart_rows, overart_subtitle,
                                      overart_title_columns, overart_rules_top)
-    if not matches:
-        raise ValueError(
-            "The text check could not match the titles, numbers, type, rules or stats. "
-            "Check the lettering and try a corrected PNG."
-        )
+    return matches
 
 
 def portrait_prompt(

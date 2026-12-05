@@ -27,7 +27,7 @@ from .deck_artwork_direction_routes import register_artwork_direction_routes
 from .deck_artwork_media import (
     DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader,
     PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
-    portrait_face_digest, portrait_prompt, portrait_rules_symbols, portrait_size, verify_portrait,
+    portrait_face_digest, portrait_prompt, portrait_rules_symbols, portrait_size, portrait_text_matches,
     windows_portrait_reader,
 )
 from .deck_artwork_publication import (
@@ -229,6 +229,7 @@ class ReviewRequest(RevisionCheck):
     image_sha256: _DECK_REVISION | None = None
     glyphs_confirmed: bool = Field(default=False, strict=True)
     legibility_confirmed: bool = Field(default=False, strict=True)
+    accept_text_check_warning: bool = Field(default=False, strict=True)
     display_name: str | None = Field(default=None, max_length=DISPLAY_NAME_LIMIT)
     mana_symbols: str = Field(default="", max_length=2048)
     rules_symbols: str = Field(default="", max_length=2048)
@@ -510,6 +511,7 @@ def _register_generation_routes(
         candidate, attempt, theme, reference, subject = generation
         assert provider is not None
         failure = "generation_failed"
+        text_check_warning = False
         try:
             authorize()
             if kind == FULL_CARD_KIND:
@@ -530,7 +532,7 @@ def _register_generation_routes(
                 authorize()
                 failure = "text_check_failed"
                 png = fit_generated_portrait(rendered)
-                verify_portrait(png, printed, read_portrait, name)
+                text_check_warning = not portrait_text_matches(png, printed, read_portrait, name)
             else:
                 kwargs = {"theme": theme, "subject": subject}
                 if reference:
@@ -551,8 +553,11 @@ def _register_generation_routes(
             png = None
         store.finish_generation(
             owned.key, candidate, attempt, png, failure=failure if kind == FULL_CARD_KIND else None,
+            text_check_warning=text_check_warning,
         )
         result = {"candidate": candidate, "status": "ready" if png else "failed"}
+        if png and text_check_warning:
+            result["text_check_warning"] = True
         if png is None and kind == FULL_CARD_KIND:
             result["failure"] = failure
         return _private(result)
@@ -726,6 +731,7 @@ def _register_feedback_routes(
             png = None
             draft = None
             failure = "generation_failed"
+            text_check_warning = False
             try:
                 authorize()
                 if overart_blank:
@@ -774,7 +780,7 @@ def _register_feedback_routes(
                     authorize()
                     failure = "text_check_failed"
                     draft = fit_generated_portrait(draft)
-                    verify_portrait(draft, printed, read_portrait, name)
+                    text_check_warning = not portrait_text_matches(draft, printed, read_portrait, name)
                     png, draft = draft, None
                 else:
                     assert edit_illustration is not None
@@ -791,7 +797,8 @@ def _register_feedback_routes(
                 failure = "text_check_unavailable"
             except Exception:
                 png = None
-            store.finish_generation(owned.key, candidate, attempt, png, failure=failure, draft_png=draft)
+            store.finish_generation(owned.key, candidate, attempt, png, failure=failure, draft_png=draft,
+                                    text_check_warning=text_check_warning)
 
         background.add_task(generate_edit)
         return _private({"candidate": candidate, "status": "pending"}, status=202)
@@ -840,7 +847,7 @@ def _register_candidate_routes(
         except ValidationError as exc:
             raise HTTPException(422, "The artwork upload is invalid.") from exc
 
-        def import_candidate() -> str:
+        def import_candidate() -> dict:
             owned.check_revision(body)
             owned.require_face(body.oracle, body.face)
             if body.overart_source is not None and body.kind != "illustration":
@@ -858,6 +865,7 @@ def _register_candidate_routes(
                 raise HTTPException(422, "The artwork upload must be a supported PNG.") from exc
             fields = _face_fields(owned.cards, body.oracle, body.face)
             name = _display_name(body.display_name, fields)
+            text_check_warning = False
             if body.kind == FULL_CARD_KIND:
                 printed = PrintedCardFace.from_view(fields)
                 proof = (owned.key.deck_id, owned.key.digest, body.oracle, body.face,
@@ -873,22 +881,25 @@ def _register_candidate_routes(
                     elif read_portrait is None:
                         raise HTTPException(503, "Full-card text verification is unavailable on this server.")
                     else:
-                        verify_portrait(png, printed, read_portrait, name,
-                                        review_isolated_mana=body.lettered_from is not None,
-                                        overart_rows=(rows.title_top, rows.type_top) if rows else None,
-                                        overart_title_columns=(rows.title_left, rows.title_right) if rows else None,
-                                        overart_rules_top=rows.rules_top if rows else None,
-                                        overart_subtitle=(rows.subtitle_left, rows.subtitle_center)
-                                        if rows and rows.subtitle_center is not None else None)
+                        text_check_warning = not portrait_text_matches(
+                            png, printed, read_portrait, name,
+                            review_isolated_mana=body.lettered_from is not None,
+                            overart_rows=(rows.title_top, rows.type_top) if rows else None,
+                            overart_title_columns=(rows.title_left, rows.title_right) if rows else None,
+                            overart_rules_top=rows.rules_top if rows else None,
+                            overart_subtitle=(rows.subtitle_left, rows.subtitle_center)
+                            if rows and rows.subtitle_center is not None else None,
+                        )
                 except PortraitVerificationUnavailable as exc:
                     raise HTTPException(503, str(exc)) from exc
                 except ValueError as exc:
                     raise HTTPException(422, str(exc)) from exc
             presentation = _presentation(body.oracle, fields, body.kind, name)
-            return store.add_upload(owned.key, body.oracle, body.face, png, presentation=presentation,
-                                    overart_source=body.overart_source)
+            candidate = store.add_upload(owned.key, body.oracle, body.face, png, presentation=presentation,
+                                         overart_source=body.overart_source, text_check_warning=text_check_warning)
+            return {"candidate": candidate, **({"text_check_warning": True} if text_check_warning else {})}
 
-        return _private({"candidate": await run_in_threadpool(import_candidate)}, status=201)
+        return _private(await run_in_threadpool(import_candidate), status=201)
 
     @router.put("/candidates/{candidate}/review", dependencies=write)
     def review(candidate: _ID, body: ReviewRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
@@ -906,7 +917,7 @@ def _register_candidate_routes(
                   and (presentation.kind != FULL_CARD_KIND or _reviewed_exact_symbols(body, printed))):
                 attestation = body.image_sha256, digest, _display_name(body.display_name, fields)
         store.review(owned.key, candidate, body.approved, presentation_review=attestation,
-                     plain_face_digest=plain_face_digest)
+                     plain_face_digest=plain_face_digest, accept_text_check_warning=body.accept_text_check_warning)
         return _private({"ok": True})
 
     @router.delete("/candidates/{candidate}", dependencies=write)

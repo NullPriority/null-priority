@@ -368,8 +368,9 @@ and record authority.
 
 With the signed-in Codex artwork provider and local Windows text
 verification enabled, the deck editor can queue a portrait for an
-existing card face. The generated candidate passes the 5:7 and text
-checks before review. Approval confirms the visible mana symbols,
+existing card face. The candidate must pass the portrait shape check.
+An OCR mismatch sets a warning that the owner can acknowledge after manually
+checking the printed text. Approval confirms the visible mana symbols,
 alternate title, and exact candidate digest. The visible design uses
 the deck's existing Oracle identity and returns through its ordinary
 artwork revision selection.

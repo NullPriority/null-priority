@@ -315,10 +315,11 @@ alternate title and a specific visual change, then choose **Compose complete
 card with Codex**. For the next pass, open that candidate and choose **Edit
 this complete card with Codex**. Codex edits the selected image. Each pass
 creates a candidate for the same canonical face and preserves the earlier
-image for comparison. A returned draft with a text mismatch remains visible
-for correction. Approval and artwork revisions require a verified candidate.
-An edit can request a bracketed type label such as **[Legendary Creature/Sliver]**.
-The verifier requires all type words and subtypes from the canonical face.
+image for comparison. When the automatic text check finds a mismatch, the
+candidate shows a warning. Compare the printed text with the canonical face
+in the preview. If it matches, acknowledge the warning and choose **Approve
+for face**. If the image needs a correction, request another edit. An edit can
+request a bracketed type label such as **[Legendary Creature/Sliver]**.
 
 When a source has an embossed Overframe title band, select **Overframe title
 band** under **Complete-card layout**. The preset gives the main title the band

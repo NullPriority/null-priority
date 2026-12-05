@@ -1538,7 +1538,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertIn("Rules text: This land enters tapped.\n{T}: Add {R}.", face["prompt"])
         self.assertEqual(422, upload(png=base64.b64encode(png(50, 71)).decode("ascii")).status_code)
         reader.assert_not_called()
-        self.assertEqual(422, upload(face=0).status_code)
+        self.assertEqual(404, upload(face=2).status_code)
+        warned_candidates = set()
         for wrong in (
             ("Molten Window", *transcript[1:]),
             (transcript[0], "Valakut Awakening", *transcript[2:]),
@@ -1548,14 +1549,23 @@ class ServerApplicationTests(unittest.TestCase):
         ):
             reader.return_value = PortraitReading(digest, (50, 70), wrong)
             with self.subTest(wrong=wrong):
-                self.assertEqual(422, upload().status_code)
+                warned = upload()
+                self.assertEqual(201, warned.status_code, warned.text)
+                self.assertIs(True, warned.json()["text_check_warning"])
+                warned_candidates.add(warned.json()["candidate"])
         reader.return_value = PortraitReading("0" * 64, (50, 70), transcript)
         self.assertEqual(503, upload().status_code)
-        self.assertEqual([], self.client.get(endpoint, headers=auth).json()["candidates"])
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=reader):
+            self.restart_client()
+        reloaded = self.client.get(endpoint, headers=auth).json()["candidates"]
+        self.assertEqual(warned_candidates, {row["id"] for row in reloaded})
+        self.assertTrue(all(row["text_check_warning"] and row["status"] == "ready" and not row["approved"]
+                            for row in reloaded))
 
         reader.return_value = PortraitReading(digest, (50, 70), transcript)
         accepted = upload()
         self.assertEqual(201, accepted.status_code, accepted.text)
+        self.assertNotIn("text_check_warning", accepted.json())
         reader.assert_called_with(cleaned)
         candidate = accepted.json()["candidate"]
         candidate_route = endpoint + "/candidates/" + candidate
@@ -1577,6 +1587,26 @@ class ServerApplicationTests(unittest.TestCase):
         for invalid in ({"image_sha256": "0" * 64}, {"display_name": "Molten Window"}, {"rules_symbols": "{T}{U}"}):
             with self.subTest(invalid=invalid):
                 self.assertEqual(409, attest(**{**review, **invalid}).status_code)
+        warned_id = reloaded[0]["id"]
+        warned_route = endpoint + "/candidates/" + warned_id
+        warned_revision = {**request, "candidates": [warned_id]}
+
+        def approve_warned(**fields):
+            return self.client.put(warned_route + "/review", headers=auth, json={
+                **revision, "approved": True, **review, **fields,
+            })
+
+        self.assertEqual(409, approve_warned().status_code)
+        self.assertEqual(409, approve_warned(accept_text_check_warning=True, rules_symbols="{T}{U}").status_code)
+        self.assertEqual(409, approve_warned(accept_text_check_warning=True, image_sha256="0" * 64).status_code)
+        self.assertEqual(409, self.client.post(endpoint + "/revisions", headers=auth, json=warned_revision).status_code)
+        self.assertEqual(200, approve_warned(accept_text_check_warning=True).status_code)
+        stored_warned = self.client.post(endpoint + "/revisions", headers=auth, json=warned_revision)
+        self.assertEqual(201, stored_warned.status_code, stored_warned.text)
+        self.assertEqual(200, self.client.put(endpoint + "/selection", headers=auth, json={
+            **revision, "revision": stored_warned.json()["revision"],
+        }).status_code)
+        self.assertEqual(stored_warned.json()["revision"], self.client.get(endpoint, headers=auth).json()["selected_revision"])
         self.assertEqual(200, attest(**review).status_code)
         stored = self.client.post(endpoint + "/revisions", headers=auth, json=request)
         self.assertEqual(201, stored.status_code, stored.text)
@@ -1605,7 +1635,7 @@ class ServerApplicationTests(unittest.TestCase):
                                "legibility_confirmed": True, "display_name": title}).status_code)
 
 
-        # Complete-card feedback uses the exact prior image, even when a draft needs text repair.
+        # Complete-card feedback uses the exact prior image, including candidates with a text warning.
         from server.deck_artwork_routes import CodexArtworkPairing
         from server.codex_artwork_provider import CodexArtworkSettings
 
@@ -1652,7 +1682,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertIn("ITC Stone Serif Semibold-style small caps", provider.edit_full_card.call_args.kwargs["prompt"])
         first_id = first.json()["candidate"]
         first_path = endpoint + "/candidates/" + first_id
-        self.assertEqual({"status": "failed", "failure": "text_check_failed", "editable_draft": True},
+        self.assertEqual({"status": "ready", "text_check_warning": True},
                          self.client.get(first_path + "/status", headers=auth).json())
         first_image = self.client.get(first_path + "/image", headers=auth).json()
         self.assertEqual(fitted_draft, base64.b64decode(first_image["png"]))
@@ -1732,6 +1762,26 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual((504, 704), struct.unpack_from(">II", clean_artwork_png(template_inputs["template"]), 16))
         self.assertIn("second image is the reusable Amber Overframe layout", template_inputs["prompt"])
         self.assertIn("uniformly about 25 percent", template_inputs["prompt"])
+
+        self.assertEqual(200, self.client.put(endpoint + "/theme", headers=auth, json={
+            **revision, "theme": "Copper illustration",
+        }).status_code)
+        provider.generate_full_card.side_effect = [draft_bytes, revised_bytes]
+        generated = self.client.post(endpoint + "/candidates/generate", headers=auth, json=key)
+        self.assertEqual(202, generated.status_code, generated.text)
+        generation_path = endpoint + "/candidates/" + generated.json()["candidate"]
+        self.assertEqual({"status": "ready", "text_check_warning": True},
+                         self.client.get(generation_path + "/status", headers=auth).json())
+        self.assertEqual(200, self.client.put(generation_path + "/review", headers=auth, json={
+            **revision, "approved": True, **review, "image_sha256": first_image["image_sha256"],
+            "accept_text_check_warning": True,
+        }).status_code)
+        self.assertEqual(202, self.client.post(generation_path + "/retry", headers=auth, json=revision).status_code)
+        self.assertEqual({"status": "ready"}, self.client.get(generation_path + "/status", headers=auth).json())
+        retried = next(row for row in self.client.get(endpoint, headers=auth).json()["candidates"]
+                       if row["id"] == generated.json()["candidate"])
+        self.assertFalse(retried["approved"])
+        self.assertNotIn("text_check_warning", retried)
 
     def test_full_card_ocr_checks_names_prose_and_decimals_outside_symbol_positions(self):
         from quorune.carddb import PrintedCardFace

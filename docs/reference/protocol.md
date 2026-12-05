@@ -284,6 +284,11 @@ Optional `lettering_rows` records the drawn title bounds and the positions of
 the subtitle and type for focused OCR of the submitted raster. The text
 reader checks the printed fields. An isolated numeric mana cost
 that the reader omits still requires exact glyph confirmation before approval.
+A completed OCR mismatch on an otherwise valid complete card sets
+`text_check_warning: true` on the ready candidate. The owner can approve it
+by including `accept_text_check_warning: true` with the existing exact-image,
+title, glyph, and legibility confirmations. The warning stays with that
+candidate and a replacement image receives its own check.
 
 For existing portraits whose lettering has already been checked against the
 pinned card face, the operator can configure an absolute local JSON file with

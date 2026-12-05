@@ -21,6 +21,7 @@ type Candidate = Face & {
   attempt: number; approved: boolean | number; kind?: ArtworkKind; display_name?: string | null;
   failure?: string;
   editable_draft?: boolean;
+  text_check_warning?: boolean;
   overart_blank?: boolean;
   overart_source?: "printing" | "cropped";
   overart_bleed?: boolean;
@@ -231,6 +232,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const [rulesSymbols, setRulesSymbols] = useState("");
   const [glyphsConfirmed, setGlyphsConfirmed] = useState(false);
   const [legibilityConfirmed, setLegibilityConfirmed] = useState(false);
+  const [textWarningAccepted, setTextWarningAccepted] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [checked, setChecked] = useState<string[]>([]);
   const [revisionName, setRevisionName] = useState("");
@@ -368,11 +370,13 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const hasSelectedArt = selected?.faces.some((row) => row.oracle === oracle && row.face === face);
   const approved = data?.candidates.filter((row) => row.approved) ?? [];
   const fullPreview = preview?.card.artwork_kind === "full_card";
+  const previewCandidate = data?.candidates.find((row) => row.id === preview?.candidate);
   const expectedRulesSymbols = preview?.card.oracle_text.match(/\{[^{}]+\}/g)?.join("") ?? "";
   const symbolsMatch = manaSymbols.replace(/\s+/g, "") === (preview?.card.mana_cost ?? "")
     && rulesSymbols.replace(/\s+/g, "") === expectedRulesSymbols;
   const presentationReviewed = Boolean(preview?.hash && legibilityConfirmed
-    && (!fullPreview || (glyphsConfirmed && symbolsMatch)));
+    && (!fullPreview || (glyphsConfirmed && symbolsMatch))
+    && (!previewCandidate?.text_check_warning || textWarningAccepted));
 
   function label(value: Face): string {
     const row = data?.cards.find((entry) => entry.oracle === value.oracle);
@@ -504,6 +508,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
     setPreviewLoaded(false);
     setGlyphsConfirmed(false);
     setLegibilityConfirmed(false);
+    setTextWarningAccepted(false);
     setManaSymbols("");
     setRulesSymbols("");
     setPreview({ key: ++previewKey.current, oracle: expected.oracle, face: expected.face,
@@ -718,7 +723,6 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const showingSample = Boolean(!focusedOracle && batch?.commander.candidate
     && batch.commander.candidate === preview?.candidate);
   const previewBatchFace = preview && reviewableBatchFaces.find((row) => row.oracle === preview.oracle && row.face === preview.face);
-  const previewCandidate = data?.candidates.find((row) => row.id === preview?.candidate);
   const overartBlank = previewCandidate?.overart_blank === true;
   const overartBleed = previewCandidate?.overart_bleed === true;
   const overartSourcePreview = Boolean(previewCandidate?.overart_source);
@@ -891,6 +895,11 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
       {!edit && !overartBlank && !overartSourcePreview && (fullPreview || preview.card.display_name || previewCandidate?.origin === "adjustment") && <figcaption>
         <h4>Canonical card face</h4>
         <CanonicalPortraitFields card={preview.card} />
+        {previewCandidate?.text_check_warning && <p role="status">
+          <strong>Text check warning.</strong> The automatic check could not match the printed text to this card.
+          {previewCandidate.approved ? " This candidate was approved after manual review."
+            : " Compare the printed names, type, rules and stats with the canonical face before approving."}
+        </p>}
         {preview.candidate && !previewCandidate?.editable_draft && !(showingSample && sampleEdit) && !candidates.find((row) => row.id === preview.candidate)?.approved && <>
           {fullPreview && preview.card.mana_cost && <label>Mana symbols you see in the image
             <input value={manaSymbols} disabled={!previewLoaded || busy} placeholder="For example {2}{G}"
@@ -904,6 +913,11 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             <input type="checkbox" checked={glyphsConfirmed} disabled={!previewLoaded || busy}
               onChange={(event) => setGlyphsConfirmed(event.target.checked)} />
             Mana and other symbols match the canonical face.
+          </label>}
+          {previewCandidate?.text_check_warning && <label className="deck-artwork-check">
+            <input type="checkbox" checked={textWarningAccepted} disabled={!previewLoaded || busy}
+              onChange={(event) => setTextWarningAccepted(event.target.checked)} />
+            I checked the printed text against the canonical face and want to override the warning.
           </label>}
           <label className="deck-artwork-check">
             <input type="checkbox" checked={legibilityConfirmed} disabled={!previewLoaded || busy}
@@ -1143,7 +1157,9 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             {candidates.length === 0 && <p>No candidates for this face.</p>}
             {candidates.map((row) => <div key={row.id} className="deck-artwork-row">
               <span>{row.display_name && row.display_name + " · "}{
-                row.overart_bleed ? "Extended overart blank" : row.overart_blank ? "Overart blank" : row.overart_source ? "Yu-Gi-Oh! source" : row.kind === "full_card" ? (row.status === "ready" ? "Complete card · text verified" : "Complete card") : row.origin === "import" ? "Imported"
+                row.overart_bleed ? "Extended overart blank" : row.overart_blank ? "Overart blank" : row.overart_source ? "Yu-Gi-Oh! source" : row.kind === "full_card"
+                  ? row.text_check_warning ? (row.approved ? "Complete card · text warning overridden" : "Complete card · text check warning")
+                    : row.status === "ready" ? "Complete card · text verified" : "Complete card" : row.origin === "import" ? "Imported"
                   : row.origin === "feedback" ? "Edited illustration" : row.origin === "adjustment" ? "Adjusted placement" : "Generated"
               } · {
                 row.editable_draft ? (row.failure === "text_check_unavailable" ? "Text check unavailable" : "Text needs correction") : row.status === "failed" ? "Generation failed" : row.status === "pending" ? "Generating…" :
@@ -1163,7 +1179,8 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
                         ...(row.kind && !row.approved
                           ? { image_sha256: preview?.hash, display_name: preview?.card.display_name ?? null,
                             glyphs_confirmed: glyphsConfirmed, legibility_confirmed: legibilityConfirmed,
-                            mana_symbols: manaSymbols, rules_symbols: rulesSymbols }
+                            mana_symbols: manaSymbols, rules_symbols: rulesSymbols,
+                            ...(row.text_check_warning ? { accept_text_check_warning: textWarningAccepted } : {}) }
                           : {}),
                       });
                     })}>
