@@ -44,7 +44,10 @@ def first_tap_untap_dependencies(program):
 
 
 def capture_first_tap(host, card):
-    if not any(CAPABILITY in program.capability_dependencies for program in host.semantics.programs_for_event("permanent.tap")):
+    registry = getattr(host, "semantics", None)
+    if registry is None or not any(
+        CAPABILITY in program.capability_dependencies for program in registry.programs_for_event("permanent.tap")
+    ):
         return {}
     current = host.state.turn_history
     if current is None:
