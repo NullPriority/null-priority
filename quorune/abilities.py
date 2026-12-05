@@ -567,6 +567,21 @@ class ActivatedAbility:
         return result
 
 
+_COMPILED_ACTIVATION_MODELS = getattr(native_rules.native, "CompiledActivationModels", None)
+
+
+def compiled_activation_models(value):
+    """Expose typed rows only to the internal characteristic evaluator."""
+    if type(value) is _COMPILED_ACTIVATION_MODELS:
+        return value.models
+    return None
+
+
+def activation_wire(value):
+    models = compiled_activation_models(value)
+    return [ability.to_dict() for ability in models] if models is not None else value
+
+
 def read_compiled_activated_ability(value: Mapping[str, Any]) -> ActivatedAbility:
     """Reuse immutable ordinary descriptors during one verified read scope."""
     decode = ActivatedAbility.from_dict

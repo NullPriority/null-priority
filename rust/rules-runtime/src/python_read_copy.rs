@@ -196,6 +196,10 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             let copied = PyTuple::new(value.py(), items)?.into_any();
             self.remember(identity, copied.clone())?;
             Ok(Some(copied))
+        } else if value
+            .is_exact_instance_of::<crate::python_compiled_activation::CompiledActivationModels>()
+        {
+            Ok(Some(value.clone()))
         } else {
             self.delegate(value)
         }

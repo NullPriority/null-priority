@@ -29,7 +29,7 @@ from .ability_fragments import (
     canonical_ability_fragment_dicts,
     canonical_ability_fragments,
 )
-from .abilities import read_compiled_activated_ability
+from .abilities import compiled_activation_models, read_compiled_activated_ability
 from .characteristic_read_frames import (
     DetachedLibraryEvaluation, _copy_root_read, copy_characteristic_base, copy_detached_library_base,
 )
@@ -172,6 +172,13 @@ def _annotation_terms(
     return overrides, added_types, added_subtypes
 
 
+def _activation_models(values):
+    models = compiled_activation_models(values)
+    if models is not None:
+        return models
+    return (read_compiled_activated_ability(value) for value in values)
+
+
 def _base_characteristic_state(
     card: CardInstance, result: Mapping[str, Any], *, resolve_undefined_stats: bool = True,
 ) -> CharacteristicState:
@@ -201,10 +208,7 @@ def _base_characteristic_state(
                 result.get("ability_fragments", ())
             )
         ),
-        activated_abilities=[
-            read_compiled_activated_ability(value)
-            for value in result.get("activated_abilities", ())
-        ],
+        activated_abilities=list(_activation_models(result.get("activated_abilities", ()))),
         power=(_printed_stat if resolve_undefined_stats else _numeric)(result.get("power")),
         toughness=(_printed_stat if resolve_undefined_stats else _numeric)(result.get("toughness")),
         loyalty=_numeric(result.get("loyalty")),
@@ -753,8 +757,9 @@ def _normalized_unlayered_characteristics(result):
     )
     result["keywords"] = unique_preserving_order(list(result.get("keywords") or []))
     result["ability_fragments"] = canonical_ability_fragment_dicts(result.get("ability_fragments", ()))
-    result["activated_abilities"] = [read_compiled_activated_ability(value).to_dict()
-        for value in result.get("activated_abilities",())]
+    result["activated_abilities"] = [
+        ability.to_dict() for ability in _activation_models(result.get("activated_abilities", ()))
+    ]
     return result
 
 

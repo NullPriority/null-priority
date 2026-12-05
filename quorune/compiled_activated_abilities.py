@@ -21,6 +21,8 @@ from .semantic_runtime.activated_abilities import (
 
 
 _SORT_KEYS = (attrgetter("key"), attrgetter("line_index", "ability_id"))
+_COMPILED_ACTIVATION_MODELS = getattr(native, "CompiledActivationModels", None)
+
 
 
 class CompiledActivatedAbilityHost(Protocol):
@@ -110,12 +112,14 @@ def compiled_activated_ability_dicts(
     *,
     error_type: type[Exception] | None = None,
     record: Any = None,
-) -> list[dict[str, Any]]:
+    _retain_models: bool = False,
+) -> Any:
     try:
-        return [
-            ability.to_dict()
-            for ability in compiled_activated_abilities(host, card, record=record)
-        ]
+        abilities = compiled_activated_abilities(host, card, record=record)
+        if (_retain_models and abilities and _COMPILED_ACTIVATION_MODELS is not None
+                and type(abilities) is tuple and all(type(ability) is ActivatedAbility for ability in abilities)):
+            return _COMPILED_ACTIVATION_MODELS(abilities)
+        return [ability.to_dict() for ability in abilities]
     except ValueError as exc:
         if error_type is None:
             raise

@@ -448,6 +448,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         continuous_layers::LAYER_OPERATIONS.to_vec(),
     )?;
     module.add_class::<python::LockedEffects>()?;
+    module.add_class::<python_compiled_activation::CompiledActivationModels>()?;
     module.add_class::<continuous_layers::Vocabulary>()?;
     module.add_class::<continuous_layers::LayerProgram>()?;
     module.add_function(wrap_pyfunction!(layer_order::order_layer_effects, module)?)?;

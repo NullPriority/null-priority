@@ -115,6 +115,7 @@ class AbilityFragmentHostMixin:
         *,
         error_type: type[Exception] | None = None,
         public_zone_front_faces: bool = False,
+        _retain_activated_models: bool = False,
     ) -> dict[str, Any]:
         if getattr(card,'permanent_composition',None) is not None:
             from .composition_characteristics import composition_copiable_values
@@ -169,15 +170,21 @@ class AbilityFragmentHostMixin:
                 for keyword in base.get("keywords", ())
                 if str(keyword).casefold() not in scoped_keywords
             ]
-        base["activated_abilities"] = compiled_activated_ability_dicts(
-            self,
-            card,
-            error_type=error_type,
-            record=record,
-        )
+        activation_catalog = compiled_activated_ability_dicts
+        if (_retain_activated_models and activation_catalog is _STOCK_ACTIVATION_CATALOG
+                and activation_catalog.__code__ is _STOCK_ACTIVATION_CATALOG_CODE):
+            base["activated_abilities"] = activation_catalog(
+                self, card, error_type=error_type, record=record, _retain_models=True,
+            )
+        else:
+            base["activated_abilities"] = activation_catalog(
+                self, card, error_type=error_type, record=record,
+            )
         return base
 
 
+_STOCK_ACTIVATION_CATALOG = compiled_activated_ability_dicts
+_STOCK_ACTIVATION_CATALOG_CODE = _STOCK_ACTIVATION_CATALOG.__code__
 _STOCK_HOST_FRAGMENT_READ = AbilityFragmentHostMixin._compiled_ability_fragment_dicts
 _STOCK_HOST_FRAGMENT_CODE = _STOCK_HOST_FRAGMENT_READ.__code__
 _STOCK_COMPILED_FRAGMENT_READ = compiled_ability_fragment_dicts

@@ -1430,6 +1430,41 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             self.assertEqual(["override"], frames.read_compiled_characteristics(host, card, "ability_fragments"))
             override.assert_called_once_with(card)
 
+    def test_typed_activation_within_compiled_base_keeps_wire_outputs_detached(self):
+        from quorune.abilities import ActivatedAbility
+        from quorune.characteristic_evaluation import _base_characteristic_state, evaluate_card_characteristics
+        from quorune.characteristic_evaluation_host import CharacteristicEvaluationHostMixin
+        from quorune.abilities import compiled_activation_models
+        from quorune.model import CardInstance
+        from quorune.native_rules import native
+
+        ability = ActivatedAbility("fixture", 0, "{T}: Activate", "{T}", "Activate", ("battlefield",), {}, tap_source=True)
+        catalog = native.CompiledActivationModels((ability,))
+        card = CardInstance("card", "incarnation", "fixture", "Synthetic", "A", "A", "battlefield")
+        base = {"name": "Synthetic", "type_line": "Creature", "activated_abilities": catalog}
+
+        class Host(CharacteristicEvaluationHostMixin):
+            def card_record(self, card):
+                return None
+
+            def _compiled_base_characteristics(self, card, record, **options):
+                return base.copy()
+
+        host = Host()
+        expected = [ability.to_dict()]
+        with characteristic_read_frame(host):
+            internal = host._read_compiled_base(card, _retain_activated_models=True)
+            self.assertIs(catalog, internal["activated_abilities"])
+            self.assertIs(ability, _base_characteristic_state(card, internal).activated_abilities[0])
+            scalar = host._read_compiled_base_selection(card, "activated_abilities", None)
+            self.assertEqual(expected, scalar)
+            scalar[0]["zones"].append("graveyard")
+            projected = host._read_compiled_base_selection(card, ("activated_abilities", "name"), None)
+            self.assertEqual(expected, projected["activated_abilities"])
+            self.assertEqual(expected, host._read_compiled_base(card)["activated_abilities"])
+            self.assertEqual(expected, evaluate_card_characteristics(card, internal)["activated_abilities"])
+            self.assertIs(ability, compiled_activation_models(internal["activated_abilities"])[0])
+
     def test_battlefield_discovery_is_lazy_and_preserves_copy_provenance(self):
         from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD
         from quorune.semantic_runtime.current_ability_components import battlefield_program_sources

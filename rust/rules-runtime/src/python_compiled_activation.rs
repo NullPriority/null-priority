@@ -5,6 +5,30 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use pyo3::{PyTypeInfo, intern};
 
+// Internal characteristic reads share the immutable typed catalog.
+// Public projections still encode a fresh descriptor for each ability.
+#[pyclass(frozen)]
+pub struct CompiledActivationModels {
+    #[pyo3(get)]
+    models: Py<PyTuple>,
+}
+
+#[pymethods]
+impl CompiledActivationModels {
+    #[new]
+    fn new(models: Py<PyTuple>) -> Self {
+        Self { models }
+    }
+
+    fn __deepcopy__<'py>(slf: Bound<'py, Self>, _memo: &Bound<'py, PyAny>) -> Bound<'py, Self> {
+        slf
+    }
+
+    fn __traverse__(&self, visit: pyo3::gc::PyVisit<'_>) -> Result<(), pyo3::gc::PyTraverseError> {
+        visit.call(&self.models)
+    }
+}
+
 const CATALOG_PREFIX: &str = "ability:catalog:";
 const ACTIVATION_ZONES: [&str; 5] = ["battlefield", "hand", "graveyard", "exile", "command"];
 

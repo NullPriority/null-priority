@@ -38,7 +38,9 @@ from .ability_fragments import (
     static_component_keys,
     static_component_keys_from_canonical,
 )
+from .ability_fragment_host import AbilityFragmentHostMixin
 from .characteristic_evaluation import evaluate_card_characteristics
+from .abilities import activation_wire
 from .compiled_ability_fragments import stock_static_catalog_is_empty
 from .continuous_effects import (
     ContinuousEffect,
@@ -866,26 +868,36 @@ class CharacteristicEvaluationHostMixin:
 
     def _read_compiled_base(
         self, card: CardInstance, *, public_zone_front_faces: bool = False, _selection=None,
+        _retain_activated_models: bool = False,
     ) -> Any:
         """Share the compiled base across layer-specific reads of this exact object."""
         key = ("compiled-base", id(card), public_zone_front_faces)
         if _selection is not None:
-            cached = cached_characteristic_selection(self, key, *_selection)
+            selection, default = _selection
+            cached = cached_characteristic_selection(self, key, selection, default)
             if cached is not CHARACTERISTIC_SELECTION_MISS:
-                return cached
-        result = memoized_characteristic_read(
-            self,
-            key,
-            lambda: self._compiled_base_characteristics(
-                card, self.card_record(card), error_type=GameRuleError,
-                public_zone_front_faces=public_zone_front_faces,
-            ),
-            identity=card,
-        )
-        if _selection is None:
+                return _compiled_base_wire(cached, selection)
+
+        def read():
+            method = self._compiled_base_characteristics
+            record = self.card_record(card)
+            if _stock_bound_read(method, _STANDARD_COMPILED_CHARACTERISTICS):
+                return method(
+                    card, record, error_type=GameRuleError,
+                    public_zone_front_faces=public_zone_front_faces, _retain_activated_models=True,
+                )
+            return method(
+                card, record, error_type=GameRuleError, public_zone_front_faces=public_zone_front_faces,
+            )
+
+        result = memoized_characteristic_read(self, key, read, identity=card)
+        if _retain_activated_models:
             return result
+        if _selection is None:
+            return _compiled_base_wire(result, None)
         selection, default = _selection
-        return result if type(selection) is tuple else result.get(selection, default)
+        value = result if type(selection) is tuple else result.get(selection, default)
+        return _compiled_base_wire(value, selection)
 
     def _read_compiled_base_selection(self, card, selection, default):
         read = self._read_compiled_base
@@ -997,13 +1009,19 @@ class CharacteristicEvaluationHostMixin:
             immutable=True,
         )
 
-    def _read_live_compiled_base(self, card: CardInstance, *, printed_entry_characteristics: bool = False):
+    def _read_live_compiled_base(
+        self, card: CardInstance, *, printed_entry_characteristics: bool = False,
+        _retain_activated_models: bool = False,
+    ):
         boundary = getattr(self.state, "characteristic_query_boundary_version", None)
         default_front = (
             card.zone in {"graveyard", "exile", "command"} and not printed_entry_characteristics
             and public_zone_front_faces_enabled(boundary)
         ) or (boundary == BATTLEFIELD_FRONT_FACE_VERSION and card.zone == "battlefield" and not card.active_face)
-        return self._read_compiled_base(card, public_zone_front_faces=default_front)
+        read = self._read_compiled_base
+        if _retain_activated_models and _stock_bound_read(read, _STANDARD_COMPILED_BASE_READER):
+            return read(card, public_zone_front_faces=default_front, _retain_activated_models=True)
+        return read(card, public_zone_front_faces=default_front)
 
     def _read_effective_card_data(
         self, value: str | CardInstance, *, printed_entry_characteristics: bool = False,
@@ -1012,7 +1030,11 @@ class CharacteristicEvaluationHostMixin:
         _retain_unlayered_library: bool = False,
     ) -> tuple[dict[str, Any], dict[str, int | None] | None] | DetachedLibraryEvaluation:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
-        base = self._read_live_compiled_base(card, printed_entry_characteristics=printed_entry_characteristics)
+        read = self._read_live_compiled_base
+        if _stock_bound_read(read, _STANDARD_LIVE_COMPILED_BASE):
+            base = read(card, printed_entry_characteristics=printed_entry_characteristics, _retain_activated_models=True)
+        else:
+            base = read(card, printed_entry_characteristics=printed_entry_characteristics)
         static_component_key_map = (
             self._effective_static_component_key_map()
             if card.zone == "battlefield" and _enforce_static_component_applicability
@@ -1081,6 +1103,10 @@ class CharacteristicEvaluationHostMixin:
             else (False, False, False)
         )
         apply_layers = self._apply_layered_characteristic_annotations
+        if (not _stock_bound_read(apply_layers, _STANDARD_LAYER_ANNOTATIONS)
+                or evaluate_card_characteristics is not _STOCK_LAYER_EVALUATOR
+                or evaluate_card_characteristics.__code__ is not _STOCK_LAYER_EVALUATOR_CODE):
+            base = _compiled_base_wire(base, None)
         if _retain_unlayered_library:
             apply_layers = partial(apply_layers, _retain_unlayered_library=True)
         base = apply_layers(
@@ -1119,7 +1145,34 @@ class CharacteristicEvaluationHostMixin:
         return base, temporary_pt
 
 
+def _stock_bound_read(read, stock):
+    method, code = stock
+    return type(read) is MethodType and read.__func__ is method and method.__code__ is code
+
+
+def _compiled_base_wire(value, selection):
+    if selection == "activated_abilities":
+        return activation_wire(value)
+    if type(value) is dict and (selection is None or type(selection) is tuple):
+        if "activated_abilities" in value:
+            value["activated_abilities"] = activation_wire(value["activated_abilities"])
+    return value
+
+
 _STANDARD_READ_COMPILED_BASE = CharacteristicEvaluationHostMixin._read_compiled_base
+_STANDARD_COMPILED_BASE_READER = (_STANDARD_READ_COMPILED_BASE, _STANDARD_READ_COMPILED_BASE.__code__)
+_STANDARD_LIVE_COMPILED_BASE = (
+    CharacteristicEvaluationHostMixin._read_live_compiled_base,
+    CharacteristicEvaluationHostMixin._read_live_compiled_base.__code__,
+)
+_STANDARD_COMPILED_CHARACTERISTICS = (
+    AbilityFragmentHostMixin._compiled_base_characteristics,
+    AbilityFragmentHostMixin._compiled_base_characteristics.__code__,
+)
+_STANDARD_LAYER_ANNOTATIONS = (
+    CharacteristicEvaluationHostMixin._apply_layered_characteristic_annotations,
+    CharacteristicEvaluationHostMixin._apply_layered_characteristic_annotations.__code__,
+)
 _STANDARD_EFFECTIVE_CARD_DATA = CharacteristicEvaluationHostMixin._effective_card_data
 _STANDARD_EFFECTIVE_CARD_EVALUATION = CharacteristicEvaluationHostMixin._effective_card_evaluation
 _LIBRARY_READ_METHODS = tuple(
