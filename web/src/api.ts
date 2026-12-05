@@ -524,6 +524,7 @@ export type RewindProposalState = {
 export type RewindOptions = { enabled: boolean; revision?: number; turn?: number; targets: RewindTarget[] };
 
 export interface GameLifecycle {
+  timeline_id?: string | null;
   rewind?: RewindProposalState;
   practice?: { setup_id: string; name: string; blocked: boolean };
   codex_seats?: CodexSeatSpeed[];

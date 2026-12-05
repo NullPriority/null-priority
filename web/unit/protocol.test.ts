@@ -16,11 +16,13 @@ async function stateHash(state: Record<string, unknown>): Promise<string> {
 
 test("a completed rewind restores only the authenticated, previously eliminated seat", () => {
   const watching = { principal: "spectator", state: { players: { A: { in: 0 }, B: { in: 0 } } } };
-  const pilot = { principal: "pilot:B" };
+  const pilot = { principal: "pilot:B", state: { players: { B: { in: 1 } } } };
   assert.equal(canFollowProjection(watching, pilot, { seat: "B", rewind: { status: "complete" } }), true);
   assert.equal(canFollowProjection(watching, pilot, { seat: "B", rewind: { status: "pending" } }), false);
   assert.equal(canFollowProjection(watching, pilot, { seat: "A", rewind: { status: "complete" } }), false);
   assert.equal(canFollowProjection(watching, pilot, { seat: null, rewind: { status: "complete" } }), false);
+  assert.equal(canFollowProjection(watching, pilot, { seat: "B", timeline_id: "restored", rewind: { status: "declined" } }), true);
+  assert.equal(canFollowProjection(watching, { ...pilot, state: watching.state }, { seat: "B", timeline_id: "restored" }), false);
 });
 
 test("a full projection starts a new per-connection packet stream", async () => {
@@ -70,6 +72,26 @@ test("a full projection starts a new per-connection packet stream", async () => 
     }),
     /stale or duplicated/,
   );
+});
+
+test("a rewound timeline rejects an old delta and accepts a full earlier battlefield", async () => {
+  const lost = { players: { B: { bf: [], in: 0 } } };
+  const restored = { players: { B: { bf: [{ id: "B1" }], in: 1 } } };
+  const projection = await ingestPacket(null, {
+    v: "3.0", mode: "full", principal: "pilot:A", base: null, pkt: 45,
+    view_revision: 45, view: await stateHash(lost), state: lost, decision: null,
+  });
+  const rewind = { seat: "A", timeline_id: "earlier-board" };
+  await assert.rejects(ingestPacket(projection, {
+    v: "3.0", mode: "delta", principal: "pilot:A", base: projection.viewHash, pkt: 46,
+    view_revision: 19, view: await stateHash(lost), patch: [], decision: null,
+  }, undefined, rewind), /requires a full projection/);
+  const replacement = await ingestPacket(projection, {
+    v: "3.0", mode: "full", principal: "pilot:A", base: null, pkt: 1,
+    view_revision: 19, view: await stateHash(restored), state: restored, decision: null,
+  }, undefined, rewind);
+  assert.equal(replacement.timeline, "earlier-board");
+  assert.deepEqual(replacement.state, restored);
 });
 
 test("an eliminated pilot follows a full public projection with no private retained data", async () => {

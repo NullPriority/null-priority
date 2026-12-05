@@ -926,12 +926,13 @@ class ServerRuntime:
         reconnecting = self.game_reconnects.seats_for_game(self.store, game_id) if lifecycle["status"] in {"active", "paused"} else []
         clock = self.turn_clocks.snapshot(game_id, lifecycle["turn_sequence"], lifecycle["status"])
         practice = practice_game_view(self.store, game_id, guest_id, lifecycle["state_revision"]) if control["owner"] else None
-        rewind = self.rewinds.public_state(game_id, lifecycle.get("active_seats")) if control["seat"] is not None and not resident else None
+        rewind = self.rewinds.public_state(game_id, lifecycle.get("active_seats")) if not resident else None
         return {
             **control,
             **lifecycle,
+            "timeline_id": rewind.get("timeline_id") if rewind else None,
             **({"practice": practice} if practice is not None else {}),
-            **({"rewind": rewind} if rewind is not None else {}),
+            **({"rewind": rewind} if rewind is not None and control["seat"] is not None else {}),
             **({"codex_seats": speeds} if speeds else {}),
             **({"reconnecting_seats": reconnecting} if reconnecting else {}),
             **({"turn_clock": clock} if clock is not None else {}),

@@ -35,7 +35,7 @@ import { PRIORITY_STOPS, type PriorityStop } from "./tableAutomation";
 import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, choiceSubmitLabel, decisionDetail, decisionHeading, isCardDropAction, isRoutineCast, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, publicEventSummary, visibleActionLabel } from "./tablePresentation";
 import { AutomationControls, ManaHelp, ManaPoolStatus } from "./TableStatus";
 import { CardSizeSlider, TableSettings } from "./TableSettings";
-import { RewindControl, useRewindRecovery } from "./RewindControl";
+import { RewindControl, useRestoredBattlefields, useRewindRecovery } from "./RewindControl";
 import { type OpenTableZone, ZoneBrowser, ZonePiles } from "./TableZones";
 import { TurnStatus } from "./TurnStatus";
 import { TurnClockControls, TurnClockReadout } from "./TurnClock";
@@ -168,7 +168,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const [dismissedLoopResult, setDismissedLoopResult] = useState<string | null>(null);
   const [stopReason, setStopReason] = useState("Pause for a table break");
   const [showInspection, setShowInspection] = useState(false);
-  const rewindTimeline = lifecycle?.rewind?.timeline_id ?? undefined;
+  const rewindTimeline = view?.timeline ?? lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
+  const { showRestoredBattlefields, dismissRestoredBattlefields } = useRestoredBattlefields(gameId, view);
   const logHistory = usePublicEventHistory(gameId, activityFullscreen, rewindTimeline);
   const { refresh: refreshLogHistory } = logHistory;
   const [controlling, setControlling] = useState(false);
@@ -305,6 +306,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
 
   useEffect(() => {
     let stopped = false;
+    let acceptedProjection = false;
     let socket: WebSocket | null = null;
     let terminal = false;
     let retry = 250;
@@ -352,8 +354,10 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           setNotice("");
           return;
         }
-        if (message.game) setLifecycle(message.game);
-        if (message.type !== "projection" || !message.packet) return;
+        if (message.type !== "projection" || !message.packet) {
+          if (message.game) setLifecycle(message.game);
+          return;
+        }
         ingestChain.current = ingestChain.current
           .then(async () => {
             if (stopped || socket !== stream || stream.readyState !== WebSocket.OPEN) return;
@@ -375,7 +379,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
             }
             streamView = next;
             viewRef.current = next;
+            acceptedProjection = true;
             setView(next);
+            if (message.game) setLifecycle(message.game);
             setConnection("LIVE");
             if (refreshEvents) refreshLogHistory();
           })
@@ -395,7 +401,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     }
     api.game(gameId)
       .then((result) => {
-        if (!stopped) setLifecycle((current) => current?.game_id === gameId && current.state_revision >= result.game.state_revision ? current : result.game);
+        if (!stopped && !acceptedProjection) setLifecycle(result.game);
       })
       .catch((caught) => {
         if (stopped) return;
@@ -862,14 +868,16 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     };
   };
   const activeBoards = orderedPlayers.filter(([seat, player]) => !isEliminatedSeat(boardPlayer(seat, player)));
-  const spectatorSeat = isSpectator && activeBoards.some(([seat]) => seat === followedSeat) ? followedSeat : "";
+  const spectatorSeat = isSpectator && !showRestoredBattlefields
+    && activeBoards.some(([seat]) => seat === followedSeat) ? followedSeat : "";
   const opponents = activeBoards.filter(([seat]) => seat !== ownSeat);
   const ownEliminated = Boolean(ownSeat && isEliminatedSeat(players[ownSeat]));
-  const opponentView = opponents.some(([seat]) => seat === tablePreferences.opponentView)
+  const opponentView = !showRestoredBattlefields && opponents.some(([seat]) => seat === tablePreferences.opponentView)
     ? tablePreferences.opponentView : "all";
-  const showOwnOnly = !isSpectator && compactBoards && compactOwnBoard && !ownEliminated;
-  const showOpponentsOnly = !isSpectator && compactBoards && (!compactOwnBoard || ownEliminated);
-  const detached = new Set(boardsWindow.host ? detachedSeats : []);
+  const compactLayout = !isSpectator && compactBoards && !showRestoredBattlefields;
+  const showOwnOnly = compactLayout && compactOwnBoard && !ownEliminated;
+  const showOpponentsOnly = compactLayout && (!compactOwnBoard || ownEliminated);
+  const detached = new Set(boardsWindow.host && !showRestoredBattlefields ? detachedSeats : []);
   const mainOpponents = opponents.filter(([seat]) => !detached.has(seat));
   const showOpponentControls = !isSpectator && (opponents.length > 1 || compactBoards || mainOpponents.length > 0);
   const visibleOpponents = mainOpponents.filter(([seat]) => opponentView === "all" || opponentView === seat);
@@ -885,6 +893,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     return detached.has(seat) || showOwnOnly || (visibleOpponents.length > 0 && !visibleOpponents.some(([id]) => id === seat));
   };
   function selectOpponent(next: OpponentView) {
+    dismissRestoredBattlefields();
     setTablePreference("opponentView", next);
     setCompactOwnBoard(false);
   }
@@ -1299,11 +1308,11 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       <div className={`table-workspace main-table-workspace has-stack-rail${hasStack && showRail ? " has-active-stack" : ""}`}>
         <div className="board-view-bar">
           {isSpectator && <SpectatorBoardView seats={activeBoards.map(([seat]) => seat)} followedSeat={spectatorSeat}
-            onFollowSeat={setFollowedSeat} />}
+            onFollowSeat={(seat) => { dismissRestoredBattlefields(); setFollowedSeat(seat); }} />}
           {showOpponentControls && <>
             <div className="opponent-views" role="group" aria-label="Battlefield views">
               {compactBoards && <button type="button" className="link-button" data-seat={ownSeat} data-seat-anchor={ownSeat}
-                aria-pressed={showOwnOnly} onClick={() => setCompactOwnBoard(true)}>Your board</button>}
+                aria-pressed={showOwnOnly} onClick={() => { dismissRestoredBattlefields(); setCompactOwnBoard(true); }}>Your board</button>}
               {opponents.length > 1 && <button type="button" className="link-button"
                 aria-pressed={!showOwnOnly && opponentView === "all"} onClick={() => selectOpponent("all")}>All opponents</button>}
               {opponents.map(([seat, player]) => {
@@ -1329,6 +1338,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
                 </label>)}
                 <button type="button" disabled={!detachedSeats.length} onClick={() => {
                   if (boardsWindow.open()) {
+                    dismissRestoredBattlefields();
                     (document.activeElement as HTMLElement | null)?.closest("details")?.removeAttribute("open");
                   } else setNotice("Allow pop-ups to open the opponent boards.");
                 }}>Open detached boards</button>

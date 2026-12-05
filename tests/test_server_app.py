@@ -4504,6 +4504,26 @@ class ServerApplicationTests(unittest.TestCase):
 
         for index in (1, 2, 3, 0):
             submit(self.auth(tokens[index]), "keep", f"rewind-keep-{index}", {})
+        land = None
+        for passed in range(16):
+            decision = observe(second)["packet"]["decision"] or {}
+            land = next((action["id"] for action in decision.get("legal_actions", ())
+                         if action["id"].startswith("play-land:")), None)
+            if land is not None:
+                break
+            for token in tokens:
+                authorization = self.auth(token)
+                pending = observe(authorization)["packet"]["decision"]
+                if pending and pending["kind"] == "priority" and pending.get("cap"):
+                    submit(authorization, "pass", f"rewind-pass-{passed}", {})
+                    break
+            else:
+                self.fail("No player received priority before Seat B's main phase")
+        self.assertIsNotNone(land, "Seat B never reached a land play")
+        submit(second, land, "rewind-battlefield-land", {})
+        before_concession = observe(first)["packet"]["state"]["players"]["B"]
+        battlefield = [card["id"] for card in before_concession["bf"]]
+        self.assertIn(land.split(":", 1)[1], battlefield)
         system_ids = [store.authenticate(token)["guest_id"] for token in tokens[2:]]
         with store._connection(write=True) as connection:
             connection.executemany("UPDATE guest_sessions SET is_system_account=1 WHERE guest_id=?",
@@ -4515,7 +4535,10 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(403, self.client.get(base + "/rewind", headers=second).status_code)
         options = self.client.get(base + "/rewind", headers=first).json()
         self.assertEqual(["A"], [voter["seat"] for voter in options["voters"]])
-        response = self.client.post(base + "/rewind", headers=first, json={"revision": options["revision"], "command": 0})
+        target = next(row for row in options["targets"] if row["seat"] == "B" and row["action"] == "concede")
+        response = self.client.post(base + "/rewind", headers=first, json={
+            "revision": options["revision"], "command": target["command"],
+        })
         self.assertEqual(200, response.status_code, response.text)
         self.assertEqual("applying", response.json()["proposal"]["status"])
 
@@ -4530,6 +4553,12 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual("paused", restored["game"]["status"])
         self.assertEqual("pilot:B", restored["packet"]["principal"])
         self.assertIn("B", restored["game"]["active_seats"])
+        self.assertEqual(target["revision"], restored["packet"]["view_revision"])
+        self.assertEqual(response.json()["proposal"]["id"], restored["game"]["timeline_id"])
+        for view in (restored, observe(first)):
+            board = view["packet"]["state"]["players"]["B"]
+            self.assertEqual(1, board["in"])
+            self.assertEqual(battlefield, [card["id"] for card in board["bf"]])
 
     def test_ready_room_prepares_rules_off_loop_and_start_reuses_them(self):
         from quorune import session as session_module

@@ -29,6 +29,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
   let rewind: RewindProposalState | undefined;
   let rewindPause = false;
   let watching = false;
+  let opponentEliminated = false;
   const rewindVotes: unknown[] = [];
   const talkMessages: { id: string; from_seat: string; to_seat: string; message: string }[] = [];
   const loopResponses: LoopResponse[] = [];
@@ -106,6 +107,9 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     watchAsConceded(value: boolean) {
       watching = value;
     },
+    setOpponentEliminated(value: boolean) {
+      opponentEliminated = value;
+    },
     showTurn(seat: string, nextPhase: string, nextStep: string) {
       activeSeat = seat;
       phase = nextPhase;
@@ -114,6 +118,10 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     showRewind(proposal: RewindProposalState) {
       rewind = proposal;
       stream!.send(JSON.stringify({ type: "lifecycle", game: lifecycle() }));
+    },
+    restoreRewind(proposal: RewindProposalState) {
+      rewind = proposal;
+      revision = proposal.target.revision - 1;
     },
     pauseBeforeRewindArrives(proposal: RewindProposalState) {
       status = "paused";
@@ -136,7 +144,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       revision++;
       const state = { game: { id: gameId }, players: {
         A: { life: 40, in: watching ? 0 : 1, bf: battlefield, ...(watching ? {} : { hand }) },
-        B: { life: 40, in: 1, bf: opponentBattlefield ?? [], ...opponentZones },
+        B: { life: 40, in: opponentEliminated ? 0 : 1, bf: opponentBattlefield ?? [], ...opponentZones },
         ...(opponentBattlefield ? { C: { life: 40, in: 1 }, D: { life: 40, in: 1 } } : {}),
       }, stack, turn: { active: activeSeat, phase, priority: "A", seq: 1, step } };
       const canonical = JSON.stringify(state, (_key, value: unknown) => {
@@ -677,18 +685,39 @@ test("a completed rewind automatically returns the watching player to their paus
   await fixture.publish(null, "paused");
   await expect(page.getByTestId("watch-mode")).toBeVisible();
   const restored: RewindProposalState = {
-    id: "restore-seat", status: "complete", from_revision: 10, from_turn: 4, proposer: "B",
+    id: "restore-seat", status: "complete", timeline_id: "restore-seat", from_revision: 10, from_turn: 4, proposer: "B",
     target: { command: 7, revision: 7, turn: 3, seat: "A", active_seat: "A", phase: "precombat_main",
       step: "main", decision: "priority", action: "cast", resolved: [] },
     voters: [{ seat: "B", name: "Other player" }], votes: { B: true },
   };
-  fixture.showRewind(restored);
+  fixture.restoreRewind(restored);
   fixture.watchAsConceded(false);
-  await fixture.publish(null, "paused", [], [], undefined, [{ id: "A51", n: "Mountain", t: "Basic Land — Mountain" }]);
+  await fixture.publish(null, "paused", [], [{ id: "A52", n: "Plains", t: "Basic Land — Plains" }],
+    undefined, [{ id: "A51", n: "Mountain", t: "Basic Land — Mountain" }]);
   await expect(page.getByTestId("watch-mode")).toHaveCount(0);
   await expect(page.getByTestId("own-hand").locator('[data-card-ref="A51"]')).toBeVisible();
+  await expect(page.getByTestId("own-battlefield").locator('[data-card-ref="A52"]')).toBeVisible();
   await expect(page.getByTestId("game-status")).toHaveText("Paused");
   expect(fixture.commands).toHaveLength(0);
+});
+
+test("a rewind reveals the restored opponent battlefield even from a focused board", async ({ page }) => {
+  const fixture = await table(page, { opponentView: "C" }, "B");
+  fixture.setOpponentEliminated(true);
+  await fixture.publish(null, "active", [], [], []);
+  await expect(page.getByTestId("player-B")).toHaveCount(0);
+  await page.getByRole("group", { name: "Battlefield views" }).getByRole("button", { name: "Seat C" }).click();
+  fixture.restoreRewind({
+    id: "restore-opponent", timeline_id: "restore-opponent", status: "complete", from_revision: 13, from_turn: 31,
+    proposer: "A", target: { command: 7, revision: 7, turn: 30, seat: "B", active_seat: "B",
+      phase: "beginning", step: "upkeep", decision: "priority", action: "pass", resolved: [] },
+    voters: [{ seat: "A", name: "Fixture player" }], votes: { A: true },
+  });
+  fixture.setOpponentEliminated(false);
+  await fixture.publish(null, "paused", [], [], [{ id: "B25", n: "Island", t: "Basic Land — Island" }]);
+  await expect(page.getByTestId("player-B").locator('[data-card-ref="B25"]')).toBeVisible();
+  await page.getByRole("group", { name: "Battlefield views" }).getByRole("button", { name: "Seat C" }).click();
+  await expect(page.getByTestId("player-B")).toBeHidden();
 });
 
 test("the sidebar sizes a short stack to its entries and keeps the activity open on popout", async ({ page }) => {

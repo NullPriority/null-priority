@@ -104,6 +104,8 @@ async def _serve_live_game_stream(
             capture = await actor.observe(
                 principal, full=full, cursor_key=cursor_key, include_lifecycle=True, include_token_art=True,
             )
+            if runtime._game_actor(game_id) is not actor:
+                raise GameActorClosed("The match timeline changed during observation")
         game = runtime.describe_game(game_id, access.guest_id, capture["lifecycle"])
         if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
             raise StoreForbidden("Game membership changed during the connection")

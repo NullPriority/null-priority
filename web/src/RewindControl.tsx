@@ -2,6 +2,9 @@ import { type Dispatch, type RefObject, type SetStateAction, useEffect, useId, u
 import { createPortal } from "react-dom";
 import { api, type GameLifecycle, type RewindOptions, type RewindProposalState, type RewindTarget } from "./api";
 import { tableSeat } from "./SeatLabel";
+import { asRecord } from "./CardSurface";
+import { isEliminatedSeat } from "./combatPresentation";
+import type { ProjectedView } from "./protocol";
 import "./game-rewind.css";
 
 const phases: Record<string, string> = {
@@ -28,6 +31,25 @@ function targetDetail(target: RewindTarget) {
 function distance(from: number, to: number) {
   const count = Math.max(0, from - to);
   return count === 0 ? "Earlier this turn" : count + (count === 1 ? " turn back" : " turns back");
+}
+
+export function useRestoredBattlefields(gameId: string, view: ProjectedView | null) {
+  const previous = useRef<{ gameId: string; view: ProjectedView } | null>(null);
+  const [revealedTimeline, setRevealedTimeline] = useState<string>();
+  useEffect(() => {
+    if (!view) return;
+    const prior = previous.current;
+    previous.current = { gameId, view };
+    if (!prior || prior.gameId !== gameId || !view.timeline || view.timeline === prior.view.timeline) return;
+    const oldPlayers = asRecord(prior.view.state.players);
+    const restored = Object.entries(asRecord(view.state.players))
+      .some(([seat, player]) => isEliminatedSeat(oldPlayers[seat]) && !isEliminatedSeat(player));
+    if (restored) setRevealedTimeline(view.timeline);
+  }, [gameId, view]);
+  return {
+    showRestoredBattlefields: revealedTimeline !== undefined && revealedTimeline === view?.timeline,
+    dismissRestoredBattlefields: () => setRevealedTimeline(undefined),
+  };
 }
 
 export function useRewindRecovery(gameId: string, lifecycle: GameLifecycle | null, principal: string | undefined,

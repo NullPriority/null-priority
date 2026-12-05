@@ -84,6 +84,7 @@ export interface ProjectedView {
   viewHash: string;
   viewRevision: number;
   packetNumber: number;
+  timeline?: string;
   decision: Decision | null;
   definitions: Record<string, Record<string, JsonValue>>;
   events: Record<string, JsonValue>[];
@@ -92,7 +93,22 @@ export interface ProjectedView {
 
 type ProjectionPrincipal = Pick<ProjectedView, "principal" | "state">;
 
-type ProjectionLifecycle = { seat: string | null; rewind?: { status: string } };
+type ProjectionLifecycle = {
+  seat: string | null;
+  timeline_id?: string | null;
+  rewind?: { status: string; timeline_id?: string | null };
+};
+
+export function projectionTimeline(lifecycle?: ProjectionLifecycle): string | undefined {
+  return lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
+}
+
+function projectionSeat(view: ProjectionPrincipal["state"] | undefined, seat: string) {
+  const players = view?.players;
+  if (!players || typeof players !== "object" || Array.isArray(players)) return undefined;
+  const player = players[seat];
+  return player && typeof player === "object" && !Array.isArray(player) ? player.in : undefined;
+}
 
 export function canFollowProjection(
   current: ProjectionPrincipal | null,
@@ -100,11 +116,11 @@ export function canFollowProjection(
   lifecycle?: ProjectionLifecycle,
 ): boolean {
   if (!current || current.principal === next.principal) return true;
-  if (current.principal === "spectator" && lifecycle?.rewind?.status === "complete" && lifecycle.seat
-      && next.principal === `pilot:${lifecycle.seat}`) {
-    const players = current.state?.players;
-    const previous = typeof players === "object" && players !== null && !Array.isArray(players) ? players[lifecycle.seat] : undefined;
-    return !!previous && typeof previous === "object" && !Array.isArray(previous) && previous.in === 0;
+  if (current.principal === "spectator" && lifecycle?.seat && next.principal === `pilot:${lifecycle.seat}`
+      && (lifecycle.timeline_id || lifecycle.rewind?.timeline_id || lifecycle.rewind?.status === "complete")) {
+    const previous = projectionSeat(current.state, lifecycle.seat);
+    const restored = projectionSeat(next.state, lifecycle.seat);
+    return (previous === 0 || previous === false) && (restored === 1 || restored === true);
   }
   if (next.principal !== "spectator" || !current.principal.startsWith("pilot:")) return false;
   const seat = current.principal.slice("pilot:".length);
@@ -127,6 +143,7 @@ export async function ingestPacket(
   }
   if (packet.pkt <= 0) throw new Error("Projection packet number must be positive");
   let state: Record<string, JsonValue>;
+  const timeline = projectionTimeline(lifecycle) ?? current?.timeline;
   if (packet.mode === "full") {
     void initializeNativeBrowserRules();
     if (!packet.state) throw new Error("Full projection is missing state");
@@ -136,6 +153,7 @@ export async function ingestPacket(
       throw new Error("Projection packet is stale or duplicated");
     }
     if (!current) throw new Error("Delta arrived before a full projection");
+    if (current.timeline !== timeline) throw new Error("A rewound timeline requires a full projection");
     if (packet.base !== current.viewHash) throw new Error("Delta base mismatch");
     const base = canonicalBranches.has(current.state) ? current.state : structuredClone(current.state);
     const operations = packet.patch ?? [];
@@ -158,6 +176,7 @@ export async function ingestPacket(
     viewHash: packet.view,
     viewRevision: packet.view_revision,
     packetNumber: packet.pkt,
+    timeline,
     decision: packet.decision,
     definitions,
     tokenArt,
