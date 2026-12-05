@@ -75,7 +75,7 @@ def pin_departing_spell_colors(host, spell):
     if card is None or card.zone != "stack":
         return
     stack = host.state.stack
-    batches = host.state.pending_trigger_batches
+    batches = getattr(host.state, "pending_trigger_batches", ())
     frames = [item.to_dict() for item in stack if item.context.get("stack") == spell.ref]
     for batch in batches:
         frames.extend(item.to_dict() for group in batch.groups for item in group.items
