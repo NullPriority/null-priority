@@ -440,6 +440,8 @@ test("@browser-rules Polluted Delta offers private hover and focus previews with
     const expand = selection.getByRole("button", { name: /^(Expand choice|Return to table)$/ });
     for (const viewport of [{ width: 740, height: 432 }, { width: 420, height: 440 }]) {
       await owner.setViewportSize(viewport);
+      // Search results scroll inside the picker while its footer remains usable.
+      await island.scrollIntoViewIfNeeded();
       for (const control of [noLand, expand, island]) {
         await expect(control).toBeInViewport();
         await expect.poll(() => control.evaluate((el) => {

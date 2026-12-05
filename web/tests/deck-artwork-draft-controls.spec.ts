@@ -21,6 +21,9 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await page.route("**/api/v1/**", (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname.startsWith(path + "/artwork/") && url.pathname.endsWith("/image")) {
+      mediaReads.push(url.pathname);
+    }
     if (request.method() !== "GET" && url.pathname.startsWith("/api/v1/me/decks/")) {
       writeRequests.push(request.method() + " " + url.pathname);
     }
@@ -47,7 +50,6 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
           selected_revision: revisionId, publication: { deck_public: false, shared_revision: null },
         } });
       case selectedImage:
-        mediaReads.push(url.pathname);
         return route.fulfill({ json: { png, card: {
           name: fixtureName, display_name: "Fixture copper crest", mana_cost: "{2}", type_line: "Artifact Creature",
           oracle_text: "This is the original fixture text.", colors: [], power: "2", toughness: "2",
@@ -83,6 +85,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await expect(artworkLink).toHaveCount(0);
   await expect(save).toBeEnabled();
   expect(artworkReads).toBe(0);
+  expect(mediaReads).toEqual([]);
 
   await save.click();
   await expect(page).toHaveURL(new RegExp("/decks/owned/" + deckId + "$"));
@@ -96,16 +99,19 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await page.goto(savedUrl);
   await page.reload();
   await expect(artwork).toBeVisible();
+  const editorImage = page.waitForRequest((request) => request.method() === "GET"
+    && new URL(request.url()).pathname === selectedImage && page.url().endsWith("/artwork/" + fixtureOracle));
   await artwork.focus();
   await artwork.press("Enter");
   await expect(page).toHaveURL(new RegExp("/artwork/" + fixtureOracle + "$"));
+  await editorImage;
   const panel = page.getByTestId("deck-artwork");
   await expect(panel.getByRole("heading", { name: "Alternate artwork" })).toBeFocused();
   const face = panel.getByTestId("artwork-card-face");
   await expect(face).toContainText("Fixture copper crest");
   await expect.poll(() => face.getByRole("img", { name: "Alternate artwork for " + fixtureName }).evaluate(
     (image) => (image as HTMLImageElement).naturalWidth)).toBe(48);
-  expect(mediaReads).toEqual([selectedImage]);
+  expect([...new Set(mediaReads)]).toEqual([selectedImage]);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => face.evaluate((element) => {

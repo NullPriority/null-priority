@@ -261,7 +261,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         next_wire, hit = native.evaluate_scoped_layers(*arguments)
         self.assertTrue(hit)
         self.assertEqual(freeze_output(next_wire), shared_wire)
-        with patch.object(owner, "_quorune_rules_native", None):
+        with patch("quorune.continuous_native.evaluate_static_layers", return_value=None):
             self.assertEqual([read(identity) for identity, _, _ in cases], actual)
         for result, (_, power, applied) in zip(actual, cases, strict=True):
             self.assertEqual(power, result.characteristics["power"])
@@ -359,7 +359,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
                 evaluate.assert_called_once()
                 if grant not in effects:
                     encode_key.assert_not_called()
-                with patch.object(owner, "_quorune_rules_native", None):
+                with patch("quorune.continuous_native.evaluate_static_layers", return_value=None):
                     reference, _ = read(effects, fragments)
                 self.assertEqual(reference, result)
                 self.assertEqual(retained, state.ability_fragments)
@@ -400,7 +400,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         with trace_native_layer_evaluation(native) as evaluate:
             actual = read()
         evaluate.assert_called_once()
-        with patch.object(owner, "_quorune_rules_native", None):
+        with patch("quorune.continuous_native.evaluate_static_layers", return_value=None):
             reference = read()
         self.assertEqual(actual, reference)
         self.assertEqual(actual.applied_effects, ("animate", "printed"))
@@ -431,7 +431,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         with trace_native_layer_evaluation(native) as evaluate:
             actual = read()
         evaluate.assert_called_once()
-        with patch.object(owner, "_quorune_rules_native", None):
+        with patch("quorune.continuous_native.evaluate_static_layers", return_value=None):
             reference = read()
         self.assertEqual(actual, reference)
         self.assertEqual(actual.applied_effects, ("copy", "color"))
@@ -462,7 +462,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         with trace_native_layer_evaluation(native) as evaluate:
             actual = read()
         evaluate.assert_called_once()
-        with patch.object(owner, "_quorune_rules_native", None):
+        with patch("quorune.continuous_native.evaluate_static_layers", return_value=None):
             reference = read()
         self.assertEqual(actual, reference)
         self.assertEqual(actual.applied_effects, ("types", "stats"))
