@@ -15,7 +15,7 @@ type Face = { oracle: string; face: number };
 type ArtworkKind = "illustration" | "full_card";
 type ArtworkInput = ArtworkKind | "yugioh_overart";
 type ArtworkEdit = ArtworkKind | "text_free_backing" | "yugioh_overart_blank";
-type ArtworkCard = { oracle: string; name: string; faces: string[] };
+type ArtworkCard = { oracle: string; name: string; faces: string[]; entry_indices?: number[] };
 type Candidate = Face & {
   id: string; origin: "import" | "generation" | "batch" | "feedback" | "adjustment"; status: "pending" | "ready" | "failed";
   attempt: number; approved: boolean | number; kind?: ArtworkKind; display_name?: string | null;
@@ -54,7 +54,7 @@ type PreviewRequest = Face & {
   name: string | undefined; candidate?: string; selectedRevision?: string; signal?: AbortSignal;
 };
 export type DeckArtworkRow = {
-  oracle: string; name: string; selectedRevisionName?: string; selectedImagePath?: string; approved: boolean;
+  oracle: string; name: string; entryIndices?: number[]; selectedRevisionName?: string; selectedImagePath?: string; approved: boolean;
 };
 export type DeckArtworkRows = {
   deckId: string; cards: DeckArtworkRow[];
@@ -127,8 +127,8 @@ function rowArtwork(deckId: string, data: ArtworkWorkspace): DeckArtworkRows {
   const approvedCards = new Set(data.candidates.filter((row) => row.approved && row.status === "ready").map((row) => row.oracle));
   return {
     deckId,
-    cards: data.cards.map(({ oracle, name }) => ({
-      oracle, name, approved: approvedCards.has(oracle),
+    cards: data.cards.map(({ oracle, name, entry_indices }) => ({
+      oracle, name, entryIndices: entry_indices, approved: approvedCards.has(oracle),
       selectedRevisionName: selectedFaces.has(oracle) ? selected?.name : undefined,
       selectedImagePath: selected && selectedFaces.has(oracle)
         ? artworkPath(deckId) + selectedImage(selected.id, oracle, selectedFaces.get(oracle)!) : undefined,

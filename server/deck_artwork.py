@@ -18,6 +18,7 @@ from quorune.deck import DeckDefinition
 
 from .artwork_frames import ArtworkCrop, ArtworkFrame
 from .deck_artwork_media import portrait_face_digest
+from .deck_tokens import resolve_saved_deck_card
 
 
 ARTWORK_TEXT_LIMIT = 400
@@ -70,13 +71,10 @@ class ArtworkCarry:
         source: DeckDefinition, target: DeckDefinition,
     ) -> ArtworkCarry:
         def resolve(deck: DeckDefinition) -> set[str]:
-            oracles = set()
-            for name in dict.fromkeys(row.name for row in deck.entries):
-                try:
-                    oracles.add(cards.lookup(name, fuzzy=False).oracle_id)
-                except KeyError:
-                    continue
-            return oracles
+            return {
+                record.oracle_id for entry in deck.entries
+                if (record := resolve_saved_deck_card(cards, entry)) is not None
+            }
 
         current = {}
         for oracle in resolve(source) & resolve(target):

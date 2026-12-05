@@ -7,12 +7,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any, Sequence
 
-from quorune.carddb import CardDatabase, file_sha256
-from quorune.util import iter_jsonl
+from quorune.carddb import CardDatabase, CardRecord, file_sha256
+from quorune.deck import DeckEntry
+from quorune.util import iter_jsonl, normalize_card_name
 
-from .data import CardImageCache
+if TYPE_CHECKING:
+    from .data import CardImageCache
 
 
 _TOKEN_LAYOUTS = {"token", "double_faced_token"}
@@ -61,6 +63,26 @@ def _token_index(source: str, expected_sha: str):
         return parts, exact, by_type
     except (OSError, ValueError):
         return {}, {}, {}
+
+
+def resolve_saved_deck_card(database: CardDatabase, entry: DeckEntry) -> CardRecord | None:
+    from _quorune_rules_native import resolve_saved_deck_card as resolve_native
+
+    return resolve_native(database, entry, normalize_card_name(entry.name))
+
+
+def saved_deck_artwork_faces(database: CardDatabase, entries: Sequence[DeckEntry]) -> list[dict]:
+    from _quorune_rules_native import saved_deck_artwork_faces as artwork_faces_native
+
+    return artwork_faces_native(database, entries, normalize_card_name)
+
+
+def project_saved_token_oracles(
+    database: CardDatabase, entries: Sequence[DeckEntry], published: list[dict],
+) -> None:
+    from _quorune_rules_native import project_saved_token_oracles as project_tokens_native
+
+    project_tokens_native(database, entries, published, normalize_card_name)
 
 
 def _deck_token_links(database: CardDatabase, names: list[str]):

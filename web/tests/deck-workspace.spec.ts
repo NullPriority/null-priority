@@ -761,6 +761,11 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
 
     await share.click();
     await expect(revoke).toBeVisible();
+    const mediaReads: string[] = [];
+    reader.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith(publicPath + "/") && url.pathname.endsWith("/image")) mediaReads.push(url.pathname);
+    });
     await reader.reload();
     await reader.getByText("Shared artwork (1)", { exact: true }).click();
     const image = reader.getByRole("figure", { name: "Mountain", exact: true })
@@ -769,13 +774,14 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
     await expect(image).toBeVisible();
     await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(1);
     await expect(reader.getByText("Private artwork revision name", { exact: true })).toHaveCount(0);
-    const imagePath = await image.getAttribute("src");
-    expect(imagePath).toBeTruthy();
-    expect((await visitor.request.get(imagePath!)).headers()["cache-control"]).toBe("private, no-store");
+    const published = await (await visitor.request.get(publicPath)).json();
+    const imagePath = published.faces[0].image_url;
+    expect(mediaReads).toEqual([imagePath]);
+    expect((await visitor.request.get(imagePath)).headers()["cache-control"]).toBe("private, no-store");
 
     await revoke.click();
     await expect(share).toBeVisible();
-    expect((await visitor.request.get(imagePath!)).status()).toBe(404);
+    expect((await visitor.request.get(imagePath)).status()).toBe(404);
     await reader.reload();
     await expect(reader.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await expect(reader.getByText("Shared artwork", { exact: false })).toHaveCount(0);

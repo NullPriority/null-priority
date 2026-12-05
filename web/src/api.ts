@@ -738,7 +738,7 @@ export const api = {
   savedDeckWorkspace: (deckId: string, signal?: AbortSignal) => request<SavedDeckWorkspace>(
     `/api/v1/me/decks/${encodeURIComponent(deckId)}?workspace=true`, { cache: "no-store", signal },
   ),
-  searchDeckCards: (query: string, signal: AbortSignal) => request<{ cards: CatalogDeckCard[] }>(
+  searchDeckCards: (query: string, signal?: AbortSignal) => request<{ cards: CatalogDeckCard[] }>(
     `/api/v1/me/deck-editor/search?${new URLSearchParams({ query })}`, { signal },
   ),
   saveDeckDraft: (draft: WorkspaceDeckSave) => request<{ deck: SavedDeck; definition: WorkspaceDeck; artwork_carry?: ArtworkCarryOutcome }>("/api/v1/me/decks/draft", {
@@ -773,9 +773,9 @@ export const api = {
   deleteSavedDeck: (deckId: string) => request<{ deleted: boolean }>(
     `/api/v1/me/decks/${encodeURIComponent(deckId)}`, { method: "DELETE" },
   ),
-  deckTokens: (names: readonly string[], signal: AbortSignal) =>
+  deckTokens: (names: readonly string[], signal?: AbortSignal) =>
     requestJson<DeckTokenResult>("/api/v1/me/deck-editor/tokens", "POST", { names }, { signal }),
-  deckPrintings: (name: string, page: number, includeOtherLanguages: boolean, signal: AbortSignal, setCode = "", tokenOracleId?: string) =>
+  deckPrintings: (name: string, page: number, includeOtherLanguages: boolean, signal?: AbortSignal, setCode = "", tokenOracleId?: string) =>
     request<DeckPrintingPage>(
       "/api/v1/me/deck-editor/printings?" + new URLSearchParams({
         name, page: String(page), include_other_languages: String(includeOtherLanguages),
@@ -783,7 +783,7 @@ export const api = {
         ...(tokenOracleId ? { token_oracle_id: tokenOracleId } : {}),
       }), { signal },
     ),
-  deckPrintingSets: (name: string, includeOtherLanguages: boolean, signal: AbortSignal, tokenOracleId?: string) =>
+  deckPrintingSets: (name: string, includeOtherLanguages: boolean, signal?: AbortSignal, tokenOracleId?: string) =>
     request<{ sets: DeckPrintingSet[] }>(
       "/api/v1/me/deck-editor/printings?" + new URLSearchParams({
         name, sets_only: "true", include_other_languages: String(includeOtherLanguages),

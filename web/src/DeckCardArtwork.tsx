@@ -12,62 +12,127 @@ export type SharedArtworkFace = {
   card?: ArtworkFace;
   frame?: ArtworkFrameSpec;
 };
-type DeckCardArtSource = SharedArtworkFace | { privatePath: string };
+export type DeckCardArtSource = SharedArtworkFace | { privatePath: string };
 type LoadedArtwork = { src: string; card?: ArtworkFace; frame?: ArtworkFrameSpec };
-type PrivateArtwork = LoadedArtwork & { path: string };
 
-export function DeckCardArtwork({ source, fallback, label, lazy = false }: {
+function artworkKey(source: DeckCardArtSource) {
+  return "privatePath" in source ? source.privatePath : source.image_url;
+}
+
+function readImage(response: Response): Promise<string> {
+  if (!response.ok) return Promise.reject(new Error("Artwork unavailable"));
+  return response.blob().then((blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  }));
+}
+
+function makeArtworkCache() {
+  const maxBytes = 32 * 1024 * 1024;
+  const assets = new Map<string, { art: LoadedArtwork; expires: number }>();
+  const pending = new Map<string, Promise<LoadedArtwork>>();
+  let bytes = 0;
+  let warming = 0;
+
+  function get(source: DeckCardArtSource) {
+    const hit = assets.get(artworkKey(source));
+    return hit && hit.expires > Date.now() ? hit.art : undefined;
+  }
+
+  function load(source: DeckCardArtSource) {
+    const key = artworkKey(source);
+    const hit = get(source);
+    if (hit) return Promise.resolve(hit);
+    const existing = pending.get(key);
+    if (existing) return existing;
+    const owner = "privatePath" in source;
+    const read = owner
+      ? request<{ png: string; card: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkFace["crop"] }>(
+        source.privatePath, { cache: "no-store" },
+      ).then(({ png, card, frame, crop }) => ({ src: "data:image/png;base64," + png, card: { ...card, crop }, frame }))
+      : fetch(source.image_url, { cache: "no-store", credentials: "same-origin" }).then(readImage)
+        .then((src) => ({ src, card: source.card, frame: source.frame }));
+    const promise = read.then((art) => {
+      bytes -= assets.get(key)?.art.src.length ?? 0;
+      assets.delete(key);
+      // A public share can be revoked while a tab is open. Reuse briefly within this view only.
+      assets.set(key, { art, expires: Date.now() + (owner ? 120_000 : 5_000) });
+      bytes += art.src.length;
+      while (bytes > maxBytes || assets.size > 24) {
+        const oldest = assets.entries().next().value!;
+        bytes -= oldest[1].art.src.length;
+        assets.delete(oldest[0]);
+      }
+      return art;
+    }).finally(() => pending.delete(key));
+    pending.set(key, promise);
+    return promise;
+  }
+
+  return {
+    get, load,
+    warm(source: DeckCardArtSource) {
+      if (warming >= 2 || pending.has(artworkKey(source)) || get(source)) return;
+      warming++;
+      void load(source).catch(() => undefined).finally(() => warming--);
+    },
+  };
+}
+
+export function useDeckArtworkCache() {
+  const [cache] = useState(makeArtworkCache);
+  return cache;
+}
+export type DeckArtworkCache = ReturnType<typeof makeArtworkCache>;
+
+export function DeckCardArtwork({ source, fallback, label, lazy = false, cache }: {
   source?: DeckCardArtSource;
   fallback?: ReactNode;
   label: string;
   lazy?: boolean;
+  cache?: DeckArtworkCache;
 }) {
+  const isolated = useDeckArtworkCache();
+  const images = cache ?? isolated;
   const host = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(!lazy);
-  const [privateArtwork, setPrivateArtwork] = useState<PrivateArtwork>();
+  const [resolved, setResolved] = useState<{ key: string; art: LoadedArtwork }>();
   const [loaded, setLoaded] = useState("");
   const [failed, setFailed] = useState("");
-  const privatePath = source && "privatePath" in source ? source.privatePath : undefined;
-  const shared = source && "image_url" in source ? source : undefined;
-  const art = shared ? { src: shared.image_url, card: shared.card, frame: shared.frame }
-    : privateArtwork && privateArtwork.path === privatePath ? privateArtwork : undefined;
-  const key = privatePath ?? shared?.image_url ?? "";
+  const key = source ? artworkKey(source) : "";
+  const art = resolved && resolved.key === key ? resolved.art : source && images.get(source);
 
   useEffect(() => {
     const element = host.current;
-    if (!privatePath || visible || !element) return;
+    if (!key || visible || !element) return;
     if (!("IntersectionObserver" in window)) { setVisible(true); return; }
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) { setVisible(true); observer.disconnect(); }
     }, { rootMargin: "120px" });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [privatePath, visible]);
+  }, [key, visible]);
 
   useEffect(() => {
-    if (!privatePath || !visible) return;
-    const controller = new AbortController();
-    void request<{ png: string; card: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkFace["crop"] }>(
-      privatePath, { signal: controller.signal },
-    ).then(({ png, card, frame, crop }) => {
-      if (!controller.signal.aborted) {
-        setPrivateArtwork({ path: privatePath, src: "data:image/png;base64," + png, card: { ...card, crop }, frame });
-      }
-    }).catch(() => { if (!controller.signal.aborted) setFailed(privatePath); });
-    return () => controller.abort();
-  }, [privatePath, visible]);
+    if (!source || !visible) return;
+    let current = true;
+    void images.load(source).then((art) => {
+      if (current) { setFailed(""); setResolved({ key, art }); }
+    }).catch(() => { if (current) setFailed(key); });
+    return () => { current = false; };
+    // The URL contains the exact owner revision or public grant, as well as face identity.
+  }, [key, visible, images]);
 
   if (!source) return fallback;
   const showCustom = Boolean(art && loaded === key && failed !== key);
-  const load = () => setLoaded(key);
-  const fail = () => setFailed(key);
-  const loading = lazy && shared ? "lazy" : "eager";
   return <div ref={host} className="deck-custom-art" data-custom-ready={showCustom || undefined}>
     {!showCustom && (fallback ?? (failed === key ? <span>Artwork unavailable</span> : null))}
-    {art && failed !== key && <div className="deck-custom-art-image" key={key} aria-hidden={!showCustom || undefined}>
+    {(art && failed !== key) && <div className="deck-custom-art-image" key={key} aria-hidden={!showCustom || undefined}>
       {art.card ? <ArtworkCardFace face={art.card} src={art.src} frameSpec={art.frame}
-        loading={loading} onLoad={load} onError={fail} /> :
-        <img src={art.src} alt={label + " artwork"} loading={loading} decoding="async" onLoad={load} onError={fail} />}
+        onLoad={() => setLoaded(key)} onError={() => setFailed(key)} /> :
+        <img src={art.src} alt={label + " artwork"} decoding="async" onLoad={() => setLoaded(key)} onError={() => setFailed(key)} />}
     </div>}
   </div>;
 }

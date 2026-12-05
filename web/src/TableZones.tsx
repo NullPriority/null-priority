@@ -1,5 +1,5 @@
 import { type ReactNode, type RefObject, useState } from "react";
-import { asList, asRecord, cardImageUrl, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
+import { asList, asRecord, cardImageUrl, cardName, CardInspector, CardTile, FloatingTablePreview, visibleCardImageUrl } from "./CardSurface";
 import { CardPages } from "./CardPages";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
@@ -147,7 +147,8 @@ export function ZoneBrowser({ opened, player, dialogRef, view, selection, select
       {count === 0 && <p className="zone-empty">Empty</p>}
       {cards.length > 0 && <div className="zone-browser-layout">
         <CardPages items={cards} className={`zone-card-pages ${zone === "gy" ? "graveyard" : zone === "ex" ? "exile" : "library"}-pages`}
-          label={title} trackClassName="zone-card-grid" layout="grid" render={(card, index) => {
+          label={title} trackClassName="zone-card-grid" layout="grid"
+          artwork={(card) => visibleCardImageUrl(card, "normal", view)} render={(card, index) => {
             const ref = String(asRecord(card).id ?? "");
             const actions = !selection && seat === view.principal.split(":").at(-1) ? actionsForCard(ref) : [];
             return <CardTile key={ref || index} value={card} view={view} actions={actions} showFaceStatus showPrintedCost={false}

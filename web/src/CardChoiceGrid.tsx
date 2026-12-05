@@ -1,6 +1,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
-import { asList, asRecord, cardName, CardInspector, CardTile, printingLabel } from "./CardSurface";
+import { asList, asRecord, cardName, CardInspector, CardTile, printingLabel, visibleCardImageUrl } from "./CardSurface";
 import { CardPages } from "./CardPages";
+import { useArtworkPreload } from "./cardArtworkPreload";
 import { list, record, type ChoiceField } from "./choices";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
@@ -141,6 +142,7 @@ export function CardChoiceGrid({
     return result;
   }, [rows, search, filter, color, type, manaValue, sort]);
   const filtering = Boolean(filter || color || type || manaValue);
+  useArtworkPreload(results.slice(0, 6).map(({ card }) => visibleCardImageUrl(card, search ? "large" : "small", view)), "nearby");
   const displayedPreview = results.find((row) => row.ref === previewed)?.card
     ?? cards.get(selected[0]) ?? results[0]?.card;
 
@@ -167,7 +169,7 @@ export function CardChoiceGrid({
           {["0", "1", "2", "3", "4", "5", "6", "7+"].map((value) => <option key={value}>{value}</option>)}
         </select></label>
         <label>Sort order<select value={sort} onChange={(event) => setSort(event.target.value)}>
-          <option value="available">Search order</option>
+          <option value="available">Default</option>
           <option value="name">Name A–Z</option><option value="reverse-name">Name Z–A</option>
           <option value="mana-low">Mana value, low first</option><option value="mana-high">Mana value, high first</option>
         </select></label>
@@ -177,6 +179,7 @@ export function CardChoiceGrid({
         {results.length > 0 ? <CardPages focusKey={JSON.stringify([filter, color, type, manaValue, sort])}
           items={results} label={search ? "Search results" : "Card choices"}
           className={`card-choice-pages from-${source}`} trackClassName="card-choice-options" layout="grid"
+          artwork={({ card }) => visibleCardImageUrl(card, search ? "large" : "small", view)}
           render={({ option, ref, card, metadata, copy: number }) => {
             const active = selected.includes(ref);
             const name = metadata.name === ref ? labelFor(ref) : metadata.name;

@@ -3,10 +3,12 @@ import { createPortal } from "react-dom";
 import { api, type DeckPrinting, type DeckPrintingPage, type DeckPrintingSet } from "./api";
 import { cardImageUrl, printingLabel } from "./CardSurface";
 import { useArtworkPreload } from "./cardArtworkPreload";
+import { catalogCache } from "./catalogCache";
 import "./deck-printing-gallery.css";
 
 const gallerySize = 8;
 type PrintingChoice = DeckPrintingPage["printings"][number];
+const printingSets = catalogCache<DeckPrintingSet[]>(48);
 
 function samePrinting(current: DeckPrinting | undefined, choice: DeckPrinting) {
   if (!current) return false;
@@ -32,9 +34,9 @@ function printingArtUrl(name: string, cid: string | undefined, printing: DeckPri
 
 function PrintingArt({ name, cid, printing }: { name: string; cid?: string; printing: DeckPrinting }) {
   const src = printingArtUrl(name, cid, printing);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string>();
   return <span className="deck-gallery-art" aria-hidden="true">
-    {src && !failed ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+    {src && src !== failed ? <img src={src} alt="" loading="eager" decoding="async" onError={() => setFailed(src)} />
       : <span>Art unavailable</span>}
   </span>;
 }
@@ -50,19 +52,21 @@ function PrintingSetMenu({ name, tokenOracleId, otherLanguages, selected, choice
   const disclosure = useRef<HTMLDetailsElement>(null);
   const key = JSON.stringify([name, tokenOracleId, otherLanguages]);
   useEffect(() => {
-    if (!open || loaded?.key === key) return;
-    const controller = new AbortController();
+    if (!open || printingSets.get(key)) return;
+    let current = true;
     setProblem(false);
-    void api.deckPrintingSets(name, otherLanguages, controller.signal, tokenOracleId).then(({ sets }) => {
-      if (!controller.signal.aborted) setLoaded({ key, sets });
+    void printingSets.load(key, () => api.deckPrintingSets(name, otherLanguages, undefined, tokenOracleId)
+      .then(({ sets }) => sets)).then((sets) => {
+      if (current) setLoaded({ key, sets });
     }).catch(() => {
-      if (!controller.signal.aborted) setProblem(true);
+      if (current) setProblem(true);
     });
-    return () => controller.abort();
-  }, [key, loaded?.key, open, name, otherLanguages, tokenOracleId]);
+    return () => { current = false; };
+  }, [key, open, name, otherLanguages, tokenOracleId]);
+  const cached = printingSets.get(key) ?? (loaded?.key === key ? loaded.sets : undefined);
   const fallback = new Map(choices.flatMap(({ printing, set_name }) =>
     printing.set_code ? [[printing.set_code, set_name] as const] : []));
-  const sets = loaded?.key === key ? loaded.sets : [...fallback].map(([code, name]) => ({ code, name }));
+  const sets = cached ?? [...fallback].map(([code, name]) => ({ code, name }));
   const query = filter.trim().toLowerCase();
   function choose(code: string) {
     onSelect(code);
@@ -79,7 +83,7 @@ function PrintingSetMenu({ name, tokenOracleId, otherLanguages, selected, choice
           <strong>{code.toUpperCase()}</strong><span>{name}</span>
         </button>)}
       {problem && <p role="status">Couldn’t load all sets. Close and reopen to retry.</p>}
-      {open && !problem && loaded?.key !== key && <p role="status">Finding all sets…</p>}
+      {open && !problem && !cached && <p role="status">Finding all sets…</p>}
     </div>
   </details>;
 }
@@ -118,8 +122,9 @@ export function DeckPrintingGallery({
   const currentGroup = group < 0 ? groups - 1 : Math.min(group, groups - 1);
   const first = currentGroup * gallerySize;
   const visible = printings.slice(first, first + gallerySize);
-  useArtworkPreload(printings.slice(Math.max(0, first - gallerySize), first + 2 * gallerySize)
-    .map(({ printing }) => printingArtUrl(name, cid, printing)));
+  useArtworkPreload(visible.map(({ printing }) => printingArtUrl(name, cid, printing)), open ? "intent" : "nearby");
+  useArtworkPreload(open ? printings.slice(Math.max(0, first - gallerySize), first + 2 * gallerySize)
+    .map(({ printing }) => printingArtUrl(name, cid, printing)) : []);
   const currentLabel = printingLabel({ printing: current ?? {} }) || (current ? "Manual printing" : "Default printing");
   const canPrevious = !pending && (currentGroup > 0 || page > 1);
   const canNext = Boolean(options && (currentGroup < groups - 1 || options.has_more));
@@ -194,7 +199,7 @@ export function DeckPrintingGallery({
   } else if (visible.length) {
     body = <ul className="deck-gallery-tiles" aria-label="Available printings">
       {visible.map((choice) => {
-        const id = choice.printing.scryfall_id;
+        const id = choice.printing.scryfall_id || [choice.printing.set_code, choice.printing.collector_number, choice.printing.language].join(":");
         const label = printingLabel({ printing: choice.printing });
         const isCurrent = samePrinting(current, choice.printing);
         return <li key={id}>

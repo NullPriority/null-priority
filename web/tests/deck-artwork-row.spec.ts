@@ -1251,3 +1251,61 @@ test("shows full-card artwork in the public deck browser and falls back after an
   await expect(selected.getByRole("img", {name: "Island", exact: true})).toBeVisible();
   await expect(selected.locator(".artwork-card-portrait")).toHaveCount(0);
 });
+
+test("uses the published Oracle identity for two same-named Bird artwork rows", async ({ page }) => {
+  const deck = "d".repeat(32);
+  const blue = "00000000-0000-4000-8000-000000000001";
+  const red = "00000000-0000-4000-8000-000000000002";
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Exact token artwork reader");
+  await page.getByTestId("create-guest").click();
+  await expect(page.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
+  const png = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 63;
+    canvas.height = 88;
+    return canvas.toDataURL().split(",")[1];
+  }), "base64");
+  const token = (oracle_id: string, color: string, oracle_text: string, display_name: string) => ({
+    name: "Bird", oracle_id, color, oracle_text, display_name,
+    board: "tokens", quantity: 1, token_oracle_id: oracle_id,
+  });
+  const variants = [token(blue, "U", "Flying", "Sky Patrol"), token(red, "R", "Haste", "Flame Patrol")];
+  await page.route((url) => url.pathname === "/api/v1/public/decks/" + deck, (route) => route.fulfill({json: {
+    deck: { id: deck, name: "Exact Bird gallery", commanders: [], saved_at: "", entries: variants.map(row => ({
+      board: row.board, name: row.name, quantity: row.quantity, token_oracle_id: row.token_oracle_id,
+    })) },
+    following: false, is_owner: false, can_follow: false, follower_count: 0,
+  }}));
+  await page.route("**/api/v1/public/decks/" + deck + "/artwork", (route) => route.fulfill({json: {
+    faces: variants.map(row => ({name: "Bird", oracle: row.oracle_id, face: 0, image_url: "/fixture-token/" + row.color + ".png",
+      card: {name: "Bird", artwork_kind: "full_card", display_name: row.display_name, mana_cost: "",
+        type_line: "Token Creature — Bird", oracle_text: row.oracle_text, colors: [row.color],
+        power: "2", toughness: "2", loyalty: null, defense: null, index: 0, count: 1}})),
+  }}));
+  await page.route("**/api/v1/me/deck-editor/tokens", (route) =>
+    route.fulfill({json: {tokens: [], unresolved: []}}));
+  const changedPixel = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 63;
+    canvas.height = 88;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#bf3a37";
+    context.fillRect(0, 0, 63, 88);
+    return canvas.toDataURL().split(",")[1];
+  }), "base64");
+  const bytesByColor = { U: png, R: changedPixel };
+  await page.route("**/fixture-token/*.png", (route) => route.fulfill({
+    contentType: "image/png", body: route.request().url().endsWith("/R.png") ? bytesByColor.R : bytesByColor.U,
+  }));
+  await page.goto("/#/decks/" + deck);
+  const editor = page.getByRole("region", {name: "Visual deck editor"});
+  await editor.getByRole("button", {name: "Tokens 2", exact: true}).click();
+  const preview = editor.getByRole("region", {name: "Selected card"});
+  for (const [index, variant] of variants.entries()) {
+    await editor.locator('[data-deck-entry="' + index + '"]').click();
+    const portrait = preview.getByRole("img", {name: "Complete card for " + variant.display_name + " (Bird)"});
+    await expect(portrait).toBeVisible();
+    await expect(portrait).toHaveAttribute("src", "data:image/png;base64," + bytesByColor[variant.color as keyof typeof bytesByColor].toString("base64"));
+  }
+});

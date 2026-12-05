@@ -29,7 +29,7 @@ import {
   initialChoices,
 } from "./choices";
 import type { DecisionPacket, JsonValue, LegalAction } from "./generated/protocol";
-import { asList, asRecord, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
+import { asList, asRecord, cardName, CardInspector, CardTile, FloatingTablePreview, GameCardImageWarmup } from "./CardSurface";
 import { canFollowProjection, ingestPacket, type ProjectedView } from "./protocol";
 import { PRIORITY_STOPS, type PriorityStop } from "./tableAutomation";
 import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, choiceSubmitLabel, decisionDetail, decisionHeading, isCardDropAction, isRoutineCast, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, publicEventSummary, visibleActionLabel } from "./tablePresentation";
@@ -1181,7 +1181,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   }
 
   return (
-    <MatchArtworkProvider gameId={gameId} view={view}>
+    <MatchArtworkProvider key={gameId + ":" + view.principal} gameId={gameId} view={view}>
+      <GameCardImageWarmup view={view} />
       <main
       className={`game-shell${isSpectator ? " spectator-table" : ""} density-${tablePreferences.boardDensity}`}
       ref={activityDialogHost}

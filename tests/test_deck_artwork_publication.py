@@ -17,12 +17,15 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
-from quorune.carddb import PrintedCardFace
+from quorune.carddb import PrintedCardFace, build_card_database
+from quorune.card_printing import CardPrinting
 from quorune.deck import DeckEntry
 from scripts.build_test_database import build_fixture_database
 from server.deck_artwork import ArtworkCarry, ArtworkDeck
 from server.deck_artwork_media import clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
 from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
+from server.deck_tokens import resolve_saved_deck_card
+from server.deck_workspace import _register_public_deck_routes
 from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME
 from server.store import ServerStore
 
@@ -128,6 +131,68 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"], "private, no-store")
         self.assertEqual(set(response.json()), {"faces"})
         return response.json()["faces"]
+
+    def test_saved_token_printing_resolves_complete_face_across_workspace_and_carry(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        template = json.loads((Path(__file__).parent / "fixtures" / "hand-library-redraw-cards.json").read_text(encoding="utf-8"))
+        source = template["cards"][0]
+        blue = "00000000-0000-4000-8000-000000000001"
+        red = "00000000-0000-4000-8000-000000000002"
+        small = "00000000-0000-4000-8000-000000000003"
+        blue_print = "10000000-0000-4000-8000-000000000001"
+        red_print = "10000000-0000-4000-8000-000000000002"
+        small_print = "10000000-0000-4000-8000-000000000003"
+
+        def token(oracle, printing, color, power, rules):
+            return {**source, "oracle_id": oracle, "id": printing, "name": "Bird",
+                    "layout": "token", "type_line": "Token Creature — Bird",
+                    "colors": [color], "color_identity": [color], "mana_cost": "", "cmc": 0,
+                    "power": power, "toughness": power, "oracle_text": rules, "keywords": [rules],
+                    "image_uris": {"normal": f"https://cards.scryfall.io/normal/front/1/0/{printing}.jpg"}}
+
+        fixture = root / "tokens.jsonl"
+        fixture.write_text("".join(json.dumps(card) + "\n" for card in (
+            token(blue, blue_print, "U", "2", "Flying"),
+            token(red, red_print, "R", "2", "Haste"),
+            token(small, small_print, "W", "1", "Flying"),
+        )), encoding="utf-8")
+        rulings = root / "rulings.jsonl"
+        rulings.write_text("", encoding="utf-8")
+        catalog = root / "tokens.sqlite3"
+        build_card_database(fixture, rulings, catalog)
+        cards = self.enterContext(CardDatabase(catalog))
+        self.owner.app.state.runtime.card_db = cards
+        _register_public_deck_routes(self.owner.app, lambda _cards, _names: {})
+        blue_row = DeckEntry("Bird", board="tokens", printing=CardPrinting(provider_id=blue_print))
+        red_row = DeckEntry("Bird", board="tokens", printing=CardPrinting(scryfall_id=red_print), token_oracle_id=red)
+        unknown = DeckEntry("Bird", board="tokens")
+        conflicting = DeckEntry("Bird", board="tokens", printing=CardPrinting(scryfall_id=blue_print), token_oracle_id=red)
+        self.assertIsNone(resolve_saved_deck_card(cards, unknown))
+        self.assertIsNone(resolve_saved_deck_card(cards, conflicting))
+        deck = DeckDefinition("Exact tokens", [blue_row, red_row, unknown], [])
+        deck_id = self._save(self.owner_id, deck, public=True)["id"]
+        base = f"/api/v1/me/decks/{deck_id}/artwork"
+        saved = self.owner.get(base)
+        self.assertEqual(200, saved.status_code, saved.text)
+        data = saved.json()
+        self.assertEqual([(blue, [0]), (red, [1])],
+                         [(row["oracle"], row["entry_indices"]) for row in data["cards"]])
+        self.assertEqual(404, self.owner.get(base + f"/faces/{small}/0").status_code)
+        for oracle, color, rules in ((blue, "U", "Flying"), (red, "R", "Haste")):
+            result = self.owner.get(base + f"/faces/{oracle}/0")
+            self.assertEqual(200, result.status_code, result.text)
+            card = result.json()["card"]
+            self.assertEqual(("Bird", "Token Creature — Bird", "", [color], rules, "2", "2"),
+                             tuple(card[key] for key in ("name", "type_line", "mana_cost", "colors",
+                                                          "oracle_text", "power", "toughness")))
+        preview = self.anonymous.get(f"/api/v1/public/decks/{deck_id}?workspace=true").json()["deck"]
+        self.assertEqual([blue, red, None], [row.get("token_oracle_id") for row in preview["entries"]])
+        self.assertNotIn("provider_id", preview["entries"][0].get("printing", {}))
+        self.assertIsNone(self.store.saved_deck(self.owner_id, deck_id).entries[0].token_oracle_id)
+        carry = ArtworkCarry.from_decks("0" * 64, "0" * 32, cards,
+                                      DeckDefinition("Source", [blue_row], []),
+                                      DeckDefinition("Target", [red_row], []))
+        self.assertEqual({}, carry.current_faces)
 
     def test_reviewed_portrait_matches_exact_deck_face_and_file_and_still_requires_approval(self):
         root = Path(self.enterContext(TemporaryDirectory()))

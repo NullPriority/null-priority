@@ -4,6 +4,7 @@ import {
   type PublicDeckSummary, type Room, type SavedDeck, type SavedDeckWorkspace,
 } from "./api";
 import { cardImageUrl } from "./CardSurface";
+import { queueArtwork } from "./cardArtworkPreload";
 import { DeckArtwork, type DeckArtworkRows } from "./DeckArtwork";
 import { PublicDeckDetail } from "./DeckDiscovery";
 import { bracketLabel, DeckWorkspace } from "./DeckWorkspace";
@@ -30,8 +31,12 @@ function DeckTile({ deck, path, selected, prepare, showWorkspace }: {
   prepare?: () => void;
   showWorkspace: () => void;
 }) {
+  function warm() {
+    queueArtwork((deck.commander_art ?? []).map(({ cid, name }) => cardImageUrl({ n: name, cid }, "art_crop")), "intent");
+    prepare?.();
+  }
   return <a className="deck-rail-tile" href={path} aria-current={selected ? "page" : undefined}
-    onFocus={prepare} onPointerEnter={prepare} onClick={showWorkspace}>
+    onFocus={warm} onPointerEnter={warm} onClick={showWorkspace}>
     <div className="deck-rail-art" aria-hidden="true">
       {deck.commander_art?.map(({ cid, name }) => <img key={cid} alt="" loading="lazy"
         src={cardImageUrl({ n: name, cid }, "art_crop")} onError={(event) => { event.currentTarget.hidden = true; }} />)}

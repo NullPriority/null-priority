@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, request, type FollowedDeck, type PublicDeckDetailResponse, type PublicDeckSnapshot, type SavedDeck } from "./api";
-import { DeckCardArtwork, type SharedArtworkFace } from "./DeckCardArtwork";
+import { DeckCardArtwork, useDeckArtworkCache, type DeckArtworkCache, type SharedArtworkFace } from "./DeckCardArtwork";
 import { DeckPrimerReader } from "./DeckPrimer";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
@@ -13,14 +13,14 @@ const revisionDateFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
 });
 
-function PublicDeckArtwork({ faces }: { faces: SharedArtworkFace[] }) {
+function PublicDeckArtwork({ faces, cache }: { faces: SharedArtworkFace[]; cache: DeckArtworkCache }) {
   const [open, setOpen] = useState(false);
   if (!faces.length) return null;
   return <details className="deck-discovery-artwork" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary>Shared artwork ({faces.length})</summary>
     {open && <div className="deck-discovery-artwork-grid">
       {faces.map((face) => <figure key={face.image_url}>
-        <DeckCardArtwork source={face} label={face.name} lazy />
+        <DeckCardArtwork source={face} cache={cache} label={face.name} lazy />
         <figcaption>{face.name}</figcaption>
       </figure>)}
     </div>}
@@ -41,6 +41,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
   const [historical, setHistorical] = useState<PublicDeckSnapshot>();
   const [shared, setShared] = useState<{ deckId: string; faces: SharedArtworkFace[] }>();
   const pending = useRef(false);
+  const artworkCache = useDeckArtworkCache();
   const deck = detail?.deck;
   const available = detail?.deck ? detail : undefined;
   const following = detail?.following ?? false;
@@ -270,14 +271,15 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
         {selected.publication.note && <p className="deck-public-creator-note">{selected.publication.note}</p>}
       </section>}
       <div className="deck-workspace-content" data-overview={entries.length > 0}>
-        <DeckEditor key={selected.id} entries={entries} cardRefs={{}} cardDetails={details} sharedArtwork={sharedFaces} browseControls />
+        <DeckEditor key={selected.id} entries={entries} cardRefs={{}} cardDetails={details} sharedArtwork={sharedFaces}
+          sharedArtworkCache={artworkCache} browseControls />
         {entries.length > 0 && <DeckWorkspaceOverview entries={entries} details={details} />}
       </div>
       {selected.primer && <details className="deck-primer-panel" open>
         <summary>Deck primer</summary>
         <DeckPrimerReader markdown={selected.primer} />
       </details>}
-      {sharedFaces && <PublicDeckArtwork key={selected.id} faces={sharedFaces} />}
+      {sharedFaces && <PublicDeckArtwork key={selected.id} faces={sharedFaces} cache={artworkCache} />}
     </>}
   </section>;
 }

@@ -491,7 +491,10 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
         runtime=Depends(_runtime),
     ):
         try:
-            result = runtime.store.public_deck(deck_id, viewer_id=viewer_id, include_revisions=workspace)
+            result = runtime.store.public_deck(
+                deck_id, viewer_id=viewer_id, include_revisions=workspace,
+                token_catalog=runtime.card_db if workspace else None,
+            )
             if workspace and (deck := result["deck"]):
                 result["card_details"] = catalog_card_details(
                     runtime.card_db, (entry["name"] for entry in deck["entries"]),

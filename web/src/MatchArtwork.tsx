@@ -14,8 +14,8 @@ type ReadScope = {
   active: boolean;
   epoch: number;
   revision: number;
-  publicFaces: ReadonlyMap<string, number>;
-  load: (reference: string, face: number, version: string) => Promise<Asset | null>;
+  publicFaces: ReadonlyMap<string, { face: number; signature: string }>;
+  load: (reference: string, face: number, identity: string, version: string) => Promise<Asset | null>;
   update: (status: Status) => void;
 };
 
@@ -32,17 +32,19 @@ export function MatchArtworkProvider({ gameId, view, children }: {
   const path = "/api/v1/games/" + encodeURIComponent(gameId) + "/artwork";
   const [status, update] = useState<Status>(NO_ARTWORK);
   const assets = useRef(new Map<string, Asset>());
+  const bytes = useRef(0);
   const reads = useRef(new Map<string, Promise<Asset | null>>());
+  const checked = useRef(new Map<string, string | null>());
   const publicFaces = useMemo(() => {
-    const result = new Map<string, number>();
+    const result = new Map<string, { face: number; signature: string }>();
     for (const player of Object.values(record(view.state.players))) {
       const seats = record(player);
       for (const zone of [seats.bf, seats.cmd]) {
         if (!Array.isArray(zone)) continue;
         for (const value of zone) {
           const card = record(value);
-          if (typeof card.id === "string" && typeof card.cid === "string" && card.n !== "?" && !card.fd) {
-            result.set(card.id, Number(card.face ?? 0));
+          if (typeof card.id === "string" && typeof card.cid === "string" && card.n !== "?" && !card.fd && !card.tok) {
+            result.set(card.id, { face: Number(card.face ?? 0), signature: JSON.stringify(card) });
           }
         }
       }
@@ -62,12 +64,14 @@ export function MatchArtworkProvider({ gameId, view, children }: {
     return () => { active = false; window.clearInterval(timer); };
   }, [path]);
 
-  function load(reference: string, face: number, version: string): Promise<Asset | null> {
-    const identity = reference + ":" + face;
+  function load(reference: string, face: number, identity: string, version: string): Promise<Asset | null> {
     const scope = identity + ":" + version;
+    const known = assets.current.get(identity);
+    const confirmed = checked.current.get(scope);
+    if (confirmed === null) return Promise.resolve(null);
+    if (known && known.asset === confirmed) return Promise.resolve(known);
     const latest = reads.current.get(scope);
     if (latest) return latest;
-    const known = assets.current.get(identity);
     const query = new URLSearchParams({ reference, face: String(face) });
     if (known) query.set("known", known.asset);
     const pending = request<{ png: string | null; asset?: string; card?: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkCrop }>(
@@ -75,14 +79,22 @@ export function MatchArtworkProvider({ gameId, view, children }: {
     ).then((image) => {
       if (image.png && image.asset && image.card) {
         const asset = { asset: image.asset, src: "data:image/png;base64," + image.png, card: { ...image.card, crop: image.crop }, frame: image.frame };
+        bytes.current -= assets.current.get(identity)?.src.length ?? 0;
+        assets.current.delete(identity);
         assets.current.set(identity, asset);
-        if (assets.current.size > 64) {
-          const first = assets.current.keys().next();
-          if (!first.done) assets.current.delete(first.value);
+        bytes.current += asset.src.length;
+        while (bytes.current > 32 * 1024 * 1024 || assets.current.size > 32) {
+          const [oldest, evicted] = assets.current.entries().next().value!;
+          bytes.current -= evicted.src.length;
+          assets.current.delete(oldest);
         }
         return asset;
       }
       return known && image.asset === known.asset ? known : null;
+    }).then((asset) => {
+      checked.current.set(scope, asset?.asset ?? null);
+      if (checked.current.size > 64) checked.current.delete(checked.current.keys().next().value!);
+      return asset;
     }).catch(() => null).finally(() => { reads.current.delete(scope); });
     reads.current.set(scope, pending);
     return pending;
@@ -97,23 +109,24 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number): Ass
   const scope = useContext(ArtworkContext);
   const card = record(value);
   const id = typeof card.id === "string" ? card.id : "";
-  const visible = Boolean(scope?.active && scope.publicFaces.get(id) === face
-    && card.cid && !card.fd && card.n !== "?");
-  const version = scope ? scope.epoch + ":" + scope.revision : "";
-  const key = visible ? id + ":" + face + ":" + version : "";
-  const [resolved, setResolved] = useState<{ key: string; image: Asset }>();
+  const projected = scope?.publicFaces.get(id);
+  const identity = scope?.active && projected?.face === face
+    && card.cid && !card.fd && !card.tok && card.n !== "?" && projected.signature === JSON.stringify(card)
+    ? JSON.stringify([scope.path, scope.epoch, id, projected.signature]) : "";
+  const version = scope?.revision ?? -1;
+  const [resolved, setResolved] = useState<{ identity: string; revision: number; image: Asset }>();
 
   useEffect(() => {
-    if (!key || !scope) return;
+    if (!identity || !scope) { setResolved(undefined); return; }
     let current = true;
-    void scope.load(id, face, version).then((image) => {
-      if (current) setResolved(image ? { key, image } : undefined);
+    void scope.load(id, face, identity, String(version)).then((image) => {
+      if (current) setResolved(image ? { identity, revision: version, image } : undefined);
     });
     return () => { current = false; };
-    // The key includes the authorized public face, view revision and selection epoch.
-  }, [key]);
+    // Validate every new projection. Keep a confirmed image visible across unrelated changes.
+  }, [identity, version]);
 
-  return key && resolved?.key === key ? resolved.image : undefined;
+  return identity && resolved?.identity === identity && resolved.revision <= version ? resolved.image : undefined;
 }
 
 export function useMatchArtworkCrop(value: JsonValue | undefined, face: number): Asset | undefined {

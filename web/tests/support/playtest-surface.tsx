@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { useRef, useState } from "react";
 import { PlayerBoard, attachedBattlefieldCards } from "../../src/PlayerBoard";
-import { CardTile } from "../../src/CardSurface";
+import { CardTile, GameCardImageWarmup } from "../../src/CardSurface";
 import { ContextualDecision } from "../../src/ContextualDecision";
 import { TurnStatus } from "../../src/TurnStatus";
 import { PriorityControls } from "../../src/PriorityControls";
@@ -134,7 +134,8 @@ function SearchLayout() {
 function PrivateLibrary() {
   const [known, setKnown] = useState(true);
   const top = { id: "known-land", n: "Privately known land", cid: "01234567" };
-  const player = { lib_n: 38, known_top: known ? [top] : [] };
+  const player = { lib_n: 38, known_top: known ? [top] : [],
+    bf: [{ id: "concealed-card", n: "?", cid: "87654321", fd: true }] };
   const lookAction: LegalAction = { id: "choose", action: "choose", form: { v: 1, fields: [{
     name: "choice", control: "select", default: "continue", options: [{ value: "continue" }],
   }] } };
@@ -144,6 +145,7 @@ function PrivateLibrary() {
       ctx: { operation: "inspect_target_library", objects: [{ id: top.id, name: top.n }] } },
   };
   return <div className="game-shell">
+    <GameCardImageWarmup view={lookView} />
     <ZonePiles seat="B" player={player} view={lookView} hidden={false} highlightedTargets={[]} onOpen={() => undefined} />
     {known && <ContextualDecision action={lookAction} view={lookView} disabled={false} submitting={false}
       autoPass={false} labelFor={(ref) => ref} onSubmit={() => undefined} />}

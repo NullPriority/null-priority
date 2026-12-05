@@ -232,7 +232,12 @@ Both operations recheck their permissions and leave the draft and saved
 versions intact.
 
 The saved-deck artwork workspace addresses each card by Oracle ID and face
-index. Requests that create or select artwork carry the digest of the saved
+index. A saved token resolves through its explicit Oracle ID or its exact
+pinned printing. An ambiguous same-name token has no artwork target. Artwork
+choices provide the saved entry indices for the selected identity. The public
+workspace also projects the resolved token ID for its original-card and
+artwork previews. These projections do not rewrite the saved list.
+Requests that create or select artwork carry the digest of the saved
 deck definition. An artwork revision contains only explicitly selected,
 approved candidate images. It remains available to the owner after candidate
 removal. Theme text and candidate and revision media use owner-only,

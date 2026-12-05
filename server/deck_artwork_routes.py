@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import Field, StringConstraints, TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from quorune.carddb import CardDatabase, CardRecord, PrintedCardFace
+from quorune.carddb import CardDatabase, PrintedCardFace
 from quorune.deck import DeckDefinition
 
 from .artwork_frames import ARTWORK_MAX_ZOOM, ARTWORK_MIN_ZOOM, ArtworkCrop
@@ -33,6 +33,7 @@ from .deck_artwork_media import (
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
+from .deck_tokens import saved_deck_artwork_faces
 from .overart_template import amber_overart_template
 from .permissions import has_permission, require_live_permission
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
@@ -272,20 +273,7 @@ class OwnedArtworkDeck:
     cards: CardDatabase
 
     def face_choices(self) -> list[dict]:
-        choices: dict[str, CardRecord] = {}
-        for name in dict.fromkeys(entry.name for entry in self.definition.entries):
-            try:
-                card = self.cards.lookup(name, fuzzy=False)
-            except KeyError:
-                continue
-            choices.setdefault(card.oracle_id, card)
-        return [
-            {
-                "oracle": card.oracle_id, "name": card.name,
-                "faces": [str(face.get("name") or card.name) for face in card.faces] or [card.name],
-            }
-            for card in choices.values()
-        ]
+        return saved_deck_artwork_faces(self.cards, self.definition.entries)
 
     def require_face(self, oracle: str, face: int) -> None:
         if not any(card["oracle"] == oracle and 0 <= face < len(card["faces"]) for card in self.face_choices()):

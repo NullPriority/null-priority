@@ -1,39 +1,87 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
-const artworkPreloadConcurrency = 4;
+type Priority = "background" | "nearby" | "intent";
+type Job = { sources: Map<symbol, Priority> };
+const priorities = { intent: 2, nearby: 1, background: 0 };
+const pending = new Map<string, Job>();
+const active = new Map<string, number>();
+const warmed = new Map<string, number>();
+const retryAfter = new Map<string, number>();
+const concurrency = 4;
+const pendingLimit = 256;
+const warmLifetime = 2 * 60_000;
+let scheduled = false;
 
-export function useArtworkPreload(urls: readonly (string | undefined)[]) {
-  const warmed = useRef(new Set<string>());
+function pump() {
+  scheduled = false;
+  while (active.size < concurrency && pending.size) {
+    let next = "";
+    let rank = -1;
+    const backgroundActive = [...active.values()].includes(priorities.background);
+    for (const [url, job] of pending) {
+      const priority = Math.max(...Array.from(job.sources.values(), (level) => priorities[level]));
+      if (priority === priorities.background && backgroundActive) continue;
+      if (priority > rank) { next = url; rank = priority; }
+      if (rank === priorities.intent) break;
+    }
+    if (!next) return;
+    pending.delete(next);
+    active.set(next, rank);
+    const image = new Image();
+    image.fetchPriority = rank === priorities.intent ? "auto" : "low";
+    image.src = next;
+    const url = next;
+    void image.decode().then(() => {
+      warmed.delete(url);
+      warmed.set(url, Date.now() + warmLifetime);
+      if (warmed.size > 256) warmed.delete(warmed.keys().next().value!);
+    }).catch(() => {
+      // Only delay speculative retry. A visible image gets its ordinary fallback.
+      retryAfter.set(url, Date.now() + 15_000);
+      if (retryAfter.size > 128) retryAfter.delete(retryAfter.keys().next().value!);
+    }).finally(() => {
+      active.delete(url);
+      schedule();
+    });
+  }
+}
+
+function schedule() {
+  if (scheduled) return;
+  scheduled = true;
+  // Start after all mounted views have submitted their priorities.
+  window.setTimeout(pump, 0);
+}
+
+export function queueArtwork(urls: readonly (string | undefined)[], priority: Priority = "background") {
+  const source = Symbol();
+  const requested: string[] = [];
+  for (const url of new Set(urls)) {
+    if (!url || active.has(url) || (warmed.get(url) ?? 0) > Date.now()) continue;
+    if (priority !== "intent" && (retryAfter.get(url) ?? 0) > Date.now()) continue;
+    const existing = pending.get(url);
+    if (!existing && pending.size >= pendingLimit) {
+      const displaced = [...pending].reverse().find(([, job]) =>
+        [...job.sources.values()].every((level) => priorities[level] < priorities[priority]));
+      if (!displaced) break;
+      pending.delete(displaced[0]);
+    }
+    const job = existing ?? { sources: new Map() };
+    job.sources.set(source, priority);
+    pending.set(url, job);
+    requested.push(url);
+  }
+  if (requested.length) schedule();
+  return () => {
+    for (const url of requested) {
+      const job = pending.get(url);
+      job?.sources.delete(source);
+      if (!job?.sources.size) pending.delete(url);
+    }
+  };
+}
+
+export function useArtworkPreload(urls: readonly (string | undefined)[], priority: Priority = "background") {
   const key = JSON.stringify([...new Set(urls.filter(Boolean))]);
-  useEffect(() => {
-    const queue = (JSON.parse(key) as string[]).filter((url) => !warmed.current.has(url));
-    const loading = new Set<HTMLImageElement>();
-    let cursor = 0;
-    let stopped = false;
-
-    async function warm() {
-      while (!stopped && cursor < queue.length) {
-        const url = queue[cursor++];
-        const image = new Image();
-        image.fetchPriority = "low";
-        loading.add(image);
-        image.src = url;
-        try {
-          await image.decode();
-        } catch {
-          // The tile handles unavailable crops and tries the full card image when shown.
-        }
-        loading.delete(image);
-        if (!stopped) warmed.current.add(url);
-      }
-    }
-
-    for (let worker = 0; worker < Math.min(artworkPreloadConcurrency, queue.length); worker++) {
-      void warm();
-    }
-    return () => {
-      stopped = true;
-      for (const image of loading) image.removeAttribute("src");
-    };
-  }, [key]);
+  useEffect(() => queueArtwork(JSON.parse(key) as string[], priority), [key, priority]);
 }

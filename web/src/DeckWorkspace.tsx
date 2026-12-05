@@ -153,6 +153,10 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
   const rowArtwork = useMemo(() => {
     const rows = new Map<number, DeckArtworkRow>();
     if (!artworkDeckId || artwork?.deckId !== artworkDeckId || contentDirty) return rows;
+    if (artwork.cards.some((card) => card.entryIndices !== undefined)) {
+      for (const card of artwork.cards) for (const index of card.entryIndices ?? []) rows.set(index, card);
+      return rows;
+    }
     const names = new Map(artwork.cards.map((card) => [card.name, card]));
     const ids = new Map<string, DeckArtworkRow | null>();
     for (const card of artwork.cards) {

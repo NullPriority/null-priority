@@ -130,6 +130,10 @@ test("@browser-rules a committed commander cast releases a canceled Pass turn ho
 });
 
 test("@browser-rules private library look shows the card and removes the hover after shuffle", async ({ page }) => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "image") reads.push(new URL(request.url()).pathname);
+  });
   await routePlaytestCardArt(page);
   await mountFollowupSurface(page, "private-library");
   await expect(page.getByRole("group", { name: "Privately viewed library cards" })).toContainText("Privately known land");
@@ -143,6 +147,8 @@ test("@browser-rules private library look shows the card and removes the hover a
   await library.hover();
   await expect(hover).toHaveCount(0);
   await expect(library).not.toContainText("Privately known land");
+  expect(reads).toContain("/api/v1/cards/01234567/image");
+  expect(reads).not.toContain("/api/v1/cards/87654321/image");
 });
 
 test("@browser-rules stack spells name their announced targets in plain text", async ({ page }) => {

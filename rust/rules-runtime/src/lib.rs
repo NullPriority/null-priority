@@ -265,6 +265,8 @@ mod python_combat_recipient_goad;
 #[cfg(feature = "python")]
 mod python_command_storm_grant;
 #[cfg(feature = "python")]
+mod python_saved_deck_card;
+#[cfg(feature = "python")]
 mod python_compiled_activation;
 #[cfg(feature = "python")]
 mod python_convoked_connive;
@@ -582,6 +584,9 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     python_color_cast_land_counter::register(module)?;
     revealed_land_or_draw::register(module)?;
     mixed_stack_counter_target::register(module)?;
+    module.add_function(wrap_pyfunction!(python_saved_deck_card::resolve_saved_deck_card, module)?)?;
+    module.add_function(wrap_pyfunction!(python_saved_deck_card::saved_deck_artwork_faces, module)?)?;
+    module.add_function(wrap_pyfunction!(python_saved_deck_card::project_saved_token_oracles, module)?)?;
     module.add("STATE_BASED_ABI", 1)?;
     module.add("LOCKED_EFFECTS_ABI", 1)?;
     module.add("SCOPED_LAYER_CACHE_ABI", 3)?;

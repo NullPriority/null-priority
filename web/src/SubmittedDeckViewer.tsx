@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { api, request, type DeckBoard, type DeckCardSummary, type DeckPrinting, type OpposingDeckPrimer } from "./api";
 import { asList, asRecord, cardImageUrl, printingLabel } from "./CardSurface";
 import { ManaText } from "./ManaText";
+import { useArtworkPreload } from "./cardArtworkPreload";
 import { DeckPrimerReader } from "./DeckPrimer";
 import type { ProjectedView } from "./protocol";
 import { useCompanionWindow } from "./useCompanionWindow";
@@ -128,6 +129,10 @@ export function SubmittedDeckList({ result, library }: {
     ? result.card_details[selected.entry.name] : undefined;
 
   const readingOrder = groups.flatMap(({ rows }) => rows);
+  useArtworkPreload(readingOrder.slice(0, 12).map(({ entry }) => cardImageUrl(
+    { n: entry.name, cid: result.card_details[entry.name]?.cid ?? "", printing: entry.printing },
+    display === "grid" ? "small" : "normal",
+  )), "nearby");
   const navigateCard = (direction: number) => {
     if (!selected) return;
     const current = readingOrder.findIndex(({ index }) => index === selected.index);

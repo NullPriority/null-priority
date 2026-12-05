@@ -8,7 +8,7 @@ import sqlite3
 from typing import Any, TYPE_CHECKING
 import uuid
 
-from quorune import DeckDefinition, deck_list_fingerprint
+from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
 
 from .deck_discovery import (
     export_public_deck, library_deck_summary, list_public_decks,
@@ -19,6 +19,7 @@ from .deck_follows import (
     followed_revision_row, public_deck_view, published_revision_rows,
 )
 from .deck_primers import DeckPrimer, active_revision_id, read_primer, visible_primer
+from .deck_tokens import project_saved_token_oracles
 from .store_errors import StoreForbidden, StoreNotFound
 
 
@@ -41,6 +42,7 @@ class DeckLibraryStore:
 
     def public_deck(
         self, deck_id: str, *, viewer_id: str | None = None, include_revisions: bool = False,
+        token_catalog: CardDatabase | None = None,
     ) -> dict[str, Any]:
         with self._connection(write=viewer_id is not None) as connection:
             if viewer_id is None:
@@ -49,6 +51,9 @@ class DeckLibraryStore:
             if detail and detail["deck"] is not None:
                 deck = detail["deck"]
                 if row := public_deck_row(connection, deck["id"]):
+                    if token_catalog is not None and any(entry["board"] == "tokens" for entry in deck["entries"]):
+                        saved = DeckDefinition.from_dict(json.loads(row["definition_json"]))
+                        project_saved_token_oracles(token_catalog, saved.entries, deck["entries"])
                     if primer := visible_primer(connection, row, viewer_id):
                         deck["primer"] = primer
                     if include_revisions and detail["following"]:

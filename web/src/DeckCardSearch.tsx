@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type CatalogDeckCard, type DeckBoard } from "./api";
+import { useArtworkPreload } from "./cardArtworkPreload";
+import { cardImageUrl } from "./CardSurface";
+import { catalogCache } from "./catalogCache";
 import { ManaText } from "./ManaText";
 
 type Search = { query: string; cards?: CatalogDeckCard[]; error?: string };
+const queries = catalogCache<CatalogDeckCard[]>(48);
+
+function thumbnail(card: CatalogDeckCard) {
+  return cardImageUrl({ n: card.name, cid: card.cid }, "small");
+}
 
 export function DeckCardSearch({ boards, onAdd }: {
   boards: Record<DeckBoard, string>;
@@ -12,20 +20,22 @@ export function DeckCardSearch({ boards, onAdd }: {
   const [board, setBoard] = useState<DeckBoard>("mainboard");
   const [search, setSearch] = useState<Search>();
   const input = useRef<HTMLInputElement>(null);
-  const query = text.trim();
-  const result = search?.query === query ? search : undefined;
+  const query = text.trim().toLowerCase();
+  const hit = query.length >= 2 ? queries.get(query) : undefined;
+  const result = hit ? { query, cards: hit } : search?.query === query ? search : undefined;
+  useArtworkPreload(result?.cards?.slice(0, 8).map(thumbnail) ?? [], "nearby");
+
   useEffect(() => {
-    if (query.length < 2) return;
-    const controller = new AbortController();
+    if (query.length < 2 || queries.get(query)) return;
+    let current = true;
     const timer = window.setTimeout(() => {
-      void api.searchDeckCards(query, controller.signal).then(({ cards }) => {
-        if (!controller.signal.aborted) setSearch({ query, cards });
+      void queries.load(query, () => api.searchDeckCards(query).then(({ cards }) => cards)).then((cards) => {
+        if (current) setSearch({ query, cards });
       }).catch((caught) => {
-        if (!controller.signal.aborted) setSearch({ query,
-          error: caught instanceof Error ? caught.message : "Card search is unavailable." });
+        if (current) setSearch({ query, error: caught instanceof Error ? caught.message : "Card search is unavailable." });
       });
-    }, 150);
-    return () => { window.clearTimeout(timer); controller.abort(); };
+    }, 80);
+    return () => { current = false; window.clearTimeout(timer); };
   }, [query]);
 
   function add(card: CatalogDeckCard) {
@@ -51,14 +61,18 @@ export function DeckCardSearch({ boards, onAdd }: {
     {query.length >= 2 && !result && <small role="status">Searching catalog…</small>}
     {result?.error && <small role="alert">{result.error}</small>}
     {result?.cards && (result.cards.length ? <ul className="deck-catalog-results" aria-label="Matching cards">
-      {result.cards.map((card) => <li key={card.cid}>
+      {result.cards.map((card) => {
+        const src = thumbnail(card);
+        return <li key={card.cid}>
         <button type="button" className="secondary-button" aria-label={`Add ${card.name} to ${boards[board]}`}
           onClick={() => add(card)}>
-          <span><strong>{card.name}</strong><small>{card.type_line}</small></span>
+          <span className="deck-result-thumbnail" aria-hidden="true">{src && <img src={src}
+            alt="" loading="lazy" decoding="async" onError={({ currentTarget }) => { currentTarget.hidden = true; }} />}</span>
+          <span className="deck-result-name"><strong>{card.name}</strong><small>{card.type_line}</small></span>
           {card.mana_cost && <ManaText text={card.mana_cost} className="mana-cost" />}
           <span aria-hidden="true" className="deck-result-plus">+</span>
         </button>
-      </li>)}
+      </li>; })}
     </ul> : <small role="status">No cards match.</small>)}
   </section>;
 }

@@ -17,6 +17,7 @@ import { ManaText, OracleText, spokenMana } from "./ManaText";
 import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
 import { useMatchArtwork, useMatchArtworkCrop } from "./MatchArtwork";
+import { useArtworkPreload } from "./cardArtworkPreload";
 import { artworkCropStyle } from "./artwork-frame";
 import { actionTitle, cardActionCost, isCardDropAction } from "./tablePresentation";
 
@@ -83,6 +84,26 @@ export function cardImageUrl(value: JsonValue, size: string, face = Number(asRec
   } else if (typeof printing.scryfall_id === "string") query.set("printing", printing.scryfall_id);
   if (allowDefault && (query.has("edition") || query.has("printing"))) query.set("fallback", "true");
   return `/api/v1/cards/${cid}/image?${query}`;
+}
+
+export function visibleCardImageUrl(value: JsonValue | undefined, size: string, view: ProjectedView) {
+  const projected = asRecord(value);
+  return value && !projected.fd && projected.n !== "?"
+    ? cardImageUrl(value, size, undefined, { tokenArt: view.tokenArt }) : undefined;
+}
+
+export function GameCardImageWarmup({ view }: { view: ProjectedView }) {
+  const players = Object.values(asRecord(view.state.players)).map(asRecord);
+  const battlefield = players.flatMap((player) => asList(player.bf));
+  const visible = players.flatMap((player) =>
+    ["cmd", "hand", "known_hand", "known_top", "gy", "ex"].flatMap((zone) => asList(player[zone]).slice(-12))
+  );
+  useArtworkPreload(battlefield.slice(0, 48).map((card) => visibleCardImageUrl(card, "art_crop", view)), "nearby");
+  useArtworkPreload([...visible.slice(0, 48), ...asList(view.state.stack).slice(0, 8)]
+    .map((card) => visibleCardImageUrl(card, "small", view)));
+  useArtworkPreload([...battlefield.slice(0, 6), ...visible.slice(0, 6)]
+    .map((card) => visibleCardImageUrl(card, "large", view)));
+  return null;
 }
 
 function currentStats(card: Record<string, JsonValue>, definition: Record<string, JsonValue> = {}) {
