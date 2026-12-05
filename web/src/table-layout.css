@@ -109,11 +109,11 @@
 .game-topbar .turn-status-copy { grid-area: turn; gap: .15rem .34rem; }
 .game-topbar .phase-rail { grid-area: phases; gap: .2rem; }
 .game-topbar .table-header-tools { grid-area: tools; }
-.game-topbar .turn-status .phase-rail button { min-height: 26px; padding-block: .15rem; }
+.game-topbar .turn-status .phase-rail button { min-height: 26px; padding-block: .15rem; overflow: hidden; }
 .game-topbar .turn-status.compact .phase-rail button { min-height: 24px; }
 @media (min-width: 1680px) {
   .game-topbar > .turn-status:not(.terminal) {
-    grid-template: "turn phases tools" auto / minmax(0, max-content) minmax(22rem, 1fr) minmax(0, max-content);
+    grid-template: "turn phases tools" auto / max-content minmax(0, 1fr) auto;
   }
 }
 @media (max-width: 700px) {

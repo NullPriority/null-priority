@@ -101,7 +101,10 @@ def pinned_oracle_program_reads(registry, *, catalog=None):
 
 def pinned_engine_program_reads(engine):
     """Pin the catalog and Oracle program inputs for an engine action."""
-    return pinned_oracle_program_reads(engine.semantics, catalog=getattr(engine, "card_db", None))
+    registry = getattr(engine, "semantics", None)
+    if registry is None:
+        return nullcontext()
+    return pinned_oracle_program_reads(registry, catalog=getattr(engine, "card_db", None))
 
 
 def read_oracle_program_candidates(registry, oracle_id: str):
