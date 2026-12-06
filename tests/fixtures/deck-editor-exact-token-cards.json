@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "source": "Pinned exact token identity for the browser deck save witness.",
+  "cards": [
+    {
+      "oracle_id": "ee6f463c-5dd3-4a1d-8543-7f7cf7f27f48",
+      "name": "Bird",
+      "mana_cost": "",
+      "type_line": "Token Creature — Bird",
+      "oracle_text": "Flying",
+      "layout": "token",
+      "cmc": 0,
+      "power": "2",
+      "toughness": "2",
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Flying"
+      ],
+      "produced_mana": [],
+      "legalities": {}
+    }
+  ]
+}

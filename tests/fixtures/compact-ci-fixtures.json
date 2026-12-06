@@ -8459,6 +8459,7 @@
     "tests/fixtures/death-keyword-absence-cards.json",
     "tests/fixtures/decayed-cards.json",
     "tests/fixtures/deck-alias-collision-cards.json",
+    "tests/fixtures/deck-editor-exact-token-cards.json",
     "tests/fixtures/declare-attack-cast-window-cards.json",
     "tests/fixtures/declared-attack-against-opponent-cards.json",
     "tests/fixtures/declared-attacker-controller-life-cards.json",
