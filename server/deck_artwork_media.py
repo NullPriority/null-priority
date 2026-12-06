@@ -334,6 +334,7 @@ def portrait_text_matches(png: bytes, face: PrintedCardFace, reader: PortraitRea
 def portrait_prompt(
     face: PrintedCardFace, theme: str, display_name: str | None = None, *, allow_bracketed_type: bool = False,
     overframe_title_band: bool = False, overframe_row_percent: int = 12,
+    borderless: bool = False, preserve_frame: bool = False,
 ) -> str:
     type_format = (
         f"If the requested edit calls for a bracketed type label, print exactly {_bracketed_type(face.type_line)} "
@@ -367,8 +368,15 @@ def portrait_prompt(
             "Use an upright Matrix Book-style serif for the complete rules, with close leading, a fine separator "
             "above any stats, and a compact right-aligned stat line. "
         )
+    if preserve_frame:
+        frame_layout = "keeping the existing framed or rail-free layout wherever the edit permits"
+    elif borderless:
+        frame_layout = "with illustration reaching trim and no outer rails"
+    else:
+        frame_layout = "with a distinct frame and illustration"
     return (
-        "Draw one complete portrait fantasy card at 63 × 88 mm print trim, with a distinct frame, illustration, readable title and rules box "
+        "Draw one complete portrait fantasy card at 63 × 88 mm print trim, " + frame_layout
+        + ", with a readable title and rules area "
         "and unobstructed room for stats. Keep the full card visible, including the outer trim. Use the fields below exactly and in reading "
         "order. " + cost_layout + title_rule + type_format + "Preserve every word and punctuation mark. Use the inline mana and action glyphs indicated "
         "in braces. Omit any optional line with an empty value. Do not add branding, a footer, or other text.\n"

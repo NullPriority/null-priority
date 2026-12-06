@@ -49,7 +49,7 @@
 .artwork-template-lab > summary span { margin-inline-start: .4rem; color: var(--muted); font-size: .82rem; font-weight: 500; }
 .artwork-template-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
 .artwork-template-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .5rem; max-block-size: 17rem; overflow: auto; padding: .6rem .2rem .6rem 0; }
-.artwork-template-choice { display: grid; text-align: left; justify-items: start; gap: .25rem; text-transform: none; color: var(--ink); font-size: .86rem; letter-spacing: normal; background: var(--surface-raised); border-color: var(--line); transform: none; }
+.artwork-template-choice { display: grid; text-align: left; justify-items: start; align-content: start; gap: .25rem; text-transform: none; color: var(--ink); font-size: .86rem; letter-spacing: normal; background: var(--surface-raised); border-color: var(--line); transform: none; }
 .artwork-template-choice span { color: var(--muted); font-size: .8rem; font-weight: 450; line-height: 1.35; }
 .artwork-template-choice:hover:not(:disabled) { background: var(--surface-soft); transform: none; border-color: var(--line-strong); }
 .artwork-template-choice[aria-pressed="true"] { background: color-mix(in srgb, var(--surface-raised) 89%, var(--accent)); border-color: var(--accent); }
@@ -63,3 +63,5 @@
   .artwork-template-filters { grid-template-columns: 1fr; }
 }
 .artwork-template-samples.artwork-studio-examples { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 34rem; }
+.artwork-template-starters { margin-block: .15rem .75rem; }
+.artwork-template-starters button { text-transform: none; font-size: .81rem; letter-spacing: normal; padding: .48rem .65rem; }

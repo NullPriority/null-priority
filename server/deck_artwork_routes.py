@@ -24,6 +24,7 @@ from quorune.carddb import CardDatabase, PrintedCardFace
 from quorune.deck import DeckDefinition
 
 from .artwork_frames import ARTWORK_MAX_ZOOM, ARTWORK_MIN_ZOOM, ArtworkCrop
+from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection
 from .artwork_studio_layers import LAYER_ROLES, letter_layered_card, render_layered_card
 from .deck_artwork import (
     ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkConflict, ArtworkDeck, ArtworkImage,
@@ -576,15 +577,17 @@ def _register_generation_routes(
         text_check_warning = False
         try:
             authorize()
+            direction = ArtworkDirection.from_brief(theme)
             if kind == FULL_CARD_KIND:
                 assert generate_portrait is not None and read_portrait is not None
                 prompt = (
                     "Use the native image generation tool to return exactly one finished card PNG. "
                     + PRINT_TRIM_PROMPT
                     + "Use a flat, straight-on view, high text contrast, and no background outside the frame. "
-                    "Keep all the text inside the frame, with the type, punctuation, numbers, and mana symbols readable. "
+                    "Keep all the text inside the card trim, with the type, punctuation, numbers, and mana symbols readable. "
                     "Style direction can guide the art, frame, and type treatment. The printed fields below are fixed.\n\n"
-                    + portrait_prompt(printed, theme, name)
+                    + (ARTWORK_DIRECTION_PRIORITY + "\n\n" if direction.parts else "")
+                    + portrait_prompt(printed, direction.for_pass(), name, borderless=direction.borderless)
                 )
                 if reference:
                     prompt += "\nReference or franchise direction: " + reference
@@ -603,15 +606,20 @@ def _register_generation_routes(
                         authorize()
                         return edit_portrait(**kwargs)
 
+                    lettering = portrait_prompt(
+                        printed, direction.for_pass("Lettering", include_base=False), name,
+                        borderless=direction.borderless,
+                    )
                     if "composite" in layers:
                         composite = store.studio_layer_image(owned.key, candidate, "composite")
-                        rendered = letter_layered_card(edit=authorized_edit, composite=composite, lettering=prompt)
+                        rendered = letter_layered_card(edit=authorized_edit, composite=composite, lettering=lettering)
                     else:
                         rendered = render_layered_card(
                             render=authorized_render, edit=authorized_edit, original=original,
-                            subject=printed.name + (f", reimagined as {name}" if name else ""),
-                            direction="\n".join(value for value in (theme, reference, subject) if value),
-                            lettering=prompt,
+                            subject=f"{printed.name} ({printed.type_line})" + (f", reimagined as {name}" if name else ""),
+                            direction=direction,
+                            notes="\n".join(value for value in (reference, subject) if value),
+                            lettering=lettering,
                             save_proof=lambda role, png: store.add_studio_layer(owned.key, candidate, attempt, role, png),
                         )
                 elif original is not None:
@@ -632,7 +640,7 @@ def _register_generation_routes(
                 text_check_warning = not portrait_text_matches(png, printed, read_portrait, name)
                 draft = None
             else:
-                kwargs = {"theme": theme, "subject": subject}
+                kwargs = {"theme": theme, "subject": subject or f"{printed.name} ({printed.type_line})"[:ARTWORK_TEXT_LIMIT]}
                 if reference:
                     kwargs["reference"] = reference
                 png = clean_artwork_png(provider.generate(**kwargs))
@@ -891,6 +899,8 @@ def _register_feedback_routes(
                     png = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
                 elif kind == FULL_CARD_KIND:
                     assert edit_full_card is not None and read_portrait is not None
+                    saved_direction = ArtworkDirection.from_brief(theme)
+                    creating_card = original_kind != FULL_CARD_KIND
                     prompt = (
                         "The attached PNG is the sole edit target. Preserve the supplied illustration and all "
                         "visual choices outside the requested changes. If the input is an illustration, build "
@@ -900,9 +910,11 @@ def _register_feedback_routes(
                         + "Use clean edges and high title and rules contrast. Use artwork the owner "
                         "has permission to adapt.\n\nRequested visual edit: " + feedback + "\n\n"
                         + portrait_prompt(
-                            printed, theme, name, allow_bracketed_type=True,
+                            printed, saved_direction.for_pass() if creating_card else "", name,
+                            allow_bracketed_type=bool(re.search(r"\bbracket(?:ed|s)?\b", feedback, re.I)),
                             overframe_title_band=body.layout == "overframe_title_band",
                             overframe_row_percent=body.overframe_row_percent or 12,
+                            borderless=saved_direction.borderless, preserve_frame=not creating_card,
                         )
                     )
                     draft = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
@@ -1128,7 +1140,13 @@ def register_deck_artwork_routes(
         owned.require_face(oracle, face)
         fields = _face_fields(owned.cards, oracle, face)
         theme = store.read(owned.key)["theme"] if art_direction is None else _theme_brief(art_direction)
-        prompt = portrait_prompt(PrintedCardFace.from_view(fields), theme, _display_name(display_name, fields))
+        direction = ArtworkDirection.from_brief(theme)
+        prompt = portrait_prompt(
+            PrintedCardFace.from_view(fields), direction.for_pass(), _display_name(display_name, fields),
+            borderless=direction.borderless,
+        )
+        if direction.parts:
+            prompt = ARTWORK_DIRECTION_PRIORITY + "\n\n" + prompt
         return _private({"card": fields, "prompt": prompt})
 
     @router.put("/theme", dependencies=write)

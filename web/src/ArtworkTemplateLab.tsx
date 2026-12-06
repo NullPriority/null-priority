@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { artworkTemplateGroups, artworkTemplates, emptyArtworkRecipe, recipeDirections,
+import { artworkStartingRecipes, artworkTemplateGroups, artworkTemplates, emptyArtworkRecipe, recipeDirections,
   type ArtworkRecipe, type ArtworkTemplateGroup } from "./artworkTemplates";
 
 const thaliaSource = "https://media.wizards.com/images/magic/tcg/products/dka/jum72rexlj_en.jpg";
@@ -28,6 +28,18 @@ const studioExamples = [
   },
 ] satisfies { title: string; source: string; description: string; image: string; proof?: string;
   choices: ArtworkRecipe["choices"] }[];
+const conciseDescriptions: Record<string, string> = {
+  "sword-weave": "Thread an existing blade or continuous contour through the frame.",
+  "smoked-glass": "Dark translucent rules surface with light ink.",
+  "frosted-glass": "Pale translucent rules surface with dark ink.",
+  "inked-rails": "Matte angular rails, exposed corners, and one accent.",
+  "monoline": "Even, sans-serif title strokes and open rules lettering.",
+  "panorama": "Build a wide-feeling vista inside a portrait card.",
+  "procession": "Follow a street-level route through figures or architecture.",
+  "quiet-portrait": "Isolate a figure, object, or detail of a place.",
+  "borderless": "Carry the illustration to trim without drawing outer rails.",
+  "light-ribbons": "One connected trail passes in front of and behind the frame.",
+};
 export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSaveTheme }: {
   recipe: ArtworkRecipe; disabled: boolean; canSave: boolean; onChange: (recipe: ArtworkRecipe) => void;
   onSaveTheme: () => void;
@@ -36,7 +48,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSave
   const [query, setQuery] = useState("");
   const search = query.trim().toLocaleLowerCase();
   const visible = artworkTemplates.filter((template) => search
-    ? (template.title + " " + template.direction).toLocaleLowerCase().includes(search)
+    ? (template.title + " " + template.description + " " + template.direction).toLocaleLowerCase().includes(search)
     : template.group === category);
   const chosen = artworkTemplates.filter((template) => recipe.choices[template.group] === template.id);
   const directions = recipeDirections(recipe);
@@ -49,6 +61,10 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSave
     <p>Combine an illustration, layout, frame, text treatment, and effects. Keep the same recipe as you move between cards.</p>
     <fieldset disabled={disabled} className="artwork-prompt-combine">
       <legend>Build a recipe</legend>
+      <div className="deck-artwork-actions artwork-template-starters" aria-label="Starting recipes">
+        {artworkStartingRecipes.map((preset) => <button type="button" className="secondary-button" key={preset.title}
+          onClick={() => onChange({ choices: preset.choices, override: "" })}>{preset.title}</button>)}
+      </div>
       <div className="artwork-template-filters">
         <label>Template category<select value={category}
           onChange={(event) => { setCategory(event.target.value as ArtworkTemplateGroup); setQuery(""); }}>
@@ -62,7 +78,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSave
           const active = recipe.choices[template.group] === template.id;
           return <button type="button" key={template.id} className="artwork-template-choice" aria-pressed={active}
             onClick={() => choose(template.group, active ? undefined : template.id)}>
-            <strong>{template.title}</strong><span>{template.direction}</span>
+            <strong>{template.title}</strong><span>{conciseDescriptions[template.id] ?? template.description}</span>
           </button>;
         })}
         {visible.length === 0 && <p>No templates match this search.</p>}

@@ -69,6 +69,9 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const card = studio.getByLabel("Card", { exact: true });
   await expect(card).toHaveValue(thalia.oracle);
   await studio.getByText("Template library", { exact: false }).click();
+  await studio.getByRole("button", { name: "Spell in two inks", exact: true }).click();
+  await expect(studio.getByRole("list", { name: "Recipe templates" }).getByRole("listitem")).toHaveCount(7);
+  await studio.getByRole("button", { name: "Clear recipe", exact: true }).click();
   await studio.getByRole("button", { name: /Ink and ember/ }).click();
   const category = studio.getByLabel("Template category");
   await category.selectOption("overlap");
@@ -89,7 +92,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(compare.getByRole("img", { name: /Complete card for Aster Vale, Gatewarden/ })).toBeVisible();
   expect(generationRequests).toEqual([expect.objectContaining({
     oracle: thalia.oracle, face: 0, deck_revision: revision, display_name: subject,
-    art_direction: expect.stringMatching(/Brush-ink[\s\S]*continuous weapon/), layered: true, use_original_printing: true,
+    art_direction: expect.stringMatching(/Illustration \[ink-and-ember\][\s\S]*single-ended blade/), layered: true, use_original_printing: true,
   })]);
   await studio.getByText("Image generation proofs", { exact: true }).click();
   await expect(studio.getByRole("img", { name: "Composite before lettering" })).toBeVisible();

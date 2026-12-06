@@ -38,7 +38,7 @@ test("saves and reloads editable deck direction and a private reference without 
   await artwork.getByLabel("Override or add direction").fill("Use sapphire edge highlights.");
   await artwork.getByRole("button", { name: "Save recipe as deck theme" }).click();
   const theme = artwork.getByRole("textbox", { name: "Theme brief", exact: true });
-  await expect(theme).toHaveValue(/Art Nouveau stained glass[\s\S]*angular ink rails[\s\S]*Use sapphire edge highlights/);
+  await expect(theme).toHaveValue(/Illustration \[stained-glass\]: Build the illustration[\s\S]*angular ink rails[\s\S]*Use sapphire edge highlights/);
   await artwork.locator(".artwork-template-lab").screenshot({ path: info.outputPath("thalia-prompt-templates.png") });
   await templates.click();
   await open();

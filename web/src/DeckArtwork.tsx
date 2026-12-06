@@ -4,7 +4,7 @@ import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkDirectionEditor } from "./ArtworkDirectionEditor";
 import { ArtworkThemeGuide } from "./ArtworkThemeGuide";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
-import { combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe } from "./artworkTemplates";
+import { artworkBriefBase, combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe } from "./artworkTemplates";
 import { cardImageUrl } from "./CardSurface";
 import { ArtworkStorage } from "./ArtworkStorage";
 import { artworkPath, DECK_ARTWORK_PANEL, rowArtwork, selectedImage, type ArtworkKind,
@@ -63,7 +63,7 @@ function themeWords(value: string): number {
 }
 
 function themeWithinLimit(theme: string, reference: string): boolean {
-  return themeWords(theme) <= 200 && Array.from(theme.trim()).length <= 4000 && Array.from(reference.trim()).length <= 120;
+  return themeWords(artworkBriefBase(theme)) <= 200 && Array.from(theme.trim()).length <= 4000 && Array.from(reference.trim()).length <= 120;
 }
 
 function ThemeBriefFields({ theme, reference, revised, disabled, setTheme, setReference }: {
@@ -71,7 +71,7 @@ function ThemeBriefFields({ theme, reference, revised, disabled, setTheme, setRe
   setTheme: (value: string) => void; setReference: (value: string) => void;
 }) {
   const limitId = useId();
-  const words = themeWords(theme);
+  const words = themeWords(artworkBriefBase(theme));
   const briefTooLong = words > 200 || Array.from(theme.trim()).length > 4000;
   const referenceTooLong = Array.from(reference.trim()).length > 120;
   return <>
@@ -85,7 +85,7 @@ function ThemeBriefFields({ theme, reference, revised, disabled, setTheme, setRe
         placeholder="Describe the subjects, mood, palette, composition, border and type treatment."
         onChange={(event) => setTheme(event.target.value)} />
     </label>
-    <p id={limitId}>{words} / 200 words. Up to 4,000 characters.</p>
+    <p id={limitId}>{words} / 200 freeform words. Up to 4,000 characters including templates.</p>
   </>;
 }
 
@@ -1011,7 +1011,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           setPrompt("");
         })} />}
         {cardDirection && !themeWithinLimit(cardDirection, reference) &&
-          <p role="status">Shorten the combined direction to 200 words or fewer before generating.</p>}
+          <p role="status">Keep the freeform brief to 200 words and the full direction, including templates, to 4,000 characters.</p>}
         <label>Image format
           <select aria-label="Image format" value={input} disabled={busy} onChange={(event) => { setKind(event.target.value as ArtworkInput); setPreview(undefined); }}>
             <option value="illustration">Illustration</option>
@@ -1019,6 +1019,8 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             <option value="yugioh_overart" disabled={!data.overart_editing_available}>Yu-Gi-Oh! overart</option>
           </select>
         </label>
+        {kind === "illustration" && !overartImport && (recipe.choices.frame || recipe.choices.panel || recipe.choices.lettering || recipe.choices.overlap) &&
+          <p>Illustration mode uses the illustration, composition, and palette templates. Choose Complete card to use the frame, lettering, rules panel, and overart effects.</p>}
         {overartImport && <>
           <p>Choose the exact Yu-Gi-Oh! printing or cropped artwork. Review the extended blank, then add the printed fields for {card?.faces[face] ?? "the selected MTG face"}.</p>
           <label>Yu-Gi-Oh! source format

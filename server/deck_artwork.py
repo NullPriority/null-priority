@@ -19,6 +19,7 @@ from quorune.carddb import CardDatabase, PrintedCardFace
 from quorune.deck import DeckDefinition
 
 from .artwork_frames import ArtworkCrop, ArtworkFrame
+from .artwork_studio_direction import artwork_brief_base
 from .deck_artwork_media import portrait_face_digest
 from .deck_tokens import resolve_saved_deck_card
 
@@ -50,8 +51,8 @@ class ArtworkConflict(ValueError):
 
 def checked_theme_brief(value: str) -> str:
     brief = value.strip()
-    if len(brief) > ARTWORK_THEME_LENGTH_LIMIT or len(brief.split()) > ARTWORK_THEME_WORD_LIMIT:
-        raise ValueError("Keep the theme brief to 200 words and 4,000 characters.")
+    if len(brief) > ARTWORK_THEME_LENGTH_LIMIT or len(artwork_brief_base(brief).split()) > ARTWORK_THEME_WORD_LIMIT:
+        raise ValueError("Keep the freeform theme to 200 words and the full direction to 4,000 characters.")
     return brief
 
 

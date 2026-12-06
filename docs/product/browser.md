@@ -316,15 +316,20 @@ or the card you opened from the editor. Choose another saved card or face
 and enter an optional alternate title. The saved card's canonical name,
 mana cost, types, rules, and stats remain the basis for generation.
 **Template library** combines illustration, composition, frame, rules
-surface, lettering, overart effects, and palette directions. A card draft
+surface, lettering, overart effects, and palette directions. Start with a
+character, land, or spell recipe, then change its components. The palette
+guides the art and frame accents. The rules panel retains its own contrast
+and mana symbols retain their standard colors. A card draft
 can use the current recipe without saving a deck theme. **Save recipe as
 deck theme** makes that recipe the default when the studio reopens. Choose
 **Use the original MTG printing as the image reference** to start from the
 saved edition when available.
 
 Complete card generation creates a single finished image. The optional
-four-pass layered mode makes the illustration, transparent frame, and
-registered foreground separately, then typesets over their composite.
+four-pass layered mode makes the illustration and transparent frame, then
+aligns the selected foreground effect to their actual boundaries before
+typesetting the composite. Borderless recipes can use the trim as the
+crossing boundary, and a card with no coherent crossing can omit the effect.
 **Image generation proofs** provides those intermediate images, including
 the composite before lettering. A failed lettering pass can retry on the
 same composite. Compare the new draft with the original printing and review

@@ -18,11 +18,12 @@ from zipfile import ZipFile
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
 from quorune.deck import DeckEntry
 from scripts.build_test_database import build_fixture_database
+from server.artwork_studio_layers import _image_layer, _respect_glass_panel
 from server.deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkStore
 from server.deck_artwork_batch import BatchFace, DeckArtworkBatches, suggested_commander_title
 from server.deck_artwork_routes import register_deck_artwork_routes
@@ -118,6 +119,33 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             self.assertEqual(1, cache.get.await_count)
             provider.generate_full_card.assert_not_called()
 
+    def test_omitted_foreground_keeps_registration_without_accepting_an_opaque_png(self):
+        transparent = io.BytesIO()
+        Image.new("RGBA", (70, 70)).save(transparent, format="PNG")
+        control = _image_layer(transparent.getvalue(), needs_alpha=True, allow_empty=True)
+        with Image.open(io.BytesIO(control)) as image:
+            self.assertEqual((1008, 1408), image.size)
+            self.assertEqual((0, 0), image.getchannel("A").getextrema())
+        opaque = io.BytesIO()
+        Image.new("RGB", (70, 100), "#171823").save(opaque, format="PNG")
+        with self.assertRaisesRegex(ValueError, "real alpha"):
+            _image_layer(opaque.getvalue(), needs_alpha=True, allow_empty=True)
+
+    def test_glass_calibration_follows_a_bounded_pane_without_lightening_its_frame(self):
+        frame = Image.new("RGBA", (120, 170))
+        paint = ImageDraw.Draw(frame)
+        paint.rectangle((5, 126, 114, 165), fill="#ddaf68")
+        paint.rectangle((8, 129, 111, 162), fill="#21152c")
+        encoded = io.BytesIO()
+        frame.save(encoded, format="PNG")
+        with Image.open(io.BytesIO(_respect_glass_panel(encoded.getvalue(), 204))) as pane:
+            self.assertEqual((33, 21, 44, 204), pane.getpixel((60, 146)))
+            self.assertEqual((221, 175, 104, 255), pane.getpixel((6, 146)))
+            self.assertEqual((0, 0, 0, 0), pane.getpixel((0, 146)))
+        unbounded = io.BytesIO()
+        Image.new("RGBA", (120, 170), "#21152c").save(unbounded, format="PNG")
+        self.assertEqual(unbounded.getvalue(), _respect_glass_panel(unbounded.getvalue(), 204))
+
     def test_layered_candidate_keeps_the_deck_theme_and_exposes_only_owned_proofs(self):
         catalog_path = self.root / "cards.sqlite3"
         build_fixture_database([_FIXTURE], catalog_path)
@@ -154,10 +182,18 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         client = self.enterContext(TestClient(app))
         owner_headers = {"Authorization": f"Bearer {token}"}
         path = f"/api/v1/me/decks/{saved['id']}/artwork"
+        recipe = (
+            "Quiet brass\n\nTemplate recipe:\n"
+            "Illustration [woodcut]: Use carved hatch marks.\n"
+            "Frame [borderless]: Keep the outside trim rail-free.\n"
+            "Rules panel [smoked-glass]: Use an even dark rules surface.\n"
+            "Lettering [engraved]: Add an engraved serif heading.\n"
+            "Overart effects [luminous-beam]: Keep one unbroken beam."
+        )
         with patch("server.deck_artwork_routes.portrait_text_matches", return_value=False):
             response = client.post(path + "/candidates/generate", headers=owner_headers, json={
                 "deck_revision": key.digest, "oracle": forest, "face": 0, "kind": "full_card",
-                "display_name": "Whisperwood", "art_direction": "Quiet brass", "layered": True,
+                "display_name": "Whisperwood", "art_direction": recipe, "layered": True,
             })
         self.assertEqual(202, response.status_code, response.text)
         candidate = response.json()["candidate"]
@@ -166,8 +202,22 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertTrue(workspace["cards"][0]["commander"])
         self.assertTrue(workspace["candidates"][0]["layered"])
         self.assertTrue(workspace["candidates"][0]["text_check_warning"])
-        self.assertIn("Quiet brass", provider.generate_full_card.call_args.kwargs["prompt"])
-        self.assertIn("Title: Whisperwood", provider.edit_full_card.call_args.kwargs["prompt"])
+        art_prompt = provider.generate_full_card.call_args.kwargs["prompt"]
+        frame_call, foreground_call, lettering_call = [call.kwargs for call in provider.edit_full_card.call_args_list]
+        self.assertIn("Quiet brass", art_prompt)
+        self.assertIn("carved hatch marks", art_prompt)
+        self.assertNotIn("even dark rules surface", art_prompt)
+        self.assertIn("even dark rules surface", frame_call["prompt"])
+        self.assertIn("outside trim rail-free", frame_call["prompt"])
+        self.assertNotIn("carved hatch marks", frame_call["prompt"])
+        self.assertIn("unbroken beam", foreground_call["prompt"])
+        self.assertNotEqual(frame_call["image"], foreground_call["image"])
+        self.assertNotIn("even dark rules surface", foreground_call["prompt"])
+        self.assertIn("engraved serif heading", lettering_call["prompt"])
+        self.assertIn("Title: Whisperwood", lettering_call["prompt"])
+        self.assertIn("no outer rails", lettering_call["prompt"])
+        self.assertNotIn("carved hatch marks", lettering_call["prompt"])
+        self.assertNotIn("[woodcut]", art_prompt)
         layers = path + f"/candidates/{candidate}/layers"
         index = client.get(layers, headers=owner_headers)
         self.assertEqual(["illustration", "frame", "foreground", "composite"], index.json()["roles"])
