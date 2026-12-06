@@ -234,6 +234,7 @@ class HistoryEntrySealingOwnerTests(unittest.TestCase):
         host = SimpleNamespace(
             state=SimpleNamespace(cards=cards,turn_sequence=1,
                 players={"A":SimpleNamespace(stats={})}),
+            semantics=SimpleNamespace(programs_for_event=lambda _: ()),
             _effective_card_data=current_data, _type_parts=type_parts,
             _copyable_characteristics=lambda card: {"type_line":"Creature — Wizard",
                 "power":"2", "toughness":"2", "keywords":["Vigilance"]},

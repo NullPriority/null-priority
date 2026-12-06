@@ -65,7 +65,7 @@ class RevealedLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 OneRevealedCardPlacement.from_effect(malformed)
-        with patch("quorune.compiler.revealed_library_top_templates.one_revealed_card_placement_template",
+        with patch("quorune.compiler.revealed_library_top_templates._native.native_public_reveal_template",
                    return_value=None):
             self.assertNotEqual("exact", compile_with(self.registry).status)
         raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
