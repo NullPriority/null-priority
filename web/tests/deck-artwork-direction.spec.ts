@@ -1,9 +1,17 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 test("saves and reloads editable deck direction and a private reference without a provider", async ({ page }, info) => {
   const deckName = "Lantern garden fixture";
   const note = "Carry through the gray stone and sea-green rim light";
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => {
+    const fixture = process.env.MTG_ARTWORK_STUDIO_VISUAL_DIR;
+    if (fixture && route.request().url().includes("edition=dka&collector=24")) {
+      return route.fulfill({ contentType: "image/png", body: readFileSync(join(fixture, "thalia-original.png")) });
+    }
+    return route.abort();
+  });
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
   await page.goto("/");
   await page.getByTestId("display-name").fill("Private reference editor");
@@ -31,6 +39,11 @@ test("saves and reloads editable deck direction and a private reference without 
   await expect.poll(() => samples.locator("img").evaluateAll((images) =>
     images.slice(1).every((node) => node instanceof HTMLImageElement && node.naturalWidth > 0))).toBe(true);
   await expect(samples.getByTestId("artwork-card-face")).toHaveCount(0);
+  const layout = await templates.evaluate(element => ({
+    current: element.getBoundingClientRect().right,
+    parent: element.parentElement!.getBoundingClientRect().right,
+  }));
+  expect(layout.current).toBeLessThanOrEqual(layout.parent + 1);
   await samples.locator("figure").filter({ hasText: "Stained glass dawn" }).getByRole("button", { name: "Use recipe" }).click();
   await artwork.getByLabel("Template category").selectOption("frame");
   await artwork.getByRole("button", { name: /Angular inked rails/ }).click();

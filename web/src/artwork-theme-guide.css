@@ -100,3 +100,8 @@
   .artwork-recipe-gallery { grid-auto-columns: minmax(112px, 37%); }
   .artwork-gallery-heading p { font-size: .82rem; }
 }
+.deck-artwork-studio { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.deck-artwork-studio > *, .artwork-template-lab > * { min-width: 0; max-width: 100%; }
+.artwork-template-lab, .artwork-recipe-gallery { width: 100%; min-width: 0; max-width: 100%; }
+.artwork-remix-controls label, .artwork-remix-controls select,
+.artwork-template-filters label { min-width: 0; }
