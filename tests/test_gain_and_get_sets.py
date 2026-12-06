@@ -328,7 +328,17 @@ class GainAndGetSetTests(unittest.TestCase):
                 self.assertFalse(bound['strict']);self.assertTrue(any(b.startswith('runtime_resolution_characteristics:invalid:') for b in bound['blockers']))
 
     def test_fresh_native_combined_results_kill_normalizer_promotion_and_commit_omissions(self):
-        cases=(('quorune.compiler.fixed_public_characteristic_sets._keyword_before_stat_grant',lambda text:text,
+        from quorune.native_rules import native
+
+        compile_stats = native.compile_fixed_public_stat_set
+
+        def omit_keyword_first_grant(text, compact, *args):
+            if "gain trample and get" in compact.casefold():
+                return None
+            return compile_stats(text, compact, *args)
+
+        cases=(('quorune.compiler.fixed_public_characteristic_sets.native.compile_fixed_public_stat_set',
+                omit_keyword_first_grant,
                 'test_actual_craterhoof_enters_and_grants_one_counted_bonus_with_trample'),
             ('quorune.compiler.program_generation._is_closed_public_query_amount_program',lambda *a:False,
                 'test_actual_throne_equips_and_granted_tap_uses_current_power_excluding_source'),
