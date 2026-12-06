@@ -54380,6 +54380,40 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/artwork_studio_direction.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
+      "file": "server/artwork_studio_layers.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/browser_deck_input.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -55723,5 +55757,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "16d84f6119893d389f87d299280e52f66881c7d5634f785f2a7e17ffe9ac4cc1"
+  "fingerprint": "a0ef1ba7ac6d27b5c16e4cdde7d3904950ef330ea9e156f1bfbc29a925be8258"
 }

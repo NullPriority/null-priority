@@ -4,6 +4,7 @@ import asyncio
 import base64
 import binascii
 from dataclasses import dataclass, field
+from functools import partial
 from hashlib import sha256
 import logging
 from pathlib import Path
@@ -516,6 +517,112 @@ def _register_batch_routes(
         return _private({"revision": revision, **workspace(owned)})
 
 
+def _generate_candidate(
+    store: ArtworkStore,
+    owned: OwnedArtworkDeck, generation: tuple[str, int, str, str, str],
+    *, printed: PrintedCardFace, kind: str, name: str | None, authorize: Callable[[], None],
+    provider: ArtworkProvider | None, read_portrait: PortraitReader | None,
+    generate_portrait: Callable[..., bytes] | None, edit_portrait: Callable[..., bytes] | None,
+    original: bytes | None = None,
+) -> JSONResponse:
+    candidate, attempt, theme, reference, subject = generation
+    assert provider is not None
+    failure = "generation_failed"
+    draft = None
+    text_check_warning = False
+    try:
+        authorize()
+        direction = ArtworkDirection.from_brief(theme)
+        if kind == FULL_CARD_KIND:
+            assert generate_portrait is not None and read_portrait is not None
+            prompt = (
+                "Use the native image generation tool to return exactly one finished card PNG. "
+                + PRINT_TRIM_PROMPT
+                + "Use a flat, straight-on view, high text contrast, and no background outside the frame. "
+                "Keep all the text inside the card trim, with the type, punctuation, numbers, and mana symbols readable. "
+                "Style direction can guide the art, frame, and type treatment. The printed fields below are fixed.\n\n"
+                + (ARTWORK_DIRECTION_PRIORITY + "\n\n" if direction.parts else "")
+                + portrait_prompt(printed, direction.for_pass(), name, borderless=direction.borderless)
+            )
+            if reference:
+                prompt += "\nReference or franchise direction: " + reference
+            if subject:
+                prompt += "\nVisual direction: " + subject
+            layers = store.studio_layers(owned.key, candidate)
+            if layers is not None:
+                assert edit_portrait is not None
+                failure = "layer_proof_failed"
+
+                def authorized_render(**kwargs):
+                    authorize()
+                    return generate_portrait(**kwargs)
+
+                def authorized_edit(**kwargs):
+                    authorize()
+                    return edit_portrait(**kwargs)
+
+                lettering = portrait_prompt(
+                    printed, direction.for_pass("Lettering", include_base=False), name,
+                    borderless=direction.borderless,
+                )
+                if "composite" in layers:
+                    composite = store.studio_layer_image(owned.key, candidate, "composite")
+                    rendered = letter_layered_card(edit=authorized_edit, composite=composite, lettering=lettering)
+                else:
+                    rendered = render_layered_card(
+                        render=authorized_render, edit=authorized_edit, original=original,
+                        subject=f"{printed.name} ({printed.type_line})" + (f", reimagined as {name}" if name else ""),
+                        direction=direction,
+                        notes="\n".join(value for value in (reference, subject) if value),
+                        lettering=lettering,
+                        save_proof=lambda role, png: store.add_studio_layer(owned.key, candidate, attempt, role, png),
+                    )
+            elif original is not None:
+                assert edit_portrait is not None
+                prompt += (
+                    "\nUse the attached original Magic printing to identify the character and composition. "
+                    "Reimagine the illustration, frame, and lettering together as one complete new card face. "
+                    "Use only the pinned game fields above. The source may include flavor text, a set mark, "
+                    "or credits outside those fields."
+                )
+                rendered = edit_portrait(image=original, prompt=prompt)
+            else:
+                rendered = generate_portrait(prompt=prompt)
+            authorize()
+            failure = "text_check_failed"
+            draft = clean_artwork_png(rendered)
+            png = fit_generated_portrait(draft)
+            text_check_warning = not portrait_text_matches(png, printed, read_portrait, name)
+            draft = None
+        else:
+            kwargs = {"theme": theme, "subject": subject or f"{printed.name} ({printed.type_line})"[:ARTWORK_TEXT_LIMIT]}
+            if reference:
+                kwargs["reference"] = reference
+            png = clean_artwork_png(provider.generate(**kwargs))
+        authorize()
+    except HTTPException:
+        png = draft = None
+        failure = "generation_cancelled"
+    except TimeoutError:
+        png = draft = None
+        failure = "generation_timeout"
+    except PortraitVerificationUnavailable:
+        png = None
+        failure = "text_check_unavailable"
+    except Exception:
+        # Provider details can contain private prompt text or credentials.
+        png = None
+    store.finish_generation(
+        owned.key, candidate, attempt, png, failure=failure if kind == FULL_CARD_KIND else None,
+        draft_png=draft, text_check_warning=text_check_warning,
+    )
+    result = {"candidate": candidate, "status": "ready" if png else "failed"}
+    if png and text_check_warning:
+        result["text_check_warning"] = True
+    if png is None and kind == FULL_CARD_KIND:
+        result["failure"] = failure
+    return _private(result)
+
 async def _generate_complete_candidate(
     store: ArtworkStore, edit_portrait: Callable[..., bytes] | None, generate,
     request: Request, owned: OwnedArtworkDeck, generation: tuple[str, int, str, str, str],
@@ -565,108 +672,10 @@ def _register_generation_routes(
         if kind == FULL_CARD_KIND and (generate_portrait is None or read_portrait is None):
             raise ArtworkConflict("Complete card generation requires the Codex provider and local text check.")
 
-    def generate(
-        owned: OwnedArtworkDeck, generation: tuple[str, int, str, str, str],
-        *, printed: PrintedCardFace, kind: str, name: str | None, authorize: Callable[[], None],
-        original: bytes | None = None,
-    ) -> JSONResponse:
-        candidate, attempt, theme, reference, subject = generation
-        assert provider is not None
-        failure = "generation_failed"
-        draft = None
-        text_check_warning = False
-        try:
-            authorize()
-            direction = ArtworkDirection.from_brief(theme)
-            if kind == FULL_CARD_KIND:
-                assert generate_portrait is not None and read_portrait is not None
-                prompt = (
-                    "Use the native image generation tool to return exactly one finished card PNG. "
-                    + PRINT_TRIM_PROMPT
-                    + "Use a flat, straight-on view, high text contrast, and no background outside the frame. "
-                    "Keep all the text inside the card trim, with the type, punctuation, numbers, and mana symbols readable. "
-                    "Style direction can guide the art, frame, and type treatment. The printed fields below are fixed.\n\n"
-                    + (ARTWORK_DIRECTION_PRIORITY + "\n\n" if direction.parts else "")
-                    + portrait_prompt(printed, direction.for_pass(), name, borderless=direction.borderless)
-                )
-                if reference:
-                    prompt += "\nReference or franchise direction: " + reference
-                if subject:
-                    prompt += "\nVisual direction: " + subject
-                layers = store.studio_layers(owned.key, candidate)
-                if layers is not None:
-                    assert edit_portrait is not None
-                    failure = "layer_proof_failed"
-
-                    def authorized_render(**kwargs):
-                        authorize()
-                        return generate_portrait(**kwargs)
-
-                    def authorized_edit(**kwargs):
-                        authorize()
-                        return edit_portrait(**kwargs)
-
-                    lettering = portrait_prompt(
-                        printed, direction.for_pass("Lettering", include_base=False), name,
-                        borderless=direction.borderless,
-                    )
-                    if "composite" in layers:
-                        composite = store.studio_layer_image(owned.key, candidate, "composite")
-                        rendered = letter_layered_card(edit=authorized_edit, composite=composite, lettering=lettering)
-                    else:
-                        rendered = render_layered_card(
-                            render=authorized_render, edit=authorized_edit, original=original,
-                            subject=f"{printed.name} ({printed.type_line})" + (f", reimagined as {name}" if name else ""),
-                            direction=direction,
-                            notes="\n".join(value for value in (reference, subject) if value),
-                            lettering=lettering,
-                            save_proof=lambda role, png: store.add_studio_layer(owned.key, candidate, attempt, role, png),
-                        )
-                elif original is not None:
-                    assert edit_portrait is not None
-                    prompt += (
-                        "\nUse the attached original Magic printing to identify the character and composition. "
-                        "Reimagine the illustration, frame, and lettering together as one complete new card face. "
-                        "Use only the pinned game fields above. The source may include flavor text, a set mark, "
-                        "or credits outside those fields."
-                    )
-                    rendered = edit_portrait(image=original, prompt=prompt)
-                else:
-                    rendered = generate_portrait(prompt=prompt)
-                authorize()
-                failure = "text_check_failed"
-                draft = clean_artwork_png(rendered)
-                png = fit_generated_portrait(draft)
-                text_check_warning = not portrait_text_matches(png, printed, read_portrait, name)
-                draft = None
-            else:
-                kwargs = {"theme": theme, "subject": subject or f"{printed.name} ({printed.type_line})"[:ARTWORK_TEXT_LIMIT]}
-                if reference:
-                    kwargs["reference"] = reference
-                png = clean_artwork_png(provider.generate(**kwargs))
-            authorize()
-        except HTTPException:
-            png = draft = None
-            failure = "generation_cancelled"
-        except TimeoutError:
-            png = draft = None
-            failure = "generation_timeout"
-        except PortraitVerificationUnavailable:
-            png = None
-            failure = "text_check_unavailable"
-        except Exception:
-            # Provider details can contain private prompt text or credentials.
-            png = None
-        store.finish_generation(
-            owned.key, candidate, attempt, png, failure=failure if kind == FULL_CARD_KIND else None,
-            draft_png=draft, text_check_warning=text_check_warning,
-        )
-        result = {"candidate": candidate, "status": "ready" if png else "failed"}
-        if png and text_check_warning:
-            result["text_check_warning"] = True
-        if png is None and kind == FULL_CARD_KIND:
-            result["failure"] = failure
-        return _private(result)
+    generate = partial(
+        _generate_candidate, store, provider=provider, read_portrait=read_portrait,
+        generate_portrait=generate_portrait, edit_portrait=edit_portrait,
+    )
 
     @router.post("/candidates/generate", dependencies=write)
     def generate_candidate(

@@ -1081,6 +1081,28 @@
       "summary": "Candidate Image"
     },
     {
+      "method": "GET",
+      "operation_id": "layer_index_api_v1_me_decks__deck_id__artwork_candidates__candidate__layers_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/layers",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Layer Index"
+    },
+    {
+      "method": "GET",
+      "operation_id": "layer_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__layers__role__get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/layers/{role}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Layer Image"
+    },
+    {
       "method": "POST",
       "operation_id": "retry_api_v1_me_decks__deck_id__artwork_candidates__candidate__retry_post",
       "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/retry",
@@ -2778,7 +2800,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "77e1604fb16d1bed3a9d13578a963b3f0770bae43f8dbbdd6429bf35ae391e71",
+  "source_fingerprint": "4dc36d4c9d53a60a036da84539778d12d33a32184fe07fd96a9898498b12f684",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

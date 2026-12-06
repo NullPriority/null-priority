@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "8ee92601e94181ddf93ec816899dc4150cf5119e8dfa7eedbaa892f38d14d543"
+verified: "0d3ca7c27995418411ade90bda623126d37a598261cbf56fcfe5cc2ec5874c1b"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `77e1604fb16d1bed3a9d13578a963b3f0770bae43f8dbbdd6429bf35ae391e71`
+Source fingerprint: `4dc36d4c9d53a60a036da84539778d12d33a32184fe07fd96a9898498b12f684`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `196`
+- HTTP operations: `198`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -128,6 +128,8 @@ Source fingerprint: `77e1604fb16d1bed3a9d13578a963b3f0770bae43f8dbbdd6429bf35ae3
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/import` | `upload_api_v1_me_decks__deck_id__artwork_candidates_import_post` |
 | `DELETE` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}` | `remove_api_v1_me_decks__deck_id__artwork_candidates__candidate__delete` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/image` | `candidate_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__image_get` |
+| `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/layers` | `layer_index_api_v1_me_decks__deck_id__artwork_candidates__candidate__layers_get` |
+| `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/layers/{role}` | `layer_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__layers__role__get` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/retry` | `retry_api_v1_me_decks__deck_id__artwork_candidates__candidate__retry_post` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/review` | `review_api_v1_me_decks__deck_id__artwork_candidates__candidate__review_put` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/status` | `generation_status_api_v1_me_decks__deck_id__artwork_candidates__candidate__status_get` |
