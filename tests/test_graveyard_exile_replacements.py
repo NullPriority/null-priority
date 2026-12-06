@@ -184,8 +184,8 @@ class GraveyardExileCompilerTests(unittest.TestCase):
 class GraveyardExileRegistrationTests(unittest.TestCase):
     def test_six_complete_originals_close_normally_while_result_and_sibling_neighbors_remain_unready(self):
         registry=load_default_capability_registry();semantics=SemanticRegistry()
-        # Dauthi's void-counter play now has its own complete runtime owner.
-        ready_cards = (*CANDIDATES, 'Dauthi Voidwalker')
+        # The current catalog closes Dauthi's void-counter play and both of Liesa's graveyard abilities.
+        ready_cards = (*CANDIDATES, 'Dauthi Voidwalker', 'Liesa, Forgotten Archangel')
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'originals.sqlite3';build_fixture_database([FIXTURE],path)
             with CardDatabase(path) as db:
@@ -196,7 +196,7 @@ class GraveyardExileRegistrationTests(unittest.TestCase):
                             promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                         program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=registry,capability_profile='commander_review')
                         bound=bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')
-                        self.assertEqual(name in ready_cards,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),bound['blockers'])
+                        self.assertEqual(name in ready_cards,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),(name, bound['blockers']))
 
 class GraveyardExileGameplayTests(unittest.TestCase):
     register_fixture_cards_on_add=True
