@@ -21,6 +21,18 @@ from quorune.review_artifacts import write_review_artifacts
 
 
 class SemanticSnapshotInputsTests(unittest.TestCase):
+    def test_native_record_encoders_match_replay_formats(self):
+        import json
+        from quorune.native_rules import native
+
+        value = {"z": (1.25, -0.0, None), "face": "Clair\\nÉclair", "a": {"y": True, "b": 7}}
+        self.assertEqual(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode(),
+                         native.ordered_record_json_bytes(value))
+        self.assertEqual(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode() + b"\\r\\n",
+                         native.pack_plain_journal_rows([value], b"\\r\\n"))
+        self.assertIsNone(native.ordered_record_json_bytes({"large": 2 ** 100}))
+        self.assertIsNone(native.pack_plain_journal_rows([{"custom": object()}], b"\\n"))
+
     @staticmethod
     def shared_program():
         from quorune.card_programs.model import CardProgram, CardProgramFace

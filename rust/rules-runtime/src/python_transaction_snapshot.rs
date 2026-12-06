@@ -360,6 +360,9 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
                 .copy_slots(value, &allocate, Slots::Event(&fields, depth))
                 .map(Some);
         }
+        if let Some(copied) = self.copy_frozen_slots(value, depth)? {
+            return Ok(Some(copied));
+        }
         self.delegate(value)
     }
 
@@ -375,6 +378,9 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
     }
 
     fn copy_python(&mut self, value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        if let Some(copied) = self.copy_frozen_slots(value, 0)? {
+            return Ok(copied);
+        }
         self.delegate(value)?.ok_or_else(|| {
             PyRuntimeError::new_err("Transaction copier requires the Python copy protocol")
         })
@@ -666,7 +672,7 @@ fn borrow_plain_checkpoint_card<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (state, memo, state_type, card_type, deepcopy, allocate, journal_types=None, *, empty_card_fields=None))]
+#[pyo3(signature = (state, memo, state_type, card_type, deepcopy, allocate, journal_types=None, *, empty_card_fields=None, frozen_slots=None))]
 pub fn copy_transaction_snapshot<'py>(
     state: &Bound<'py, PyAny>,
     memo: &Bound<'py, PyDict>,
@@ -676,9 +682,11 @@ pub fn copy_transaction_snapshot<'py>(
     allocate: &Bound<'py, PyAny>,
     journal_types: Option<&Bound<'py, PyTuple>>,
     empty_card_fields: Option<&Bound<'py, PyTuple>>,
+    frozen_slots: Option<&Bound<'py, PyTuple>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = state.py();
     let mut copy = ReadCopy::<true, true>::new(true, Some(deepcopy));
+    copy.frozen_slots = frozen_slots;
     copy.python_memo = Some(memo.clone());
     if let Some(types) = journal_types {
         let types = JournalTypes::from_python(types, allocate)?;

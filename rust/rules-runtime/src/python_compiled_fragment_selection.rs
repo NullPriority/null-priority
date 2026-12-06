@@ -348,3 +348,34 @@ fn supplies_static_fragment<'py>(
                 .getattr(intern!(py, "coverage"))?
                 .contains(coverage_marker)?))
 }
+
+/// Prepare the two ability-source scopes from the live card in one native read.
+#[pyfunction]
+pub fn compiled_fragment_scopes<'py>(
+    card: &Bound<'py, PyAny>,
+    public_zones: &Bound<'py, PyAny>,
+    discard_zone: &Bound<'py, PyAny>,
+) -> PyResult<(Bound<'py, PySet>, Bound<'py, PySet>)> {
+    let py = card.py();
+    let zone = intern!(py, "zone");
+    let handlers = PySet::new(py, ["battlefield", "all"])?;
+    let abilities = PySet::new(py, ["battlefield", "all"])?;
+    let current = card.getattr(zone)?;
+    let in_extra_zone = match current
+        .cast_exact::<PyString>()
+        .ok()
+        .and_then(|name| name.to_str().ok())
+    {
+        Some(text) => matches!(text, "graveyard" | "stack"),
+        None => PySet::new(py, ["graveyard", "stack"])?.contains(current)?,
+    };
+    if in_extra_zone {
+        abilities.add(card.getattr(zone)?)?;
+    }
+    if public_zones.contains(card.getattr(zone)?)?
+        && !card.getattr(intern!(py, "face_down"))?.is_truthy()?
+    {
+        abilities.add(discard_zone)?;
+    }
+    Ok((handlers, abilities))
+}

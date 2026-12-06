@@ -29,6 +29,54 @@ impl CompiledActivationModels {
     }
 }
 
+/// The stock printing and card own their face fields. Return a compact
+/// input pair for the existing native catalog collector.
+#[pyfunction]
+pub fn prepared_activation_faces<'py>(
+    faces: &Bound<'py, PyAny>,
+    active_face: &Bound<'py, PyAny>,
+) -> Option<(Bound<'py, PyString>, Bound<'py, PyTuple>)> {
+    let py = faces.py();
+    let faces = faces.cast_exact::<PyTuple>().ok()?;
+    let front = intern!(py, "front");
+    let mut names = Vec::with_capacity(faces.len());
+    for face in faces.iter_borrowed() {
+        let face = face.cast_exact::<PyDict>().ok()?;
+        if !face
+            .iter()
+            .all(|(key, _)| key.is_exact_instance_of::<PyString>())
+        {
+            return None;
+        }
+        let value = face.get_item(intern!(py, "name")).ok()?;
+        let name = match value {
+            None => front.clone(),
+            Some(value) if value.is_none() => front.clone(),
+            Some(value) => {
+                let name = value.cast_into_exact::<PyString>().ok()?;
+                if name.to_str().ok()?.is_empty() {
+                    front.clone()
+                } else {
+                    name
+                }
+            }
+        };
+        names.push(name);
+    }
+    let printed_face = || names.first().cloned().unwrap_or_else(|| front.clone());
+    let expected = if active_face.is_none() {
+        printed_face()
+    } else {
+        let name = active_face.cast_exact::<PyString>().ok()?;
+        if name.to_str().ok()?.is_empty() {
+            printed_face()
+        } else {
+            name.clone()
+        }
+    };
+    Some((expected, PyTuple::new(py, names).ok()?))
+}
+
 const CATALOG_PREFIX: &str = "ability:catalog:";
 const ACTIVATION_ZONES: [&str; 5] = ["battlefield", "hand", "graveyard", "exile", "command"];
 

@@ -114,12 +114,9 @@ def _fragment_program_scopes(card):
     from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
     from .zone_transition_model import PUBLIC_ZONES
 
-    handler_zones = {"battlefield", "all"}
-    ability_zones = set(handler_zones)
-    if card.zone in {"graveyard", "stack"}:
-        ability_zones.add(card.zone)
-    if card.zone in PUBLIC_ZONES and not card.face_down:
-        ability_zones.add(PUBLIC_DISCARD_DESTINATION_SCOPE)
+    handler_zones, ability_zones = native.compiled_fragment_scopes(
+        card, PUBLIC_ZONES, PUBLIC_DISCARD_DESTINATION_SCOPE,
+    )
     return handler_zones, ability_zones, CURRENT_ABILITY_FRAGMENT_COVERAGE, GRAVEYARD_SOURCE_ARRIVAL_EVENT
 
 

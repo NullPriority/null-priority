@@ -13,6 +13,7 @@ type SortedDictRows<'py> = (String, Vec<(Range<usize>, Bound<'py, PyAny>)>);
 enum WireMode {
     AsciiInventory,
     Ordinary,
+    RecordOrder,
     CompiledActivation,
     ActivationCatalog,
     CharacteristicCopy,
@@ -112,7 +113,10 @@ impl Writer {
             let list = value.cast::<PyList>().ok()?;
             self.array(list.iter(), depth, limit)?;
         } else if let Ok(tuple) = value.cast_exact::<PyTuple>() {
-            if !matches!(self.mode, WireMode::Ordinary | WireMode::AsciiInventory) {
+            if !matches!(
+                self.mode,
+                WireMode::Ordinary | WireMode::AsciiInventory | WireMode::RecordOrder
+            ) {
                 return None;
             }
             self.array(tuple.iter(), depth, limit)?;
@@ -140,7 +144,10 @@ impl Writer {
             return None;
         }
         self.output.push('{');
-        if self.mode == WireMode::CompiledActivation {
+        if matches!(
+            self.mode,
+            WireMode::CompiledActivation | WireMode::RecordOrder
+        ) {
             for (index, (key, item)) in dict.iter().enumerate() {
                 if index != 0 {
                     self.output.push(',');
@@ -244,6 +251,49 @@ pub fn canonical_json_bytes<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py,
     let mut writer = Writer::ordinary();
     writer.append(value, 0, MAX_DEPTH)?;
     Some(PyBytes::new(value.py(), writer.output.as_bytes()))
+}
+
+#[pyfunction]
+pub fn ordered_record_json_bytes<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyBytes>> {
+    let mut writer = Writer::ordinary();
+    writer.mode = WireMode::RecordOrder;
+    writer.append(value, 0, MAX_DEPTH)?;
+    Some(PyBytes::new(value.py(), writer.output.as_bytes()))
+}
+
+/// Encode a bounded batch of stock journal mappings with the canonical writer.
+#[pyfunction]
+pub fn pack_plain_journal_rows<'py>(
+    rows: &Bound<'py, PyAny>,
+    newline: &Bound<'py, PyBytes>,
+) -> Option<Bound<'py, PyBytes>> {
+    let py = rows.py();
+    let mut writer = Writer::ordinary();
+    let mut append = |row: Bound<'py, PyAny>| {
+        row.cast_exact::<PyDict>().ok()?;
+        writer.append(&row, 0, MAX_DEPTH)?;
+        writer
+            .output
+            .push_str(std::str::from_utf8(newline.as_bytes()).ok()?);
+        Some(())
+    };
+    if let Ok(rows) = rows.cast_exact::<PyList>() {
+        if rows.len() > 128 {
+            return None;
+        }
+        for row in rows.iter() {
+            append(row)?;
+        }
+    } else {
+        let rows = rows.cast_exact::<PyTuple>().ok()?;
+        if rows.len() > 128 {
+            return None;
+        }
+        for row in rows.iter() {
+            append(row)?;
+        }
+    }
+    Some(PyBytes::new(py, writer.output.as_bytes()))
 }
 
 #[pyfunction]

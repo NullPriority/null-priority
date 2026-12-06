@@ -12,15 +12,21 @@ from .card_programs.admission import (
     program_has_complete_card_program_admission,
 )
 from .card_programs.validation import program_source_is_current
+from .carddb import CardRecord
+from .model import CardInstance
 from .native_rules import native
 from .replacement.immutable import thaw_value
 from .rules.scoped_activated_abilities import scoped_program_is_applicable
+from .semantics import has_stock_slots
 from .semantic_runtime.activated_abilities import (
     activated_abilities_from_descriptors,
 )
 
 
 _SORT_KEYS = (attrgetter("key"), attrgetter("line_index", "ability_id"))
+_PRINTED_FACES = getattr(native, "prepared_activation_faces", None)
+_RECORD_FACE_FIELDS = ("faces",)
+_CARD_FACE_FIELDS = ("active_face",)
 
 
 
@@ -87,11 +93,21 @@ def compiled_activated_abilities(
         record = host.card_record(card)
     if record is None:
         return ()
-    expected_face = _face_id(record, card)
+    prepared_faces = (
+        _PRINTED_FACES(record.faces, card.active_face)
+        if (_PRINTED_FACES is not None and type(record) is CardRecord and type(card) is CardInstance
+            and CardRecord.__getattribute__ is object.__getattribute__
+            and CardInstance.__getattribute__ is object.__getattribute__
+            and has_stock_slots(CardRecord, vars(CardRecord), _RECORD_FACE_FIELDS)
+            and has_stock_slots(CardInstance, vars(CardInstance), _CARD_FACE_FIELDS))
+        else None
+    )
+    expected_face = _face_id(record, card) if prepared_faces is None else prepared_faces[0]
     from .card_program_faces import current_shared_type_doors, room_program_face_is_active
     doors = current_shared_type_doors(card)
-    face_ids = tuple(
-        str(face.get("name") or "front") for face in getattr(record, "faces", ())
+    face_ids = (
+        tuple(str(face.get("name") or "front") for face in getattr(record, "faces", ()))
+        if prepared_faces is None else prepared_faces[1]
     )
     programs = host.semantics.programs_for_oracle(record.oracle_id, event="activate")
     if (type(programs) is list or type(programs) is tuple) and not programs:

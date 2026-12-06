@@ -43,7 +43,7 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "9f89eeec824d2b5fc57f103e568f6ef339624e3ef51fc38cadbc1efef77d6173",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -54,7 +54,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "2b9b9822d295b33f50e2e46066e3dfbce571d09b387df4b4683afab1d00f5c38",
+        "semantic_hash": "ecbd0240a616049a1e56430dbd73da25a7d9aafc96068135ce4b8a51c6b2a1e2",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -125,7 +125,7 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "060f4369631e7336495e4d6a25376edefa00ce5499c5cb9f2e93256d22f0de33",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -136,7 +136,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "f24e56bc944ba897b100425e5f10fe507472374ccf66973b8ed9d6a2c52d0451",
+        "semantic_hash": "1ac6d0cf2cdaa1ca5ffc175fcc209c8269e70c40c6baea34343918ff0e968d44",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -208,7 +208,7 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "0bd8eeac71d62b47c1faa28ca933e9d8774affc0f44a1513d0cb87bbce6fa2ff",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -219,7 +219,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "7e6b1a6a854e34f4ac7f3c4eb382860b3dc7b2373ef26cee43b667ac7b2d1906",
+        "semantic_hash": "23a8d7e0009b27b58e7928bb950b85187902710cbdf9276f34aad08e350e873c",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -287,7 +287,7 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "ed0da2d743a33df142080fb6cffd2e178d011abd1bd7773346b5e7b4ab092518",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -298,7 +298,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "506b718d8ed0c4058e505d92f0158f2aed866e40e76d86418710e438180cecb6",
+        "semantic_hash": "73bd32475cd4cefc1a32cdb98b20ef49908840dc7d46bd861add9b0a8c1159ba",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -370,7 +370,7 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "dd9ad3a04c2e7d68ddfa514022c2013f31e412448734190428c85a2413e96794",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -381,7 +381,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "99b9e9fd6cf55a1cbbe033e033c2bd1992e4c52bd71d0bb01c667b5d523d5a50",
+        "semantic_hash": "ec24f2fbb1b3c81df7c910995916db7a28de0794d4da43c5ba132791fb1413ca",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -461,7 +461,7 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "7cda485dd2fdfc458f3a970e4d8747ecb0113853438683d25d0192b7c0977e06",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -472,7 +472,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "92bd1480a4432e804ad0687fe5f2618a3233acfca5525532fa1d3fb69afd8dc3",
+        "semantic_hash": "a92451728bbc0aec30b098630379c2a38353f570a05435ec9fd3a96e9380bdf9",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -545,7 +545,7 @@
       "notes": "",
       "oracle_id": "5c446a7f-0301-4343-b0df-146cf2db605b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "404f448eb6b0c754c8edd00586652a8d5265253511d70ab2036d5ca5d36bffa7",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -556,7 +556,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "779e1970c9137d362ac5d444383955f4d64bec4d5adf9172c2298d241a86175d",
+        "semantic_hash": "09d55ac5f2d9f190a1299a4d4c2c410c191bede8bb987c9c98ebd51302326aed",
         "source_oracle_hash": "55879de18ec50882cd575a146ec21bef3f9b9af6889835be4a1d9f15cc0220c5",
         "source_rulings_hash": "de1fbfc41596011f0ec9af63e62673ac7b236aea114236bb52a8396a7aebed24",
         "source_span": {
@@ -617,7 +617,7 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "dd9ad3a04c2e7d68ddfa514022c2013f31e412448734190428c85a2413e96794",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -628,7 +628,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "e6a30ecdce270c884365d4dca8b476d9242b152a6b2c9bc03fb6e7bb4b596ee2",
+        "semantic_hash": "d2ca7bfcb38eb766c9c6b3443bd854fc1f9ec84c280c6e4bd7163d711dae2ec8",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -689,7 +689,7 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "9f89eeec824d2b5fc57f103e568f6ef339624e3ef51fc38cadbc1efef77d6173",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -700,7 +700,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "a9c91c5f1d3be8431f4776a59cd5bfe195514bad8f3c1b30e43add40981052ba",
+        "semantic_hash": "7233e7fdb936ce89745e8c85788d230336140f9309a2f513bf8c29f757a7c63a",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -772,7 +772,7 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "0bd8eeac71d62b47c1faa28ca933e9d8774affc0f44a1513d0cb87bbce6fa2ff",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -783,7 +783,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "e96ca41dbe22688a09ca029be31fad5f881f0e00ac4b28fa9e7c772c4808a3e5",
+        "semantic_hash": "725899a0155b6aadbb1481d092daf99d06cf6eb9c1581237482ce6eac562a724",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -859,7 +859,7 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "f6536a9616a9961016a7f30d44c85eaa30de24a03035212250c2ce549289b887",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -870,7 +870,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "be14e9c5a8836a155d4508fdf1533e5dbcfc9c56777078b2a1aeace7cfb35d8f",
+        "semantic_hash": "1182105e3a83e21ab6a568c049dd5e0845787d2f22a8f9569517f79714c08ff7",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -942,7 +942,7 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "9f89eeec824d2b5fc57f103e568f6ef339624e3ef51fc38cadbc1efef77d6173",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -953,7 +953,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "256c1f1602496789df9651f36b4cdc85fc69e152f1e9beaeb9a9265ba85f97a6",
+        "semantic_hash": "bbfe9ea6d284f8a32a2e76aa14fc849e3f25bb38e58c2062b73d4f6c6a22c59f",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -1023,7 +1023,7 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "90e032f0c10f0e548c4a4f12d6dd7f7bf3bb9933725d6a958d658eff636344aa",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1034,7 +1034,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "8ac9b60261906e27d93ce5845a35042dfd3316c47dc0f704c461aeb116c89e94",
+        "semantic_hash": "2a8da660179c01e72a22bcefb389de02d2d4b09593c68447a0458a72f6dc2eb6",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -1105,7 +1105,7 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "060f4369631e7336495e4d6a25376edefa00ce5499c5cb9f2e93256d22f0de33",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1116,7 +1116,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "a5a2d8b4798530c4598487fdcd66af6508f9fcd06755030895478452c234c743",
+        "semantic_hash": "9269cdfe06a06ab959900192513be8543a85e7584383ad5197fb71231e94de40",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -1177,7 +1177,7 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "9f89eeec824d2b5fc57f103e568f6ef339624e3ef51fc38cadbc1efef77d6173",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1188,7 +1188,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "b4bfd23dfa74fa2df8f36014d008fea9480b05f163da2cdbdeebb653138641a4",
+        "semantic_hash": "1dc32ec2f31d3ed38a3afbc0611081cffc406ad8938c8052bf99210a9c668739",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -1255,7 +1255,7 @@
       "notes": "",
       "oracle_id": "30d0398c-bf5a-4b30-936f-afdb5a109b4b",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "a64ba1a97f8753e3e7cd0266bde6d0b1b9b43238b5213050f935086a74469694",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1266,7 +1266,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "53afa7d2e7b58a13b4a961382d02af7588b09b6db6a5ce020e37516b3c3caa21",
+        "semantic_hash": "5eb3235557fe28ecc6e9dc6499a8cd14f1f1fbf637dea1033af94e9acba17d38",
         "source_oracle_hash": "9d45d5133873200e22cffb9957e6e6162cc8af5f3ebea9499c34a46e7bfbd40e",
         "source_rulings_hash": "1c04a8dc72a51dfa5c3dbd77226a776d12c60496c5e649db7bea9583bc44cfa8",
         "source_span": {
@@ -1328,7 +1328,7 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "dd9ad3a04c2e7d68ddfa514022c2013f31e412448734190428c85a2413e96794",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1339,7 +1339,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "b577b512c705024048164b02d5652b0d06cfe8403e567e1004a3fd498b74ab7a",
+        "semantic_hash": "6a256c0f964bf174e6514a276e969562d2cc9ac3435569b48937c5d7682cde8c",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1434,7 +1434,7 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "f2280f387702c6273271e5f8a2a797184725c226fd3f7661d064bbc737102109",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1445,7 +1445,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "ee16f2ee957d1a54088de988927225af2c2b5de34f7df99151a3536d0f3e2062",
+        "semantic_hash": "f8b3b47d4f4330ecbeb8ea5a3589ae4257e6e0b11577dbab0383648c0e4b295b",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1543,7 +1543,7 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "273243e12a5cea6a77912e641ff74656ae902041f00a86aa59cc0e7827e5e4ed",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1554,7 +1554,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "75c0c06dd681ac9434984c209d080b0697f61cfe5538cfee1c2d1d29314cfa15",
+        "semantic_hash": "90fee0866a97467aa7778f3a3f9f2875a3aa4d1707fc2270dbd58926807cd0b4",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1669,7 +1669,7 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "7c2a1bfe89a036f00143051a0d0fba9c532eb1c938c11e91ccc7ea6da0caab5e",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1680,7 +1680,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "b292b7133a293cfca5174127fc4074979a01249ed4c049c87bd503b251999a1b",
+        "semantic_hash": "48a49037c27c8ad2a01cc401a901a23ebbd37876acd89d4ed9d320385342201f",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1766,7 +1766,7 @@
       "notes": "",
       "oracle_id": "d2ea2605-0ca0-4782-851d-e706bd0114e4",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "1ef465c20bd669f3daef20e7bf3032a3196140fe7b1fb2d60127a3fbb56f858f",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1777,7 +1777,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "a6957852ea89ec133789fc856d2f1a1e7d3e446d415bfe5bd94af50b9455d9e1",
+        "semantic_hash": "9a5e065d98f83793f87c46088cdf90670f281a543d19a5907890c08b73e7ba9b",
         "source_oracle_hash": "7440b5707e9acbe5a3fcf6f6acbe7be3049a10ca36e085cefb76b84d11d399fb",
         "source_rulings_hash": "bba313ed166bf68eeb5d0a4716a6b51497574a7ef2747c8baf4da3e38344aed9",
         "source_span": {
@@ -1854,7 +1854,7 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "d7f50bf251d6a75b0d0194391d5e1f000085998240577393a9cbecb22181fe84",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1865,7 +1865,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "a3b6ad1d1b204157fd18e63cafc51fc97342cd25057b6f6ab515a0329fb41b13",
+        "semantic_hash": "5ab7d8c56d6209fe7d7ad66cb4d578f1ba49914340d889015a44fdba2fef9406",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -1933,7 +1933,7 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "ed0da2d743a33df142080fb6cffd2e178d011abd1bd7773346b5e7b4ab092518",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -1944,7 +1944,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "893fd108b8accea4ea6ab402c1b5115e6ca4c169e677df0a47102be7ddd3ed72",
+        "semantic_hash": "b6ac99bed07bd19b3e8b565765daea9d3f6860b024c531ec2f17e75bf7d891d9",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2016,7 +2016,7 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "9f89eeec824d2b5fc57f103e568f6ef339624e3ef51fc38cadbc1efef77d6173",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -2027,7 +2027,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "3398160c442f724891f2027a4c254aad3a95b183eb223d7ffa72e5d478409156",
+        "semantic_hash": "d7d5f933f40b44b941492392e336992a9de5adaaa917692d00edee8cc3bc5b74",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2092,7 +2092,7 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "d017a1305d87712a5870e81f8c692efb37a88e5daeed61ccf43477db0999d01d",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -2103,7 +2103,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "161de980b031be05287361a7961faa1bef8e8a1125c8f884d0366de93efc063a",
+        "semantic_hash": "ae219f718b3caa3ccd2b3f2c0e42c4733e483f2213d53b70b22f71c60ce7c65f",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2178,7 +2178,7 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "5aeed0c695283d7a76875df9b3b009f3af6e360f630e02a35c7bb85eb1f743a8",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -2189,7 +2189,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "4cdd7022fc5650c7a893187caad8ab42c4eea35f51357bbd20b345c6e1e8079a",
+        "semantic_hash": "17f4286905b139b35b5679bb9a93f206f0959a23a482abf0a85ce637919abbbd",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2272,7 +2272,7 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "0bd8eeac71d62b47c1faa28ca933e9d8774affc0f44a1513d0cb87bbce6fa2ff",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -2283,7 +2283,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "25da938bdb986aa80926515dc343229dc412a2ae2c615dbc8fec0563c995054e",
+        "semantic_hash": "5d53cda046dddd1da51579f156981c0abd44a106065afc220aa6fe1258b46563",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2345,7 +2345,7 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "404f448eb6b0c754c8edd00586652a8d5265253511d70ab2036d5ca5d36bffa7",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -2356,7 +2356,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "37a6b3719934c38ed69f165d9137e9478cd233453274cbea7313e66baeb8ecdb",
+        "semantic_hash": "60da6beab15579fa7c974fdccd27a13abe3704deaa054fd659b9dfe1ad628fb7",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2434,7 +2434,7 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "5b4def79fe2bb87b329830c4f068f230b19a2ac370c0185e367bf159acd0aaf4",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -2445,7 +2445,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "4b6d0fa0de470dc95981956ca36558af4ebe3dd378e41beb1c949b0496363456",
+        "semantic_hash": "a1e0631294d54af251eac57d39e8d71b1cce339d009c549c5f6885137021d50a",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {
@@ -2572,7 +2572,7 @@
       "notes": "",
       "oracle_id": "36b61021-72f0-4c22-a41d-9b2f093d7ca8",
       "provenance": {
-        "authored_by": "oracle-ir-v1250",
+        "authored_by": "oracle-ir-v1251",
         "capability_closure_fingerprint": "7b2101a8ef17410c5cd67a450456523cd8f6c055cffcf06310cc46aba85b936d",
         "capability_profile": "commander_review",
         "capability_registry_fingerprint": "bd145a87149b94527837d6bafbea6da8433241177e417c65d0f8f0dbe3e23174",
@@ -2583,7 +2583,7 @@
         },
         "face_id": "front",
         "review_status": "capability_closure_verified",
-        "semantic_hash": "fb8b3e761dabc8bfa3d68dfbd29a95db0f52b70c1a070a6c447af2ae4233af76",
+        "semantic_hash": "a7a2435aea3d7e25bfc6d41af213a1322b891a8417238eb88f96573f894d460e",
         "source_oracle_hash": "7d6fee7a515876c03f8b3e69ecaad666b11ec47d91ebaa7fe1346b69da514ccd",
         "source_rulings_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "source_span": {

@@ -666,15 +666,10 @@ class CharacteristicEvaluationHostMixin:
         return memoized_characteristic_read(self,('eligible-static-candidates',),self._read_eligible_static_candidates)
 
     def _read_eligible_static_candidates(self):
-        effects,participants=self._static_component_candidate_plan()
-        result=[]
-        for effect in effects:
-            producer=participants.get(effect.effect_id)
-            source=self.state.cards.get(producer[0]) if producer is not None else None
-            if effect.layer==Layer.ABILITY and source is not None:
-                if self._static_component_presence_at_ability_start(source,producer[1]) is False:continue
-            result.append(effect)
-        return tuple(result)
+        effects, participants = self._static_component_candidate_plan()
+        return _native.select_eligible_static_effects(
+            effects, participants, self, Layer.ABILITY,
+        )
 
     def _static_component_candidate_plan(self):
         return memoized_characteristic_read(self,('static-candidate-plan',),self._read_static_component_candidate_plan)
@@ -695,18 +690,12 @@ class CharacteristicEvaluationHostMixin:
             )
             return (*ring_effects, *effects), sources
 
-        def needs_all(effects):
-            removals = {
-                "remove_all_abilities", "remove_ability_fragment", "remove_ability",
-                "prohibit_ability", "set_basic_land_types",
-            }
-            return any(operation.op in removals for effect in effects for operation in effect.operations)
-
         current = (effect for effect in (self.state.continuous_effects or ()) if isinstance(effect, ContinuousEffect))
-        if needs_all(current):
+        needs_all = _native.effects_remove_static_components
+        if needs_all(current, _STATIC_COMPONENT_REMOVALS):
             return collect(False)
         effects, sources = collect(True)
-        return collect(False) if needs_all(effects) else (effects, sources)
+        return collect(False) if needs_all(effects, _STATIC_COMPONENT_REMOVALS) else (effects, sources)
 
     def _static_component_presence_at_ability_start(self,source,program_key):
         return memoized_characteristic_read(self,('static-ability-start',source.object_id,source.logical_object_id,program_key),
@@ -1213,6 +1202,10 @@ def _compiled_base_wire(value, selection):
     return value
 
 
+_STATIC_COMPONENT_REMOVALS = frozenset({
+    "remove_all_abilities", "remove_ability_fragment", "remove_ability",
+    "prohibit_ability", "set_basic_land_types",
+})
 _CATALOG_CARD_FIELDS = ("zone", "oracle_id")
 _STANDARD_READ_COMPILED_BASE = CharacteristicEvaluationHostMixin._read_compiled_base
 _STANDARD_COMPILED_BASE_READER = (_STANDARD_READ_COMPILED_BASE, _STANDARD_READ_COMPILED_BASE.__code__)

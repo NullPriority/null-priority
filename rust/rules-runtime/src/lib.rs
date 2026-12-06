@@ -694,6 +694,31 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("GENERATED_WIRE_ABI", 1)?;
     module.add("GENERATED_DECODERS_ABI", 1)?;
     module.add("CHARACTERISTIC_READ_COPY_ABI", 2)?;
+    module.add("FROZEN_SLOT_SNAPSHOT_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::ordered_record_json_bytes,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::pack_plain_journal_rows,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_static_presence::select_eligible_static_effects,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_static_presence::effects_remove_static_components,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_compiled_fragment_selection::compiled_fragment_scopes,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_compiled_activation::prepared_activation_faces,
+        module
+    )?)?;
     module.add("SELECTIVE_CHARACTERISTIC_ABI", 2)?;
     module.add_function(wrap_pyfunction!(
         python_read_copy::lookup_cached_characteristic_scalar,

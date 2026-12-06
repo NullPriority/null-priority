@@ -14,6 +14,7 @@ from types import GetSetDescriptorType, MemberDescriptorType
 
 from .native_rules import native as _quorune_rules_native
 from .native_rules import same_ordered_objects
+from .transaction_snapshot import frozen_snapshot_protocol
 
 
 @dataclass(frozen=True,slots=True)
@@ -366,6 +367,9 @@ def _copy_root_read(value, *, deepcopy_compatible=False):
         return value
     if _quorune_rules_native is None:
         raise RuntimeError("Build the native rules extension to copy characteristic snapshots")
+    if (not deepcopy_compatible and (protocol := frozen_snapshot_protocol(deepcopy)) is not None
+            and _quorune_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY):
+        return _STOCK_NATIVE_ROOT_COPY(value, deepcopy, frozen_slots=protocol)
     return _quorune_rules_native.copy_characteristic_snapshot(
         value, deepcopy, deepcopy_compatible=deepcopy_compatible,
     )

@@ -3,7 +3,13 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[cfg(feature = "python")]
-use std::{fs, io::ErrorKind, path::PathBuf, sync::Mutex, thread};
+use std::{
+    fs,
+    io::{ErrorKind, Read},
+    path::{Path, PathBuf},
+    sync::Mutex,
+    thread,
+};
 
 pub type CapabilityRow = (String, String, Vec<String>, Vec<String>, Vec<String>);
 
@@ -80,9 +86,56 @@ impl CapabilityGraph {
 #[cfg(feature = "python")]
 #[pyo3::pyclass(frozen)]
 pub struct CapabilitySourceManifest {
-    directories: Vec<(PathBuf, bool)>,
-    files: Vec<(PathBuf, bool)>,
-    sources: Vec<(PathBuf, Vec<u8>)>,
+    observations: Vec<SourceObservation>,
+}
+
+#[cfg(feature = "python")]
+enum SourceObservation {
+    Directory(PathBuf, bool),
+    File(PathBuf, bool),
+    Source(PathBuf, Vec<u8>),
+}
+
+#[cfg(feature = "python")]
+impl SourceObservation {
+    fn matches(&self) -> bool {
+        match self {
+            Self::Directory(path, expected) => {
+                observed_kind_matches(path, *expected, fs::Metadata::is_dir)
+            }
+            Self::File(path, expected) => {
+                observed_kind_matches(path, *expected, fs::Metadata::is_file)
+            }
+            Self::Source(path, expected) => exact_source_matches(path, expected),
+        }
+    }
+}
+
+#[cfg(feature = "python")]
+fn exact_source_matches(path: &Path, expected: &[u8]) -> bool {
+    // Preserve the path-kind proof before opening the file. Read all the bytes
+    // even when timestamps and sizes agree with the original observation.
+    if !fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == expected.len() as u64) {
+        return false;
+    }
+    let Ok(mut file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut buffer = [0_u8; 8192];
+    for chunk in expected.chunks(buffer.len()) {
+        let read = &mut buffer[..chunk.len()];
+        if file.read_exact(read).is_err() || read != chunk {
+            return false;
+        }
+    }
+    let mut trailing = [0_u8];
+    loop {
+        match file.read(&mut trailing) {
+            Ok(count) => return count == 0,
+            Err(error) if error.kind() == ErrorKind::Interrupted => (),
+            Err(_) => return false,
+        }
+    }
 }
 
 #[cfg(feature = "python")]
@@ -94,11 +147,25 @@ impl CapabilitySourceManifest {
         files: Vec<(PathBuf, bool)>,
         sources: Vec<(PathBuf, Vec<u8>)>,
     ) -> Self {
-        Self {
-            directories,
-            files,
-            sources,
-        }
+        let source_paths: HashSet<_> = sources.iter().map(|(path, _)| path).collect();
+        let mut observations = Vec::with_capacity(directories.len() + files.len() + sources.len());
+        observations.extend(
+            directories
+                .into_iter()
+                .map(|(path, present)| SourceObservation::Directory(path, present)),
+        );
+        observations.extend(files.into_iter().filter_map(|(path, present)| {
+            // Positive observations of files checked by exact_source_matches
+            // already follow the same path and test for a regular file.
+            (!present || !source_paths.contains(&path))
+                .then_some(SourceObservation::File(path, present))
+        }));
+        observations.extend(
+            sources
+                .into_iter()
+                .map(|(path, data)| SourceObservation::Source(path, data)),
+        );
+        Self { observations }
     }
 
     fn matches(&self, py: pyo3::Python<'_>) -> bool {
@@ -111,13 +178,7 @@ impl CapabilitySourceManifest {
             } else {
                 1
             };
-            all_observations_match(&self.directories, workers, |(path, expected)| {
-                observed_kind_matches(path, *expected, fs::Metadata::is_dir)
-            }) && all_observations_match(&self.files, workers, |(path, expected)| {
-                observed_kind_matches(path, *expected, fs::Metadata::is_file)
-            }) && all_observations_match(&self.sources, workers, |(path, expected)| {
-                fs::read(path).is_ok_and(|current| current == *expected)
-            })
+            all_observations_match(&self.observations, workers, SourceObservation::matches)
         })
     }
 }
@@ -132,17 +193,17 @@ fn all_observations_match<T: Sync>(
         return observations.iter().all(matches);
     }
     thread::scope(|scope| {
-        let chunk_size = observations.len().div_ceil(workers);
-        let (first, remaining) = observations.split_at(chunk_size);
+        // Spread directory probes and full content reads between all lanes.
+        let scan = |lane| observations[lane..].iter().step_by(workers).all(&matches);
         let mut valid = true;
         let mut readers = Vec::with_capacity(workers - 1);
-        for chunk in remaining.chunks(chunk_size) {
-            match thread::Builder::new().spawn_scoped(scope, || chunk.iter().all(&matches)) {
+        for lane in 1..workers {
+            match thread::Builder::new().spawn_scoped(scope, move || scan(lane)) {
                 Ok(reader) => readers.push(reader),
-                Err(_) => valid &= chunk.iter().all(&matches),
+                Err(_) => valid &= scan(lane),
             }
         }
-        valid &= first.iter().all(&matches);
+        valid &= scan(0);
         for reader in readers {
             valid &= reader.join().unwrap_or(false);
         }

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from copyreg import dispatch_table
+from dataclasses import _dataclass_getstate, _dataclass_setstate, fields
+from types import MemberDescriptorType
 from itertools import chain
 from typing import Any, TypeVar
 
@@ -23,6 +26,46 @@ _FLAT_CONTAINER_COPIERS = tuple(
 _EMPTY_CONTAINER_COPIERS = (
     _DISPATCH.get(list), _DISPATCH.get(dict), deepcopy.__globals__.get("_keep_alive"), _FLAT_CONTAINER_COPIERS,
 )
+
+
+_FROZEN_STATE_HOOKS = (
+    (_dataclass_getstate, _dataclass_getstate.__code__),
+    (_dataclass_setstate, _dataclass_setstate.__code__),
+)
+
+
+def _stock_frozen_copy_fields(model):
+    if type(model) is not type or model.__bases__ != (object,):
+        return None
+    namespace = vars(model)
+    if (any(name in namespace for name in (
+                "__getattribute__", "__getattr__", "__new__", "__reduce__", "__reduce_ex__",
+                "__deepcopy__", "__getnewargs__", "__getnewargs_ex__", "__dict__",
+            ))
+            or _STANDARD_DEEPCOPY.__globals__.get("_deepcopy_dispatch") is not _DISPATCH
+            or _STANDARD_DEEPCOPY.__globals__.get("dispatch_table") is not dispatch_table
+            or model in _DISPATCH or model in dispatch_table):
+        return None
+    for name, (hook, code) in zip(("__getstate__", "__setstate__"), _FROZEN_STATE_HOOKS):
+        if namespace.get(name) is not hook or hook.__code__ is not code:
+            return None
+    names = tuple(item.name for item in fields(model))
+    for name in names:
+        slot = namespace.get(name)
+        if type(slot) is not MemberDescriptorType or slot.__objclass__ is not model or slot.__name__ != name:
+            return None
+    return names
+
+
+_FROZEN_COPY_PROTOCOL = (_stock_frozen_copy_fields, object.__new__)
+_FROZEN_COPY_AVAILABLE = getattr(_native, "FROZEN_SLOT_SNAPSHOT_ABI", None) == 1
+
+
+def frozen_snapshot_protocol(copier):
+    if (_FROZEN_COPY_AVAILABLE and copier is _STANDARD_DEEPCOPY
+            and copier.__code__ is _STANDARD_DEEPCOPY_CODE):
+        return _FROZEN_COPY_PROTOCOL
+    return None
 
 
 def borrow_checkpoint_card_fields(
@@ -65,6 +108,8 @@ def copy_transaction_state(
     if (deepcopy is _STANDARD_DEEPCOPY and deepcopy.__code__ is _STANDARD_DEEPCOPY_CODE
             and getattr(_native, "EMPTY_TRANSACTION_CARD_FIELDS_ABI", None) == 1):
         options["empty_card_fields"] = _EMPTY_CONTAINER_COPIERS
+    if (protocol := frozen_snapshot_protocol(deepcopy)) is not None:
+        options["frozen_slots"] = protocol
     return _native.copy_transaction_snapshot(
         state, memo, state_type, card_type, deepcopy, object.__new__, journal_types, **options,
     )

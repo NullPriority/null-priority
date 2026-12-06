@@ -86,6 +86,36 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 
 
 class ContinuousEffectPerformanceTests(unittest.TestCase):
+    def test_native_static_selection_observes_replaced_board_and_exact_false(self):
+        from quorune.native_rules import native
+
+        one = SimpleNamespace(effect_id="one", layer=Layer.ABILITY)
+        two = SimpleNamespace(effect_id="two", layer=Layer.ABILITY)
+        three = SimpleNamespace(effect_id="three", layer=Layer.TYPE)
+        calls = []
+        host = SimpleNamespace(state=SimpleNamespace(cards={"first": "original", "second": "old"}))
+
+        def present(source, key):
+            calls.append((source, key))
+            if key == "one":
+                host.state = SimpleNamespace(cards={"second": "new"})
+                return False
+            return 0
+
+        host._static_component_presence_at_ability_start = present
+        self.assertEqual((two, three), native.select_eligible_static_effects(
+            (one, two, three), {"one": ("first", "one"), "two": ("second", "two")}, host, Layer.ABILITY,
+        ))
+        self.assertEqual([("original", "one"), ("new", "two")], calls)
+
+    def test_native_printed_face_preparation_retains_order_and_rejects_custom_values(self):
+        from quorune.native_rules import native
+
+        faces = ({"name": "First"}, {"name": "Second"}, {})
+        self.assertEqual(("First", ("First", "Second", "front")), native.prepared_activation_faces(faces, None))
+        self.assertEqual(("Second", ("First", "Second", "front")), native.prepared_activation_faces(faces, "Second"))
+        self.assertIsNone(native.prepared_activation_faces(({"name": 42},), None))
+
     def test_owned_characteristic_projection_keeps_aliases_without_exposing_other_fields(self):
         from quorune.characteristic_read_frames import select_owned_characteristics
 

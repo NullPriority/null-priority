@@ -11022,8 +11022,8 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1250-requested-commander-card-closure",
-      "compiler_version": "oracle-ir-v1250",
+      "transition_id": "oracle-ir-v1251-requested-commander-card-closure",
+      "compiler_version": "oracle-ir-v1251",
       "bundle_id": "bundle:requested-commander-card-closure-v1250",
       "candidate_ids": [
         "bundle:requested-commander-card-closure-v1250"

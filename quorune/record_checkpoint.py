@@ -225,6 +225,13 @@ def _journal_encoder():
 
 
 _PACK_CACHED_JOURNAL_PREFIX = getattr(_native, "pack_cached_sealed_journal_prefix", None)
+_PACK_PLAIN_JOURNAL_ROWS = getattr(_native, "pack_plain_journal_rows", None)
+_STOCK_JOURNAL_ENCODER = _journal_encoder
+_STOCK_JOURNAL_ENCODER_CODE = _journal_encoder.__code__
+_STOCK_JSON_ENCODING = (
+    json.JSONEncoder, json.JSONEncoder.encode, json.JSONEncoder.encode.__code__,
+    json.JSONEncoder.iterencode, json.JSONEncoder.iterencode.__code__,
+)
 _JOURNAL_SEQUENCE_LAYOUTS = tuple((kind, kind.__mro__) for kind in (SealedJournal, OpportunityJournal))
 _JOURNAL_ENCODED_SLOT = vars(SealedJournalRow).get("_encoded")
 _JOURNAL_ROW_ENCODER = vars(SealedJournalRow).get("canonical_bytes")
@@ -255,6 +262,19 @@ def _journal_packets(
             if complete:
                 return
             rows = islice(rows, count, None)
+    if (encoded is None and _PACK_PLAIN_JOURNAL_ROWS is not None and type(rows) in (list, tuple)
+            and _journal_encoder is _STOCK_JOURNAL_ENCODER
+            and _journal_encoder.__code__ is _STOCK_JOURNAL_ENCODER_CODE
+            and json.JSONEncoder is _STOCK_JSON_ENCODING[0]
+            and json.JSONEncoder.encode is _STOCK_JSON_ENCODING[1]
+            and json.JSONEncoder.encode.__code__ is _STOCK_JSON_ENCODING[2]
+            and json.JSONEncoder.iterencode is _STOCK_JSON_ENCODING[3]
+            and json.JSONEncoder.iterencode.__code__ is _STOCK_JSON_ENCODING[4]):
+        prepared = _PACK_PLAIN_JOURNAL_ROWS(rows, newline)
+        if prepared is not None:
+            if prepared:
+                yield prepared
+            return
     for row, packet in zip(rows, repeat(None) if encoded is None else encoded):
         if packet is None:
             packet = row.canonical_bytes() if type(row) is SealedJournalRow else encode(row).encode("utf-8")

@@ -249,6 +249,45 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         with patch.object(catalog, "by_oracle_id", wraps=catalog.by_oracle_id):
             self.assertEqual(([source.object_id], []), discover("permanent.untap"))
 
+    def test_frozen_slot_snapshot_copies_cycles_and_honors_replaced_copy_hooks(self):
+        from copy import deepcopy
+        from dataclasses import dataclass
+        from quorune.characteristic_read_frames import _copy_root_read
+        from quorune.transaction_snapshot import frozen_snapshot_protocol
+
+        @dataclass(frozen=True, slots=True)
+        class Snapshot:
+            first: object
+            second: object
+
+        self.assertIsNotNone(frozen_snapshot_protocol(deepcopy))
+        shared = []
+        stock = Snapshot(shared, shared)
+        shared.append(stock)
+        copied = _copy_root_read(stock)
+        self.assertIsNot(copied, stock)
+        self.assertIs(copied.first, copied.second)
+        self.assertIs(copied.first[0], copied)
+        self.assertIsNot(copied.first, shared)
+
+        class InstallsHook:
+            def __deepcopy__(self, memo):
+                Snapshot.__setstate__ = lambda target, fields: (
+                    object.__setattr__(target, 'first', fields[0]),
+                    object.__setattr__(target, 'second', 'late hook'),
+                )
+                return self
+
+        original = Snapshot.__setstate__
+        try:
+            copied = _copy_root_read(Snapshot(InstallsHook(), []))
+            self.assertEqual('late hook', copied.second)
+        finally:
+            Snapshot.__setstate__ = original
+
+        with patch.object(Snapshot, '__deepcopy__', lambda *_: 'custom', create=True):
+            self.assertEqual('custom', _copy_root_read(stock))
+
     def test_optional_native_read_copy_preserves_aliases_and_detaches_mutation(self):
         from quorune import characteristic_read_frames as owner
 

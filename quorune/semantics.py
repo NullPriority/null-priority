@@ -514,6 +514,9 @@ class SemanticProgram:
 
 
 _NATIVE_SEMANTIC_SNAPSHOT_ROWS = getattr(_native, "prepare_semantic_snapshot_rows", None)
+_NATIVE_ORDERED_RECORD_JSON = getattr(_native, "ordered_record_json_bytes", None)
+_STOCK_RECORD_JSON = json.dumps
+_STOCK_RECORD_JSON_CODE = json.dumps.__code__
 
 
 def has_stock_slots(model, namespace, names):
@@ -801,7 +804,14 @@ class SemanticRegistry:
         }
         temporary = self.path.with_suffix(self.path.suffix + ".tmp")
         # Mode maps carry printed order; fingerprint canonicalization is separate.
-        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        encoded = (
+            _NATIVE_ORDERED_RECORD_JSON(payload)
+            if (_NATIVE_ORDERED_RECORD_JSON is not None and json.dumps is _STOCK_RECORD_JSON
+                and json.dumps.__code__ is _STOCK_RECORD_JSON_CODE)
+            else None
+        )
+        if encoded is None:
+            encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         temporary.write_bytes(encoded)
         temporary.replace(self.path)
         self._record_snapshot = (inputs, hashlib.sha256(encoded).digest()) if inputs is not None else None

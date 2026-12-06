@@ -28,6 +28,10 @@ struct ReadCopy<'py, 'config, const MEMOIZE: bool = true, const JOURNAL: bool = 
     deepcopy_compatible: bool,
     use_python_recursion_limit: bool,
     copy_atomic_tuples: bool,
+    frozen_slots: Option<&'config Bound<'py, PyTuple>>,
+    frozen_layouts: HashMap<usize, Option<Bound<'py, PyTuple>>>,
+    frozen_sources: Vec<Bound<'py, PyAny>>,
+    delegations: usize,
 }
 
 impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
@@ -42,6 +46,10 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             deepcopy_compatible,
             use_python_recursion_limit: deepcopy.is_some(),
             copy_atomic_tuples: false,
+            frozen_slots: None,
+            frozen_layouts: HashMap::new(),
+            frozen_sources: Vec::new(),
+            delegations: 0,
         }
     }
 
@@ -80,7 +88,81 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             }
             self.python_memo = Some(memo);
         }
+        // A Python copy hook can replace model slots or copyreg readers.
+        self.delegations += 1;
+        self.frozen_layouts.clear();
         deepcopy.call1((value, &self.python_memo)).map(Some)
+    }
+
+    fn copy_frozen_slots(
+        &mut self,
+        value: &Bound<'py, PyAny>,
+        depth: usize,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let Some(protocol) = self.frozen_slots else {
+            return Ok(None);
+        };
+        if let Some(copied) = self.recalled(value.as_ptr() as usize)? {
+            return Ok(Some(copied));
+        }
+        let kind = value.get_type();
+        let address = kind.as_ptr() as usize;
+        let fields = if let Some(fields) = self.frozen_layouts.get(&address) {
+            fields.clone()
+        } else {
+            let names = protocol.get_item(0)?.call1((&kind,))?;
+            let fields = names.cast_into_exact::<PyTuple>().ok();
+            self.frozen_layouts.insert(address, fields.clone());
+            fields
+        };
+        let Some(fields) = fields else {
+            return Ok(None);
+        };
+        // Dataclass's generated getstate collects all field references before
+        // any nested copy invokes a callback.
+        let original = fields
+            .iter()
+            .map(|name| value.getattr(name.cast_into_exact::<PyString>()?))
+            .collect::<PyResult<Vec<_>>>()?;
+        let result = protocol.get_item(1)?.call1((&kind,))?;
+        self.remember(value.as_ptr() as usize, result.clone())?;
+        self.frozen_sources.push(value.clone());
+        let before = self.delegations;
+        let mut copied_fields = Vec::with_capacity(original.len());
+        for field in original {
+            let previous = std::mem::replace(&mut self.deepcopy_compatible, true);
+            let copied = self.copy(&field, depth + 1);
+            self.deepcopy_compatible = previous;
+            let Some(copied) = copied? else {
+                return Ok(None);
+            };
+            copied_fields.push(copied);
+        }
+        if self.delegations == before {
+            for (name, copied) in fields.iter().zip(copied_fields) {
+                // The stock layout proved each name is an actual writable
+                // member descriptor. Dataclasses' generated __setstate__
+                // uses object.__setattr__, which invokes this generic path.
+                let status = unsafe {
+                    pyo3::ffi::PyObject_GenericSetAttr(
+                        result.as_ptr(),
+                        name.as_ptr(),
+                        copied.as_ptr(),
+                    )
+                };
+                if status == -1 {
+                    return Err(PyErr::fetch(value.py()));
+                }
+            }
+        } else {
+            // Like deepcopy's reconstruction, resolve setstate after the
+            // children have had the opportunity to run their copy hooks.
+            result.call_method1(
+                intern!(value.py(), "__setstate__"),
+                (PyList::new(value.py(), copied_fields)?,),
+            )?;
+        }
+        Ok(Some(result))
     }
 
     fn copy(
@@ -200,6 +282,8 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
             .is_exact_instance_of::<crate::python_compiled_activation::CompiledActivationModels>()
         {
             Ok(Some(value.clone()))
+        } else if let Some(copied) = self.copy_frozen_slots(value, depth)? {
+            Ok(Some(copied))
         } else {
             self.delegate(value)
         }
@@ -332,11 +416,12 @@ pub fn copy_characteristic_read<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (value, deepcopy, *, deepcopy_compatible=false))]
+#[pyo3(signature = (value, deepcopy, *, deepcopy_compatible=false, frozen_slots=None))]
 pub fn copy_characteristic_snapshot<'py>(
     value: &Bound<'py, PyAny>,
     deepcopy: &Bound<'py, PyAny>,
     deepcopy_compatible: bool,
+    frozen_slots: Option<&Bound<'py, PyTuple>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     // Start with builtin traversal. If it encounters custom data, restart
     // with live iterators and one memo shared by all Python hooks.
@@ -352,6 +437,7 @@ pub fn copy_characteristic_snapshot<'py>(
         return deepcopy.call1((value,));
     }
     let mut copier = ReadCopy::<true>::new(false, Some(deepcopy));
+    copier.frozen_slots = frozen_slots;
     match copier.copy(value, 0)? {
         Some(copied) => Ok(copied),
         None => deepcopy.call1((value,)),

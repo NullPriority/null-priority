@@ -2,6 +2,61 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple, PyType};
 
+/// Filter the already collected effect plan with the existing live ability-start read.
+#[pyfunction]
+pub fn select_eligible_static_effects<'py>(
+    effects: &Bound<'py, PyAny>,
+    producers: &Bound<'py, PyAny>,
+    host: &Bound<'py, PyAny>,
+    ability_layer: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let py = effects.py();
+    let mut result = Vec::new();
+    for effect in effects.try_iter()? {
+        let effect = effect?;
+        let producer = producers.call_method1(
+            intern!(py, "get"),
+            (effect.getattr(intern!(py, "effect_id"))?,),
+        )?;
+        let source = if producer.is_none() {
+            py.None().into_bound(py)
+        } else {
+            host.getattr(intern!(py, "state"))?
+                .getattr(intern!(py, "cards"))?
+                .call_method1(intern!(py, "get"), (producer.get_item(0)?,))?
+        };
+        if effect.getattr(intern!(py, "layer"))?.eq(ability_layer)?
+            && !source.is_none()
+            && host
+                .call_method1(
+                    intern!(py, "_static_component_presence_at_ability_start"),
+                    (source, producer.get_item(1)?),
+                )?
+                .is(&false.into_pyobject(py)?)
+        {
+            continue;
+        }
+        result.push(effect);
+    }
+    PyTuple::new(py, result)
+}
+
+#[pyfunction]
+pub fn effects_remove_static_components(
+    effects: &Bound<'_, PyAny>,
+    removals: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let py = effects.py();
+    for effect in effects.try_iter()? {
+        for operation in effect?.getattr(intern!(py, "operations"))?.try_iter()? {
+            if removals.contains(operation?.getattr(intern!(py, "op"))?)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 #[pyfunction]
 pub fn plain_static_component_source(source: &Bound<'_, PyAny>) -> PyResult<bool> {
     let py = source.py();
