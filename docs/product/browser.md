@@ -473,11 +473,11 @@ check. Compare the image and canonical fields, transcribe the symbols you
 see and confirm legibility and complete edges before approval. Approval is
 tied to those exact image bytes and that saved face.
 
-Save approved faces as an artwork revision. When you select it for a match, the
-card viewer shows illustrations inside the Null Priority frame and complete designs
-as whole images. Complete designs require the same canonical fields in the
-match’s retained card data. The compact board tiles use their ordinary image
-when they need an illustration crop. Server operators can opt in to offline
+Save and select an approved artwork revision to see it when playing your saved
+deck. Your own hand, commander, and battlefield cards can show the complete
+proxy. Match artwork settings let you share the approved public faces with
+other players or choose original artwork. Complete designs require the same
+canonical fields in the match’s retained card data. Server operators can opt in to offline
 English OCR on Windows by setting `QUORUNE_FULL_CARD_OCR=windows` before
 launch. This mode prepares a prompt and imports the result. It runs without
 an artwork provider.

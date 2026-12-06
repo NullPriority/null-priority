@@ -795,7 +795,10 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
     await write("/theme", "PUT", { theme: theme + "\nRules treatment: over-art" });
     const { candidate } = await write("/candidates/import", "POST", { oracle, face: 0, png });
     await write("/candidates/" + candidate + "/review", "PUT", { approved: true });
-    const { revision } = await write("/revisions", "POST", { name: revisionName, candidates: [candidate] });
+    const land = ready.cards.find((card: { name: string }) => card.name === "Plains");
+    const plains = await write("/candidates/import", "POST", { oracle: land.oracle, face: 0, png });
+    await write("/candidates/" + plains.candidate + "/review", "PUT", { approved: true });
+    const { revision } = await write("/revisions", "POST", { name: revisionName, candidates: [candidate, plains.candidate] });
     await write("/theme", "PUT", { theme: theme + "\nRules treatment: glass" });
     await write("/selection", "PUT", { revision });
     const stored = await request(path + "/revisions/" + revision + "/faces/" + oracle + "/0/image");
@@ -849,21 +852,32 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
     const discover = visitor.getByRole("search", { name: "Discover decks" });
     await discover.getByRole("searchbox").fill(deckName);
     await visitor.locator(`a[href="#/decks/${artwork.deckId}"]`).click();
-    await visitor.getByText("Shared artwork (1)", { exact: true }).click();
+    await visitor.getByText("Shared artwork (2)", { exact: true }).click();
     const selectedPreview = visitor.getByRole("region", { name: "Selected card" }).getByTestId("artwork-card-face");
     await expect(selectedPreview).toContainText(alternateTitle);
-    const shared = visitor.locator(".deck-discovery-artwork").getByTestId("artwork-card-face");
+    const shared = visitor.locator(".deck-discovery-artwork").getByTestId("artwork-card-face").filter({ hasText: alternateTitle });
     await expect(shared).toContainText(alternateTitle);
     await expect(shared.getByTestId("artwork-card-original")).toHaveText(commander);
     await expect(shared.locator(".artwork-card-scene-image")).toHaveCSS("scale", "1.5");
   } finally {
     await audience.close();
   }
+  await page.route("**/api/v1/games/*/artwork/image?*", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    if (data.png && data.card?.name === "Plains") data.card.artwork_kind = "full_card";
+    await route.fulfill({ response, json: data });
+  });
   await page.getByRole("link", { name: "Practice", exact: true }).click();
   const practice = page.getByRole("region", { name: "Solo practice" });
   await practice.getByLabel("Saved deck").selectOption({ label: deckName });
   await practice.getByRole("button", { name: "Save setup and start" }).click();
   await expect(page.getByTestId("action-keep")).toBeVisible({ timeout: 60_000 });
+  const opening = await projectedPacket(page);
+  const handRef = opening.state.players.A.hand[0].id;
+  const handImage = page.locator('.hand-cards [data-card-ref="' + handRef + '"] img');
+  await expect(handImage).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect(handImage).toHaveAttribute("data-image-size", "normal");
   await openGameMenu(page);
   await page.getByText("Match artwork", { exact: true }).click();
   await page.getByLabel("Match artwork revision", { exact: true }).selectOption(updatedId);

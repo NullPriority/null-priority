@@ -5,16 +5,18 @@ import type { ArtworkCrop, ArtworkFrameSpec } from "./artwork-frame";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 
-type Status = { active: boolean; epoch: number };
+type Status = { active: boolean; epoch: number; owner_revision?: string };
 type Choice = { deck: string; id: string; name: string };
-type OwnChoices = { choices: Choice[]; selected: string | null };
+type OwnChoices = { choices: Choice[]; selected: string | null; default_revision?: string | null; original?: boolean };
+const SAVED_ARTWORK = "saved";
 type Asset = { asset: string; src: string; card: ArtworkFace; frame?: ArtworkFrameSpec };
 type ReadScope = {
   path: string;
   active: boolean;
   epoch: number;
   revision: number;
-  publicFaces: ReadonlyMap<string, { face: number; signature: string }>;
+  visibleFaces: ReadonlyMap<string, { face: number; signature: string }>;
+  ownerRevision?: string;
   load: (reference: string, face: number, identity: string, version: string) => Promise<Asset | null>;
   update: (status: Status) => void;
 };
@@ -35,11 +37,12 @@ export function MatchArtworkProvider({ gameId, view, children }: {
   const bytes = useRef(0);
   const reads = useRef(new Map<string, Promise<Asset | null>>());
   const checked = useRef(new Map<string, string | null>());
-  const publicFaces = useMemo(() => {
+  const visibleFaces = useMemo(() => {
     const result = new Map<string, { face: number; signature: string }>();
-    for (const player of Object.values(record(view.state.players))) {
+    const ownSeat = view.principal.startsWith("pilot:") ? view.principal.slice("pilot:".length) : null;
+    for (const [seat, player] of Object.entries(record(view.state.players))) {
       const seats = record(player);
-      for (const zone of [seats.bf, seats.cmd]) {
+      for (const zone of seat === ownSeat ? [seats.bf, seats.cmd, seats.hand] : [seats.bf, seats.cmd]) {
         if (!Array.isArray(zone)) continue;
         for (const value of zone) {
           const card = record(value);
@@ -101,7 +104,8 @@ export function MatchArtworkProvider({ gameId, view, children }: {
   }
 
   return <ArtworkContext.Provider value={{
-    path, active: status.active, epoch: status.epoch, revision: view.viewRevision, publicFaces, load, update,
+    path, active: status.active, epoch: status.epoch, ownerRevision: status.owner_revision,
+    revision: view.viewRevision, visibleFaces, load, update,
   }}>{children}</ArtworkContext.Provider>;
 }
 
@@ -109,10 +113,10 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number): Ass
   const scope = useContext(ArtworkContext);
   const card = record(value);
   const id = typeof card.id === "string" ? card.id : "";
-  const projected = scope?.publicFaces.get(id);
+  const projected = scope?.visibleFaces.get(id);
   const identity = scope?.active && projected?.face === face
     && card.cid && !card.fd && !card.tok && card.n !== "?" && projected.signature === JSON.stringify(card)
-    ? JSON.stringify([scope.path, scope.epoch, id, projected.signature]) : "";
+    ? JSON.stringify([scope.path, scope.epoch, scope.ownerRevision, id, projected.signature]) : "";
   const version = scope?.revision ?? -1;
   const [resolved, setResolved] = useState<{ identity: string; revision: number; image: Asset }>();
 
@@ -123,22 +127,17 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number): Ass
       if (current) setResolved(image ? { identity, revision: version, image } : undefined);
     });
     return () => { current = false; };
-    // Validate every new projection. Keep a confirmed image visible across unrelated changes.
+    // Recheck the authorized face in each projection without clearing a still-current image.
   }, [identity, version]);
 
   return identity && resolved?.identity === identity && resolved.revision <= version ? resolved.image : undefined;
-}
-
-export function useMatchArtworkCrop(value: JsonValue | undefined, face: number): Asset | undefined {
-  const artwork = useMatchArtwork(value, face);
-  return artwork?.card.artwork_kind === "full_card" ? undefined : artwork;
 }
 
 export function MatchArtworkMenu() {
   const scope = useContext(ArtworkContext);
   const [opened, setOpened] = useState(false);
   const [own, setOwn] = useState<OwnChoices>();
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(SAVED_ARTWORK);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const path = scope?.path;
@@ -146,7 +145,7 @@ export function MatchArtworkMenu() {
     if (!opened || !path) return;
     let current = true;
     void request<OwnChoices>(path + "/mine").then((value) => {
-      if (current) { setOwn(value); setSelected(value.selected ?? ""); }
+      if (current) { setOwn(value); setSelected(value.selected ?? (value.original ? "" : SAVED_ARTWORK)); }
     }).catch((caught) => {
       if (current) setError(caught instanceof Error ? caught.message : "Couldn’t load match artwork.");
     });
@@ -160,10 +159,11 @@ export function MatchArtworkMenu() {
     const choice = own.choices.find((row) => row.id === selected);
     try {
       const status = await request<Status>(scope.path + "/selection", {
-        method: "PUT", body: JSON.stringify({ deck: choice?.deck ?? null, revision: choice?.id ?? null }),
+        method: "PUT", body: JSON.stringify({ deck: choice?.deck ?? null, revision: choice?.id ?? null,
+          use_default: selected === SAVED_ARTWORK }),
       });
       scope.update(status);
-      setOwn({ ...own, selected: choice?.id ?? null });
+      setOwn({ ...own, selected: choice?.id ?? null, original: selected === "" });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Couldn’t select match artwork.");
     } finally {
@@ -173,7 +173,7 @@ export function MatchArtworkMenu() {
 
   return <details onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
     <summary>Match artwork</summary>
-    <p>Share the approved artwork for this match’s public card faces.</p>
+    <p>Your saved artwork is visible to you. Choose a revision to share its public card faces with the table.</p>
     {error && <p role="alert">{error}</p>}
     {own && (
       <div className="stack-form">
@@ -181,11 +181,12 @@ export function MatchArtworkMenu() {
         <label>Artwork revision
           <select aria-label="Match artwork revision" value={selected} disabled={busy}
             onChange={(event) => setSelected(event.target.value)}>
+            <option value={SAVED_ARTWORK}>Saved deck artwork (only you)</option>
             <option value="">Original artwork</option>
             {own.choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
           </select>
         </label>
-        <button type="button" className="secondary-button" disabled={busy || selected === (own.selected ?? "")}
+        <button type="button" className="secondary-button" disabled={busy || selected === (own.selected ?? (own.original ? "" : SAVED_ARTWORK))}
           onClick={() => void apply()}>Apply artwork to this match</button>
       </div>
     )}

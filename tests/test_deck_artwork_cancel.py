@@ -362,6 +362,32 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(previous, first)
         self.assertEqual(generate.call_count, 3)
 
+    def test_saved_artwork_is_private_by_default_and_original_choice_can_disable_it(self):
+        from quorune.match_artwork_subject import MatchArtworkSubject
+        from server.match_artwork import MatchArtworkStore
+
+        store = MatchArtworkStore(self.root / "private-match-art.sqlite3")
+        deck = ArtworkDeck("owner", "deck", "1" * 64)
+        card = MatchArtworkSubject("A", "0b92ff5b-94cf-44e1-9528-f8119ac8cf48", 0)
+        candidate = store.add_upload(deck, card.oracle, card.face, _RETAINED)
+        store.review(deck, candidate, True)
+        revision = store.create_revision(deck, "Saved proxy", [candidate])
+        store.select_revision(deck, revision)
+
+        self.assertFalse(store.status("match")["active"])
+        self.assertIsNone(store.public_image("match", card))
+        self.assertEqual(_RETAINED, store.public_image("match", card, own_deck=deck).png)
+        self.assertIsNone(store.public_image("match", card, own_deck=ArtworkDeck("owner", "deck", "2" * 64)))
+        self.assertEqual({"default_revision": revision, "original": False}, store.own_preference("match", "A", deck))
+        store.select("match", "A", deck, revision)
+        self.assertEqual(_RETAINED, store.public_image("match", card).png)
+        store.select("match", "A", deck, None)
+        self.assertTrue(store.own_preference("match", "A", deck)["original"])
+        self.assertIsNone(store.public_image("match", card, own_deck=deck))
+        store.select("match", "A", deck, None, use_default=True)
+        self.assertEqual(_RETAINED, store.public_image("match", card, own_deck=deck).png)
+        self.assertIsNone(store.public_image("match", card))
+
     def test_approved_frame_is_immutable_and_part_of_the_match_cache_key(self):
         from quorune.match_artwork_subject import MatchArtworkSubject
         from server.match_artwork import MatchArtworkStore

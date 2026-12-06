@@ -24,9 +24,12 @@ class MatchArtworkRuntime(RequestRuntime, Protocol):
 class ArtworkChoice(StrictModel):
     deck: _ID | None = None
     revision: _ID | None = None
+    use_default: bool = False
 
     @model_validator(mode="after")
     def complete_choice(self) -> ArtworkChoice:
+        if self.use_default and (self.deck is not None or self.revision is not None):
+            raise ValueError("Use the saved selection or a specific shared revision.")
         if (self.deck is None) != (self.revision is None):
             raise ValueError("Select the saved deck and immutable artwork revision together.")
         return self
@@ -44,10 +47,25 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
 
     def submitted(runtime: MatchArtworkRuntime, game: str, guest: str) -> tuple[str, ArtworkDeck]:
         try:
-            seat, deck_id, deck = runtime.store.game_submitted_deck(game, guest)
+            seat, deck_id, deck = runtime.store.game_submitted_deck(game, guest, prefer_saved_source=True)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
         return seat, ArtworkDeck.from_deck(guest, deck_id, deck)
+
+    def owner_deck(runtime: MatchArtworkRuntime, game: str, guest: str) -> ArtworkDeck | None:
+        try:
+            _, deck_id, deck = runtime.store.game_submitted_deck(game, guest, prefer_saved_source=True)
+        except (StoreForbidden, StoreNotFound):
+            return None
+        return ArtworkDeck.from_deck(guest, deck_id, deck)
+
+    def artwork_status(runtime: MatchArtworkRuntime, game: str, guest: str, membership: dict) -> dict:
+        result = store.status(game)
+        if not membership["spectator"] and (deck := owner_deck(runtime, game, guest)):
+            preference = store.own_preference(game, membership["seat"], deck)
+            if not preference["original"] and (revision := preference["default_revision"]):
+                result.update(active=True, owner_revision=revision)
+        return result
 
     @router.get("/status")
     def status(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
@@ -55,7 +73,7 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
         policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
         if policy is not None and policy.holds(guest["guest_id"], membership):
             return _private({"active": False})
-        return _private(store.status(game_id))
+        return _private(artwork_status(runtime, game_id, guest["guest_id"], membership))
 
     @router.get("/mine")
     def mine(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
@@ -68,7 +86,8 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
             except StoreNotFound:
                 continue
             choices.append(option)
-        return _private({"choices": choices, "selected": store.current(game_id, seat)})
+        return _private({"choices": choices, "selected": store.current(game_id, seat),
+                         **store.own_preference(game_id, seat, attached)})
 
     @router.put("/selection", dependencies=[Depends(_csrf)])
     def select(game_id: _ID, choice: ArtworkChoice, guest: dict = Depends(_guest),
@@ -84,8 +103,8 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
                     raise StoreConflict("That artwork belongs to a different deck revision.")
             except (StoreConflict, StoreNotFound) as exc:
                 raise _translate_store_error(exc) from exc
-        store.select(game_id, seat, chosen, choice.revision)
-        return _private(store.status(game_id))
+        store.select(game_id, seat, chosen, choice.revision, use_default=choice.use_default)
+        return _private(artwork_status(runtime, game_id, owner, member(runtime, game_id, owner)))
 
     @router.get("/image")
     async def image(
@@ -99,17 +118,21 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
         policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
         if policy is not None and policy.holds(owner, membership):
             return _private({"png": None})
-        if not store.status(game_id)["active"]:
+        seat = membership["seat"] if not membership["spectator"] else None
+        own_deck = owner_deck(runtime, game_id, owner) if seat is not None else None
+        if not store.status(game_id)["active"] and own_deck is None:
             return _private({"png": None})
         try:
             actor = await runtime.actor(game_id)
-            subject = await actor.artwork_subject(reference, face)
+            subject = await actor.artwork_subject(reference, face, seat)
         except (KeyError, ValueError) as exc:
             raise HTTPException(404, "The requested match is unavailable.") from exc
         if member(runtime, game_id, owner) != membership:
             raise HTTPException(403, "Game membership changed during the artwork request.")
-        image = store.public_image(game_id, subject, known) if subject is not None else None
-        if image is None or subject is None:
+        if subject is None:
+            return _private({"png": None})
+        image = store.public_image(game_id, subject, known, own_deck=own_deck if seat == subject.seat else None)
+        if image is None:
             return _private({"png": None})
         if image.png is None and image.presentation is None:
             return _private({"asset": image.cache_key, "png": None})

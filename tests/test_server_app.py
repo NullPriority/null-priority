@@ -2149,6 +2149,12 @@ class ServerApplicationTests(unittest.TestCase):
             card.face_down = False
             card.zone = "hand"
             self.assertIsNone(subject(card.ref, 1))
+            self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "B"))
+            self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1),
+                             visible_match_artwork_subject(session, card.ref, 1, "A"))
+            card.face_down = True
+            self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "A"))
+            card.face_down = False
             card.zone = "battlefield"
             card.ref = "new-public-card"
             self.assertIsNone(subject("public-card", 1))

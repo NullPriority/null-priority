@@ -284,11 +284,11 @@ class GameActor:
             cursor_key="network:delayed-spectator-capture", full=True, include_lifecycle=True, include_token_art=True,
         ))
 
-    async def artwork_subject(self, reference: str, face: int) -> MatchArtworkSubject | None:
+    async def artwork_subject(self, reference: str, face: int, viewer_seat: str | None = None) -> MatchArtworkSubject | None:
         loop = asyncio.get_running_loop()
         return await self._request(
             _ActorMessage(kind="artwork_subject", future=loop.create_future(),
-                          artwork_ref=reference, artwork_face=face)
+                          artwork_ref=reference, artwork_face=face, display_seat=viewer_seat or "")
         )
 
     async def hand_display(self, seat: str) -> tuple[HandDisplayCard, ...] | None:
@@ -954,7 +954,7 @@ class GameActor:
                     result = self._capture_delayed_spectator(message)
                 elif message.kind == "artwork_subject":
                     result = visible_match_artwork_subject(
-                        self.service.session, message.artwork_ref, message.artwork_face,
+                        self.service.session, message.artwork_ref, message.artwork_face, message.display_seat or None,
                     )
                 elif message.kind == "hand_display":
                     result = match_hand_display(self.service.session.state, message.display_seat)

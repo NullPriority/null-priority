@@ -1715,20 +1715,25 @@ class ServerStore(DeckLibraryStore):
             "role": "spectator" if spectator else "player",
         }
 
-    def game_submitted_deck(self, game_id: str, guest_id: str) -> tuple[str, str, DeckDefinition]:
-        """Read the seat's frozen deck even if its saved library entry was removed."""
+    def game_submitted_deck(
+        self, game_id: str, guest_id: str, *, prefer_saved_source: bool = False,
+    ) -> tuple[str, str, DeckDefinition]:
+        """Read the frozen deck and optionally use its original practice source ID."""
         with self._connection() as connection:
             row = connection.execute(
-                """SELECT s.seat, d.deck_id, d.definition_json
+                """SELECT s.seat, d.deck_id, d.definition_json, setup.source_deck_id
                    FROM games g JOIN room_members m ON m.room_id=g.room_id
                    JOIN room_seats s ON s.room_id=g.room_id AND s.guest_id=m.guest_id
                    JOIN decks d ON d.deck_id=s.deck_id AND d.owner_guest_id=s.guest_id
+                   LEFT JOIN practice_rooms practice ON practice.room_id=g.room_id AND practice.owner_guest_id=s.guest_id
+                   LEFT JOIN practice_setups setup ON setup.setup_id=practice.setup_id AND setup.owner_guest_id=s.guest_id
                    WHERE g.game_id=? AND s.guest_id=? AND m.spectator=0""",
                 (game_id, guest_id),
             ).fetchone()
         if row is None:
             raise StoreForbidden("Only the submitted deck owner can select match artwork.")
-        return str(row["seat"]), str(row["deck_id"]), DeckDefinition.from_dict(json.loads(row["definition_json"]))
+        deck_id = (row["source_deck_id"] if prefer_saved_source else None) or row["deck_id"]
+        return str(row["seat"]), str(deck_id), DeckDefinition.from_dict(json.loads(row["definition_json"]))
 
     def game_summary(self, game_id: str, guest_id: str) -> dict[str, Any]:
         """Return control-plane metadata safe for a player or spectator."""

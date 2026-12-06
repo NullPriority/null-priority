@@ -16,7 +16,7 @@ import type { AttackDropHandlers, AttackSourceDrag } from "./BattlefieldAttacks"
 import { ManaText, OracleText, spokenMana } from "./ManaText";
 import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
-import { useMatchArtwork, useMatchArtworkCrop } from "./MatchArtwork";
+import { useMatchArtwork } from "./MatchArtwork";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { artworkCropStyle } from "./artwork-frame";
 import { actionTitle, cardActionCost, isCardDropAction } from "./tablePresentation";
@@ -122,7 +122,7 @@ export function CombatCardFace({ value, view, statsId, assigned = 0 }: {
   const definition = typeof card.cid === "string" && card.n !== "?" ? view.definitions[card.cid] : undefined;
   const stats = currentStats(card, definition);
   const face = Number(card.face ?? 0);
-  const artwork = useMatchArtworkCrop(value, face);
+  const artwork = useMatchArtwork(value, face);
   const [loadedImage, setLoadedImage] = useState<string>();
   const [failedImage, setFailedImage] = useState<string>();
   const image = artwork && artwork.src !== failedImage ? artwork.src : cardImageUrl(value, "art_crop", face, { tokenArt: view.tokenArt });
@@ -131,7 +131,8 @@ export function CombatCardFace({ value, view, statsId, assigned = 0 }: {
   return <span className="combat-card-face">
     <span className="combat-card-art" aria-hidden="true">
       {image && image !== failedImage && <img src={image} alt="" loading="lazy" draggable={false}
-        style={image === artwork?.src ? artworkCropStyle(artwork?.card.crop) : undefined} onLoad={() => setLoadedImage(image)} onError={() => setFailedImage(image)} />}
+        style={artwork && image === artwork.src ? artwork.card.artwork_kind === "full_card" ? { objectFit: "contain" }
+          : artworkCropStyle(artwork.card.crop) : undefined} onLoad={() => setLoadedImage(image)} onError={() => setFailedImage(image)} />}
       {!hasArt && <strong className="combat-fallback">{name}</strong>}
     </span>
     <span id={statsId} className="combat-assignment-description">{stats ? "Current power and toughness " + stats : ""}</span>
@@ -255,10 +256,11 @@ export function CardTile({
   const inspectable = Boolean(onInspect || onOpenInspector);
   const ref = String(card.id ?? "");
   const face = Number(card.face ?? 0);
-  const artwork = useMatchArtworkCrop(value, face);
+  const artwork = useMatchArtwork(value, face);
   const imageSizes = artCrop ? ["art_crop", "normal"] : highResolution ? ["large", "normal", "small"]
     : compact || table ? ["small", "normal"] : ["normal"];
-  const imageSource = artwork && !failedImages.includes(artwork.src) ? { size: "art_crop", url: artwork.src }
+  const imageSource = artwork && !failedImages.includes(artwork.src)
+    ? { size: artwork.card.artwork_kind === "full_card" ? "normal" : "art_crop", url: artwork.src }
     : imageSizes.map((size) => ({ size, url: cardImageUrl(value, size, face, { tokenArt: view.tokenArt }) }))
       .find(({ url }) => url !== undefined && !failedImages.includes(url));
   const image = imageSource?.url;
@@ -272,7 +274,8 @@ export function CardTile({
       loading={highResolution ? "eager" : "lazy"}
       decoding={highResolution ? "async" : undefined}
       data-image-size={imageSource?.size}
-      style={image === artwork?.src ? artworkCropStyle(artwork?.card.crop) : undefined}
+      style={artwork && image === artwork.src ? artwork.card.artwork_kind === "full_card" ? { objectFit: "contain" }
+        : artworkCropStyle(artwork.card.crop) : undefined}
       onLoad={(event) => { if (event.currentTarget.naturalWidth > 0) setLoadedImage(image); }}
       onError={() => setFailedImages((failed) => failed.includes(image) ? failed : [...failed, image])}
     />

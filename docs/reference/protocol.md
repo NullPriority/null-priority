@@ -336,12 +336,14 @@ revision in `source` (or null for an empty selection). A null candidate removes
 the custom face. The response identifies the new selected artwork revision.
 The owner-only endpoint validates the exact reviewed card face.
 
-A seated player can select an immutable approved artwork revision for a match
-whose submitted deck definition matches the revision's deck digest. Match
-members can request art for an original face-up battlefield or command-zone
-card using its current public reference and face. The request verifies that
-face again before returning an image or confirming a previously authorized
-image hash. A hidden, stale, or unmatched face returns no artwork. The
+The owner of a submitted saved deck sees its selected approved artwork in the
+match by default. This private preference also applies to original cards in
+that player's own hand. A seated player can explicitly share a matching
+immutable artwork revision for the match's public battlefield and command-zone
+faces, or choose original artwork. Match artwork requests validate the
+authenticated seat, card reference, zone and current face before returning
+media or confirming an image hash. Hidden, stale and unmatched faces return no
+artwork. The
 selection is a separate presentation preference and adds no game state or
 replay fields.
 
