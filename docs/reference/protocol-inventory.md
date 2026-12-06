@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "b255c0794a42c6b67d6f4a16ecc3f340cad8356780eafc2d19bb803135af7154"
+verified: "7523894bd4f68d53489cf7fb7923362b95163865f1378d92a0ce991d3a41ea98"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `5a312e30311c1aa6afe3169b10aa6e6bfcb40839bd68db5ffebf18a35bdd7cf4`
+Source fingerprint: `6eeacb4f5069373baf422708f45717aa24fe67c53170f5ab1d5c83b864121c9f`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `199`
+- HTTP operations: `211`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -128,14 +128,26 @@ Source fingerprint: `5a312e30311c1aa6afe3169b10aa6e6bfcb40839bd68db5ffebf18a35bd
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/generate` | `generate_candidate_api_v1_me_decks__deck_id__artwork_candidates_generate_post` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/import` | `upload_api_v1_me_decks__deck_id__artwork_candidates_import_post` |
 | `DELETE` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}` | `remove_api_v1_me_decks__deck_id__artwork_candidates__candidate__delete` |
+| `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/before` | `before_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__before_get` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/image` | `candidate_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__image_get` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/layers` | `layer_index_api_v1_me_decks__deck_id__artwork_candidates__candidate__layers_get` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/layers/{role}` | `layer_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__layers__role__get` |
+| `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/lettering` | `studio_lettering_api_v1_me_decks__deck_id__artwork_candidates__candidate__lettering_get` |
+| `PUT` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/lettering` | `finish_lettering_api_v1_me_decks__deck_id__artwork_candidates__candidate__lettering_put` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/retry` | `retry_api_v1_me_decks__deck_id__artwork_candidates__candidate__retry_post` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/review` | `review_api_v1_me_decks__deck_id__artwork_candidates__candidate__review_put` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/status` | `generation_status_api_v1_me_decks__deck_id__artwork_candidates__candidate__status_get` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/faces/{oracle}/{face}` | `read_face_api_v1_me_decks__deck_id__artwork_faces__oracle___face__get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/publication` | `change_publication_api_v1_me_decks__deck_id__artwork_publication_put` |
+| `GET` | `/api/v1/me/decks/{deck_id}/artwork/recipes` | `read_api_v1_me_decks__deck_id__artwork_recipes_get` |
+| `POST` | `/api/v1/me/decks/{deck_id}/artwork/recipes/analyze` | `analyze_style_api_v1_me_decks__deck_id__artwork_recipes_analyze_post` |
+| `PUT` | `/api/v1/me/decks/{deck_id}/artwork/recipes/assignment` | `assign_recipe_api_v1_me_decks__deck_id__artwork_recipes_assignment_put` |
+| `POST` | `/api/v1/me/decks/{deck_id}/artwork/recipes/ingredients` | `add_ingredient_api_v1_me_decks__deck_id__artwork_recipes_ingredients_post` |
+| `GET` | `/api/v1/me/decks/{deck_id}/artwork/recipes/queue` | `recipe_queue_status_api_v1_me_decks__deck_id__artwork_recipes_queue_get` |
+| `POST` | `/api/v1/me/decks/{deck_id}/artwork/recipes/queue` | `start_recipe_queue_api_v1_me_decks__deck_id__artwork_recipes_queue_post` |
+| `POST` | `/api/v1/me/decks/{deck_id}/artwork/recipes/queue/stop` | `stop_recipe_queue_api_v1_me_decks__deck_id__artwork_recipes_queue_stop_post` |
+| `POST` | `/api/v1/me/decks/{deck_id}/artwork/recipes/saved` | `save_recipe_api_v1_me_decks__deck_id__artwork_recipes_saved_post` |
+| `DELETE` | `/api/v1/me/decks/{deck_id}/artwork/recipes/{kind}/{item}` | `remove_item_api_v1_me_decks__deck_id__artwork_recipes__kind___item__delete` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/revisions` | `create_revision_api_v1_me_decks__deck_id__artwork_revisions_post` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/revisions/{revision}/faces/{oracle}/{face}/image` | `revision_image_api_v1_me_decks__deck_id__artwork_revisions__revision__faces__oracle___face__image_get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection` | `select_revision_api_v1_me_decks__deck_id__artwork_selection_put` |

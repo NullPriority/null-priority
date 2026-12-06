@@ -54380,6 +54380,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/artwork_recipe_library.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/artwork_studio_direction.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -55757,5 +55774,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "a0ef1ba7ac6d27b5c16e4cdde7d3904950ef330ea9e156f1bfbc29a925be8258"
+  "fingerprint": "e665b2867d3e30ccaf1044c68c5918ce440ce1af0ff0c4ac2ff4768d0580eeae"
 }
